@@ -1,6 +1,6 @@
 // Writes a SpreadsheetML file. An xlsb has the same parts in a binary form, so how an element becomes a part is said by a
 // `PartTarget`.
-import type { KeptPart } from '../../core/document/document.ts';
+import type { KeptPart, Warning } from '../../core/document/document.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
@@ -50,13 +50,14 @@ export const XML_TARGET: PartTarget = {
 export interface WriteOptions {
   readonly type: string;                   // the content type of the workbook: a template's, one with macros
   readonly macros: boolean;                // may hold them; without, they are left out
+  readonly onWarning?: ((warning: Warning) => void) | undefined;
 }
 
 export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> => writePackage(workbook, options).write();
 
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData|excel\.attachedToolbars)/;
 
-export function writePackage(workbook: Workbook, { type, macros }: WriteOptions, target: PartTarget = XML_TARGET): Package {
+export function writePackage(workbook: Workbook, { type, macros, onWarning }: WriteOptions, target: PartTarget = XML_TARGET): Package {
   const file = new Package(), { extension } = target, workbookPart = WORKBOOK.replace(/xml$/, extension), { sheets } = workbook;
   file.set(workbookPart, type, '');
 
@@ -101,6 +102,7 @@ export function writePackage(workbook: Workbook, { type, macros }: WriteOptions,
     },
     dynamicIndex: () => (dynamic ??= withDynamic(metadataPart === undefined ? undefined : file.xml(metadataPart))).index,
     keepsMetadata: metadataPart !== undefined,
+    onLongText: (length) => onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };
   const relate = (part: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
     target.put(file, part, contentType, element);
@@ -124,7 +126,7 @@ export function writePackage(workbook: Workbook, { type, macros }: WriteOptions,
   const pivot = ({ cache }: PivotTable) => { const found = caches.find(({ key }) => key === cache); return found && { cacheId: found.number, cachePart: found.part, part: `/xl/pivotTables/pivotTable${++pivots}.${extension}` }; };
   const activeSheet = sheets[workbook.activeSheet ?? 0] ? workbook.activeSheet ?? 0 : 0;
   sheets.forEach((sheet, i) => writeSheet(sheet, {
-    target, drawing, styles, cells, number: numbers.get(sheet.id)!, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore,
+    target, drawing, styles, cells, number: numbers.get(sheet.id)!, index: i + 1, isActive: i === activeSheet, tableNumber: (id) => tableNumbers.get(id)!, pivot, restore, onWarning,
   }));
 
   // ---- the workbook ----

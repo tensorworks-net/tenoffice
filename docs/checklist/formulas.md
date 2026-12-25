@@ -12,6 +12,8 @@ and compares with the results that Excel or LibreOffice left in them.
 - [x] A formula that is read and printed is the same to the letter, white space included. What is wrong is said with its place (`FormulaError`)
 - [x] `_xlfn.`, `_xlws.` and `_xlpm.` in front of names are understood. Files are read without them, by the reader
 - [x] R1C1, in INDIRECT and ADDRESS
+- [x] Sums of thousands of terms, functions within functions far deeper than the 64 of Excel. What is nested too deep to be read is refused as wrong, not a crash
+- [ ] Names that mean the sheet they are used in (`!$A$1`), and LibreOffice's names relative to the sheet
 - [ ] Formulas typed in another language: function names, separators and decimal commas are Excel's English ones
 
 ## OpenFormula (`openformula.ts`)
@@ -54,20 +56,22 @@ and compares with the results that Excel or LibreOffice left in them.
 - [x] Precision as displayed, also with formats from named styles
 - [x] Work in slices of some milliseconds, values from before meanwhile. No DOM and no timers of its own: it runs in a worker
 - [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
-- [x] 100,000 formulas are calculated again in 0.03 to 0.7 seconds, 1 second for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [x] 100,000 formulas are calculated again in 0.02 to 0.7 seconds, 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook
 
 ## Functions (`functions/`, `numeric/`)
 
-576 of them: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
+578 of them, besides LET and LAMBDA: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
 
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
+- [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`)
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
 - [x] LAMBDA and what goes with it: MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY. Functions without parentheses count as one (`BYROW(A1:B2,SUM)`)
 - [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well
 - [~] GAMMALN beside 1 and 2, where it is 0: right to 16 decimals, not to 12 digits
 - [x] Regressions with several columns, with or without a constant, columns that depend on others
 - [~] For columns that almost depend on others the noise in the last digits is not the same as Excel's
+- [~] With rates next to nothing (`FV(1E-15,…)`) the results are right, Excel's are not
 - [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
 - [~] FORECAST.ETS and the like: start values and weights are found in another way than Excel's, results can differ in the third digit
 - [~] GETPIVOTDATA reads what the pivot table shows in its cells. What it does not show, or shows in groups, is `#REF!`

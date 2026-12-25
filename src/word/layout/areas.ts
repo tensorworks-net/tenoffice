@@ -73,7 +73,7 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
 }
 
 // The texts right inside another: its cells, frames, and those of its shapes.
-export function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
+function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
   for (const table of tablesOf(area)) yield* cellsOf(table, area);
   for (const float of area.fragment.floats) {
     if (!float.content) continue;

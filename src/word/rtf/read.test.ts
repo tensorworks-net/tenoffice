@@ -17,6 +17,17 @@ const embedIn = <T extends Embed>(body: string, type: string): T => first(body).
 
 // ---- characters ----
 
+test('text that says its own character set, until the font changes', () => {
+  expect(texts(read("\\cchs204 \\'e1\\f0 \\'e1{\\cchs186 \\'e1}\\'e1").body)).toEqual(['бáįá']);
+});
+
+test('a document from right to left, or from top to bottom', () => {
+  expect(read(' a', '\\rtldoc').section.rtl).toBe(true);
+  expect(read('\\sectd a', '\\vertdoc').section.direction).toBe('down');
+  const { rtl, direction } = read('\\sectd\\ltrsect\\horzsect a', '\\rtldoc\\vertdoc').section;
+  expect([rtl, direction]).toEqual([false, undefined]);
+});
+
 test('text in the code pages of its fonts', () => {
   expect(first("caf\\'e9 {\\f1\\'cf\\'f0}{\\f2\\'82\\'a0\\'83\\\\}{\\f4\\'f9}").content.map(({ text }) => text).join('')).toBe('café Прあソש');
 });

@@ -214,8 +214,8 @@ export const isDate = (text: string | undefined): text is string => text !== und
 export const revisionAttributes = (revision: Revision, context: WriteContext): Record<string, string | number | undefined> => ({
   'w:id': context.nextId(),
   'w:author': revision.author ?? '',
-  'w:date': revision.date,
-  'w16du:dateUtc': revision.utc,
+  'w:date': isDate(revision.date) ? revision.date : undefined,
+  'w16du:dateUtc': isDate(revision.utc) ? revision.utc : undefined,
 });
 
 export const readChange = <P>(element: XmlElement, read: (element: XmlElement | undefined, context: ReadContext) => P, context: ReadContext): Revision & { readonly before: P } =>

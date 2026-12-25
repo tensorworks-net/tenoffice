@@ -6,6 +6,7 @@ import { bytes, concat, utf16, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, type Embed, type RichText } from '../../core/text/text.ts';
+import { plainOf } from './plain.ts';
 import { T } from './names.ts';
 import { LEVELS } from './styles.ts';
 import {
@@ -97,9 +98,6 @@ function markOf(embed: Embed, at: number): Uint8Array | undefined {
   const format = field === 'datetimeFigureOut' || field === 'datetime' ? 1 : Number(/^datetime(\d+)$/.exec(field)?.[1]);
   return format >= 1 && format <= DATES ? writeRecord(T.DateTimeMark, bytes('u4 u1 u1 u2', at, format - 1, 0, 0)) : undefined;
 }
-
-// What stands in the text for an object that has no record: what it showed last.
-export const plainOf = (embed: Embed | undefined): string => (embed?.type === 'field' ? (embed as TextField).text ?? '' : '');
 
 const PROOFING = 1, LANGUAGE = 2, OTHER_LANGUAGE = 4;
 

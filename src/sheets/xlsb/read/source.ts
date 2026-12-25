@@ -1,16 +1,18 @@
 // The parts of an xlsb as the reader of xlsx wants them: as elements of SpreadsheetML, and cells into the grid.
 import type { Warning } from '../../../core/document/document.ts';
-import { child, elements, isElement, type XmlElement } from '../../../core/package/xml.ts';
+import { attribute, child, elements, isElement, type XmlElement } from '../../../core/package/xml.ts';
 import type { Reader } from '../../biff/bytes.ts';
 import { readFormula, type Cell } from '../../biff/formula/read.ts';
 import { parseRanges } from '../../refs.ts';
 import type { CellSink } from '../../xlsx/cells.ts';
-import { escape } from '../../xlsx/fields.ts';
+import { escape, isYes } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { SHEETS } from '../../xlsx/names.ts';
 import type { PartSource } from '../../xlsx/read.ts';
 import { readExternalPart } from '../external.ts';
 import { readText, type Book, type Frame } from '../fields.ts';
+import { withNames } from '../pivot-names.ts';
+import { columnsOf, readRecords } from '../pivot-records.ts';
 import { RECORD, Records } from '../records.ts';
 import { shapesOf } from '../shapes/index.ts';
 import { LOOKS_14 } from '../shapes/styles.ts';
@@ -19,6 +21,8 @@ import { CellReader } from './cells.ts';
 import { LinkReader } from './links.ts';
 
 export function binarySource(warn: (warning: Warning) => void): PartSource {
+  const columns = new Map<string, ReturnType<typeof columnsOf>>(); // of the data of pivot tables, by the part that it is in
+  let date1904 = false;
   let links: LinkReader | undefined, fonts: readonly XmlElement[] = [], looks: readonly XmlElement[] = [];
 
   const bookOf = (sheet: number, where: string): Book => ({
@@ -37,12 +41,17 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
     font: (index) => fonts[index],
     fontIndex: never,
     sheet,
+    date1904,
   });
 
   const tree = (data: Uint8Array, part: string, sheet = -1, rootName?: string, cells?: CellSink): XmlElement | undefined => {
     const records = new Records(data), first = new Records(data), book = bookOf(sheet, part);
     if (!first.move()) return undefined;
     if (first.type === RECORD.BeginSupBook) return readExternalPart(records);
+    if (first.type === RECORD.BeginPivotCacheRecords) {
+      records.move();
+      return readRecords(records, columns.get(part) ?? [], () => warn({ message: 'The data of a pivot table is damaged', where: part }));
+    }
     const shapes = shapesOf(first.type);
     if (!shapes) return undefined;
     const lists: Later[] = [], own: OwnRecords = (at, frame) => {
@@ -67,7 +76,13 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
         fonts = [...elements(child(root, 'x:fonts'), 'x:font')];
         looks = [...elements(child([...elements(child(root, 'x:extLst'), 'x:ext')].find((extension) => child(extension, LOOKS_14)), LOOKS_14))];
       }
+      if (root?.name === 'x:pivotCacheDefinition') {
+        const named = withNames(root), data = file.relationship(part, root.attributes['r:id'] ?? '')?.target;
+        if (data !== undefined) columns.set(data, columnsOf(named));
+        return named;
+      }
       if (root?.name !== 'x:workbook') return root;
+      date1904 = isYes(attribute(child(root, 'x:workbookPr'), 'date1904'));
       links = new LinkReader(file, part);
       return { ...root, children: [...root.children, ...links.elements((name) => warn({ message: `The formula of the name ${name} is damaged`, where: part }))] };
     },

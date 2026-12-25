@@ -16,7 +16,7 @@ import { nameProblem } from './names.ts';
 import { regionOf } from './region.ts';
 import { arraysIn, cellWith, contentOf, heightOf, nothing, putCells, select, selected, valuesOf, widthOf, type CellChange, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 import { insertCells } from './structure.ts';
-import { calculatedCells, columnNumber, freeName, freeTableName, headerCells, namesFrom, rewriteFormulas, setTableRange, tableAt, tablesOf, type TableHere } from './table-cells.ts';
+import { calculatedCells, freeTableName, headerCells, Names, namesFrom, rewriteFormulas, setTableRange, tableAt, tablesOf, type TableHere } from './table-cells.ts';
 
 export interface NewTable {
   readonly header?: boolean;               // default: if the first row looks like one. Without one, names go above the list
@@ -59,12 +59,10 @@ export function resizeTable(workbook: Workbook, selection: SheetSelection, range
   const { index, sheet, active } = selected(workbook, selection), here = tableAt(sheet, active);
   if (!here || range.top !== here.range.top || !intersection(range, here.range) || heightOf(range) < heightOf(here.range) - (here.data.bottom - here.data.top)) return nothing(selection);
   if (here.table.totals || [...tablesOf(sheet).filter((other) => other.item !== here.item).map((other) => other.range), ...arraysIn(sheet)].some((other) => intersection(other, range))) return nothing(selection);
-  const { table } = here, kept = table.columns.map(({ name }) => name).filter((_, i) => here.range.left + i >= range.left && here.range.left + i <= range.right), names: string[] = [];
+  const { table } = here, kept = table.columns.map(({ name }) => name).filter((_, i) => here.range.left + i >= range.left && here.range.left + i <= range.right), names = new Names(kept);
   const columns = Array.from({ length: widthOf(range) }, (_, i) => {
     const old = table.columns[range.left + i - here.range.left], cell = sheet.grid.cell(range.top, range.left + i)?.value;
-    const name = old?.name ?? (table.header !== false && typeof cell === 'string' && cell ? freeName(cell, [...kept, ...names]) : columnNumber([...kept, ...names]));
-    names.push(name);
-    return old ?? { name };
+    return old ?? { name: names.take(table.header !== false && typeof cell === 'string' ? cell : '') };
   });
   const grown: TableHere = { ...here, range, data: { ...range, top: here.data.top }, table: { ...table, columns } }, before = here.range.left - range.left;
   const gone = table.columns.length - kept.length, first = Math.max(0, -before);

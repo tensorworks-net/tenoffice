@@ -33,7 +33,8 @@ const character = (size: number, role: 'mj' | 'mn' = 'mn'): CharacterProps => ({
 const common: ParagraphProps = { align: 'left', defaultTabSize: 72, rtl: false, eastAsianLineBreak: true, wordWrap: true, hangingPunctuation: true };
 
 const plainText = levels((level) => ({ paragraph: { indentStart: level * 36, ...common }, character: character(18) }));
-const defaultText: ListStyle = { base: { character: { language: 'en-US' } }, ...plainText };
+const LANGUAGE = '<a:defPPr><a:defRPr lang="en-US"/></a:defPPr>'; // PowerPoint always writes it, and takes nothing from there
+const defaultText: ListStyle = { ...plainText, extra: LANGUAGE };
 const titleStyle: ListStyle = {
   levels: [{ paragraph: { ...common, lineSpacing: { multiple: 0.9 }, spaceBefore: 0, bullet: { type: 'none' } }, character: character(44, 'mj') }],
 };
@@ -174,7 +175,7 @@ export function createPresentation({ width = 960, height = 540, theme = DEFAULT_
   const layouts: Record<string, Layout> = Object.fromEntries(LAYOUTS.map(([type, name, shapes], i) => [layoutId(i), { master, type, name, shapes: fitted(shapes) }]));
   const only: Master = {
     theme: 'theme1', colorMap: COLOR_MAP, layouts: LAYOUTS.map((_, i) => layoutId(i)), background: { style: { index: 1001, color: { theme: 'bg1' } } },
-    shapes: fitted(masterShapes), titleStyle, bodyStyle, otherStyle: { base: { character: { language: 'en-US' } }, ...plainText },
+    shapes: fitted(masterShapes), titleStyle, bodyStyle, otherStyle: defaultText,
   };
   return {
     kind: 'slides', width, height, notesWidth: 540, notesHeight: 720,

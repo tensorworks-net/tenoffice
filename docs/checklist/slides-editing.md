@@ -106,4 +106,4 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Two people's random commands and undos come to the same presentation, which `repair` makes valid whatever they did
 - [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
-- [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 20, mostly two empty placeholders for the same place
+- [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 30, mostly two empty placeholders for the same place

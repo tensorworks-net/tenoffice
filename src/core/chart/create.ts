@@ -43,7 +43,10 @@ const marked: Kind['look'] = (color) => ({ line: lineOf(color), marker: dot(colo
 const dotted: Kind['look'] = (color) => ({ line: NO_LINE, marker: dot(color) });
 const joined = (smooth: boolean, markers: boolean): Kind['look'] => (color) => ({ line: lineOf(color, 1.5), marker: markers ? dot(color) : { symbol: 'none' }, ...(smooth && { smooth }) });
 const bubbles: Kind['look'] = (color) => ({ fill: solid({ ...color, changes: [...(color.changes ?? []), ['alpha', 0.75]] }), line: NO_LINE });
-const unseen: Kind['look'] = (color, index, count) => ({ line: NO_LINE, marker: index === count - 1 ? { symbol: 'dot', size: 5, fill: solid(color), line: { width: 0.75, fill: solid(color) } } : { symbol: 'none' } });
+const unseen: Kind['look'] = (color, index, count) => ({
+  line: NO_LINE,
+  marker: index === count - 1 ? { symbol: 'dot', size: 5, fill: solid(color), line: { width: 0.75, fill: solid(color) } } : { symbol: 'none' },
+});
 
 // ---- kinds ----
 

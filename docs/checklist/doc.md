@@ -11,8 +11,9 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] FIB of all versions, its counts, and files whose newer parts are cut off
 - [x] Piece table: pieces of one and two bytes a character, in any order, with their own modifications (Prm), as fast saves leave them `[r]`. Written as one piece
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
-- [x] Files with a password (2.2.6): XOR, RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
+- [x] Files with a password (2.2.6): RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
   the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns
+- [x] XOR obfuscation (Word 95 and 97) `[r]`. No file of the corpus has it: tested with one made after the specification, its key worked out apart from our code
 - [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
 - [x] Macros are kept as a storage, and those of a `.docm` become one
 - [-] Toolbars, menus and keys that were changed (Tcg), AutoText (the glossary document of a template), saved undo, versions in one file, routing slips, selection,
@@ -25,6 +26,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Special characters: tabs, breaks (line, page, column, clearing), hyphens, fields, symbols (`sprmCSymbol`), dates and page numbers of old headers
 - [x] Character sets of Word 2, 6 and 95 by font, also two bytes a character for East Asian ones `[r]`
 - [x] Fields, one in the other, locked and dirty ones, with formatting in their code; links as HYPERLINK
+- [x] Buttons (MACROBUTTON, GOTOBUTTON): what they show is in their code, and becomes their result
+- [x] Phonetic guides (ruby): the EQ field that Word makes of them
 - [x] Form fields: text, check boxes, lists (FFData), with macros and help
 - [x] Bookmarks, also of columns of a table; ranges that may be edited and by whom
 - [x] Smart tags with their properties
@@ -36,30 +39,31 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Footnotes and endnotes, numbered or with marks of their own, their numbering by section, the lines between text and notes
 - [~] Notes can only be in the main text: those in headers, comments and text boxes are not written
-- [x] Headers and footers: first, even and odd pages, the ones of the section before
+- [x] Headers and footers: first, even and odd pages, the ones of the section before; of Word 6 and 95 those that the section says it has
 - [x] Comments: author, initials, date, the text they are about, answers
-- [ ] Whether a comment is resolved: the format does not say
+- [-] Whether a comment is resolved: the format cannot say it
 
 ## Formatting of characters (2.6.1)
 
 - [x] All modifications of [MS-DOC] that our model has a place for: 144 of 165 sprms. Each is listed with its number in the tables
 - [x] Word 6 and 95: theirs, as those of Word 97 `[r]`
 - [x] What styles switch on is switched off by the same modification again (toggles)
-- [x] Tracked changes: inserted, deleted, moved as insertion and deletion, formatting that was changed
+- [x] Tracked changes: inserted, deleted, moved as insertion and deletion, formatting that was changed; whether they are shown
 - [-] `sprmCRsid…`, `sprmCNeedFontFixup`, `sprmCHresi`, `sprmCFMathPr` and the like: bookkeeping of Word's
-- [ ] Changes of the number of a field (`sprmCDispFldRMark`) and of paragraph numbers (`sprmPNumRM`)
+- [-] Changes of the number of a field (`sprmCDispFldRMark`) and of paragraph numbers (`sprmPNumRM`): the model has no place for what a number was before
 
 ## Paragraphs, lists (2.6.2, 2.9.147–2.9.151)
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
 - [x] Lists: definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same `[r]`
-- [ ] Old numbering (ANLD) that is left in documents of Word 97 and later without a list
+- [-] Old numbering (ANLD) that is left in documents of Word 97 and later without a list: in 500 real files it never says a number
 
 ## Tables (2.4.3, 2.6.3)
 
 - [x] Cells, merged across and down, tables in cells, position, width, alignment, height of rows, repeated headings, rows that may break, direction of text
-- [x] Borders of tables and cells, diagonal ones, shading, padding, space between cells, colors of all versions
+- [x] Borders of tables and cells, diagonal ones, none at all, shading, padding, space between cells, colors of all versions
+- [x] Where a table begins: by the edge of its first cell or by its text, and the padding of cells that files from before Word 2000 only say with the gap between them
 - [x] Table styles with their conditional formatting
 - [x] Rows that were inserted or deleted, properties of tables that were changed
 - [~] More than 63 columns: the format has no room for them, the others are left out
@@ -83,7 +87,12 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Drawings beside the text, in the text and in headers: position, wrapping, order. What shapes can be is the Office Art reader's and writer's (`core/ole/art`)
 - [x] Shapes in the line: their field with a drawing in it
 - [x] Text in shapes, and shapes that share a text
-- [x] OLE objects with their data, picture and program, as package too
+- [x] OLE objects with their data, picture and program, as package too, in the text and beside it
 - [~] ActiveX controls: their picture
 - [~] Charts, diagrams and ink of newer documents are written as their picture, if they have one
 - [x] The color or fill of the pages
+
+## Writing
+
+- [x] What the format cannot say is told with a warning, once for each kind of thing: equations, content controls, notes outside the main text, charts, resolved comments…
+- [x] The same document gives the same file, except with a password. What was read, written and read again is the same: `test/doc-write.corpus.ts`

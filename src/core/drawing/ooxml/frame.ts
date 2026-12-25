@@ -102,7 +102,7 @@ const REQUIRED: Readonly<Record<string, string>> = { cx: 'cx1', sle: 'a14' }; //
 export function requiredBy(element: XmlElement): string | undefined {
   const content = localName(element) === 'graphicFrame' ? child(element, 'a:graphic', 'a:graphicData')?.children.find(isElement) : undefined;
   const prefix = content?.name.slice(0, content.name.indexOf(':'));
-  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc'].includes(prefix) ? undefined : REQUIRED[prefix] ?? prefix;
+  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc', 'com'].includes(prefix) ? undefined : REQUIRED[prefix] ?? prefix;
 }
 
 // ---- diagrams (SmartArt) ----

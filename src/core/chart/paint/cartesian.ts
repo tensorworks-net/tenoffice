@@ -14,7 +14,10 @@ import { acrossSeries, bubbleRadius, drawAreas, drawBubbles, drawLines, isIn } f
 import type { Kit } from './look.ts';
 
 type Drawer = (plot: PlotView, space: Space, kit: Kit) => Item[];
-const DRAWERS: Readonly<Partial<Record<PlotType, Drawer>>> = { bar: drawBars, area: drawAreas, line: drawLines, scatter: drawLines, stock: drawLines, bubble: drawBubbles, waterfall: drawWaterfall, histogram: drawBars, paretoLine: drawLines, funnel: drawBars, boxWhisker: drawBoxes };
+const DRAWERS: Readonly<Partial<Record<PlotType, Drawer>>> = {
+  bar: drawBars, area: drawAreas, line: drawLines, scatter: drawLines, stock: drawLines, bubble: drawBubbles,
+  waterfall: drawWaterfall, histogram: drawBars, paretoLine: drawLines, funnel: drawBars, boxWhisker: drawBoxes,
+};
 
 export const isCartesian = ({ plot }: PlotView): boolean => DRAWERS[plot.type] !== undefined;
 

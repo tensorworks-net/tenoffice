@@ -3,8 +3,9 @@
 import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOdfProperties } from '../../core/document/odf-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
-import { drawingsIn, embedsIn } from '../walk.ts';
-import type { OdfTarget, TextOwner } from '../../core/odf/context.ts';
+import { embedsIn } from '../walk.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
+import { joinedIds, type OdfTarget, type TextOwner } from '../../core/odf/context.ts';
 import { OdfOutput, type StyleBook } from '../../core/odf/output.ts';
 import { configItem, keptPart, keptParts, writeSettings, type SettingValue } from '../../core/odf/settings.ts';
 import { writeTheme } from '../../core/odf/theme.ts';
@@ -33,14 +34,14 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(map && { map }) }, themeFonts: fonts, flat });
   describeFonts(document.fonts, out);
 
-  const shared = share(document, fromOdf), joined = joinedDrawings(document);
+  const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document));
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
     const text = (content: RichText, around: OdfTarget, { defaults, drawing }: TextOwner): XmlElement[] => {
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
       return inner.changes.aside(() => writeStory(content, { ...inner, marks: { open: 0 }, room: drawing.frame?.width ?? inner.room }, place));
     };
     return {
-      out, book, text, theme, inText: true, idOf: (id) => (joined.has(id) ? `drawing${id.replace(/[^\w.-]/g, '_')}` : undefined), shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
+      out, book, text, theme, inText: true, idOf, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
       numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
     };
   };
@@ -101,17 +102,8 @@ function share(document: WordDocument, fromOdf: boolean): SharedOutput {
   };
 }
 
-// Ids of the shapes that connectors are joined to
-function joinedDrawings(document: WordDocument): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const text of [document.body, ...Object.values(document.headers)]) {
-    for (const { embed } of embedsIn(text)) {
-      if (embed.type !== 'drawing') continue;
-      for (const drawing of drawingsIn((embed as InlineDrawing).drawing)) if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) ids.add(end.shape);
-    }
-  }
-  return ids;
-}
+const drawingsOf = (document: WordDocument): Drawing[] =>
+  [document.body, ...Object.values(document.headers)].flatMap((text) => [...embedsIn(text)].flatMap(({ embed }) => (embed.type === 'drawing' ? [(embed as InlineDrawing).drawing] : [])));
 
 // ---- what the file says besides ----
 

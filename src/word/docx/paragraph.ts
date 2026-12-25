@@ -16,6 +16,11 @@ const ALIGNMENTS = words<Alignment>({
   left: 'start', start: 'start', center: 'center', right: 'end', end: 'end', both: 'justify', distribute: 'distribute', lowKashida: 'justifyLow',
   mediumKashida: 'justifyMedium', highKashida: 'justifyHigh', thaiDistribute: 'thaiDistribute',
 });
+const alignment: Codec<ParagraphProps> = {
+  read: word<ParagraphProps, 'align'>('align', ALIGNMENTS).read,
+  // Other formats do mean the left when they say so.
+  write: (props, name, context) => props.align && xml(name, { 'w:val': ALIGNMENTS.write(props.align) ?? ((props.align === 'left') === context.isRtl(props) ? 'right' : 'left') }),
+};
 
 const list: Codec<ParagraphProps> = {
   read(element, props) {
@@ -221,7 +226,7 @@ const PARAGRAPH: Codecs<ParagraphProps> = {
   'w:contextualSpacing': flag('contextualSpacing'),
   'w:mirrorIndents': flag('mirrorIndents'),
   'w:suppressOverlap': null,
-  'w:jc': word('align', ALIGNMENTS),
+  'w:jc': alignment,
   'w:textDirection': null,
   'w:textAlignment': word('verticalAlign', words({ auto: 'auto', top: 'top', center: 'center', baseline: 'baseline', bottom: 'bottom' })),
   'w:textboxTightWrap': null,

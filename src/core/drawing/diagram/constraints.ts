@@ -1,5 +1,5 @@
 // What a box and those in it are to be: widths, places, distances, font sizes, each a number or a part of another.
-import type { Box, Constraint, Which } from './boxes.ts';
+import { asLaidOut, type Box, type Constraint, type Which } from './boxes.ts';
 import { isType } from './data.ts';
 
 const MILLIMETER = 72 / 25.4;
@@ -23,14 +23,14 @@ const SIDES: Readonly<Record<string, readonly [part: 'start' | 'end' | 'middle',
 };
 
 // What was said of a length, unless the text in it takes more.
-export function lengthOf({ values, least }: Box, way: 'w' | 'h'): number | undefined {
+export function lengthOf({ values, least, most }: Box, way: 'w' | 'h'): number | undefined {
   const said = values.get(way);
-  return said === undefined ? undefined : least[way] ? Math.max(said, least[way]) : said;
+  return said === undefined ? undefined : least[way] ? Math.max(said, Math.min(least[way], most[way])) : said;
 }
 
-// A length that nobody has said is what the box has by now.
+// A length that nobody has said is what the box has by now, but for what somebody made it larger or smaller by hand.
 export function valueOf(box: Box, type: string): number | undefined {
-  const { values, width, height } = box, side = SIDES[type], known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
+  const { values } = box, { width, height } = asLaidOut(box), side = SIDES[type], known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
   if (known !== undefined) return known;
   if (!side) return type === 'w' ? width || undefined : type === 'h' ? height || undefined : undefined;
   const [part, start, end, middle, length] = side, last = values.get(end), half = values.get(middle);
@@ -89,6 +89,8 @@ export function constrain(box: Box, only: (constraint: Constraint) => boolean = 
           if (sayer && sayer.depth < box.depth) continue;
           target.sayers.set(type, box);
         }
+        if (relation === 'lte' && (type === 'w' || type === 'h')) target.most[type] = Math.min(target.most[type], result);
+        if (relation === 'gte' && has === undefined && (type === 'w' || type === 'h')) { target.floor[type] = result; continue; }
         const wanted = relation === 'gte' && has !== undefined ? Math.max(has, result) : relation === 'lte' && has !== undefined ? Math.min(has, result) : result;
         target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity));
         if (wanted === result) { if (owner) target.owners.set(type, owner); else target.owners.delete(type); }

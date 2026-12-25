@@ -139,6 +139,15 @@ test('an object of an unknown kind is kept', () => {
   const xml = '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="?"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="12700" cy="12700"/></p:xfrm>'
     + '<a:graphic><a:graphicData uri="urn:x"><p:thing a="1"/></a:graphicData></a:graphic></p:graphicFrame>';
   expect(same(xml, 'p').type).toBe('object');
+  // Diagrams of Office 2003 are nothing that would need something else to show in its place.
+  const old = `<com:legacyDrawing xmlns:com="${namespaces['a']!.replace('main', 'compatibility')}" spid="_x0000_s4"/>`;
+  expect(same(xml.replace('<p:thing a="1"/>', old), 'p').type).toBe('object');
+});
+
+test('how text is to stand is written though there is none yet', () => {
+  const { read, write } = open(), shape: Drawing = { type: 'shape', id: '2', name: 'A', body: { anchor: 'center' } };
+  const root = element(`<x>${serialize(writeDrawing(shape, 'p', write([shape])))}</x>`);
+  expect(readDrawings(root, read(root))[0]).toMatchObject({ body: { anchor: 'center' } });
 });
 
 test('ids that a file has twice are made different', () => {

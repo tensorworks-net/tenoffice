@@ -60,7 +60,7 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   if (!parent) return undefined;
   const { children } = parent, here = children.indexOf(box), next = children.slice(here + 1).find(isBox) ?? children.find(isBox);
   const before = parent.algorithm === 'hierChild' ? parent.parent && rootOf(parent.parent) : children.slice(0, here).findLast(isBox) ?? children.findLast(isBox);
-  const from = (srcNode && named(parent, srcNode)) || before, to = (dstNode && next && [next, ...within(next)].find(({ name }) => name === dstNode)) || (dstNode && named(parent, dstNode)) || (next && rootOf(next));
+  const above = (parent.algorithm === 'hierChild' && parent.parent) || parent, from = (srcNode && named(above, srcNode)) || before, to = (dstNode && next && [next, ...within(next)].find(({ name }) => name === dstNode)) || (dstNode && named(parent, dstNode)) || (next && rootOf(next));
   return from && to && from !== to ? [from, to] : undefined;
 }
 

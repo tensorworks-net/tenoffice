@@ -13,6 +13,7 @@ import { border, shading, tidyLine, tidyShading } from './values.ts';
 export interface RawCharacter extends CharacterProps {
   readonly slot?: Slot | 'ltr';
   readonly fonts?: Readonly<Partial<Record<Slot, number>>>; // their numbers, for by them the text is decoded
+  readonly charset?: number;               // \cchs: that of the text itself, whatever the font has
   readonly isInserted?: boolean;
   readonly insertedBy?: number;
   readonly insertedAt?: number;
@@ -50,6 +51,7 @@ function setFont(props: Raw, value: number, slots: readonly Slot[], context: Rea
     if (font) names[slot] = font.role && slot !== 'latin' ? font.role : font.role ?? font.name;
   }
   props.fonts = fonts;
+  delete props.charset;
   if (font) props.font = names;
 }
 
@@ -82,6 +84,7 @@ const TWICE: readonly Codec<RawCharacter>[] = [
     rtlch: (props) => { props.slot = 'complex'; props.rtl = true; },
     ltrch: (props) => { props.slot = 'ltr'; props.rtl = false; },
     fcs: (props, value) => { props.slot = value ? 'complex' : 'ltr'; props.complex = !!value; },
+    cchs: (props, value) => { props.charset = value; },
     loch: (props) => { props.slot = 'latin'; },
     hich: (props) => { props.slot = 'other'; },
     dbch: (props) => { props.slot = 'eastAsian'; },
@@ -253,7 +256,7 @@ export const revisionOf = (by: number | undefined, at: number | undefined, conte
 // What the file said, in the model's words and with nothing left that says nothing.
 export function characterOf(raw: RawCharacter, context: ReadContext): CharacterProps {
   const {
-    slot: _slot, fonts: _fonts, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
+    slot: _slot, fonts: _fonts, charset: _charset, complex, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, moved, movedBy, movedAt, changedBy, changedAt, before,
     font, shading: shade, border: line, eastAsianLayout: layout, style, ...rest
   } = raw;
   const { other, ...fonts } = font ?? {};

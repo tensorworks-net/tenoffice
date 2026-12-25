@@ -38,4 +38,17 @@ export const DYNAMIC_FILTERS: Readonly<Record<number, string>> = {
 };
 export const DATE_GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const;
 export const SORT_BY = ['value', 'cellColor', 'fontColor', 'icon'] as const;
+// Of pivot tables: which of their items are shown, and as what the data is shown.
+const LABELS = ['Equal', 'NotEqual', 'BeginsWith', 'NotBeginsWith', 'EndsWith', 'NotEndsWith', 'Contains', 'NotContains'];
+const SIZES = ['GreaterThan', 'GreaterThanOrEqual', 'LessThan', 'LessThanOrEqual', 'Between', 'NotBetween'];
+export const PIVOT_FILTERS: readonly string[] = [
+  'unknown', 'count', 'percent', 'sum', ...[...LABELS, ...SIZES].map((name) => `caption${name}`), ...['Equal', 'NotEqual', ...SIZES].map((name) => `value${name}`),
+  'dateEqual', 'dateOlderThan', 'dateNewerThan', 'dateBetween', ...['tomorrow', 'today', 'yesterday'],
+  ...['Week', 'Month', 'Quarter', 'Year'].flatMap((unit) => [`next${unit}`, `this${unit}`, `last${unit}`]), 'yearToDate', 'Q1', 'Q2', 'Q3', 'Q4',
+  ...Array.from({ length: 12 }, (_, month) => `M${month + 1}`), 'dateNotEqual', 'dateOlderThanOrEqual', 'dateNewerThanOrEqual', 'dateNotBetween',
+];
+export const DATA_AS: readonly string[] = [
+  'normal', 'difference', 'percent', 'percentDiff', 'runTotal', 'percentOfRow', 'percentOfCol', 'percentOfTotal', 'index', 'percentOfParentRow', 'percentOfParentCol', 'percentOfParent',
+  'percentOfRunningTotal', 'rankAscending', 'rankDescending',
+];
 export const TOTALS = [undefined, 'average', 'count', 'countNums', 'max', 'min', 'sum', 'stdDev', 'var', 'custom'] as const;

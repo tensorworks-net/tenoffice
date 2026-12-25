@@ -41,9 +41,11 @@ export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: st
 }
 
 const SECONDARY = 0.78;                    // of the primary size, where the definition says nothing
-export function sizesOf({ values }: Box, { nested }: BoxText): Sizes {
-  const primary = Math.round(values.get('primFontSz') ?? values.get('secFontSz') ?? 65), secondary = values.get('secFontSz');
-  return { primary, secondary: Math.max(1, Math.round(secondary ?? (nested ? primary * SECONDARY : primary))) };
+export const isOnlyBelow = ({ paragraphs }: BoxText): boolean => paragraphs.every(({ level }) => level > 0);
+export function sizesOf({ values }: Box, text: BoxText): Sizes {
+  const secondary = values.get('secFontSz');
+  const primary = Math.round((isOnlyBelow(text) ? secondary : undefined) ?? values.get('primFontSz') ?? secondary ?? 65);
+  return { primary, secondary: Math.max(1, Math.round(secondary ?? (text.nested ? primary * SECONDARY : primary))) };
 }
 
 // Bullets hang by 4.5 points for each of these sizes that the text has reached.

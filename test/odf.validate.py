@@ -24,7 +24,7 @@ def schema(name, version):
         tree = etree.parse(SPECS.format(version, name))
         for names in list(tree.iterfind(f'.//{RNG}element/{RNG}choice[1]/{RNG}name/..')):
             element, choice = names.getparent(), etree.Element(RNG + 'choice')
-            if element[0] is not names or any(name.tag != RNG + 'name' for name in names): continue
+            if element.getparent() is None or element[0] is not names or any(name.tag != RNG + 'name' for name in names): continue
             for one in names:
                 own = copy.deepcopy(element)
                 own.replace(own[0], copy.deepcopy(one))

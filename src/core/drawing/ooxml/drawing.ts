@@ -263,7 +263,7 @@ function writeShape(shape: Shape, words: 'p' | 'xdr' | 'cdr', context: WriteCont
     writeProperties('shape', shape, words, context, { txBox: shape.textBox }),
     writeLook(shape, `${words}:spPr`, context, shape.frame),
     shape.style && writeStyle(shape.style, `${words}:style`),
-    shape.text && writeText(shape, `${words}:txBody`, context));
+    (shape.text || shape.listStyle || (shape.body && Object.keys(shape.body).length > 0)) && writeText(shape, `${words}:txBody`, context)); // how text will stand may be said before there is any
 }
 
 const writeEnds = ({ start, end }: Connector, context: WriteContext): (XmlElement | undefined)[] => [['a:stCxn', start] as const, ['a:endCxn', end] as const]

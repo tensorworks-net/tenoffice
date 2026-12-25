@@ -2,7 +2,7 @@
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { AutoFilter, CellFormat, FilterColumn, SortState } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
-import { escape, escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, text, unescape, unless, words, writeFields, type Fields } from './fields.ts';
+import { escapeInline, flag, flagOn, integer, isYes, number, plain, readFields, text, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 
 type Of<T extends FilterColumn['type']> = Extract<FilterColumn, { readonly type: T }>;
 type FilterDate = NonNullable<Of<'values'>['dates']>[number];

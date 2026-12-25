@@ -47,20 +47,18 @@ export class TextWriter {
 
   // For all the texts of one part.
   constructor(texts: readonly RichText[], context: WriteContext, shared: SharedNumbers) {
-    const drawings: string[] = [], starts = new Set<string>(), whole = new Set<string>();
+    const drawings: string[] = [], starts = new Map<string, string>(), whole = new Set<string>();
     for (const text of texts) {
       for (const { embed } of embedsIn(text)) {
         const range = RANGES[embed.type];
         if (embed.type === 'drawing') for (const { id } of drawingsIn(embed.drawing)) drawings.push(id);
         else if (range) {
           const key = `${range} ${(embed as { id: string }).id}`;
-          if (embed.type === 'bookmarkStart') {
-            const name = embed.name.toLowerCase();
-            if (shared.bookmarks.has(name)) continue; // the first of a name is the one
-            shared.bookmarks.add(name);
-          }
-          if (embed.type.endsWith('Start')) starts.add(key);
-          else if (starts.has(key)) whole.add(key);
+          if (embed.type.endsWith('Start')) starts.set(key, embed.type === 'bookmarkStart' ? embed.name.toLowerCase() : '');
+          const name = starts.get(key);
+          if (!embed.type.endsWith('End') || name === undefined || whole.has(key) || shared.bookmarks.has(name)) continue; // the first of a name is the one
+          whole.add(key);
+          if (name) shared.bookmarks.add(name);
         }
       }
     }
@@ -280,8 +278,10 @@ export class TextWriter {
       case 'bookmarkStart': return xml('w:bookmarkStart', { ...at, 'w:name': embed.name, ...between(embed) });
       case 'permissionStart': return xml('w:permStart', { ...at, 'w:edGrp': embed.group, 'w:ed': embed.editor, ...between(embed) });
       case 'permissionEnd': return xml('w:permEnd', at);
-      case 'moveFromStart': case 'moveToStart':
-        return xml(`w:${kind}RangeStart`, { ...revisionAttributes(embed.revision ?? {}, this.context), 'w:date': embed.revision?.date ?? '1970-01-01T00:00:00Z', ...at, 'w:name': embed.name ?? `move${range.number}` });
+      case 'moveFromStart': case 'moveToStart': {
+        const revision = revisionAttributes(embed.revision ?? {}, this.context);
+        return xml(`w:${kind}RangeStart`, { ...revision, 'w:date': revision['w:date'] ?? '1970-01-01T00:00:00Z', ...at, 'w:name': embed.name ?? `move${range.number}` });
+      }
       case 'moveFromEnd': case 'moveToEnd': return xml(`w:${kind}RangeEnd`, at);
       case 'commentStart': case 'commentEnd': {
         const number = this.#shared.comments.get(id);

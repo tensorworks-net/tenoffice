@@ -170,7 +170,8 @@ export class Drawings {
         if (story < 0) return drawing;
         const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, isChain = part > 0 || (shape.props.hspNext ?? 0) > 0;
         if (drawing.type === 'picture') return objectOf(drawing, text);
-        return { ...drawing, ...(text && { text }), ...(isChain && { textFlow: { id: `${isHeader ? 'header' : 'text'}${story}`, part } }) };
+        const { textFlow: _, ...own } = drawing; // from the newer drawing, where boxes that were copied have the same
+        return { ...own, ...(text && { text }), ...(isChain && { textFlow: { id: `${isHeader ? 'header' : 'text'}${story}`, part } }) };
       },
     };
   }

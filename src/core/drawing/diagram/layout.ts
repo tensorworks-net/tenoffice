@@ -1,7 +1,7 @@
 // Lays out a diagram (SmartArt) for which its file has no drawing, as files from before Office 2010 and those that other
 // programs wrote have none. ECMA-376 part 1, 21.4: the definition of a layout is a program that makes boxes of the
 // data, with constraints on their sizes and rules for what may give way when there is not enough room.
-import type { Fill, Frame, Geometry, Shape, ShapeLook, ShapeStyle } from '../model.ts';
+import type { Frame, Geometry, Shape, ShapeLook, ShapeStyle } from '../model.ts';
 import { child, elements, type XmlElement } from '../../package/xml.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { ReadContext } from '../ooxml/context.ts';
@@ -13,7 +13,7 @@ import { readData } from './data.ts';
 import { connect, type Connection } from './lines.ts';
 import { readLooks } from './looks.ts';
 import { place, rowSize } from './place.ts';
-import { heightOf, layOutText, longestWords, readBoxText, saidSizes, sizesOf, widthOf, type BoxText, type Sizes, type Word } from './text.ts';
+import { heightOf, layOutText, isOnlyBelow, longestWords, readBoxText, saidSizes, sizesOf, widthOf, type BoxText, type Sizes, type Word } from './text.ts';
 import { isTree, placeTree } from './tree.ts';
 
 export interface DiagramSource {
@@ -63,7 +63,7 @@ class Growth {
 }
 
 function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, height: number, environment: DrawingEnvironment, styleOf: (box: Box) => ShapeStyle): void {
-  const all = [root, ...within(root)], grows = new Growth(), fonts = new Set<Box>(), together = groupsOf(all);
+  const all = [root, ...within(root)], grows = new Growth(), fonts = new Set<Box>(), together = groupsOf(all, texts);
   const containers: { readonly box: Box; readonly targets: readonly Box[] }[] = [];
   for (const box of all) for (const { type = '', for: who = 'self', forName, ptType, val } of box.rules) {
     const targets = chosen(box, { who, ...(forName && { name: forName }), ...(ptType && ptType !== 'all' && { points: ptType }) });
@@ -82,7 +82,7 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
   const words = new Map<Box, readonly Word[]>();
   const fits = (box: Box, sizes: Sizes): boolean => {
     // The margins go by the letters.
-    if (box.values.has('primFontSz')) box.values.set('primFontSz', sizes.primary); else box.values.set('secFontSz', sizes.primary);
+    for (const [type, size] of [['primFontSz', sizes.primary], ['secFontSz', sizes.secondary]] as const) if (box.values.has(type)) box.values.set(type, size);
     constrain(box, ({ type, of, from }) => type.endsWith('Marg') && of.who === 'self' && from !== undefined && FONT.test(from.type));
     const text = texts.get(box)!, shape = shapeFor(box, sizes), room = roomOf(box, environment), { insetLeft = 0, insetRight = 0 } = shape.body ?? {};
     let longest = words.get(box);
@@ -94,7 +94,7 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
   const run = (): void => {
     for (const box of all) { box.scaleX = 1; box.scaleY = 1; box.least.h = 0; box.limits.delete('w'); box.limits.delete('h'); }
     const size = (): void => {
-      for (const box of all) { box.values.clear(); box.owners.clear(); box.sayers.clear(); box.absent.clear(); box.width = 0; box.height = 0; }
+      for (const box of all) { box.values.clear(); box.owners.clear(); box.sayers.clear(); box.absent.clear(); box.width = 0; box.height = 0; box.most.w = Infinity; box.most.h = Infinity; box.floor.w = 0; box.floor.h = 0; }
       root.values.set('w', width);
       root.values.set('h', height);
       for (let round = 0; round < 2; round++) resolve(root);
@@ -104,7 +104,7 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
       let grown = false;
       for (const box of all) if (grows.has(box, 'h') && texts.has(box)) {
         const needed = heightOf(shapeFor(box), box.width, environment);
-        if (needed > box.height + 0.01) { box.least.h = needed; grown = true; }
+        if (needed > box.height + 0.01 && box.height < box.most.h - 0.01) { box.least.h = needed; grown = true; }
       }
       if (grown) { level(all); size(); }
       measure(root, grows);
@@ -151,7 +151,13 @@ function solve(root: Box, texts: ReadonlyMap<Box, BoxText>, width: number, heigh
         const { primary, secondary } = sizesOf(box, texts.get(box)!);
         return fits(box, { primary: size, secondary: Math.max(1, Math.round((size * secondary) / primary)) });
       });
-      const limit = (size: number): void => { for (const { limits, values } of group) { limits.set('primFontSz', size); if (values.has('secFontSz') && !values.has('primFontSz')) limits.set('secFontSz', size); } };
+      const limit = (size: number): void => {
+        for (const box of group) {
+          const { primary, secondary } = sizesOf(box, texts.get(box)!);
+          box.limits.set('primFontSz', size);
+          box.limits.set('secFontSz', Math.max(1, Math.round((size * secondary) / primary)));
+        }
+      };
       if (start <= LEAST || holds(start)) continue;
       const size = largest(LEAST, start, (at) => {
         if (follows) { limit(at); run(); }
@@ -178,10 +184,11 @@ function resolve(box: Box): void {
   // Both sides say the length as well.
   const between = (start: string, end: string): number | undefined => { const [from, to] = [values.get(start), values.get(end)]; return from !== undefined && to !== undefined ? to - from : undefined; };
   const { width: outerWidth, height: outerHeight } = parent?.inner ?? parent ?? { width: 0, height: 0 };
-  let wide = finite(lengthOf(box, 'w') ?? between('l', 'r')) ?? outerWidth, high = finite(lengthOf(box, 'h') ?? between('t', 'b')) ?? outerHeight;
+  let wide = Math.max(box.floor.w, finite(lengthOf(box, 'w') ?? between('l', 'r')) ?? outerWidth), high = Math.max(box.floor.h, finite(lengthOf(box, 'h') ?? between('t', 'b')) ?? outerHeight);
   // A space that nobody has given a size takes none.
   if (box.algorithm === 'sp' && !box.shape?.attributes['type'] && parent?.algorithm !== 'composite') [wide, high] = [values.has('w') ? wide : 0, values.has('h') ? high : 0];
   const scaleX = changed(box, 'custScaleX') ?? 1, scaleY = changed(box, 'custScaleY') ?? 1, isFixed = ratio > 0 && wide > 0 && high > 0;
+  const unscaled = { w: wide, h: high };
   [wide, high] = [wide * scaleX, high * scaleY];
   delete box.inner;
   if (isFixed) {
@@ -190,11 +197,11 @@ function resolve(box: Box): void {
     if (parent?.algorithm === 'lin') { wide = fitted.width; high = fitted.height; } else box.inner = fitted;
   }
   if (isFixed || scaleX !== 1 || scaleY !== 1) {
-    // What is in it goes by the size it has got.
+    // What is in it goes by the size it has got, and what is beside it by the one it had before somebody changed it.
     const said = [values.get('w'), values.get('h')], { width: innerWidth, height: innerHeight } = box.inner ?? { width: wide, height: high };
     values.set('w', innerWidth); values.set('h', innerHeight);
     constrain(box, ({ of: { who } }) => who !== 'self');
-    (['w', 'h'] as const).forEach((way, i) => { if (said[i] === undefined || said[i] === Infinity) values.delete(way); else values.set(way, i ? high : wide); });
+    (['w', 'h'] as const).forEach((way, i) => { if (said[i] === undefined || said[i] === Infinity) values.delete(way); else values.set(way, scaleX !== 1 || scaleY !== 1 ? unscaled[way] : i ? high : wide); });
     if (said[1] === Infinity) values.set('h', Infinity);
   }
   box.width = wide; box.height = high;
@@ -252,19 +259,26 @@ function measure(box: Box, grows: Growth): void {
   for (const one of box.children) measure(one, grows);
   constrain(box, ({ from, relation }) => from !== undefined && from.who !== 'self' && relation === 'gte');
   for (const one of box.children) for (const way of ['w', 'h'] as const) {
-    const wanted = finite(one.values.get(way)), side = way === 'w' ? 'width' : 'height';
+    const wanted = finite(one.values.get(way) ?? (one.floor[way] || undefined)), side = way === 'w' ? 'width' : 'height';
     if (wanted !== undefined && wanted > one[side] && changed(one, way === 'w' ? 'custScaleX' : 'custScaleY') === undefined) one[side] = wanted;
   }
-  const within = box.algorithm === 'lin' ? rowSize(box) : box.algorithm === 'composite' && grows.has(box, 'h')
-    ? { width: 0, height: Math.max(...box.children.map((one) => (valueOf(one, 't') ?? 0) + one.height)) } : undefined;
-  if (!within) return;
-  // One that is as high as anything until its text says more.
-  if (box.algorithm === 'composite' && box.height > (top(box).height || Infinity)) box.height = 0;
-  for (const [way, side] of [['w', 'width'], ['h', 'height']] as const) {
-    if (box.values.get(way) !== Infinity && !(grows.has(box, way) && (!box.values.has(way) || within[side] > box[side]))) continue;
-    box[side] = within[side];
-    box.values.set(way, within[side]);
-  }
+  const nested = box.algorithm === 'lin' && box.parent?.algorithm === 'lin';
+  if (box.algorithm === 'composite') {
+    // One that is as high as anything until its text says more. One in a circle that has no height is as high as what is in it.
+    const isFree = box.height > (top(box).height || Infinity), isUnsaid = box.parent?.algorithm === 'cycle' && !box.values.has('h') && box.children.length > 0;
+    if (!isFree && !isUnsaid && !grows.has(box, 'h')) return;
+    const height = Math.max(...box.children.map((one) => (valueOf(one, 't') ?? 0) + one.height));
+    if (isFree || isUnsaid || height > box.height) box.height = height;
+  } else if (box.algorithm === 'lin') {
+    const taken = rowSize(box);
+    for (const [way, side] of [['w', 'width'], ['h', 'height']] as const) {
+      // A row in a row takes no more than what is in it.
+      if (nested || box.values.get(way) === Infinity || (grows.has(box, way) && (!box.values.has(way) || taken[side] > box[side]))) box[side] = taken[side];
+    }
+  } else return;
+  const { width, height } = asLaidOut(box);
+  if (box.values.has('w')) box.values.set('w', width);
+  if (box.values.has('h')) box.values.set('h', height);
 }
 
 function position(box: Box): void {
@@ -273,12 +287,13 @@ function position(box: Box): void {
 }
 
 // Texts that have one size.
-function groupsOf(all: readonly Box[]): (among: ReadonlySet<Box>) => Box[][] {
+function groupsOf(all: readonly Box[], texts: ReadonlyMap<Box, BoxText>): (among: ReadonlySet<Box>) => Box[][] {
   const leader = new Map<Box, Box>(), find = (box: Box): Box => { let at = box; while (leader.has(at)) at = leader.get(at)!; return at; };
-  // What one constraint says of several, it says of them together.
+  // What one constraint says of several, it says of them together: of the letters of what they are about, or below that.
+  const isMeant = (box: Box, type: string): boolean => { const text = texts.get(box); return text !== undefined && isOnlyBelow(text) === (type === 'secFontSz'); };
   for (const box of all) for (const { type, of } of box.constraints) {
     if (!FONT.test(type)) continue;
-    const [first, ...rest] = chosen(box, of);
+    const [first, ...rest] = chosen(box, of).filter((one) => isMeant(one, type));
     for (const one of rest) { const [a, b] = [find(first!), find(one)]; if (a !== b) leader.set(b, a); }
   }
   return (among) => [...Map.groupBy(among, find).values()];
@@ -332,7 +347,7 @@ function shapesOf(root: Box, texts: ReadonlyMap<Box, BoxText>, { colors, style, 
   const labels = new Map<string, number>(), seen = ordered.filter(isSeen), labelOf = ({ box }: { readonly box: Box }): string => box.written?.settings['presStyleLbl'] || box.label || (box.algorithm === 'conn' ? (box.connection?.arrow ? 'sibTrans2D1' : 'parChTrans1D2') : 'node1');
   const counts = new Map([...Map.groupBy(seen, labelOf)].map(([label, list]) => [label, list.length]));
   const spoken = new Set(captions.values());
-  const shapes = ordered.flatMap((one): { readonly shape: Shape; readonly order: number }[] => {
+  const shapes = ordered.flatMap((one): { readonly shape: Shape; readonly order: number; readonly moved: number }[] => {
     const { box, connection, order } = one, visible = isSeen(one), apart = captions.get(box), worded = apart ?? box, text = texts.get(worded);
     if ((!visible && !text) || spoken.has(box)) return [];
     const label = labelOf(one), index = labels.get(label) ?? 0, { presStyleIdx, presStyleCnt } = box.written?.settings ?? {};
@@ -344,17 +359,19 @@ function shapesOf(root: Box, texts: ReadonlyMap<Box, BoxText>, { colors, style, 
     };
     // Changes by hand stand with the box, and with the point itself in some files.
     const { geometry: _, ...own } = readLook(child(box.written?.element, 'dgm:spPr'), context), named = visible ? looks.of(label, Number(presStyleIdx ?? index), Number(presStyleCnt ?? counts.get(label) ?? 1)) : {};
-    const byHand = readStyle(child(box.written?.element, 'dgm:style')), picture = pictureOf(box), ends = connection?.ends;
-    const look: ShapeLook = { ...named, ...(byHand && { style: byHand }), ...(picture && { fill: picture }), ...own, ...(ends && Object.keys(ends).length && { line: { ...ends, ...own.line } }) };
+    const byHand = readStyle(child(box.written?.element, 'dgm:style')), ends = connection?.ends;
+    const look: ShapeLook = { ...named, ...(byHand && { style: byHand }), ...own, ...(ends && Object.keys(ends).length && { line: { ...ends, ...own.line } }) };
     const shape: Shape = {
       type: 'shape', id: `${id}${box.written?.id ?? `${box.name}/${box.point.id}`}`, frame, geometry: connection?.geometry ? { custom: connection.geometry } : connection?.arrow ?? geometryOf(box), ...look,
       ...(!visible && { fill: { type: 'none' }, line: { fill: { type: 'none' } } }),
       ...(text && { ...layOutText(worded, text, sizesOf(worded, text)), ...((turn || apart) && { textFrame: { x: worded.x + room.x, y: worded.y + room.y, width: room.width, height: room.height, ...(turn && { rotation: (360 - turn) % 360 }) } }) }),
       ...(text && !visible && { style: looks.of(label, 0, 1).style ?? {} }),
     };
-    return [{ shape, order: order + Number(box.shape?.attributes['zOrderOff'] ?? 0) }];
+    const moved = Number(box.shape?.attributes['zOrderOff'] ?? 0);
+    return [{ shape, order: order + moved, moved }];
   });
-  return shapes.sort((a, b) => a.order - b.order).map(({ shape }) => shape);
+  // One that is moved to where another is comes before that.
+  return shapes.sort((a, b) => a.order - b.order || a.moved - b.moved).map(({ shape }) => shape);
 }
 
 // From places in the box around to places in the diagram, which nothing that somebody moved can leave.
@@ -380,9 +397,4 @@ function join(box: Box, { presets }: DrawingEnvironment): void {
     [one.width, one.height] = sideways ? [room.height, room.width] : [room.width, room.height];
     [one.x, one.y] = [middle.x - one.width / 2, middle.y - one.height / 2];
   }
-}
-
-// A box for a picture that nobody has put in shows an empty frame in PowerPoint's editor alone.
-function pictureOf({ shape }: Box): Fill | undefined {
-  return shape && isTrue(shape.attributes['blipPhldr']) ? { type: 'none' } : undefined;
 }

@@ -1,4 +1,5 @@
 // One sheet with the parts that belong to it, into a package.
+import type { Warning } from '../../core/document/document.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
@@ -10,7 +11,7 @@ import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comm
 import { CONDITIONS, writeConditions } from './conditions.ts';
 import { writeSheetDrawings } from './drawings.ts';
 import { mergeExtra, ORDER, sorted, writeExtensions } from './extra.ts';
-import { escape, escapeInline, writeColor } from './fields.ts';
+import { escapeInline, writeColor } from './fields.ts';
 import { writeFilter, writeSort } from './filters.ts';
 import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
 import { fitsPage, writePage } from './page.ts';
@@ -33,6 +34,7 @@ export interface SheetWriteContext {
   readonly tableNumber: (id: string) => number;
   readonly pivot: (pivot: PivotTable) => { readonly cacheId: number; readonly cachePart: string; readonly part: string } | undefined;
   readonly restore: (extra: string | undefined, source: string) => XmlElement | undefined;
+  readonly onWarning?: ((warning: Warning) => void) | undefined;
 }
 
 export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
@@ -84,7 +86,7 @@ export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
     xml('x:dimension', { ref: used ? rangeName(used) : 'A1' }), writeView(sheet, context.isActive), writeColumns(grid, defaults, (format) => styles.format(format)), xml('x:sheetData'),
     writeProtection(sheet.protection), writeProtectedRanges(sheet.protectedRanges), writeFilter(filter, differential), writeSort(sheet.sort, differential),
     sheet.merges && sheet.merges.length > 0 && xml('x:mergeCells', { count: sheet.merges.length }, sheet.merges.map((ref) => xml('x:mergeCell', { ref }))),
-    conditions.elements, writeValidations(sheet.validations), links.length > 0 && xml('x:hyperlinks', null, links), writePage(page, root), writeIgnoredErrors(sheet.ignoredErrors),
+    conditions.elements, writeValidations(sheet.validations, context.onWarning), links.length > 0 && xml('x:hyperlinks', null, links), writePage(page, root), writeIgnoredErrors(sheet.ignoredErrors),
     drawingId !== undefined && xml('x:drawing', { 'r:id': drawingId }), picture !== undefined && xml('x:picture', { 'r:id': picture }),
     tableIds.length > 0 && xml('x:tableParts', { count: tableIds.length }, tableIds.map((id) => xml('x:tablePart', { 'r:id': id }))), extensions);
   // What a kind of sheet cannot have is left out: a chart has no cells

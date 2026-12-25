@@ -33,11 +33,11 @@ export function scaleParagraph(props: ParagraphProps, by: number): ParagraphProp
   };
 }
 
-export function scaleListStyle({ base, levels }: ListStyle, by: number): ListStyle {
+export function scaleListStyle({ base, levels, ...rest }: ListStyle, by: number): ListStyle {
   const scaled = (level: ListStyle['base']): ListStyle['base'] => level && {
     ...(level.paragraph && { paragraph: scaleParagraph(level.paragraph, by) }), ...(level.character && { character: scaleCharacter(level.character, by) }),
   };
-  return { ...(base && { base: scaled(base)! }), levels: levels.map(scaled) };
+  return { ...rest, ...(base && { base: scaled(base)! }), levels: levels.map(scaled) };
 }
 
 export const scaleText = (text: RichText, by: number): RichText => ({

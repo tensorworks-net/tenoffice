@@ -299,7 +299,9 @@ export class TextReader {
   #symbol(flow: Flow, { symbol }: RawCharacter, props: CharacterProps, next: number): number {
     const name = this.#attached.symbolFont(symbol!.font), code = symbol!.text.charCodeAt(0);
     const text = code >= 0x20 && code < 0x100 ? String.fromCharCode(code + 0xf000) : symbol!.text;
-    if (code >= 0x20) flow.text(text, name === undefined ? props : this.#shared({ ...props, font: { ...props.font, symbol: name } }));
+    // With a number of Unicode it is a character like any other, in that font.
+    const font = name !== undefined && (/[\uf000-\uf0ff]/.test(text) ? { ...props.font, symbol: name } : { latin: name, other: name, eastAsian: name, complex: name });
+    if (code >= 0x20) flow.text(text, font ? this.#shared({ ...props, font }) : props);
     return next;
   }
 

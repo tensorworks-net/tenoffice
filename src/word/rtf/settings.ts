@@ -71,6 +71,7 @@ const CODECS: readonly Codec<RawDocument>[] = [
     landscape: (props) => { props.page = { ...props.page, landscape: true }; }, rtlgutter: (props) => { props.page = { ...props.page, gutterSide: 'right' }; },
     psz: (props, value) => { if (value) props.page = { ...props.page, paper: value }; },
     pgnstart: (props, value) => { props.page = { ...props.page, firstPage: value ?? 1, ...(value !== 1 && { restart: true }) }; },
+    rtldoc: (props) => { props.page = { ...props.page, rtl: true }; }, vertdoc: (props) => { props.page = { ...props.page, direction: 'down' }; },
     linestart: () => {},
   }),
   page('width', 'paperw'), page('height', 'paperh'), page('marginLeft', 'margl'), page('marginRight', 'margr'), page('marginTop', 'margt'), page('marginBottom', 'margb'),

@@ -31,6 +31,7 @@ export interface CellSource {
   stringIndex(value: string | RichText, phonetics?: string): number;
   dynamicIndex(): number;                                      // the cell metadata for formulas that spill, from 1
   readonly keepsMetadata?: boolean;
+  onLongText(length: number): void;                            // told of a text that Excel has no room for, and that is cut
   tableAt(row: number, column: number): string | undefined;    // the name of the table there, for [@Column] in formulas
 }
 
@@ -249,6 +250,8 @@ const metadataMark = (cm: string | undefined, vm: string | undefined): string =>
 const CLASSIC: ReadonlySet<ErrorCode> = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']);
 const NEWER: ReadonlySet<ErrorCode> = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!']);
 
+const LONGEST = 32_767;                    // characters in a cell. Excel repairs a file that has more
+
 // The rows, as they stand in x:sheetData.
 export function writeRows(source: CellSource): string {
   const { grid } = source, out: string[] = [], rows = grid.rows();
@@ -292,6 +295,11 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     const text = escapeText(writeFormula(formula, source.tableAt(row, column)));
     content = array === undefined ? `<f>${text}</f>` : `<f t="array" ref="${escapeAttribute(array)}">${text}</f>`;
     if (isRichText(value)) value = plainText(value);
+  }
+  const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
+  if (text.length > LONGEST) {
+    source.onLongText(text.length);
+    value = text.slice(0, LONGEST);
   }
   if (typeof value === 'number') {
     if (Number.isFinite(value)) content += `<v>${value}</v>`;

@@ -25,7 +25,8 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Lines: width, dashes (preset and custom), caps, joins, compound, alignment, both ends
 - [x] Effects: outer and inner shadow, glow, soft edges, blur, reflection
 - [~] `a:prstShdw`: read as the plain shadow of its color and distance, and kept
-- [~] `a:effectDag`, `a:fillOverlay`: kept, not drawn
+- [x] `a:fillOverlay`, with its five ways of blending
+- [~] `a:effectDag`: kept, not drawn
 - [x] Style references, theme and color map, theme overrides; what a theme lacks is taken from Office's own
 - [x] Pictures: embedded and linked, SVG with its bitmap, crops (also negative), stretched and tiled, opacity, grayscale, threshold, brightness, duotone, one color replaced
 - [~] Office 2010's artistic effects, sharpness and color temperature (`a14:imgLayer`): kept, the picture is drawn as it is saved, which has them applied
@@ -36,7 +37,8 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Charts (by `core/chart/`), embedded and linked objects with their picture
 - [x] SmartArt: its data kept, drawn from the shapes that Office saved with it (`dsp:drawing`)
 - [ ] SmartArt without those shapes, as PowerPoint 2007 writes it: nothing is drawn. The layout definitions are not carried out
-- [x] Ink: kept, drawn from its picture
+- [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
+- [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
 - [x] Alternate content: the first choice that is understood, else the fallback; written again with a fallback where older versions need one
 - [x] What is not understood, extensions first of all, is kept with the parts that it refers to and goes back to its place
 - [~] A change to an object leaves what is kept of it as it was, even if that no longer fits
@@ -44,10 +46,12 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 ## Text in shapes (`ooxml/text.ts`)
 
 - [x] Body: insets, anchoring, wrapping, columns, rotation, `upright`, seven directions, fitting, overflow, warps
-- [x] List styles with nine levels; paragraphs, runs, line breaks, fields, math (`a14:m`)
+- [x] List styles with nine levels; paragraphs, runs, line breaks (also line ends inside of `a:t`), fields, math (`a14:m`)
+- [x] `a:defPPr`: kept and without effect, as in Office ([MS-OI29500] 2.1.1383)
 - [x] All paragraph properties: alignment, indents, spacing in points and percent, tabs, right to left, bullets (character, 41 numberings, picture) with font, size and color
 - [x] All run properties: fonts for four scripts, sizes, underlines and their color, strikes, capitals, spacing, kerning, baseline, highlight, fill, outline, effects, links
 - [~] The line of an underline (`a:uLn`): its color is used, the rest kept
+- [x] Links in the theme's color, or in the text's own (`hlinkClr`)
 - [~] Links on hovering over text: kept
 
 ## Geometry (`geometry/`)
@@ -84,6 +88,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 - [x] Insets, anchoring, centering, columns, no wrapping, clipping
 - [x] Text turned with the shape, against it, by itself, or upright; never upside down where PowerPoint does not have it so
+- [x] Text turned by its shape's camera, about the middle of its own lines, WordArt too; or flat in front of it (`a:flatTx`)
 - [x] Vertical text in seven directions; stacked letters with PowerPoint's distances
 - [x] Shrinking on overflow: the scale of the file, or found anew in PowerPoint's steps; shapes that grow with their text
 - [~] `vertOverflow="ellipsis"`: clipped without the dots
@@ -98,6 +103,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 - [x] Rows that grow with their text, spanned cells, the part of a style for each cell, borders where two cells meet, diagonals, the background and shadow of the table
 - [x] The 74 styles that PowerPoint knows without the file saying what they are
+- [x] A table that names no style has PowerPoint's plain grid
 - [~] Three of them (`{638B1855…}`, `{8799B23B…}`, `{AF606853…}`) have been seen in no file, and follow from the others
 - [~] 3D bevels of cells: kept
 

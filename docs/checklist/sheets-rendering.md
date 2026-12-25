@@ -29,7 +29,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Zoom: scenes are in points of the sheet, and `pixel` keeps lines sharp at any size of a pixel
 - [ ] Phonetic text (furigana) above cells: neither shown nor counted in heights
 
-## Cells (`cells.ts`, `matrix.ts`, `cell-*.ts`, `place.ts`, `line.ts`, `block.ts`)
+## Cells (`cells.ts`, `matrix.ts`, `cell-*.ts`, `place.ts`, `line.ts`, `block.ts`, `stacked.ts`)
 
 - [x] Number formats: text, colors, `*` fill, `_` room, `#####` where a number does not fit, General with as many digits as there is room for
 - [x] Values from a `Calculation` or from the file; formulas instead of results; hidden zeros
@@ -40,9 +40,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Turned text with slanted fills and borders, also from cells beside what is painted; upright letters below each other
 - [x] Lines of turned text: aligned, justified and distributed along the text by the vertical alignment, spread over the width of the cell by
   the horizontal one
-- [~] Upright letters in several columns (line breaks, wrapping) go from left to right. Japanese is written from right to left, and it is
-  not known which of the two Excel does
-- [~] Text turned by other angles than 90° that is wrapped: in as many lines as fit the row's height, which can differ from Excel's breaks
+- [~] Upright letters in several columns (line breaks, wrapping), aligned and spread in both directions; East Asian ones from right to left, as
+  LibreOffice has them. A letter takes the height of a line, so a column can hold one or two fewer than in LibreOffice
 - [x] Fonts: bold, italic, underlines incl. those of accounting, strike, super- and subscript, theme and indexed colors, palettes
 - [-] Outline and shadow of letters: Excel shows them only on the Mac
 - [x] Fills: solid, the 17 patterns, linear and path gradients. Patterns go on from cell to cell

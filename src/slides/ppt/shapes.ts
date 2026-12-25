@@ -3,7 +3,7 @@ import type { ArtProps, ArtShape, ArtHost } from '../../core/ole/art/index.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
-import type { Drawing, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
@@ -46,6 +46,7 @@ export interface Page {
   // Which placeholder this is on the layout; what its text looks like there, which undefined leaves open.
   place?(placeholder: Placed): Placeholder;
   inherited?(placeholder: Placeholder): ListStyle | undefined;
+  frame?(placeholder: Placeholder): Frame | undefined;         // where it is if the slide does not say so
   master?(id: number): ArtProps | undefined;
 }
 
@@ -76,15 +77,15 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
   };
   const host: ArtHost = {
     pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor,
-    id: (shape) => String(clientOf(shape).id ?? shape.id),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
-    finish: (drawn, shape) => {
+    finish: (drawn, shape, known) => {
       const client = clientOf(shape);
       ids.set(shape.id, drawn.id);
       byId.set(drawn.id, client);
       props.set(shape.id, shape.props);
-      return finish(drawn, shape, client, page, deck, texts);
+      const done = finish(drawn, shape, client, page, deck, texts);
+      return known && !known.frame ? whereUsual(done, page) : done;
     },
   };
   // The document's defaults are for shapes: backgrounds do not have them.
@@ -108,6 +109,15 @@ function omit<T extends object, K extends keyof T>(value: T, ...names: readonly 
 
 // ---- one shape ----
 
+const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
+
+// A placeholder whose DrawingML does not say where it is stands where the layout has it, if it still does.
+function whereUsual(drawn: Drawing, page: Page): Drawing {
+  const { placeholder, frame } = drawn, usual = placeholder && page.frame?.(placeholder);
+  const same = usual && frame && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(usual[side] - frame[side]) < CLOSE) && (usual.rotation ?? 0) === (frame.rotation ?? 0);
+  return same ? omit(drawn, 'frame') as Drawing : drawn;
+}
+
 const TABLE = 1, RIGHT_TO_LEFT = 4;        // bits of tableProperties
 
 function finish(drawn: Drawing, shape: ArtShape, client: Client, page: Page, deck: Deck, texts: Map<string, Body>): Drawing {
@@ -120,7 +130,7 @@ function finish(drawn: Drawing, shape: ArtShape, client: Client, page: Page, dec
   const table = shape.children && (drawn.type === 'table' || (shape.props.tableProperties ?? 0) & TABLE) ? tableOf(drawn, shape, page, deck) : undefined;
   if (table) return { ...table, ...common };
   if (drawn.type === 'shape') {
-    const read = readText(drawn, client, placeholder, page, deck, texts), withText = placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;
+    const withText = readText(drawn, client, placeholder, page, deck, texts);
     return client.object === undefined ? { ...withText, ...common } : { ...showing(withText, client.object, deck), ...common };
   }
   if (drawn.type === 'picture') {
@@ -173,7 +183,8 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
   const merged = drawn.text && mergeText(drawn.text, body.text);
   if (merged) return { ...drawn, text: merged };
   const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
-  return { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
+  const read: Shape = { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
+  return placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;
 }
 
 // A shape without text still says how text in it would be laid out, which DrawingML has no place for but with text.

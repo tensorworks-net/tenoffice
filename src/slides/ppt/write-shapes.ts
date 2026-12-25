@@ -4,11 +4,13 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
-import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, sceneShapes, withColor, writeDrawings, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
+import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
+import { writeBackground as writeBackgroundElement } from '../pptx/write.ts';
+import type { ColorMap } from '../../core/drawing/theme.ts';
 import { environmentFor } from '../layout/environment.ts';
 import { ancestorsOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { SCHEME, T, TEXT, units } from './names.ts';
@@ -52,8 +54,9 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   const host: ArtWriteHost = {
     pictures: deck.pictures, numbers: deck.numbers, colors, theme,
     scheme: (color) => {
-      const index = 'theme' in color ? SCHEME.findIndex((name) => name === color.theme) : -1;
-      return index < 0 ? undefined : index;
+      const { theme: slot } = 'theme' in color ? color : {}, index = SCHEME.findIndex((name) => name === slot);
+      const mapped = index < 0 ? SCHEME.findIndex((name) => sheet.colorMap[name as keyof ColorMap] === slot) : index; // 'lt1' is what 'bg1' stands for
+      return slot === undefined || mapped < 0 ? undefined : mapped;
     },
     replace: (drawing) => {
       const resolved = resolveDrawing(drawing, sheet);
@@ -111,7 +114,9 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
     return [atom(NOWHERE, vertical && type === 'title' ? ON_SLIDE.verticalTitle : vertical && type === 'body' ? ON_SLIDE.verticalBody : vertical && type === 'object' ? ON_SLIDE.verticalObject : numberOn(type))];
   }
 
-  const fill = background && fillOfBackground(background, sheet), { container, ids } = writeDrawings(drawings, host, fill ? fillOf(fill, host) : { fFilled: false });
+  const metroOf = (from: Background): Uint8Array => writePart({ part: '/drs/shapexml.xml', relationship: 'shapeXml', uri: 'http://schemas.microsoft.com/office/2006/relationships/shapeXml' }, deck.pictures.media, (context) => (
+    { ...writeBackgroundElement(from, context), name: 'p:background' }));
+  const fill = background && fillOfBackground(background, sheet), { container, ids } = writeDrawings(drawings, host, { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) });
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts };
 }
 
@@ -173,6 +178,7 @@ function writeAnchor({ x, y, width, height }: Frame): Uint8Array {
 }
 
 // A background is a fill, or one of the theme's with a color.
+const isPlain = (background: Background): boolean => 'fill' in background && background.fill.type === 'solid' && !background.effects;
 const fillOfBackground = (background: Background, { theme }: Sheet): Fill | undefined =>
   ('fill' in background ? background.fill : withColor(themeFill(background.style, { theme }), background.style.color));
 

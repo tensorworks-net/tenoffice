@@ -308,7 +308,7 @@ export const functions: Functions = {
     const leave = { hidden: option % 2 === 1, nested: option < 4, errors: [2, 3, 6, 7].includes(option) };
     const byRank = BY_RANK[code - 14];
     const found = visible(byRank ? args.slice(0, 1) : args, at, leave);
-    if (!byRank) return args.some((arg) => arg instanceof Matrix) ? VALUE : summarize(code, found);
+    if (!byRank) return args.find(isError) ?? (args.every((arg) => arg instanceof Reference) ? summarize(code, found) : VALUE);
     if (found.failure) return found.failure;
     if (args.length < 2) return VALUE;
     const ranks = toMatrix(args[1], at);

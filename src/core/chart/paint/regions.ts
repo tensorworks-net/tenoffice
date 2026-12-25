@@ -100,7 +100,9 @@ function drawTiles(view: SeriesView, area: Rect, kit: Kit): Item[] {
 // ---- colors ----
 
 const EMPTY: Color = { theme: 'bg1', changes: [['lumMod', 0.88]] }; // a region without a value
-const LOW: Color = { theme: 'accent1', changes: [['lumMod', 0.2], ['lumOff', 0.8]] }, MIDDLE: Color = { theme: 'accent1', changes: [['lumMod', 0.6], ['lumOff', 0.4]] }, HIGH: Color = { theme: 'accent1', changes: [['lumMod', 0.75]] };
+const LOW: Color = { theme: 'accent1', changes: [['lumMod', 0.2], ['lumOff', 0.8]] };
+const MIDDLE: Color = { theme: 'accent1', changes: [['lumMod', 0.6], ['lumOff', 0.4]] };
+const HIGH: Color = { theme: 'accent1', changes: [['lumMod', 0.75]] };
 
 const isGrouped = ({ regions }: Series): boolean => regions?.colorNames !== undefined;
 export const groupsOf = ({ regions }: Series): string[] => [...new Set(regions?.colorNames?.values.flatMap((name) => (name === null ? [] : [String(name)])))];
@@ -165,7 +167,10 @@ export function scaleLegend(legend: Legend, plots: readonly PlotView[], kit: Kit
       width: 2 * PADDING + Math.max(name.width, BAR + ASIDE + Math.max(least.width, most.width)), height,
       paint(box) {
         const x = box.x + PADDING, y = box.y + (box.height - height) / 2, from = y + name.height + ASIDE + most.height / 2;
-        return paintAll(box, [...name.paint(x, y), ...bar({ x, y: from, width: BAR, height: LONG }), ...most.paint(x + BAR + ASIDE, from - most.height / 2), ...least.paint(x + BAR + ASIDE, from + LONG - least.height / 2)]);
+        return paintAll(box, [
+          ...name.paint(x, y), ...bar({ x, y: from, width: BAR, height: LONG }),
+          ...most.paint(x + BAR + ASIDE, from - most.height / 2), ...least.paint(x + BAR + ASIDE, from + LONG - least.height / 2),
+        ]);
       },
     };
   }

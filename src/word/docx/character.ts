@@ -116,6 +116,9 @@ export const revisionKind = (name: string): RevisionKind | undefined => (Object.
 
 const nothing = ignored as Codec<CharacterProps>;
 
+const pen = (color: Color, context: WriteContext): string | undefined => ('auto' in color ? undefined : HIGHLIGHTS.write(context.rgb(color)));
+const shading = property<CharacterProps, 'shading'>('shading', readShading, writeShading);
+
 // In the order Word writes them. What is tracked about a run is written around it, not in its properties.
 const RUN: Codecs<CharacterProps> = {
   'w:ins': nothing, 'w:del': nothing, 'w:moveFrom': nothing, 'w:moveTo': nothing,
@@ -140,7 +143,7 @@ const RUN: Codecs<CharacterProps> = {
   'w:webHidden': flag('hiddenOnWeb'),
   'w:color': property('color', readColor, writeColor),
   'w:spacing': value('spacing', measure, fromTwips),
-  'w:w': value('scale', percent, (scale) => Math.round(scale * 100)),
+  'w:w': value('scale', percent, (scale) => Math.min(600, Math.max(0, Math.round(scale * 100)))),
   'w:kern': value('kerning', halfPoints, toHalfPoints),
   'w:position': value('raise', halfPoints, toHalfPoints),
   'w:sz': value('size', halfPoints, toHalfPoints),
@@ -148,11 +151,15 @@ const RUN: Codecs<CharacterProps> = {
   'w:highlight': property('highlight', (element): Color => {
     const rgb = HIGHLIGHTS.read(element.attributes['w:val']);
     return rgb ? { rgb } : { auto: true };
-  }, (color, name, context) => xml(name, { 'w:val': 'auto' in color ? 'none' : HIGHLIGHTS.write(context.rgb(color)) ?? nearestHighlight(context.rgb(color)) })),
+  }, (color, name, context) => xml(name, { 'w:val': pen(color, context) ?? 'none' })),
   'w:u': underline,
   'w:effect': null,
   'w:bdr': property('border', readBorder, writeBorder),
-  'w:shd': property('shading', readShading, writeShading),
+  'w:shd': {
+    read: shading.read,
+    // Colors that the highlighter does not have look the same as shading, which would be behind them.
+    write: (props, name, context) => shading.write(props.highlight && !('auto' in props.highlight) && !pen(props.highlight, context) ? { shading: { fill: props.highlight } } : props, name, context),
+  },
   'w:fitText': property('fitText', ({ attributes }) => {
     const width = measure(attributes['w:val']), id = attributes['w:id'];
     return width === undefined ? undefined : { width, ...(id !== undefined && { id }) };
@@ -177,18 +184,6 @@ const MARK: Codecs<CharacterProps> = {
   ...Object.fromEntries(REVISION_KINDS.map(([name, kind]) => [
     name, property<CharacterProps, RevisionKind>(kind, readRevision, (revision, name, context) => xml(name, revisionAttributes(revision, context)))])),
 };
-
-function nearestHighlight(rgb: string): string {
-  const channels = (hex: string): number[] => [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
-  const [red = 0, green = 0, blue = 0] = channels(rgb);
-  let best = 'yellow', least = Infinity;
-  for (const [name, hex] of HIGHLIGHTS.entries) {
-    const [r = 0, g = 0, b = 0] = channels(hex);
-    const distance = (r - red) ** 2 + (g - green) ** 2 + (b - blue) ** 2;
-    if (distance < least) [best, least] = [name, distance];
-  }
-  return best;
-}
 
 export const readCharacter = (element: XmlElement | undefined, context: ReadContext): CharacterProps => context.shared(readProps(element, RUN, context));
 export const readMark = (element: XmlElement | undefined, context: ReadContext): CharacterProps => context.shared(readProps(element, MARK, context));

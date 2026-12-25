@@ -4,11 +4,12 @@ import { type Item, type Matrix, type Rect, type Scene, translation } from '../.
 import { isRichText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import type { Scalar } from '../model.ts';
-import { type BlockOptions, stackedBlock, type TextBlock, textBlock } from './block.ts';
+import { type BlockOptions, type TextBlock, textBlock } from './block.ts';
 import { charactersWidth, fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
 import type { Look, Looks } from './look.ts';
 import { iconSize } from './marks.ts';
 import { PIXEL } from './sizes.ts';
+import { paintStacked, stackedText } from './stacked.ts';
 import type { CellView } from './view.ts';
 
 export interface PlacedText extends Rect {  // what the text covers, before it is turned
@@ -165,11 +166,11 @@ function placeRepeated(content: Content & { readonly line: TextLine }, look: Loo
 function placeStacked(cell: CellView, box: Rect, looks: Looks, side: Side, left: number, right: number, options: LineOptions): PlacedText | undefined {
   const { value, look } = cell;
   if (value === undefined || value === '') return undefined;
-  const block = stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, box.height);
-  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - block.width : (box.width - block.width) / 2);
-  const y = box.y + Math.max(0, topOf(look, box.height, block.height));
-  const { width, height } = block;
-  return { x, y, width, height, scene: draw({ block, look, width, height }, looks, x, y, 0), overflows: false };
+  const text = stackedText(lineOf(value, look, looks, options).shown.text, look, looks, box.height);
+  const width = isSpread(look.horizontal) && text.columns.length > 1 ? Math.max(text.width, box.width - left - right) : text.width;
+  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : (box.width - width) / 2);
+  const height = isSpread(look.vertical) ? Math.max(text.height, box.height) : text.height, y = box.y + Math.max(0, topOf(look, box.height, height));
+  return { x, y, width, height, scene: paintStacked(text, look, looks, x, y, width, height), overflows: false };
 }
 
 // ---- turned text ----
@@ -222,7 +223,7 @@ export function neededHeight(cell: CellView, width: number, looks: Looks, option
   const { look, value } = cell, { rotation } = look;
   if (value === undefined || value === '' || (!look.wrap && rotation === 0 && !richOf(cell))) return look.line.height;
   const side = sideOf(cell), room = Math.max(1, width - 2 * looks.padding - PIXEL - (side === 'center' ? 0 : look.indent));
-  if (rotation === 'stacked') return stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height;
+  if (rotation === 'stacked') return stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height;
   if (rotation === 0 && isWord(value) && !richOf(cell)) {
     const most = mostLines(value, look, looks, room) * look.line.height;
     if (most <= Math.max(known, look.line.height)) return most;
@@ -239,7 +240,7 @@ export function neededWidth(cell: CellView, looks: Looks, options: LineOptions =
   const { look, value } = cell, { rotation } = look;
   if (value === undefined || value === '') return 0;
   const sides = 2 * looks.padding + PIXEL + look.indent + (cell.conditions?.icon ? iconSize(look) : 0), rich = richOf(cell);
-  if (rotation === 'stacked') return sides + stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).width;
+  if (rotation === 'stacked') return sides + stackedText(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).width;
   const broken = rich ?? (isWord(value) && look.wrap && /[\r\n]/.test(value) ? value : undefined);
   const size = broken ? blockOf(broken, look, looks, {}) : { width: lineOf(value, look, looks, options).width, height: look.line.height };
   const angle = Math.abs(rotation) * RADIANS;

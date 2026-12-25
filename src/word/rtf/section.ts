@@ -164,7 +164,7 @@ const CODECS: readonly Codec<RawSection>[] = [
     },
   },
   {
-    words: { stextflow: (props, value = 0) => { const direction = FLOWS[value] ?? 'horizontal'; if (direction === 'horizontal') delete props.direction; else props.direction = direction; }, vertsect: (props) => { props.direction ??= 'down'; }, horzsect: () => {} },
+    words: { stextflow: (props, value = 0) => { props.direction = FLOWS[value] ?? 'horizontal'; }, vertsect: (props) => { props.direction ??= 'down'; }, horzsect: (props) => { props.direction ??= 'horizontal'; } },
     write: ({ direction }) => (direction && direction !== 'horizontal' ? `\\stextflow${Math.max(0, FLOWS.indexOf(direction))}` : ''),
   },
   reading<RawSection>({ srauth: (props, value) => { props.changedBy = value; }, srdate: (props, value) => { props.changedAt = value; } }),
@@ -174,7 +174,7 @@ export const FLOWS: readonly (TextDirection | undefined)[] = ['horizontal', 'dow
 export const SECTION_WORDS: ReadonlyMap<string, ReadWord<RawSection>> = wordsOf(CODECS);
 
 export function sectionOf(raw: RawSection, headers: PageVariants, footers: PageVariants, context: ReadContext): SectionProps {
-  const { column: _, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, ...rest } = raw;
+  const { column: _, widths, count = 1, gap = COLUMN_GAP, separator, firstPage, restart, changedBy, changedAt, was, pageNumbers, lineNumbers, borders, grid: lattice, landscape, gutter, direction, ...rest } = raw;
   const number = restart ? { ...pageNumbers, start: firstPage ?? 1 } : pageNumbers;
   const differ = widths && widths.length >= count && count > 1 && widths.every(({ width }) => width !== undefined);
   return {
@@ -183,6 +183,7 @@ export function sectionOf(raw: RawSection, headers: PageVariants, footers: PageV
       columns: { count: Math.min(MOST_COLUMNS, count), gap, ...(separator && { separator }), ...(differ && { widths: widths.slice(0, count).map(({ width = 0, gap = 0 }) => ({ width, gap })) }) },
     }),
     ...(gutter && { gutter }),
+    ...(direction && direction !== 'horizontal' && { direction }),
     ...(landscape && { landscape }),
     ...(number && Object.keys(number).length && { pageNumbers: number }),
     ...(lineNumbers && lineNumbers.every > 0 && { lineNumbers }),

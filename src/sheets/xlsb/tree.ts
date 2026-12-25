@@ -17,16 +17,20 @@ export interface Shape {
   readonly as?: (parent: Frame, reader: Reader) => string; // which of several elements it is
   readonly when?: (element: Source) => boolean; // whether it is written
   readonly only?: 'reading' | 'writing';   // for the other way there is another shape
+  readonly isMore?: true;                  // no element: it says more of the one that it is in, whose name it has
 }
 type Options = Partial<Pick<Shape, 'inside' | 'group' | 'uri' | 'extra' | 'as' | 'when' | 'only'>>;
 
 export const one = (record: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape => ({ record, name, fields, ...options });
 export const many = (record: number, end: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape =>
   ({ record, end, name, fields, ...options });
+export const more = (record: number, end: number, name: string, fields: readonly Field[], options: Options = {}): Shape =>
+  ({ record, end, name, fields, inside: name, isMore: true, ...options });
 
 export class Shapes {
   readonly #byRecord = new Map<number, Shape[]>();
   readonly #byName = new Map<string, Shape[]>();
+  readonly #more = new Map<string, Shape[]>();
   readonly #groups = new Set<string>();
   readonly skipped: ReadonlyMap<number, number>;
 
@@ -35,7 +39,7 @@ export class Shapes {
     const put = <K>(map: Map<K, Shape[]>, key: K, shape: Shape): void => { map.set(key, [...map.get(key) ?? [], shape]); };
     for (const shape of shapes) {
       if (shape.only !== 'writing') put(this.#byRecord, shape.record, shape);
-      if (shape.only !== 'reading') put(this.#byName, shape.name, shape);
+      if (shape.only !== 'reading') put(shape.isMore ? this.#more : this.#byName, shape.name, shape);
       if (shape.group) this.#groups.add(shape.group);
     }
     this.skipped = new Map(skipped);
@@ -52,6 +56,7 @@ export class Shapes {
     return own.length ? own : all.filter(({ inside }) => inside === undefined);
   }
 
+  moreOf(name: string): readonly Shape[] { return this.#more.get(name) ?? []; }
   isGroup(name: string): boolean { return this.#groups.has(name); }
 }
 
@@ -79,18 +84,21 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
       if (at > 0) stack.length = at;
       continue;
     }
-    const element = top ? place(top.frame, shape, records.reader()) : { name: rootName ?? shape.name, attributes: {}, children: [] };
-    const frame: Frame = { element, parent: top?.frame, marks: new Set() }, reader = records.reader();
+    const element = top ? (shape.isMore ? top.frame.element : place(top.frame, shape, records.reader())) : { name: rootName ?? shape.name, attributes: {}, children: [] };
+    const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Set() }, reader = records.reader();
     root ??= element;
     try {
       for (const field of shape.fields) {
         if (!reader.left) break;           // older programs know fewer fields
         field.read(reader, frame, book);
       }
+      if (reader.left && (globalThis as any).LEFT) (globalThis as any).LEFT(type, shape.name, reader.left, reader); // DEBUG
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
+      if ((globalThis as any).LEFT) (globalThis as any).LAST = error; // DEBUG
       damaged(type);
     }
+    if (shape.isMore) continue;
     if (shape.end !== undefined || !top) stack.push({ frame, end: shape.end });
     // What older programs know of the same follows
     else if (shape.extra !== undefined && shapes.ofRecord(records.following, top.frame.element.name, root.name)?.name === shape.name) records.move();
@@ -123,6 +131,11 @@ export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shape
       if ((extra !== undefined && attributes[extra] === undefined) || when?.(source) === false) continue;
       records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });
       if (end === undefined) continue;
+      for (const { record, end, fields, when } of shapes.moreOf(name)) {
+        if (when?.(source) === false) continue;
+        records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });
+        if (end !== undefined) records.record(end);
+      }
       inside(children, source);
       if (end !== RECORD.FRTEnd) records.record(end);
     }

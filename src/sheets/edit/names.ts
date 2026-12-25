@@ -6,7 +6,7 @@ import { scanR1C1, areaName, areaOf, parseArea, sameName, scanPrefix, type Sheet
 import type { DefinedName, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
 import { readFormula } from './formulas.ts';
-import { heightOf, nothing, selected, valuesOf, widthOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
+import { nothing, selected, usedPart, valuesOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 import { rewriteFormulas } from './table-cells.ts';
 
 export type NameProblem = 'empty' | 'invalid' | 'place' | 'taken';
@@ -94,18 +94,19 @@ export const removeName = (workbook: Workbook, selection: SheetSelection, item: 
 
 // Names each row or column of the selection by the text at its edge. What cannot be in a name becomes _.
 export function namesFromEdges(workbook: Workbook, selection: SheetSelection, edges: { readonly top?: boolean; readonly left?: boolean; readonly bottom?: boolean; readonly right?: boolean }, context: EditContext = {}): SheetCommand {
-  const { index, sheet, ranges: [range] } = selected(workbook, selection), values = valuesOf(workbook, context), found: DefinedName[] = [], replaced: Op[] = [];
+  const { index, sheet, ranges: [range] } = selected(workbook, selection), values = valuesOf(workbook, context), found: DefinedName[] = [], replaced: Op[] = [], taken = new Set<string>(), part = usedPart(sheet, range!);
   const inner = { top: range!.top + Number(edges.top ?? false), bottom: range!.bottom - Number(edges.bottom ?? false), left: range!.left + Number(edges.left ?? false), right: range!.right - Number(edges.right ?? false) };
-  if (inner.top > inner.bottom || inner.left > inner.right) return nothing(selection);
+  if (!part || inner.top > inner.bottom || inner.left > inner.right) return nothing(selection);
   const add = (row: number, column: number, place: typeof inner): void => {
     const value = values.value(index, row, column), text = value === undefined ? '' : formatValue(value).text.trim(), clean = text.replace(/[^\p{L}\p{M}\p{N}_.\\?]/gu, '_');
     if (!clean) return;
     const name = /^[\p{L}_\\]/u.test(clean) && !parseArea(clean) ? clean : `_${clean}`, formula = areaName(areaOf(place, true, { sheet: sheet.name }));
     const old = workbook.names.findIndex((one) => one.sheet === undefined && sameName(one.name, name));
     if (old >= 0) replaced.push({ path: ['names', old, 'formula'], set: formula });
-    else if (!nameProblem({ ...workbook, names: [...workbook.names, ...found] }, name)) found.push({ name, formula });
+    else if (!taken.has(name.toLowerCase()) && !nameProblem(workbook, name)) found.push({ name, formula });
+    taken.add(name.toLowerCase());
   };
-  if (edges.top || edges.bottom) for (let i = 0; i < widthOf(inner); i++) add(edges.top ? range!.top : range!.bottom, inner.left + i, { ...inner, left: inner.left + i, right: inner.left + i });
-  if (edges.left || edges.right) for (let i = 0; i < heightOf(inner); i++) add(inner.top + i, edges.left ? range!.left : range!.right, { ...inner, top: inner.top + i, bottom: inner.top + i });
+  if (edges.top || edges.bottom) for (let column = Math.max(inner.left, part.left); column <= Math.min(inner.right, part.right); column++) add(edges.top ? range!.top : range!.bottom, column, { ...inner, left: column, right: column });
+  if (edges.left || edges.right) for (let row = Math.max(inner.top, part.top); row <= Math.min(inner.bottom, part.bottom); row++) add(row, edges.left ? range!.left : range!.right, { ...inner, top: row, bottom: row });
   return { ops: [...replaced, ...(found.length ? [inserted(workbook, found)] : [])], selection };
 }

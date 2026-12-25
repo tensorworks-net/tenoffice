@@ -48,6 +48,7 @@ export class DrawingWriter implements DrawingsWriter {
   ];
   readonly #texts = new Map<Drawing, number>(); // the number of the text in a shape
   readonly #flows = new Map<string, Shape[]>(); // shapes that share a text, by what part of it is in them
+  readonly #flowOf = new Map<Drawing, Shape[]>(); // two can have the same id, if a box was copied
   readonly #ids = new Set<string>();
   #inline = 0;
 
@@ -98,7 +99,12 @@ export class DrawingWriter implements DrawingsWriter {
     if (drawing.type === 'object' && drawing.data) this.#text(part, drawing, embedded(drawing));
     if (drawing.type !== 'shape') return;
     const { textFlow: flow } = drawing;
-    if (flow) this.#flows.set(flow.id, Object.assign(this.#flows.get(flow.id) ?? [], { [flow.part]: drawing }));
+    if (flow) {
+      const known = this.#flows.get(flow.id), shapes = known && !known[flow.part] ? known : [];
+      shapes[flow.part] = drawing;
+      this.#flows.set(flow.id, shapes);
+      this.#flowOf.set(drawing, shapes);
+    }
     if (drawing.text && !flow?.part && !isWordArt(drawing)) this.#text(part, drawing, drawing.text as RichText);
   }
   #text(part: Part, of: Drawing, text: RichText): void {
@@ -114,8 +120,8 @@ export class DrawingWriter implements DrawingsWriter {
 
   // The text of a shape and which part of it, as one number.
   #textOf(drawing: Drawing): number | undefined {
-    const flow = drawing.type === 'shape' ? drawing.textFlow : undefined, first = flow && this.#flows.get(flow.id)?.[0], text = this.#texts.get(first ?? drawing);
-    return text === undefined ? undefined : text * 0x10000 + (flow?.part ?? 0);
+    const shapes = this.#flowOf.get(drawing), text = this.#texts.get(shapes?.[0] ?? drawing);
+    return text === undefined ? undefined : text * 0x10000 + (shapes?.indexOf(drawing as Shape) ?? 0);
   }
 
   finish(picturesAt: number, background?: Fill): WrittenDrawings {
@@ -130,7 +136,7 @@ export class DrawingWriter implements DrawingsWriter {
       if (!texts.length) return;
       const { length } = this.writer!.stories[part.boxes], positions = [...texts.map(({ start }) => start), length - 1, length];
       boxes[index] = writePlc(positions, [
-        ...texts.map(({ of }) => new Bytes().u32((of.type === 'shape' && of.textFlow && this.#flows.get(of.textFlow.id)?.length) || 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
+        ...texts.map(({ of }) => new Bytes().u32(this.#flowOf.get(of)?.length ?? 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
       ]);
       breaks[index] = writePlc(positions, [...texts.map((_, i) => new Bytes().u16(i, 0, 0).take()), new Bytes().u16(0xffff, 0, 0).take()]);
     });
@@ -158,7 +164,7 @@ export class DrawingWriter implements DrawingsWriter {
 
   // The number of the shape that the text goes on in. Numbers are given while drawing, so that is done once for them alone.
   #following(): ReadonlyMap<Drawing, number> {
-    const chains = [...this.#flows.values()].filter(({ length }) => length > 1), following = new Map<Drawing, number>();
+    const chains = [...new Set(this.#flowOf.values())].filter(({ length }) => length > 1), following = new Map<Drawing, number>();
     if (!chains.length) return following;
     const shared = { pictures: new ArtPictureStore(this.#media), numbers: new ArtNumbers(), following };
     const ids = this.#parts.flatMap((part) => [...this.#draw(part, shared).ids]), numbers = new Map(ids);

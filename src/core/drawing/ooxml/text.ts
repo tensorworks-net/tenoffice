@@ -1,11 +1,12 @@
 // Text in shapes, tables and charts: a body (p:txBody, xdr:txBody, c:rich…) holds a:bodyPr, a:lstStyle and paragraphs.
 import { equal } from '../../equal.ts';
+import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
-import { attribute, child, elements, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { attribute, child, elements, parseXml, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../text/properties.ts';
 import { embedded, isEmpty, isParagraph, LINE_BREAK, paragraph, run, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import { readColor, writeColor } from './color.ts';
-import { readTarget, relateMedia, type ReadContext, type WriteContext } from './context.ts';
+import { keepXml, readTarget, relateMedia, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
@@ -119,16 +120,20 @@ export function readListStyle(element: XmlElement | undefined, context: ReadCont
     const own = readParagraphProps(properties, context), character = readCharacterProps(child(properties, 'a:defRPr'), context);
     return isEmpty(own) && isEmpty(character) ? undefined : { ...(!isEmpty(own) && { paragraph: own }), ...(!isEmpty(character) && { character }) };
   };
-  const base = level(child(element, 'a:defPPr'));
   const levels = Array.from({ length: 9 }, (_, i) => level(child(element, `a:lvl${i + 1}pPr`)));
   while (levels.length && levels.at(-1) === undefined) levels.pop();
-  return base || levels.length ? { ...(base && { base }), levels } : undefined;
+  // Office takes nothing from the defaults for all levels ([MS-OI29500] 2.1.1383), so they are only kept.
+  const all = child(element, 'a:defPPr'), extra = all && (all.children.length || Object.keys(all.attributes).length) ? keepXml(all, context) : undefined;
+  return extra || levels.length ? { levels, ...(extra && { extra }) } : undefined;
 }
 
 export function writeListStyle(style: ListStyle | undefined, name: string, context: WriteContext): XmlElement {
   const level = (value: TextLevel | undefined, element: string): XmlElement | undefined => value && writeParagraphProps(value.paragraph ?? {}, element, context,
     value.character && writeCharacterProps(value.character, 'a:defRPr', context));
-  return xml(name, null, level(style?.base, 'a:defPPr'), style?.levels.map((value, i) => level(value, `a:lvl${i + 1}pPr`)));
+  const { base, levels = [], extra } = style ?? {};
+  return xml(name, null,
+    extra && parseXml(restoreXml(extra, context)),
+    (base ? Array.from({ length: 9 }, (_, i) => mergeLevel(base, levels[i])) : levels).map((value, i) => level(value, `a:lvl${i + 1}pPr`)));
 }
 
 // ---- paragraphs ----

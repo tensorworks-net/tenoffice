@@ -9,7 +9,7 @@ import { readLook, writeLook } from './look.ts';
 import { readFrame } from './geometry.ts';
 import { readTable, writeTable } from './table.ts';
 import { readEffects, writeEffects } from './effects.ts';
-import { readCharacterProps, readParagraph, readText, writeCharacterProps, writeText } from './text.ts';
+import { readCharacterProps, readListStyle, readParagraph, readText, writeCharacterProps, writeListStyle, writeText } from './text.ts';
 
 const PART = '/ppt/slides/slide1.xml';
 const declared = ['a', 'a14', 'asvg', 'p', 'r', 'm'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
@@ -128,6 +128,15 @@ describe('text', () => {
 
 test('the end of a line within the text is a line break', () => { // as PowerPoint shows n828390_2
   expect(readParagraph(element('<a:p><a:r><a:t>Linux \r\n</a:t></a:r><a:r><a:t>Platform</a:t></a:r></a:p>'), contexts().read).content).toMatchObject([{ text: 'Linux \vPlatform' }]);
+});
+
+test('defaults for all levels mean nothing in a file, so ours are written into each', () => {
+  const xml = '<a:lstStyle><a:defPPr indent="12700"/><a:lvl1pPr algn="ctr"/></a:lstStyle>', { read, write } = contexts(), style = readListStyle(element(xml), read);
+  expect(style).toEqual({ levels: [{ paragraph: { align: 'center' } }], extra: '<a:defPPr indent="12700"/>' });
+  expect(serialize(writeListStyle(style, 'a:lstStyle', write))).toBe(xml);
+  const ours = serialize(writeListStyle({ base: { character: { size: 30 } }, levels: [undefined, { character: { bold: true } }] }, 'a:lstStyle', write));
+  expect(ours).toContain('<a:lvl1pPr><a:defRPr sz="3000"/></a:lvl1pPr><a:lvl2pPr><a:defRPr sz="3000" b="1"/></a:lvl2pPr><a:lvl3pPr><a:defRPr sz="3000"/></a:lvl3pPr>');
+  expect(ours).toMatch(/<a:lvl9pPr>.*<\/a:lstStyle>$/);
 });
 
 test('text that stays flat', () => {

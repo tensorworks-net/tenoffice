@@ -12,7 +12,7 @@ import { NEWER, USUAL, type Measures } from './measures.ts';
 export interface Automatic {
   readonly text: Color;
   readonly measures: Measures;
-  readonly fonts: { readonly all: CharacterProps; readonly title: CharacterProps; readonly axisTitle: CharacterProps; readonly axis?: CharacterProps; readonly legend?: CharacterProps; readonly label?: CharacterProps };
+  readonly fonts: Readonly<Record<'all' | 'title' | 'axisTitle', CharacterProps>> & Readonly<Partial<Record<'axis' | 'legend' | 'label', CharacterProps>>>;
   readonly axis: ShapeLook;
   readonly majorGridlines: ShapeLook;
   readonly minorGridlines: ShapeLook;

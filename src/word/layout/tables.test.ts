@@ -76,6 +76,12 @@ test('a merged cell reaches over the rows below, which grow for it if need be', 
   expect(rows[0]!.cells[0]).toMatchObject({ y: 0, height: 30 });
 });
 
+test('space between cells, and as much at the edges of the table', () => {
+  const [page] = places([table([30, 40], [['a', 'b'], ['c', 'd']], { cellSpacing: 2 }), end]);
+  expect(page).toEqual(['14,14 a', '42,14 b', '14,28 c', '42,28 d', '10,42 end']);
+  expect(places([table([20, 20], [['wwwwww', 'b']], { cellSpacing: 2, layout: 'auto' }), end])[0]!.slice(0, 2)).toEqual(['14,14 wwwwww', '48,14 b']);
+});
+
 test('text at the middle or bottom of a cell', () => {
   const cell = (verticalAlign: CellProps['verticalAlign']) => ({ text: 'x', props: { verticalAlign } });
   const row = { cells: [cell('top'), cell('center'), cell('bottom')], props: { height: { points: 30, rule: 'exactly' as const } } };

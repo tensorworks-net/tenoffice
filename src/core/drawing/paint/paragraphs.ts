@@ -1,6 +1,7 @@
 // Text of shapes and tables made ready for layout: list styles laid over one another, the bullets and numbers, colors
 // and theme fonts looked up. For slides, sheets and charts; Word has styles of its own.
 import { resolveColor, type Color } from '../../color.ts';
+import { mergeCharacter, mergeParagraph } from '../list-style.ts';
 import type { Line, ListStyle, TextField } from '../model.ts';
 import type { ThemeFont } from '../theme.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
@@ -50,24 +51,12 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
 
 // ---- styles over styles ----
 
-type Defined<T> = { [K in keyof T]?: T[K] };
-const over = <T extends object>(below: T, above: Defined<T> | undefined): T => (above ? { ...below, ...above } : below);
-
-const mergeCharacter = (below: CharacterProps, above: CharacterProps | undefined): CharacterProps => {
-  if (!above) return below;
-  const merged = { ...below, ...above, ...(above.font && { font: { ...below.font, ...above.font } }) };
-  if (above.color && !above.fill) delete (merged as { fill?: unknown }).fill; // the two are one property in the file
-  return merged;
-};
-
 export function cascadeCharacter(styles: readonly (ListStyle | undefined)[], level: number): CharacterProps {
   return styles.reduce<CharacterProps>((props, style) => mergeCharacter(mergeCharacter(props, style?.base?.character), style?.levels[level]?.character), {});
 }
 
 export function cascadeParagraph(styles: readonly (ListStyle | undefined)[], level: number, own: ParagraphProps): ParagraphProps {
-  const merge = (below: ParagraphProps, above: ParagraphProps | undefined): ParagraphProps =>
-    (above ? { ...over(below, above), ...(below.bullet && above.bullet && { bullet: { ...below.bullet, ...above.bullet } }) } : below);
-  return merge(styles.reduce<ParagraphProps>((props, style) => merge(merge(props, style?.base?.paragraph), style?.levels[level]?.paragraph), {}), own);
+  return mergeParagraph(styles.reduce<ParagraphProps>((props, style) => mergeParagraph(mergeParagraph(props, style?.base?.paragraph), style?.levels[level]?.paragraph), {}), own);
 }
 
 // ---- characters ----

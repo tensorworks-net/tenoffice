@@ -235,3 +235,12 @@ test('the shapes on a chart stay when the next sheet has a drawing, and controls
   const boxes = written.names.filter((name) => name.endsWith('.vml')).map((name) => decodeXml(written.data(name)!));
   expect(boxes.map((text) => [text.includes('button'), text.includes('Note')])).toEqual(expect.arrayContaining([[true, false], [false, true]]));
 });
+
+test('texts that Excel has no room for are cut, and that is told', async () => {
+  const messages: string[] = [], long = 'x'.repeat(40_000);
+  const book = withGrid((grid) => grid.cell(0, 0, { value: long }), { validations: [{ type: 'any', ranges: 'A1', formulas: [], prompt: { show: true, title: long, message: 'fine' } }] });
+  const { sheets: [sheet] } = await xlsx.read!(await xlsx.write!(book, { onWarning: ({ message }) => messages.push(message) }));
+  expect(sheet!.grid.cell(0, 0)?.value).toHaveLength(32_767);
+  expect(sheet!.validations?.[0]?.prompt).toEqual({ show: true, title: 'x'.repeat(32), message: 'fine' });
+  expect(messages).toHaveLength(2);
+});

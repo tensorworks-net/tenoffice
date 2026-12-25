@@ -139,13 +139,13 @@ export function drawSunburst(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const branches = branchesOf(view), places = placesOf(branches), rings = depthOf(branches), total = branches.reduce((sum, { size }) => sum + size, 0);
   if (!rings || !total) return [];
   const center = [area.x + area.width / 2, area.y + area.height / 2] as const, radius = Math.min(area.width, area.height) / 2, ring = radius / (rings + 1);
-  const items: Item[] = [];
+  const items: Item[] = [], box: Rect = { x: center[0] - radius, y: center[1] - radius, width: 2 * radius, height: 2 * radius };
   const draws = (parts: readonly Branch[], start: number, level: number, top?: number): void => {
     let from = start;
     for (const branch of parts) {
       const to = from + (branch.size / total) * 360, inner = radius - (rings - level) * ring, place = top ?? places.get(branch)!;
       if (branch.name) {
-        const drawn = draw(kit, ringPath(center, inner, inner + ring, from, to), lookOf(view, place, branches.length, branch, kit), { box: { x: center[0] - radius, y: center[1] - radius, width: 2 * radius, height: 2 * radius } });
+        const drawn = draw(kit, ringPath(center, inner, inner + ring, from, to), lookOf(view, place, branches.length, branch, kit), { box });
         items.push(...tagged([...drawn, ...ringLabel(wordsOf(view, branch, kit), inner, from, to)], { element: 'series', series: view.index, point: branch.index }));
       }
       draws(branch.children, from, level + 1, place);

@@ -48,7 +48,7 @@ export interface Size { readonly width: number; readonly height: number }
 const u32 = ({ data }: OleRecord, at = 0): number => (at + 4 <= data.length ? new DataView(data.buffer, data.byteOffset).getUint32(at, true) : 0);
 
 const FIRST_ID = 2147483648;
-const latin = (style: ListStyle): string | undefined => (style.levels[0]?.character?.font as FontNames | undefined)?.latin;
+const latin = (style: ListStyle | undefined): string | undefined => (style?.levels[0]?.character?.font as FontNames | undefined)?.latin;
 
 export function readMasterStyles(list: readonly OleRecord[], deck: Pick<Deck, 'style'>): Styles {
   return readStyles(list, added(list, 9), added(list, 10), deck.style);
@@ -106,7 +106,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
 
   for (const [i, { id: number, list }] of kept.entries()) {
     const id = ids[i]!, styles = readMasterStyles(list, deck), scheme = readScheme(list) ?? DEFAULT_SCHEME;
-    const text = { ...textStylesOf(styles, deck), ...readRoundTripStyles(list, deck.pictures) };
+    const text = readRoundTripStyles(list, deck.pictures) ?? textStylesOf(styles, deck);
     const theme = readRoundTripTheme(list, deck.pictures) ?? themeOf(scheme, stringAt(list, 2) || 'Default Design', latin(text.titleStyle), latin(text.bodyStyle));
     const themeId = `theme${order.length + 1}`;
     themes[themeId] = theme;

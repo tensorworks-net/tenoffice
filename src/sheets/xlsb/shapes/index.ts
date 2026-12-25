@@ -1,6 +1,7 @@
 // Which records a part can have, by what its first one is.
 import { Shapes, type Shape } from '../tree.ts';
 import { METADATA_SHAPES } from './metadata.ts';
+import { PIVOT_CACHE_SHAPES, PIVOT_TABLE_SHAPES } from './pivots.ts';
 import { CONDITION_SHAPES, FILTER_SHAPES, VALIDATION_SHAPES } from './rules.ts';
 import { SHEET } from './sheet.ts';
 import { COMMENT_SHAPES, STRING_SHAPES, STYLE_SHAPES } from './styles.ts';
@@ -12,6 +13,7 @@ const SKIPPED = [[37, 38], [554, 555], [594, 595]] as const;
 
 const PARTS: readonly (readonly Shape[])[] = [
   WORKBOOK, STYLE_SHAPES, [...SHEET, ...CONDITION_SHAPES, ...VALIDATION_SHAPES, ...FILTER_SHAPES, ...SPARKLINE_SHAPES], STRING_SHAPES, COMMENT_SHAPES, [...TABLE_SHAPES, ...FILTER_SHAPES], METADATA_SHAPES,
+  [...PIVOT_TABLE_SHAPES, ...FILTER_SHAPES], PIVOT_CACHE_SHAPES,
 ];
 const byRecord = new Map<number, Shapes>(), byName = new Map<string, Shapes>();
 for (const list of PARTS) {

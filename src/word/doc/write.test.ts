@@ -191,6 +191,20 @@ it('writes shapes that share a text', () => {
   expect(made.map(({ textFlow, text: own }) => [textFlow.part, own && words(own)])).toEqual([[1, undefined], [0, ['shared']]]);
   expect(made[0]!.textFlow.id).toBe(made[1]!.textFlow.id);
 });
+it('writes symbols, and reads those of Unicode as characters in that font', () => {
+  const data = write(createDocument(text(paragraph([run('\uf0a7', { font: { symbol: 'Wingdings' } })])))), at = Buffer.from(data).indexOf(Buffer.from([0xa7, 0xf0]));
+  expect(inlines(read(data))).toMatchObject([{ text: '\uf0a7', props: { font: { symbol: 'Wingdings' } } }]);
+  data.set([0xc4, 0x03], at);
+  expect(inlines(read(data))).toMatchObject([{ text: 'τ', props: { font: { latin: 'Wingdings', other: 'Wingdings' } } }]);
+});
+it('writes the text of each box that begins a flow, though a copied box has the same id', () => {
+  const box = (id: string, part: number, content?: string): Inline => embed({
+    type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(content && { text: text(content) }) },
+    anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' },
+  });
+  const made = inlines(trip([paragraph([box('1', 0, 'one'), box('2', 0, 'two'), box('3', 1)])])).map((own) => (own.embed as unknown as { drawing: { textFlow?: { part: number }; text?: RichText } }).drawing);
+  expect(made.map(({ textFlow, text: own }) => [textFlow?.part, own && words(own)])).toEqual([[undefined, ['one']], [0, ['two']], [1, undefined]]);
+});
 it('writes the drawings of a header once for each section that has it', () => {
   const headers = { default: 'h' }, { headers: made } = trip([paragraph('one', { section: { width: 400, height: 500, headers } } as never), 'two'], {
     section: { ...createDocument().section, headers }, headers: { h: text(paragraph([embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } })])) }, media,
@@ -251,6 +265,19 @@ it('writes smart tags, in each other too', () => {
   expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
 });
 
+// [MS-OFFCRYPTO] 2.3.7.4 to 2.3.7.6, worked out for the password "pass".
+const KEY = 0x7910cb83, ARRAY = Buffer.from('300cb105d543f7e1f743d4fc08e38fbc', 'hex');
+it('opens files that were only obfuscated', () => {
+  const file = readCfb(write(createDocument(text('Not much of a secret')))), obfuscate = (stream: Uint8Array, plain = 0): Uint8Array =>
+    stream.map((byte, i) => (i < plain || byte === 0 || byte === ARRAY[i % 16] ? byte : byte ^ ARRAY[i % 16]!));
+  const main = readStream(file, 'WordDocument')!.slice(), view = new DataView(main.buffer);
+  view.setUint16(10, view.getUint16(10, true) | 0x8100, true);
+  view.setUint32(14, KEY, true);
+  const data = writeCfb({ entries: [['WordDocument', obfuscate(main, 68)], ['1Table', obfuscate(readStream(file, '1Table')!)]] });
+  expect(Buffer.from(data).includes(Buffer.from('secret', 'utf16le'))).toBe(false);
+  expect(words(read(data, { password: 'pass' }).body)).toEqual(['Not much of a secret']);
+  expect(() => read(data, { password: 'word' })).toThrow(/password/i);
+});
 it('protects everything with a password but macros, of which it warns', async () => {
   const image = { type: 'image', media: 'p' }, book = writeCfb({ entries: [['Workbook', new TextEncoder().encode('secret sheet')]] }), vba = writeCfb({ entries: [['VBA', { entries: [['dir', new Uint8Array(4)]] }]] });
   const object = embed({ type: 'drawing', drawing: { type: 'object', id: '1', frame: { x: 0, y: 0, width: 40, height: 30 }, program: 'Excel.Sheet.8', data: 'o', image } });

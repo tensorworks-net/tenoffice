@@ -46,7 +46,7 @@ for job in json.load(sys.stdin):
     if "glyf" in tt or "CFF " in tt:                                 # not so in fonts of pictures
         glyphs = tt.getGlyphSet(); names = tt.getGlyphOrder()
         for g in job["outlines"]:
-            pen = ControlBoundsPen(glyphs); area = AreaPen(glyphs); glyphs[names[g]].draw(pen); glyphs[names[g]].draw(area)
+            pen = ControlBoundsPen(glyphs, ignoreSinglePoints=True); area = AreaPen(glyphs); glyphs[names[g]].draw(pen); glyphs[names[g]].draw(area)
             outlines.append([list(pen.bounds) if pen.bounds else None, area.value])
     out.append({"results": results, "outlines": outlines})
 json.dump(out, sys.stdout)

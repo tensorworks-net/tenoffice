@@ -39,7 +39,9 @@ export function readMetro(blob: Uint8Array, pictures: ArtPictures, textBox?: (co
   }
 }
 
-function read(root: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
+function read(given: XmlElement, context: ReadContext, depth = 0): Drawing | undefined {
+  const root = given.name === 'mc:AlternateContent' ? alternative(given) : given;
+  if (!root) return undefined;
   if (localName(root) === 'E2oFrame') return readFrameDrawing({ ...root, name: 'p:graphicFrame' }, context); // the same under another name
   const found = readDrawing(root, context);
   if (found) return found;

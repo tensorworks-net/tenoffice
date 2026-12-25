@@ -1,7 +1,6 @@
 // Draws waterfalls and box plots, whose numbers newer.ts has worked out.
 import type { Color } from '../../color.ts';
-import type { Item } from '../../paint/scene.ts';
-import { rectPath } from '../../paint/scene.ts';
+import { rectPath, type Item, type PathData } from '../../paint/scene.ts';
 import type { Space } from './axes.ts';
 import { barBox, barsOf, drawBars, slots } from './bars.ts';
 import type { PlotView } from './data.ts';
@@ -22,6 +21,7 @@ export function drawWaterfall(plot: PlotView, space: Space, kit: Kit): Item[] {
   return [...drawBars(plot, space, kit), ...(joined.length ? [together(joined, { element: 'seriesLines', plot: plot.plot.id })] : [])];
 }
 
+const cross = (x: number, y: number): PathData => [...segment(x - CROSS, y - CROSS, x + CROSS, y + CROSS), ...segment(x + CROSS, y - CROSS, x - CROSS, y + CROSS)];
 const DOT = 2, CAP = 1 / 3, CROSS = 3;                  // an outlier's radius, how wide a whisker's end is, of the box, and how far the mark of the mean reaches
 
 export function drawBoxes(plot: PlotView, space: Space, kit: Kit): Item[] {
@@ -43,7 +43,7 @@ export function drawBoxes(plot: PlotView, space: Space, kit: Kit): Item[] {
         ...draw(kit, segment(x, y(box.first), x, y(box.low)), line, { fill: false }), ...across(box.low, CAP),
         ...draw(kit, rectPath(area), combine(look, { line: line.line! }), { box: area }), ...across(box.median, 1),
         ...dots.flatMap((value) => draw(kit, circle(x, y(value), DOT), dot)),
-        ...(series.meanMarker === false ? [] : draw(kit, [...segment(x - CROSS, y(box.mean) - CROSS, x + CROSS, y(box.mean) + CROSS), ...segment(x + CROSS, y(box.mean) - CROSS, x - CROSS, y(box.mean) + CROSS)], line, { fill: false })),
+        ...(series.meanMarker === false ? [] : draw(kit, cross(x, y(box.mean)), line, { fill: false })),
       ], source);
     });
     const means = series.meanLine && middles.length > 1 ? draw(kit, middles.map(([mx, my], j) => [j ? 'L' : 'M', mx, my] as const), kit.auto.line(view.series.index, plot.series.length), { fill: false }) : [];

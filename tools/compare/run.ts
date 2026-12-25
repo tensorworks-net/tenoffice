@@ -22,14 +22,14 @@ import { hasReference } from './reference.ts';
 import { contactSheet, details, keep, previous, summary, worstPage } from './report.ts';
 import { sample } from './sample.ts';
 
-export interface RunOptions extends PoolOptions {
+interface RunOptions extends PoolOptions {
   readonly pictures: number;               // of how many pages the looks are compared
   readonly progress?: (done: number, of: number) => void;
 }
 
 const fileOf = ({ sha256, path, password }: CorpusDocument) => ({ sha256, password, path: join(LAB, 'corpus', path) });
 
-export async function measureAll(documents: readonly CorpusDocument[], { pictures, progress, ...options }: RunOptions): Promise<Result[]> {
+async function measureAll(documents: readonly CorpusDocument[], { pictures, progress, ...options }: RunOptions): Promise<Result[]> {
   const results: Result[] = [];
   await runTasks(documents.map((document) => ({ type: 'measure', file: fileOf(document), path: document.path, format: document.format, pictures })), options, (task, answer) => {
     if (task.type !== 'measure') return;
@@ -106,4 +106,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (import.meta.main) await main();
+await main();

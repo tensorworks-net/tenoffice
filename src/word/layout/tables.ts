@@ -8,8 +8,8 @@ import type { Note } from '../model.ts';
 import type { Context } from './context.ts';
 import { rowEdgeWidths } from './borders.ts';
 import { breaksBefore, keepsWithNext, layStory, type Flowed, type Stop } from './flow.ts';
-import type { CellFormat, PageFacts, TableFormat } from './format.ts';
-import { columnEdges, gridCells, tableWidth, type GridCell, type TableGrid } from './grid.ts';
+import type { CellFormat, Edges, PageFacts, TableFormat } from './format.ts';
+import { columnCount, columnEdges, gridCells, tableWidth, type GridCell, type TableGrid } from './grid.ts';
 import { turnMatrix, turnOf } from './turn.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
 
@@ -27,7 +27,7 @@ export function measureTable(context: Context, format: TableFormat, available: n
   const cells = gridCells(format.table);
   let grid: TableGrid = { edges: columnEdges(format, available), cells };
   if (format.props.layout !== 'fixed' && wordsAreBroken(context, format, grid, facts)) {
-    grid = { edges: columnEdges(format, available, (row, cell) => contentWidth(context, format.rows[row]!.cells[cell]!, facts)), cells };
+    grid = { edges: fittedEdges(context, format, available, facts), cells };
   }
   const width = grid.edges.at(-1)!, edges = rowEdgeWidths(format, context.source.formatter.sheet.colors);
   return { format, grid, x: tableLeft(context, format, available, width), width, edges,
@@ -51,10 +51,20 @@ const countHeaders = ({ rows }: TableFormat): number => {
 
 // ---- cells ----
 
-export const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =>
+const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =>
   grid.edges[Math.min(column + span, grid.edges.length - 1)]! - grid.edges[column]!;
 
-const inset = (format: TableFormat, row: number): number => format.rows[row]!.props.cellSpacing ?? format.props.cellSpacing ?? 0;
+// The space around a cell. Between two cells it is that of both, and at the edges of the table Word leaves as much.
+function spaceAround({ rows, props }: TableFormat, { column, span, rows: covered }: GridCell, row: number, columns: number): Edges {
+  const one = rows[row]!.props.cellSpacing ?? props.cellSpacing ?? 0, two = 2 * one;
+  if (!one) return NO_SPACE;
+  const start = column ? one : two, end = column + span < columns ? one : two;
+  return { top: row ? one : two, bottom: row + covered < rows.length ? one : two, left: props.rtl ? end : start, right: props.rtl ? start : end };
+}
+const NO_SPACE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
+
+const spaceIn = (format: TableFormat, grid: TableGrid, row: number, cell: number): Edges =>
+  spaceAround(format, grid.cells[row]![cell]!, row, grid.edges.length - 1);
 
 const sumOf = (heights: readonly number[]): number => heights.reduce((sum, height) => sum + height, 0);
 
@@ -62,10 +72,12 @@ const sumOf = (heights: readonly number[]): number => heights.reduce((sum, heigh
 // them no higher itself, unless there is no other text in a row.
 function textWidth(context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts,
   heights?: readonly number[]): number {
-  const { margins } = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!;
-  const own = format.rows[row]!.cells[cell]!;
-  if (!turnOf(own.props.direction)) return Math.max(cellWidth(grid, place) - margins.left - margins.right - 2 * inset(format, row), 1);
-  if (heights) return Math.max(sumOf(heights.slice(row, row + place.rows)) - margins.top - margins.bottom, 1);
+  const own = format.rows[row]!.cells[cell]!, { margins } = own, place = grid.cells[row]![cell]!;
+  const space = spaceIn(format, grid, row, cell);
+  if (!turnOf(own.props.direction)) {
+    return Math.max(cellWidth(grid, place) - margins.left - margins.right - space.left - space.right, 1);
+  }
+  if (heights) return Math.max(sumOf(heights.slice(row, row + place.rows)) - margins.top - margins.bottom - space.top - space.bottom, 1);
   return storyWidth(context, own, facts).max + 0.1;
 }
 
@@ -82,14 +94,15 @@ function rowHeights(context: Context, format: TableFormat, grid: TableGrid, edge
   const merged: { readonly last: number; readonly first: number; readonly height: number }[] = [];
   for (const [r, { props, cells }] of format.rows.entries()) {
     if (props.hidden) { heights.push(0); continue; }
-    const last = r === format.rows.length - 1 ? edges[r + 1]! : 0, around = edges[r]! + last + 2 * inset(format, r);
+    const last = r === format.rows.length - 1 ? edges[r + 1]! : 0, around = edges[r]! + last;
     let height = 0;
     const upright = cells.some((cell, c) => grid.cells[r]![c]!.rows === 1 && !turnOf(cell.props.direction));
     for (const [c, cell] of cells.entries()) {
       const place = grid.cells[r]![c]!;
       if (!place.rows || (props.height?.rule === 'exactly' && place.rows === 1)
         || (turnOf(cell.props.direction) && (upright || props.height || place.rows > 1))) continue;
-      const need = neededHeight(cell, contentOf(context, format, grid, r, c, facts).fragment) + around;
+      const { top, bottom } = spaceIn(format, grid, r, c);
+      const need = neededHeight(cell, contentOf(context, format, grid, r, c, facts).fragment) + top + bottom + around;
       if (place.rows > 1) merged.push({ first: r, last: r + place.rows - 1, height: need });
       else height = Math.max(height, need);
     }
@@ -133,6 +146,16 @@ function breaksWord({ lines }: ParagraphLayout): boolean {
   });
 }
 
+// The columns' edges as the content of the cells wants them.
+function fittedEdges(context: Context, format: TableFormat, available: number, facts: PageFacts): readonly number[] {
+  const cells = gridCells(format.table), columns = columnCount(format.table, cells);
+  return columnEdges(format, available, (row, cell) => {
+    const { min, max } = contentWidth(context, format.rows[row]!.cells[cell]!, facts);
+    const { left, right } = spaceAround(format, cells[row]![cell]!, row, columns);
+    return { min: min + left + right, max: max + left + right };
+  });
+}
+
 export function contentWidth(context: Context, cell: CellFormat, facts: PageFacts): ContentWidth {
   const { margins, props } = cell, around = margins.left + margins.right, { min, max } = storyWidth(context, cell, facts);
   if (turnOf(cell.props.direction)) { // the lines stand side by side
@@ -151,7 +174,7 @@ function storyWidth(context: Context, { story }: CellFormat, facts: PageFacts): 
       min = Math.max(min, widths.min);
       max = Math.max(max, widths.max);
     } else if (format.kind === 'table') {
-      const edges = columnEdges(format, 0, (row, inner) => contentWidth(context, format.rows[row]!.cells[inner]!, facts));
+      const edges = fittedEdges(context, format, 0, facts);
       const own = Math.max(edges.at(-1)!, tableWidth(format, 0) ?? 0);
       min = Math.max(min, own);
       max = Math.max(max, own);
@@ -191,10 +214,11 @@ export function layTable(room: TableRoom): LaidTable | undefined {
   let y = 0, next: LaidTable['next'], stop: Stop | undefined;
 
   const cellAt = (row: number, cell: number, top: number, height: number, content: StoryFragment): CellFragment => {
-    const own = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!, width = cellWidth(grid, place), space = inset(format, row);
+    const own = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!, width = cellWidth(grid, place);
+    const space = spaceIn(format, grid, row, cell);
     const left = format.props.rtl ? measured.width - grid.edges[place.column]! - width : grid.edges[place.column]!;
-    const turn = turnOf(own.props.direction), box = { x: left + space, y: top + space, width: width - 2 * space,
-      height: height - 2 * space };
+    const turn = turnOf(own.props.direction), box = { x: left + space.left, y: top + space.top,
+      width: width - space.left - space.right, height: height - space.top - space.bottom };
     // The margins as the text sees them: before its lines, above the first of them, and both of those across the lines.
     const above = own.margins.top + edges[row]!, { left: before, right: after, bottom: below } = own.margins;
     const [start, first, across] = turn === 90 ? [above, after, before + after] : turn === 270 ? [below, before, before + after]
@@ -217,8 +241,8 @@ export function layTable(room: TableRoom): LaidTable | undefined {
       const content = rest?.from ? layCell(row, c, Infinity, rest.from).fragment : contentOf(context, format, grid, row, c, facts,
         measured.rows).fragment;
       cells.push({ cell: c, content });
-      if (!turnOf(format.rows[row]!.cells[c]!.props.direction)) height = Math.max(height,
-        neededHeight(format.rows[row]!.cells[c]!, content) + 2 * inset(format, row));
+      const own = format.rows[row]!.cells[c]!, space = spaceIn(format, grid, row, c);
+      if (!turnOf(own.props.direction)) height = Math.max(height, neededHeight(own, content) + space.top + space.bottom);
     }
     return { cells, height: continued ? height + edges[row]! + (row === count - 1 ? edges[count]! : 0) : measured.rows[row]! };
   };
@@ -249,13 +273,14 @@ export function layTable(room: TableRoom): LaidTable | undefined {
       const rest = continued ? rests.get(key(row, c)) : undefined, { margins } = cells[c]!;
       if (rest && !rest.from) { left.push(rest); parts.push({ cell: c, content: nothing(format, row, c, 1) }); continue; }
       if (turnOf(cells[c]!.props.direction)) return false;
-      const own = room - edges[row]! - margins.top - margins.bottom - 2 * inset(format, row);
+      const space = spaceIn(format, grid, row, c), around = margins.top + margins.bottom + space.top + space.bottom;
+      const own = room - edges[row]! - around;
       const flowed = layCell(row, c, Math.max(own, 0), rest?.from, !forced);
       const lines = flowed.fragment.blocks.some((block) => block.type !== 'empty');
       if (!forced && (flowed.bottom > own + 0.05 || (!lines && flowed.next))) return false;
       parts.push({ cell: c, content: flowed.fragment });
       left.push({ row, cell: c, ...(flowed.next && { from: flowed.next }) });
-      height = Math.max(height, flowed.bottom + margins.top + margins.bottom + 2 * inset(format, row));
+      height = Math.max(height, flowed.bottom + around);
     }
     if (!left.some((rest) => rest.from)) return false;
     height = Math.min(Math.max(height + edges[row]!, continued ? 0 : leastHeight(props, edges[row]!)),

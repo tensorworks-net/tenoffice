@@ -1,5 +1,4 @@
-// The text of a cell in lines: wrapped, rich, or with letters one below the other. The shared text engine breaks the lines;
-// how high they are is Excel's affair.
+// The text of a cell in lines, wrapped or rich. The shared text engine breaks the lines; how high they are is Excel's affair.
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Item, Paint, Scene } from '../../core/paint/scene.ts';
 import { layoutParagraph, paintLines, type LayoutInline, type LayoutParagraph, type Line } from '../../core/text/layout.ts';
@@ -66,29 +65,4 @@ function asInCells(line: Line, top: number, look: Look, fonts: Fonts): Line {
     ...line, top, height: above + below, baseline: above,
     fragments: line.fragments.map((fragment) => ({ ...fragment, y: fragment.y + moved, baseline: fragment.baseline + moved })),
   };
-}
-
-// Letters one below the other, each in the middle; a line break begins another column to the right.
-export function stackedBlock(text: string, look: Look, looks: Looks, height: number): TextBlock {
-  const { fonts } = looks, { font, text: style, line } = look, step = line.height;
-  const most = Math.max(1, Math.floor(height / step + 0.01)), columns: string[][] = [];
-  for (const part of text.split('\n')) {
-    const letters = Array.from(part);
-    if (look.wrap) for (let i = 0; i < Math.max(letters.length, 1); i += most) columns.push(letters.slice(i, i + most));
-    else columns.push(letters);
-  }
-  const widths = columns.map((letters) => Math.max(0, ...letters.map((letter) => fonts.width(letter, font))));
-  const rows = Math.max(...columns.map(({ length }) => length));
-  const lines = Array.from({ length: rows }, (_, row) => {
-    let x = 0;
-    const scene = columns.flatMap((letters, i): Item[] => {
-      const letter = letters[row], left = x;
-      x += widths[i]!;
-      if (letter === undefined || letter === ' ') return [];
-      const width = fonts.width(letter, font);
-      return [{ type: 'text', x: left + (widths[i]! - width) / 2, y: row * step + line.ascent, text: letter, font, fill: style.fill, width }];
-    });
-    return { top: row * step, height: step, scene };
-  });
-  return { width: widths.reduce((sum, width) => sum + width, 0), height: rows * step, lines };
 }

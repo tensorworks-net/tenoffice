@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { apply } from '../../core/document/op.ts';
-import { isParagraph, plainText, type Inline, type RichText } from '../../core/text/text.ts';
+import { embedded, isParagraph, paragraph, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
+import { createDocument } from '../create.ts';
 import { readPackage } from './read.ts';
 import { bodyOf, documentOf, fileOf, partOf } from './testing.ts';
 
@@ -58,6 +59,12 @@ test('markers between paragraphs go into the next one, and those at the end into
 test('starts without an end, ends without a start and names that are taken do no harm', () => {
   const document = documentOf(p(`<w:bookmarkEnd w:id="1"/>${r('a')}<w:bookmarkStart w:id="1" w:name="x"/>${r('b')}<w:bookmarkStart w:id="2" w:name="X"/>${r('c')}<w:bookmarkEnd w:id="2"/>`));
   expect(outline(document)).toBe('a[bookmarkStart][bookmarkEnd]bc');
+});
+
+test('a bookmark that does not end takes no name from one that does', () => {
+  const mark = (type: string, id: string, name?: string): Inline => embedded({ type, id, ...(name && { name }) } as WordEmbed);
+  const text = [mark('bookmarkStart', '1', 'x'), mark('bookmarkStart', '2', 'x'), run('a'), mark('bookmarkEnd', '2')];
+  expect(bodyOf(createDocument([paragraph(text)]))).toBe(p(`<w:bookmarkStart w:id="1" w:name="x"/>${r('a')}<w:bookmarkEnd w:id="1"/>`));
 });
 
 // ---- fields ----

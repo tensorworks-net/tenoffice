@@ -1,8 +1,9 @@
 // Our first slides beside the pictures that PowerPoint itself saved of them in its files: small ones, but the only word we
 // have from it on colors, gradients, effects and WordArt. `./dev long node tools/drawing/thumbnails.ts [part of a path]…
-// [--every 1] [--width 300] [--worst 60] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least first, and draws so
-// many of these pairs in one picture, ours on the left. A thumbnail may be older than its file: programs that change a file
-// later leave it as it was.
+// [--every 1] [--width 300] [--worst 48] [--out ../tmp/thumbnails.jpg]` says how alike they are, the least first, and draws so
+// many of these pairs, ours on the left, 24 in a picture: thumbnails.jpg, thumbnails-2.jpg… A thumbnail may be older than
+// its file: programs that change a file later leave it as it was.
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -10,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import { Package } from '../../src/core/package/opc.ts';
 import { textContent } from '../../src/core/package/xml.ts';
+import { isZip } from '../../src/core/package/zip.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import { likeness } from '../compare/pictures.ts';
@@ -18,9 +20,9 @@ import { canvas, decodeImage, newCanvas } from '../environment.ts';
 import { labFonts } from '../lab-fonts.ts';
 
 const { values, positionals: names } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '60' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
+  every: { type: 'string', default: '1' }, width: { type: 'string', default: '300' }, worst: { type: 'string', default: '48' }, out: { type: 'string', default: '../tmp/thumbnails.jpg' },
 } });
-const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2;
+const root = join(homedir(), 'tenoffice/corpus'), width = Number(values.width), GAP = 4, LABEL = 14, SHARP = 2, PER_SHEET = 24;
 const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // these pictures have Office's lines, not LibreOffice's
 
 type Drawable = ReturnType<typeof canvas>['canvas'];
@@ -45,8 +47,12 @@ async function firstSlide(data: Uint8Array, name: string): Promise<Drawable | un
   return sheet;
 }
 
+const seen = new Set<string>();            // the corpus has some files several times
 async function pairOf(name: string): Promise<Pair | undefined> {
-  const data = new Uint8Array(readFileSync(join(root, name))), thumbnail = thumbnailOf(data), ours = thumbnail && await firstSlide(data, name);
+  const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
+  if (!isZip(data) || seen.has(hash)) return undefined;
+  seen.add(hash);
+  const thumbnail = thumbnailOf(data), ours = thumbnail && await firstSlide(data, name);
   if (!ours) return undefined;
   const height = Math.round(ours.height / SHARP), { canvas: picture, context } = canvas(2 * width + GAP, height + LABEL);
   const put = (image: unknown, x: number) => {
@@ -77,13 +83,18 @@ for (const { name, like } of pairs) console.log(like.toFixed(3), name);
 console.log(`${pairs.length} pairs, on average ${(pairs.reduce((sum, { like }) => sum + like, 0) / (pairs.length || 1)).toFixed(3)}`);
 
 // Two pairs beside each other, as many rows as it takes.
-const shown = await Promise.all(pairs.slice(0, Number(values.worst)).map(({ picture }) => loadImage(picture)));
-const rows = shown.flatMap((_, i) => (i % 2 ? [] : [shown.slice(i, i + 2)]));
-const heights = rows.map((row) => Math.max(...row.map(({ height }) => height)) + 2 * GAP);
-const { canvas: all, context } = canvas(4 * width + 6 * GAP, heights.reduce((sum, height) => sum + height, 0));
-let y = 0;
-for (const [i, row] of rows.entries()) {
-  row.forEach((picture, column) => context.drawImage(picture as never, column * (2 * width + 5 * GAP), y));
-  y += heights[i]!;
+async function sheet(some: readonly Pair[], file: string): Promise<void> {
+  const shown = await Promise.all(some.map(({ picture }) => loadImage(picture)));
+  const rows = shown.flatMap((_, i) => (i % 2 ? [] : [shown.slice(i, i + 2)]));
+  const heights = rows.map((row) => Math.max(...row.map(({ height }) => height)) + 2 * GAP);
+  const { canvas: all, context } = canvas(4 * width + 6 * GAP, heights.reduce((sum, height) => sum + height, 0));
+  let y = 0;
+  for (const [i, row] of rows.entries()) {
+    row.forEach((picture, column) => context.drawImage(picture as never, column * (2 * width + 5 * GAP), y));
+    y += heights[i]!;
+  }
+  writeFileSync(file, all.toBuffer('image/jpeg'));
 }
-writeFileSync(values.out, all.toBuffer('image/jpeg'));
+
+const worst = pairs.slice(0, Number(values.worst));
+for (let i = 0; i < worst.length; i += PER_SHEET) await sheet(worst.slice(i, i + PER_SHEET), i ? values.out.replace(/(?=\.\w+$)/, `-${i / PER_SHEET + 1}`) : values.out);

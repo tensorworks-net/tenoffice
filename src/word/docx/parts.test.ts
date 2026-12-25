@@ -1,6 +1,6 @@
 // The parts beside the text: what is in the model comes back from the file, and what is only in the file is kept.
 import { expect, test } from 'vitest';
-import { richText, type Paragraph } from '../../core/text/text.ts';
+import { paragraph, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
 import type { ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
 import { readPackage } from './read.ts';
@@ -54,6 +54,24 @@ test('lists, with a picture for a bullet and levels of their own', () => {
 test('what is kept of an OpenDocument file does not get into one of Word', () => {
   const { section, styles } = again({ section: { ...LETTER, extra: '<style:master-page style:name="A"/>' }, styles: { A: { type: 'paragraph', name: 'A', extra: '<style:style style:name="A"/><w:hidden/>' } } });
   expect([section.extra, styles['A']!.extra]).toEqual([undefined, '<w:hidden/>']);
+});
+
+test('what other formats say and Word does not', () => {
+  const { section, fonts, settings } = again({
+    section: { ...LETTER, footnotes: { position: 'pageBottom' }, endnotes: { position: 'pageBottom', format: 'lowerRoman' } }, fonts: { Old: { charset: '100' }, Symbol: { charset: '02' } },
+    settings: { defaultTabSize: 36, compatibility: {}, math: '<m:mathPr><m:wrapRight m:val="0"/><m:wrapIndent m:val="1440"/><m:naryLim m:val="subSup"/><m:mathFont m:val="Cambria Math"/></m:mathPr>' },
+  });
+  expect([section.footnotes, section.endnotes]).toEqual([{ position: 'pageBottom' }, { format: 'lowerRoman' }]);
+  expect(fonts).toEqual({ Old: {}, Symbol: { charset: '02' } });
+  expect(settings.math).toMatch(/^<m:mathPr[^>]*><m:mathFont[^>]*><m:wrapIndent[^>]*><m:naryLim/);
+});
+
+test('sides of the page, and colors that the highlighter does not have', () => {
+  const rtl: Style = { type: 'paragraph', name: 'Hebrew', paragraph: { rtl: true } }, pen = (rgb: string) => ({ highlight: { rgb } });
+  const paragraphs = [paragraph([run('a', pen('FFFF00'))], { align: 'left' }), paragraph([run('b', pen('FAEBA4'))], { align: 'left', style: 'Hebrew' }), paragraph([], { align: 'right', style: 'Hebrew' })];
+  const blocks = readPackage(written(createDocument(paragraphs, { styles: { Hebrew: rtl } }))).body.blocks as readonly Paragraph[];
+  expect(blocks.map(({ props }) => props.align)).toEqual(['start', 'end', 'start']);
+  expect(blocks.map(({ content: [first] }) => first?.props)).toEqual([pen('FFFF00'), { highlight: { auto: true }, shading: { fill: { rgb: 'FAEBA4' } } }, undefined]);
 });
 
 test('a hairline is as thin as Word has lines', () => {

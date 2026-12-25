@@ -3,7 +3,7 @@ import type { ColorMap, ThemeSlot } from '../../core/drawing/theme.ts';
 import type { ThemeColorName } from '../../core/color.ts';
 import { fromTwips } from '../../core/units.ts';
 import { escapeCharacters, unescapeCharacters } from '../../core/package/xstring.ts';
-import { elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { elements, isElement, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { NoteProps, Settings, WordDocument } from '../model.ts';
 import { flag, ignored, isOn, property, readProps, value, words, writeChildren, writeFlag, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
@@ -131,7 +131,11 @@ const SETTINGS: Codecs<Settings> = {
   'w:rsids': nothing,
   'm:mathPr': property('math', (element, context) => keepRaw(element, context), (math, _, context) => {
     const [props] = restoreRaw(math, context).filter(isElement);
-    return props && { ...props, children: [...elements(props)].sort((a, b) => MATH.indexOf(a.name) - MATH.indexOf(b.name)) };
+    if (!props) return undefined;
+    const all = [...elements(props)].sort((a, b) => MATH.indexOf(a.name) - MATH.indexOf(b.name)), right = all.find(({ name }) => name === 'm:wrapRight');
+    // Lines that are broken go to the right or have an indent, not both.
+    const other = right && (isOn(right.attributes['m:val']) ? 'm:wrapIndent' : 'm:wrapRight');
+    return { ...props, children: all.filter(({ name }) => name !== other || !all.some((one) => one.name === 'm:wrapIndent')) };
   }),
   'w:uiCompat97To2003': null,              // was taken out of the standard, but Word goes on writing it
   ...later('attachedSchema'),

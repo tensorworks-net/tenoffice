@@ -66,7 +66,7 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
   return { x: left, y: top, width: size.width, height: size.height };
 }
 
-export const followsText = (y: AnchorPosition | undefined): boolean =>
+const followsText = (y: AnchorPosition | undefined): boolean =>
   y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';
 export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line'
   || y?.relativeTo === 'character';

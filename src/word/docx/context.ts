@@ -7,7 +7,9 @@ import { Keeper, restore } from '../../core/document/kept.ts';
 import { isOffice } from '../../core/package/namespaces.ts';
 import type { Package } from '../../core/package/opc.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import type { ParagraphProps } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
+import { styleSheet } from '../resolve/styles.ts';
 import { Stores } from './bindings.ts';
 import { NONE } from './flow.ts';
 import { integer } from './values.ts';
@@ -25,6 +27,7 @@ export interface WriteContext extends DrawingWriter {
   readonly nextId: () => number;           // for markers and tracked changes
   readonly stories: Map<string, string>;   // the ids of headers and footers in use, and the parts they go to
   readonly listNumber: (id: string) => number; // the w:numId of a list
+  readonly isRtl: (props: ParagraphProps) => boolean;
   readonly linePitch: number;              // how high a line is, where spaces are counted in lines
   readonly place: (part: string) => string | undefined;
   readonly stores: Stores;
@@ -72,6 +75,10 @@ export function writeContext(file: Package, source: string, document: WordDocume
     stories: new Map(),
     listNumber: (list) => lists.get(list) ?? integer(list) ?? 0, // even if there is no such list
     linePitch: type && linePitch ? linePitch : 12,
+    isRtl({ rtl, style }) {
+      const { chain, paragraphStyle } = styleSheet(document);
+      return rtl ?? chain(style ?? paragraphStyle).findLast(({ paragraph }) => paragraph?.rtl !== undefined)?.paragraph?.rtl ?? document.defaults.paragraph?.rtl ?? false;
+    },
     stores: new Stores(file, source, document.properties),
   };
 }

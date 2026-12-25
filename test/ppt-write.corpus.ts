@@ -37,7 +37,6 @@ class Differences {
 
   compareAll(first: Values, second: Values, file: string): void {
     [this.#ids, this.#seen, this.#models] = [new Map(), new Set(), [first, second]];
-    this.#match(first, second);
     const { media: _, layouts: __, masters: ___, themes: ____, ...a } = first, { media: _____, layouts: ______, masters: _______, themes: ________, ...b } = second;
     this.compare(a, b, [], file);
   }
@@ -45,11 +44,21 @@ class Differences {
   #match(a: unknown, b: unknown): void {
     if (!isObject(a) || !isObject(b) || a instanceof Uint8Array) return;
     if (typeof a['id'] === 'string') this.#ids.set(a['id'], b['id']);
-    for (const key of Object.keys(a)) this.#match(a[key], b[key]);
+    for (const key of Object.keys(a)) if (key !== 'timing') this.#match(a[key], b[key]); // steps of an animation have numbers of their own
   }
   compare(a: unknown, b: unknown, path: readonly string[], file: string): void {
+    if (path.length === 2 && /^(slides|masters|layouts)$/.test(path[0]!) && isObject(a) && isObject(b)) {
+      const around = this.#ids; // numbers are unique on their slide only
+      this.#ids = new Map();
+      this.#match(a, b);
+      this.#compare(a, b, path, file);
+      this.#ids = around;
+    } else this.#compare(a, b, path, file);
+  }
+  #compare(a: unknown, b: unknown, path: readonly string[], file: string): void {
+    if (path[0] === 'media' && path[2] === 'name') return;
     if (typeof a === 'string' && typeof b === 'string') {
-      const last = path.at(-1) ?? '', within = path.at(-2), of = REFERENCES[last] ?? (within === 'masterOrder' ? 'masters' : within === 'layouts' ? 'layouts' : undefined);
+      const last = path.at(-1) ?? '', within = path.at(-2), of = (within === 'parts' ? 'media' : REFERENCES[last]) ?? (within === 'masterOrder' ? 'masters' : within === 'layouts' ? 'layouts' : undefined);
       const [one, other] = [a, b].map((name, i) => (of ? (this.#models[i]![of] as Values | undefined)?.[name] : undefined));
       if (of && one !== undefined && other !== undefined) {
         const pair = `${of}\0${a}\0${b}`;

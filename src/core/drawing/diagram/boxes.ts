@@ -23,6 +23,8 @@ export interface Box {
   readonly sayers: Map<string, Box>;       // whose constraint each value is from
   readonly said: Map<string, number>;      // font sizes that the text itself has, which nothing changes
   readonly least: { w: number; h: number }; // as large as its text or its boxes need
+  readonly most: { w: number; h: number };  // and no larger than that, whatever they need
+  readonly floor: { w: number; h: number }; // no smaller than that, where nothing says how large
   algorithm: string;
   parameters: Readonly<Record<string, string>>;
   shape?: XmlElement;
@@ -69,7 +71,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
     used.set(key, turn + 1);
     const box: Box = {
-      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(), least: { w: 0, h: 0 }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
+      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(), least: { w: 0, h: 0 }, most: { w: Infinity, h: Infinity }, floor: { w: 0, h: 0 }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);

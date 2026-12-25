@@ -141,13 +141,17 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const flipV = upsideDown ? !frame.flipV : frame.flipV, anchor = toAnchor(frame);
   const connector = drawing.type === 'shape' ? drawing.connector : undefined;
   if (connector) writing.joined.push({ connector: id, ...connector });
-  const metro = host.metro && writeMetro(host.metro(given), host.pictures.media);
+  const metro = host.metro && writeMetro(filled(host.metro(given), writing.groupFill), host.pictures.media);
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, [child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole']),
     ...writeTables({ ...turn(frame, flipV), ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
 }
+
+// The DrawingML of a shape stands alone: there is no group around it whose fill it could take.
+const filled = (drawing: Drawing, fill: Fill | undefined): Drawing =>
+  (fill && (drawing.type === 'shape' || drawing.type === 'picture') && drawing.fill?.type === 'group' ? { ...drawing, fill } : drawing);
 
 // `given` is what is shown as a group, when that is something else.
 function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {

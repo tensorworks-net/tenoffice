@@ -9,7 +9,7 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<W
   extensions: [id],
   type,
   read: async (data, options) => (await import('./open.ts')).read(await unlockOoxml(data, options?.password), options),
-  write: async (workbook, options) => lockOoxml((await import('./write.ts')).write(workbook, { type: main, macros }), options?.password),
+  write: async (workbook, options) => lockOoxml((await import('./write.ts')).write(workbook, { type: main, macros, onWarning: options?.onWarning }), options?.password),
   encrypts: true,
 });
 const plain = (id: string, name: string): Format<Workbook> => kind(id, `application/vnd.openxmlformats-officedocument.spreadsheetml.${name}`,

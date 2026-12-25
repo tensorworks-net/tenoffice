@@ -29,11 +29,23 @@ export const tableAt = (sheet: Pick<Sheet, 'tables'>, { row, column }: Place): T
 
 // ---- columns ----
 
-// A name that none of the others has: 'Price', 'Price2'.
-export function freeName(wanted: string, taken: readonly string[]): string {
-  let name = wanted;
-  for (let n = 2; taken.some((other) => sameText(other, name)); n++) name = `${wanted}${n}`;
-  return name;
+// Names of columns, of which no two are the same: 'Price', 'Price2', and 'Column1' for one that has none.
+export class Names {
+  readonly #taken: Set<string>;
+  readonly #numbers = new Map<string, number>();
+
+  constructor(taken: readonly string[] = []) {
+    this.#taken = new Set(taken.map((name) => name.toLowerCase()));
+  }
+
+  take(wanted: string): string {
+    const base = wanted.trim() === '' ? 'Column' : wanted;
+    let number = this.#numbers.get(base) ?? 1, name = base === wanted ? wanted : `${base}${number}`;
+    while (this.#taken.has(name.toLowerCase())) name = `${base}${++number}`;
+    this.#numbers.set(base, number);
+    this.#taken.add(name.toLowerCase());
+    return name;
+  }
 }
 
 // For a table, whose name nothing else in the workbook may have: 'Table1', 'Table2', or 'Sales4' where 'Sales3' is taken.
@@ -44,18 +56,10 @@ export function freeTableName({ sheets, names }: Pick<Workbook, 'sheets' | 'name
   return name;
 }
 
-// 'Column1', 'Column2', … for a column that has no name.
-export function columnNumber(taken: readonly string[]): string {
-  let n = 1;
-  while (taken.some((other) => sameText(other, `Column${n}`))) n++;
-  return `Column${n}`;
-}
-
 // The names that columns get from the cells of a header, which has text, no gaps, and nothing twice.
 export function namesFrom(sheet: Pick<Sheet, 'grid'>, row: number, left: number, right: number): string[] {
-  const names: string[] = [], texts = Array.from({ length: right - left + 1 }, (_, i) => textAt(sheet, row, left + i));
-  for (const text of texts) names.push(text === '' ? columnNumber([...names, ...texts]) : freeName(text, names));
-  return names;
+  const texts = Array.from({ length: right - left + 1 }, (_, i) => textAt(sheet, row, left + i)), names = new Names(), given = texts.map((text) => (text.trim() === '' ? undefined : names.take(text)));
+  return given.map((name) => name ?? names.take(''));
 }
 
 function textAt({ grid }: Pick<Sheet, 'grid'>, row: number, column: number): string {
@@ -148,7 +152,7 @@ function growDown(index: number, sheet: Sheet, here: TableHere, bottom: number):
 
 function growRight(index: number, sheet: Sheet, here: TableHere, row: number, column: number): Op[] {
   const taken = here.table.columns.map(({ name }) => name), isHeader = here.table.header !== false && row === here.range.top;
-  const name = isHeader ? freeName(textAt(sheet, row, column), taken) : columnNumber(taken), range = { ...here.range, right: column };
+  const name = new Names(taken).take(isHeader ? textAt(sheet, row, column) : ''), range = { ...here.range, right: column };
   const grown: TableHere = { ...here, range, data: { ...here.data, right: column }, table: { ...here.table, columns: [...here.table.columns, { name }] } };
   const isFormula = sheet.grid.cell(row, column)?.formula !== undefined && row >= here.data.top && row <= here.data.bottom;
   return [
@@ -184,7 +188,7 @@ const isAlone = (sheet: Sheet, range: CellRange, row: number): boolean => {
 // Gives a column another name, in the header and in all formulas that call it.
 export function renameColumn(workbook: Workbook, index: number, here: TableHere, item: number, wanted: string): Op[] {
   const { table, range } = here, old = table.columns[item]!.name, others = table.columns.flatMap(({ name }, i) => (i === item ? [] : [name]));
-  const name = wanted.trim() === '' ? columnNumber(others) : freeName(wanted, others), sheet = workbook.sheets[index]!;
+  const name = new Names(others).take(wanted), sheet = workbook.sheets[index]!;
   const renamed: SheetTable = { ...table, columns: table.columns.with(item, { ...table.columns[item]!, name }) };
   const header = putCells(index, sheet, headerCells(sheet, { table: renamed, range }));
   if (name === old) return header;

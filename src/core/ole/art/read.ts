@@ -27,7 +27,7 @@ export interface ArtHost extends LookContext {
   // Whether what the shape does not say is to be left open, for something else says it: a placeholder's.
   inherits?(shape: ArtShape): boolean;
   // Adds what the application's records say: text, links, what the picture stands for. Undefined leaves the shape out.
-  finish?(drawing: Drawing, shape: ArtShape): Drawing | undefined;
+  finish?(drawing: Drawing, shape: ArtShape, known?: Drawing): Drawing | undefined; // `known`: what its DrawingML says by itself
   id?(shape: ArtShape): string;                                // default: the shape's number
   readonly plain?: boolean;                                    // looks at the old properties only, not at the DrawingML beside them
 }
@@ -108,10 +108,17 @@ function readOne(shape: ArtShape, box: Box | undefined, reading: Reading): Drawi
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
   const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : undefined;
-  const drawing = shape.children && known?.type !== 'table' && known?.type !== 'chart' && known?.type !== 'diagram' && known?.type !== 'object'
-    ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined)
-    : known && known.type !== 'group' ? withKnown(known, shape, frame, reading) : readShape(shape, frame, props, reading);
-  return host.finish ? host.finish(drawing, shape) : drawing;
+  const drawing = known && known.type !== 'group' ? withKnown(known, shape, frame, reading)
+    : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
+  return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;
+}
+
+// A shape that older versions could not draw is a group for them, of a picture of it and a text box with its text.
+function withTextOf(shape: ArtShape, children: readonly ArtShape[]): ArtShape {
+  const box = children.find(({ host, props: { lTxid } }) => lTxid !== undefined || host.some(({ type }) => type === CLIENT_TEXT));
+  if (!box) return shape;
+  const { lTxid } = box.props, { children: _, ...alone } = shape;
+  return { ...alone, props: { ...shape.props, ...(lTxid !== undefined && { lTxid }) }, host: [...shape.host.filter(({ type }) => type !== CLIENT_TEXT), ...box.host.filter(({ type }) => type === CLIENT_TEXT)] };
 }
 
 const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
@@ -143,8 +150,9 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   if (shape.type === PICTURE || (props.pib !== undefined && props.pib !== 0)) {
     const image = readImage(props, host);
     if (shape.type === PICTURE || image.media !== undefined || image.url !== undefined) {
-      const { geometry, ...rest } = look, plain = geometry && 'preset' in geometry && geometry.preset === 'rect';
-      return { type: 'picture', ...common, ...(frame && { frame }), image, ...rest, ...(!plain && geometry && { geometry }) };
+      const { geometry, fill, line, ...rest } = look, plain = geometry && 'preset' in geometry && geometry.preset === 'rect';
+      const seen = { ...(fill && (inherits || fill.type !== 'none') && { fill }), ...(line && (inherits || line.fill?.type !== 'none') && { line }) }; // by itself a picture has neither
+      return { type: 'picture', ...common, ...(frame && { frame }), image, ...rest, ...seen, ...(!plain && geometry && { geometry }) };
     }
   }
   const { upsideDown, ...looks } = look;

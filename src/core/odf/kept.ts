@@ -64,13 +64,21 @@ export function parseKept(extra: string): readonly XmlElement[] {
   }
 }
 
-export function restoreElement(extra: string | undefined, book: StyleBook): XmlElement | undefined {
-  const [element, ...styles] = extra ? parseKept(extra) : [];
-  if (!element) return undefined;
-  const names = new Map<string, string>();
-  for (const style of styles) {
-    const { 'style:name': name = '', 'style:family': family = '', 'style:parent-style-name': parent, 'style:list-style-name': _, ...more } = style.attributes;
-    names.set(`${family} ${name}`, book.style(family, style.children.filter(isElement), { parent, ...more }) ?? '');
+export const restoreElement = (extra: string | undefined, book: StyleBook): XmlElement | undefined => restoreElements(extra, book)[0];
+
+// All of them, each of which its styles follow. `isWanted` by what the element is called.
+export function restoreElements(extra: string | undefined, book: StyleBook, isWanted: (name: string) => boolean = () => true): XmlElement[] {
+  const groups: { readonly element: XmlElement; readonly styles: XmlElement[] }[] = [];
+  for (const element of extra ? parseKept(extra) : []) {
+    if (element.name === 'style:style' && groups.length) groups.at(-1)!.styles.push(element);
+    else groups.push({ element, styles: [] });
   }
-  return renamed(element, names);
+  return groups.filter(({ element }) => isWanted(element.name)).map(({ element, styles }) => {
+    const names = new Map<string, string>();
+    for (const style of styles) {
+      const { 'style:name': name = '', 'style:family': family = '', 'style:parent-style-name': parent, 'style:list-style-name': _, ...more } = style.attributes;
+      names.set(`${family} ${name}`, book.style(family, style.children.filter(isElement), { parent, ...more }) ?? '');
+    }
+    return renamed(element, names);
+  });
 }

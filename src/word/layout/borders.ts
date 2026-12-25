@@ -30,7 +30,7 @@ function brightness(line: BorderLine, colors: ColorContext): readonly number[] {
   return [red + blue + 2 * green, blue + 2 * green, green];
 }
 
-export function strongerLine(a: BorderLine | undefined, b: BorderLine | undefined, colors: ColorContext = {}): BorderLine | undefined {
+function strongerLine(a: BorderLine | undefined, b: BorderLine | undefined, colors: ColorContext = {}): BorderLine | undefined {
   if (a?.style === 'nil' || b?.style === 'nil') return isVisible(a) ? a : isVisible(b) ? b : undefined;
   if (!isVisible(a)) return isVisible(b) ? b : undefined;
   if (!isVisible(b)) return a;

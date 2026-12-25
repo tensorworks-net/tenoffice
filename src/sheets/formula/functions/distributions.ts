@@ -211,7 +211,9 @@ const fInverseAbove = fn([number, integer, integer], (p, d1, d2) => fInverse(p, 
 const oldNormal = fn([number], normalShare);
 const oldNormalInverse = fn([number], (p) => normalInverse(p));
 const studentByTails = fn([number, integer, integer], (t, freedom, tails) => (t < 0 || freedom < 1 || (tails !== 1 && tails !== 2) ? NUM : tails * studentTail(t, freedom)));
-const studentTwoTails = fn([number, integer], (p, freedom) => (p <= 0 || p >= 2 || freedom < 1 ? NUM : p <= 1 ? studentPoint(p / 2, freedom) : -studentPoint(1 - p / 2, freedom)));
+// With one degree of freedom, Excel divides by the tangent of nothing.
+const noStudent = (p: number, freedom: number): CellError => (p === 0 && freedom === 1 ? DIV0 : NUM);
+const studentTwoTails = fn([number, integer], (p, freedom) => (p <= 0 || p >= 2 || freedom < 1 ? noStudent(p, freedom) : p <= 1 ? studentPoint(p / 2, freedom) : -studentPoint(1 - p / 2, freedom)));
 const gammaLogarithm = fn([number], (x) => (x <= 0 ? NUM : logGamma(x)));
 
 export const functions: Functions = {
@@ -268,7 +270,7 @@ export const functions: Functions = {
   'T.DIST.2T': fn([number, integer], (t, freedom) => (freedom < 1 || t < 0 ? NUM : 2 * studentTail(t, freedom))),
   TDIST: studentByTails,
   'LEGACY.TDIST': studentByTails,
-  'T.INV': fn([number, integer], (p, freedom) => (p <= 0 || p >= 1 || freedom < 1 ? NUM : studentInverse(p, freedom))),
+  'T.INV': fn([number, integer], (p, freedom) => (p <= 0 || p >= 1 || freedom < 1 ? noStudent(p, freedom) : studentInverse(p, freedom))),
   'T.INV.2T': studentTwoTails,
   TINV: studentTwoTails,
 

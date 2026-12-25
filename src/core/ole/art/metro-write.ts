@@ -1,4 +1,5 @@
 // The DrawingML that goes beside a shape, see metro.ts.
+import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
 import type { Drawing } from '../../drawing/model.ts';
 import { MediaWriter, type WriteContext } from '../../drawing/ooxml/context.ts';
@@ -39,6 +40,8 @@ export function writePart({ part, type = 'application/xml', relationship, uri }:
   return target.write();
 }
 
+const isExact = (color: Color | undefined): boolean => !color?.changes?.length;
 const isPlain = (drawing: Extract<Drawing, { type: 'picture' }>): boolean =>
+  (!drawing.line?.fill || (drawing.line.fill.type === 'solid' ? isExact(drawing.line.fill.color) : drawing.line.fill.type === 'none')) && !drawing.fill &&
   !drawing.placeholder && !drawing.image.changes?.length && !drawing.style && !drawing.scene3d && !drawing.extra && !drawing.effects && !drawing.image.svg && drawing.image.opacity === undefined
   && !drawing.media?.media && (!drawing.geometry || ('preset' in drawing.geometry && drawing.geometry.preset === 'rect'));

@@ -61,6 +61,23 @@ test('letters one below the other', () => {
   expect(texts[1]!.x).toBe(texts[0]!.x);
 });
 
+test('columns of upright letters', () => {
+  const columnsOf = (text: string, align: CellAlign) => aligned(text, { rotation: 'stacked', wrap: true, ...align }, { rows: { 1: { height: 40 } } });
+  const places = (text: string, align: CellAlign = {}) => columnsOf(text, align).map(({ text, x, y }) => [text, Math.round(x), Math.round(y)]);
+  const [a, b, c] = places('ab\nc', { vertical: 'top' }) as [string, number, number][];
+  expect([a![0], b![0], c![0]]).toEqual(['a', 'b', 'c']);
+  expect(c![1]).toBeGreaterThan(a![1]);
+  expect(c![2]).toBe(a![2]);
+  const bottom = columnsOf('ab\nc', { vertical: 'bottom' }), spread = columnsOf('ab', { vertical: 'distributed' });
+  expect(bottom[2]!.y).toBe(bottom[1]!.y);
+  expect(spread[1]!.y - spread[0]!.y).toBeCloseTo(40 - 12.75, 0);
+  const full = columnsOf('abcde', { horizontal: 'distributed' }); // three letters fill the cell
+  expect(full.map(({ text }) => text).join('')).toBe('abcde');
+  expect(full[3]!.x - full[0]!.x).toBeGreaterThan(35);
+  const chinese = columnsOf('\u4e00\u4e8c\u4e09\u56db', {}), xOf = (letter: string) => chinese.find(({ text }) => text === letter)!.x;
+  expect(xOf('\u56db')).toBeLessThan(xOf('\u4e00'));
+});
+
 test('text that is read from right to left begins on the right', () => {
   expect(aligned('\u05d0\u05d1', {})[0]!.x).toBeGreaterThan(COLUMN / 2);
   expect(aligned('\u05d0\u05d1', { readingOrder: 'ltr' })[0]!.x).toBeLessThan(5);

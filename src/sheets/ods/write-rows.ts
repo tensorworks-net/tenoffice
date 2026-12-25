@@ -26,12 +26,12 @@ export interface WrittenRow { readonly at: number; readonly count: number; reado
 
 const NO_INFO: RowInfo = {};
 
-export function* writeRows(input: RowsInput): Generator<WrittenRow> {
+// `titles`: rows that are printed on every page, and so stand by themselves.
+export function* writeRows(input: RowsInput, titles?: readonly [first: number, last: number]): Generator<WrittenRow> {
   const { sheet, cells, held } = input, { grid } = sheet, breaks = new Set(sheet.page?.rowBreaks), infos = grid.rowInfos;
-  const isEmptyBelow = !grid.columnInfos.some(({ info }) => info.format);
   const steps = [...new Set([
     0, MAX_ROWS, ...infos.flatMap(({ at, count }) => [at, at + count]), ...input.merges.flatMap(({ top, bottom }) => [top, top + 1, bottom + 1]), ...input.validations.flatMap(({ range }) => [range.top, range.bottom + 1]),
-    ...[...held.keys()].flatMap((row) => [row, row + 1]), ...[...breaks].flatMap((row) => [row, row + 1]), ...(input.filtered ? [input.filtered.top + 1, input.filtered.bottom + 1] : []),
+    ...[...held.keys()].flatMap((row) => [row, row + 1]), ...[...breaks].flatMap((row) => [row, row + 1]), ...(titles ? [titles[0], titles[1] + 1] : []), ...(input.filtered ? [input.filtered.top + 1, input.filtered.bottom + 1] : []),
   ])].filter((row) => row >= 0 && row <= MAX_ROWS).sort((a, b) => a - b);
   const merges = inOrder(input.merges, (range) => range), validations = inOrder(input.validations, ({ range }) => range), columns = grid.columnInfos;
   const rows = cellsByRow(grid.cells());
@@ -66,7 +66,6 @@ export function* writeRows(input: RowsInput): Generator<WrittenRow> {
     }
     if (row < to) yield* add(row, to - row, (blank ??= writeCells(row, stretches, [], things, cells)), things !== undefined);
     yield* flush();
-    if (next.done && isEmptyBelow && to === MAX_ROWS) return;
   }
 }
 

@@ -44,3 +44,14 @@ export interface OdfTarget {
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
 }
+
+// Such a function for the drawings of a document: only those that a connector is joined to need an id.
+export function joinedIds(drawings: Iterable<Drawing>): OdfTarget['idOf'] {
+  const joined = new Set<string>();
+  const visit = (drawing: Drawing): void => {
+    if (drawing.type === 'group') drawing.children.forEach(visit);
+    else if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) joined.add(end.shape);
+  };
+  for (const drawing of drawings) visit(drawing);
+  return (id) => (joined.has(id) ? `drawing${id.replace(/[^\w.-]/g, '_')}` : undefined);
+}

@@ -10,7 +10,6 @@ import { fit } from './regression.ts';
 import * as series from './series.ts';
 
 const of = (summary: (list: readonly number[]) => Result) => variadic([], numbers, (...lists) => summary(lists.length === 1 ? lists[0]! : lists.flat()));
-const ofArrays = (summary: (list: readonly number[]) => Result) => variadic([], arrayNumbers, (...lists) => summary(lists.flat()));
 // Of these not even a number in quotes counts.
 const list: Param<number[]> = { ...arrayNumbers, convert: (result, at) => (typeof result === 'string' ? [] : arrayNumbers.convert(result, at)) };
 const ofLists = (summary: (list: readonly number[]) => Result) => variadic([], list, (...lists) => summary(lists.flat()));

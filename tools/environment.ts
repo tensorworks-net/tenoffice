@@ -13,9 +13,6 @@ GlobalFonts.loadFontsFromDir(root);
 
 export const fonts: FileFonts = labFonts();
 
-// The family the lab has for one that a document names.
-export const resolveFamily = (name: string): string => fonts.resolve(name);
-
 export const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
 
 export const decodeImage: DecodeImage = async (data) => (await loadImage(data)) as unknown as ImageBitmap;

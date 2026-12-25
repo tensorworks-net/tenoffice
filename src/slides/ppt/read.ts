@@ -16,6 +16,7 @@ import { points, T, TEXT } from './names.ts';
 import { readObjects } from './objects.ts';
 import { FOOTERS } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme } from './roundtrip.ts';
+import { onLayout, onMaster } from '../resolve/index.ts';
 import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, themeOf } from './scheme.ts';
 import { readCustomShows, readShow } from './settings.ts';
 import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
@@ -55,16 +56,6 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   // ---- slides ----
 
   const authors = new Authors(), notesParts = new Map(readSlideList(document, 'notes').map(({ id, part }) => [id, part]));
-  const slides = listed.flatMap((entry, i): Slide[] => {
-    try {
-      return [readSlide(records(entry.record), entry, atom.firstSlideNumber + i)];
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      warn({ message: `Slide ${i + 1} is damaged` });
-      return [];
-    }
-  });
-
   function readSlide(list: readonly OleRecord[], { id, texts }: Found, number: number): Slide {
     const own = readAtom(list), under = masters.layoutOf(list, own), layout = masters.layouts[under?.id ?? ''], master = masters.masters[layout?.master ?? ''];
     const scheme = (own.ownScheme && readScheme(list)) || under?.master.scheme || DEFAULT_SCHEME, slideFooters = readFooters(findRecord(list, T.HeadersFooters)) ?? footers;
@@ -73,6 +64,10 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
       place: (placed) => ({ ...(placed.known ?? placed.kind), ...placeOnLayout(placed, layout, used) }),
       ...(master && !under?.master.fixed && { inherited: (placeholder) => combined(styleFor(placeholder, master), textShape(layout?.shapes, placeholder)?.listStyle) }),
       master: (shape) => under?.master.props.get(shape),
+      frame: (placeholder) => {
+        const there = onLayout(placeholder, layout?.shapes ?? []);
+        return there?.frame ?? onMaster(there?.placeholder ?? placeholder, master?.shapes ?? [])?.frame;
+      },
     };
     const shown = readPageShapes(list, page, deck), since2002 = added(listOfTags(list), 10), info = readShowInfo(list, objects);
     const showFooters = own.masterShapes && !under?.master.fixed && !(atom.omitTitle && layout?.type === 'title');
@@ -102,6 +97,16 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   };
   const notesMaster = readNotesMaster(atom.notesMaster, T.Notes, 'notesMaster'), handoutMaster = readNotesMaster(atom.handoutMaster, T.Handout, 'handoutMaster');
 
+  const slides = listed.flatMap((entry, i): Slide[] => {
+    try {
+      return [readSlide(records(entry.record), entry, atom.firstSlideNumber + i)];
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      warn({ message: `Slide ${i + 1} is damaged` });
+      return [];
+    }
+  });
+
   function readNotes(from: PptFile, part: number | undefined): Notes | undefined {
     const record = part === undefined ? undefined : from.part(part, T.Notes), list = record && records(record);
     if (!list) return undefined;
@@ -109,6 +114,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     const { shapes, background } = readPageShapes(list, {
       kind: 'notes', styles: notesStyle.styles, scheme, footers: readFooters(findRecord(list, T.HeadersFooters)) ?? notesFooters,
       place: ({ kind, known }) => known ?? { ...kind, ...(kind.type === 'body' && { index: 1 }) }, inherited: (placeholder) => (isContent(placeholder) ? notesStyle.text : deck.defaultText),
+      frame: (placeholder) => onMaster(placeholder, notesMaster?.shapes ?? [])?.frame,
     }, deck);
     const colorMap = readRoundTripMap(list);
     return { ...(!(flags & 1) && { showMasterShapes: false }), ...(background && !(flags & 4) && { background }), shapes, ...(colorMap && { colorMap }) };

@@ -119,7 +119,7 @@ export function writeComments({ comments, styles }: WordDocument, numbers: Reado
       const reference = xml('w:r', null, style !== undefined && xml('w:rPr', null, xml('w:rStyle', { 'w:val': style })), xml('w:annotationRef'));
       Object.assign(lastParagraph(written)!.attributes, { 'w14:paraId': paragraphs.get(id) });
       if (first) (first.children as XmlNode[]).splice(child(first, 'w:pPr') ? 1 : 0, 0, reference);
-      return xml('w:comment', { 'w:id': numbers.get(id), 'w:author': author, 'w:date': date, 'w:initials': initials ?? '' }, written);
+      return xml('w:comment', { 'w:id': numbers.get(id), 'w:author': author, 'w:date': isDate(date) ? date : undefined, 'w:initials': initials ?? '' }, written);
     })),
     commentsExtended: xml('w15:commentsEx', null, all.map(([id, comment]) => xml('w15:commentEx', { 'w15:paraId': paragraphs.get(id), 'w15:paraIdParent': parentOf(comment), 'w15:done': comment.resolved ? 1 : 0 }))),
     commentsIds: xml('w16cid:commentsIds', null, [...durable].map(([id, durableId]) => xml('w16cid:commentId', { 'w16cid:paraId': paragraphs.get(id), 'w16cid:durableId': durableId }))),

@@ -67,6 +67,7 @@ export const RECORD = {
   RowHdr: 0, CellBlank: 1, CellRk: 2, CellError: 3, CellBool: 4, CellReal: 5, CellSt: 6, CellIsst: 7, FmlaString: 8, FmlaNum: 9, FmlaBool: 10, FmlaError: 11, SSTItem: 19,
   FRTBegin: 35, FRTEnd: 36, ACBegin: 37, ACEnd: 38, Name: 39, CellMeta: 49, ValueMeta: 50, ColInfo: 60, CellRString: 62,
   BeginSheet: 129, EndSheet: 130, BeginSheetData: 145, EndSheetData: 146, BundleSh: 156, BeginSst: 159, EndSst: 160, BeginList: 343, BeginListCol: 347,
+  BeginPivotCacheRecords: 193, EndPivotCacheRecords: 194, PCRRecord: 33, PCRRecordDt: 34,
   BeginExternals: 353, EndExternals: 354, SupBookSrc: 355, SupSelf: 357, SupSame: 358, PlaceholderName: 361, ExternSheet: 362, SupAddin: 667,
   SupTabs: 359, BeginSupBook: 360, ExternTableStart: 363, ExternTableEnd: 364, ExternRowHdr: 366, ExternCellBlank: 367, ExternCellString: 371,
   SupNameStart: 577, SupNameValueStart: 578, SupNameValueEnd: 579, SupNameNum: 580, SupNameErr: 581, SupNameSt: 582, SupNameNil: 583, SupNameBool: 584, SupNameFmla: 585,

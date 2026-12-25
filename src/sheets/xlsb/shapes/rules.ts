@@ -257,8 +257,8 @@ const SORT_KEY: Field = custom(
 export const FILTER_SHAPES: readonly Shape[] = [
   many(161, 162, 'x:autoFilter', [range()]),
   many(163, 164, 'x:filterColumn', [u32('colId'), flags(2, 'hiddenButton', '-showButton')]),
-  many(165, 166, 'x:filters', [yes('u32', 'blank'), word('u32', 'calendarType', CALENDARS, 'none')]),
-  one(167, 'x:filter', [text('val')]),
+  many(165, 166, 'x:filters', [yes('u32', 'blank'), word('u32', 'calendarType', CALENDARS, 'none')], { when: ({ parent }) => parent?.element.name === 'x:filterColumn' }),
+  one(167, 'x:filter', [text('val')], { when: ({ element }) => element.attributes['val'] !== undefined }),
   one(1177, 'x:filter', [text('val')], { only: 'reading' }),
   one(1181, 'x:iconFilter', [word('u32', 'iconSet', ICON_SETS_14, '3Arrows'), u32('iconId', { none: NONE })], { only: 'reading' }),
   one(168, 'x:colorFilter', [u32('dxfId', { none: NONE }), yes('u32', 'cellColor', true)]),

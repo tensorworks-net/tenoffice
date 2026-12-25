@@ -41,7 +41,7 @@ const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
 export function writeDrawing(drawing: Drawing, target: OdfTarget, place: Place = {}): XmlElement | undefined {
   const element = write(drawing, target, place), { link } = drawing;
-  if (!element || !link || !target.inText) return element;
+  if (!element || !link || !(target.inText || target.inSheets)) return element;
   const href = link.url ?? (link.anchor === undefined ? undefined : `#${link.anchor}`);
   return href === undefined ? element : xml('draw:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:target-frame-name': link.target, 'office:name': link.tooltip }, element);
 }
@@ -70,8 +70,8 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
 
 const EVENTS: Readonly<Record<string, string>> = { nextslide: 'next-page', previousslide: 'previous-page', firstslide: 'first-page', lastslide: 'last-page', endshow: 'stop', lastslideviewed: 'last-visited-page' };
 
-function eventsOf(link: Hyperlink | undefined, { inText }: OdfTarget): XmlElement | undefined {
-  if (!link || inText) return undefined;
+function eventsOf(link: Hyperlink | undefined, { inText, inSheets }: OdfTarget): XmlElement | undefined {
+  if (!link || inText || inSheets) return undefined;
   const { url, anchor, action } = link, known = action && EVENTS[action], href = url ?? (anchor === undefined ? undefined : `#${anchor}`);
   if (!known && href === undefined) return undefined;
   return xml('office:event-listeners', null, xml('presentation:event-listener', {

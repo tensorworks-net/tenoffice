@@ -1,0 +1,10 @@
+import * as edit from '../src/sheets/edit/index.ts';
+import { sheet, workbook, at } from '../src/sheets/edit/testing.ts';
+const book = workbook([sheet('S', { A1: 1, B1: 2, C1: '=A1', A2: 3 }, { conditions: [{ ranges: 'A1:C1', priority: 1, rule: { type: 'duplicates' } }], merges: ['E1:F1'] })]);
+const time = (name: string, run: () => { ops: readonly unknown[] }) => { const start = performance.now(), { ops } = run(); console.log(name, Math.round(performance.now() - start), JSON.stringify(ops).length); };
+time('fill 2:2', () => edit.fill(book, at('2:2', 'A2')));
+time('fill B:B', () => edit.fill(book, at('B:B', 'B1')));
+time('copy 1 paste 7:7', () => edit.paste(book, at('7:7', 'A7'), edit.copy(book, at('A1'))!));
+time('copy 1:1 paste 7:7', () => edit.paste(book, at('7:7', 'A7'), edit.copy(book, at('1:1', 'A1'))!));
+time('copy A1:B1 paste 7:8', () => edit.paste(book, at('7:8', 'A7'), edit.copy(book, at('A1:B1'))!));
+time('names', () => edit.namesFromEdges(book, at('A:B', 'A1'), { top: true, left: true }));

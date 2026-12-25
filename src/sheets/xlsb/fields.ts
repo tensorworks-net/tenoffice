@@ -41,6 +41,7 @@ export interface Book {
   font(index: number): XmlElement | undefined;
   fontIndex(font: XmlElement): number;
   readonly sheet: number;                  // the number of the sheet that is written
+  readonly date1904: boolean;
 }
 
 export interface Field {
@@ -155,6 +156,13 @@ export interface BitField {
   read(value: number, to: Frame): void;
   write(from: Source): number;
 }
+
+// Bits that are a number.
+export const bits = (bits: number, name: string, usual?: number): BitField => ({
+  bits,
+  read(value, to) { if (value !== usual) setAttribute(to, name, String(value)); },
+  write: (from) => Number(getAttribute(from, name) ?? usual ?? 0) || 0,
+});
 
 const MARKS = /^[+\-?!]/;
 function bitField(bit: Bit): BitField {
@@ -316,7 +324,7 @@ export const rangesOf = (frame: Source | undefined): string | undefined => {
 
 // Tokens with their length in front, and what belongs to them behind, likewise.
 export function readParsed(reader: Reader, book: Book, places?: string): string {
-  const tokens = reader.sub(reader.u32()), extra = reader.left >= 4 ? reader.sub(Math.min(reader.u32(), reader.left - 4)) : tokens;
+  const tokens = reader.sub(reader.u32()), more = reader.left >= 4 ? reader.u32() : 0, extra = reader.sub(Math.min(more, reader.left));
   return tokens.left ? book.readFormula(tokens, extra, places) : '';
 }
 export function writeParsed(out: Writer, value: string, book: Book, places?: string): void {

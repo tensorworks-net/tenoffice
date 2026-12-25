@@ -10,6 +10,7 @@ import { prefixName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { NONE, readNullable, readText } from '../fields.ts';
+import { nameAt } from '../pivot-names.ts';
 import { RECORD, Records } from '../records.ts';
 
 const LOST = '#REF!', UNKNOWN = '#NAME?';
@@ -94,6 +95,7 @@ export class LinkReader {
         if (target?.book?.kind === 'functions') return plainName(target.book.names[number - 1] ?? UNKNOWN);
         return target?.book?.kind === 'outer' ? this.#outerName(target.book, number) : this.#nameText(number, sheet);
       },
+      field: nameAt,
       table: (tokens, extra) => this.#tableText(tokens, extra),
     };
     this.#bySheet.set(sheet, links);

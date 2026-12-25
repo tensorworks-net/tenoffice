@@ -7,7 +7,7 @@ import type { Fill } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
 import type { Inline, RichText } from '../../core/text/text.ts';
 import type { Comment, FontInfo, List, ListDefinition, ListLevel, PageVariants, Style } from '../model.ts';
-import { decode, isTwoByte, SYMBOL_PAGE } from './charsets.ts';
+import { codepageOf, decode, isTwoByte, SYMBOL_PAGE } from './charsets.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
 import type { Font, ReadContext, Side } from './context.ts';
@@ -238,8 +238,8 @@ export class Reader implements ReadContext {
   }
 
   #codepage(): number {
-    const { codepage, symbols } = this.group.destination, number = codepage ? undefined : this.fontNumber;
-    const page = codepage?.() ?? (number === undefined ? undefined : this.fonts.get(number)?.codepage) ?? this.codepage;
+    const { destination: { codepage, symbols }, character: { charset } } = this.group, number = codepage ? undefined : this.fontNumber;
+    const page = codepage?.() ?? (charset === undefined ? undefined : codepageOf(charset, '', this.codepage)) ?? (number === undefined ? undefined : this.fonts.get(number)?.codepage) ?? this.codepage;
     return page === SYMBOL_PAGE && !symbols ? this.codepage : page;
   }
   get codepage(): number { return this.document.ansiCodepage ?? 1252; }

@@ -44,7 +44,7 @@ function findCells(table: Table): TableGrid['cells'] {
   });
 }
 
-const columnCount = (table: Table, cells: TableGrid['cells']): number =>
+export const columnCount = (table: Table, cells: TableGrid['cells']): number =>
   Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
     + (table.rows[i]!.props.columnsAfter ?? 0)), 0));
 

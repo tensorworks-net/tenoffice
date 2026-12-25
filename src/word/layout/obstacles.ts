@@ -113,7 +113,7 @@ const NARROWEST = 54, NARROWEST_EMPTY = 18;
 const bottomOf = (box: Rect): number => box.y + box.height;
 
 // The stretches between `x` and `x + width` that are free from `top` to `top + height`; if there is none, where to look next.
-export function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number,
+function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number,
   narrowest: number): { spans: readonly Span[]; next?: number } {
   let spans: Span[] = [{ x, width }];
   let next = Infinity;
@@ -128,7 +128,7 @@ export function freeSpans(obstacles: readonly Obstacle[], x: number, width: numb
   return wide.length || next === Infinity ? { spans: wide.length ? wide : [{ x, width }] } : { spans: [], next };
 }
 
-export const overlapsVertically = (box: Rect, top: number, height: number): boolean => box.y < top + height - 0.01
+const overlapsVertically = (box: Rect, top: number, height: number): boolean => box.y < top + height - 0.01
   && bottomOf(box) > top + 0.01;
 
 function takenBy(obstacle: Obstacle, x: number, width: number, top: number, height: number): readonly [number, number] | undefined {

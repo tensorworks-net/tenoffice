@@ -225,13 +225,15 @@ function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
       const found = pointLabel(view, point, kit, share);
       if (found) {
         const beside = found.look.position === 'outsideEnd';
-        labels.push(...paintLabel(found, [beside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2], { view, point }, () => [x + small, box.y + box.height / 2], kit));
+        const at: Point = [beside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2];
+        labels.push(...paintLabel(found, at, { view, point }, () => [x + small, box.y + box.height / 2], kit));
       }
     }
   }
   if (seriesLines) {
     const look = combine(kit.auto.lines, seriesLines), up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = kind === 'pie' ? x + small : x;
-    items.push(together([...draw(kit, segment(...up, ends, y - small), look, { fill: false }), ...draw(kit, segment(...down, ends, y + small), look, { fill: false })], { element: 'seriesLines', plot: plot.plot.id }));
+    const lines = [segment(...up, ends, y - small), segment(...down, ends, y + small)].flatMap((path) => draw(kit, path, look, { fill: false }));
+    items.push(together(lines, { element: 'seriesLines', plot: plot.plot.id }));
   }
   return [...items, ...labels];
 }

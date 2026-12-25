@@ -95,7 +95,8 @@ export function categoryLabels(axis: Axis, scale: Scale, categories: Categories,
     const label = angle === 0 || vertical
       ? layoutLabel(texts[i]!, font, environment, { align, width, stacked: stackingOf(axis) })
       : layoutLabel(shortened(texts[i]!, width, font, kit), font, environment);
-    placed.push({ at: scale.at(places[i]!), label: angle === 0 && label.height > MOST_LINES * height ? layoutLabel(shortened(texts[i]!, width * MOST_LINES * 0.8, font, kit), font, environment, { align, width }) : label });
+    const tooHigh = angle === 0 && label.height > MOST_LINES * height;
+    placed.push({ at: scale.at(places[i]!), label: tooHigh ? layoutLabel(shortened(texts[i]!, width * MOST_LINES * 0.8, font, kit), font, environment, { align, width }) : label });
   }
   const labels = arranged(placed, angle, vertical, every, length);
   const groups = inGroups ? groupsOf(categories, scale, labels.room, placement, kit) : undefined;

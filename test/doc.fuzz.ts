@@ -1,0 +1,65 @@
+// Damages binary Word documents of the corpus at random and reads them: `./dev node test/doc.fuzz.ts [part of a path]
+// [--seed <n>] [--seconds <n>]`. Whatever is in a file, it is read, refused with a `DocumentError`, or has a warning; it is
+// written again if it was read; and none of it takes long.
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { DocumentError } from '../src/core/error.ts';
+import { readCfb, writeCfb } from '../src/core/package/cfb.ts';
+import { read } from '../src/word/doc/read.ts';
+import { write } from '../src/word/doc/write.ts';
+import { corpus } from '../tools/documents.ts';
+import { LAB } from '../tools/corpus/source.ts';
+
+const { values: { seed = '1', seconds = '15' }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { seed: { type: 'string' }, seconds: { type: 'string' } } });
+const LARGEST = 300_000, SLOW = 3000;
+let state = Number(seed) * 2654435761 >>> 0;
+const random = (below: number): number => { // xorshift
+  state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0;
+  return state % below;
+};
+const SPECIAL = [0, 1, 0x7f, 0x80, 0xff];
+
+// Streams are damaged one by one, for damage to the compound file around them would mostly be found at once.
+function damage(data: Uint8Array): Uint8Array {
+  const entries = [...readCfb(data).entries].map(([name, entry]) => {
+    if (!('read' in entry) || !/WordDocument|Table|Data/.test(name) || random(3) === 0) return [name, entry] as const;
+    const bytes = entry.read().slice(), start = random(4) === 0 ? 0 : random(bytes.length || 1), length = 1 + random(random(2) ? 600 : bytes.length || 1);
+    for (let left = 1 + random(12); left > 0 && bytes.length; left--) {
+      const at = Math.min(bytes.length - 1, start + random(length)), before = bytes[at];
+      bytes[at] = random(2) ? SPECIAL[random(SPECIAL.length)]! : random(256);
+      if (bytes[at] !== before) counts.bytes++;
+    }
+    return [name, random(12) === 0 ? bytes.subarray(0, random(bytes.length || 1)) : bytes] as const;
+  });
+  return writeCfb({ entries });
+}
+
+const files = (await corpus()).filter(({ path, format, password, flags = [] }) => format === 'doc' && path.includes(wanted) && password === undefined && !flags.includes('corrupt') && statSync(join(LAB, 'corpus', path)).size < LARGEST);
+const end = performance.now() + Number(seconds) * 1000, counts = { files: files.length, tried: 0, bytes: 0, read: 0, refused: 0, warned: 0 }, failures = new Map<string, string>();
+while (performance.now() < end && files.length) {
+  const { path } = files[random(files.length)]!, before = state, start = performance.now();
+  let damaged: Uint8Array, warned = false, step = 'reading';
+  try { damaged = damage(readFileSync(join(LAB, 'corpus', path))); } catch { continue; } // no compound file
+  counts.tried++;
+  try {
+    const document = read(damaged, { onWarning: () => { warned = true; } });
+    counts.read++;
+    if (warned) counts.warned++;
+    step = 'writing';
+    const written = write(document);
+    step = 'reading again';
+    read(written);
+  } catch (error) {
+    if (step === 'reading' && error instanceof DocumentError) counts.refused++;
+    else {
+      const { message, stack = '' } = error as Error, where = stack.split('\n').filter((line) => line.includes('/src/')).slice(0, 2).map((line) => line.replace(/^.*\/src\//, '')).join(' < ');
+      const key = `${step}: ${message.slice(0, 120)} (${where})`;
+      if (!failures.has(key)) failures.set(key, `${path} state ${before}`);
+    }
+  }
+  const time = performance.now() - start;
+  if (time > SLOW) failures.set(`slow while ${step}: ${Math.round(time)} ms`, `${path} state ${before}`);
+}
+console.log(counts);
+for (const [problem, example] of failures) console.log(`${problem}\n    ${example}`);

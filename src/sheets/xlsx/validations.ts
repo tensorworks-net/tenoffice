@@ -1,4 +1,5 @@
 // What may be typed into cells: x:dataValidations, and x14:dataValidations for those whose lists are on other sheets.
+import type { Warning } from '../../core/document/document.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Validation } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
@@ -6,6 +7,8 @@ import { escape, flag, plain, readFields, text, unless, words, unescape, writeFi
 import { readFormula, writeFormula } from './formula.ts';
 
 export const VALIDATIONS = '{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}';
+
+const TITLE = 32, MESSAGE = 255;            // characters
 
 const RULE: Fields<Validation> = {
   type: ['type', words(['any', 'whole', 'decimal', 'list', 'date', 'time', 'textLength', 'custom'], { any: 'none' })],
@@ -35,11 +38,18 @@ export function readValidations(sheet: XmlElement, extension: XmlElement | undef
 }
 
 // Excel since 2010 takes formulas about other sheets here as well, so the extension is not needed for writing.
-export function writeValidations(validations: readonly Validation[] = []): XmlElement | undefined {
+export function writeValidations(validations: readonly Validation[] = [], warn: (warning: Warning) => void = () => {}): XmlElement | undefined {
   if (!validations.length) return undefined;
+  // Excel repairs a file, which is to say that it leaves out all of this, if a text is longer than its dialog takes
+  const cut = <T extends { readonly title?: string; readonly message?: string }>(box: T, { ranges }: Validation): T => {
+    const { title = '', message = '' } = box;
+    if (title.length <= TITLE && message.length <= MESSAGE) return box;
+    warn({ message: `The text that ${ranges} shows was cut: Excel has room for ${TITLE} characters in its title, and for ${MESSAGE} below` });
+    return { ...box, ...(title && { title: title.slice(0, TITLE) }), ...(message && { message: message.slice(0, MESSAGE) }) };
+  };
   return xml('x:dataValidations', { count: validations.length }, validations.map((validation) => {
     const { ranges, formulas, error, prompt, type } = validation, [first, second] = formulas.map((formula) => escape(writeFormula(formula)));
-    return xml('x:dataValidation', { ...writeFields(validation, RULE), ...(type === 'any' && { type: undefined }), ...(error && writeFields(error, ERROR)), ...(prompt && writeFields(prompt, PROMPT)), sqref: ranges },
+    return xml('x:dataValidation', { ...writeFields(validation, RULE), ...(type === 'any' && { type: undefined }), ...(error && writeFields(cut(error, validation), ERROR)), ...(prompt && writeFields(cut(prompt, validation), PROMPT)), sqref: ranges },
       first !== undefined && xml('x:formula1', null, first), second !== undefined && xml('x:formula2', null, second));
   }));
 }
