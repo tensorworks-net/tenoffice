@@ -192,11 +192,11 @@ class Analyzer {
     const bidi = baseLevel || hasRightToLeft(this.text)
       || paragraph.inlines.some((inline) => ('shows' in inline && hasRightToLeft(inline.shows)) || ('width' in inline && inline.rtl === true));
     this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
+    const pieces = this.cut(officeBreaks(this.text, paragraph,
+      paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf));
     return {
-      text: this.text, shown: this.shown, baseLevel, measure: this.measure, measureText: this.measureText,
-      letterWidths: this.letterWidths,
-      pieces: this.cut(officeBreaks(this.text, paragraph,
-        paragraph.inlines.every((inline) => 'text' in inline && !inline.hidden) ? undefined : this.breakClassOf)),
+      text: this.text, shown: this.shown, pieces, baseLevel, measure: this.measure, measureText: this.measureText,
+      letterWidths: this.letterWidths, emptyIn: (index, piece) => this.emptyIn(pieces, index, piece),
       mark: fonts.metrics(settingOf(paragraph.mark).font),
     };
   }

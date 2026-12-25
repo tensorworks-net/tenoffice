@@ -10,3 +10,4 @@ out/
 test/scratch*
 tools/scratch*
 tmp-*
+*-scratch.ts

@@ -17,6 +17,7 @@ import { quickTime } from './pict-quicktime.ts';
 import { createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
 import { Recorder, type RawPicture } from './recorder.ts';
+import { atOnce, type Steps } from './slices.ts';
 
 const MAC_ROMAN = 10000;
 const FAMILIES: Readonly<Record<number, string>> = {

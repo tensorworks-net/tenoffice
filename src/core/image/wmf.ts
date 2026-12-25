@@ -19,6 +19,7 @@ import { Reader } from './reader.ts';
 import { Recorder, type RawPicture } from './recorder.ts';
 import { pair, readWmfHeader, records, SET_WINDOW_EXTENT, SET_WINDOW_ORIGIN } from './wmf-header.ts';
 import { COPY } from './rop.ts';
+import { atOnce, type Steps } from './slices.ts';
 
 export const playWmf = (data: Uint8Array, fonts: Fonts, depth = 0): RawPicture => atOnce(wmfSteps(data, fonts, depth));
 

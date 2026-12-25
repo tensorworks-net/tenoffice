@@ -12,6 +12,7 @@ import { Gdi, ISOTROPIC, type Pair } from './gdi.ts';
 import { characterSteps } from './metafile-text.ts';
 import { Reader } from './reader.ts';
 import { Recorder, type RawPicture } from './recorder.ts';
+import { atOnce, type Steps } from './slices.ts';
 
 const EOF = 14, COMMENT = 70, PLUS = 0x2b464d45, FIRST_STOCK = 0x80000000;
 

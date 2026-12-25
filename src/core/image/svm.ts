@@ -13,6 +13,7 @@ import { lineWidth, placeText, shownText, type TextLine } from './metafile-text.
 import { Reader } from './reader.ts';
 import { Recorder, UNIT, type RawPicture } from './recorder.ts';
 import { mixedColor, rasterOperation } from './rop.ts';
+import { atOnce, type Steps } from './slices.ts';
 import { readMapping, readSvmHeader, versioned } from './svm-header.ts';
 import {
   closed, readBitmap, readBitmapWithHoles, readColor, readFont, readGradient, readHatch, readLine, readPolygon, readPolygons, readRegion, readText, readUnicode,
@@ -143,7 +144,7 @@ function image({ recorder, state: { matrix, clip, operation } }: Player, reader:
 function include({ recorder, fonts, depth, state: { matrix, clip } }: Player, reader: Reader, place?: Rect): void {
   const MOST = 4;
   if (depth >= MOST) return;
-  const picture = atOnce(steps(reader, fonts, depth + 1), { x, y, width, height } = place ?? rect(reader), opacity = place ? 1 : meanOpacity(reader);
+  const picture = atOnce(steps(reader, fonts, depth + 1)), { x, y, width, height } = place ?? rect(reader), opacity = place ? 1 : meanOpacity(reader);
   if (picture.width && picture.height && opacity) recorder.include(picture, multiply(matrix, [width / picture.width, 0, 0, height / picture.height, x, y]), clip, UNIT, opacity);
 }
 
