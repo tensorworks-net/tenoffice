@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { zlib } from '../package/deflate.ts';
 import { readCff } from './cff.ts';
-import { fileFonts } from './file-fonts.ts';
+import { fileFonts, hasAll } from './file-fonts.ts';
 import { FontError, readFonts, type FontFile } from './font-file.ts';
 import { tag, tinyFont, tinyTables, u16, u32 } from '../../../test/tiny-font.ts';
 import { writeSfnt } from './sfnt.ts';
@@ -27,6 +27,11 @@ describe('a font file', () => {
     expect(font().shape('Afi').map(({ cluster }) => cluster)).toEqual([0, 1]);
   });
   test('a letter with its accent in two characters', () => expect(seen(font().shape('A\u0301'))).toEqual([[7, 700]]));
+  test('a letter that the font has only in parts', () => {
+    const has = (code: number) => ('s\u030c\u1112\u1161\u11ab'.includes(String.fromCodePoint(code)) ? code : 0), parts = Object.assign(font(), { glyph: has, advance: (glyph: number) => glyph });
+    expect([hasAll({ glyph: has }, 'š'), hasAll({ glyph: has }, 'ř'), hasAll({ glyph: has }, '한')]).toEqual([true, false, false]);
+    expect(seen(parts.shape('š'))).toEqual([[0x73, 0x73], [0x30c, 0]]);
+  });
   test('outlines, also of glyphs made of others', () => {
     expect(font().outline(2)).toEqual([['M', 10, 0], ['L', 610, 0], ['L', 610, 600], ['L', 10, 600], ['Z']]);
     expect(font().outline(3)).toEqual([['M', 0, 0], ['Q', 50, 100, 100, 0], ['Z']]);

@@ -192,7 +192,7 @@ export function readBoxes(vml: XmlElement | undefined): Map<string, NoteBox> {
 
 // Without what every note is given anew.
 function withoutUsual({ name, attributes: { id: _, style, ...attributes }, children }: XmlElement): XmlElement {
-  const looks = style?.replace(/;?\s*visibility:\s*\w+/, '');
+  const looks = style?.replace(/(?:;|(?<!\s))\s*visibility:\s*\w+/, '');
   const own = children.flatMap((node): XmlNode[] => {
     if (!isElement(node) || node.name !== 'xvml:ClientData') return [node];
     const rest = [...elements(node)].filter((one) => !USUAL.test(one.name.slice(5)));

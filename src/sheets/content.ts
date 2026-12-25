@@ -15,7 +15,7 @@ import { copier } from './formula/rewrite.ts';
 import { rewrite } from './formula/tokens.ts';
 import { internFormat, mergeFormat } from './format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from './grid.ts';
-import type { Cell, CellComment, CellFormat, CellValue, ColumnInfo, RowInfo, Sheet, SheetTable } from './model.ts';
+import type { Cell, CellComment, CellFormat, CellValue, ColumnInfo, RowInfo, SheetTable } from './model.ts';
 import { nameProblem } from './names.ts';
 import { cellName, rangeName } from './refs.ts';
 import { fullReference, totalIn, type TotalFunction } from './tables.ts';
@@ -91,7 +91,7 @@ export interface Place { readonly row: number; readonly column: number }
 const SPILLS =
   /^(?:_xl(?:fn|ws)\.)*(?:CHOOSECOLS|CHOOSEROWS|DROP|EXPAND|FILTER|GROUPBY|HSTACK|MAKEARRAY|PIVOTBY|RANDARRAY|SEQUENCE|SORT|SORTBY|TAKE|TEXTSPLIT|TOCOL|TOROW|UNIQUE|VSTACK|WRAPCOLS|WRAPROWS)\(/i;
 
-export const plainFormula = (formula: string): string => formula.replace(/^\s*=/, '');
+const plainFormula = (formula: string): string => formula.replace(/^\s*=/, '');
 
 // Puts content on a sheet, and gathers what of it is not in cells.
 export class SheetComposer {

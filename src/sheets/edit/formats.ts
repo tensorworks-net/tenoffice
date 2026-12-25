@@ -5,7 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
 import { isRichText, type RichText } from '../../core/text/text.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
-import { formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveFormat, styleFormat } from '../format.ts';
+import { APPLIES, formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveFormat, styleFormat } from '../format.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { generalText } from '../number/decimal.ts';
@@ -35,11 +35,6 @@ export function toggleFont(workbook: Workbook, selection: SheetSelection, what: 
   return formatCells(workbook, selection, { font: { [what]: isText ? (isOn ? 'none' : 'single') : !isOn } });
 }
 
-// What each of the things that a style applies is in a format.
-const KEYS = {
-  number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'],
-} as const;
-
 // A named style: one that the workbook has, or one of Excel's, which it then gets. What it does not apply stays as it looks.
 export function applyStyle(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
   const made = Object.hasOwn(workbook.styles, name) || !Object.hasOwn(BUILT_IN_STYLES, name) ? undefined : entryOf(BUILT_IN_STYLES, name);
@@ -53,7 +48,7 @@ export function applyStyle(workbook: Workbook, selection: SheetSelection, name: 
     if (!applies) return { style: name };
     const full: Record<string, unknown> = { ...resolveFormat(workbook, format) };
     for (const part of applies) {
-      for (const key of KEYS[part]) {
+      for (const key of APPLIES[part]) {
         if (base[key] === undefined) delete full[key];
         else full[key] = base[key];
       }
@@ -74,10 +69,10 @@ export function changeDecimals(workbook: Workbook, selection: SheetSelection, by
 
 const withPlaces = (places: number): string => (places ? `0.${'0'.repeat(places)}` : '0');
 
-const PART = /"[^"]*"|\\.|\[[^\]]*\]|_.|\*.|E[+-][0#?]+|\.[0#?]*|[0#?](?:[0#?,]*[0#?])?|;|[^]/gi;
+const PART = /"[^"]*"|\\.|\[[^\]]{0,255}\]|_.|\*.|E[+-][0#?]+|\.[0#?]*|[0#?](?:[0#?,]*[0#?])?|;|[^]/gi;
 
 export function withDecimals(code: string, by: number): string {
-  if (/[ymdhs]|\//i.test(code.replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, ''))) return code;
+  if (/[ymdhs]|\//i.test(code.replace(/"[^"]*"|\\.|\[[^\]]{0,255}\]|_.|\*./g, ''))) return code;
   const parts = code.match(PART) ?? [];
   let isDone = false;
   return parts.map((part, i) => {

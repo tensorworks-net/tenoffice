@@ -70,7 +70,7 @@ export function readFormula(source: string): string {
 
 // From the model to a file. `table` is the one the formula's cell is in, for [@Column].
 export function writeFormula(formula: string, table?: string): string {
-  if (!/[#@[]/.test(formula) && !(formula.match(/[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
+  if (!/[#@[]/.test(formula) && !(formula.match(/(?<![A-Z\d.])[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase())))
     return formula;
   const tokens = tokenize(formula);
   const parameters = parametersOf(tokens), passed = passedFunctions(tokens);

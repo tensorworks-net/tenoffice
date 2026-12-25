@@ -143,7 +143,7 @@ function symbolOf(instruction: string, reader: Reader): { readonly text: string;
 }
 
 // EQ \* jc2 \* "Font:MS Mincho" \* hps10 \o\ad(\s\up 9(ruby),base)
-const RUBY = /^EQ\s+(.*?)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(\d*)\s*\((.*?)\)\s*[,;]/is;
+const RUBY = /^EQ\s+(?!\s)(.*?)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(?:(\d+)\s*)?\((.{0,1000}?)\)\s*[,;]/is;
 export const RUBY_ALIGN = ['center', 'distributeLetter', 'distributeSpace', 'left', 'right', 'rightVertical'];
 function rubyOf(instruction: string, code: RichText): Ruby | undefined {
   const found = RUBY.exec(instruction);
@@ -213,7 +213,7 @@ export function formField(reader: Reader): Destination {
 
 // ---- entries of indexes and tables of contents ----
 
-const entryText = (text: RichText): string => plainOf(text).replace(/ *\n+/g, ' ').trim().replace(/["\\]/g, '\\$&');
+const entryText = (text: RichText): string => plainOf(text).replace(/(?:(?<! ) +)?\n+/g, ' ').trim().replace(/["\\]/g, '\\$&');
 
 // They are hidden text in RTF, and fields that show nothing elsewhere.
 export function indexEntry(reader: Reader): Destination {

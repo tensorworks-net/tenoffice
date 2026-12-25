@@ -12,3 +12,6 @@ export function setEntry<T, V extends T>(record: Record<string, T>, key: string,
   else record[key] = value;
   return value;
 }
+
+// Without the properties that are undefined.
+export const defined = <T extends object>(object: T): T => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;

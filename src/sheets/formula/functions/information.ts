@@ -25,7 +25,7 @@ const first = (result: Reference | undefined, at: At) => result?.areas[0] ?? { s
 function formatCode(format = 'General'): string {
   const section = format.split(';')[0]!;
   const suffix = /\[(?:red|blue|green|color ?\d+)\]/i.test(format.split(';')[1] ?? '') ? '-' : '';
-  const plain = section.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, '');
+  const plain = section.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]{0,255}\]/g, '');
   const decimals = plain.match(/\.(0+)/)?.[1]!.length ?? 0;
   if (/^general$/i.test(section) || section === '@') return 'G';
   const dates: readonly (readonly [RegExp, string])[] = [
@@ -42,7 +42,7 @@ function formatCode(format = 'General'): string {
 
 const CELL_INFO: Readonly<Record<string, (at: At, area: { sheet: number; top: number; left: number; bottom: number; right: number }) => Value>> = {
   address: (at, { sheet, top, left }) => {
-    const cell = `$${cellName(top, left).replace(/(\d+)$/, '$$$1')}`;
+    const cell = `$${cellName(top, left).replace(/(?<!\d)(\d+)$/, '$$$1')}`;
     return sheet === at.sheet ? cell : `'${at.book.workbook.sheets[sheet]?.name}'!${cell}`;
   },
   col: (_, { left }) => left + 1,
@@ -50,7 +50,7 @@ const CELL_INFO: Readonly<Record<string, (at: At, area: { sheet: number; top: nu
   contents: (at, { sheet, top, left }) => at.book.read(sheet, top, left) ?? 0,
   filename: (at, { sheet }) => `[${at.book.workbook.properties.title ?? 'Book1'}]${at.book.workbook.sheets[sheet]?.name ?? ''}`,
   format: (at, area) => formatCode(lookOf(at, area)?.number),
-  parentheses: (at, area) => (/^[^;]*\([^;]*\)/.test(lookOf(at, area)?.number ?? '') ? 1 : 0),
+  parentheses: (at, area) => (/^[^;(]*\([^;)]*\)/.test(lookOf(at, area)?.number ?? '') ? 1 : 0),
   prefix: (at, area) => {
     if (typeof at.book.read(area.sheet, area.top, area.left) !== 'string') return '';
     const { horizontal = 'general' } = lookOf(at, area)?.align ?? {};
@@ -68,7 +68,7 @@ const CELL_INFO: Readonly<Record<string, (at: At, area: { sheet: number; top: nu
     return info?.hidden ? 0 : Math.round(info?.width ?? defaults?.columnWidth ?? 8);
   },
   sheet: (_, { sheet }) => sheet + 1,
-  coord: (at, { sheet, top, left }) => `$${at.book.workbook.sheets[sheet]?.name}.$${cellName(top, left).replace(/(\d+)$/, '$$$1')}`,
+  coord: (at, { sheet, top, left }) => `$${at.book.workbook.sheets[sheet]?.name}.$${cellName(top, left).replace(/(?<!\d)(\d+)$/, '$$$1')}`,
 };
 const lookOf = ({ book: { workbook } }: At, { sheet, top, left }: { sheet: number; top: number; left: number }): CellFormat | undefined =>
   workbook.sheets[sheet] && formatAt(workbook, workbook.sheets[sheet], top, left);

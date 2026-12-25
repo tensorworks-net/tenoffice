@@ -32,7 +32,7 @@ export function readPath(text: string): OtherBook {
 }
 
 function splitSheet(path: string): OtherBook {
-  const m = /^(.*)\[([^\]]*)\](.*)$/s.exec(path);
+  const m = /^(.*)\[([^[\]]*)\](.*)$/s.exec(path);
   return m ? { target: m[1]! + m[2]!, sheet: m[3]! } : { target: path };
 }
 

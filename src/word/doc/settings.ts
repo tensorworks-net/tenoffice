@@ -48,7 +48,7 @@ const OTHERS: Bits = [
 ];
 const EVEN_AND_ODD = 0, AUTO_HYPHENATION = 4 * 8 + 12, HYPHENATE_CAPS = 4 * 8 + 11, TRACK = 4 * 8 + 15, LOCK_COMMENTS = 4 * 8 + 20, MIRROR = 4 * 8 + 21, FORMS = 4 * 8 + 25;
 // Whether tracked changes are shown, on the screen and in print. That they are not is kept as an element, too.
-const SHOW_CHANGES = 4 * 8 + 27, PRINT_CHANGES = 4 * 8 + 28, WITHOUT_CHANGES = '<w:revisionView w:markup="0"/>', IS_WITHOUT_CHANGES = /<w:revisionView\b[^>]*\bw:markup="(?:0|false|off)"/;
+const SHOW_CHANGES = 4 * 8 + 27, PRINT_CHANGES = 4 * 8 + 28, WITHOUT_CHANGES = '<w:revisionView w:markup="0"/>', IS_WITHOUT_CHANGES = /<w:revisionView\b[^<>]*\bw:markup="(?:0|false|off)"/;
 const LOCK_TRACKING = 4 * 8 + 30, GUTTER_AT_TOP = 82 * 8 + 15, BOOK_FOLD = 548 * 8 + 6, COMMENTS_ARE_READ_ONLY = 594 * 8, ENFORCED = 598 * 8 + 3, BACKGROUND = 598 * 8 + 7;
 const TYPOGRAPHY = 90, NOTE_FORMATS = 492, SIZE_2003 = 616, SIZE_2000 = 544, SIZE_97 = 500;
 

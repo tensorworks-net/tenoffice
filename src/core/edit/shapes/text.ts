@@ -1,0 +1,65 @@
+// What formatted text has to be like: core/text/properties.ts and text.ts.
+import type { Color, ColorChange } from '../../color.ts';
+import type { Effects, Fill, Line } from '../../drawing/model.ts';
+import type {
+  BorderLine, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
+} from '../../text/properties.ts';
+import { isParagraph, type Embed, type Inline, type RichText } from '../../text/text.ts';
+import { between, either, later, listOf, objectOf, oneOf, only, TEXT, type Shape } from './shape.ts';
+
+export const NUMBER = between(-1e9, 1e9), COUNT = between(0, 1e4);
+
+export const COLOR = oneOf<Color>(
+  { rgb: TEXT, theme: TEXT, system: TEXT, preset: TEXT, indexed: NUMBER, auto: only(true) },
+  { changes: listOf(listOf(either(TEXT, NUMBER))) },
+);
+export const FONT_LOOK = objectOf<FontLook>({ name: TEXT }, { panose: TEXT, pitchFamily: NUMBER, charset: NUMBER });
+export const FONT_LOOKS = objectOf<FontLooks>({}, { latin: FONT_LOOK, eastAsian: FONT_LOOK, complex: FONT_LOOK, symbol: FONT_LOOK });
+const FONT = objectOf<FontNames>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT, symbol: TEXT, other: TEXT, hint: TEXT, looks: FONT_LOOKS });
+export const BORDER = objectOf<BorderLine>({ style: TEXT, width: NUMBER }, { color: COLOR, space: NUMBER });
+export const SHADING = objectOf<Shading>({}, { fill: COLOR, pattern: TEXT, color: COLOR });
+export const LINK = objectOf<Hyperlink>({}, { url: TEXT, anchor: TEXT, tooltip: TEXT, action: TEXT, target: TEXT, color: TEXT });
+
+const WHO = { id: TEXT, author: TEXT, date: TEXT, utc: TEXT };
+export const REVISION = objectOf<Revision>({}, WHO);
+export const changeOf = <T>(of: () => Shape<T>): Shape<Revision & { readonly before: T }> => objectOf<Revision & { readonly before: T }>({ before: later(of) } as never, WHO as never);
+
+// What a drawing's shapes are is in drawing.ts, which needs those of text itself.
+export const charactersOf = (fill: Shape<Fill>, line: Shape<Line>, effects: Shape<Effects>): Shape<CharacterProps> => {
+  const characters: Shape<CharacterProps> = objectOf<CharacterProps>({}, {
+    style: TEXT, font: FONT, size: NUMBER, sizeComplex: NUMBER, underline: TEXT, underlineColor: COLOR, strike: TEXT, color: COLOR, fill, outline: either(line, only(true)), effects,
+    highlight: COLOR, shading: SHADING, border: BORDER, caps: TEXT, script: TEXT, raise: NUMBER, baseline: NUMBER, spacing: NUMBER, scale: NUMBER, kerning: NUMBER, ligatures: TEXT, numberForm: TEXT,
+    numberSpacing: TEXT, stylisticSets: listOf(NUMBER), fitText: objectOf<{ width: number; id?: string }>({ width: NUMBER }, { id: TEXT }), eastAsianLayout: objectOf<EastAsianLayout>({}, { id: TEXT, combine: TEXT }),
+    emphasis: TEXT, language: TEXT, languageEastAsian: TEXT, languageComplex: TEXT, link: LINK, inserted: REVISION, deleted: REVISION, movedFrom: REVISION, movedTo: REVISION,
+    formatChange: changeOf(() => characters), extra: TEXT,
+  });
+  return characters;
+};
+
+const SPACING: Shape<Spacing> = either(NUMBER, objectOf<{ lines: number }>({ lines: NUMBER }, {}), only('auto'));
+const BULLET = objectOf<Bullet>({}, {
+  type: TEXT, text: TEXT, scheme: TEXT, start: NUMBER, picture: TEXT, font: TEXT, fontLook: FONT_LOOK, color: either(COLOR, only('text')), size: oneOf<Exclude<Bullet['size'], undefined>>({ relative: NUMBER, points: NUMBER }, {}),
+});
+
+// `frame` and `section` are what an application has there.
+export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps> => {
+  const paragraphs: Shape<ParagraphProps> = objectOf<ParagraphProps>({}, {
+    style: TEXT, align: TEXT, indentStart: NUMBER, indentEnd: NUMBER, indentFirst: NUMBER, indentStartChars: NUMBER, indentEndChars: NUMBER, indentFirstChars: NUMBER, spaceBefore: SPACING, spaceAfter: SPACING,
+    lineSpacing: oneOf<LineSpacing>({ multiple: NUMBER, atLeast: NUMBER, exactly: NUMBER }, {}), lineHeight: TEXT, tabs: listOf(objectOf<TabStop>({ at: NUMBER }, { align: TEXT, leader: TEXT })),
+    borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, shading: SHADING,
+    list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: COUNT }, {}), only(null)), bullet: BULLET, level: COUNT, outlineLevel: COUNT, verticalAlign: TEXT, defaultTabSize: NUMBER,
+    frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: TEXT,
+  });
+  return paragraphs;
+};
+
+// The looks of its letters and of its paragraphs are at `props` and `paragraph`, what stands among the letters at '*'. That
+// it is a text at all has been seen to: check.ts asks that of everything that comes.
+export const textOf = (characters: Shape<CharacterProps>, paragraphs: Shape<ParagraphProps>, embeds: Shape): Shape<RichText> => {
+  const isInline = ({ props, embed }: Inline): boolean => characters.is(props) && (!embed || embeds.is(embed));
+  return {
+    is: (value) => typeof value === 'object' && value !== null && 'blocks' in value && (value as RichText).blocks.every((block) =>
+      (isParagraph(block) ? paragraphs.is(block.props) && characters.is(block.mark ?? {}) && block.content.every(isInline) : embeds.is(block satisfies Embed))),
+    at: (key) => (key === '*' ? embeds : key === 'props' ? characters : key === 'paragraph' ? paragraphs : undefined),
+  };
+};

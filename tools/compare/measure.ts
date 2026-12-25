@@ -27,7 +27,8 @@ export interface Result {
   readonly warnings?: readonly string[];
 }
 
-// LibreOffice begins these up to 2.5 points above the top margin. Excel does not.
+// LibreOffice has the text of these up to 2.5 points higher in its cells, whose borders are where ours are. In the thumbnails
+// that Excel made (WMF), it stands where we have it.
 const HIGHER = ['xls', 'xlt'];
 const FORGIVING = 5;                       // steps, some seven points in all
 

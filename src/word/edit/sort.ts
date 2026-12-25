@@ -59,7 +59,7 @@ function sortParagraphs(document: WordDocument, selection: TextSelection, keys: 
 
 // ---- in which order ----
 
-const NUMBER = /[-−(]?\s*[^\d\s,.]?\s*(?:\d[\d.,\s' ]*\d|\d)/;
+const NUMBER = /(?:[-−(]\s{0,9})?(?:[^\d\s,.]\s{0,9})?(?:\d[\d.,\s' ]*\d|\d)/;
 
 function numberIn(text: string): number {
   const found = NUMBER.exec(text)?.[0];

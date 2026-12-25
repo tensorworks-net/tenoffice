@@ -143,7 +143,7 @@ export class TextReader {
   written(element: XmlElement, props: CharacterProps): void {
     const space = element.attributes['xml:space'], trimmed = space === undefined ? !this.#preserve : space !== 'preserve';
     for (const node of element.children) {
-      if (isElement(node)) { if (IN_TEXT.has(node.name)) entryOf(CONTENTS, node.name)!(this, node, props); } else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
+      if (isElement(node)) { if (IN_TEXT.has(node.name)) entryOf(CONTENTS, node.name)!(this, node, props); } else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|(?<![ \n\t])[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
     }
   }
 

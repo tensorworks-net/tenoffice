@@ -144,7 +144,7 @@ class InlineParser {
     run.lastIndex = from;
     for (let end = run.exec(text); end; end = run.exec(text)) {
       if (end[0].length !== length) continue;
-      const inner = text.slice(from, end.index).replace(/\n/g, ' '), code = /^ .*[^ ].* $/.test(inner) ? inner.slice(1, -1) : inner;
+      const inner = text.slice(from, end.index).replace(/\n/g, ' '), code = /^ +[^ ].* $/.test(inner) ? inner.slice(1, -1) : inner;
       this.#html(`<code>${escapeText(code)}</code>`, code);
       this.#at = end.index + length;
       return true;
@@ -186,7 +186,7 @@ class InlineParser {
     const { 0: domain } = DOMAIN.exec(found)!;
     if (/_[^.]*(?:\.[^.]*)?$/.test(domain)) return false;
     for (;;) {
-      const shorter: string = found.replace(/&[a-zA-Z\d]+;$|[?!.,:*_~'"]+$/, '');
+      const shorter: string = found.replace(/&[a-zA-Z\d]{1,99};$|(?<![?!.,:*_~'"])[?!.,:*_~'"]+$/, '');
       const next: string = shorter.endsWith(')') && count(shorter, ')') > count(shorter, '(') ? shorter.slice(0, -1) : shorter;
       if (next === found) break;
       found = next;

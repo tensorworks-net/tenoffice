@@ -27,7 +27,7 @@ interface LayOutOptions extends Pick<PageEnvironment, 'fileName' | 'now'> {
 export async function layOut(opened: OpenedDocument, most: number, { likeLibreOffice, ...more }: LayOutOptions = {}): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...more };
   const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
-  if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own) };
+  if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
   for (const page of await pagesOf(opened, { ...environment, paper } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
@@ -39,10 +39,11 @@ export async function layOut(opened: OpenedDocument, most: number, { likeLibreOf
 export const picturesOf = ({ document }: OpenedDocument, pages: readonly Page[]): Promise<Images> =>
   loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { decode: decodeImage, fonts: fontsOf(document) });
 
+// As on a screen: borders thinner than a pixel are one wide, as they are in what Poppler makes of a PDF.
 export function painted(page: Page, images: Images, dpi: number): Pixels {
   const { width, height, scene } = page, scale = dpi / 72, { canvas: sheet, context } = canvas(Math.round(width * scale), Math.round(height * scale));
   context.scale(scale, scale);
-  paintScene(context, scene, { ...paintOptions, fonts: fontsOfPage(page), images });
+  paintScene(context, scene, { ...paintOptions, fonts: fontsOfPage(page), images, crisp: true });
   return context.getImageData(0, 0, sheet.width, sheet.height);
 }
 

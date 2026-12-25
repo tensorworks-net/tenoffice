@@ -21,7 +21,7 @@ export interface OdfInput {
   readonly media: OdfMediaReader;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
   readonly id: (element?: XmlElement) => string; // a new id for a drawing
-  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput) => ShapeText; // the paragraphs in a shape or cell
+  readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width?: number) => ShapeText; // the paragraphs in a shape or cell. The shape's width, for tables in it
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
   readonly usualStyle?: OdfStyle | undefined; // of drawings that name none
   readonly repeatsRoom?: boolean;            // paragraphs may say again the room that their list has for bullets

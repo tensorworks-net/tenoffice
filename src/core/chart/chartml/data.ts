@@ -8,6 +8,17 @@ import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 
 const MOST_POINTS = 1 << 20; // the rows of a sheet: a count beyond it is damage
 
+// Points without a value cost nothing to say: a count is enough. Of one file no more than these are believed.
+const MOST_BLANKS = 1 << 23;
+const blanks = new WeakMap<object, number>();
+function filled(values: DataValue[], count: number, file: object): boolean {
+  const missing = Math.max(0, count - values.length), left = (blanks.get(file) ?? MOST_BLANKS) - missing;
+  if (left < 0) return false;
+  if (missing) blanks.set(file, left);
+  for (let i = 0; i < missing; i++) values.push(null);
+  return true;
+}
+
 // What the filter of a chart says besides: where all the cells are, and for series that are hidden, where theirs are at all.
 const place: Codec<string> = {
   read: (element) => text(child(element, 'c15:sqref')),
@@ -16,20 +27,18 @@ const place: Codec<string> = {
 const f = fieldsOf<FileData>(), FULL = f('c15:fullRef', 'full', place), FORMULA = f('c15:formulaRef', 'formula', place);
 const EXTRA = extensions<FileData>({ [FILTER]: [FULL, { ...FORMULA, write: () => [] }] });
 
-function readPoints(cache: XmlElement | undefined, numeric: boolean): { values: DataValue[]; formats: Record<number, string> } {
+function readPoints(cache: XmlElement | undefined, numeric: boolean, { package: file }: ReadContext): { values: DataValue[]; formats: Record<number, string> } {
   const values: DataValue[] = [];
   const formats: Record<number, string> = {};
   for (const point of elements(cache, 'c:pt')) {
     const index = parseNumber(attribute(point, 'idx'));
     const text = child(point, 'c:v')?.children.filter((node) => typeof node === 'string').join('');
-    if (index === undefined || index < 0 || index >= MOST_POINTS || text === undefined) continue;
-    while (values.length < index) values.push(null);
+    if (index === undefined || index < 0 || index >= MOST_POINTS || text === undefined || !filled(values, index, file)) continue;
     values[index] = numeric ? parseNumber(text) ?? (text.trim() || null) : text;
     const format = attribute(point, 'formatCode');
     if (format !== undefined) formats[index] = format;
   }
-  const count = Math.min(parseNumber(attribute(child(cache, 'c:ptCount'), 'val')) ?? 0, MOST_POINTS);
-  while (values.length < count) values.push(null);
+  filled(values, Math.min(parseNumber(attribute(child(cache, 'c:ptCount'), 'val')) ?? 0, MOST_POINTS), file);
   return { values, formats };
 }
 
@@ -40,12 +49,12 @@ export function readData(source: XmlElement, context: ReadContext): FileData | u
   const said: Mutable<FileData> = kind[2] === 'Ref' ? { formula: text(child(source, 'c:f')) } : {};
   EXTRA.read(source, said, context);
   if (kind[1] === 'multiLvlStr') {
-    const [inner, ...outer] = [...elements(cache, 'c:lvl')].map((level) => readPoints(level, false).values);
-    const count = Math.max(readPoints(cache, false).values.length, inner?.length ?? 0);
+    const [inner, ...outer] = [...elements(cache, 'c:lvl')].map((level) => readPoints(level, false, context).values);
+    const count = Math.max(readPoints(cache, false, context).values.length, inner?.length ?? 0);
     const values = Array.from({ length: count }, (_, i) => inner?.[i] ?? null);
     return { ...said, values, ...(outer.length && { levels: outer }) };
   }
-  const { values, formats } = readPoints(cache, kind[1] === 'num');
+  const { values, formats } = readPoints(cache, kind[1] === 'num', context);
   const format = child(cache, 'c:formatCode');
   return {
     ...said, values,
@@ -98,9 +107,9 @@ export const nameData: Codec<ChartData> = {
 
 // c15:datalabelsRange, which has its own words for the same.
 export const pointsOfLabels: Codec<ChartData> = {
-  read(element) {
+  read(element, context) {
     const cache = child(element, 'c15:dlblRangeCache');
-    return { formula: text(child(element, 'c15:f')), values: readPoints(cache, false).values };
+    return { formula: text(child(element, 'c15:f')), values: readPoints(cache, false, context).values };
   },
   write: (value: FileData, name) => xml(name, null,
     xml('c15:f', null, value.full ?? value.formula ?? ''),

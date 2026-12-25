@@ -55,11 +55,11 @@ export class Sections {
 
   // 'url("files/header.htm") h1', or only the id if it is on the page itself.
   #find(said: string | undefined): XmlElement | undefined {
-    const [, url, name] = /^\s*(?:url\(\s*([^)]*?)\s*\)\s*)?([\w-]+)?\s*$/i.exec(said ?? '') ?? [];
+    const [, url, name] = /^\s*(?:url\(([^)]*)\)\s*)?(?:([\w-]+)\s*)?$/i.exec(said ?? '') ?? [];
     if (!name) return undefined;
     if (url === undefined) return this.#headers.get(name);
     if (!this.#files.has(url)) {
-      const file = this.#resource(unquote(url)), root = file && parseHtml(decodeFile(file.data).text);
+      const file = this.#resource(unquote(url.trim())), root = file && parseHtml(decodeFile(file.data).text);
       this.#files.set(url, root);
       if (root) this.#collect(root);
     }

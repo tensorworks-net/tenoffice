@@ -10,7 +10,7 @@ import { NUMBER_FORMATS, paletteColor } from './values.ts';
 
 const DESCRIPTION = 0xc63e, LEVEL = 0x2460;
 const BULLET = 11, SKIPPED = 12, MOST = 9; // 1 to 9 are levels of an outline, 10 is a number
-const HEAD = 20, INDENTS = 12, INCLUDES_ABOVE = 4, HANGS = 8, SETS_SMALL = 64, SETS_CAPS = 128;
+const HEAD = 20, FONT = 6, INDENTS = 12, INCLUDES_ABOVE = 4, HANGS = 8, SETS_SMALL = 64, SETS_CAPS = 128;
 
 interface Description {
   readonly key: string;
@@ -28,6 +28,8 @@ interface Row {
   readonly others: Map<string, { readonly id: string; readonly level: number; readonly description: Description }>;
 }
 
+type Going = Map<'bullets' | 'numbers' | 'outline' | 'headings', Row>;
+
 export class AutoNumbers {
   readonly #fonts: readonly Font[];
   readonly #ofStyles: ReadonlyMap<string, readonly Prl[]>;
@@ -36,12 +38,22 @@ export class AutoNumbers {
   #count = 0;
   // Which rows go on. Bullets are no matter to the numbers around them. An outline may have simple numbers above it. The
   // headings, whose styles say their numbers, go on through all of the document.
-  readonly #going = new Map<'bullets' | 'numbers' | 'outline' | 'headings', Row>();
+  #going: Going = new Map();
+  readonly #columns = new Map<number, Going>();
 
   // `ofStyles`: what the styles say, with those that they are based on.
   constructor(fonts: readonly Font[], ofStyles: ReadonlyMap<string, readonly Prl[]> = new Map()) {
     this.#fonts = fonts;
     this.#ofStyles = ofStyles;
+  }
+
+  // What comes next is in this column of a table, where numbers go on from the cell above, or in none.
+  column(index?: number): void {
+    const headings = this.#going.get('headings'), going: Going = (index !== undefined && this.#columns.get(index)) || new Map();
+    if (index === undefined) this.#columns.clear();
+    else this.#columns.set(index, going);
+    if (headings) going.set('headings', headings);
+    this.#going = going;
   }
 
   // The list of the next paragraph of the text. One that has none ends the row; one whose number is only not shown does
@@ -71,9 +83,10 @@ export class AutoNumbers {
   result(): { readonly listDefinitions: Record<string, ListDefinition>; readonly lists: Record<string, List> } {
     const listDefinitions: Record<string, ListDefinition> = {}, lists: Record<string, List> = {};
     this.#rows.forEach(({ id, levels, others }, i) => {
-      const definition = String(i), numbers: string[] = [];
+      const definition = String(i), numbers: { readonly number: string; readonly after: string }[] = [];
+      // The number of the level above comes with what is after it, if this one has nothing of its own between them: 1. 1.1 1.1.1
       const levelOf = ({ before, after, includesAbove, level }: Description, index: number): { readonly number: string; readonly level: ListLevel } => {
-        const number = `${includesAbove ? numbers[index - 1] ?? '' : ''}${before}%${index + 1}`;
+        const above = includesAbove ? numbers.slice(0, index).findLast(Boolean) : undefined, number = `${above ? above.number + (before ? '' : above.after) : ''}${before}%${index + 1}`;
         return { number, level: { ...level, text: level.format === 'bullet' ? after : number + after } };
       };
       setEntry(listDefinitions, definition, {
@@ -81,7 +94,7 @@ export class AutoNumbers {
         levels: Array.from(levels, (description, index): ListLevel => {
           if (!description) return { format: 'none', text: '' };
           const { number, level } = levelOf(description, index);
-          numbers[index] = number;
+          numbers[index] = { number, after: description.after };
           return level;
         }),
       });
@@ -99,17 +112,17 @@ export class AutoNumbers {
   #read(value: Uint8Array, isBullet: boolean): Description {
     const word = (at: number): number => value[at]! | (value[at + 1]! << 8);
     const [format, before, after, bits, looks, color] = [value[0]!, value[1]!, value[2]!, value[3]!, value[4]!, value[5]!];
-    const font = word(6) === 0xffff ? undefined : this.#fonts[word(6)], size = word(8), charset = font?.charset ?? 0;
+    const font = this.#fonts[word(FONT)], size = word(8), charset = font?.charset ?? 0;
     const text = (from: number, length: number): string => decodeBytes(value.subarray(HEAD + from, HEAD + from + length), charset).text;
     const character: Mutable<CharacterProps> = {
       ...(bits & 16 && { bold: (looks & 8) !== 0 }), ...(bits & 32 && { italic: (looks & 16) !== 0 }),
       ...(bits & (SETS_SMALL | SETS_CAPS) && { caps: looks & 64 ? 'all' : looks & 32 ? 'small' : 'none' }), ...(size && { size: size / 2 }), ...(color >> 3 && { color: paletteColor(color >> 3) }),
-      ...(font?.name && (isBullet || word(6)) && { font: { latin: font.name, other: font.name } }),
+      ...(font?.name && (isBullet || word(FONT)) && { font: { latin: font.name, other: font.name } }),
     };
     const align = (['start', 'center', 'end'] as const)[bits & 3];
     return {
-      // The indents, which the paragraph has as well, make no difference.
-      key: Array.from(value).filter((_, index) => index < INDENTS || index >= INDENTS + 4).join(), includesAbove: (bits & INCLUDES_ABOVE) !== 0, before: isBullet ? '' : text(0, before), after: isBullet ? text(0, Math.max(1, before)) : text(before, after),
+      // The indents, which the paragraph has as well, make no difference, nor does the number of a font that is not there.
+      key: Array.from(value).map((byte, index) => ((index >= INDENTS && index < INDENTS + 4) || (!font && index >= FONT && index < FONT + 2) ? 0 : byte)).join(), includesAbove: (bits & INCLUDES_ABOVE) !== 0, before: isBullet ? '' : text(0, before), after: isBullet ? text(0, Math.max(1, before)) : text(before, after),
       level: {
         start: word(10), format: isBullet ? 'bullet' : NUMBER_FORMATS.read(format) ?? 'decimal', ...(align && align !== 'start' && { align }), follow: bits & HANGS ? 'tab' : 'space',
         ...(Object.keys(character).length && { character }),

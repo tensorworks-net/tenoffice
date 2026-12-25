@@ -48,6 +48,11 @@ describe('numbers that paragraphs have of their own', () => {
     expect(lists).toEqual({ 1: { definition: '0' } });
     expect(listDefinitions['0']!.levels.map(({ format, text }) => [format, text])).toEqual([['decimal', '%1.'], ['decimal', '%1.%2']]);
   });
+  it('bring what stands after the number above, where a level has nothing before its own', () => {
+    const numbers = new AutoNumbers([]);
+    for (const prls of [paragraph(1, '', '.', 4), paragraph(2, '', '', 4), paragraph(4, '.', '', 4), paragraph(5, '', ')', 0)]) numbers.next(prls);
+    expect(numbers.result().listDefinitions['0']!.levels.map(({ text }) => text)).toEqual(['%1.', '%1.%2', '', '%1.%2.%4', '%5)']);
+  });
   it('go on in one that looks different, though not for its indent', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), two = paragraph(2, '.', '', 12), indented = paragraph(2, '.', '', 12), other = paragraph(2, '.', ')', 12);
     indented[0]!.value.set([0xd0, 2], 12);
@@ -75,6 +80,19 @@ describe('numbers that paragraphs have of their own', () => {
   it('are not ended by bullets', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), outline = paragraph(1, '', ')', 8), bullet = paragraph(11, '\xb7', '', 8, 11);
     expect([one, bullet, one, outline, bullet, one, outline].map((prls) => numbers.next(prls)?.list?.id)).toEqual(['1', '2', '1', '3', '2', '4', '3']);
+  });
+  it('go on down the columns of a table', () => {
+    const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8);
+    const cell = (column: number | undefined, prls: Prl[]): string | undefined => {
+      numbers.column(column);
+      return numbers.next(prls)?.list?.id;
+    };
+    expect([cell(0, one), cell(1, []), cell(0, one), cell(1, one), cell(0, one), cell(undefined, one), cell(0, one)]).toEqual(['1', undefined, '1', '2', '1', '3', '4']);
+  });
+  it('do not begin again for the number of a font that is not there', () => {
+    const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), other = paragraph(10, '', '.', 8);
+    other[0]!.value.set([1, 0x80], 6);
+    expect([one, other].map((prls) => numbers.next(prls)?.list?.id)).toEqual(['1', '1']);
   });
   it('take bullets from the font that is named', () => {
     const numbers = new AutoNumbers([{ name: 'Times', charset: 0, info: {} }, { name: 'Symbol', charset: 2, info: {} }]), bullet = paragraph(11, '\xb7', '', 8, 11);

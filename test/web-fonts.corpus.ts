@@ -1,7 +1,7 @@
 // What documents of the corpus load from the fonts for the web (tools/fonts/pack.ts), and whether they look the same with
 // them: whether lines are where they were before the fonts had come, and where they are with the whole fonts.
 //
-//   ./dev node test/web-fonts.corpus.ts [part of a path] [--every 20] [--pack ~/tenoffice/font-pack] [--show]
+//   ./dev node test/web-fonts.corpus.ts [part of a path] [--sample 500] [--seconds 900] [--pack ~/tenoffice/font-pack] [--show]
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -11,13 +11,14 @@ import type { Fonts } from '../src/core/fonts/fonts.ts';
 import type { FontPack } from '../src/core/fonts/pack.ts';
 import { webFonts } from '../src/core/fonts/web.ts';
 import type { Page, Scene } from '../src/core/paint/scene.ts';
+import { varied } from '../tools/compare/sample.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, NotThere, type OpenedDocument, pagesOf, readDocument } from '../tools/documents.ts';
 import { labFonts } from '../tools/lab-fonts.ts';
 
-const { values: { every, pack: root, show }, positionals: [part = ''] } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '20' }, pack: { type: 'string', default: join(homedir(), 'tenoffice/font-pack') }, show: { type: 'boolean', default: false } } });
-const FORMATS = ['docx', 'doc', 'odt', 'pptx', 'ppt', 'xlsx'], PAGES = 20;
+const { values: { sample, seconds, pack: root, show }, positionals: [part = ''] } = parseArgs({ allowPositionals: true, options: {
+  sample: { type: 'string', default: '500' }, seconds: { type: 'string', default: '900' }, pack: { type: 'string', default: join(homedir(), 'tenoffice/font-pack') }, show: { type: 'boolean', default: false } } });
+const FORMATS = ['docx', 'doc', 'odt', 'pptx', 'ppt', 'xlsx'], PAGES = 20, until = Date.now() + 1000 * Number(seconds);
 
 let bytes = 0, files: string[] = [];
 const read = async (path: string) => {
@@ -50,10 +51,16 @@ const differ = (a: readonly string[], b: readonly string[]): string | undefined 
   return at < 0 ? undefined : `${a[at]} | ${b[at]}`;
 };
 
-interface Result { readonly kilobytes: number; readonly files: number; readonly rounds: number; readonly stayed: boolean; readonly same: boolean }
+// Of the lines on the first page, how many have the same text as after the fonts have come.
+const kept = (before: readonly string[], after: readonly string[]): readonly [some: number, all: number] => {
+  const first = (lines: readonly string[]): string[] => lines.slice(1, lines.indexOf('page 2') + 1 || undefined).map((line) => line.replace(/ -?\d+ -?\d+$/, '')), had = new Set(first(before)), now = first(after);
+  return [now.filter((line) => had.has(line)).length, now.length];
+};
+
+interface Result { readonly kilobytes: number; readonly files: number; readonly rounds: number; readonly stayed: boolean; readonly same: boolean; readonly kept: ReturnType<typeof kept> }
 const results = new Map<string, Result[]>(), popular = new Map<string, number>();
-for (const [i, { path, format, password }] of (await corpus()).filter(({ path, format }) => path.includes(part) && FORMATS.includes(format)).entries()) {
-  if (i % Number(every) || password) continue;
+for (const { path, format } of varied((await corpus()).filter(({ path, format, password }) => path.includes(part) && FORMATS.includes(format) && !password)).slice(0, Number(sample))) {
+  if (Date.now() > until) break;
   try {
     const opened = await readDocument({ path: join(LAB, 'corpus', path) }), web = await webFonts(read, { faces: false });
     [bytes, files] = [0, []];
@@ -63,7 +70,7 @@ for (const [i, { path, format, password }] of (await corpus()).filter(({ path, f
     const full = await look(opened, whole), moved = differ(before, after), other = differ(after, full);
     for (const file of files) popular.set(file, (popular.get(file) ?? 0) + 1);
     if (show) console.log(`${path}: ${(bytes / 1024).toFixed(0)} KB in ${files.length} files, ${rounds} rounds${moved ? `\n  moved: ${moved}` : ''}${other ? `\n  not as with the whole fonts: ${other}` : ''}`);
-    results.set(format, [...results.get(format) ?? [], { kilobytes: bytes / 1024, files: files.length, rounds, stayed: !moved, same: !other }]);
+    results.set(format, [...results.get(format) ?? [], { kilobytes: bytes / 1024, files: files.length, rounds, stayed: !moved, same: !other, kept: kept(before, after) }]);
   } catch (error) {
     if (!(error instanceof NotThere) && show) console.log(`${path}: ${String(error).slice(0, 120)}`);
   }
@@ -73,6 +80,6 @@ const percent = (some: number, all: number): string => `${Math.round((100 * some
 for (const [format, all] of results) {
   const sizes = all.map(({ kilobytes }) => kilobytes);
   console.log(`${format.padEnd(5)} ${String(all.length).padStart(4)} documents: median ${middle(sizes).toFixed(0)} KB in ${middle(all.map(({ files }) => files))} files, one in ten more than ${middle(sizes, 0.9).toFixed(0)} KB; `
-    + `lines stay when the fonts come ${percent(all.filter(({ stayed }) => stayed).length, all.length)}, as with the whole fonts ${percent(all.filter(({ same }) => same).length, all.length)}`);
+    + `all stays in place when the fonts come ${percent(all.filter(({ stayed }) => stayed).length, all.length)}, of the lines on the first pages ${percent(all.reduce((sum, { kept: [some] }) => sum + some, 0), all.reduce((sum, { kept: [, every] }) => sum + every, 0))}, as with the whole fonts ${percent(all.filter(({ same }) => same).length, all.length)}`);
 }
 console.log([...popular].sort(([, a], [, b]) => b - a).slice(0, 25).map(([file, count]) => `${count} ${file.split('/').slice(1).join('/')}`).join(', '));

@@ -1,0 +1,138 @@
+// What shapes, pictures and tables have to be like: core/drawing/model.ts and theme.ts.
+import type { Chart } from '../../chart/model.ts';
+import type {
+  AdjustHandle, AdjustRange, Backdrop, CellBorders, Connector, Coordinate, CustomGeometry, DiagramContent, DiagramDrawn, DiagramPoint, Drawing, DrawingTable, DrawingTableCell, DrawingTableRow, DrawingTableStyle, Effects, Fill, Frame, Geometry,
+  GeometryCommand, GeometryPath, GradientFill, ImageChange, ImageFill, Insets, Line, LineEnd, ListStyle, MediaPlayback, Placeholder, Reflection, Shadow, ShapeLook, ShapeStyle, StyleReference, TextBody, TextLevel,
+} from '../../drawing/model.ts';
+import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/theme.ts';
+import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
+import type { RichText } from '../../text/text.ts';
+import { byType, either, later, listOf, objectOf, oneOf, only, recordOf, TEXT, type OfType, type Shape } from './shape.ts';
+import { COLOR, COUNT, FONT_LOOKS, LINK, NUMBER } from './text.ts';
+
+// ---- fills and lines ----
+
+export const INSETS = objectOf<Insets>({ left: NUMBER, top: NUMBER, right: NUMBER, bottom: NUMBER }, {});
+const NOTHING = objectOf<object>({}, {});
+export const IMAGE = objectOf<Omit<ImageFill, 'type'>>({}, {
+  media: TEXT, url: TEXT, svg: TEXT, crop: INSETS, stretch: INSETS, opacity: NUMBER, dpi: NUMBER, extra: TEXT,
+  tile: objectOf<Exclude<ImageFill['tile'], undefined>>({}, { x: NUMBER, y: NUMBER, scaleX: NUMBER, scaleY: NUMBER, align: TEXT, flip: TEXT }),
+  changes: listOf(byType<ImageChange>({
+    grayscale: NOTHING, threshold: objectOf<{ at: number }>({ at: NUMBER }, {}), duotone: objectOf<OfType<ImageChange, 'duotone'>>({ colors: listOf(COLOR) }, {}),
+    luminance: objectOf<{ brightness: number; contrast: number }>({ brightness: NUMBER, contrast: NUMBER }, {}), recolor: objectOf<OfType<ImageChange, 'recolor'>>({ from: COLOR, to: COLOR }, {}),
+  })),
+});
+export const FILL = byType<Fill>({
+  none: NOTHING, group: NOTHING, image: IMAGE,
+  solid: objectOf<OfType<Fill, 'solid'>>({ color: COLOR }, {}),
+  pattern: objectOf<OfType<Fill, 'pattern'>>({ preset: TEXT, foreground: COLOR, background: COLOR }, {}),
+  gradient: objectOf<Omit<GradientFill, 'type'>>({ stops: listOf(objectOf<GradientFill['stops'][number]>({ at: NUMBER, color: COLOR }, {})) }, { angle: NUMBER, path: TEXT, focus: INSETS, tile: INSETS, flip: TEXT }),
+});
+const LINE_END = objectOf<LineEnd>({ type: TEXT }, { width: TEXT, length: TEXT });
+export const LINE = objectOf<Line>({}, {
+  fill: FILL, width: NUMBER, dash: either(TEXT, listOf(NUMBER)), cap: TEXT, join: TEXT, miterLimit: NUMBER, compound: TEXT, align: TEXT, head: LINE_END, tail: LINE_END, extra: TEXT,
+});
+
+const SHADE = { blur: NUMBER, distance: NUMBER, direction: NUMBER }, SKEW = { scaleX: NUMBER, scaleY: NUMBER, skewX: NUMBER, skewY: NUMBER, align: TEXT };
+const SHADOW = objectOf<Shadow>({ color: COLOR, ...SHADE }, SKEW);
+const EFFECT = {
+  outerShadow: SHADOW, innerShadow: SHADOW, glow: objectOf<Exclude<Effects['glow'], undefined>>({ radius: NUMBER, color: COLOR }, {}), softEdge: objectOf<{ radius: number }>({ radius: NUMBER }, {}),
+  blur: objectOf<Exclude<Effects['blur'], undefined>>({ radius: NUMBER }, {}), overlay: objectOf<Exclude<Effects['overlay'], undefined>>({ fill: FILL }, { blend: TEXT }), extra: TEXT,
+  reflection: objectOf<Reflection>({ ...SHADE, startOpacity: NUMBER, endOpacity: NUMBER, startAt: NUMBER, endAt: NUMBER, fadeDirection: NUMBER }, SKEW),
+};
+export const EFFECTS = objectOf<Effects>({}, EFFECT);
+
+const REFERENCE = objectOf<StyleReference>({ index: COUNT }, { color: COLOR });
+const SHAPE_STYLE = objectOf<ShapeStyle>({}, { line: REFERENCE, fill: REFERENCE, effect: REFERENCE, font: objectOf<Exclude<ShapeStyle['font'], undefined>>({ role: TEXT }, { color: COLOR }) });
+
+// ---- geometry ----
+
+export const FRAME = objectOf<Frame>({ x: NUMBER, y: NUMBER, width: NUMBER, height: NUMBER }, { rotation: NUMBER });
+const PLACE: Shape<Coordinate> = either(NUMBER, TEXT), ADJUST = recordOf(NUMBER);
+const RANGE = objectOf<AdjustRange>({ adjust: TEXT }, { min: PLACE, max: PLACE });
+const GEOMETRY = oneOf<Geometry>({
+  preset: TEXT,
+  custom: objectOf<CustomGeometry>({
+    paths: listOf(objectOf<GeometryPath>({ commands: listOf(listOf(PLACE)) }, { width: NUMBER, height: NUMBER, fill: TEXT })),
+  }, {
+    adjust: ADJUST, guides: listOf(listOf(TEXT)),
+    handles: listOf(byType<AdjustHandle>({
+      xy: objectOf<OfType<AdjustHandle, 'xy'>>({ x: PLACE, y: PLACE }, { horizontal: RANGE, vertical: RANGE }),
+      polar: objectOf<OfType<AdjustHandle, 'polar'>>({ x: PLACE, y: PLACE }, { radius: RANGE, angle: RANGE }),
+    })),
+    sites: listOf(objectOf<Exclude<CustomGeometry['sites'], undefined>[number]>({ angle: PLACE, x: PLACE, y: PLACE }, {})),
+    textRect: objectOf<Exclude<CustomGeometry['textRect'], undefined>>({ left: PLACE, top: PLACE, right: PLACE, bottom: PLACE }, {}),
+  }),
+}, { adjust: ADJUST });
+
+export const LOOK = { geometry: GEOMETRY, fill: FILL, line: LINE, effects: EFFECTS, scene3d: TEXT, blackWhite: TEXT };
+export const STYLED = { ...LOOK, style: SHAPE_STYLE };
+
+// ---- themes ----
+
+const THEME_FONT = objectOf<ThemeFont>({ latin: TEXT, eastAsian: TEXT, complex: TEXT }, { scripts: recordOf(TEXT), looks: FONT_LOOKS });
+const THEME = {
+  name: TEXT, colors: recordOf(COLOR), major: THEME_FONT, minor: THEME_FONT, fills: listOf(FILL), lines: listOf(LINE),
+  effects: listOf(objectOf<EffectStyle>({}, { ...EFFECT, scene3d: TEXT })), backgrounds: listOf(FILL),
+};
+const NAMES = { colorsName: TEXT, fontsName: TEXT, formatsName: TEXT, extra: TEXT };
+export const THEMED = objectOf<Theme>(THEME, NAMES), PART_THEMED = objectOf<Partial<Theme>>({}, { ...THEME, ...NAMES });
+export const COLOR_MAP = recordOf(TEXT);
+
+// ---- text in shapes ----
+
+export const BODY = objectOf<TextBody>({}, {
+  insetLeft: NUMBER, insetTop: NUMBER, insetRight: NUMBER, insetBottom: NUMBER, anchor: TEXT, direction: TEXT, rotation: NUMBER, columns: COUNT, columnGap: NUMBER, horizontalOverflow: TEXT, verticalOverflow: TEXT,
+  fit: byType<Exclude<TextBody['fit'], undefined>>({ none: NOTHING, shape: NOTHING, text: objectOf<{ scale?: number; spacing?: number }>({}, { scale: NUMBER, spacing: NUMBER }) }),
+  warp: objectOf<Exclude<TextBody['warp'], undefined>>({ preset: TEXT }, { adjust: ADJUST }), scene3d: TEXT, extra: TEXT,
+});
+
+// ---- drawings ----
+
+export interface Texts { readonly characters: Shape<CharacterProps>; readonly paragraphs: Shape<ParagraphProps>; readonly text: Shape<RichText> }
+
+export function drawingsOf({ characters, paragraphs, text }: Texts, charts: (drawings: Shape<Drawing>) => Shape<Chart>): Shape<Drawing> {
+  const level = objectOf<TextLevel>({}, { paragraph: paragraphs, character: characters });
+  const listStyle = objectOf<ListStyle>({ levels: listOf(either(level, only(undefined, null))) }, { base: level, extra: TEXT });
+  const borders = { left: LINE, right: LINE, top: LINE, bottom: LINE, insideHorizontal: LINE, insideVertical: LINE, diagonalDown: LINE, diagonalUp: LINE };
+  const cell = objectOf<DrawingTableCell>({ text }, { listStyle, body: BODY, fill: FILL, borders: objectOf<CellBorders>({}, borders), rowSpan: COUNT, columnSpan: COUNT, merged: TEXT, extra: TEXT });
+  const part = objectOf<Exclude<DrawingTableStyle['parts']['whole'], undefined>>({}, {
+    text: characters, fontRole: TEXT, fill: FILL, fillStyle: REFERENCE, borders: objectOf<CellBorders>({}, borders), borderStyles: recordOf(REFERENCE),
+  });
+  const style = { name: TEXT, parts: recordOf(part) }, background = objectOf<Exclude<DrawingTableStyle['background'], undefined>>({}, { fill: FILL, effects: EFFECTS, style: SHAPE_STYLE });
+  const table = objectOf<DrawingTable>({
+    columns: listOf(objectOf<DrawingTable['columns'][number]>({ id: TEXT, width: NUMBER }, {})),
+    rows: listOf(objectOf<DrawingTableRow>({ id: TEXT, height: NUMBER, cells: listOf(cell) }, {})),
+  }, { style: TEXT, ownStyle: objectOf<Exclude<DrawingTable['ownStyle'], undefined>>({ ...style, id: TEXT }, { background }), parts: NOTHING, fill: FILL, effects: EFFECTS, extra: TEXT });
+
+  const BASE = {
+    name: TEXT, title: TEXT, description: TEXT, frame: FRAME, link: LINK, hoverLink: LINK, locks: listOf(TEXT), extra: TEXT,
+    placeholder: objectOf<Placeholder>({ type: TEXT }, { index: NUMBER, size: TEXT }),
+  };
+  const id = { id: TEXT }, site = objectOf<{ shape: string; site: number }>({ shape: TEXT, site: COUNT }, {}), backdrop = objectOf<Backdrop>({}, { fill: FILL, line: LINE, effects: EFFECTS });
+  type Of<K> = OfType<Drawing, K>;
+  const plain = objectOf<Of<'shape'>>(id, {
+    ...BASE, ...STYLED, connector: objectOf<Connector>({}, { start: site, end: site }), text, body: BODY, listStyle, textFlow: objectOf<Exclude<Of<'shape'>['textFlow'], undefined>>({ id: TEXT, part: COUNT }, {}),
+    formula: TEXT, textFrame: FRAME,
+  });
+  const drawings: Shape<Drawing> = later(() => all), list = listOf(drawings), chart = charts(drawings), look = objectOf<ShapeLook>({}, STYLED);
+  const parts = objectOf<Of<'diagram'>['parts']>({}, { data: TEXT, layout: TEXT, style: TEXT, colors: TEXT, drawing: TEXT });
+  const all = byType<Drawing>({
+    shape: plain,
+    picture: objectOf<Of<'picture'>>({ ...id, image: IMAGE }, {
+      ...BASE, ...STYLED, media: objectOf<MediaPlayback>({ kind: TEXT }, {
+        media: TEXT, url: TEXT, start: NUMBER, end: NUMBER, fadeIn: NUMBER, fadeOut: NUMBER, bookmarks: listOf(objectOf<{ name: string; at: number }>({ name: TEXT, at: NUMBER }, {})), extra: TEXT,
+      }),
+    }),
+    group: objectOf<Of<'group'>>({ ...id, inner: FRAME, children: list }, { ...BASE, fill: FILL, effects: EFFECTS, background: backdrop }),
+    chart: objectOf<Of<'chart'>>({ ...id, chart }, BASE),
+    table: objectOf<Of<'table'>>({ ...id, table }, BASE),
+    diagram: objectOf<Of<'diagram'>>({ ...id, parts }, {
+      ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: TEXT }, { size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),
+      content: objectOf<DiagramContent>({ points: listOf(objectOf<DiagramPoint>({ id: TEXT, level: COUNT, text }, { branch: TEXT, look })) }, {}),
+    }),
+    object: objectOf<Of<'object'>>(id, { ...BASE, program: TEXT, label: TEXT, data: TEXT, url: TEXT, image: IMAGE, instead: plain, look, chart }),
+    ink: objectOf<Of<'ink'>>({ ...id, data: TEXT }, { ...BASE, image: IMAGE }),
+  });
+  return drawings;
+}

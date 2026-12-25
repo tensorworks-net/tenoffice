@@ -124,6 +124,11 @@ export class TextReader {
     return { prls: line.prls, context: this.#context, inserted: props.inserted, deleted: props.deleted };
   }
 
+  // The text that follows is in this column of a table, or in none.
+  column(index?: number): void {
+    this.#attached.numbers?.column(index);
+  }
+
   // The picture that a character stands for.
   picture(at: number): InlineDrawing | undefined {
     for (const run of this.#characters.runs(at, at + 1)) {

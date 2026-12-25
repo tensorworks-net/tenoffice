@@ -36,7 +36,7 @@ const CLASSES: Readonly<Record<string, string>> = { s: ' ', S: 'a', d: '0', D: '
 const TOKEN = /\\(?:u\{?([0-9a-fA-F]{4,6})\}?|x([0-9a-fA-F]{2})|[pP]\{[^}]*\}|([^]))|\[(\^?)((?:\\[^]|[^\]\\])*)\]|\((?:\?(?:<?[=!]|:|<\w+>))?|[)|^$]|[*+?]|\{\d+,?\d*\}|([^])/gu;
 
 // What a pattern looks for: its letters, one of each class, and its words.
-function lettersOf(source: string): { letters: Set<string>; words: Set<string> } {
+export function lettersOf(source: string): { letters: Set<string>; words: Set<string> } {
   const letters = new Set<string>(), words = new Set<string>();
   let word = '';
   const end = (): void => { if (word.length > 1) words.add(word); word = ''; };
@@ -74,12 +74,14 @@ function timeOf(pattern: RegExp, text: string): number {
 // How many milliseconds 3000 letters take, if that is more than in proportion to their number: 0 for most.
 export function slowness(pattern: RegExp, { before, again, after }: Attack): number {
   const time = (size: number): number => { const text = before + again.repeat(size) + after; return Math.min(timeOf(pattern, text), timeOf(pattern, text)); };
-  for (const size of [12, 18, 24, 32, 45, 70, 120, 300, 1000]) {
+  for (const size of [14, 22, 34, 70, 200, 1000, 3000]) {
     const taken = time(size);
-    if (taken > 4) return taken * (3000 / size) ** 2;
+    if (taken < 3) continue;
+    // What gives up after some hundred letters looks the same until there are more of them.
+    const more = size < 200 ? Infinity : time(4 * size);
+    return more > 500 || time(16 * size) > 9 * more ? taken * (3000 / size) ** 2 : 0;
   }
-  const taken = time(3000);
-  return taken > 2 && time(12_000) > 9 * taken ? taken : 0;
+  return 0;
 }
 
 export interface Slow extends Pattern { readonly attack: Attack; readonly time: number }

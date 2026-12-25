@@ -178,5 +178,5 @@ const splitsPair = (text: string, at: number): boolean => at > 0 && at < text.le
 
 const ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', v: '\v', '\\': '\\' };
 const expand = (template: string, { groups, named }: Match): string =>
-  template.replace(/\$(?:\$|&|(\d{1,2})|<([^>]*)>)|\\([ntv\\])/g, (whole, number?: string, name?: string, escape?: string) =>
+  template.replace(/\$(?:\$|&|(\d{1,2})|<([^<>]*)>)|\\([ntv\\])/g, (whole, number?: string, name?: string, escape?: string) =>
     escape ? entryOf(ESCAPES, escape)! : whole === '$$' ? '$' : whole === '$&' ? groups[0]! : name !== undefined ? entryOf(named, name) ?? '' : groups[Number(number)] ?? '');

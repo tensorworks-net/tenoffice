@@ -2,6 +2,7 @@
 //
 // The tables have a line for each: 'NAME(argument, [one that can be left out], …) What it gives'. The dots say that the last
 // argument can be repeated, '…2' that the last two can.
+import { localName } from '../locales/index.ts';
 import { TABLE as MATH } from './math.ts';
 import { TABLE as STATISTICS } from './statistics.ts';
 import { TABLE as TABLES } from './tables.ts';
@@ -49,9 +50,11 @@ export function argumentAt({ args, repeats }: FunctionInfo, index: number): numb
   return repeats ? args.length - repeats + ((index - args.length) % repeats) : undefined;
 }
 
-// The functions whose names begin with what was typed, and behind them those that have it in their name.
-export function functionsLike(typed: string): readonly FunctionInfo[] {
+// The functions whose names, as the country has them, begin with what was typed, and behind them those that have it in
+// their name.
+export function functionsLike(typed: string, locale?: string): readonly FunctionInfo[] {
   const wanted = typed.toUpperCase();
-  const all = [...allFunctions().values()].sort((a, b) => (a.name < b.name ? -1 : 1));
-  return [...all.filter(({ name }) => name.startsWith(wanted)), ...all.filter(({ name }) => name.includes(wanted) && !name.startsWith(wanted))];
+  const all = [...allFunctions().values()].map((info) => ({ info, name: localName(info.name, locale) })).sort((a, b) => a.name.localeCompare(b.name, locale));
+  const first = all.filter(({ name }) => name.startsWith(wanted)), others = all.filter(({ name }) => name.includes(wanted) && !name.startsWith(wanted));
+  return [...first, ...others].map(({ info }) => info);
 }

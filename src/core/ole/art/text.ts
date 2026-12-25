@@ -51,7 +51,7 @@ export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { 
   const align = ALIGNMENTS[props.gtextAlign ?? 1] ?? 'center';
   // Nothing of the paragraphs around it: a document's own line spacing is none of the letters' business.
   const plain: ParagraphProps = { align, indentStart: 0, indentEnd: 0, indentFirst: 0, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 }, ...(fullLines && { lineHeight: 'fonts' }) };
-  const lines = (props.gtextUNICODE ?? '').replace(/[\r\n]+$/, '').split(/\r\n|[\r\n\v]/);
+  const lines = (props.gtextUNICODE ?? '').replace(/(?<![\r\n])[\r\n]+$/, '').split(/\r\n|[\r\n\v]/);
   return {
     ...rest, geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } },
     text: rest.text ?? richText(lines.map((line) => paragraph([run(line, character)], plain))),

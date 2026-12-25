@@ -5,7 +5,11 @@ import type { KeptPart } from '../../core/document/document.ts';
 import { concat } from '../../core/ole/records.ts';
 import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 import { UNICODE, writeLong } from '../../core/ole/biff/text.ts';
+import { isElement, serialize } from '../../core/package/xml.ts';
+import type { CellFont } from '../model.ts';
 import { builtinId } from '../number/builtin.ts';
+import { parseExtra } from '../xlsx/extra.ts';
+import { readFont, writeFont } from '../xlsx/font.ts';
 
 export const FORMAT = 'xls';
 
@@ -99,4 +103,27 @@ export function renumberFormats(data: Uint8Array, codes: ReadonlyMap<number, str
     records.view.setUint16(at, code !== undefined ? idOf(code) : id < FIRST_OWN ? id : 0, true);
   }
   return out;
+}
+
+// ---- the font of what is above characters ----
+
+// PhoneticInfo says it by its number too, first of all. So the font is kept in front of it, as text.
+const hasFont = (records: Records): boolean =>
+  records.move() && records.type === RECORD.PhoneticInfo && records.at + 2 <= records.end;
+
+export function withFont(data: Uint8Array, fontOf: (id: number) => CellFont | undefined): Uint8Array {
+  const records = new Records(data), font = hasFont(records) ? fontOf(records.view.getUint16(records.at, true)) : undefined;
+  if (!font) return data;
+  const out = new RecordWriter();
+  out.record(RECORD.Font, (to) => writeLong(to, serialize(writeFont(font))));
+  return concat([out.out.done, data]);
+}
+
+export function renumberFont(kept: Uint8Array, idOf: (font: CellFont) => number): Uint8Array {
+  const start = new Records(kept);
+  const isKnown = start.following === RECORD.Font && start.move();
+  const id = isKnown ? idOf(readFont(parseExtra(UNICODE.long(start.reader()))?.children.find(isElement))) : 0;
+  const data = kept.slice(start.next), records = new Records(data);
+  if (hasFont(records)) records.view.setUint16(records.at, id, true);
+  return data;
 }

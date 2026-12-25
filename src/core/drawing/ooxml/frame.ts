@@ -125,8 +125,9 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
   const data = source === undefined ? undefined : tryXml(source, context);
   const relationship = [...elements(child(data, 'dgm:extLst'))].map((extension) => attribute(child(extension, 'dsp:dataModelExt'), 'relId')).find((found) => found);
   const said = context.package.relationship(context.source, relationship);
-  const drawn = said?.type === 'diagramDrawing' ? said.target
-    : context.package.relationships(context.source).find(({ type, target }) => type === 'diagramDrawing' && lastNumber(target) === lastNumber(source ?? ''))?.target;
+  // Where the data does not say it, the only one is meant, or the one with the same number.
+  const all = context.package.relationships(context.source), drawings = all.filter(({ type }) => type === 'diagramDrawing'), isOnly = drawings.length === 1 && all.filter(({ type }) => type === 'diagramData').length === 1;
+  const drawn = (said?.type === 'diagramDrawing' ? said : drawings.find(({ target }) => isOnly || lastNumber(target) === lastNumber(source ?? '')))?.target;
   const drawing = drawn === undefined ? undefined : tryXml(drawn, context);
   if (drawn !== undefined && drawing) parts['drawing'] = context.media.add(drawn);
   const [layout, colors] = ['r:lo', 'r:cs'].map((name) => context.package.relationship(context.source, attribute(element, name))?.target)
@@ -140,7 +141,7 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
   return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, content: data && readContent(data, inData), background: background && unlessEmpty(background) });
 }
 
-const lastNumber = (name: string): string => /(\d*)\.\w+$/.exec(name)?.[1] ?? '';
+const lastNumber = (name: string): string => /(?<!\d)(\d*)\.\w+$/.exec(name)?.[1] ?? '';
 
 function tryXml(part: string, context: ReadContext): XmlElement | undefined {
   try {

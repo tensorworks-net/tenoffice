@@ -222,6 +222,10 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
 }
 
 function misfitValue(op: Exclude<ChangeOp, { undo: number }>, past: Past): string | undefined {
+  if ('write' in op || 'format' in op) {
+    const strange = misfitLook('write' in op ? op.write : [op], past.placeOf(op.object), past);
+    if (strange) return strange;
+  }
   const values = 'key' in op ? [op.set]
     : 'insert' in op ? op.insert
     : 'write' in op ? op.write.flatMap(({ insert }) => (typeof insert === 'string' ? [] : [insert]))
@@ -230,6 +234,15 @@ function misfitValue(op: Exclude<ChangeOp, { undo: number }>, past: Past): strin
   const place = [...past.placeOf(op.object), 'key' in op ? op.key : '*'];
   if (place.length > DEEPEST) return 'It is too deep inside of the document';
   return values.every((value) => past.fits(place, value)) ? undefined : `What it puts at ${place.join('/')} does not belong there`;
+}
+
+// What letters and paragraphs look like: each property is a value of its own, at `props` or `paragraph` of the text. Null
+// takes one away where something is formatted.
+function misfitLook(looks: readonly { readonly props?: object; readonly paragraph?: object }[], text: Place, past: Past): string | undefined {
+  for (const look of looks) for (const kind of ['props', 'paragraph'] as const) for (const [key, value] of Object.entries(look[kind] ?? {})) {
+    if (!past.fits([...text, kind, key], value === null && !('insert' in look) ? undefined : value)) return `What it says of ${kind}/${key} in ${text.join('/')} does not belong there`;
+  }
+  return undefined;
 }
 
 // A text is known by its `blocks`, and what stands in one by its `type`. They are never given or taken by themselves.

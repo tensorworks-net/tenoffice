@@ -248,7 +248,7 @@ function readDate(
 
 const readLongRange = (from: Reader): string =>
   rangeName({ top: from.u32(), bottom: from.u32(), left: from.u32(), right: from.u32() });
-const withoutLast = (range: string): string => range.replace(/\d+$/, (row) => String(Number(row) - 1));
+const withoutLast = (range: string): string => range.replace(/(?<!\d)\d+$/, (row) => String(Number(row) - 1));
 
 // Where a column is in an XML file: a count, and for each flags, a map's number and a path.
 function skipMap(from: Reader): void {

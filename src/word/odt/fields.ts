@@ -70,7 +70,7 @@ export const sequenceMark = (name: string, format: string): string => `${name}${
 
 // ---- conditions ----
 
-const CONDITION = /^\s*(?:ooow:)?\s*(\[?[\p{L}_][\p{L}\p{N}_. ]*?\]?)\s*(==|!=|<=|>=|<|>|=|\bEQ\b|\bNEQ\b|\bL\b|\bG\b|\bLEQ\b|\bGEQ\b)\s*(.*?)\s*$/iu;
+const CONDITION = /^\s*(?:ooow:\s*)?(\[?[\p{L}_][\p{L}\p{N}_. ]*?\]?)\s*(==|!=|<=|>=|<|>|=|\bEQ\b|\bNEQ\b|\bL\b|\bG\b|\bLEQ\b|\bGEQ\b)\s*(.*?)\s*$/iu;
 const OPERATORS: Readonly<Record<string, string>> = { '==': '=', EQ: '=', '!=': '<>', NEQ: '<>', L: '<', G: '>', LEQ: '<=', GEQ: '>=' };
 
 function condition(text: string | undefined, { isUserField }: FieldSource): string | undefined {

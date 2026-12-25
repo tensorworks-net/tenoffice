@@ -1,7 +1,7 @@
 // What room text has in its cell and how high that makes a row: by the rules of Excel, and for OpenDocument files by those of
 // LibreOffice, which measures every row again that was not set by hand, whatever height the file has for it.
 import type { Workbook } from '../model.ts';
-import { lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
+import { cut, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
 
 export interface Room {                    // points that are kept free
   readonly before: number;                 // on the left of text
@@ -37,8 +37,7 @@ const EXCEL: CellRules = {
 // Measured in LibreOffice 26.8. A single line is not measured there: its row only depends on the size of its letters. Lengths
 // are whole twips when they are added up, and whole hundredths of a millimeter in the end.
 const PADDING = 0.35 * (72 / 25.4);
-const cut = (points: number, unit: number): number => Math.trunc(points / unit + 1e-6) * unit;
-const TWIP = 1 / 20, HUNDREDTH = 72 / 2540;
+const TWIP = 1 / 20;
 const withPadding = (height: number, { above }: Room): number => cut(height + 2 * (above - PADDING), HUNDREDTH);
 const single = (size: number): number => cut(1.18 * size, TWIP) + 0.85;
 const OPEN_DOCUMENT: CellRules = {

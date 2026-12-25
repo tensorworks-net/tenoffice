@@ -585,6 +585,10 @@ it('writes the margins that a style gives to cells, and those of a part of the t
   const style = { type: 'table', name: 'Wide', custom: true, table: { cellMargins: { start: 4 } }, cell: { margins: { top: 10 } }, conditions: { firstRow: { cell: { margins: { bottom: 3 } } } } } as const;
   expect(trip(['a'], { styles: { ...createDocument().styles, Wide: style } }).styles['Wide']).toMatchObject(style);
 });
+it('writes styles that are based on each other so that one is based on none', () => {
+  const style = (name: string, basedOn: string): object => ({ type: 'paragraph', name, custom: true, basedOn }), { styles } = trip(['a'], { styles: { ...createDocument().styles, One: style('One', 'Two'), Two: style('Two', 'One') } as never });
+  expect([styles['One']!.basedOn, styles['Two']!.basedOn]).toEqual([undefined, 'One']);
+});
 it('writes a row without lines below one that has them', () => {
   const none = { style: 'none', width: 0 } as const, borders = { top: none, bottom: none, start: none, end: none, insideHorizontal: none, insideVertical: none };
   const cells = [cell('a')], { rows } = trip([table([cells, cells], { props: { borders: { bottom: RED } }, rows: [{ props: {}, cells }, { props: { exceptions: { borders } }, cells }] })]).body.blocks[0] as unknown as Table;

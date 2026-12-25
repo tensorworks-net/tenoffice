@@ -133,3 +133,14 @@ test('of a table that was read and then refreshed, what the model does not know 
   const changed = applyAll(workbook, changePivot(workbook, select(1, 'A4'), { rows: ['Date'] }).ops);
   expect(textOf(await fileOf(changed), TABLE)).not.toContain('<formats');
 });
+
+test('a slicer lists the items there were: whoever opens a file with others is to find them again', async () => {
+  const book = await again(await made({ rows: ['Region'], values: ['Price'], fields: { Region: { sliced: true } } }));
+  const sliced = { ...book, sheets: book.sheets.map((sheet) => ({ ...sheet, ...(sheet.pivots && { pivots: sheet.pivots.map((pivot) => ({ ...pivot, fields: { Region: { sliced: true as const } } })) }) })) };
+  const refreshed = async (cell: string, value: string): Promise<string> => {
+    const changed = applyAll(sliced, enterValue(sliced, select(0, cell), value).ops), done = applyAll(changed, refreshPivot(changed, select(1, 'A4')).ops);
+    return textOf(await fileOf(done), CACHE);
+  };
+  expect(await refreshed('C3', '21')).not.toContain('refreshOnLoad');
+  expect(await refreshed('A3', 'West')).toContain('refreshOnLoad="1"');
+});

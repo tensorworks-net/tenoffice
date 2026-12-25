@@ -40,7 +40,7 @@ export interface PartSource {
   sheet(file: Package, part: string, cells: CellSink): XmlElement | undefined;
 }
 
-export const XML_SOURCE: PartSource = {
+const XML_SOURCE: PartSource = {
   format: 'xlsx',
   xml: (file, part) => file.xml(part),
   sheet: (file, part, cells) => readCells(file.text(part), cells),

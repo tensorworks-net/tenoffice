@@ -127,6 +127,8 @@ function toChart(
   };
   const said = newerText(root, newer), ofPlots = usualFont(OF_PLOTS), textFont = said ? said.font : usualFont(OF_CHART) ?? ofPlots ?? (isNewer ? undefined : font(0));
   const around = { ...needs, ...(!isSame(ofPlots, textFont) && { usualFont: ofPlots }) };
+  // Titles are not larger than other text by themselves, nor bold.
+  const titled = { ...needs, ...(!said && textFont && { usualFont: textFont }) }, ofAxes = { ...titled, ...(!said && ofPlots && { usualFont: ofPlots }) };
   const axes: Axis[] = [], plots: { plot: Plot; position: number; node: Node }[] = [], titles = new Map<number, ChartTitle>();
   let legend: Node | undefined, view: Partial<Chart> = {}, walls: Partial<Chart> = {};
 
@@ -141,7 +143,7 @@ function toChart(
     nodes.forEach((node, at) => {
       const { axis, wall } = readAxis(node, ids[at]!, around), kind = kinds[at];
       const title = texts.get(kind === 1 ? VALUE_AXIS : kind === 0 ? CATEGORY_AXIS : SERIES_AXIS);
-      const text = title && level(readTitle(title, isPrimary || !space ? around : { ...around, space: { ...space, isFar: true } }));
+      const text = title && level(readTitle(title, isPrimary || !space ? ofAxes : { ...ofAxes, space: { ...space, isFar: true } }));
       const other = kind === 1 ? first : second, crosses = other && ids[nodes.indexOf(other)], crossesAt = readCrossing(other, isNewer);
       const isUp = (kind === 1) !== horizontal;
       const units = texts.get(UNITS) ?? inside(node, C.Text);
@@ -204,8 +206,6 @@ function toChart(
       ...(all && { labels: { ...all, ...(leads && { leaderLines: {} }) } }),
     }];
   });
-  // The title is not larger than other text by itself
-  const titled = { ...needs, ...(!said && textFont && { usualFont: textFont }) };
   for (const text of texts) {
     const link = inside(text, C.ObjectLink)?.data().u16(), title = link === TITLE ? readTitle(text, titled) : undefined;
     if (title) titles.set(TITLE, title);
@@ -319,8 +319,10 @@ function readLabels(
   return labels;
 }
 
-function entriesOf(series: readonly Node[], needs: TextNeeds): Pick<NonNullable<Chart['legend']>, 'entries'> {
-  const entries = series.flatMap((node, i) =>
+// Trend lines are behind all series, and error bars have no entry.
+function entriesOf(all: readonly Node[], needs: TextNeeds): Pick<NonNullable<Chart['legend']>, 'entries'> {
+  const listed = [...all.filter((node) => !inside(node, C.SerParent)), ...all.filter((node) => inside(node, C.SerAuxTrend))];
+  const entries = listed.flatMap((node, i) =>
     allInside(node, C.LegendException).flatMap((one) => {
       const reader = one.data(), at = reader.u16(), isHidden = (reader.u16() & 1) !== 0, text = inside(one, C.Text);
       const font = text && fontOf(text, needs);

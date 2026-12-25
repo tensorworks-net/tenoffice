@@ -41,7 +41,8 @@ function insets(context: Context, shape: Shape) {
 }
 const turnOf = ({ direction }: TextBody): Turn => TURNS[direction ?? ''] ?? 'across';
 
-// `most`: it may be no wider. Then what has text gets higher instead, and all else keeps its proportions.
+// `most`: it may be no wider. Then what has text gets higher instead, and all else keeps its proportions. One that grows
+// with its text and does not wrap it gets wider too.
 export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, most = Infinity): Size {
   const { width: own = 0, height = 0 } = drawing.frame ?? {}, width = Math.min(own, most);
   if (drawing.type !== 'shape' || !drawing.text) return { width, height: width < own ? (height * width) / own : height };
@@ -50,9 +51,10 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts, 
   const { top, right, bottom, left } = insets(context, drawing),
     room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
   const story = context.source.textOf(drawing, drawing.text);
-  const { fragment } = context.cell(story, lineWidth(context, drawing.body, story, room.width - left - right, facts), facts);
-  const needed = fragment.height + top + bottom + (height - room.height);
-  return { width, height: fits ? needed : Math.max(needed, height) };
+  const inside = room.width - left - right, line = lineWidth(context, drawing.body, story, inside, facts);
+  const needed = context.cell(story, line, facts).fragment.height + top + bottom + (height - room.height);
+  const grows = fits && drawing.body?.wrap === false;
+  return { width: grows ? Math.min(most, width + Math.max(0, line - inside)) : width, height: fits ? needed : Math.max(needed, height) };
 }
 
 // The frame of a drawing where it is placed, turned and mirrored as it is.

@@ -35,7 +35,7 @@ const FROM_ROW: ReadonlySet<string> = new Set(['MERGEFIELD', 'MERGEREC', 'MERGES
 const SILENT: ReadonlySet<string> = new Set(['NEXT', 'NEXTIF', 'SKIPIF', 'SET', 'ASK']); // whose results are not to be seen
 
 function asLetter(document: WordDocument, variables: ReadonlySet<string>): WordDocument {
-  const { extra = '' } = document.settings, left = extra.replace(/<w:mailMerge>.*?<\/w:mailMerge>/s, ''); // or it would ask for the rows again
+  const { extra = '' } = document.settings, left = extra.replace(/<w:mailMerge>(?:(?!<w:mailMerge>).)*?<\/w:mailMerge>/s, ''); // or it would ask for the rows again
   const settled = withFirstSection({ ...document, settings: { ...omit(document.settings, 'extra'), ...(left && { extra: left }) } }, (section) => ({ ...section, pageNumbers: { start: 1, ...section.pageNumbers } }));
   return applyAll(settled, splicesFor(document, variables, /<w:doNotSuppressBlankLines(?:\/>| w:val="(?:1|true|on)")/.test(extra)).ops);
 }

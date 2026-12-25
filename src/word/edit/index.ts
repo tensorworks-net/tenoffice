@@ -14,10 +14,12 @@ import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { TextSelection } from '../../core/text/edit/index.ts';
 import type { WordDocument } from '../model.ts';
 import { repair } from './check.ts';
+import { fits } from './fits.ts';
 
-// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone.
+// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone, and what
+// is no part of a document is refused.
 export const editDocument = <S = TextSelection>(document: WordDocument, options?: EditorOptions<WordDocument>): Editor<WordDocument, S> =>
-  new Editor<WordDocument, S>(applyAll(document, repair(document)), options);
+  new Editor<WordDocument, S>(applyAll(document, repair(document)), { fits, ...options });
 
 export { select, selectAll, selectParagraphs, selectWord, isCaret, mapSelection, formatRanges, formatParagraphRanges, type TextEdit, type TextLook, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
 export * from './cells.ts';

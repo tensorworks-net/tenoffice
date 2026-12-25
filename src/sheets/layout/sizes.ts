@@ -156,16 +156,27 @@ const paperOfExcel = memoize((styles: Workbook['styles'], fonts: Fonts): Paper =
 
 const TWIPS = 20;                          // of a point
 
-// The workbook as LibreOffice prints it, for comparing with that. A digit takes whole twips there and a width is so many
-// digits, not rounded to pixels; columns without one have 5 pixels more than their digits; and rows are as the file says.
-// Measured in its PDFs: Calibri 11 has 111, of 111.504.
-export function asInLibreOffice(workbook: Workbook, fonts: Fonts): Workbook {
+// The workbook as LibreOffice prints it, for comparing with that. Measured in its PDFs:
+// - a digit takes whole twips (Calibri 11 has 111, of 111.504), and a width is so many digits, not rounded to pixels; columns
+//   without one have 5 pixels more than their digits
+// - rows have the height in the file, in formats since 2007 cut to whole pixels if it was not set by hand, and are printed in whole
+//   hundredths of a millimeter
+export function asInLibreOffice(workbook: Workbook, fonts: Fonts, format = 'xlsx'): Workbook {
   if (workbook.columnUnit) return workbook;
-  const font = normalFont(workbook), digit = Math.ceil(fonts.width('0', font) * TWIPS - 0.51);
+  const font = normalFont(workbook), digit = Math.ceil(fonts.width('0', font) * TWIPS - 0.51), inPixels = !OLD.has(format);
+  const height = (points: number, custom = false): number => cut(inPixels && !custom ? cut(points, PIXEL) : points, HUNDREDTH);
   return {
     ...workbook, columnUnit: digit / TWIPS,
-    sheets: workbook.sheets.map((sheet) => ({
-      ...sheet, defaults: { columnWidth: (sheet.defaults?.baseColumnWidth ?? 8) + (5 * PIXEL * TWIPS) / digit, ...sheet.defaults },
+    sheets: workbook.sheets.map(({ grid, defaults, ...sheet }) => ({
+      ...sheet, grid: grid.rowInfos.reduce((all, { at, count, info }) => (info.height ? all.edited({ rows: { height: height(info.height, info.custom) }, at, count }) : all), grid),
+      defaults: {
+        columnWidth: (defaults?.baseColumnWidth ?? 8) + (5 * PIXEL * TWIPS) / digit, ...defaults, ...(defaults?.rowHeight && { rowHeight: height(defaults.rowHeight) }),
+      },
     })),
   };
 }
+const OLD: ReadonlySet<string> = new Set(['xls', 'xlt']);
+
+// So many whole units.
+export const cut = (points: number, unit: number): number => Math.trunc(points / unit + 1e-6) * unit;
+export const HUNDREDTH = 72 / 2540;        // of a millimeter

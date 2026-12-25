@@ -122,7 +122,7 @@ export const COLORS: readonly Colors[] = [
 
 const URN = 'urn:microsoft.com/office/officeart/2005/8/';
 const written = (root: XmlElement): Uint8Array => new TextEncoder().encode(writeXml(root));
-const heading = ({ id, title, category }: LookChoice, kind: string): readonly XmlElement[] => [xml('dgm:title', { val: title }), xml('dgm:desc', { val: '' }), xml('dgm:catLst', null, xml('dgm:cat', { type: category, pri: 10000 + (Number(/\d+$/.exec(id)![0]) + (kind === '3D' ? 10 : 0)) * 100 }))];
+const heading = ({ id, title, category }: LookChoice, kind: string): readonly XmlElement[] => [xml('dgm:title', { val: title }), xml('dgm:desc', { val: '' }), xml('dgm:catLst', null, xml('dgm:cat', { type: category, pri: 10000 + (Number(/(?<!\d)\d+$/.exec(id)![0]) + (kind === '3D' ? 10 : 0)) * 100 }))];
 
 export function writeColors(colors: Colors): Uint8Array {
   return written(xml('dgm:colorsDef', { uniqueId: `${URN}colors/${colors.id}` }, heading(colors, 'colors'), [...byLabel(...colors.looks)].map(([label, said]) => {

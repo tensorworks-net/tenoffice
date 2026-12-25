@@ -8,7 +8,7 @@ import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
 import type { HeaderPictureReader } from '../header-pictures.ts';
 import { readHyperlink } from '../hyperlink.ts';
-import { withFormats } from '../kept.ts';
+import { partName, withFont, withFormats } from '../kept.ts';
 import { CHART, isBof, MACRO_SHEET, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import { CellReader } from './cells.ts';
 import { conditionHandlers } from './conditions.ts';
@@ -91,7 +91,10 @@ export function readSheet(
   const { pivotCaches, differential } = shared;
   const pivots = readPivotTables(keeper.get('pivots'), { context, code, caches: pivotCaches, differential });
   if (context.biff === 8) {
-    for (const [part, { type, data }] of keeper.parts(id)) setEntry(shared.kept, part, { type, data: withFormats(data, code) });
+    for (const [part, { type, data }] of keeper.parts(id)) {
+      const isOfSounds = part === partName('phonetics', id);
+      setEntry(shared.kept, part, { type, data: isOfSounds ? withFont(data, (at) => styles.font(at)) : withFormats(data, code) });
+    }
   }
   const { view, page, isDialog, ...rest } = sheet, built = grid.build();
   const found = drawings.finish(sheetAxes(built, sheet.defaults, styles.font(0)));

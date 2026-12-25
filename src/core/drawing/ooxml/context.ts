@@ -120,7 +120,7 @@ export class MediaWriter {
     const extension = entryOf(EXTENSIONS, medium.type) ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     const kind = /^(audio|video)\//.test(medium.type) ? 'media' : 'image';
     let name = /^[\w.() -]+\.\w{1,7}$/.test(id) ? id : `${kind}1.${extension}`;
-    const [, stem = kind, ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];
+    const [, stem = kind, ending = `.${extension}`] = /^(.*?)(?<!\d)\d*(\.\w+)$/.exec(name) ?? [];
     for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `${stem || kind}${i}${ending}`;
     const part = `${directory}/${name}`;
     this.#parts.set(id, part);

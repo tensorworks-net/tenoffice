@@ -25,7 +25,9 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints as many digits of
   whole dots of a printer: a default column in Calibri 11 is 0.72 in on paper. In LibreOffice a digit takes whole twips, and a column without a
   width is 5 pixels wider than its digits: 0.67 in. The comparison uses LibreOffice's (`asInLibreOffice`)
-- **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10; LibreOffice's are those of the file
+- **Row heights on paper.** Excel's rows shrink with the default font, by 3 % in Calibri 11 and Arial 10. LibreOffice's are those of the file,
+  in xlsx cut to whole pixels if they were not set by hand (16 pt are 15.75). The comparison uses these too
+- **Text at the bottom of a cell** is 1 pt higher in LibreOffice. In 96 thumbnails by Excel it is where it is here
 - **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
 - **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
 - **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
@@ -89,9 +91,9 @@ footer shrink with it.
 - [x] Checkboxes in cells: painted, found under the pointer
 - [x] Pictures in cells (`IMAGE()`, "Place in Cell"): fitted, filling, at their own or a given size (`cell-pictures.ts`)
 - [ ] Data types with icons: only the text
-- [~] Phonetic text above cells that show it (`phonetics.ts`): its script and alignment, counted in heights; not in turned text.
-  The font that files name for it is lost in reading, so its letters have half the size of the text. In the two workbooks out of 10,114 that
-  show any (`cellformat_import_xml_11.xlsx`, `_12.xlsx`) this is too large, and the readings are cut off
+- [~] Phonetic text above cells that show it (`phonetics.ts`): its font, script and alignment, counted in heights; not in turned text. Only two
+  workbooks of 10,114 show any (`cellformat_import_xml_11.xlsx`, `_12.xlsx`): readings are right there and
+  fit into the heights that Excel gave these rows
 
 ## Conditional formats (`conditions/`)
 

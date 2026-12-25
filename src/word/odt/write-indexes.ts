@@ -96,4 +96,4 @@ function sourceOf({ name, switches }: Instruction, { document, names }: OdtTarge
 
 // \t "Style,1,Other,2", or with semicolons where the comma is for decimals
 const stylesIn = (text = ''): { readonly name: string; readonly level: number }[] =>
-  [...text.matchAll(/([^,;]+)[,;]\s*(\d)\s*(?:[,;]|$)/g)].map(([, name = '', level = '1']) => ({ name: name.trim(), level: Math.max(1, Number(level)) }));
+  [...text.matchAll(/(?<![^,;])([^,;]+)[,;]\s*(\d)\s*(?:[,;]|$)/g)].map(([, name = '', level = '1']) => ({ name: name.trim(), level: Math.max(1, Number(level)) }));

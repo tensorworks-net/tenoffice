@@ -16,7 +16,8 @@ import { recordsReader } from '../xlsx/pivots.ts';
 import { calculateWith } from './calculated.ts';
 import { type PivotWords, wordsOf } from './cells.ts';
 import type { PivotContext } from './compute.ts';
-import { describePivot, isNumericIn, makePivot, type NewPivot } from './create.ts';
+import { isNumericIn, makePivot, type NewPivot } from './create.ts';
+import { describePivot } from './describe.ts';
 import { areasOf, type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
 import { refreshCache, refreshPivot as refreshTable } from './refresh.ts';
 import { readRecords, readSource, sourcePlace, type PivotData, type SourcePlace } from './source.ts';
@@ -246,7 +247,7 @@ export function placeOf(
 // ---- the table and its cache ----
 
 // Only what has changed, each list as a whole, so that what others do to the rest at the same time stays.
-export const setPivot = (sheet: number, item: number, old: PivotTable, now: PivotTable): Op[] =>
+const setPivot = (sheet: number, item: number, old: PivotTable, now: PivotTable): Op[] =>
   changedKeys(['sheets', sheet, 'pivots', item], old, now);
 
 function changedKeys<T extends object>(path: Op['path'], old: T, now: T): Op[] {

@@ -291,13 +291,14 @@ export class TextReader {
   }
 
   // The text in a shape or a frame, for core/odf.
-  shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText => {
+  shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width = 0): ShapeText => {
     const graphic = graphicOf(style, input), isBox = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
     const { extra: _, ...own } = isBox ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
     const base = isBox || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
     const inset = isBox && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
     const chain = input.styles.chain(style), inFrame = isBox && (!chain.length || chain.some(({ automatic }) => !automatic));
-    return { text: new TextReader(this.input, { base, inShape: !inFrame }).read(element), body: { ...inset, ...body } };
+    const said = { ...inset, ...body }, room = width - (said.insetLeft ?? 0) - (said.insetRight ?? 0);
+    return { text: new TextReader(this.input, { base, inShape: !inFrame, ...(room > 0 && { room }) }).read(element), body: said };
   };
 }
 

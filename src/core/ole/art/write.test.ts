@@ -11,6 +11,7 @@ import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
 import { closeGroup, fillGroup } from './frames.ts';
 import { bodyOf, fillOf } from './properties-of.ts';
+import { withoutTheme } from './themed.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
 import { xml } from '../../package/xml.ts';
@@ -248,4 +249,11 @@ test('where a drawing of Word is, is said in the table for newer properties', ()
   const ids = (type: number): number[] => { const { data } = findRecord(shape, type)!, view = new DataView(data.buffer, data.byteOffset); return Array.from({ length: data.length / 6 }, (_, i) => view.getUint16(i * 6, true) & 0x3fff); };
   expect(ids(0xf122)).toEqual([911, 912, 959]);
   expect(ids(0xf00b)).toContain(959);
+});
+
+test('a drawing for a file without themes has their colors, but a diagram stays what it was drawn from', () => {
+  const color = { theme: 'accent1' } as const, colors = { theme: { accent1: { rgb: '112233' } } } as never, theme = { fills: [], lines: [], effects: [] } as never;
+  const diagram = { type: 'diagram', id: '2', parts: {}, content: { points: [{ id: 'a', level: 0, look: { fill: { type: 'solid', color } } }] } } as unknown as Drawing;
+  const group = { type: 'group', id: '1', children: [{ type: 'shape', id: '3', fill: { type: 'solid', color } }, diagram] } as unknown as Drawing;
+  expect(withoutTheme(group, theme, colors)).toMatchObject({ children: [{ fill: { color: { rgb: '112233' } } }, diagram] });
 });

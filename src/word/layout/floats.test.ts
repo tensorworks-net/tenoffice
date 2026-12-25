@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
+import type { CustomGeometry } from '../../core/drawing/model.ts';
 import type { Anchor, InlineDrawing } from '../model.ts';
 import { areasOf } from './areas.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
@@ -23,6 +24,12 @@ test('text goes around what floats at its left, and below it is as before', () =
 test('text does not go into a gap that is too narrow for it', () => {
   expect(places(paragraph([embedded(drawing(47, 15, {})), run('one')]))).toEqual([['10,25 one']]);
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
+});
+
+test('text goes around the outline of a shape if the file has no other for that', () => {
+  const corner: CustomGeometry = { paths: [{ width: 10, height: 10, commands: [['moveTo', 0, 0], ['lineTo', 10, 0], ['lineTo', 10, 4], ['lineTo', 2, 4], ['lineTo', 2, 10], ['lineTo', 0, 10], ['close']] }] };
+  const anchored = drawing(40, 20, { wrap: 'tight' }), shape = { ...anchored, drawing: { ...anchored.drawing, type: 'shape', geometry: { custom: corner } } } as unknown as InlineDrawing;
+  expect(places(paragraph([embedded(shape), run('one two three four five six')]))).toEqual([['50,10 one two', '18,20 three four five', '10,30 six']]);
 });
 
 test('a word or picture that is wider than the gap beside something goes below it, and is not cut or in its way', () => {
@@ -130,6 +137,13 @@ test.each([
     body: { insetLeft: 0, insetRight: 0, insetTop: 3, insetBottom: 2, fit: { type: 'shape' } } } } as InlineDrawing;
   // two lines, margins, and what is below the baseline
   expect(places(paragraph([embedded(box), run('a')]), paragraph('b'))[0]!.at(-1)).toBe(`10,${below} b`);
+});
+
+test('a text box that fits itself to its text and does not break it is as wide as that', () => {
+  const box = { ...drawing(0, 0, { wrap: 'none' }), drawing: { ...drawing(0, 0).drawing, text: richText('one two'),
+    body: { insetLeft: 2, insetRight: 3, insetTop: 0, insetBottom: 0, wrap: false, fit: { type: 'shape' } } } } as InlineDrawing;
+  const layout = lay(wordDocument([paragraph([embedded(box), run('a')])])), [{ fragment } = undefined!] = areasOf(layout.context, layout.pages[0]!);
+  expect(fragment.floats[0]!.width).toBeCloseTo(7 * 5 + 5, 0);
 });
 
 test('small text over a word makes the line higher', () => {

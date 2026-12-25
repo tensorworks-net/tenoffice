@@ -82,6 +82,23 @@ test('the lines of a description stay lines', () => {
   for (const each of [document, readFile(write(document))]) expect(drawingsIn(each)[0]!.drawing.description).toMatch(/^a[\r\n]b$/);
 });
 
+test('how far text stays away from a drawing: 9 points at its sides where nothing is said', () => {
+  const square = read('{\\shp{\\*\\shpinst\\shpright1440\\shpbottom920\\shpwr2{\\sp{\\sn shapeType}{\\sv 1}}}}a'), [first, ...rest] = square.body.blocks.filter(isParagraph)[0]!.content;
+  expect(drawingsIn(square)[0]!.margin).toEqual({ left: 9, top: 0, right: 9, bottom: 0 });
+  expect(new TextDecoder().decode(write(square))).not.toContain('WrapDist');
+  const { margin: _, ...close } = first!.embed as InlineDrawing, document = { ...square, body: { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: close, props: {} }, ...rest] }] } } as WordDocument;
+  expect(drawingsIn(readFile(write(document)))[0]!.margin).toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
+});
+
+test('a shape in the line is there once, without the picture that keeps its room for other programs', () => {
+  const property = (name: string, value: string): string => `{\\sp{\\sn ${name}}{\\sv ${value}}}`, inline = property('fPseudoInline', '1');
+  const room = `{\\pict{\\*\\picprop\\defshp${property('shapeType', '75')}${inline}}\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}`;
+  const shape = `{\\shp{\\*\\shpinst\\shpright1440\\shpbottom720\\shpwr3${property('shapeType', '1')}${inline}}}`;
+  expect(drawingsIn(read(`{\\field{\\*\\fldinst SHAPE \\\\* MERGEFORMAT}{\\fldrslt {${shape}}{${room}}}}`)).map(({ drawing }) => drawing.type)).toEqual(['shape']);
+  const alone = read(room);
+  expect(drawingsIn(alone).map(({ drawing }) => drawing)).toMatchObject([{ type: 'picture', image: { media: Object.keys(alone.media)[0] } }]);
+});
+
 test('an object that is linked has the place of its file', () => {
   const source = read(`{\\object\\objautlink{\\*\\objclass Excel.Sheet.8}{\\*\\objdata ${hexOf(writeOle('Excel.Sheet.8', undefined, 'C:\\a.xls'))}}{\\result{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}}`);
   for (const document of [source, readFile(write(source))]) expect(drawingsIn(document)[0]!.drawing).toMatchObject({ type: 'object', program: 'Excel.Sheet.8', url: 'C:\\a.xls' });

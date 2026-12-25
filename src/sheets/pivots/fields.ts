@@ -11,7 +11,7 @@ export const settingsOf = (pivot: PivotTable, fields: readonly PivotCacheField[]
 };
 
 // What the numbers are called: 'Sum of Price'. No field of the data has the same name, for Excel does not want that.
-export function dataNames({ dataFields = [] }: PivotTable, fields: readonly PivotCacheField[]): string[] {
+export function dataNames({ dataFields = [] }: Pick<PivotTable, 'dataFields'>, fields: readonly PivotCacheField[]): string[] {
   const taken = new Set(fields.map(({ name }) => name.toLowerCase()));
   return dataFields.map(({ name, field, function: summary = 'sum' }) => {
     let own = name ?? `${(FUNCTION_NAMES as Readonly<Record<string, string>>)[summary] ?? 'Sum'} of ${fields[field]?.name ?? ''}`;

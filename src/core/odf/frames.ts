@@ -4,7 +4,7 @@ import type { Frame } from '../drawing/model.ts';
 import { IDENTITY, multiply, transformPoint, type Matrix } from '../paint/scene.ts';
 import { length, round, toLength, type Attributes } from './values.ts';
 
-const STEP = /([a-z]+)\s*\(([^)]*)\)/gi;
+const STEP = /(?<![a-z])([a-z]+)\s*\(([^()]*)\)/gi;
 
 // Angles are radians, counterclockwise.
 export function parseTransform(text: string | undefined): Matrix {

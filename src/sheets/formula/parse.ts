@@ -257,7 +257,7 @@ export function parseTable(text: string): TableNode {
     at = inner.indexOf('@') + 1;
   }
   if (!/^\s*\[/.test(inner.slice(at))) add(at ? inner.slice(at).trim() : inner);
-  else for (const [, item] of inner.slice(at).matchAll(/\[((?:[^\]']|'.)*)\]/gs)) add(item!);
+  else for (const [, item] of inner.slice(at).matchAll(/\[((?:[^\]']|'.){0,1000})\]/gs)) add(item!);
   return {
     type: 'table', parts, text, ...(table && { table }), ...(prefix && { sheet: prefix.sheet }),
     ...(columns[0] !== undefined && { from: columns[0] }), ...(columns[1] !== undefined && { to: columns[1] }),

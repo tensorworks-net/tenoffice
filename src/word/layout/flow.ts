@@ -405,7 +405,7 @@ class Flow {
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
         ...(anchor.behind && { behind: true }) });
       if (wrap === 'none') continue;
-      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap), ...(covers && { overEmpty: true }) });
+      const added = this.#avoid({ ...aroundDrawing(drawing, box, wrap, context.environment.presets), ...(covers && { overEmpty: true }) });
       if (added === 'again') return 'again';
       around = true;
     }

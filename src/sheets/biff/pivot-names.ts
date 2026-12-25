@@ -61,7 +61,7 @@ function textOf(name: XmlElement, fields: readonly Field[]): string {
 }
 
 // A text, or a name with an item, or without one if it is no function.
-const NAME = /"(?:[^"]|"")*"|('(?:[^']|'')+'|[\p{L}_\\][\p{L}\p{N}_.\\]*)(?:\[('(?:[^']|'')+'|[^\]]*)\])?(?!\s*\()/gu;
+const NAME = /"(?:[^"]|"")*"|('(?:[^']|'')+'|[\p{L}_\\][\p{L}\p{N}_.\\]*)(?:\[('(?:[^']|''){1,255}'|[^\]]{0,255})\])?(?!\s*\()/gu;
 const unquoted = (text: string): string => (text.startsWith("'") ? text.slice(1, -1).replaceAll("''", "'") : text);
 
 export function withPlaces(root: XmlElement): XmlElement {

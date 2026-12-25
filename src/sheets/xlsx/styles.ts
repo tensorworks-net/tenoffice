@@ -1,6 +1,6 @@
 // styles.xml. The file has lists of fonts, fills and borders, lists of cell formats that number them, and cells that number
 // the formats. A cell's format there says all of its look, and which style it came from; the model has only what differs.
-import { entryOf, setEntry } from '../../core/entries.ts';
+import { defined, entryOf, setEntry } from '../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
@@ -56,8 +56,6 @@ const KNOWN: Known = {
   },
 };
 
-const defined = <T extends object>(object: T): T =>
-  Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
 
 // `hasBox` says which formats have a box to tick.
 export function readStyles(

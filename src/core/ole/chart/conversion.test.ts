@@ -155,6 +155,7 @@ test('markers have a size also where they are automatic, which newer files say o
     return chartOf([one, axes(plot)], [[1]], { isNewer }).series[0]!.marker;
   };
   expect(of(lines(), false, marker(2, 1, 9))).toMatchObject({ symbol: 'auto', size: 9, fill: { color: { rgb: '000080' } } });
+  expect(of(lines(), false, marker(0, 1, 3))!.size).toBe(5); // that is the size of no symbol
   expect(of(columns(), false, marker(2, 1, 9))).toBeUndefined();
   const looks = [shape(''), shape('', 1)], symbol = (value: number): Record => property(0x13, 6, 0x22, (out) => out.u16(value));
   expect(of(lines(), true, marker(2, 0, 7), symbol(0x2d), ...looks)).toBeUndefined();
@@ -192,6 +193,27 @@ test('text has the fonts and colors of its place', () => {
   expect(read.dataTable).toMatchObject({ font: { size: 9 } });
   const colored = record(C.Text, (out) => out.u8(2).u8(2).u16(1).u32(0xff).zeros(16).u16(0).u16(10).u16(0).u16(0), fontX(12));
   expect(chartOf([record(C.DefaultText, (out) => out.u16(2)), colored, axes(columns())]).font).toEqual({ size: 12, color: { rgb: 'FF0000' } });
+});
+
+test('titles are as large as other text, and no bolder', () => {
+  const said = [record(C.DefaultText, (out) => out.u16(2)), text(0, fontX(12))], ofAxis = text(3);
+  const { title, axes: [across] } = chartOf([...said, axes(axis(0), axis(1), ofAxis, columns()), text(1)]);
+  expect([title!.font, across!.title!.font]).toEqual([{ size: 12 }, { size: 12 }]);
+});
+
+test('trend lines come last in the legend, and error bars are not in it', () => {
+  const hidden = record(C.LegendException, (out) => out.u16(0xffff).u16(1)), child = (number: number, what: Record, ...more: Record[]): Record =>
+    series(number, '', record(C.SerParent, (out) => out.u16(1)), what, ...more);
+  const bars = child(1, record(C.SerAuxErrBar, (out) => out.u8(3).u8(2).u8(1).u8(1).f64(1).u16(0)));
+  const trend = child(2, record(C.SerAuxTrend, (out) => out.u8(0).u8(1).f64(NaN).u16(0).f64(0).f64(0)), hidden);
+  const legend = record(C.Legend, (out) => out.zeros(16).u8(3).u8(1).u16(0));
+  const read = chartOf([series(0, 'a'), bars, trend, series(3, 'b'), axes(columns(legend))], [[1], [], [], [2]]);
+  expect(read.legend!.entries).toEqual({ 2: { hidden: true } });
+});
+
+test('empty cells behind the last value have their place', () => {
+  const { type, inside } = series(0, 'a'), one = record(type, (out) => out.zeros(4).u16(3).u16(3).zeros(4), ...inside);
+  expect(chartOf([one, axes(columns())], [[1]]).series[0]!.values!.values).toEqual([1, null, null]);
 });
 
 test('a pie has a frame behind it', () => {

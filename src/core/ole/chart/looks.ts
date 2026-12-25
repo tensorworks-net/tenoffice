@@ -114,8 +114,8 @@ export function readMarker(node: Node | undefined, needs?: ColorNeeds & Pick<Loo
   const symbol = (newer !== undefined && NEWER_SYMBOLS[newer]) || (flags & 1 ? 'auto' : SYMBOLS[known] ?? 'auto');
   const [front, back] = colors.map((rgb) => colorOf(rgb, reader.u16(), needs)) as [Color, Color];
   const size = Math.max(2, Math.min(72, Math.round(reader.u32() / 20) || MARKER_SIZE));
-  if (symbol === 'auto') {                 // newer files say the size also where it is automatic
-    const own: Omit<Marker, 'symbol'> = { ...look, ...(newer === undefined && size !== MARKER_SIZE && { size }) };
+  if (symbol === 'auto') {                 // the size that newer files say, or one beside no symbol, is nobody's
+    const own: Omit<Marker, 'symbol'> = { ...look, ...(newer === undefined && known && size !== MARKER_SIZE && { size }) };
     return Object.keys(own).length ? { symbol, ...own } : undefined;
   }
   if (symbol === 'none') return { symbol };

@@ -118,7 +118,7 @@ function roman(value: number, form: Value = 0): string | CellError {
   return result;
 }
 function arabic(source: string): number | CellError {
-  const letters = source.replace(/^ +| +$/g, '').toUpperCase(), negative = letters.startsWith('-');
+  const letters = source.replace(/^ +|(?<! ) +$/g, '').toUpperCase(), negative = letters.startsWith('-');
   let total = 0, highest = 0;
   for (const letter of (negative ? letters.slice(1) : letters).split('').reverse()) {
     const worth = WORTH[LETTERS.indexOf(letter)];

@@ -53,7 +53,7 @@ export function changeCase<D>(document: D, selection: TextSelection, context: Te
 }
 
 // Where the first letters of words and of sentences are in a paragraph.
-const SENTENCE = /(?:^|[.!?…]["'”’)\]]*\s+)[^\p{L}\p{N}]*\p{L}|[。！？]\s*\p{L}/gu;
+const SENTENCE = /(?:^[^\p{L}\p{N}]*|[.!?…]["'”’)\]]*\s+(?!\s)[^\p{L}\p{N}]{0,99})\p{L}|[。！？]\s*\p{L}/gu;
 let segmenter: Intl.Segmenter | undefined;
 const found = new WeakMap<Paragraph, Record<'words' | 'sentences', ReadonlySet<number>>>();
 

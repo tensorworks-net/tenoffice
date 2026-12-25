@@ -1,9 +1,10 @@
 // Formulas as French versions of Excel have them. A function that is not here is called the same as in English.
-import type { FormulaWords } from './words.ts';
+import type { FormulaWords } from './index.ts';
 
 export const WORDS: FormulaWords = {
   yes: 'VRAI', no: 'FAUX',
   errors: { '#NULL!': '#NUL!', '#VALUE!': '#VALEUR!', '#NAME?': '#NOM?', '#NUM!': '#NOMBRE!', '#SPILL!': '#PROPAGATION!', '#FIELD!': '#CHAMP!' },
+  columns: '\\',
   parts: { '#All': '#Tout', '#Data': '#Données', '#Headers': '#En-têtes', '#Totals': '#Totaux', '#This Row': '#Cette ligne' },
   functions: `
 AGGREGATE AGREGAT,ARABIC CHIFFRE.ARABE,CEILING PLAFOND,CEILING.MATH PLAFOND.MATH,CEILING.PRECISE PLAFOND.PRECIS,DEGREES DEGRES,EVEN PAIR,FLOOR PLANCHER,

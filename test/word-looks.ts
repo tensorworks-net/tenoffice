@@ -57,8 +57,8 @@ class Looker {
       case 'footnote': case 'endnote': { const { content, ...rest } = embed as Note; return { ...rest, content: this.text(content) }; }
       case 'fieldStart': return without(embed as FieldStart, 'code', 'extra');
       case 'drawing': {
-        const { drawing, anchor: { x, y, wrapSide = 'both', ...anchor } = {}, ...rest } = embed as InlineDrawing;
-        return { ...without(rest, 'extra', 'margin'), anchor: { ...anchor, wrapSide, x: { offset: 0, ...x }, y: { offset: 0, ...y } }, drawing: { ...drawn(drawing), ...('text' in drawing && drawing.text && { text: this.text(drawing.text as RichText, place) }) } };
+        const { drawing, anchor: { x, y, wrapSide = 'both', ...anchor } = {}, margin = { top: 0, right: 0, bottom: 0, left: 0 }, ...rest } = embed as InlineDrawing;
+        return { ...without(rest, 'extra'), ...('wrap' in anchor && anchor.wrap !== 'none' && { margin }), anchor: { ...anchor, wrapSide, x: { offset: 0, ...x }, y: { offset: 0, ...y } }, drawing: { ...drawn(drawing), ...('text' in drawing && drawing.text && { text: this.text(drawing.text as RichText, place) }) } };
       }
       case 'bookmarkStart': case 'bookmarkEnd': case 'commentStart': case 'commentEnd': case 'permissionStart': case 'permissionEnd': return without(embed, 'id');
       default: return without(embed, 'extra');

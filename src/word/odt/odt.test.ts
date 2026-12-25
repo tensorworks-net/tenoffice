@@ -117,12 +117,20 @@ test('drawings in the margins above and below stay there', async () => {
   expect((embedsIn(paragraphs(back)[0]) as InlineDrawing[]).map(({ anchor }) => anchor!.y)).toEqual([{ relativeTo: 'topMargin', align: 'center' }, { relativeTo: 'bottomMargin', align: 'center' }]);
 });
 
+test('paragraphs in a cell stay in the text, whatever they say of a frame', async () => {
+  const framed = paragraph('a', { frame: { x: { relativeTo: 'column', align: 'left' }, y: { relativeTo: 'paragraph', align: 'inline' }, wrap: 'around' } } as unknown as ParagraphProps);
+  const table: Table = { type: 'table', block: true, props: {}, columns: [50], rows: [{ props: {}, cells: [{ props: {}, content: { blocks: [framed] } }] }] };
+  const [back] = (await again(withBody([table, framed]))).body.blocks as [Table];
+  expect(plainText(back.rows[0]!.cells[0]!.content)).toBe('a');
+  expect([...embedsIn(back.rows[0]!.cells[0]!.content.blocks[0] as Paragraph)]).toEqual([]);
+});
+
 test('a rectangle with a table in it is a text box, for only those may hold one', async () => {
-  const table: Table = { type: 'table', columnWidths: [50], rows: [{ cells: [{ content: { blocks: [paragraph('in it')] } }] }] } as unknown as Table;
+  const table: Table = { type: 'table', block: true, props: { width: { percent: 1 } }, columns: [30, 15.6], rows: [{ props: {}, cells: ['a', 'b'].map((said) => ({ props: {}, content: { blocks: [paragraph(said)] } })) }] };
   const shape: Drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 60, height: 30 }, geometry: { preset: 'rect' }, text: { blocks: [table, paragraph('')] } };
   const back = await again(withBody([paragraph([embed({ type: 'drawing', drawing: shape, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none' } })])]));
   const [{ drawing } = {} as InlineDrawing] = embedsIn(paragraphs(back)[0]) as InlineDrawing[];
-  expect(drawing).toMatchObject({ type: 'shape', textBox: true, text: { blocks: [{ type: 'table' }, { type: 'paragraph' }] } });
+  expect(drawing).toMatchObject({ type: 'shape', textBox: true, text: { blocks: [{ type: 'table', columns: [30, 15.6] }, { type: 'paragraph' }] } }); // all of the room between its margins
 });
 
 test('the text of a diagram has the font of the theme, whatever the text around it has', async () => {

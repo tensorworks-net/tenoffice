@@ -89,7 +89,7 @@ function read({ patterns: source, exceptions: words = '', left, right }: Hyphena
   const [, leftSaid, rightSaid] = /^%\s+typesetting:\s*%\s+left:\s*(\d+)\s*%\s+right:\s*(\d+)/m.exec(source) ?? [];
   if (leftSaid) [leftMin, rightMin] = [Number(leftSaid), Number(rightSaid)];
   for (const line of source.split(/\r?\n/)) {
-    for (const word of line.replace(/%.*$/, '').split(/\s+/)) {
+    for (const word of line.replace(/%.*/, '').split(/\s+/)) {
       if (!word) continue;
       if (skipNext) { if (skipNext === 'left') leftMin = Number(word); else if (skipNext === 'right') rightMin = Number(word);
         skipNext = undefined; continue; }

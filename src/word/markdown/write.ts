@@ -133,7 +133,7 @@ interface InlineOptions {
 }
 
 const MARKS: Readonly<Record<string, string>> = { strong: '**', em: '*', s: '~~', del: '~~' };
-const SPACE_BEFORE = /^(?:\s|\\\n|<br>)*/, SPACE_AFTER = /(?:\s|\\\n|<br>)+$/;
+const SPACE_BEFORE = /^(?:\s|\\\n|<br>)*/, SPACE_AFTER = /(?<!\s|<br>)(?<!\\(?=\n))(?:\s|\\\n|<br>)+$/;
 const isSpace = (letter: string): boolean => /^$|\s/.test(letter), isSign = (letter: string): boolean => /[\p{P}\p{S}]/u.test(letter);
 const firstOf = (text: string): string => [...text.slice(0, 2)][0] ?? '', lastOf = (text: string): string => [...text.slice(-2)].at(-1) ?? '';
 const shown = (node: XmlNode | undefined): string => (isElement(node) ? (node.name === 'br' ? '\n' : node.name === 'img' ? '!' : textContent(node)) : typeof node === 'string' ? node : '');
@@ -160,7 +160,7 @@ function piece(node: XmlNode, options: InlineOptions): string {
   if (mark) {
     // Marks stand right beside the letters that they are for, with the spaces and breaks outside. Those of one element in another run
     // together, so for both it is the letters around the outer one that count.
-    const all = inner(), open = SPACE_BEFORE.exec(all)![0], text = all.slice(open.length).replace(SPACE_AFTER, ''), close = all.slice(open.length + text.length), [first, last] = [firstOf(text.replace(/^[*~]+/, '')), lastOf(text.replace(/[*~]+$/, ''))];
+    const all = inner(), open = SPACE_BEFORE.exec(all)![0], text = all.slice(open.length).replace(SPACE_AFTER, ''), close = all.slice(open.length + text.length), [first, last] = [firstOf(text.replace(/^[*~]+/, '')), lastOf(text.replace(/(?<![*~])[*~]+$/, ''))];
     if (!text) return all;
     const [left, right] = [open ? ' ' : before, close ? ' ' : after], works = (!isSign(first) || isSpace(left) || isSign(left)) && (!isSign(last) || isSpace(right) || isSign(right)) && left !== mark[0] && right !== mark[0] && !text.includes('\n');
     return works ? `${open}${mark}${text}${mark}${close}` : `${open}<${name}>${text}</${name}>${close}`;
@@ -194,7 +194,7 @@ const titleOf = (title: string | undefined): string => (title ? ` "${title.repla
 
 function codeSpan(text: string): string {
   if (!text.trim()) return text;
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), ticks = '`'.repeat(longest === 0 ? 1 : longest === 1 ? 2 : longest + 1), needsSpace = /^`|`$|^ .*[^ ].* $/.test(text);
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), ticks = '`'.repeat(longest === 0 ? 1 : longest === 1 ? 2 : longest + 1), needsSpace = /^`|`$|^ +[^ ].* $/.test(text);
   return `${ticks}${needsSpace ? ` ${text} ` : text}${ticks}`;
 }
 

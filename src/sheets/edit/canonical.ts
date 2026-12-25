@@ -54,7 +54,7 @@ export interface Axes {
 const UNTOUCHED: Axes = { rows: undefined, columns: undefined };
 
 const MARK = '\uffff', END = '\ufffe';     // not characters, so they are in no text
-const REFERENCE = /\uffff([^\ufffe]*)\ufffe(#REF!)?/g;
+const REFERENCE = /\uffff([^\uffff\ufffe]*)\ufffe(#REF!)?/g;
 export const LOST = '#REF!';
 
 // Whether a canonical text may refer to another sheet than the one it is in.

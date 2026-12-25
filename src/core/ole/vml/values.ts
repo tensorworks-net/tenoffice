@@ -7,7 +7,7 @@ export type Style = ReadonlyMap<string, string>;
 
 export function readStyle(text: string | undefined): Style {
   const style = new Map<string, string>();
-  for (const [, name, value] of (text ?? '').matchAll(/([\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;"'])*)/g)) style.set(name!.toLowerCase(), value!.trim());
+  for (const [, name, value] of (text ?? '').matchAll(/(?<![\w-])([\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;"']+)*)/g)) style.set(name!.toLowerCase(), value!.trim());
   return style;
 }
 
@@ -16,19 +16,19 @@ export const truth = (text: string | undefined): boolean | undefined =>
 
 // A number, or '32768f': 65536ths.
 export function fraction(text: string | undefined): number | undefined {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(f|%|)\s*$/i.exec(text ?? '');
+  const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(f|%|(?!\s))\s*$/i.exec(text ?? '');
   return match ? Number(match[1]) / (match[2] === '%' ? 100 : match[2] ? 65_536 : 1) : undefined;
 }
 
 // Degrees, or '-5898240fd'.
 export function degrees(text: string | undefined): number | undefined {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(fd|)\s*$/i.exec(text ?? '');
+  const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(fd|(?!\s))\s*$/i.exec(text ?? '');
   return match ? Number(match[1]) / (match[2] ? 65_536 : 1) : undefined;
 }
 
 // Points. Numbers without a unit are pixels in places and sizes, and EMU elsewhere.
 export function length(text: string | undefined, plain: 'px' | 'emu' = 'emu'): number | undefined {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*(emu|)\s*$/i.exec(text ?? '');
+  const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(emu|(?!\s))\s*$/i.exec(text ?? '');
   return match && (match[2] || plain === 'emu') ? emu(Number(match[1])) : parseLength(text, plain === 'px' ? 'px' : 'pt');
 }
 

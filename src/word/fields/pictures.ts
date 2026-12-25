@@ -45,7 +45,7 @@ export function plain(value: number, { decimal, group }: Locale, decimals = 2, g
 // The number a text begins with or has in it, as in '$1,200.50' or '12%'. Undefined if there is none.
 export function parseNumber(text: string, { decimal, group }: Locale): number | undefined {
   const cleaned = text.replaceAll(group === ' ' || group === '\u00a0' || group === '\u202f' ? /(?<=\d)[ \u00a0\u202f](?=\d{3})/g : group, '').replace(decimal, '.');
-  const found = /(\()?\s*(-)?\s*[^\d\s.()-]?\s*(-)?(\d+(?:\.\d*)?|\.\d+)\s*(%)?/.exec(cleaned);
+  const found = /(?:(\()\s{0,9})?(?:(-)\s{0,9})?(?:[^\d\s.()-]\s{0,9})?(-)?(\d+(?:\.\d*)?|\.\d+)\s*(%)?/.exec(cleaned);
   if (!found) return undefined;
   const [, open, before, after, digits] = found, percent = found[5], negative = !!(before ?? after) || (!!open && cleaned.includes(')'));
   return (Number(digits) / (percent ? 100 : 1)) * (negative ? -1 : 1);

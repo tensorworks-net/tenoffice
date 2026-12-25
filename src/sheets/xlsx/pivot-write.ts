@@ -8,7 +8,7 @@ import { dataNames, settingsOf } from '../pivots/fields.ts';
 import { orderOf } from '../pivots/items.ts';
 import { shapeOf } from '../pivots/cells.ts';
 import { itemKey, VALUES } from '../pivots/values.ts';
-import { attributesOf, escapeInline, writeFields } from './fields.ts';
+import { attributesOf, escapeInline, readFields, writeFields } from './fields.ts';
 import { ITEM_OF, SUBTOTALS } from './pivot-names.ts';
 import { FIELD, NEEDS_FIELD, NEEDS_ITEM, NEXT, OPTIONS, PREVIOUS, readPivotTable, STYLE } from './pivots.ts';
 
@@ -20,26 +20,22 @@ export interface PivotPlace {
 
 export function writePivotTable(pivot: PivotTable, cache: PivotCache, { cacheId, kept: keptXml, idOf }: PivotPlace): XmlElement {
   const root = child(keptXml, 'x:pivotTableDefinition'), whole = root && isAsKept(pivot, root, cache, idOf) ? root : undefined;
-  const written = whole ?? new TableWriter(pivot, cache, root, idOf).write(), usual = pivot.style ?? {};
-  const own =
-    root && equal(usual, readStyle(root))
-      ? undefined
-      : {
-          ...(root && { showLastColumn: attribute(child(root, 'x:pivotTableStyleInfo'), 'showLastColumn') }),
-          ...SHOWN,
-          ...writeFields(usual, STYLE),
-        };
+  const written = whole ?? new TableWriter(pivot, cache, root, idOf).write();
   return {
     ...written, attributes: { ...written.attributes, name: escapeInline(pivot.name), cacheId: String(cacheId) },
     children: written.children.flatMap((node): readonly XmlNode[] => {
       if (!isElement(node)) return [node];
       if (node.name === 'x:location') return [{ ...node, attributes: { ...node.attributes, ref: pivot.range } }];
-      return [node.name === 'x:pivotTableStyleInfo' && own ? xml(node.name, own) : node];
+      return node.name === 'x:pivotTableStyleInfo' ? writeStyle(pivot, node) : [node];
     }),
   };
 }
+
 const SHOWN = { showRowHeaders: '0', showColHeaders: '0', showRowStripes: '0', showColStripes: '0' };
-const readStyle = (root: XmlElement): object => readPivotTable(root, undefined, () => '', () => undefined, []).style ?? {};
+function writeStyle({ style }: PivotTable, kept: XmlElement): XmlElement[] {
+  if (!style) return [];
+  return [equal(style, readFields(kept, STYLE)) ? kept : xml(kept.name, { showLastColumn: attribute(kept, 'showLastColumn') ?? '1', ...SHOWN, ...writeFields(style, STYLE) })];
+}
 
 // Whether the XML says the same as the model, but for what is put into it anyway.
 function isAsKept(pivot: PivotTable, root: XmlElement, cache: PivotCache, idOf: (code: string) => number): boolean {
@@ -187,16 +183,7 @@ class TableWriter {
       this.#moved(kept('x:conditionalFormats')),
       this.#moved(kept('x:chartFormats')),
       kept('x:pivotHierarchies'),
-      kept('x:pivotTableStyleInfo') ??
-        xml(
-          'x:pivotTableStyleInfo',
-          pivot.style
-            ? null
-            : {
-                name: 'PivotStyleLight16', showRowHeaders: '1', showColHeaders: '1', showRowStripes: '0', showColStripes: '0',
-                showLastColumn: '1',
-              },
-        ),
+      kept('x:pivotTableStyleInfo') ?? xml('x:pivotTableStyleInfo'),
       list('x:filters', this.#filters()),
       kept('x:rowHierarchiesUsage'),
       kept('x:colHierarchiesUsage'),

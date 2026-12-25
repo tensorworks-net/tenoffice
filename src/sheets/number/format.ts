@@ -193,7 +193,7 @@ function putWhole(
 }
 
 function putFraction(texts: Map<number, string>, fraction: string, parts: readonly Part[], places: readonly number[]): void {
-  const end = fraction.replace(/0+$/, '').length;
+  const end = fraction.replace(/(?<!0)0+$/, '').length;
   places.forEach((index, i) => texts.set(index, i < end ? fraction[i]! : placeholder(parts, index)));
 }
 

@@ -81,6 +81,8 @@ export function picture(reader: Reader): Destination {
         return;
       }
       if (media === undefined && !isShape) return;
+      // The room of a shape that stands in the line, for programs that do not know it: right after the shape itself.
+      if (isShape && Number(props.fPseudoInline ?? 0) && story.last?.type === 'drawing' && !(story.last as InlineDrawing).anchor) return;
       const size = sizeOf(info, content);
       if (taken) {
         if (media !== undefined) taken(media, size);
@@ -122,8 +124,8 @@ function drawingOf(media: string | undefined, { width, height }: Size, info: Pic
   // Nothing is left of a picture that is cut by more than it has, so that cannot have been meant.
   const cropped = Object.values(crop).some(Boolean) && crop.left + crop.right < 1 && crop.top + crop.bottom < 1 && { crop };
   if (!Object.keys(props).length || !(media || isShape)) return { type: 'picture', id, frame, image: { type: 'image', ...(media !== undefined && { media }), ...cropped } };
-  const { type, flags, art } = propertiesOf(props), opens = linkOn(props), link = opens && { link: opens };
-  const shape: ArtShape = { id: 0, type: isShape ? type : 75, flags, props: isShape || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };
+  const { type, flags, art } = propertiesOf(props), isPicture = !isShape || type === 75, opens = linkOn(props), link = opens && { link: opens };
+  const shape: ArtShape = { id: 0, type: isPicture ? 75 : type, flags, props: !isPicture || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };
   const drawing = readSingle(shape, { ...hostOf(reader), box: () => frame });
   if (drawing?.type !== 'picture') return drawing && { ...drawing, id, ...link } as Drawing;
   // Nothing behind it and no line around it is what a picture has anyway.

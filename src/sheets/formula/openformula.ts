@@ -14,7 +14,7 @@ import { parseTokens, tryParse } from './parse.ts';
 import { constantText, print, printChain } from './print.ts';
 import type { Token, TokenType } from './tokens.ts';
 
-const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'(?:[^']|'')*'|[^\]'])*)\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
+const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'[^']*'|[^\]']){0,1000})\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
 
 // The functions that have another name in the standard, or come from an add-in of long ago.
 const NAMES: Readonly<Record<string, string>> = {
@@ -95,7 +95,7 @@ function tokenizeOpenFormula(source: string): Token[] {
     else if (part.text !== undefined) add('text', part.text, at);
     else if (part.place !== undefined) {
       const text = placeText(part.place);
-      add(text.endsWith('#REF!') ? 'error' : /[!]?[^!]*[A-Z]*\d|:/i.test(text) && parseArea(text) ? 'area' : 'name', text, at);
+      add(text.endsWith('#REF!') ? 'error' : /[\d:]/.test(text) && parseArea(text) ? 'area' : 'name', text, at);
     } else if (part.number !== undefined) add('number', part.number, at);
     else if (part.error !== undefined) add('error', part.error.startsWith('#') ? part.error : errorOf(part.error), at);
     else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted, at);

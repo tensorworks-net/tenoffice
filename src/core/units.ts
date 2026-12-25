@@ -14,7 +14,7 @@ export const himetric = (value: number): number => (value * 72) / 2540; // OLE, 
 export const pixels = (value: number): number => value * 0.75;       // CSS pixels, 96 to the inch
 export const fromPixels = (points: number): number => points / 0.75;
 
-const LENGTH = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(pt|in|cm|mm|pc|pi|px|inch|q|)\s*$/i;
+const LENGTH = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(pt|in|cm|mm|pc|pi|px|inch|q|(?!\s))\s*$/i;
 const UNIT: Readonly<Record<string, number>> = {
   pt: 1, in: 72, inch: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12, pi: 12, px: 0.75, q: 72 / 101.6,
 };

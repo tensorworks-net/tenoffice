@@ -32,6 +32,7 @@ export class Story {
   }
 
   get isEmpty(): boolean { return !this.#hasText; }
+  get last(): Embed | undefined { return this.#content.at(-1)?.embed; }
 
   text(text: string, props: RawCharacter): void {
     const content = this.#content, last = content.at(-1);

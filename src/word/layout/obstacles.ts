@@ -1,5 +1,9 @@
 // What text has to go around, and the room it leaves. Everything here is in the coordinates of the page (or of the
 // table cell that the objects stand in).
+import { flatten } from '../../core/drawing/geometry/path.ts';
+import type { Presets } from '../../core/drawing/geometry/presets.ts';
+import { resolveGeometry } from '../../core/drawing/geometry/shape.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import type { Span } from '../../core/text/layout.ts';
 import type { Anchor, InlineDrawing } from '../model.ts';
@@ -16,13 +20,26 @@ export interface Obstacle {
 }
 
 // What a drawing at `box` takes from the text around it.
-export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle['wrap']): Obstacle {
-  const { wrapSide: side, wrapPolygon } = drawing.anchor!, turn = drawing.drawing.frame?.rotation ?? 0;
+export function aroundDrawing(drawing: InlineDrawing, box: Rect, wrap: Obstacle['wrap'], presets?: Presets): Obstacle {
+  const { wrapSide: side, wrapPolygon = wrap === 'tight' || wrap === 'through' ? ownOutline(drawing.drawing, presets) : undefined } = drawing.anchor!;
+  const turn = drawing.drawing.frame?.rotation ?? 0;
   return {
     owner: drawing, wrap, box: grown(turnedBox(box, turn), keptFree(drawing, turn)), ...(side && { side }),
     ...((wrap === 'tight' || wrap === 'through') && wrapPolygon && { outline: wrapPolygon.map((point) => turnedPoint(box, point, turn)) }),
   };
 }
+
+// What a shape itself shows, where the file does not say what text goes around: OpenDocument has no words for that.
+function ownOutline(drawing: Drawing, presets: Presets | undefined): Anchor['wrapPolygon'] {
+  if (drawing.type !== 'shape' || !drawing.geometry || !drawing.frame) return undefined;
+  const { width, height, flipH, flipV } = drawing.frame;
+  if (!(width > 0 && height > 0)) return undefined;
+  const lines = resolveGeometry(drawing.geometry, width, height, presets).paths.flatMap(({ path }) => flatten(path, ROUGHLY)).filter(({ points }) => points.length > 2);
+  // One line that comes back to where it began after each part encloses the same as all of them.
+  const start = lines[0]?.points[0], all = lines.flatMap(({ points }) => [...points, points[0]!, start!]);
+  return start && all.map(([x, y]) => [flipH ? 1 - x / width : x / width, flipV ? 1 - y / height : y / height]);
+}
+const ROUGHLY = 0.5;
 
 // Its margins, and what its line, shadow or glow need. That says as well how far a drawing reaches because it is turned,
 // which is worked out here anyway.

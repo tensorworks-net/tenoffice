@@ -68,7 +68,7 @@ export function indexOf(index: Instruction, here: Here): string | Insertion[] | 
 
 // 'a-m': only entries that begin with these. '!' is for those that do not begin with a letter.
 function levelsOfLetters(range: string | undefined): (name: string) => boolean {
-  const [, from, to] = /^\s*(.)\s*-\s*(.)/u.exec(range?.toLowerCase() ?? '') ?? [];
+  const [, from, to] = /^\s*(\S)\s*-\s*(\S)/u.exec(range?.toLowerCase() ?? '') ?? [];
   if (!from || !to) return () => true;
   return (name) => {
     const first = name[0]!.normalize('NFD')[0]!.toLowerCase();

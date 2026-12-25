@@ -143,7 +143,7 @@ class TimingReader {
     return (text?.split(';') ?? []).flatMap((part): TimeCondition[] => {
       const said = part.trim(), time = readTime(said);
       if (time !== undefined || said === 'next') return [{ delay: time ?? 'indefinite' }];
-      const [, id = '', word = '', after] = /^(?:(.+)\.)?(?:on)?([a-z-]+?)(?:\s*([+-]\s*\S+))?$/i.exec(said) ?? [], event = EVENTS.read(word.toLowerCase());
+      const [, id = '', word = '', after] = /^(?:(.+)\.)?(?:on)?([a-z-]{1,40}?)(?:\s*([+-]\s*\S+))?$/i.exec(said) ?? [], event = EVENTS.read(word.toLowerCase());
       if (!event) return [];
       const target = this.#target(id, undefined), node = this.#names.get(id), delay = readTime(after?.replace(/\s/g, ''));
       return [{ event, delay: delay ?? 0, ...(target ? { target } : node ? { node } : {}) }];

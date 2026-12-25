@@ -100,7 +100,8 @@ export const textElement = (name: string, value: string): XmlElement =>
 
 // ---- colors ----
 
-const THEME: readonly ThemeColorName[] = [
+// The first two of each pair change places between files and what Excel's own list says.
+export const THEME_COLORS: readonly ThemeColorName[] = [
   'lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink',
 ];
 
@@ -108,7 +109,7 @@ export function readColor(element: XmlElement | undefined): Color | undefined {
   if (!element) return undefined;
   const { rgb, theme, indexed, auto, tint } = element.attributes;
   const base: ColorBase | undefined = rgb && /^(?:[\da-f]{2})?[\da-f]{6}$/i.test(rgb) ? { rgb: rgb.slice(-6).toUpperCase() }
-    : theme !== undefined && THEME[Number(theme)] ? { theme: THEME[Number(theme)]! }
+    : theme !== undefined && THEME_COLORS[Number(theme)] ? { theme: THEME_COLORS[Number(theme)]! }
       : indexed !== undefined && Number.isInteger(Number(indexed)) ? { indexed: Number(indexed) }
         : auto !== undefined && isYes(auto) ? { auto: true } : undefined;
   const change = Number(tint);
@@ -122,7 +123,7 @@ export function writeColor(color: Color | undefined, name = 'x:color'): XmlEleme
     const slot =
       ({ tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' } as Partial<Record<ThemeColorName, ThemeColorName>>)[color.theme] ??
       color.theme;
-    return xml(name, { theme: Math.max(0, THEME.indexOf(slot)), tint });
+    return xml(name, { theme: Math.max(0, THEME_COLORS.indexOf(slot)), tint });
   }
   if ('rgb' in color) return xml(name, { rgb: `FF${color.rgb}`, tint });
   return 'indexed' in color ? xml(name, { indexed: color.indexed, tint }) : xml(name, { auto: true });

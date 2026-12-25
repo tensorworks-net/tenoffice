@@ -62,6 +62,7 @@ describe('where to look for characters', () => {
   test('characters that East Asian languages share go by the font they were to be in', () => {
     expect([first('天'), first('天', 'sans', 'MS Gothic'), first('天', 'serif', 'Batang'),
       first('天', 'serif', 'PMingLiU')]).toEqual(['Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Serif CJK KR', 'Noto Serif CJK TC']);
+    expect([first('한', 'sans', 'MS Gothic'), first('か', 'serif', 'Batang')]).toEqual(['Noto Sans CJK KR', 'Noto Serif CJK JP']); // those that they do not share
   });
   test('Arabic is Naskh, but beside a font whose own is a sans', () => {
     const first = (family: string) => fallbackFamilies(0x0639, 'sans', family).find((name) => name.startsWith('Noto'));

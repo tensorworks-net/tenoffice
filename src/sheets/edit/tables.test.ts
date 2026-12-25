@@ -124,7 +124,8 @@ describe('changing a table', () => {
     const hides = (one: Workbook): boolean => one.sheets[0]!.grid.rowInfos.some(({ info }) => info.hidden);
     const criteria = { type: 'values', values: ['b'] } as const;
     const filtered = after(book, filterColumn(book, at('A1'), 0, criteria));
-    const plain = workbook([sheet('S', list, { filter: { range: 'A1:B3' } })]), hidden = after(plain, filterColumn(plain, at('A1'), 0, criteria));
+    const plain = workbook([sheet('S', list, { filter: { range: 'A1:B3' } })]);
+    const hidden = after(plain, filterColumn(plain, at('A1'), 0, criteria));
     expect([hides(filtered), hides(hidden)]).toEqual([true, true]);
     expect(hides(after(filtered, toggleHeader(filtered, at('A1'))))).toBe(false);
     expect(hides(after(filtered, convertToRange(filtered, at('A1'))))).toBe(false);

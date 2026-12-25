@@ -25,7 +25,7 @@ export function simpleText(value: number, code: string, date1904 = false): strin
   if (!digits) return literal(section);
   const percent = maskText(section).includes('%') ? 100 : 1;
   const [whole = '', fraction = ''] = digits[0].split('.');
-  const thousands = /,+$/.exec(digits[0])?.[0].length ?? 0; // commas at the end divide by a thousand each
+  const thousands = /(?<!,),+$/.exec(digits[0])?.[0].length ?? 0; // commas at the end divide by a thousand each
   const least = (fraction.match(/0/g) ?? []).length, most = fraction.replace(/[^0#?]/g, '').length;
   const number = Math.abs(size * percent) / 1000 ** thousands;
   const text = new Intl.NumberFormat('en-US', {
@@ -38,17 +38,17 @@ export function simpleText(value: number, code: string, date1904 = false): strin
 
 const generalText = (value: number): string => {
   const size = Math.abs(value);
-  if (size !== 0 && (size >= 1e11 || size < 1e-9)) return value.toExponential(5).replace(/\.?0+e/, 'e').replace(/e([+-])(\d)$/, 'E$10$2').replace('e', 'E');
+  if (size !== 0 && (size >= 1e11 || size < 1e-9)) return value.toExponential(5).replace(/(?:\.|(?<![.0]))0+e/, 'e').replace(/e([+-])(\d)$/, 'E$10$2').replace('e', 'E');
   return String(Number(value.toPrecision(size >= 1 ? 10 : 9)));
 };
 
 const splitSections = (code: string): string[] => code.match(/(?:"[^"]*"|\\.|[^;"\\])+/g) ?? [code];
 
 // The same text with what is only shown replaced, so that places in it stay.
-const maskText = (section: string): string => section.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, (part) => '\x01'.repeat(part.length));
+const maskText = (section: string): string => section.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]{0,255}\]/g, (part) => '\x01'.repeat(part.length));
 
 const literal = (section: string): string => section
-  .replace(/\[\$([^\]-]*)[^\]]*\]|\[[^\]]*\]/g, (_, currency: string | undefined) => currency ?? '')
+  .replace(/\[\$([^\]-]{0,255})(?:-[^\]]{0,255})?\]|\[[^\]]{0,255}\]/g, (_, currency: string | undefined) => currency ?? '')
   .replace(/_./g, ' ').replace(/\*./g, '').replace(/"([^"]*)"|\\(.)/g, (_, quoted: string | undefined, single: string | undefined) => quoted ?? single ?? '');
 
 export const isDate = (code: string): boolean => /[ymdhs]/i.test(maskText(code).replace(/general/gi, ''));
@@ -70,7 +70,7 @@ function dateText(serial: number, section: string, date1904: boolean): string {
     hh: two(noon ? hour % 12 || 12 : hour), h: String(noon ? hour % 12 || 12 : hour), ss: two(seconds % 60), s: String(seconds % 60), 'am/pm': hour < 12 ? 'AM' : 'PM',
   };
   let time = false; // an m after hours or before seconds is minutes
-  return literal(section.replace(/"[^"]*"|\\.|\[[^\]]*\]|am\/pm|y+|m+|d+|h+|s+/gi, (token, at: number) => {
+  return literal(section.replace(/"[^"]*"|\\.|\[[^\]]{0,255}\]|am\/pm|y+|m+|d+|h+|s+/gi, (token, at: number) => {
     const name = token.toLowerCase();
     if (!/^[ymdhsa]/.test(name)) return token;
     if (/^m{1,2}$/.test(name) && (time || /^[^a-z]*s/i.test(section.slice(at + token.length)))) { time = false; return name === 'm' ? String(minute) : two(minute); }

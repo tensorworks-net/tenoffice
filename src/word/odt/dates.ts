@@ -1,7 +1,7 @@
 // How dates look: a format code as spreadsheets have it, which core/odf makes of a data style, ↔ the picture that Word's
 // fields have after \@. They differ in little: 'm' is a month there and a minute here, and 'h' has 24 hours unless
 // it says AM/PM.
-const TOKEN = /\[\$-?([^\]]*)\]|\[(h+|m+|s+)\]|"([^"]*)"|\\(.)|(AM\/PM|A\/P)|(y+|m+|d+|h+|s+|q+)|(0+)|./gis;
+const TOKEN = /\[\$-?([^\]]{0,255})\]|\[(h+|m+|s+)\]|"([^"]*)"|\\(.)|(AM\/PM|A\/P)|(y+|m+|d+|h+|s+|q+)|(0+)|./gis;
 
 export function toPicture(code: string): string {
   const half = /AM\/PM|A\/P/i.test(code), tokens = [...code.split(';')[0]!.matchAll(TOKEN)];

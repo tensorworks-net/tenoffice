@@ -1,7 +1,5 @@
 // Works out a pivot table from its data: which lines its rows and columns are, and the number where two of them meet.
-import type {
-  PivotCache, PivotCacheField, PivotDataField, PivotField, PivotFunction, PivotLine, PivotTable, PivotValue, Scalar,
-} from '../model.ts';
+import type { PivotCache, PivotDataField, PivotField, PivotFunction, PivotLine, PivotTable, PivotValue, Scalar } from '../model.ts';
 import { calculatedField, type CalculateFormula, withCalculatedItems } from './calculated.ts';
 import { axesOf, captionOf, settingsOf, USUAL } from './fields.ts';
 import { filterTest, firstOf } from './filters.ts';

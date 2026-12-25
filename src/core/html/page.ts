@@ -50,7 +50,7 @@ function decodeHtml(data: Uint8Array, charset?: string): string {
   const marked = byMark(data);
   if (marked) return decode(data, marked);
   const head = String.fromCharCode(...data.subarray(0, 4096));
-  const declared = charset ?? /<meta[^>]*charset\s*=\s*["']?([\w:.-]+)/i.exec(head)?.[1] ?? /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)/i.exec(head)?.[1];
+  const declared = charset ?? /<meta[^<>]*charset\s*=\s*["']?([\w:.-]+)/i.exec(head)?.[1] ?? /^\s*<\?xml[^>]*encoding\s*=\s*["']([\w.-]+)/i.exec(head)?.[1];
   // UTF-16 cannot be declared in ASCII, and what is called Latin-1 is Windows'; TextDecoder knows the latter.
   return declared && !/^utf-?(?:16|8)|^unicode/i.test(declared) ? decode(data, declared) : decodeFile(data).text;
 }

@@ -82,7 +82,7 @@ class Line {
 
 // ---- what begins a block ----
 
-const RULE = /^(?:\*[ \t]*){3,}$|^(?:_[ \t]*){3,}$|^(?:-[ \t]*){3,}$/, HEADING = /^(#{1,6})(?:[ \t]+|$)/, UNDERLINE = /^(=+|-+)[ \t]*$/, FENCE = /^(`{3,})([^`]*)$|^(~{3,})(.*)$/;
+const RULE = /^(?:\*[ \t]*){3,}$|^(?:_[ \t]*){3,}$|^(?:-[ \t]*){3,}$/, HEADING = /^(#{1,6})(?:[ \t]+|$)/, UNDERLINE = /^(=+|-+)[ \t]*$/, FENCE = /^(`{3,})([^`]*)$|^(~{3,})(?!~)(.*)$/;
 const ITEM = /^(?:([*+-])|(\d{1,9})([.)]))(?=[ \t]|$)/, NOTE = /^\[\^([^\s\]]+)\]:/, DELIMITERS = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const BLOCK_TAGS = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
 const ATTRIBUTE = `\\s+[a-zA-Z_:][\\w.:-]*(?:\\s*=\\s*(?:[^\\s"'=<>\`]+|'[^']*'|"[^"]*"))?`;
@@ -133,7 +133,7 @@ class BlockParser {
       const { node, lines } = this.#open.pop()!, parent = this.#open.at(-1)?.node;
       if (node.type === 'paragraph') this.#finishParagraph(node, lines);
       else if (node.type === 'code') node.text = codeOf(node, lines);
-      else if (node.type === 'html') node.text = lines.join('\n').replace(/\n+$/, '');
+      else if (node.type === 'html') node.text = lines.join('\n').replace(/(?<!\n)\n+$/, '');
       else if (node.type === 'list') node.tight = isTight(node);
       if (parent) parent.last = Math.max(parent.last, node.last);
     }
@@ -204,7 +204,7 @@ class BlockParser {
       }
       const heading = HEADING.exec(rest), fence = FENCE.exec(rest);
       if (heading) {
-        begin({ type: 'heading', level: heading[1]!.length, text: rest.slice(heading[0].length).replace(/^#+[ \t]*$|[ \t]+#+[ \t]*$/, '').trim() }, () => false);
+        begin({ type: 'heading', level: heading[1]!.length, text: rest.slice(heading[0].length).replace(/^#+[ \t]*$|(?<![ \t])[ \t]+#+[ \t]*$/, '').trim() }, () => false);
         this.#close(this.#open.length - 1);
         return 'done';
       }

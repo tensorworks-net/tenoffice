@@ -2,7 +2,7 @@
 
 // How many decimals a number format shows; undefined for General, dates, fractions and exponents.
 function decimalsOf(format: string | undefined): number | undefined {
-  const section = format?.split(';')[0]!.replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, '');
+  const section = format?.split(';')[0]!.replace(/"[^"]*"|\\.|\[[^\]]{0,255}\]|_.|\*./g, '');
   if (!section || !/[0#?]/.test(section) || /[ymdhse/]|general/i.test(section)) return undefined;
   const digits = section.match(/\.([0#?]*)/)?.[1]?.length ?? 0;
   const thousands = section.match(/[0#?](,+)(?![0#?,.])|[0#?](,+)\./)?.[0].match(/,/g)?.length ?? 0;

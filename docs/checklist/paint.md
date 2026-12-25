@@ -20,7 +20,7 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | not seen, but found and selected | [-] nothing to draw | [x] | [x] |
 | **Paths**: lines, both curves, both fill rules | [x] | [x] | [x] |
 | strokes: caps, joins, miter limit, dashes, hairlines | [x] | [x] | [x] |
-| borders on whole pixels (`crisp`) | [x] straight ones that are not turned | [-] the viewer's affair | [-] the viewer's affair |
+| borders on whole pixels, at least one wide (`crisp`) | [x] straight ones that are not turned; without the option, thin ones are pale | [-] the viewer's affair | [-] the viewer's affair |
 | **Linear and radial gradients**, transformed, with alpha | [x] | [x] | [x] alpha as a soft mask |
 | box gradients | [x] | [x] | [x] a function-based shading |
 | tile patterns, transformed | [x] | [x] | [x] |
@@ -81,7 +81,8 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] Tables with the scope of their heads and what their cells span (14.8.5.7), also those of printed sheets
 - [ ] Lists as such: an item is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
-- [x] PDF/A-2, levels a, b and u (`archive`; ISO 19005-2), checked with veraPDF. It needs `fonts` from files
+- [x] PDF/A-2, levels a, b and u (`archive`; ISO 19005-2). It needs `fonts` from files. veraPDF passes level a for the first five pages
+  of each of 118 documents, some 40 of every application
 - [~] PDF/UA-1: what veraPDF finds missing is the claim itself and, in documents without one, the title. Nobody has checked the rest by hand
 - [-] Encryption, signatures, forms: nothing asks for them yet
 

@@ -27,12 +27,14 @@ export interface InputRule {
   readonly apply: (typed: Typed) => TextEdit | undefined;
 }
 
+const RECENT = 1000;                       // letters before the caret that a rule sees
+
 // What the first rule makes of it, if there is one.
 export function inputRule(document: WordDocument, selection: TextSelection, rules: readonly InputRule[] = INPUT_RULES): TextEdit | undefined {
   const at = paragraphAt(document, selection), { path, offset } = selection.focus;
   if (!at || !isCaret(selection)) return undefined;
   const { blocks } = textOf(document, path), above = blocks[at.index - 1], entered = offset === at.start && isParagraph(above) && !above.open;
-  const paragraph = entered ? above : at.paragraph, letters = entered ? `${lettersOf(above)}\n` : lettersOf(paragraph).slice(0, offset - at.start), start = offset - letters.length;
+  const paragraph = entered ? above : at.paragraph, letters = entered ? `${lettersOf(above).slice(-RECENT)}\n` : lettersOf(paragraph).slice(Math.max(0, offset - at.start - RECENT), offset - at.start), start = offset - letters.length;
   const typed = letters.slice(-1), before = blocks[at.index - (entered ? 2 : 1)];
   for (const rule of rules) {
     const match = rule.typed.test(typed) ? rule.match.exec(letters) : null;
@@ -97,7 +99,7 @@ function curly(typed: Typed): TextEdit {
 // ---- links and lines ----
 
 function linked({ document, selection, range: { path, from }, match }: Typed): TextEdit | undefined {
-  const [all, found = ''] = match, address = found.replace(/[.,;:!?'\u2019\u201d]+$/, ''), start = from + all.indexOf(found);
+  const [all, found = ''] = match, address = found.replace(/(?<![.,;:!?'\u2019\u201d])[.,;:!?'\u2019\u201d]+$/, ''), start = from + all.indexOf(found);
   const url = /^www\./i.test(address) ? `http://${address}` : /^[a-z]+:/i.test(address) ? address : `mailto:${address}`, range = select(path, start, start + address.length);
   if (linkAt(document, range)) return undefined;
   const { ops } = setLink(document, range, { url });
@@ -150,7 +152,7 @@ export const INPUT_RULES: readonly InputRule[] = [
 // Sentences begin with a capital, words have but one, and English says I. For those who want it, after the others:
 // `inputRule(document, selection, [...INPUT_RULES, ...CAPITALS, replacing({ teh: 'the' })])`.
 export const CAPITALS: readonly InputRule[] = [
-  { name: 'sentences', typed: /[\s.,;:!?]/, match: /(^|(?:[^\s.\p{N}]{2,}[.!?]|[^\s.][!?])["'\u201d\u2019)\u00bb]*(?=\s))\s*["'\u201c\u2018(\u00ab]?(\p{Ll})[\p{Ll}\p{M}'\u2019]*[\s,;:!?]$/u, apply: capital },
+  { name: 'sentences', typed: /[\s.,;:!?]/, match: /(^|(?:[^\s.\p{N}]{2,20}[.!?]|[^\s.][!?])["'\u201d\u2019)\u00bb]{0,9}(?=\s))\s*["'\u201c\u2018(\u00ab]?(\p{Ll})[\p{Ll}\p{M}'\u2019]*[\s,;:!?]$/u, apply: capital },
   { name: 'two capitals', typed: /[\s.,;:!?]/, match: /(?<![\p{L}\p{N}])\p{Lu}(\p{Lu})(?!s[^\p{Ll}])\p{Ll}+[\s.,;:!?]$/u, apply: (typed) => exchange(typed, 1, 1, typed.match[1]!.toLowerCase()) },
   { name: 'I', typed: /[\s'\u2019]/, match: /(?<=^|[\s"\u201c\u2018(])i[\s'\u2019]$/, apply: (typed) => (/^en\b/i.test(languageOf(typed.document, typed.selection)) ? exchange(typed, 0, 1, 'I') : undefined) },
 ];

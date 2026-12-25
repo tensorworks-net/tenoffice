@@ -122,13 +122,9 @@ function completeGroups(out: Record<string, unknown>, from: CellFont, to: CellFo
   }
 }
 
-const APPLIES = {
-  number: ['number'],
-  font: ['font'],
-  fill: ['fill'],
-  borders: ['borders'],
-  align: ['align'],
-  protection: ['locked', 'formulaHidden'],
+// What each of the things that a style applies is in a format.
+export const APPLIES = {
+  number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'],
 } as const;
 
 // The look a named style gives: the usual one, with what the style applies.

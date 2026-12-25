@@ -11,7 +11,7 @@ export interface PaintOptions {
   readonly images?: Images;                // from `loadImages`. A picture that is not there is not drawn
   readonly fonts?: FontNames;               // new ones after the page has loaded another font, or what is remembered stays as it was
   readonly visible?: Rect;                 // in the scene's coordinates, if less than the canvas needs painting
-  readonly crisp?: boolean;                // for the screen: moves borders and other straight lines onto whole pixels
+  readonly crisp?: boolean;                // for the screen: borders and other straight lines on whole pixels, and at least one wide. Without it very thin ones are too pale to see
   readonly createCanvas?: NewCanvas;       // where there is no OffscreenCanvas
 }
 

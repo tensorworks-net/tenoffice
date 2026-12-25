@@ -94,7 +94,7 @@ export class MasterWriter {
   #arrangement(element: XmlElement): string {
     const key = signature(element), known = this.#arrangements.get(key), wanted = element.attributes['style:name'] ?? 'AL1T0';
     if (known) return known;
-    const taken = new Set(this.#arrangements.values()), stem = wanted.replace(/\d+$/, '');
+    const taken = new Set(this.#arrangements.values()), stem = wanted.replace(/(?<!\d)\d+$/, '');
     let name = wanted;
     for (let i = 1; taken.has(name); i++) name = `${stem}${i}`;
     this.#arrangements.set(key, name);

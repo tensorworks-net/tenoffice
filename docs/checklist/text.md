@@ -5,6 +5,8 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/unicode.corpus.ts`: all of Unicode's own tests
 - `test/fonts.corpus.ts`: every font of the lab against HarfBuzz and fontTools; `test/subsets.corpus.ts`: parts of them;
   `test/subsets-drawn.corpus.ts`: PostScript fonts, whole and in part, as Poppler and MuPDF draw them
+- `test/shaping.reference.ts`: words of 11 scripts against HarfBuzz
+- `test/font-pack.test.ts`, `test/web-fonts.browser.ts`, `test/web-fonts.corpus.ts`: the tool that makes fonts for the web, what Chromium draws with them, and what documents load
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
 - `test/embedded-fonts.corpus.ts`: every font that comes with a document
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
@@ -21,13 +23,15 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Damaged files: a `FontError`, or the characters and outlines that can be read; never another error, never without end.
   Rules that apply themselves, glyphs made of themselves and the like stop at a limit that no font of the lab reaches
   (`test/fonts.fuzz.ts` damages fonts at random)
-- [-] WOFF2: its packing needs a Brotli decoder. The browser reads those itself, PDF needs the TrueType file
+- [-] WOFF2: its packing needs a Brotli decoder, 60 KB with its dictionary. The browser reads those itself, PDF needs the font. Without the instructions for hinting WOFF is as small as it has to be (below)
 - [-] CFF2 and variable fonts at other than their default instance; bitmap and color glyphs (a browser draws them; PDF is without)
 - [x] Names in all languages, measures (Windows' and `hhea`), `cmap` formats 0, 4, 6, 12, 13, 14 and symbol fonts
 - [x] Kerning from `kern` and `GPOS`, marks on letters and on marks, cursive attachment
 - [x] `GSUB`: all types of lookup, with context; features on and off, forms for languages
 - [x] Shaping: Latin, Greek, Cyrillic, Hebrew, Arabic (joining, order of marks), Thai, Lao, the scripts of India, Sinhala, Khmer, Burmese; Chinese, Japanese, Korean
-- [ ] Tibetan, Javanese and other scripts with rules of their own: letters are set one after the other
+- [x] Tibetan, Javanese, Balinese, Sundanese, Cham, Buginese
+- [ ] Tai Tham, Lepcha, Meetei Mayek and other scripts with rules of their own: letters are set one after the other
+- [x] A letter that the font has only in parts (š as s and its accent) is put together from them, as browsers do, before another font is taken
 - [x] Outlines as paths; smaller files with some of the glyphs, for PDF. Of PostScript fonts only the subroutines that these call: a page of Japanese takes some 20 KB
 - [x] Instructions for hinting are left alone: text is placed as if there were none
 - [x] What stands in for missing fonts: same widths, then alike, then the kind by name; also for names as programs write them (`Arial Bold`, `OpenSans-Regular`, `Foo;Arial`)
@@ -43,16 +47,35 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not
 - [x] Symbol, Wingdings 1 to 3, Webdings, Marlett: private codes to Unicode when the font is missing
 
+## Fonts for the web
+
+An application puts a directory on its server that `tools/fonts/pack.ts` makes of the open fonts of the lab, and gets its `Fonts` from `webFonts('/fonts/')` (`core/fonts/web`). Whatever fonts somebody has, a document looks the same and its lines end at the same places.
+
+- [x] Each font in pieces by script; Chinese, Japanese and Korean in some 330 each, by how often characters occur. 173 families are 137 MB in 8,373 files, the index with all of them is 18 KB compressed
+- [x] Only the pieces with characters that occur are loaded: 25 KB for a letter in Calibri, 51 with bold; 43 for a slide with bullets in Arial and Wingdings; 250 to 370 for 400 letters of Japanese, 375 to 530 for 1,000; 257 for a formula
+- [x] For layout, painting in a window and in a worker (`FontFace`) and PDF: the same bytes for all. Drawn as wide as measured in Chromium, 552 of 552 words in 12 fonts and 9 scripts
+- [x] WOFF, not WOFF2, which is a fifth to a quarter smaller (26 KB for 33 of Carlito, whole features) but needs a decoder for PDF; leaving out hinting saves more (52 to 33 KB) and nobody's screen needs it
+- [x] Layout before the fonts are there, with the measures in the index: widths of the letters for those that replace Office's most used ones, an average for others
+- [x] Licenses: each font says its own (OFL, Apache, Bitstream Vera, GUST), with their texts in `LICENSES.txt`. Left out is what is under GPL, LGPL or IPA's (URW's, Culmus's, IPA's, Liberation Sans Narrow, OpenSymbol); other fonts take their place, TeX Gyre for URW's. A font whose name is reserved has another one inside
+- [-] Forms of letters that Office does not offer (`aalt`, `dnom`, `case`…), and emoji, which are the system's: a font of them is 10 MB
+- [x] What a font turns out not to have, since the index says only roughly what each has, comes from the next one in another round
+
 ## Unicode
 
 - [x] Bidirectional text (UAX #9): all of BidiTest and BidiCharacterTest
 - [x] Line breaks (UAX #14): all of LineBreakTest. Office departs from it on purpose, see `layout/breaks.ts`
-- [x] Breaks as in Word: spaces, hyphens and dashes only in Latin text; kinsoku; Korean at spaces; `wordWrap` off; Thai, Lao, Khmer and Burmese by the browser's dictionary
-- [~] `lang` and lists of one's own of characters that may not start or end a line (`noLineBreaksBefore/After`): the standard list is used
+- [x] Breaks as in Word: spaces, hyphens and dashes only in Latin text; kinsoku; Korean at spaces; `wordWrap` off; Thai, Lao, Khmer and Burmese by the browser's dictionary; Tibetan, Balinese, Javanese and Cham after syllables
+- [x] Breaks as in LibreOffice for ODF: at a slash only if there is no other place in the line; "11-19" but not "COVID-19"
+- [x] A document's own lists of characters that may not start or end a line (`noLineBreaksBefore/After`), for text in its East Asian language
+- [ ] "xx /usr/bin": Unicode forbids a break before the slash, and so does Word's mode here. What Word does is not known
 - [x] Letters as a reader counts them; words for moving and for a double click
 - [x] Which of a style's fonts sets a character, with `hint`, right to left and complex runs
-- [x] Hyphenation by Liang's method, with patterns the application brings (TeX's and LibreOffice's files)
-- [x] Hyphenation zone and how many lines in a row may end with a hyphen (`hyphenation`); no hyphens in capitals: the function given may leave out words
+- [x] Hyphenation by Liang's method, with TeX's and LibreOffice's files. The pack for the web has TeX's, unchanged, for HYPHENS; one comes when a word of its language does (German 122 KB compressed, English 18, French 7)
+- [-] Czech, Armenian, Indonesian, Latvian, Macedonian and Romanian: their patterns are under GPL or LGPL, or say nothing. An application may bring them
+- [x] Word's `autoHyphenation`: zone, how many lines in a row, capitals, `suppressAutoHyphens`; the same from ODT and to it
+- [~] ODT: least letters before and after a hyphen are those of the language, not the document's; `no-last-word` is not kept to
+- [-] PowerPoint has no automatic hyphenation
+- [ ] Impress has (`fo:hyphenate`): 59 of 958 presentations of the corpus want it, most of them templates
 
 ## Lines
 
@@ -64,8 +87,8 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Justified lines that squeeze their spaces for one more word (Word 2013). The limits are LibreOffice's, tried out, not Word's own
 - [-] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, which Word does too for `both`
 - [x] Room between East Asian and Latin letters or digits
-- [x] Punctuation of East Asia that gives up its empty half beside other punctuation (`compressPunctuation`), and that hangs in the margin
-- [ ] The same at the end of a line, and for kana (`compressPunctuationAndJapaneseKana`)
+- [x] Punctuation of East Asia that gives up its empty half beside other punctuation and for one more letter in the line (`compressPunctuation`), and that hangs in the margin
+KANA
 - [x] Letters moved together by more than they are wide lie on one another, as in PowerPoint
 - [x] Superscript and subscript, raised text, letter spacing, scaled letters, small and all capitals by language
 - [x] Objects in the line; letters of several sizes aligned at the top, middle, baseline or bottom
@@ -74,7 +97,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Lines with text of both directions; paragraphs from right to left
 - [~] The result of a field that stands for one character (`shows`) is not broken across lines
 - [x] Text that runs down, with letters of East Asia or all upright
-- [ ] Two lines in one and horizontal text within vertical (`w:eastAsianLayout`)
+- [x] Two lines in one, with brackets, and horizontal text within vertical (`w:eastAsianLayout`). That the letters of the two lines are half as large is assumed, not measured
 - [-] Fitting a run to a width (`w:fitText`): the application can give `spacing`
 
 ## From lines to scenes and back
@@ -88,4 +111,4 @@ Checked by unit tests beside the code, and on the lab machine by
 - A tab before a word that does not fit stays in its line, as in Word
 - Text about a centered tab moves back from the margin, as in Word
 - `distribute` spreads letters too, as in Word
-- Addresses are not broken after `/` and `?` in documents of Office; they are in ODF
+- Addresses are not broken after `/` and `?` in documents of Office; in ODF after `/`, if they do not fit into a line

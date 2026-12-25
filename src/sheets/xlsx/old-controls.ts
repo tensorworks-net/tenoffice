@@ -121,7 +121,7 @@ const compatibleIds = (drawing: Drawing): string[] =>
 const idsIn = (shape: XmlElement): string[] =>
   [idOf(shape) ?? [], shape.name === GROUP ? [...elements(shape)].flatMap(idsIn) : []].flat();
 
-const numberOf = (id: string): string => /\d+$/.exec(id)![0];
+const numberOf = (id: string): string => /(?<!\d)\d+$/.exec(id)![0];
 
 // Controls and pictures, and groups of them. Not those that are hidden, or in no place.
 const isShown = (shape: XmlElement): boolean => isSeen(shape) && anchorIn(shape) !== undefined;

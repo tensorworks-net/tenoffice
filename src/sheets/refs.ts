@@ -203,7 +203,7 @@ export function scanPrefix(source: string, at: number): { readonly sheet: SheetP
 }
 
 const NEEDS_NO_QUOTES = /^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*$/u;
-const LOOKS_LIKE_A_CELL = /^(?:[a-z]{1,3}\d+|r\d*c?\d*|c\d*|true|false)$/i;
+const LOOKS_LIKE_A_CELL = /^(?:[a-z]{1,3}\d+|r\d*(?:c\d*)?|c\d*|true|false)$/i;
 const isPlainName = (name: string): boolean => NEEDS_NO_QUOTES.test(name) && !LOOKS_LIKE_A_CELL.test(name);
 
 export function prefixName({ book, sheet, last }: SheetPrefix): string {

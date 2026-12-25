@@ -1,0 +1,60 @@
+// What charts have to be like: core/chart/model.ts.
+import type {
+  Axis, Bins, Chart, ChartData, ChartLook, ChartShape, ChartTitle, ChartWorkbook, DataLabel, DataLabels, DataPoint, DataTable, DisplayUnits, ErrorBars, Legend, LegendEntry, ManualLayout, Marker,
+  PictureOptions, Plot, PlotArea, Regions, Series, StyleSheet, TextLook, Trendline, UpDownBars, View3D, Wall,
+} from '../../chart/model.ts';
+import type { ColorChange } from '../../color.ts';
+import type { Drawing, ShapeLook } from '../../drawing/model.ts';
+import { BODY, COLOR_MAP, LOOK, PART_THEMED, STYLED, type Texts } from './drawing.ts';
+import { either, listOf, objectOf, only, recordOf, TEXT, type Shape } from './shape.ts';
+import { COLOR, COUNT, NUMBER } from './text.ts';
+
+const EXTRA = recordOf(TEXT), PLAIN = { ...LOOK, extra: EXTRA }, SURFACE = objectOf<ChartLook>({}, PLAIN);
+const VALUES = listOf<number | string | null>(either(NUMBER, TEXT, only(null))), AUTOMATIC = either(NUMBER, only('auto')), NAMES = listOf(TEXT), NUMBERS = listOf(NUMBER);
+const byNumber = <T>(item: Shape<T>): Shape<Readonly<Record<number, T>>> => recordOf(item);
+
+const DATA = objectOf<ChartData>({ values: VALUES }, { formula: TEXT, levels: listOf(VALUES), format: TEXT, formats: byNumber(TEXT), extra: EXTRA });
+const LAYOUT = objectOf<ManualLayout>({}, { x: NUMBER, y: NUMBER, width: NUMBER, height: NUMBER });
+const PICTURE = objectOf<PictureOptions>({}, { format: TEXT, unit: NUMBER });
+const WALL = objectOf<Wall>({}, { ...PLAIN, thickness: NUMBER, picture: PICTURE });
+const MARKER = objectOf<Marker>({}, { ...PLAIN, symbol: TEXT, size: NUMBER });
+const POINT = { ...PLAIN, marker: MARKER, explosion: NUMBER, invertedColor: COLOR, picture: PICTURE };
+
+export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: Shape<Drawing>): Shape<Chart> => {
+  const letters = { font: characters, paragraph: paragraphs, body: BODY }, labelled = { ...PLAIN, ...letters };
+  const title = objectOf<ChartTitle>({}, { ...labelled, text, source: DATA, layout: LAYOUT, format: TEXT, side: TEXT, align: TEXT });
+  const label = { ...labelled, separator: TEXT, format: TEXT, position: TEXT };
+  const labels = objectOf<DataLabels>({}, { ...label, points: byNumber(objectOf<DataLabel>({}, { ...label, layout: LAYOUT, text, source: DATA })), leaderLines: either(SURFACE, only(false)), range: DATA });
+  const plot = objectOf<Plot>({ id: TEXT, type: TEXT }, {
+    axes: NAMES, grouping: TEXT, labels, gapWidth: NUMBER, overlap: NUMBER, gapDepth: NUMBER, shape: TEXT, seriesLines: SURFACE, dropLines: SURFACE, highLowLines: SURFACE,
+    upDownBars: objectOf<UpDownBars>({}, { gapWidth: NUMBER, up: SURFACE, down: SURFACE }), scatterStyle: TEXT, radarStyle: TEXT, firstAngle: NUMBER, holeSize: NUMBER, second: TEXT, secondSize: NUMBER,
+    splitBy: TEXT, splitAt: NUMBER, splitPoints: NUMBERS, bubbleScale: NUMBER, sizeRepresents: TEXT, bands: byNumber(SURFACE), extra: EXTRA,
+  });
+  const series = objectOf<Series>({ plot: TEXT, index: COUNT }, {
+    ...POINT, name: DATA, categories: DATA, values: DATA, sizes: DATA, points: byNumber(objectOf<DataPoint>({}, POINT)), labels,
+    trendlines: listOf(objectOf<Trendline>({ type: TEXT }, { ...PLAIN, name: TEXT, order: COUNT, period: COUNT, forward: NUMBER, backward: NUMBER, intercept: NUMBER, label: title })),
+    errorBars: listOf(objectOf<ErrorBars>({ type: TEXT, amount: TEXT }, { ...PLAIN, direction: TEXT, value: NUMBER, plus: DATA, minus: DATA })),
+    shape: TEXT, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: TEXT, subtotals: NUMBERS, quartiles: TEXT, bins: objectOf<Bins>({}, { size: NUMBER, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: TEXT }),
+    regions: objectOf<Regions>({}, {
+      entities: DATA, colorNames: DATA, labels: TEXT, extra: TEXT,
+      colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(TEXT, recordOf(NUMBER)) })),
+    }),
+  });
+  const axis = objectOf<Axis>({ id: TEXT, type: TEXT }, {
+    ...labelled, position: TEXT, crosses: TEXT, crossesAt: either(NUMBER, TEXT), min: NUMBER, max: NUMBER, logBase: NUMBER, majorUnit: NUMBER, minorUnit: NUMBER, majorGridlines: SURFACE, minorGridlines: SURFACE,
+    majorTicks: TEXT, minorTicks: TEXT, labels: TEXT, format: TEXT, title, displayUnits: objectOf<DisplayUnits>({ unit: either(NUMBER, TEXT) }, { label: title }), labelAlign: TEXT, labelOffset: NUMBER,
+    labelEvery: COUNT, tickEvery: COUNT, baseTimeUnit: TEXT, majorTimeUnit: TEXT, minorTimeUnit: TEXT, gapWidth: NUMBER,
+  });
+  const pair = listOf(NUMBER);
+  return objectOf<Chart>({ plots: listOf(plot), series: listOf(series), axes: listOf(axis) }, {
+    ...letters, area: SURFACE, plotArea: objectOf<PlotArea>({}, { ...PLAIN, layout: LAYOUT }), title, floor: WALL, sideWall: WALL, backWall: WALL, blanks: TEXT, hiddenCategories: NUMBERS, style: NUMBER, language: TEXT,
+    legend: objectOf<Legend>({}, { ...labelled, position: TEXT, align: TEXT, layout: LAYOUT, entries: byNumber(objectOf<LegendEntry>({}, { ...letters, extra: EXTRA })) }),
+    dataTable: objectOf<DataTable>({}, labelled), view: objectOf<View3D>({}, { rotationX: NUMBER, rotationY: NUMBER, perspective: NUMBER, height: NUMBER, depth: NUMBER }), colorMap: COLOR_MAP,
+    workbook: objectOf<ChartWorkbook>({}, { media: TEXT, url: TEXT, dropped: NAMES }), shapes: listOf(objectOf<ChartShape>({ from: pair, drawing: drawings }, { to: pair, size: pair })), theme: PART_THEMED,
+    parts: recordOf(TEXT), pivot: objectOf<Exclude<Chart['pivot'], undefined>>({ name: TEXT, format: NUMBER }, { extra: TEXT }), extra: EXTRA,
+    styleSheet: objectOf<StyleSheet>({
+      looks: recordOf(objectOf<ChartLook & TextLook & Pick<ShapeLook, 'style'>>({}, { ...STYLED, ...letters, extra: EXTRA })), colors: listOf(COLOR),
+      variations: listOf(listOf(listOf(either(NUMBER, TEXT)))),
+    }, { method: TEXT }),
+  });
+};

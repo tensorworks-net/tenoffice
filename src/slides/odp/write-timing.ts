@@ -185,7 +185,7 @@ class TimingWriter {
       const [name = '', subtype, reverse] = nameOfEffect(effect).split(' ');
       return { attributes: { ...(parseKept(node.extra ?? '')[0]?.attributes['smil:type'] === undefined && { 'smil:type': name, 'smil:subtype': subtype, 'smil:direction': reverse }), 'smil:mode': transition === 'out' ? 'out' : undefined } };
     }
-    if (type === 'motion') return { attributes: { 'svg:path': (path ?? '').replace(/\s*E\s*$/i, '') } };
+    if (type === 'motion') return { attributes: { 'svg:path': (path ?? '').replace(/(?:(?<!\s)\s+)?E\s*$/i, '') } };
     if (type === 'rotate') return { attributes: { 'smil:attributeName': 'transform', 'svg:type': 'rotate', ...ends({ from, to, by }, (value) => (typeof value === 'number' ? String(value) : undefined)) } };
     if (type === 'scale') return { attributes: { 'smil:attributeName': 'transform', 'svg:type': 'scale', ...ends({ from, to, by }, (value, end) => (typeof value === 'object' && 'x' in value ? [value.x, value.y].map((share) => round(share - (end === 'by' ? 1 : 0), 6)).join(',') : undefined)) } };
     const { name, kind } = nameOfAttribute(attribute[0] ?? ''), text = (value: TimeValue): string => this.#value(value, kind);

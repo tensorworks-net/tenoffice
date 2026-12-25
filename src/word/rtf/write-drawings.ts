@@ -131,7 +131,7 @@ export class DrawingWriter {
       const placed = anchor === 'inline' ? undefined : anchor, rooms = roomsOf(this.#numbers.section, writer.isInTable);
       const x = placed ? placeOf(placed.x, box.width, rooms.x) : 0, y = placed ? placeOf(placed.y, box.height, rooms.y) : 0;
       out.add(`\\shpleft${twips(box.x + x)}\\shptop${twips(box.y + y)}\\shpright${twips(box.x + x + box.width)}\\shpbottom${twips(box.y + y + box.height)}\\shpfhdr0${placed ? anchorWords(placed) : INLINE}`);
-      Object.assign(own, placed ? anchorProps(placed) : { fPseudoInline: true }, marginProps(margin));
+      Object.assign(own, placed ? anchorProps(placed) : { fPseudoInline: true }, marginProps(margin ?? (placed && placed.wrap !== 'none' ? NO_MARGIN : undefined)));
     }
     out.add(`\\shplid${chain?.id ?? this.#next++}`);
     if (!anchor) Object.assign(own, rect('rel', box));
@@ -310,8 +310,10 @@ function anchorProps({ x, y, behind, overlap, inCell, width, height, wrapPolygon
     ...(behind && { fBehindDocument: true }), ...(overlap === false && { fAllowOverlap: false }), ...(inCell === false && { fLayoutInCell: false }),
   };
 }
+// Without what is usual: LibreOffice puts one that is aligned elsewhere if it is said.
+const USUAL_MARGIN = { left: 9, top: 0, right: 9, bottom: 0 }, NO_MARGIN = { left: 0, top: 0, right: 0, bottom: 0 }, DISTANCES = { left: 'dxWrapDistLeft', top: 'dyWrapDistTop', right: 'dxWrapDistRight', bottom: 'dyWrapDistBottom' } as const;
 const marginProps = (margin: InlineDrawing['margin']): Record<string, number> =>
-  (margin ? { dxWrapDistLeft: emu(margin.left), dyWrapDistTop: emu(margin.top), dxWrapDistRight: emu(margin.right), dyWrapDistBottom: emu(margin.bottom) } : {});
+  Object.fromEntries((['left', 'top', 'right', 'bottom'] as const).flatMap((side) => (margin && margin[side] !== USUAL_MARGIN[side] ? [[DISTANCES[side], emu(margin[side])]] : [])));
 
 // The angle counts before a shape is mirrored.
 function turnOf({ rotation = 0, flipH = false, flipV = false }: Frame, isUpsideDown = false): ArtProps {

@@ -31,7 +31,7 @@ test('a row is higher only where a cell shows them', () => {
   const extra = xml('Hiragana', 'left'), workbook = workbookOf({ cells: { A1: { value: TEXT, extra, phonetic: true }, A2: { value: TEXT, extra } } });
   const geometry = geometryOf(workbook, workbook.sheets[0]!, environment.fonts);
   measureRows(workbook, 0, geometry, 0, 1, environment);
-  expect(geometry.rows.size(0)).toBeGreaterThan(geometry.rows.size(1) + 5);
+  expect(geometry.rows.size(0)).toBeGreaterThan(geometry.rows.size(1) + 4);
 });
 
 test('readings have the font that the file names for them', () => {

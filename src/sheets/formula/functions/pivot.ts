@@ -36,7 +36,7 @@ export function pivotDataByText(at: At, where: Reference, text: Value): Value {
     term.endsWith(']') ? { field: plain(quoted, word), item: plain(quotedItem, item), ...(total !== undefined && { total: lower(total).replace(/[' ]/g, '') }) } : { item: plain(quoted, word) }
   )));
 }
-const TERM = /(?:'((?:[^']|'')*)'|([^\s'[\]]+))(?:\[(?:'((?:[^']|'')*)'|([^'\];]*))(?:;([^\]]*))?\])?/g;
+const TERM = /(?:'((?:[^']|'')*)'|([^\s'[\]]+))(?:\[(?:'((?:[^']|'')*)'|([^'\];]{0,255}))(?:;([^\]]{0,255}))?\])?/g;
 
 function numberOf(at: At, measure: Value, { areas: [place] }: Reference, asked: readonly Asked[]): Value {
   if (!place) return REF;

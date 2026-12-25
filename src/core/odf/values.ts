@@ -42,7 +42,7 @@ export const toBoolean = (value: boolean | undefined): string | undefined => (va
 
 // Degrees clockwise. Without a unit an angle is in degrees, or in tenths of them, as `tenths` says; counterclockwise.
 export function angle(text: string | undefined, tenths = false): number | undefined {
-  const match = /^\s*([+-]?[\d.]+(?:e[+-]?\d+)?)\s*(deg|grad|rad|)\s*$/i.exec(text ?? '');
+  const match = /^\s*([+-]?[\d.]+(?:e[+-]?\d+)?)\s*(deg|grad|rad|(?!\s))\s*$/i.exec(text ?? '');
   if (!match) return undefined;
   const value = Number(match[1]) * { deg: 1, grad: 0.9, rad: 180 / Math.PI, '': tenths ? 0.1 : 1 }[match[2]!.toLowerCase()]!;
   return Number.isFinite(value) ? round((((-value) % 360) + 360) % 360) : undefined;

@@ -64,9 +64,41 @@ export function plotViews(chart: Chart): PlotView[] {
     const view = { plot, categories, ...(categoryAxis && { categoryAxis }), ...(valueAxis && { valueAxis }), ...(depthAxis && { depthAxis }) };
     const own: SeriesView[] = [], whole: PlotView = { ...view, series: own };
     const points = isStackedPlot(plot) ? stacked(chart, plot, shown.map(({ series }) => series), categories) : shown.map(({ series }) => pointsOf(chart, plot, series, categories));
-    shown.forEach(({ series, index }, i) => own.push({ series, index, points: points[i]!, plot: whole }));
+    shown.forEach(({ series, index }, i) => own.push({ series, index, points: thinned(points[i]!, isXY(plot)), plot: whole }));
     return whole;
   });
+}
+
+// More points than any screen or printer has room for beside each other: of those that share a place only the lowest and the
+// highest are drawn, and of an x and y that is there again and again only one.
+const MOST = 32_768, PLACES = 8_192;
+function thinned(points: readonly PointView[], isXY: boolean): readonly PointView[] {
+  if (points.length <= MOST) return points;
+  const kept: PointView[] = [];
+  let joined = true;                       // since the last one that is kept
+  const keep = (point: PointView): void => { kept.push(point.joined === joined ? point : { ...point, joined }); joined = true; };
+  if (isXY) {
+    for (const [i, point] of points.entries()) {
+      joined &&= point.joined;
+      const before = points[i - 1];
+      if (!before || before.at !== point.at || before.to !== point.to || before.size !== point.size) keep(point);
+    }
+    return kept;
+  }
+  for (let start = 0; start < points.length;) {
+    const end = Math.ceil((Math.floor((start * PLACES) / points.length) + 1) * points.length / PLACES);
+    let lowest = start, highest = start;
+    for (let i = start; i < end; i++) {
+      if (points[i]!.to < points[lowest]!.to) lowest = i;
+      if (points[i]!.to > points[highest]!.to) highest = i;
+    }
+    for (let i = start; i < end; i++) {
+      joined &&= points[i]!.joined;
+      if (i === lowest || i === highest) keep(points[i]!);
+    }
+    start = end;
+  }
+  return kept;
 }
 
 // Those of the first series that has any. Dates are used as such only where all are days of the calendar.

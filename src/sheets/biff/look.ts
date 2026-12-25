@@ -2,6 +2,7 @@
 import type { Color, ThemeColorName } from '../../core/color.ts';
 import type { UnderlineStyle } from '../../core/text/properties.ts';
 import type { CellAlign, CellBorder, CellFont } from '../model.ts';
+import { THEME_COLORS } from '../xlsx/fields.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 export const PATTERNS = [
@@ -20,10 +21,6 @@ export const SCRIPTS = ['normal', 'super', 'sub'] as const;
 
 // ---- colors ----
 
-// The first two of each pair change places between files and what Excel's own list says.
-export const THEME_COLORS: readonly ThemeColorName[] = [
-  'lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink',
-];
 const ALIASES: Partial<Record<ThemeColorName, ThemeColorName>> = { tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' };
 export const themeIndex = (name: ThemeColorName): number => Math.max(0, THEME_COLORS.indexOf(ALIASES[name] ?? name));
 

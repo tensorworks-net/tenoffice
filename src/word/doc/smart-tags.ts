@@ -63,7 +63,7 @@ export function writeSmartTags({ writer, total, positionOf, put }: Target): void
     names.u16(NAME).u32(i + 1).u16(0, CREATED_BY_DLL).u32(0);
     const { name, uri = '' } = element, key = `${uri} ${name}`;
     if (!kinds.has(key)) kinds.set(key, new Bytes().u32(kinds.size + 1).bytes(string(uri)).bytes(string(name)).bytes(string('')).take());
-    const props = [...extra.matchAll(/<w:attr\b[^>]*>/g)].map(([tag]) => [attributeOf(tag, 'name'), attributeOf(tag, 'val')]);
+    const props = [...extra.matchAll(/<w:attr\b[^<>]*>/g)].map(([tag]) => [attributeOf(tag, 'name'), attributeOf(tag, 'val')]);
     bags.u16([...kinds.keys()].indexOf(key) + 1, props.length, 0);
     for (const prop of props) bags.u32(...prop.map(numberOf));
   });

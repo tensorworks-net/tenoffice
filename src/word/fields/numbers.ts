@@ -31,8 +31,8 @@ export function paragraphNumber(document: WordDocument, survey: Survey, place: P
   }
   const text = labels.map((each) => writeLabel(document, each, !digitsOnly ? undefined : each.level.format === 'bullet' ? '' : each.level.text.replace(/\p{L}+\s*/gu, ''))).reduce((before, own) =>
     // 1. and a. are 1.a, but 1. and (a) are 1(a).
-    (separator !== undefined || !/^[\p{L}\p{N}]/u.test(own) ? before.replace(/\.+$/, '') : before) + (separator ?? '') + own);
-  return text.replace(/[.\s]+$/, '').trim() || '0';
+    (separator !== undefined || !/^[\p{L}\p{N}]/u.test(own) ? before.replace(/(?<!\.)\.+$/, '') : before) + (separator ?? '') + own);
+  return text.replace(/(?<![.\s])[.\s]+$/, '').trim() || '0';
 }
 
 // A label and those it is under.

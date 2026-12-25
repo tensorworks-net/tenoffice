@@ -21,7 +21,10 @@ export type ChangeOp =
     readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps>,
   }
   | { readonly object: ObjectId; readonly cells: readonly CellChange[] }
-  | { readonly undo: number; readonly off: boolean };  // a change of the same client, by seq: switched off, or on again
+  | { readonly undo: readonly ChangeRange[]; readonly off: boolean }; // changes made before: switched off, or on again
+
+// So many changes of someone, from one on.
+export type ChangeRange = readonly [client: number, seq: number, count: number];
 
 // Two neighbors in a sequence, null at its ends.
 interface Gap {
@@ -39,11 +42,15 @@ export type Insertion = Extract<DeltaItem, { insert: unknown }>;
 export interface Change {
   readonly client: number;
   readonly seq: number;                    // 1, 2, 3… for each client
-  readonly start: number;                  // the counter its first operation begins at: each client counts for itself
-  readonly time: number;                   // one more than any change it was made with knowledge of
   readonly after: Version;                 // how many of the others' its maker knew, for those of whom it is more than before
   readonly ops: readonly ChangeOp[];
+  // Most changes are one more letter behind the one before. Those that follow this one are only their letters here; each is
+  // a change of its own all the same, and can be told apart, known and undone by itself (typing.ts).
+  readonly typed?: string;
+  readonly heard?: readonly Heard[];       // the `after` of those letters, in order
 }
+// Before which letter of `typed` its maker heard of whose changes, and how many they knew then.
+export type Heard = readonly [letter: number, client: number, count: number];
 
 // How many changes of each client are known.
 export type Version = Readonly<Record<number, number>>;

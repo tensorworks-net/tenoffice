@@ -61,7 +61,7 @@ function withFrame({ frame, ...drawing }: Drawing): Drawing {
 function controlled(shape: XmlElement | undefined): string | undefined {
   const [properties] = [...elements(shape)].flatMap((inner) => [...elements(inner, 'xdr:cNvPr')]);
   for (const extension of elements(child(properties, 'a:extLst'))) {
-    const id = /\d+$/.exec(attribute(child(extension, 'a14:compatExt'), 'spid') ?? '')?.[0];
+    const id = /(?<!\d)\d+$/.exec(attribute(child(extension, 'a14:compatExt'), 'spid') ?? '')?.[0];
     if (id) return id;
   }
   return undefined;

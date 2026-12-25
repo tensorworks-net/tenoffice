@@ -191,7 +191,7 @@ function pseudoClass(name: string, argument: string | undefined): SelectorTest |
     return selectors.length ? { type: name === 'not' ? 'not' : 'is', selectors } : undefined;
   }
   const nth = /^nth-(last-)?(child|of-type)$/.exec(name);
-  const formula = /^\s*(?:(odd|even)|([+-]?\d*)n\s*([+-]\s*\d+)?|([+-]?\d+))\s*$/i.exec(argument);
+  const formula = /^\s*(?:(odd|even)|([+-]?\d*)n(?:\s*([+-]\s*\d+))?|([+-]?\d+))\s*$/i.exec(argument);
   if (!nth || !formula) return undefined;
   const [, word, step, offset, only] = formula;
   return {

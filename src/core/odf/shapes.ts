@@ -199,7 +199,7 @@ function bodyOf({ attributes }: XmlElement, body: TextBody): TextBody {
 
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
-  const shown = hasText(element) || more ? input.text(element, style, input) : undefined;
+  const shown = hasText(element) || more ? input.text(element, style, input, frame.width) : undefined;
   const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
     fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   });
@@ -232,7 +232,7 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   const table = contents.find(({ name }) => name === 'table:table');
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
-    const shown = input.text(box, style, input), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
+    const shown = input.text(box, style, input, frame.width), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
     // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
     const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && box.attributes['fo:min-width'] !== undefined);
     return {

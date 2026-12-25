@@ -9,7 +9,7 @@ import { split, wordsOf } from './css.ts';
 const UNITS: Readonly<Record<string, number>> = {
   pt: 1, px: 0.75, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, q: 72 / 101.6, pc: 12, rem: 12, vw: 9.6, vh: 7.2, vmin: 7.2, vmax: 9.6,
 };
-const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*|%)$/i;
+const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z]*|%)$/i;
 
 // In points. Without a unit it is pixels, which only attributes may leave out. `em` is the size of the font, `whole` what
 // percentages are of: without it they are nothing.

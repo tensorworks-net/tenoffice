@@ -213,12 +213,12 @@ test('text in the shapes of a locked canvas', () => {
   expect(shape!.extra).toBeUndefined();
 });
 
-test('a diagram is drawn from the shapes that PowerPoint saved with it', () => {
+test.each(['drawing1', 'image8'])('a diagram is drawn from the shapes that PowerPoint saved with it, in %s', (name) => {
   const { read } = open((pack) => {
     pack.set('/ppt/diagrams/data1.xml', 'application/xml', element('<dgm:dataModel/>'));
-    pack.set('/ppt/diagrams/drawing1.xml', 'application/xml', element(`<dsp:drawing><dsp:spTree><dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>${LOOK}</dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>`));
+    pack.set(`/ppt/diagrams/${name}.xml`, 'application/xml', element(`<dsp:drawing><dsp:spTree><dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>${LOOK}</dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>`));
     pack.relate(PART, 'diagramData', '/ppt/diagrams/data1.xml');
-    pack.relate(PART, 'diagramDrawing', '/ppt/diagrams/drawing1.xml', { uri: 'http://schemas.microsoft.com/office/2007/relationships/diagramDrawing' });
+    pack.relate(PART, 'diagramDrawing', `/ppt/diagrams/${name}.xml`, { uri: 'http://schemas.microsoft.com/office/2007/relationships/diagramDrawing' });
   });
   const frame = element('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></p:xfrm>'
     + '<a:graphic><a:graphicData uri="u"><dgm:relIds r:dm="rId1"/></a:graphicData></a:graphic></p:graphicFrame>');

@@ -49,14 +49,18 @@ export function writeStyles(places: readonly (PlacedStyle | undefined)[], docume
   const fonts = names.map((name) => context.font(name ?? 'Times New Roman'));
   to.u16(12 + fonts.length * 2 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
   if (places.length === MOST_STYLES) context.lost(`Styles after the ${MOST_STYLES}rd`);
+  // Lines of tables are said of all sides at once, also those that another style has. The first of styles that are based on each
+  // other in a circle is based on none.
+  const whole = ({ id, style }: PlacedStyle, istd: number): Style => {
+    const { table, basedOn, ...rest } = style, chain = id === undefined ? [] : sheet.chain(id), below = table?.borders && basedOn !== undefined ? sheet.table(basedOn)?.table?.borders : undefined;
+    if (basedOn !== undefined && chain[0]?.basedOn === id && chain.every((other) => places.findIndex((place) => place?.style === other) >= istd)) return { ...rest, ...(table && { table }) };
+    return below ? { ...style, table: { ...table, borders: { ...below, ...table!.borders } } } : style;
+  };
   const numbers = new Set<number>();
   places.forEach((place, istd) => {
     const known = place && numberOf(place.style), number = known === undefined || numbers.has(known) ? USER_STYLE : known; // two of one name happen
     numbers.add(number);
-    // Lines of tables are said of all sides at once, also those that another style has.
-    const { table, basedOn } = place?.style ?? {}, below = table?.borders && basedOn !== undefined ? sheet.table(basedOn)?.table?.borders : undefined;
-    const whole = place && below ? { ...place, style: { ...place.style, table: { ...table, borders: { ...below, ...table!.borders } } } } : place;
-    const style = whole && writeStyle(whole, istd, number, places, context, { character: others, paragraph });
+    const style = place && writeStyle({ ...place, style: whole(place, istd) }, istd, number, places, context, { character: others, paragraph });
     to.u16(style?.length ?? 0);
     if (style) to.bytes(style).align(2);
   });

@@ -11,7 +11,7 @@ import { T } from '../ppt/names.ts';
 import { readBody, type TextContext } from '../ppt/text.ts';
 import { NO_LEVEL, readFonts } from '../ppt/text-style.ts';
 
-const NAMED = /legacyDrawing\b[^>]*\bspid="([^"]+)"/;
+const NAMED = /legacyDrawing\b[^<>]{0,500}\bspid="([^"]+)"/;
 
 export function drawOldDiagrams(drawings: readonly Drawing[], context: ReadContext): readonly Drawing[] {
   const nameOf = (drawing: Drawing): string | undefined => (drawing.type === 'object' ? NAMED.exec(drawing.extra ?? '')?.[1] : undefined);

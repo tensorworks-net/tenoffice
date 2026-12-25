@@ -121,7 +121,7 @@ export function readSource(workbook: Workbook, { sheet: index, range }: SourcePl
 }
 
 // Each has a name of its own, for Excel wants that.
-export function fieldNames(names: readonly string[]): string[] {
+function fieldNames(names: readonly string[]): string[] {
   const taken = new Set<string>();
   return names.map((name, i) => {
     const base = name || `Field${i + 1}`;

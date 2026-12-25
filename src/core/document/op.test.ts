@@ -37,6 +37,19 @@ test('properties, lists and text change; the rest stays the same object', () => 
   expect(plainText(get(document, CELL) as RichText)).toBe('two');
 });
 
+test('changing very many items of a list copies it once, and leaves the old one as it was', () => {
+  const list = Array.from({ length: 50_000 }, (_, i) => ({ i })), before = { list };
+  const start = process.cpuUsage();
+  const after = applyAll(before, list.map((_, i): Op => ({ path: ['list', i, 'i'], set: i + 1 })));
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(1000); // about 20 ms; a copy for each is several seconds
+  expect([before.list[7], after.list[7], after.list.length]).toEqual([{ i: 7 }, { i: 8 }, 50_000]);
+  const inserted = applyAll(before, [
+    { path: ['list', 0, 'i'], set: 'x' }, { path: ['list'], at: 0, remove: 1, insert: [{ i: 'y' }] }, { path: ['list', 1, 'i'], set: 'z' },
+  ]);
+  expect([before.list.slice(0, 2), inserted.list.slice(0, 2)]).toEqual([[{ i: 0 }, { i: 1 }], [{ i: 'y' }, { i: 'z' }]]);
+  expect(() => applyAll(before, [{ path: ['list', 0, 'i'], set: 1 }, { path: ['list', 50_000, 'i'], set: 1 }])).toThrow();
+});
+
 test('a place that is not there is an error', () => {
   for (const op of [
     { path: ['none', 'x'], set: 1 },

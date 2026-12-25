@@ -31,7 +31,7 @@ const LARGEST = 1e9;                       // larger whole numbers are errors to
 export function number(value: number): string {
   if (!(Math.abs(value) <= LARGEST)) return value > 0 ? String(LARGEST) : value < 0 ? String(-LARGEST) : '0';
   if (Number.isInteger(value)) return String(value);
-  const text = value.toFixed(Math.abs(value) < 1 ? 6 : 4).replace(/\.?0+$/, '');
+  const text = value.toFixed(Math.abs(value) < 1 ? 6 : 4).replace(/(?:\.|(?<![.0]))0+$/, '');
   return text === '-0' ? '0' : text;
 }
 export const numbers = (...values: readonly number[]): string => values.map(number).join(' ');

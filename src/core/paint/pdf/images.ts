@@ -14,6 +14,8 @@ import { profileIn } from './profile.ts';
 const IMAGE = { Type: name('XObject'), Subtype: name('Image') };
 const GRAY = name('DeviceGray'), RGB = name('DeviceRGB'), CMYK = name('DeviceCMYK');
 
+const MOST_PIXELS = 2 ** 25;               // that are drawn: a drawing says any size it likes
+
 export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' | 'archive'>, { media: { data }, source }: LoadedImage, filters: readonly ImageFilter[]): Ref | undefined {
   const { file, createCanvas, archive } = shared;
   // In an archive the amounts of ink have to say what color they are.
@@ -24,8 +26,9 @@ export function addImage(shared: Pick<Shared, 'file' | 'made' | 'createCanvas' |
   }
   let raster = isPng(data) && !(createCanvas && profileIn(data, 3)) ? undamaged(() => decodePng(data)) : undefined;
   if (!raster && source && createCanvas) {       // which has applied the profile, if there is one
-    const { width, height } = source, context = contextOf(createCanvas(width, height));
-    context.drawImage(source, 0, 0);
+    const smaller = Math.min(1, Math.sqrt(MOST_PIXELS / (source.width * source.height))), [width, height] = [source.width, source.height].map((size) => Math.max(1, Math.floor(size * smaller))) as [number, number];
+    const context = contextOf(createCanvas(width, height));
+    context.drawImage(source, 0, 0, width, height);
     raster = { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data) };
   }
   if (!raster) return undefined;

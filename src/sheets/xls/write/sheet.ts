@@ -89,7 +89,8 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
     records.record(RECORD.MergeCells, (out) => writeRanges(out, merged.slice(i, i + MOST_MERGES)));
   }
   kept.write(records, 'queries', id);
-  kept.write(records, 'phonetics', id);
+  const sounds = kept.get(partName('phonetics', id));
+  if (sounds) records.out.bytes(renumberFont(sounds, (font) => styles.font(font)));
   writeConditions(rules, sheet, index);
   for (const { range: text, link } of hyperlinks) {
     const range = parseRange(text);

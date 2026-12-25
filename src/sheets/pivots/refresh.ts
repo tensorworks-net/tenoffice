@@ -99,7 +99,7 @@ export function refreshCache(
 // ---- the table ----
 
 // A table whose fields are in other places, without those that are gone.
-export function withFieldsAt(pivot: PivotTable, placeOf: (field: number) => number | undefined): PivotTable {
+function withFieldsAt(pivot: PivotTable, placeOf: (field: number) => number | undefined): PivotTable {
   const { rowFields, columnFields, pageFields, dataFields = [], fields, xml: _, ...rest } = pivot; // the XML names fields by their old places
   const kept = dataFields.flatMap((one, i): [PivotDataField, number][] => {
     const field = placeOf(one.field),

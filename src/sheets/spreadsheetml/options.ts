@@ -13,7 +13,7 @@ import type {
 import { bounds, cellName, parseCell, parseRanges } from '../refs.ts';
 import { readFormula, writeFormula } from '../xlsx/formula.ts';
 import { toInches } from '../xlsx/page.ts';
-import { isTrue } from './styles.ts';
+import { isTrue, said } from './styles.ts';
 import { ALLOWED, COMPARISONS, ERROR_STYLES, FILTERS, turned, VALIDATIONS } from './tables.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -52,8 +52,7 @@ const has = (parent: XmlElement | undefined, ...path: string[]): boolean => {
   const text = textOf(parent, ...path);
   return text !== undefined && (text === '' || isTrue(text) === true);
 };
-const own = (element: XmlElement | undefined, name: string): string | undefined =>
-  element?.attributes[`xvml:${name}`] ?? entryOf(element?.attributes, name);
+const own = (element: XmlElement | undefined, name: string): string | undefined => said(element, name, 'xvml');
 const element = (name: string, content?: string | number): XmlElement =>
   content === undefined ? xml(`xvml:${name}`) : xml(`xvml:${name}`, null, String(content));
 const isSet = (is: unknown, name: string): XmlElement | false => (is ? element(name) : false);

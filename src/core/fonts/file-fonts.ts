@@ -151,9 +151,9 @@ class FontFiles implements FileFonts {
       gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
     if (!text) return scaled(own, size, gap);
     let [ascent = 0, descent = 0] = own;
-    for (const { face, from, to } of this.split(text, font, chosen)) {
+    for (const { source, face, from, to } of this.split(text, font, chosen)) {
       const part = text.slice(from, to);
-      if (face === file || !part.trim() || office?.width(part) !== undefined) continue; // what it stands in for has them
+      if (source === chosen.source || !part.trim() || office?.width(part) !== undefined) continue; // what it stands in for has them
       const [up = 0, down = 0] = this.heightsOf(face);
       ascent = Math.max(ascent, up);
       descent = Math.max(descent, down);
@@ -304,6 +304,7 @@ class Embedded {
 
 const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);
 
+const ACCENTED = /^\P{M}\p{M}+$/u;
 // Whether a font can show characters that belong together, if need be put together or taken apart: š from s and its accent,
 // as browsers do.
 export function hasAll(file: Pick<FaceFile, 'glyph'>, letter: string): boolean {
@@ -311,7 +312,9 @@ export function hasAll(file: Pick<FaceFile, 'glyph'>, letter: string): boolean {
     for (const char of text) { const code = char.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) return false; }
     return true;
   };
-  return has(letter) || (['NFC', 'NFD'] as const).some((form) => { const other = letter.normalize(form); return other !== letter && has(other); });
+  if (has(letter)) return true;
+  const whole = letter.normalize('NFC'), apart = letter.normalize('NFD');
+  return (whole !== letter && has(whole)) || (apart !== letter && ACCENTED.test(apart) && has(apart));
 }
 
 const averages = new WeakMap<FaceFile, number>();

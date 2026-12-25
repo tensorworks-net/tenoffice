@@ -112,3 +112,13 @@ test('rows and columns of a chart of cells are switched as references', () => {
   const apart: Chart = { ...of(false), series: of(false).series.map((one, i) => (i ? { ...one, values: { ...one.values!, formula: "'My cells'!$F$4:$F$6" } } : one)) };
   expect(edited(apart, switchRowsAndColumns)).toEqual(apart);
 });
+
+test('a chart of cells has its data for itself once something is typed that these have no place for', () => {
+  const cellsOfSheet = [['', 'one'], ['a', 1], ['b', 2]].map((row) => row.map((value) => ({ value })));
+  const fed = createChart('column', sourceFromCells(cellsOfSheet, { byRow: false, formula: (top, left, bottom) => `Data!$${'AB'[left]!}$${top + 1}:$${'AB'[left]!}$${bottom + 1}` }));
+  const formulas = ({ series }: Chart): boolean[] => series.map(({ values }) => values!.formula !== undefined);
+  const typed = edited(fed, (document, selection) => setCells(document, selection, 1, 1, [[9]])), more = edited(fed, (document, selection) => setCells(document, selection, 3, 0, [['c', 3]]));
+  expect([formulas(typed), typed.workbook]).toEqual([[true], undefined]);
+  expect([formulas(more), more.workbook]).toEqual([[false], { edited: true }]);
+  expect(formulas(edited(fed, (document, selection) => insertCategories(document, selection, 1)))).toEqual([false]);
+});

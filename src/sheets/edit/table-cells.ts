@@ -45,7 +45,7 @@ export function freeTableName(
   { sheets, names }: Pick<Workbook, 'sheets' | 'names'>, wanted = 'Table1', also: readonly string[] = [],
 ): string {
   const taken = [...sheets.flatMap(({ tables = [] }) => tables), ...names].map(({ name }) => name).concat(also);
-  const base = wanted.replace(/\d+$/, '');
+  const base = wanted.replace(/(?<!\d)\d+$/, '');
   let name = wanted;
   for (let n = Number(wanted.slice(base.length)) || 1; taken.some((other) => sameText(other, name));) name = `${base}${++n}`;
   return name;
@@ -258,7 +258,7 @@ function renameColumn(workbook: Workbook, index: number, here: TableHere, item: 
         if (called === undefined ? !isInside : !sameName(called, table.name)) return text;
         const start = text.indexOf('['), now = escaped(name), before = escaped(old).toLowerCase();
         // Between brackets, or behind an @ without them if it is a simple name.
-        return text.slice(0, start) + text.slice(start).replace(/([[@])((?:[^[\]'@]|'.)+)(?=\])/g, (all, mark: string, part: string) =>
+        return text.slice(0, start) + text.slice(start).replace(/(?<!')([[@])((?:[^[\]'@]|'.)+)(?=\])/g, (all, mark: string, part: string) =>
           (part.toLowerCase() !== before ? all : mark === '@' && !/^[\p{L}\p{N}_.]+$/u.test(name) ? `@[${now}]` : mark + now));
       });
     })),

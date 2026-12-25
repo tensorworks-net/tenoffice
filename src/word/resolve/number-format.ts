@@ -105,7 +105,7 @@ export function cardinalText(value: number): string {
   return '';
 }
 
-export const ordinalText = (value: number): string => cardinalText(value).replace(/[a-z]+$/, (last) =>
+export const ordinalText = (value: number): string => cardinalText(value).replace(/(?<![a-z])[a-z]+$/, (last) =>
   entryOf(IRREGULAR, last) ?? (last.endsWith('y') ? `${last.slice(0, -1)}ieth` : `${last}th`));
 
 export function ordinal(value: number, language = 'en'): string {

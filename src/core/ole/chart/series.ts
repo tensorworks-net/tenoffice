@@ -48,9 +48,9 @@ export function readSeries(nodes: readonly Node[], plots: readonly Node[], needs
     }
     const data = (kind: number): ChartData | undefined => {
       const found = allInside(node, C.BRAI).find((one) => one.data().u8() === kind), read = found && needs.data(found);
-      const values = kind === NAME ? nameOf(node, needs) : cache(kind, position);
-      return read?.formula || read?.values.length || values.length
-        ? { ...read, values: values.length ? values : read?.values ?? [] } : undefined;
+      const seen = kind === NAME ? nameOf(node, needs) : cache(kind, position), values = seen.length ? seen : read?.values ?? [];
+      const count = kind === VALUES && values.length ? node.data().skip(6).u16() : 0;
+      return read?.formula || values.length ? { ...read, values: filledUp(values, count) } : undefined;
     };
     const name = data(NAME), values = data(VALUES), categories = data(CATEGORIES), sizes = data(SIZES);
     const looks = whole ? readPoint(whole, needs) : {}, attached = readAttached(whole), { usualFont } = needs;
@@ -71,6 +71,10 @@ export function readSeries(nodes: readonly Node[], plots: readonly Node[], needs
     }];
   });
 }
+
+// Empty cells behind the last value have a place all the same.
+const filledUp = (values: readonly DataValue[], count: number): readonly DataValue[] =>
+  (values.length < count ? [...values, ...Array.from({ length: count - values.length }, () => null)] : values);
 
 // The name that was typed in or last seen in the cell.
 function nameOf(node: Node, needs: TextNeeds): readonly DataValue[] {

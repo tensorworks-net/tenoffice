@@ -1,5 +1,6 @@
 // From tree to text, in Excel's grammar. What was parsed comes out as it was typed.
 import { areaName, prefixName } from '../refs.ts';
+import { escaped } from '../tables.ts';
 import { type BinaryOperator, chain, type Constant, type Node, type TableNode } from './ast.ts';
 
 // `instead` may have another text for a part of it.
@@ -45,7 +46,6 @@ export function constantText(value: Constant): string {
   }
 }
 
-const escaped = (column: string): string => column.replace(/[[\]#'@]/g, "'$&");
 
 function tableText({ table = '', parts, from, to, sheet }: TableNode): string {
   const columns = from === undefined ? '' : to === undefined ? `[${escaped(from)}]` : `[${escaped(from)}]:[${escaped(to)}]`;

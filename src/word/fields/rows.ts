@@ -46,7 +46,7 @@ function partOf(part: string, row: Row, { settings }: WordDocument): string {
 // The columns by what they are to Word, from the data source that the document is connected with (§17.14.15).
 const known = new Map<string, ReadonlyMap<string, string>>();
 function columnsOf(extra: string | undefined): ReadonlyMap<string, string> | undefined {
-  const text = extra && /<w:odso>.*<\/w:odso>/s.exec(extra)?.[0];
+  const text = extra && /<w:odso>(?:(?!<w:odso>).)*<\/w:odso>/s.exec(extra)?.[0];
   if (!text) return undefined;
   let columns = known.get(text);
   if (!columns) {
@@ -74,7 +74,7 @@ export function addressOf({ switches }: Instruction, row: Row, document: WordDoc
     const part = partIn(group), value = part ? partOf(part, row, document) : '';
     return part === 'COUNTRY' && value.trim().toLowerCase() === home ? '' : fillGroup(group, value);
   });
-  return text.replace(/\s*\n\s*/g, '\n').trim();
+  return text.replace(/(?:(?<!\s)\s+)?\n\s*/g, '\n').trim();
 }
 
 // The formats that there are for the names in a greeting. For any other there is the text for want of a name, \e.

@@ -81,7 +81,7 @@ export class TextReader {
 const USUAL: Readonly<Record<string, unknown>> = { bold: false, italic: false, underline: 'none', strike: 'none', script: 'normal', shadow: false, outline: false, color: { auto: true } };
 
 // Lines in the file are not lines in the cell.
-const clean = (text: string): string => (/[\n\r\t]/.test(text) ? text.replace(/[ \t\n\r]*[\n\r\t][ \t\n\r]*/g, ' ') : text);
+const clean = (text: string): string => (/[\n\r\t]/.test(text) ? text.replace(/(?:(?<! ) +)?[\n\r\t][ \t\n\r]*/g, ' ') : text);
 
 export const plainOf = (element: XmlElement): string => {
   let out: string | undefined;

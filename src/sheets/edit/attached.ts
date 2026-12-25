@@ -1,6 +1,6 @@
 // What is attached to cells without being in them: merges, conditional formats, validations, links and comments. Each is
 // for some ranges; when cells are cleared, pasted over or given something else, these are cut out of them.
-import type { Op } from '../../core/document/op.ts';
+import type { Op, Path } from '../../core/document/op.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet } from '../model.ts';
@@ -8,12 +8,24 @@ import { bounds, contains, intersection, parseRange, parseRanges, rangeName, ran
 import { cutOut, meeting } from './ranges.ts';
 import { textsIn } from './texts.ts';
 
-// From the last one back, so that each is still where it was when it is taken out.
-export function removeWhere<T>(
-  index: number, key: keyof Sheet & string, list: readonly T[] | undefined, isGone: (item: T) => boolean,
-): Op[] {
-  return (list ?? []).flatMap((item, at) => (isGone(item) ? [{ path: ['sheets', index, key], at, remove: 1, insert: [] }] : [])).reverse();
+// Items of a list that become others, several or none. Neighbors go together, and the last ones first, so that each is
+// still where it was.
+export function replaceItems<T>(path: Path, list: readonly T[], change: (item: T, at: number) => readonly T[] | undefined): Op[] {
+  const ops: { path: Path; at: number; remove: number; insert: T[] }[] = [];
+  for (const [at, item] of list.entries()) {
+    const now = change(item, at), last = ops.at(-1);
+    if (!now) continue;
+    if (last && last.at + last.remove === at) {
+      last.remove++;
+      last.insert.push(...now);
+    } else ops.push({ path, at, remove: 1, insert: [...now] });
+  }
+  return ops.reverse();
 }
+
+export const removeWhere = <T>(
+  index: number, key: keyof Sheet & string, list: readonly T[] | undefined, isGone: (item: T) => boolean,
+): Op[] => replaceItems(['sheets', index, key], list ?? [], (item) => (isGone(item) ? [] : undefined));
 
 // Those whose cells all go.
 export const removePivots = (index: number, { pivots }: Sheet, ranges: readonly CellRange[]): Op[] =>
@@ -63,13 +75,11 @@ export function rebased(value: object, path: readonly (string | number)[], rows:
 
 // Links that are only partly in the ranges stay on the cells beside them.
 export function cutLinks(index: number, { links = [] }: Sheet, holes: readonly CellRange[]): Op[] {
-  const places = links.flatMap(({ range }, at) => { const own = parseRange(range); return own ? [{ at, own }] : []; });
-  return meeting(places.map(({ own }) => own), holes).flatMap((found, i): Op[] => {
-    if (!found.length) return [];
-    const { at, own } = places[i]!, left = cutOut([own], found.map((hole) => holes[hole]!));
-    return [{ path: ['sheets', index, 'links'], at, remove: 1, insert: left.map((range) => ({ ...links[at], range: rangeName(range) })) }];
-  }).reverse();
+  const places = links.map(({ range }) => parseRange(range) ?? NOWHERE), found = meeting(places, holes);
+  return replaceItems(['sheets', index, 'links'], links, (link, at) => (found[at]!.length
+    ? cutOut([places[at]!], found[at]!.map((hole) => holes[hole]!)).map((range) => ({ ...link, range: rangeName(range) })) : undefined));
 }
+const NOWHERE: CellRange = { top: -1, left: -1, bottom: -1, right: -1 };
 
 export const removeComments = (index: number, { comments }: Sheet, ranges: readonly CellRange[]): Op[] =>
   removeWhere(index, 'comments', comments, ({ cell }) => ranges.some((range) => meets(cell, range)));

@@ -54,7 +54,7 @@ const exponentOf = (value: number): number => {
 export function numberText(value: number): string {
   if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value === 0 ? 0 : value);
   const [digits, power] = value.toExponential(14).split('e') as [string, string];
-  const mantissa = digits.includes('.') ? digits.replace(/\.?0+$/, '') : digits;
+  const mantissa = digits.includes('.') ? digits.replace(/(?:\.|(?<![.0]))0+$/, '') : digits;
   const exponent = Number(power);
   const kept = mantissa.replace(/[-.]/g, ''), count = kept.length;
   if (exponent > 19 || (exponent < -4 && count - exponent > 20)) {

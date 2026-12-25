@@ -68,6 +68,12 @@ test('what a file turns out not to have is looked for in others', async () => {
   expect(await web.load()).toBe(false);
 });
 
+test('another file of a font is no other font: lines are as high as before', async () => {
+  const high = MEASURES.replace('750 250', '1500 900'), more = { ...PACK, sets: ['20 41', '0+416', ...PACK.sets.slice(2)], families: { Carlito: { r: [0, high, widths] } } };
+  const { fonts } = await webFonts(async () => new TextEncoder().encode(JSON.stringify(more)), { faces: false });
+  expect(fonts.metrics(calibri, 'AЖ')).toEqual(fonts.metrics(calibri));
+});
+
 test('bold is a file of its own', async () => {
   const web = await webFonts(read, { faces: set });
   web.fonts.width('A', { ...calibri, bold: true });

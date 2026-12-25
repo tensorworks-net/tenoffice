@@ -4,22 +4,23 @@
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
-import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
+import type { Hyperlink } from '../../core/text/properties.ts';
 import { openPage, type HtmlPage } from '../../core/html/page.ts';
 import { Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
-import { paragraph, type Block, type Inline } from '../../core/text/text.ts';
+import { type Inline } from '../../core/text/text.ts';
 import { equal } from '../../core/equal.ts';
 import { createSheet, createWorkbook, sheetName } from '../create.ts';
 import { internFormat } from '../format.ts';
-import { fromR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellComment, CellFont, CellFormat, ErrorCode, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
+import type { Cell, CellComment, CellFont, CellFormat, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseInput } from '../number/index.ts';
 import { cellName, rangeName } from '../refs.ts';
 import { widthOfPoints } from '../widths.ts';
-import { fontOf, formatOfCell, numberCode } from './look.ts';
+import { fontOf, formatOfCell } from './look.ts';
+import { statedValue } from './stated.ts';
+import { tidy, linesOf, differences } from './text.ts';
 
 export interface HtmlReadOptions extends ReadOptions {
   readonly name?: string;                  // of the sheet
@@ -522,102 +523,4 @@ function measure(maker: SheetMaker, column: number, own: Styled['own']): void {
   else if (maker.widths.has(column)) return;
   else if (exact > 0) maker.widths.set(column, { width: exact });
   else if (points) maker.widths.set(column, { width: widthOfPoints(points) });
-}
-
-// ---- text ----
-
-// Without space at the ends of lines, and with neighbors that look the same as one.
-function tidy(runs: readonly Inline[]): Inline[] {
-  const result: Inline[] = [];
-  let before = '\n';
-  for (const { text, props = {} } of runs) {
-    let own = before === ' ' || before === '\n' ? text!.replace(/^ +/, '') : text!;
-    own = own.replace(/ *\n */g, '\n');
-    if (own[0] === '\n') trimEnd(result);
-    if (!own) continue;
-    before = own.at(-1)!;
-    const last = result.at(-1);
-    if (last && equal(last.props, props)) result[result.length - 1] = { text: last.text! + own, props };
-    else result.push({ text: own, props });
-  }
-  while (result.length && /[ \n]$/.test(result.at(-1)!.text!)) trimEnd(result, /[ \n]+$/);
-  return result;
-}
-
-function trimEnd(runs: Inline[], what = / +$/): void {
-  const last = runs.at(-1);
-  if (!last) return;
-  const text = last.text!.replace(what, '');
-  if (text) runs[runs.length - 1] = { ...last, text };
-  else runs.pop();
-}
-
-function linesOf(runs: readonly Inline[]): Block[] {
-  const lines: Inline[][] = [[]];
-  for (const { text, props } of runs) {
-    text!.split('\n').forEach((line, i) => {
-      if (i) lines.push([]);
-      if (line) lines.at(-1)!.push({ text: line, props: props ?? {} });
-    });
-  }
-  return lines.map((line) => paragraph(line));
-}
-
-function differences(font: CellFont | undefined, around: CellFont | undefined): CharacterProps {
-  if (!font) return {};
-  return Object.fromEntries(Object.entries(font).filter(([key, value]) => !equal(value, around?.[key as keyof CellFont])));
-}
-
-// ---- what programs say about a cell ----
-
-type Stated = [value?: Cell['value'], formula?: string, number?: string];
-
-function statedValue(said: Readonly<Record<string, string>>, text: string, row: number, column: number): Stated {
-  const formula = said['x:fmla']?.replace(/^=/, '');
-  if (said['x:num'] !== undefined) {
-    const number = Number(said['x:num'] || text.replaceAll(',', ''));
-    if (Number.isFinite(number) && (said['x:num'] || text)) return [number, formula];
-  }
-  if (said['x:str'] !== undefined && (text || said['x:str'])) return [said['x:str'] || text, formula];
-  if (said['x:bool'] !== undefined) return [/true|1/i.test(said['x:bool'] || text), formula];
-  if (said['x:err'] !== undefined) return [{ error: (said['x:err'] || text) as ErrorCode }, formula];
-  if (formula) return [text && Number.isFinite(Number(text)) ? Number(text) : text || undefined, formula];
-
-  // Calc: the value, and the format as 'language; its own language; code'
-  if (said.sdval !== undefined || said.sdnum !== undefined) {
-    const code = numberCode(said.sdnum?.replace(/^\d*;\d*;?/, '')), value = Number(said.sdval);
-    if (said.sdval && Number.isFinite(value))
-      return [
-        code?.toUpperCase() === 'BOOLEAN' ? value !== 0 : value,
-        undefined,
-        code?.toUpperCase() === 'BOOLEAN' ? undefined : code,
-      ];
-    if (said.sdnum !== undefined && text) return [text];
-  }
-
-  // Google Sheets
-  if (said['data-sheets-value'] !== undefined) {
-    const { 1: kind, 2: string, 3: number, 4: boolean } = json(said['data-sheets-value']),
-      { 2: pattern } = json(said['data-sheets-numberformat']);
-    const source = said['data-sheets-formula'],
-      own = source ? fromR1C1(source.replace(/^=/, ''), { row, column }) : undefined,
-      code = typeof pattern === 'string' ? pattern : undefined;
-    const value =
-      kind === 3 && typeof number === 'number'
-        ? number
-        : kind === 4
-          ? Boolean(boolean)
-          : kind === 2 && typeof string === 'string'
-            ? string
-            : undefined;
-    if (value !== undefined || own !== undefined) return [value, own, code];
-  }
-  return [];
-}
-
-function json(text: string | undefined): Readonly<Record<string, unknown>> {
-  try {
-    const value: unknown = JSON.parse(text ?? '{}');
-    return typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : {};
-  } catch { return {}; }
 }

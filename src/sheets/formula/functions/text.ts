@@ -111,10 +111,10 @@ function numberValue(source: string, decimal = '.', group = ','): number | CellE
   const whole = place < 0 ? plain : plain.slice(0, place), rest = place < 0 ? '' : plain.slice(place + 1);
   if (rest.includes(comma)) return VALUE;
   plain = whole.replaceAll(comma, '') + (place < 0 ? '' : `.${rest}`);
-  const percents = plain.match(/%*$/)![0].length;
+  const percents = plain.match(/(?<!%)%*$/)![0].length;
   plain = plain.slice(0, plain.length - percents);
   if (plain === '') return 0;
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return VALUE;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(plain)) return VALUE;
   return Number(plain) / 100 ** percents;
 }
 

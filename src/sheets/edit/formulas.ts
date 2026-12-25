@@ -1,47 +1,24 @@
-// Formulas as people type them: with brackets left open, in small letters, with the separators of their country, and the
-// number format that a cell gets from what its formula refers to.
+// Formulas as people type them: with brackets left open, in small letters, in their language, and the number format that a
+// cell gets from what its formula refers to.
 import { entryOf } from '../../core/entries.ts';
 import type { Node } from '../formula/ast.ts';
-import { parse, tryParse, type FormulaError } from '../formula/parse.ts';
+import { fromLocal } from '../formula/locales/index.ts';
+import { FormulaError, parse, tryParse } from '../formula/parse.ts';
 import { rewrite, tokenize, type Token } from '../formula/tokens.ts';
 import type { Workbook } from '../model.ts';
 import { isDateCode } from '../number/code.ts';
-import { separatorsOf } from '../number/locale.ts';
 import { areaName, parseArea, sameName } from '../refs.ts';
-
-// ---- by country ----
-
-const hasDecimalComma = (locale: string | undefined): boolean => locale !== undefined && separatorsOf(locale).decimal === ',';
-
-// Where numbers have a decimal comma, a semicolon stands between arguments, and a backslash between the columns of an array.
-const LOCAL = /"(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^[\]]*(?:\[[^[\]]*\][^[\]]*)*\]|[{};,\\]/g;
-
-function fromLocal(formula: string, locale: string | undefined): string {
-  if (!hasDecimalComma(locale)) return formula;
-  let depth = 0;
-  return formula.replace(LOCAL, (part) => {
-    if (part === '{') depth++;
-    if (part === '}') depth--;
-    return part === ',' ? '.' : part === ';' ? (depth ? ';' : ',') : part === '\\' && depth ? ',' : part;
-  });
-}
-
-export function toLocal(formula: string, locale: string | undefined): string {
-  if (!hasDecimalComma(locale)) return formula;
-  let depth = 0;
-  return rewrite(formula, ({ type, text }) => {
-    if (type === '{') depth++;
-    if (type === '}') depth--;
-    return type === 'number' ? text.replace('.', ',') : type !== ',' ? text : depth ? '\\' : ';';
-  });
-}
 
 // ---- tidying up ----
 
 // The formula that someone means, without the '='. Throws a FormulaError, which says where, if that cannot be known.
 export function readFormula(text: string, { names, sheets }: Pick<Workbook, 'names' | 'sheets'>, locale?: string): string {
-  const formula = closed(fromLocal(text, locale).trim());
-  parse(formula);
+  const start = text.length - text.trimStart().length, typed = fromLocal(text.trim(), locale), formula = closed(typed.formula);
+  try {
+    parse(formula);
+  } catch (error) {
+    throw error instanceof FormulaError ? new FormulaError(error.message, start + typed.toLocal(error.at)) : error;
+  }
   const known = [...names.map(({ name }) => name), ...sheets.flatMap(({ tables = [] }) => tables.map(({ name }) => name))];
   const asDefined = (name: string): string => known.find((one) => sameName(one, name)) ?? name;
   return rewrite(formula, ({ type, text: part }) => {
@@ -55,6 +32,7 @@ export function readFormula(text: string, { names, sheets }: Pick<Workbook, 'nam
   });
 }
 
+export { toLocal } from '../formula/locales/index.ts';
 export type { FormulaError };
 
 // With the brackets and quotes that are missing at its end.

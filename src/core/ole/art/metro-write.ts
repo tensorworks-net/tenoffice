@@ -19,7 +19,7 @@ export function writeMetro(drawing: Drawing, media: Readonly<Record<string, Medi
   const kind = KINDS[drawing.type === 'shape' && drawing.connector ? 'connector' : drawing.type];
   if (!kind || (drawing.type === 'picture' && props?.pib !== undefined && isPlain(drawing))) return undefined;
   const [relationship, part] = kind, { link: _, hoverLink: __, ...rest } = drawing; // these are the application's
-  const ids = { write: (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 1) % 0x7fffffff || 1 };
+  const ids = { write: (id: string) => Number(/(?<!\d)\d+$/.exec(id)?.[0] ?? 1) % 0x7fffffff || 1 };
   return writePart({ part, relationship, uri: RELATIONSHIPS + relationship }, media, (context) => {
     const written = writeDrawing(rest as Drawing, 'p', { ...context, ids });
     return written.name === 'p:graphicFrame' ? { ...written, name: 'p:E2oFrame' } : written;

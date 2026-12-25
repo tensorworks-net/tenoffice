@@ -27,10 +27,10 @@ const CURRENCIES: Readonly<Record<string, string>> = { $: 'USD', '€': 'EUR', '
 function shownAs(code: string | undefined): Shown {
   if (!code || code === 'General') return { code, kind: 'float' };
   if (isDateCode(code)) {
-    const plain = code.replace(/"[^"]*"|\\.|\[\$[^\]]*\]|\[(?:Black|White|Red|Green|Blue|Yellow|Cyan|Magenta|Color\s*\d+)\]/gi, '');
+    const plain = code.replace(/"[^"]*"|\\.|\[\$[^\]]{0,255}\]|\[(?:Black|White|Red|Green|Blue|Yellow|Cyan|Magenta|Color\s*\d+)\]/gi, '');
     return { code, kind: /[dyge]/i.test(plain.replace(/General/gi, '')) || !/[hs]/i.test(plain) ? 'date' : 'time' };
   }
-  const [, symbol] = /\[\$([^\]-]+)(?:-[^\]]*)?\]/.exec(code) ?? [], currency = symbol && (entryOf(CURRENCIES, symbol) ?? (/^[A-Z]{3}$/.test(symbol) ? symbol : undefined));
+  const [, symbol] = /\[\$([^\]-]{1,255})(?:-[^\]]{0,255})?\]/.exec(code) ?? [], currency = symbol && (entryOf(CURRENCIES, symbol) ?? (/^[A-Z]{3}$/.test(symbol) ? symbol : undefined));
   if (symbol) return { code, kind: 'currency', currency };
   return { code, kind: parseNumberCode(code).sections[0]?.parts.some((part) => part.type === 'percent') ? 'percentage' : 'float' };
 }

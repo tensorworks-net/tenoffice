@@ -100,7 +100,7 @@ export class LinkTable {
 
 export const FILTER_NAME = '_xlnm._FilterDatabase';
 const absolute = (range: string, sheet: string): string =>
-  `'${sheet.replaceAll("'", "''")}'!${range.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2')}`;
+  `'${sheet.replaceAll("'", "''")}'!${range.replace(/(?<![A-Z])([A-Z]+)(\d+)/g, '$$$1$$$2')}`;
 
 // ---- other workbooks ----
 

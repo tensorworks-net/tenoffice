@@ -14,9 +14,9 @@ export interface Sounds {
 export function soundsOf(xml: string, { font, line, text: { size, fill } }: Look, { fonts }: Pick<Looks, 'fonts'>): Sounds | undefined {
   const { runs = [], text = '', type = 0, align = 0, font: own } = phoneticsOf(xml) ?? {};
   if (!runs.length) return undefined;
-  // They stand right on the squares that Japanese letters fill, in the room that a line has above these.
-  const small = own ? fontOf(own) : { ...font, size: Math.round(size / 2) }, ascent = SQUARE * small.size;
-  const height = Math.max(0, small.size - Math.max(0, line.ascent - SQUARE * size));
+  // They stand right on the letters, in the room that a line has above these.
+  const small = own ? fontOf(own) : { ...font, size: Math.round(size / 2) }, ascent = ASCENT * small.size;
+  const height = Math.max(0, ascent - Math.max(0, line.ascent - ASCENT * size));
   const readings = runs.map(([first, from, count], i) => ({ from, to: from + count, text: inScript(text.slice(first, runs[i + 1]?.[0]), type) }));
   const write = (text: string, x: number): Item => ({ type: 'text', x, y: ascent, text, font: small, fill, width: fonts.width(text, small) });
 
@@ -42,7 +42,7 @@ export function soundsOf(xml: string, { font, line, text: { size, fill } }: Look
   };
 }
 
-const SQUARE = 0.88;                       // of the size of letters: how much of their square is above the baseline
+const ASCENT = 0.85;                       // how far Japanese letters reach above the baseline, of their size
 
 // ---- the numbers of files: ST_PhoneticType, ST_PhoneticAlignment ----
 

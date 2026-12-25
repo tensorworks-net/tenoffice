@@ -113,11 +113,13 @@ function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: 
         return;
       }
       const inner = new Flow(waiting.take());
+      reader.column(k);
       reader.blocks(inner, lines, depth);
       made.push({ props: { ...cell, width: cell.width ?? width, ...(span > 1 && { span }) } as CellProps, content: inner.finish() });
     });
     return { props: rowProps(raw, parts, props, first, i, { left, right, grid }), cells: made };
   });
+  reader.column();
   for (const { embed, props } of waiting.take()) flow.marker(embed!, props);
   return { type: 'table', block: true, props: first, columns: grid.slice(1).map((edge, i) => (edge - grid[i]!) / 20), rows: rowsOfTable };
 }

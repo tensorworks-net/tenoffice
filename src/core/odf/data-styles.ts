@@ -60,7 +60,7 @@ function textCode(element: XmlElement, plain: RegExp): string {
   const text = textContent(element), widths = element.attributes['loext:blank-width-char'];
   if (!widths) return quote(text, plain);
   let out = '', at = 0;
-  for (const [, character = ' ', place] of widths.matchAll(/([^])(\d*)(?:_|$)/g)) {
+  for (const [, character = ' ', place] of widths.matchAll(/([^])(\d{0,9})(?:_|$)/g)) {
     const from = Number(place || 0);
     out += `${quote(text.slice(at, from), plain)}_${character}`;
     at = from + (isWide(character) && text[from + 1] === ' ' ? 2 : 1);
@@ -143,7 +143,7 @@ function sectionCode(style: XmlElement): string {
 interface Condition { readonly operator: string; readonly value: number }
 
 const parseCondition = (text: string | undefined): Condition | undefined => {
-  const match = /^\s*(?:value\(\))?\s*(<=|>=|!=|<>|<|>|=)\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*$/i.exec(text ?? '');
+  const match = /^\s*(?:value\(\)\s*)?(<=|>=|!=|<>|<|>|=)\s*(-?[\d.]+(?:e[+-]?\d+)?)\s*$/i.exec(text ?? '');
   return match ? { operator: match[1] === '!=' ? '<>' : match[1]!, value: Number(match[2]) } : undefined;
 };
 const is = (condition: Condition | undefined, operator: string): boolean => condition?.operator === operator && condition.value === 0;
@@ -181,7 +181,7 @@ interface Parsed {
 }
 
 const SECTION = /(?:"[^"]*(?:"|$)|\[[^\]]*(?:\]|$)|[\\_*][^]|[^;])*/y;
-const TOKEN = /"([^"]*)(?:"|$)|\\([^])|_([^])|\*([^])|\[([^\]]*)\]|(general)|(am\/pm|a\/p)|(e[+-])|(y+|m+|d+|h+|s+|e+|g+|b+|aaaa?)|([0#?])|\/([1-9]\d*)|([.,%/@])|([^])/giu;
+const TOKEN = /"([^"]*)(?:"|$)|\\([^])|_([^])|\*([^])|\[([^\]]{0,255})\]|(general)|(am\/pm|a\/p)|(e[+-])|(y+|m+|d+|h+|s+|e+|g+|b+|aaaa?)|([0#?])|\/([1-9]\d*)|([.,%/@])|([^])/giu;
 
 export function splitCode(code: string): string[] {
   const sections: string[] = [];

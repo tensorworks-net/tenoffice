@@ -59,12 +59,13 @@ const OF_LANGUAGE: readonly (readonly [names: RegExp, families: ReturnType<typeo
   [/mincho|gothic|meiryo|明朝|ゴシック|hiragino|メイリオ|CJK JP/i, JAPANESE], [/ming|jheng|kai-sb|明體|CJK TC/i, TRADITIONAL],
   [/malgun|batang|gulim|dotum|gungsuh|바탕|굴림|돋움|맑은|CJK KR/i, KOREAN],
 ];
+const OF_ONE_LANGUAGE = /[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u;
 const EAST_ASIAN = new Set([JAPANESE, CHINESE, TRADITIONAL, KOREAN]);
 
 export function fallbackFamilies(code: number, kind: FontKind = 'sans', family = ''): readonly string[] {
   const which = kind === 'serif' ? 1 : 0;
   let script = OF_SCRIPT.find(([first, last]) => code >= first && code <= last)?.[2];
-  if (script && EAST_ASIAN.has(script)) script = OF_LANGUAGE.find(([names]) => names.test(family))?.[1] ?? script;
+  if (script && EAST_ASIAN.has(script) && !OF_ONE_LANGUAGE.test(String.fromCodePoint(code))) script = OF_LANGUAGE.find(([names]) => names.test(family))?.[1] ?? script;
   if (script === ARABIC && SANS_IN_ARABIC.test(family)) script = ARABIC_SANS;
   return [...(script?.[which] ?? []), ...GENERAL[which], ...LAST];
 }

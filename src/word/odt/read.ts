@@ -56,7 +56,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({
-    file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own) => new TextReader(input(part)).shapeText(element, style, own),
+    file, media, warn, shared, styles: part === 'content' ? content : master, look: looks[part], id, text: (element, style, own, width) => new TextReader(input(part)).shapeText(element, style, own, width),
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;

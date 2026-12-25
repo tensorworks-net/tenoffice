@@ -129,11 +129,11 @@ function valueAt(
   const value = grid.cell(row, column)?.value;
   return typeof value === 'object' && !('error' in value) ? plainText(value) : value;
 }
-const isSame = (a: unknown, b: unknown): boolean =>
-  (a ?? '') === (b ?? '') ||
-  equal(a, b) ||
-  (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)));
-const said = (line: PivotLine | undefined): string => JSON.stringify(line)?.slice(0, 80) ?? 'none';
+function isSame(a: unknown, b: unknown): boolean {
+  if ((a ?? '') === (b ?? '') || equal(a, b)) return true;
+  return typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+}
+function said(line: PivotLine | undefined): string { return JSON.stringify(line)?.slice(0, 80) ?? 'none'; }
 
 // What the command changes that needs no change. It goes by the records alone, for the cells may have changed since.
 async function changes(workbook: Workbook, calculation: Calculation): Promise<string | undefined> {

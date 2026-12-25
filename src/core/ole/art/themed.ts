@@ -6,10 +6,12 @@ import type { Theme } from '../../drawing/theme.ts';
 
 type SchemeColor = Color & { readonly theme: ThemeColorName };
 
-// The same with other colors in the place of those that a theme gives.
+// The same with other colors in the place of those that a theme gives. Diagrams stay: their colors are in files of their own, and
+// a diagram that is not what these say counts as edited.
 function replaced<T>(value: T, by: (color: SchemeColor) => Color): T {
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) return value.map((each: unknown) => replaced(each, by)) as T;
+  if ('type' in value && value.type === 'diagram') return value;
   if ('theme' in value && typeof value.theme === 'string') return by(value as unknown as SchemeColor) as T;
   return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, replaced(each, by)])) as T;
 }

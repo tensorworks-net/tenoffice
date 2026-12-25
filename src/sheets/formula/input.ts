@@ -20,18 +20,18 @@ const monthNumber = (name: string): number | undefined => {
 const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
 
 export function readNumber(text: string, date1904 = false): NumberInput | undefined {
-  const trimmed = text.replace(/^[ \u3000]+|[ \u3000]+$/g, '');
+  const trimmed = text.replace(/^[ \u3000]+|(?<![ \u3000])[ \u3000]+$/g, '');
   if (trimmed === '') return undefined;
-  const plain = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
+  const plain = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
   if (plain) {
     const value = Number(trimmed);
     return Number.isFinite(value) ? (/e/i.test(trimmed) ? { value, format: '0.00E+00' } : { value }) : undefined;
   }
   if (!/\d/.test(trimmed)) return undefined;
-  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed.replace(/ *([-/:]) */g, '$1'), date1904);
+  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed.replace(/(?:(?<! ) +)?([-/:]) */g, '$1'), date1904);
 }
 
-const FORMATTED = /^(?<sign>[+-]?)\s*(?<open>\()?\s*(?<currency>[$€£¥])?\s*(?<inner>[+-]?)\s*(?<number>(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*(?<after>[€])?\s*(?<percent>%)?\s*(?<close>\))?$/i;
+const FORMATTED = /^(?<sign>[+-]?)\s*(?:(?<open>\()\s*)?(?:(?<currency>[$€£¥])\s*)?(?:(?<inner>[+-])\s*)?(?!\s)(?<number>(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*(?:(?<after>[€])\s*)?(?:(?<percent>%)\s*)?(?<close>\))?$/i;
 
 function readFormatted(text: string): NumberInput | undefined {
   const parts = (text.startsWith('%') ? `${text.slice(1)}%` : text).match(FORMATTED)?.groups;

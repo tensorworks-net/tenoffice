@@ -46,13 +46,13 @@ const shift = (left: boolean) => fn([number, integer], (value, count) => {
 
 interface Complex { readonly re: number; readonly im: number; readonly unit?: 'i' | 'j' }
 
-const COMPLEX = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)?(?:([+-]?(?:(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)?)([ij]))?$/i;
+const COMPLEX = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)?(?:([+-](?:(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)?)([ij]))?$/i;
 function readComplex(value: Value): Complex | CellError {
   if (typeof value === 'number') return { re: value, im: 0 };
   if (value === null) return { re: 0, im: 0 };
   if (typeof value !== 'string') return isError(value) ? value : VALUE;
   // '3i' could be read as 3 and a missing part.
-  const alone = value.match(/^([+-]?(?:\d+\.?\d*|\.\d+)?(?:e[+-]?\d+)?)([ij])$/);
+  const alone = value.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)?(?:e[+-]?\d+)?)([ij])$/);
   const [, re, im, unit] = alone ? ['', undefined, alone[1], alone[2]] : value.match(COMPLEX) ?? [];
   if (re === undefined && unit === undefined) return NUM;
   if (re !== undefined && im !== undefined && !/^[+-]/.test(im)) return NUM;

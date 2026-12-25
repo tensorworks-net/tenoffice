@@ -11,8 +11,8 @@ import { FAMILIES, HORIZONTAL, LINE_OF, LINES, PATTERNS, turned, VERTICAL } from
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 // Some leave the prefix out, which Excel does not mind.
-export const said = (element: XmlElement | undefined, name: string): string | undefined =>
-  element?.attributes[`ss:${name}`] ?? entryOf(element?.attributes, name);
+export const said = (element: XmlElement | undefined, name: string, prefix = 'ss'): string | undefined =>
+  element?.attributes[`${prefix}:${name}`] ?? entryOf(element?.attributes, name);
 export const isTrue = (value: string | undefined): boolean | undefined =>
   value === undefined ? undefined : /^(?:1|true)$/i.test(value.trim());
 const numberOf = (value: string | undefined): number | undefined => {

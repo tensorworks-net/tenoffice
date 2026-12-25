@@ -40,19 +40,25 @@ const note = (problem: string, example: string): void => {
   else found.set(problem, { count: 1, example });
 };
 // Without the places and names, and which sheet it is in.
-const PLACES = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g;
+const PLACES = /\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+(:\d+)?|"[^"]*"/g;
 const general = (problem: string): string => problem.replace(PLACES, '#').replace(/#( #)+/g, '#').replace(/^.*?: /, '').slice(0, 100);
+
+// What a cell can hold, of what was read.
+const kept = (value: Cell['value']): unknown => {
+  const plain = plainValue(value);
+  return typeof plain === 'string' ? plain.slice(0, 32_767) : plain;
+};
 
 // Values and formulas that a file did not keep. Of rich text only what it says: what its cell gives it is written out for
 // each part.
 function* lost(before: Workbook, after: Workbook): Generator<string> {
   for (const [i, { name, grid, type }] of before.sheets.entries()) {
-    if (type === 'chartsheet') continue;   // it has no cells in a file
+    if (type === 'chartsheet' || type === 'dialog') continue; // it has no cells in a file
     const now = after.sheets[i]?.grid;
     if (!now) yield `${name}: there is no such sheet`;
     else for (const [row, column, { value, formula }] of grid.cells()) {
       const cell = now.cell(row, column);
-      if (formula !== cell?.formula || (formula === undefined && !equal(plainValue(value), plainValue(cell?.value)))) {
+      if (formula !== cell?.formula || (formula === undefined && !equal(kept(value), plainValue(cell?.value)))) {
         const [was, is] = [formula ?? value, cell?.formula ?? cell?.value].map((one) => JSON.stringify(one)?.slice(0, 60));
         yield `${name}: ${cellName(row, column)} was ${was}, is ${is}`;
         break;

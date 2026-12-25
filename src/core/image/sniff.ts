@@ -158,7 +158,7 @@ function eps(data: Uint8Array): Partial<PictureInfo> {
 // ---- SVG: text, so in any encoding, and after any comments ----
 
 const svgText = (data: Uint8Array): string => new TextDecoder(data[0] === 0xff || data[1] === 0 ? 'utf-16le' : data[0] === 0xfe ? 'utf-16be' : 'utf-8').decode(data.subarray(0, 1 << 16));
-const SVG = /^\ufeff?\s*(?:<\?[^>]*>\s*|<!--[^]*?-->\s*|<!DOCTYPE[^[>]*(?:\[[^\]]*\])?\s*>\s*)*<(?:\w+:)?svg\b([^>]*)/;
+const SVG = /^\ufeff?\s*(?:<\?[^>]*>\s*|<!--(?:(?!-->)[^])*-->\s*|<!DOCTYPE[^[>]*(?:\[[^\]]*\]\s*)?>\s*)*<(?:\w+:)?svg\b([^>]*)/;
 
 function isSvg(data: Uint8Array): boolean {
   let first = 0;

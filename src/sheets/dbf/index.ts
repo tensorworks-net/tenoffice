@@ -104,7 +104,7 @@ function readField(
     return day ? number(day - UNIX_EPOCH_JULIAN + UNIX_EPOCH_SERIAL + milliseconds / 86_400_000) : undefined;
   }
   if ('MGP0'.includes(type)) return undefined;
-  const text = read(at, at + length).replace(/[\0 ]+$/, '');
+  const text = read(at, at + length).replace(/(?<![\0 ])[\0 ]+$/, '');
   if (!text.trim()) return undefined;
   if (type === 'N' || type === 'F') {
     const value = Number(text.trim().replace(',', '.'));

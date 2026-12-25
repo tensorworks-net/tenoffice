@@ -94,16 +94,25 @@ function perform(value: unknown, op: Op): unknown {
 export const applyAll = <T>(document: T, ops: readonly Op[], before?: (value: unknown, op: Op) => void): T => performAll(document, ops, 0, before) as T;
 
 function performAll(value: unknown, ops: readonly Op[], depth: number, before: ((value: unknown, op: Op) => void) | undefined): unknown {
+  let own: unknown[] | undefined; // the value, if it is a list that was copied here: further items can go right into it
   for (let i = 0; i < ops.length; ) {
     const op = ops[i]!, { path } = op, first = i++;
     if (path.length === depth) {
       before?.(value, op);
       value = perform(value, op);
+      own = undefined;
       continue;
     }
     while (i < ops.length && ops[i]!.path.length > depth && ops[i]!.path[depth] === path[depth]) i++;
     const run = ops.slice(first, i);
-    value = updateChild(value, path, depth, (child) => performAll(child, run, depth + 1, before));
+    const key = path[depth]!, change = (child: unknown): unknown => performAll(child, run, depth + 1, before);
+    if (own && typeof key === 'number' && key >= 0 && key < own.length) {
+      own[key] = change(own[key]);
+      continue;
+    }
+    const changed = updateChild(value, path, depth, change);
+    if (Array.isArray(changed) && changed !== value) own = changed;
+    value = changed;
   }
   return value;
 }

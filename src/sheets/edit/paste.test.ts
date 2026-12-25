@@ -153,7 +153,8 @@ describe('moving', () => {
   });
   test('over a part of merged cells takes them apart', () => {
     expect(after(book, moveCells(book, at('C1'), at('B2'))).sheets[0]!.merges).toEqual([]);
-    const link = { url: 'https://example.com' }, linked = workbook([sheet('S', { A1: 1 }, { links: [{ range: 'A1', link }, { range: 'C1:E1', link }] })]);
+    const link = { url: 'https://example.com' };
+    const linked = workbook([sheet('S', { A1: 1 }, { links: [{ range: 'A1', link }, { range: 'C1:E1', link }] })]);
     expect(after(linked, moveCells(linked, at('A1'), at('D1'))).sheets[0]!.links!.map(({ range }) => range)).toEqual(['D1', 'C1', 'E1']);
     expect(moveCells(book, at('A2'), at('F1')).ops).toEqual([]);
   });

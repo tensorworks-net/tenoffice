@@ -30,12 +30,12 @@ export function generalText(value: number, width = 11): string | undefined {
   // Very small numbers are written out only if that shows all their digits.
   if (power < width && (power >= -4 || shortest(value).length - power <= width - 1)) {
     const { whole, fraction } = toDecimal(value, 0, Math.max(0, Math.min(width - Math.max(power, 0) - 2, 14 - power)));
-    const text = (whole || '0') + (/[1-9]/.test(fraction) ? `.${fraction.replace(/0+$/, '')}` : '');
+    const text = (whole || '0') + (/[1-9]/.test(fraction) ? `.${fraction.replace(/(?<!0)0+$/, '')}` : '');
     if (text !== '0' && text.length <= width) return sign + text;
   }
   const places = Math.max(0, Math.min(5, width - (Math.abs(power) > 99 ? 7 : 6)));
   const [mantissa, exponent] = Math.abs(value).toExponential(places).split('e') as [string, string];
-  const text = `${mantissa.replace(/\.0*$|(\.\d*?)0+$/, '$1')}E${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
+  const text = `${mantissa.replace(/\.0*$|(\.\d*?)(?<!0)0+$/, '$1')}E${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
   return text.length <= width ? sign + text : power < 0 ? '0' : undefined;
 }
 

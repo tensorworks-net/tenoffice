@@ -24,7 +24,7 @@ import { quoted } from './csv/fields.ts';
 import { internFormat, NORMAL } from './format.ts';
 import { EMPTY_GRID, type CellRange, type Grid } from './grid.ts';
 import type {
-  ConditionalFormat, ConditionalRule, DefinedName, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable, Validation,
+  ConditionalFormat, ConditionalRule, DefinedName, NamedStyle, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable, Validation,
   Workbook,
 } from './model.ts';
 import { nameProblem } from './names.ts';
@@ -85,71 +85,45 @@ export interface NewPage extends Omit<PageSetup, 'paper' | 'margins'> {
   readonly footer?: string;
 }
 
-export function createWorkbook({
-  sheets: given = [{ name: 'Sheet1' }],
-  names = {},
-  styles,
-  ...rest
-}: NewWorkbook = {}): Workbook {
+export function createWorkbook({ sheets: given = [{ name: 'Sheet1' }], names = {}, styles, ...rest }: NewWorkbook = {}): Workbook {
   if (!given.length) throw new RangeError('A workbook needs a sheet');
-  const composed = given.map((sheet) => compose(sheet, rest.calculation?.date1904)),
-    used = new Set(composed.flatMap(({ cells }) => [...(cells?.styles ?? [])]));
   given.forEach(({ name }, i) => {
-    if (
-      sheetName(
-        name,
-        given.slice(0, i).map((other) => other.name),
-      ) !== name
-    )
-      throw new RangeError(`A sheet cannot be called '${name}': see sheetName`);
+    const others = given.slice(0, i).map((other) => other.name);
+    if (sheetName(name, others) !== name) throw new RangeError(`A sheet cannot be called '${name}': see sheetName`);
   });
-  const all = {
-    [NORMAL]: NORMAL_STYLE,
-    ...Object.fromEntries(
-      [...used].flatMap((name) => (entryOf(BUILT_IN_STYLES, name) ? [[name, entryOf(BUILT_IN_STYLES, name)]] : [])),
-    ),
-    ...styles,
-  };
-  for (const name of used) if (!Object.hasOwn(all, name)) throw new RangeError(`There is no style '${name}'`);
-  const idOf = freeIds(composed.map(({ sheet }) => sheet.id)),
-    tableIdOf = freeIds(composed.flatMap(({ sheet }) => sheet.tables?.map(({ id }) => id) ?? []));
+  const composed = given.map((sheet) => compose(sheet, rest.calculation?.date1904));
+  const idOf = freeIds(composed.map(({ sheet }) => sheet.id));
+  const tableIdOf = freeIds(composed.flatMap(({ sheet }) => sheet.tables?.map(({ id }) => id) ?? []));
   const workbook: Workbook = {
-    kind: 'sheets', theme: OFFICE_THEME,
-    calculation: {},
-    media: {},
-    properties: {},
-    ...rest,
-    styles: all, names: [],
+    kind: 'sheets', theme: OFFICE_THEME, calculation: {}, media: {}, properties: {}, ...rest, names: [],
+    styles: stylesFor(new Set(composed.flatMap(({ cells }) => [...(cells?.styles ?? [])])), styles),
     sheets: composed.map(({ sheet, cells }) => {
-      const tables = [...(sheet.tables ?? []), ...(cells?.tables ?? [])].map((table): SheetTable => ({
-        ...table,
-        id: tableIdOf((table as Partial<SheetTable>).id),
-      }));
+      const made: readonly (Omit<SheetTable, 'id'> & { readonly id?: string })[] = [...(sheet.tables ?? []), ...(cells?.tables ?? [])];
+      const tables = made.map((table) => ({ ...table, id: tableIdOf(table.id) }));
       return { ...sheet, id: idOf(sheet.id), ...(tables.length && { tables }) };
     }),
   };
   // From here on places can be found.
-  return withNames(
-    withPivots(
-      {
-        ...workbook,
-        sheets: workbook.sheets.map((sheet, i) => {
-          const { conditions, validations, charts } = given[i]!,
-            drawings = charts?.map((chart, n) => drawingOf(workbook, i, chart, (sheet.drawings?.length ?? 0) + n));
-          return {
-            ...sheet,
-            ...(drawings?.length && { drawings: [...(sheet.drawings ?? []), ...drawings] }),
-            ...(conditions && { conditions: conditions.map((condition, n) => conditionOf(workbook, i, condition, n + 1)) }),
-            ...(validations && { validations: validations.map((validation) => validationOf(workbook, i, validation)) }),
-          };
-        }),
-      },
-      given,
-    ),
-    given,
-    composed.map(({ cells }) => cells?.names ?? []),
-    names,
-  );
+  const whole = withPivots({ ...workbook, sheets: workbook.sheets.map((sheet, i) => withBelongings(workbook, sheet, i, given[i]!)) }, given);
+  return withNames(whole, given, composed.map(({ cells }) => cells?.names ?? []), names);
+}
+
+function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { conditions, validations, charts }: NewSheet): Sheet {
+  const { drawings = [] } = sheet;
+  return {
+    ...sheet,
+    ...(charts?.length && { drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, drawings.length + i))] }),
+    ...(conditions && { conditions: conditions.map((condition, i) => conditionOf(workbook, index, condition, i + 1)) }),
+    ...(validations && { validations: validations.map((validation) => validationOf(workbook, index, validation)) }),
+  };
+}
+
+// The styles that are used, of those that Excel offers, and those of the workbook.
+function stylesFor(used: ReadonlySet<string>, own: Workbook['styles'] = {}): Workbook['styles'] {
+  const usual = [...used].flatMap((name): [string, NamedStyle][] => { const style = entryOf(BUILT_IN_STYLES, name); return style ? [[name, style]] : []; });
+  const all = { [NORMAL]: NORMAL_STYLE, ...Object.fromEntries(usual), ...own };
+  for (const name of used) if (!Object.hasOwn(all, name)) throw new RangeError(`There is no style '${name}'`);
+  return all;
 }
 
 // Sheets of other workbooks may be among the given ones, with ids that others have too: the first one keeps it.
@@ -173,13 +147,8 @@ const FORBIDDEN = /[\\/?*[\]:]/g, LONGEST = 31;
 
 // A name that a sheet can have beside `others`: without what Excel does not allow, not too long, and not there yet.
 export function sheetName(wanted: string, others: readonly string[] = []): string {
-  const taken = new Set(others.map((name) => name.toLowerCase())),
-    base =
-      wanted
-        .replace(FORBIDDEN, ' ')
-        .replace(/^'+|'+$/g, '')
-        .trim()
-        .slice(0, LONGEST) || 'Sheet';
+  const taken = new Set(others.map((name) => name.toLowerCase()));
+  const base = wanted.replace(FORBIDDEN, ' ').replace(/^'+|(?<!')'+$/g, '').trim().slice(0, LONGEST) || 'Sheet';
   let name = base;
   for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, LONGEST - String(i).length - 3)} (${i})`;
   return name;
@@ -231,7 +200,7 @@ function noPlace(text: string): never {
 
 // ---- places ----
 
-const PART = /(?:(?:'(?:[^']|'')*'|[^\s,'[\]!]+)!)?(?:[^\s,'[\]]*\[(?:[^[\]]|\[[^\]]*\])*\]|[^\s,'[\]]+)/g;
+const PART = /(?:(?:(?<!')'(?:[^']|'')*'|[^\s,'[\]!]+)!)?(?:[^\s,'[\]]*\[(?:[^[\]]|\[[^[\]]*\])*\]|[^\s,'[\]]+)/g;
 const TABLE = /^([^[\]]+)(?:\[(?:([^[\]]+)|\[([^\]]+)\]:\[([^\]]+)\])\])?$/;
 
 interface Places { readonly sheet: number; readonly ranges: readonly CellRange[] }
@@ -286,11 +255,7 @@ function conditionOf(
 }
 
 // The choices of a list that are written out: a formula for a validation of the type 'list'.
-export const listOf = (items: readonly string[]): string =>
-  `"${items
-    .map((item) => quoted(item, ','))
-    .join(',')
-    .replaceAll('"', '""')}"`;
+export const listOf = (items: readonly string[]): string => `"${items.map((item) => quoted(item, ',')).join(',').replaceAll('"', '""')}"`;
 
 const LONGEST_LIST = 255;
 
@@ -298,10 +263,10 @@ function validationOf(
   workbook: Workbook, sheet: number,
   { ranges, type, operator = 'between', formulas, list, error, prompt, allowBlank = true, ...rest }: NewValidation,
 ): Validation {
-  const written =
-    list === undefined ? undefined : typeof list === 'string' ? fixed(workbook, placesOf(workbook, list, sheet)) : listOf(list);
-  if (typeof list === 'object' && written!.length > LONGEST_LIST + 2)
+  const written = typeof list === 'string' ? fixed(workbook, placesOf(workbook, list, sheet)) : list && listOf(list);
+  if (typeof list === 'object' && written!.length > LONGEST_LIST + 2) {
     throw new RangeError('This list is too long to be written out: put it into cells, and say where');
+  }
   return {
     ...rest,
     ranges: rangesName(ownRanges(workbook, sheet, ranges)),
@@ -346,24 +311,24 @@ function drawingOf(
 
 // ---- pivot tables ----
 
-const withPivots = (workbook: Workbook, given: readonly NewSheet[]): Workbook =>
-  given.reduce(
-    (all, { pivots = [] }, index) =>
-      pivots.reduce((whole, wanted) => {
-        const add = (pivot: PivotTable): Workbook['sheets'] =>
-          whole.sheets.map((sheet, i) => (i === index ? { ...sheet, pivots: [...(sheet.pivots ?? []), pivot] } : sheet));
-        if ('range' in wanted) return { ...whole, sheets: add(wanted) };
-        const place = sourcePlace(whole, wanted.source, index) ?? noPlace(wanted.source),
-          number = String(Object.keys(whole.pivotCaches ?? {}).length + 1);
-        const { key, cache, fields, pivot } = makePivot(whole, wanted, place, () => readSource(whole, place), number);
-        return {
-          ...whole,
-          sheets: add({ ...pivot, range: wanted.at }),
-          pivotCaches: { ...whole.pivotCaches, [key]: { ...cache, fields } },
-        };
-      }, all),
-    workbook,
-  );
+function withPivots(workbook: Workbook, given: readonly NewSheet[]): Workbook {
+  given.forEach(({ pivots = [] }, index) => {
+    for (const wanted of pivots) {
+      const whole = workbook, { pivotCaches = {} } = whole;
+      let pivot: PivotTable, caches = pivotCaches;
+      if ('range' in wanted) pivot = wanted;
+      else {
+        const place = sourcePlace(whole, wanted.source, index) ?? noPlace(wanted.source);
+        const { key, cache, fields, pivot: made } = makePivot(whole, wanted, place, () => readSource(whole, place), String(Object.keys(pivotCaches).length + 1));
+        pivot = { ...made, range: wanted.at };
+        caches = { ...pivotCaches, [key]: { ...cache, fields } };
+      }
+      const sheets = whole.sheets.map((sheet, i) => (i === index ? { ...sheet, pivots: [...(sheet.pivots ?? []), pivot] } : sheet));
+      workbook = { ...whole, sheets, ...(caches !== pivotCaches && { pivotCaches: caches }) };
+    }
+  });
+  return workbook;
+}
 
 // ---- pages ----
 
@@ -389,19 +354,16 @@ function withNames(
   ofCells: readonly SheetComposer['names'][],
   wanted: NonNullable<NewWorkbook['names']>,
 ): Workbook {
-  const names: DefinedName[] = Array.isArray(wanted) ? [...(wanted as readonly DefinedName[])] : [];
+  const names: DefinedName[] = isListOfNames(wanted) ? [...wanted] : [];
   const add = (name: string, formula: string): void => {
     const problem = nameProblem({ ...workbook, names }, name);
     if (problem) throw new RangeError(problem === 'taken' ? `There is more than one '${name}'` : `'${name}' cannot be a name`);
     names.push({ name, formula });
   };
   ofCells.forEach((list, sheet) => {
-    for (const { name, row, column } of list)
-      add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
+    for (const { name, row, column } of list) add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
   });
-  if (!Array.isArray(wanted))
-    for (const [name, formula] of Object.entries(wanted as Readonly<Record<string, string>>))
-      add(name, nameFormula(workbook, formula));
+  if (!isListOfNames(wanted)) for (const [name, formula] of Object.entries(wanted)) add(name, nameFormula(workbook, formula));
   given.forEach(({ printArea, printTitles }, sheet) => {
     const { id } = workbook.sheets[sheet]!,
       own = (text: string): string => fixed(workbook, { sheet, ranges: ownRanges(workbook, sheet, text) });
@@ -410,6 +372,8 @@ function withNames(
   });
   return names.length ? { ...workbook, names } : workbook;
 }
+
+const isListOfNames = (names: NonNullable<NewWorkbook['names']>): names is readonly DefinedName[] => Array.isArray(names);
 
 // A place in a name is one that stays, whether it has a $ or not, and on the first sheet unless it says another.
 function nameFormula(workbook: Workbook, formula: string): string {

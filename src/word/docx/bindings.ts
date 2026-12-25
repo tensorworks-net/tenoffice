@@ -32,7 +32,7 @@ const STEP = /\/(@)?(?:([^\s/@:[\]()'"=*|]+):)?([^\s/@:[\]()'"=*|]+)(?:\[(\d+)\]
 
 // The part of XPath that Word itself writes: names one after the other, with positions. Undefined for any other.
 function parsePath({ path, prefixes = '' }: Binding): Path | undefined {
-  const uris = new Map([...prefixes.matchAll(/xmlns:([^\s=]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)].map(([, prefix, single, double]) => [prefix, single ?? double ?? '']));
+  const uris = new Map([...prefixes.matchAll(/\bxmlns:([^\s=:]+)\s*=\s*(?:'([^']*)'|"([^"]*)")/g)].map(([, prefix, single, double]) => [prefix, single ?? double ?? '']));
   const anywhere = path.startsWith('//'), wanted = path.slice(anywhere ? 1 : 0).trim().replace(/\/text\(\)(\[1\])?$/, ''), steps: Step[] = [];
   STEP.lastIndex = 0;
   for (let end = 0; end < wanted.length; end = STEP.lastIndex) {

@@ -12,7 +12,7 @@ import {
   child, isElement, parseXml, serialize, serializeWithin, writeXml, xml, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { DefinedName, ErrorCode, PivotTable, Sheet, Workbook } from '../model.ts';
+import type { DefinedName, PivotTable, Sheet, Workbook } from '../model.ts';
 import { resolveFormat } from '../format.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
@@ -46,7 +46,7 @@ export interface SharedString {
   readonly phonetics?: string;
 }
 
-export const XML_TARGET: PartTarget = {
+const XML_TARGET: PartTarget = {
   extension: 'xml',
   read: (file, part) => file.xml(part),
   put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: 'x' })),

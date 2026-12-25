@@ -48,7 +48,7 @@ export const FIELD: Fields<PivotField> = {
   subtotalCaption: ['subtotalCaption', text],
   blankLine: ['insertBlankRow', flag],
 };
-export const ONE_PAGE_ITEM = 'item', NEXT = 1_048_829, PREVIOUS = 1_048_828;
+export const NEXT = 1_048_829, PREVIOUS = 1_048_828; // items that shares are of
 
 // Without the format that says nothing.
 const ownCode = (id: string | undefined, codeOf: (id: number) => string | undefined): string | undefined => {
@@ -77,7 +77,7 @@ export function readPivotTable(
   const filters = [...elements(child(root, 'x:filters'), 'x:filter')],
     style = child(root, 'x:pivotTableStyleInfo');
   for (const page of elements(child(root, 'x:pageFields'), 'x:pageField'))
-    known[Number(attribute(page, 'fld'))]?.select(attribute(page, ONE_PAGE_ITEM));
+    known[Number(attribute(page, 'fld'))]?.select(attribute(page, 'item'));
   for (const filter of filters) known[Number(attribute(filter, 'fld'))]?.filter(filter);
 
   const shown: Record<string, PivotField> = {};
@@ -344,7 +344,7 @@ const without = (attributes: Readonly<Record<string, string>>, names: readonly s
   Object.fromEntries(Object.entries(attributes).filter(([name]) => !names.includes(name)));
 
 // Without the reference to its records, which the model has beside it.
-export const withoutRecords = (root: XmlElement): XmlElement => ({ ...root, attributes: without(root.attributes, ['r:id']) });
+const withoutRecords = (root: XmlElement): XmlElement => ({ ...root, attributes: without(root.attributes, ['r:id']) });
 
 export function readPivotCache(
   root: XmlElement,
@@ -423,7 +423,7 @@ function readGroup(element: XmlElement, index: number, date1904: boolean): Pivot
   };
 }
 
-export function readItem({ name, attributes: { v = '' } }: XmlElement, date1904: boolean): PivotValue[] {
+function readItem({ name, attributes: { v = '' } }: XmlElement, date1904: boolean): PivotValue[] {
   switch (name) {
     case 'x:m': return [null];
     case 'x:n': return [Number(v)];

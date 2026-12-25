@@ -8,7 +8,7 @@ export function splitAddresses(text: string | undefined): string[] {
 }
 
 const unquote = (name: string): string => (name.startsWith("'") ? name.slice(1, -1).replaceAll("''", "'") : name);
-export const quoteSheet = (name: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) && !/^[A-Za-z]{1,3}\d+$|^R\d*C?\d*$|^C\d*$/i.test(name) ? name : `'${name.replaceAll("'", "''")}'`);
+export const quoteSheet = (name: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) && !/^[A-Za-z]{1,3}\d+$|^R\d*(?:C\d*)?$|^C\d*$/i.test(name) ? name : `'${name.replaceAll("'", "''")}'`);
 
 export interface CellAddress {
   readonly sheet?: string;

@@ -166,7 +166,7 @@ function toGlyphs(font: Shapeable, text: string, start: number, { rules }: Scrip
     let code = text.codePointAt(i)!;
     const cluster = start + i;
     if (code > 0xffff) i++;
-    if (code < 0x300 && !(text.charCodeAt(i + 1) >= 0x300)) {  // by far the most
+    if (code < 0x300 && !(text.charCodeAt(i + 1) >= 0x300) && (code < 0xc0 || font.glyph(code))) {  // by far the most
       if (rtl) { const mirror = mirrored(code); if (mirror !== code && font.glyph(mirror)) code = mirror; }
       add(code, cluster);
       continue;

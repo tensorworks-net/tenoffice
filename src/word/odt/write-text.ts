@@ -97,8 +97,9 @@ export class TextWriter {
   #paragraphs(blocks: readonly Block[], at: number): number {
     const block = blocks[at] as Paragraph, index = findIndex(blocks, at);
     if (index) return this.#index(blocks, at, index);
+    // In a cell paragraphs stay in the text, whatever they say of a frame, as in Word: it writes the place of a floating table into them.
     const frame = frameOf(block.props), next = blocks[at + 1];
-    if (frame && !frame.dropCap) {
+    if (frame && !frame.dropCap && !this.#target.inCell) {
       let end = at + 1;
       for (let other = blocks[end]; isParagraph(other) && equal(other.props.frame, frame); other = blocks[++end]);
       this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => {
@@ -219,7 +220,7 @@ export class TextWriter {
   // ---- what stands apart ----
 
   #table(table: Table): void {
-    const { floating } = table.props, deleted = table.rows.length ? table.rows[0]!.props.deleted : undefined, write = (text: RichText, target: OdtTarget, place: Place): XmlElement[] => writeStory(text, target, place);
+    const { floating } = table.props, deleted = table.rows.length ? table.rows[0]!.props.deleted : undefined, write = (text: RichText, target: OdtTarget, place: Place): XmlElement[] => writeStory(text, { ...target, inCell: true }, place);
     const target = { ...this.#target, marks: { open: 0 } };
     if (floating) {
       const { floating: _, ...props } = table.props, element = this.#target.changes.aside(() => writeTable({ ...table, props }, target, this.#place ?? NOWHERE, write));

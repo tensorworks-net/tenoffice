@@ -12,6 +12,7 @@ import { frameOfDrawing } from '../layout/drawings.ts';
 import { geometryOf, rangeRect, type SheetGeometry } from '../layout/geometry.ts';
 import type { CellPoint, SheetAnchor, SheetDrawing, SparklineGroup, Workbook } from '../model.ts';
 import { areaName, areaOf, cellName, parseCell } from '../refs.ts';
+import { replaceItems } from './attached.ts';
 import { regionOf } from './region.ts';
 import {
   heightOf, isIn, nothing, placesIn, selected, valuesOf, widthOf, type EditContext, type SheetCommand, type SheetSelection,
@@ -150,8 +151,7 @@ export function removeSparklines(workbook: Workbook, selection: SheetSelection):
   return {
     ops: sparklines.flatMap(({ lines }, i): Op[] => {
       if (lines.every(({ cell }) => isGone(cell))) return [{ path: ['sheets', index, 'sparklines'], at: i, remove: 1, insert: [] }];
-      const path = ['sheets', index, 'sparklines', i, 'lines'];
-      return lines.flatMap(({ cell }, at): Op[] => (isGone(cell) ? [{ path, at, remove: 1, insert: [] }] : [])).reverse();
+      return replaceItems(['sheets', index, 'sparklines', i, 'lines'], lines, ({ cell }) => (isGone(cell) ? [] : undefined));
     }).reverse(),
     selection,
   };

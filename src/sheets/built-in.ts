@@ -5,7 +5,7 @@ import type { Color, ThemeColorName } from '../core/color.ts';
 import { internFormat } from './format.ts';
 import type { CellBorder, CellFill, CellFont, CellFormat, NamedStyle } from './model.ts';
 
-export const NORMAL_FONT: CellFont = {
+const NORMAL_FONT: CellFont = {
   font: { latin: 'Calibri' },
   size: 11,
   color: { theme: 'dk1' },

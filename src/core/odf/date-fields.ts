@@ -25,7 +25,7 @@ export function fieldOfCode(code: string | undefined, usual = 'datetime1'): stri
   if (!code) return usual;
   const theirs = THEIRS.find(([one]) => one === code.toLowerCase().replaceAll(/["\\]/g, '').replace('am/pm', 'AM/PM'));
   if (theirs) return theirs.at(-1)!;
-  const plain = code.split(';')[0]!.toLowerCase().replace(/\[[^\]]*\]|"[^"]*"|\\./g, ' '), own = PARTS.map(([part]) => part.test(plain));
+  const plain = code.split(';')[0]!.toLowerCase().replace(/\[[^\]]{0,255}\]|"[^"]*"|\\./g, ' '), own = PARTS.map(([part]) => part.test(plain));
   const distance = (parts: readonly boolean[]): number => parts.reduce((sum, value, i) => sum + (value === own[i] ? 0 : PARTS[i]![1]), 0);
   return known.reduce((best, one) => (distance(one[1]) < distance(best[1]) ? one : best))[0];
 }

@@ -30,7 +30,7 @@ function heightOf({ blocks }: RichText, width: number): number {
 
 // Plain text in a box of its own, about a point or in the middle.
 export const pasteText = (document: Presentation, list: Path, text: string, options: { readonly at?: Point } = {}): Edit<DrawingSelection> =>
-  insert(document, list, stacked(document, [{ text: richText(text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').replace(/[\x00-\x08\x0c\x0e-\x1f]/g, '')) }], options.at));
+  insert(document, list, stacked(document, [{ text: richText(text.replace(/\r\n?/g, '\n').replace(/(?<!\n)\n+$/, '').replace(/[\x00-\x08\x0c\x0e-\x1f]/g, '')) }], options.at));
 
 export type Item = { readonly text: RichText } | { readonly table: TableFrame['table'] } | { readonly media: string; readonly width: number; readonly height: number; readonly description?: string };
 

@@ -17,7 +17,7 @@ export const ended = (text: string | undefined, mark = '.'): string => (!text ||
 export const quoted = (text: string | undefined, mark = '.'): string => (text ? `"${ended(text, mark)}"` : '');
 
 export const toInsertions = (line: string): Insertion[] =>
-  line.split(/(\x01[^\x02]*\x02)/).filter(Boolean).map((piece) => (piece.startsWith('\x01') ? insertion(piece.slice(1, -1), { italic: true, italicComplex: true }) : insertion(piece, {})));
+  line.split(/(\x01[^\x01\x02]*\x02)/).filter(Boolean).map((piece) => (piece.startsWith('\x01') ? insertion(piece.slice(1, -1), { italic: true, italicComplex: true }) : insertion(piece, {})));
 
 // ---- names ----
 

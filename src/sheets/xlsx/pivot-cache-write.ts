@@ -30,14 +30,8 @@ export function writePivotCache(
     return { definition: withSource(root, cache.source) };
   const source = sourceElement(cache.source);
   if (!cache.fields.length || (!root && !source)) return undefined;
-  // A table that was never worked out waits for that.
-  const isWaiting = workbook.sheets.some(({ pivots = [] }) =>
-    pivots.some(({ body, cache: key = '' }) => !body && entryOf(workbook.pivotCaches ?? {}, key)?.source === cache.source),
-  );
-  const place = sourcePlace(workbook, cache.source),
-    data = place && dataFor(cache, readSource(workbook, place));
-  const writer = new CacheWriter(cache, data, date1904, idOf),
-    old = [...elements(child(root, 'x:cacheFields'), 'x:cacheField')];
+  const place = sourcePlace(workbook, cache.source), data = place && dataFor(cache, readSource(workbook, place));
+  const writer = new CacheWriter(cache, data, date1904, idOf), old = [...elements(child(root, 'x:cacheFields'), 'x:cacheField')];
   const isSame = isKept && !data,
     records = data && xml('x:pivotCacheRecords', { count: data.count }, [...writer.records()]);
   const {
@@ -59,7 +53,7 @@ export function writePivotCache(
     {
       ...attributes,
       ...(records ? { recordCount: data.count } : { saveData: '0' }),
-      refreshOnLoad: records && !isWaiting ? undefined : '1',
+      refreshOnLoad: records && !needsRefresh(cache, workbook, old) ? undefined : '1',
     },
     child(root, 'x:cacheSource') ?? xml('x:cacheSource', { type: 'worksheet' }, source),
     isSame ? child(root, 'x:cacheFields') : fields,
@@ -68,6 +62,16 @@ export function writePivotCache(
   );
   return { definition: withSource(definition, cache.source), ...(records && { records }) };
 }
+
+// A table that was never worked out waits for that, and slicers list the items of a field, in parts that are kept as they were.
+function needsRefresh(cache: PivotCache, { sheets, pivotCaches }: Workbook, old: readonly XmlElement[]): boolean {
+  const mine = sheets.flatMap(({ pivots = [] }) => pivots).filter(({ cache: key = '' }) => entryOf(pivotCaches, key)?.source === cache.source);
+  const hasOthers = ({ name, items = [] }: PivotCacheField, i: number): boolean =>
+    mine.some(({ fields }) => entryOf(fields, name)?.sliced) && items.length !== [...elements(itemsIn(old[i]))].length;
+  return mine.some(({ body }) => !body) || cache.fields.some(hasOthers);
+}
+const itemsIn = (field: XmlElement | undefined): XmlElement | undefined => child(field, 'x:fieldGroup', 'x:groupItems') ?? child(field, 'x:sharedItems');
+
 const NEW_CACHE = { refreshedVersion: '6', minRefreshableVersion: '3', createdVersion: '6' };
 const WRITTEN = new Set(['x:cacheSource', 'x:cacheFields', 'x:calculatedItems']);
 
@@ -86,7 +90,7 @@ export function completed(cache: PivotCache, workbook: Workbook): PivotCache {
 }
 
 // Where the data is: a range, a table, or a name.
-export function sourceElement(source: string | undefined): XmlElement | undefined {
+function sourceElement(source: string | undefined): XmlElement | undefined {
   if (source === undefined) return undefined;
   const prefix = scanPrefix(source, 0), what = source.slice(prefix?.end ?? 0);
   if (prefix?.sheet.book !== undefined || !what) return undefined;
