@@ -2,9 +2,9 @@
 // world is a value that says so, never a request.
 import { toNumber } from '../coerce.ts';
 import { cellName } from '../../refs.ts';
-import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadic, variadicAt } from '../signature.ts';
-import { BLOCKED, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { pivotData } from './pivot.ts';
+import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadic, variadicAt, toolPak } from '../signature.ts';
+import { BLOCKED, errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { pivotData, pivotDataByText } from './pivot.ts';
 
 const is = (test: (value: Value) => boolean) => fn([any], test);
 const parity = (odd: boolean) => fn([any], (value) => {
@@ -12,8 +12,9 @@ const parity = (odd: boolean) => fn([any], (value) => {
   const parsed = typeof value === 'boolean' ? VALUE : toNumber(value);
   return typeof parsed === 'number' ? Math.abs(Math.trunc(parsed)) % 2 === (odd ? 1 : 0) : parsed;
 });
-const ERRORS = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA', '#SPILL!', '#CONNECT!', '#BLOCKED!', '#UNKNOWN!', '#FIELD!', '#CALC!'];
-
+const LIBREOFFICE_ERRORS: Readonly<Record<string, number>> = {
+  '#NUM!': 503, '#VALUE!': 519, '#NULL!': 521, '#CIRCULAR!': 522, '#REF!': 524, '#NAME?': 525, '#DIV/0!': 532, '#N/A': 32767,
+};
 const unavailable = (value: Value) => variadic([], raw, () => value);
 
 const first = (result: Reference | undefined, at: At) => result?.areas[0] ?? { sheet: at.sheet, top: at.row, left: at.column, bottom: at.row, right: at.column };
@@ -79,6 +80,12 @@ const INFO: Readonly<Record<string, (at: At) => Value>> = {
   system: () => 'pcdos',
 };
 
+const pivotFunction = variadicAt([raw, raw], optional(any), (at, field, where, ...pairs) => {
+  const valueOf = (result: Result): Value => { const value = dereference(result, at); return value instanceof Matrix ? value.at(0, 0) : value instanceof Lambda ? VALUE : value; };
+  if (where instanceof Reference) return pivotData(at, valueOf(field), where, pairs.map((value) => value ?? null));
+  return field instanceof Reference ? pivotDataByText(at, field, valueOf(where)) : isError(where) ? where : REF;
+});
+
 export const functions: Functions = {
   ISBLANK: fnAt([raw], (at, result) => {
     const test = (value: Value) => value === null;
@@ -97,8 +104,6 @@ export const functions: Functions = {
   ISTEXT: is((value) => typeof value === 'string'),
   ISNONTEXT: is((value) => typeof value !== 'string'),
   ISLOGICAL: is((value) => typeof value === 'boolean'),
-  ISEVEN: parity(false),
-  ISODD: parity(true),
   ISREF: fn([raw], (result) => result instanceof Reference),
   ISOMITTED: fn([raw], (result) => result === undefined),
   ISFORMULA: fnAt([reference], (at, { areas: [area] }) => {
@@ -118,27 +123,27 @@ export const functions: Functions = {
     if (value instanceof Matrix) return 64;
     return typeof value === 'string' ? 2 : typeof value === 'boolean' ? 4 : isError(value) ? 16 : 1;
   }),
-  'ERROR.TYPE': fn([any], (value) => (isError(value) && ERRORS.includes(value.error) ? ERRORS.indexOf(value.error) + 1 : NA)),
-  ERRORTYPE: fn([any], (value) => (isError(value) && ERRORS.includes(value.error) ? ERRORS.indexOf(value.error) + 1 : NA)),
+  'ERROR.TYPE': fn([any], (value) => (isError(value) && errorNumber(value)) || NA),
+  ERRORTYPE: fn([any], (value) => (isError(value) && LIBREOFFICE_ERRORS[value.error]) || NA),
   SHEET: fnAt([optional(raw)], (at, what) => {
     if (what === undefined) return at.sheet + 1;
     if (what instanceof Reference) return what.areas[0]!.sheet + 1;
-    if (typeof what !== 'string') return isError(what) ? what : VALUE;
+    if (typeof what !== 'string') return isError(what) ? what : NA;
     const index = at.book.sheetIndex(what);
     return index === undefined ? NA : index + 1;
-  }),
-  SHEETS: fnAt([optional(reference)], (at, what) => (what ? new Set(what.areas.map((area) => area.sheet)).size : at.book.workbook.sheets.length)),
+  }, { position: true }),
+  SHEETS: fnAt([optional(reference)], (at, what) => (what ? new Set(what.areas.map((area) => area.sheet)).size : at.book.workbook.sheets.length), { position: true }),
   CELL: fnAt([text, optional(reference)], (at, what, where) => CELL_INFO[what.toLowerCase()]?.(at, first(where, at)) ?? VALUE, { volatile: true, position: true }),
   INFO: fnAt([text], (at, what) => INFO[what.toLowerCase()]?.(at) ?? VALUE, { volatile: true }),
   FORMULA: fnAt([reference], (at, { areas: [area] }) => {
     const formula = area && at.book.formulaAt(area.sheet, area.top, area.left);
     return formula === undefined ? NA : `=${formula}`;
-  }),
+  }, { position: true }),
   CURRENT: fn([], () => 0),
-  STYLE: variadic([text], raw, () => 0),
+  STYLE: fn([text, optional(number), optional(text)], () => 0),
 
   HYPERLINK: fn([text, omittable(any)], (link, shown = link) => shown),
-  GETPIVOTDATA: variadicAt([any, reference], any, (at, field, where, ...pairs) => pivotData(at, field, where, pairs)),
+  GETPIVOTDATA: pivotFunction,
   EUROCONVERT: fn([number, text, text, optional(any), optional(integer)], euroConvert),
 
   CUBEKPIMEMBER: unavailable(NA),
@@ -156,8 +161,17 @@ export const functions: Functions = {
   IMAGE: unavailable(BLOCKED),
   TRANSLATE: unavailable(BLOCKED),
   DETECTLANGUAGE: unavailable(BLOCKED),
+  COPILOT: unavailable(BLOCKED),
+  IMPORTTEXT: unavailable(BLOCKED),
+  IMPORTCSV: unavailable(BLOCKED),
+  'SQL.REQUEST': unavailable(NA),
   CALL: unavailable(BLOCKED),
   'REGISTER.ID': unavailable(BLOCKED),
+
+  ...toolPak({
+    ISEVEN: parity(false),
+    ISODD: parity(true),
+  }),
 };
 
 const topLeft = (result: Result, at: At): Value => {

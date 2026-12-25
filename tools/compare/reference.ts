@@ -24,8 +24,10 @@ export const hasReference = (sha256: string): boolean => existsSync(join(referen
 export async function readReference(sha256: string): Promise<Reference> {
   const read = async (name: string) => JSON.parse(await readFile(join(referenceOf(sha256), name), 'utf8'));
   const [meta, { pages }]: [ReferenceMeta, ReferenceText] = await Promise.all([read('meta.json'), read('text.json')]);
-  return { meta, pages, words: pages.flatMap(({ words }, page) => words.map(([text, x, y, right, bottom]) => ({ text, page, x, y, right, bottom }))) };
+  return { meta, pages, words: wordsIn(pages) };
 }
+export const wordsIn = (pages: ReferenceText['pages']): Word[] =>
+  pages.flatMap(({ words }, page) => words.map(([text, x, y, right, bottom]) => ({ text, page, x, y, right, bottom })));
 
 export async function referencePicture(sha256: string, page: number): Promise<Pixels | undefined> {
   const file = join(referenceOf(sha256), `page-${String(page + 1).padStart(3, '0')}.png`);

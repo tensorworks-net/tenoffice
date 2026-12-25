@@ -56,6 +56,17 @@ export const transformClip = (clip: Clip, matrix: Matrix): Clip => clip.map(({ p
 
 // ---- paths ----
 
+// `push` with a hundred thousand arguments is more than the stack holds.
+export function append(path: PathCommand[], more: readonly PathCommand[]): void {
+  for (const command of more) path.push(command);
+}
+
+// Whether one rectangle is inside of another, but for a hair.
+export function covers(outer: Rect, inner: Rect): boolean {
+  const near = 0.01 * (outer.width + outer.height);
+  return inner.x >= outer.x - near && inner.y >= outer.y - near && inner.x + inner.width <= outer.x + outer.width + near && inner.y + inner.height <= outer.y + outer.height + near;
+}
+
 export function transformPath(path: PathData, matrix: Matrix): PathCommand[] {
   const at = (x: number, y: number) => transformPoint(matrix, x, y);
   return path.map((command): PathCommand => {

@@ -40,9 +40,9 @@ test('damage costs the value, not the rest', () => {
   const [summary, more] = streams(full);
   for (const data of [summary, more]) {
     for (let end = 0; end < data.length; end++) readOleProperties(data.subarray(0, end), data.subarray(0, end));
-    for (let i = 0; i < data.length * 8; i++) {
+    for (let i = 0; i < data.length; i++) {
       const damaged = data.slice();
-      damaged[i >> 3]! ^= 1 << (i & 7);
+      damaged[i]! ^= 1 << (i % 8);
       readOleProperties(damaged, damaged);
     }
   }

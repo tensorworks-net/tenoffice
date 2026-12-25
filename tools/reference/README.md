@@ -20,17 +20,22 @@ Values are what LibreOffice has after loading: for files saved by Excel mostly E
 A document that LibreOffice cannot load is a result too.
 
 ```
-./dev bash tools/reference/service.sh start            # in the background: 300 per app first, then everything still missing
+./dev bash tools/reference/service.sh start            # in the background: everything still missing
 ./dev bash tools/reference/service.sh status           # is it running, and counts per format
 ./dev bash tools/reference/service.sh stop
 ./dev node tools/reference/render.ts --sha 3f2a        # one document, now
-./dev node tools/reference/render.ts --format rtf --limit 50 --jobs 2
+./dev long node tools/reference/render.ts --format rtf --limit 50 --jobs 2
 ./dev bash tools/reference/service.sh start --retry timeout --timeout 300
 ./dev node --test tools/reference/reference.test.ts
 ```
 
-The job is safe to stop and start; finished documents are skipped. It runs with 3 workers (`JOBS=`) at nice 15, in 8 GB, and without
-a network, because documents may link to anything. Its log is `~/tenoffice/logs/reference.log`. After a reboot of server1, start it again.
+However far it is, what is done is a varied sample: the formats take turns, within each format its sources; damaged and encrypted
+documents come last. The job is safe to stop and start; finished documents are skipped. It waits for a place in `tools/queue.sh` and keeps
+it to the end, with 2 workers (`JOBS=`), 4 GB, and no network, because documents may link to anything. Its log is
+`~/tenoffice/logs/reference.log`. After a reboot, start it again.
+
+`timeout` means more than 90 s (`--timeout`) of processor time, not of the clock, so that a busy machine does not change the result;
+running out of memory, or 15 times as long by the clock, counts as the same.
 
 ## Fonts
 
@@ -38,6 +43,10 @@ a network, because documents may link to anything. Its log is `~/tenoffice/logs/
 to our renderer: `families` (file, index in a collection, weight, style, stretch), `aliases` (Calibri → Carlito, …) with their `kind`
 (`metric`: same advance widths, `similar`: only looks alike, `symbol`: needs its characters mapped), `generic`, `language` for CJK,
 `default`. `soffice` on server1 uses this configuration by itself; for Chromium set `FONTCONFIG_FILE=$HOME/tenoffice/fonts.conf`.
+
+A family that neither the fonts nor the aliases know: LibreOffice takes Liberation Serif in `docx` and `rtf` documents, Liberation Sans
+(the `default`) in `fodt`, `xlsx` and `pptx`. Programs started without `FONTCONFIG_FILE` get the same fonts and aliases, but the machine's
+others too (`~/.config/fontconfig/conf.d/50-tenoffice.conf`).
 
 ```
 ./dev node tools/reference/fonts.ts                    # fetch, write fonts.conf and fonts.json, check every alias
@@ -65,4 +74,15 @@ ssh server1 "rg -n 'sprmPDyaLine' tenoffice/specs/microsoft/MS-DOC.txt"
 ./dev bash tools/reference/toolchain.sh                # or single steps: apt node bun python browser office versions
 ```
 
-VERSIONS
+Installed on server1 (2026-12-25, Ubuntu 26.04):
+
+| | |
+|---|---|
+| Node, Bun | 26.15.1 (LTS), 1.5.0 |
+| LibreOffice | 26.8.4.1, from documentfoundation.org, in `/opt/libreoffice26.8` |
+| Poppler, MuPDF, QPDF, ImageMagick | 26.01.0, 1.27.0, 12.3.2, 7.1.2-18 |
+| fontconfig, ripgrep, jq | 2.17.1, 15.1.0, 1.8.1 |
+| Playwright | 1.66.1 with Chromium 1260, in `~/tenoffice/opt/playwright` |
+| Python 3.14.4, `~/tenoffice/venv` | openpyxl 3.1.5, python-docx 1.2.0, python-pptx 1.0.2, odfpy 1.4.1, XlsxWriter 3.3.7, Pillow 13.0.0, NumPy 2.5.5, scikit-image 0.26.0, fontTools 4.69.1, olefile 0.47, lxml 6.2.1, msoffcrypto-tool 6.1.2 |
+
+`/usr/local/bin` has `node`, `npm`, `npx`, `bun` and a `soffice` that uses the lab's fonts.

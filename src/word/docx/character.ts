@@ -1,5 +1,6 @@
 // Run properties, w:rPr (§17.3.2.28), and Microsoft's additions to them (w14).
 import type { Color } from '../../core/color.ts';
+import { equal } from '../../core/equal.ts';
 import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from '../../core/text/properties.ts';
 import { fromTwips } from '../../core/units.ts';
 import { child, xml, type XmlElement } from '../../core/package/xml.ts';
@@ -7,7 +8,7 @@ import {
   flag, ignored, isOn, property, readProps, text, value, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
-import { TEXT_EFFECTS } from './text-effects.ts';
+import { NO_OUTLINE, TEXT_EFFECTS } from './text-effects.ts';
 import {
   HIGHLIGHTS, halfPoints, integer, lineColor, measure, percent, readBorder, readChange, readColor, readLineColor, readRevision, readShading, revisionAttributes,
   toHalfPoints, writeBorder, writeColor, writeShading,
@@ -128,8 +129,8 @@ const RUN: Codecs<CharacterProps> = {
   'w:smallCaps': pair('caps', 'small', 'all'),
   'w:strike': pair('strike', 'single', 'double'),
   'w:dstrike': pair('strike', 'double', 'double'),
-  'w:outline': property('outline', (element): CharacterProps['outline'] => isOn(element.attributes['w:val']) || { fill: { type: 'none' } }, (outline, name) =>
-    (outline === true ? writeFlag(name, true) : outline.fill?.type === 'none' && !outline.width ? writeFlag(name, false) : undefined)),
+  'w:outline': property('outline', (element): CharacterProps['outline'] => isOn(element.attributes['w:val']) || NO_OUTLINE, (outline, name) =>
+    (outline === true || equal(outline, NO_OUTLINE) ? writeFlag(name, outline === true) : undefined)),
   'w:shadow': flag('shadow'),
   'w:emboss': flag('emboss'),
   'w:imprint': flag('engrave'),

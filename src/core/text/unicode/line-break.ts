@@ -13,7 +13,8 @@ const oneOf = (...names: ClassName[]): Uint8Array => {
   return members;
 };
 
-const { AL, HL, NU, SP, CM, ZWJ, OP, SY, QI, QF, HY, HH, B2, GL, WJ, ZW, IS, PR, PO, SA, RI, CB, CR, LF, CP, EM, NS, BB, IN, VI, VF, AP } = C;
+const { AL, HL, NU, SP, CM, ZWJ, OP, SY, QI, QF, HY, HH, B2, GL, WJ, ZW, IS, PR, PO, SA, RI, CB, CR, LF, CP, EM, NS, BB, IN, VI, VF,
+  AP } = C;
 const END = AL;                                                    // stands where there is no character
 const hardBreak = oneOf('BK', 'CR', 'LF', 'NL');
 const noBase = oneOf('BK', 'CR', 'LF', 'NL', 'SP', 'ZW');          // a combining mark does not combine with these (LB9)
@@ -29,7 +30,8 @@ const brahmic = oneOf('AK', 'DC', 'AS'), brahmicStart = oneOf('AK', 'DC');
 const neverFirst = oneOf('CL', 'CP', 'EX', 'SY');                  // LB13
 const neverFirstLater = oneOf('BA', 'HH', 'HY', 'NS', 'CJ');       // LB21
 const beforeOpenQuote = oneOf('BK', 'CR', 'LF', 'NL', 'OP', 'QU', 'QI', 'QF', 'GL', 'SP', 'ZW');                            // LB15a
-const afterCloseQuote = oneOf('SP', 'GL', 'WJ', 'CL', 'QU', 'QI', 'QF', 'CP', 'EX', 'IS', 'SY', 'BK', 'CR', 'LF', 'NL', 'ZW'); // LB15b
+// LB15b
+const afterCloseQuote = oneOf('SP', 'GL', 'WJ', 'CL', 'QU', 'QI', 'QF', 'CP', 'EX', 'IS', 'SY', 'BK', 'CR', 'LF', 'NL', 'ZW');
 const beforeWordHyphen = oneOf('BK', 'CR', 'LF', 'NL', 'SP', 'ZW', 'CB', 'GL');                                             // LB20a
 const breaksBeforeGlue = oneOf('SP', 'HY', 'HH');                  // LB12a, as the test file has it: the annex has BA too
 const jamo: readonly (readonly [Uint8Array, Uint8Array])[] = [     // LB26

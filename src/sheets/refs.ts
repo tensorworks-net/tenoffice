@@ -88,6 +88,18 @@ export function intersection(a: CellRange, b: CellRange): CellRange | undefined 
   return top <= bottom && left <= right ? { top, left, bottom, right } : undefined;
 }
 
+// What is left of a range when another is cut out of it: above, left, right and below.
+export function without(range: CellRange, hole: CellRange): CellRange[] {
+  const shared = intersection(range, hole);
+  if (!shared) return [range];
+  return [
+    { ...range, bottom: shared.top - 1 },
+    { ...shared, left: range.left, right: shared.left - 1 },
+    { ...shared, left: shared.right + 1, right: range.right },
+    { ...range, top: shared.bottom + 1 },
+  ].filter(({ top, left, bottom, right }) => top <= bottom && left <= right);
+}
+
 // The smallest range around all of them.
 export function bounds(ranges: readonly CellRange[]): CellRange | undefined {
   return ranges.length ? ranges.reduce((a, b) => ({

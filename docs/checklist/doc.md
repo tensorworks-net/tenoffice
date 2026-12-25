@@ -1,0 +1,88 @@
+# The binary Word format (`src/word/doc/`)
+
+`.doc` and `.dot`. [MS-DOC] is the specification for Word 97 to 2003 (and what Word 2007 and later write as "Word 97-2003 document"); Word 6 and 95 have no public
+one that can be cited, their layout was worked out from the corpus and is upgraded to Word 97's when read. One table of data for each kind of formatting is used for
+reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[r]`: only read, `[w]`: only written.
+
+## The file (2.1–2.5, 2.9.38)
+
+- [x] Compound file with `WordDocument`, `0Table` or `1Table`, `Data`; documents of Word 2 and 6 that have no compound file around them `[r]`
+- [x] FIB of all versions, its counts, and files whose newer parts are cut off
+- [x] Piece table: pieces of one and two bytes a character, in any order, with their own modifications (Prm), as fast saves leave them `[r]`. Written as one piece
+- [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
+- [x] Encryption: XOR, RC4, RC4 with CryptoAPI, with the usual and the given password `[r]`. Encrypted properties too
+- [-] Encrypted files are written without encryption: nobody should trust these ciphers today
+- [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
+- [x] Macros are kept as a storage, and those of a `.docm` become one
+- [-] Toolbars, menus and keys that were changed (Tcg), AutoText (the glossary document of a template), saved undo, versions in one file, routing slips, selection,
+  revision save ids: neither read nor kept
+- [-] The state of the spelling and grammar checkers, layout caches (PLCs of heights, of pages)
+
+## Text (2.4.1, 2.8)
+
+- [x] Main text, footnotes, endnotes, headers, comments, text boxes of the text and of headers
+- [x] Special characters: tabs, breaks (line, page, column, clearing), hyphens, fields, symbols (`sprmCSymbol`), dates and page numbers of old headers
+- [x] Character sets of Word 2, 6 and 95 by font, also two bytes a character for East Asian ones `[r]`
+- [x] Fields, one in the other, locked and dirty ones, with formatting in their code; links as HYPERLINK
+- [x] Form fields: text, check boxes, lists (FFData), with macros and help
+- [x] Bookmarks, also of columns of a table; ranges that may be edited and by whom
+- [x] Smart tags with their properties
+- [~] Custom XML around text (Word 2003): the marks are left out, the text stays. What element it was is not read
+- [-] Content controls: the format has none, Word writes their text
+- [~] Equations: objects of the Equation Editor are kept as objects with their picture. Those of newer documents are written as plain text
+
+## Notes, headers, comments (2.8.9–2.8.24, 2.9.13)
+
+- [x] Footnotes and endnotes, numbered or with marks of their own, their numbering by section, the lines between text and notes
+- [~] Notes can only be in the main text: those in headers, comments and text boxes are not written
+- [x] Headers and footers: first, even and odd pages, the ones of the section before
+- [x] Comments: author, initials, date, the text they are about, answers
+- [ ] Whether a comment is resolved: the format does not say
+
+## Formatting of characters (2.6.1)
+
+- [x] All modifications of [MS-DOC] that our model has a place for: 144 of 165 sprms. Each is listed with its number in the tables
+- [x] Word 6 and 95: theirs, as those of Word 97 `[r]`
+- [x] What styles switch on is switched off by the same modification again (toggles)
+- [x] Tracked changes: inserted, deleted, moved as insertion and deletion, formatting that was changed
+- [-] `sprmCRsid…`, `sprmCNeedFontFixup`, `sprmCHresi`, `sprmCFMathPr` and the like: bookkeeping of Word's
+- [ ] Changes of the number of a field (`sprmCDispFldRMark`) and of paragraph numbers (`sprmPNumRM`)
+
+## Paragraphs, lists (2.6.2, 2.9.147–2.9.151)
+
+- [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
+- [x] Lists: definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
+- [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same `[r]`
+- [ ] Old numbering (ANLD) that is left in documents of Word 97 and later without a list
+
+## Tables (2.4.3, 2.6.3)
+
+- [x] Cells, merged across and down, tables in cells, position, width, alignment, height of rows, repeated headings, rows that may break, direction of text
+- [x] Borders of tables and cells, diagonal ones, shading, padding, space between cells, colors of all versions
+- [x] Table styles with their conditional formatting
+- [x] Rows that were inserted or deleted, properties of tables that were changed
+- [~] More than 63 columns: the format has no room for them, the others are left out
+
+## Sections (2.6.4)
+
+- [x] Page, margins, gutter, columns of any width, page and line numbers, borders of pages, vertical alignment, grid, direction, kind of break, paper source,
+  numbering of notes, and what was there before a tracked change
+
+## Styles, fonts, settings (2.9.271, 2.9.90, 2.7)
+
+- [x] Paragraph, character, table and list styles with what they are based on, the next and the linked one; the names Word knows by number; how unused ones are listed
+- [x] What a document says about all text is written into the styles that are based on nothing; fonts of a theme by their names
+- [x] Fonts with their other name, family, pitch and character set. Embedded ones are not possible in this format
+- [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
+- [-] The theme that Word 2007 adds: everything in the text has its color and font as well
+
+## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
+
+- [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; those before Word 97 with their picture in the Data stream `[r]`
+- [x] Drawings beside the text, in the text and in headers: position, wrapping, order. What shapes can be is the Office Art reader's and writer's (`core/ole/art`)
+- [x] Shapes in the line: their field with a drawing in it
+- [x] Text in shapes, and shapes that share a text
+- [x] OLE objects with their data, picture and program, as package too
+- [~] ActiveX controls: their picture
+- [~] Charts, diagrams and ink of newer documents are written as their picture, if they have one
+- [x] The color or fill of the pages

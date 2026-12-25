@@ -1,0 +1,91 @@
+// Reads a WordprocessingML file: the main part with what its text refers to, and the parts beside it. Parts and elements
+// that the model has no place for are kept.
+import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
+import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
+import { forPart } from '../../core/drawing/ooxml/context.ts';
+import { readTheme } from '../../core/drawing/ooxml/theme.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { Package } from '../../core/package/opc.ts';
+import { child, elements, type XmlElement } from '../../core/package/xml.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
+import { readBackground } from './background.ts';
+import { readContext, type ReadContext } from './context.ts';
+import { readFonts } from './fonts.ts';
+import { NoteReader, readComments } from './notes.ts';
+import { readNumbering } from './numbering.ts';
+import { Loader, MAIN, PARTS } from './parts.ts';
+import { TextReader, type Shared } from './read-text.ts';
+import { readSection } from './section.ts';
+import { readSettings } from './settings.ts';
+import { readStyles } from './styles.ts';
+
+// What the main part refers to by an id in its text, which brings it along, and what only says how it was edited.
+const REFERRED: ReadonlySet<string> = new Set([
+  'header', 'footer', 'image', 'hyperlink', 'oleObject', 'package', 'chart', 'chartEx', 'diagramData', 'diagramLayout', 'diagramQuickStyle', 'diagramColors', 'diagramDrawing', 'control',
+  'aFChunk', 'subDocument', 'video', 'audio', 'media', 'frame', 'activeXControlBinary',
+]);
+const BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
+
+export const read = (data: Uint8Array, options: ReadOptions = {}): WordDocument => readPackage(Package.read(data), options);
+
+export function readPackage(file: Package, options: ReadOptions = {}): WordDocument {
+  const main = file.related('', 'officeDocument') ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
+  const loader = new Loader(file, main, options.onWarning ?? (() => {}));
+  const root = loader.load(main), body = child(root, 'w:body');
+  if (root?.name !== 'w:document' || !body) throw new DocumentError('damaged', 'There is no document in the file');
+
+  const parts = new Map(Object.entries(PARTS).map(([key, kind]) => [key as keyof typeof PARTS, loader.partOf(kind)]));
+  const read = new Set([main, ...parts.values()].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
+  const context = readContext(file, main, read, options);
+  // One of the parts beside the main one: its root, and the context for reading it.
+  const beside = (key: keyof typeof PARTS, load: (name: string | undefined) => XmlElement | undefined = (name) => loader.definitions(name)): [XmlElement | undefined, ReadContext] =>
+    [load(parts.get(key)), forPart(context, parts.get(key) ?? main)];
+
+  const { latentStyles, ...styles } = readStyles(...beside('styles'));
+  const numbering = readNumbering(...beside('numbering'));
+  const settings = { ...readSettings(...beside('settings')), ...(latentStyles !== undefined && { latentStyles }) };
+  const [themeRoot, themeContext] = beside('theme');
+  const fonts = readFonts(...beside('fontTable'));
+
+  // The text. Notes are read where the text refers to them, headers when all sections are known.
+  const text = (name: string | undefined) => loader.load(name);
+  const [comments, commentContext] = beside('comments', text), notes: Partial<Record<Note['type'], NoteReader>> = {};
+  const shared: Shared = {
+    comments: new Set([...elements(comments, 'w:comment')].map(({ attributes }) => attributes['w:id'] ?? '')),
+    note: (type, id) => notes[type]?.note(id),
+    count: { next: 0 },
+    bookmarks: new Set(),
+  };
+  for (const type of ['footnote', 'endnote'] as const) {
+    const [notesRoot, notesContext] = beside(`${type}s`, text);
+    notes[type] = new NoteReader(notesRoot, type, notesContext, shared);
+  }
+  const reader = new TextReader(root, context, shared);
+  const content = reader.text(body), section = readSection([...elements(body, 'w:sectPr')].at(-1), context);
+  const headers: Record<string, RichText> = {};
+  for (const [part, id] of context.stories) {
+    const story = loader.load(part);
+    headers[id] = new TextReader(story ?? NOTHING, forPart(context, part), shared, `${id} `).text(story);
+  }
+  const allComments = readComments({
+    comments, extended: loader.load(parts.get('commentsExtended')), ids: loader.load(parts.get('commentsIds')), extensible: loader.load(parts.get('commentsExtensible')),
+  }, commentContext, shared);
+
+  const theme = themeRoot ? readTheme(themeRoot, themeContext) : OFFICE_THEME;
+  const separators: NoteSeparators = Object.fromEntries(Object.entries(notes).flatMap(([type, { separators: found }]) => (Object.keys(found).length ? [[type, found]] : [])));
+  for (const { id, type, target, uri, external } of file.relationships(main)) {
+    if (!external && !REFERRED.has(type) && !read.has(target.toLowerCase())) context.keeper.part(target, { source: MAIN, id, type, ...(uri && { uri }) });
+  }
+  for (const { id, type, target, uri, external } of file.relationships('')) {
+    if (!external && !BY_FILE.has(type)) context.keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
+  }
+  const { parts: kept } = context.keeper;
+  return {
+    kind: 'word', body: content, section: section as SectionProps, headers, ...styles, ...numbering, comments: allComments, settings, theme,
+    ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }),
+    media: context.media.media, properties: readProperties(file, options.onWarning), ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
+  };
+}
+
+const NOTHING: XmlElement = { name: 'w:hdr', attributes: {}, children: [] };

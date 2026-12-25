@@ -8,10 +8,10 @@ import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { DefinedName, SheetTable } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
 import type { AreaNode, BinaryOperator, CallNode, Node, TableNode } from './ast.ts';
-import { compare, sameText, toNumber, toText } from './coerce.ts';
-import { type At, type Definition, dereference, fewestArguments, mostArguments, type Param, type Scope, settle, toMatrix } from './signature.ts';
+import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
+import { type At, type Definition, dereference, fewestArguments, mostArguments, type Param, paramAt, type Scope, settle } from './signature.ts';
 import {
-  type Area, areaSize, CALC, DIV0, intersect, isCell, isError, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
+  type Area, CALC, DIV0, intersect, isCell, isError, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
 } from './values.ts';
 
 export type Run = (at: At) => Result;
@@ -95,7 +95,7 @@ class Compiler {
   value(node: Node, array: boolean): Run {
     if (node.type === 'area' && !node.to && !node.sheet) { // by far the most common
       const locate = this.#place(node.from);
-      this.precedents.push((sheet, row, column) => locate(sheet, row, column) && [locate(sheet, row, column)!]);
+      this.precedents.push((sheet, row, column) => [locate(sheet, row, column)]);
       const row = node.from.fixedRow ? node.from.row : node.from.row - this.#base.row, fixedRow = node.from.fixedRow;
       const column = node.from.fixedColumn ? node.from.column : node.from.column - this.#base.column, fixedColumn = node.from.fixedColumn;
       return (at) => at.book.read(at.sheet, wrap(fixedRow ? row : at.row + row, MAX_ROWS), wrap(fixedColumn ? column : at.column + column, MAX_COLUMNS));
@@ -107,15 +107,11 @@ class Compiler {
       : (at) => { const result = run(at); return result instanceof Reference ? crossing(result, at) : result; };
   }
 
-  // Where the last thing a formula does is to add or subtract, Excel takes a result that is next to nothing for 0.
+  // The last thing that a formula does.
   sum(node: Node & { type: 'binary' }, array: boolean): Run {
     const left = this.value(node.left, array), right = this.value(node.right, array);
     const sign = node.operator === '-' ? -1 : 1;
-    const add = (a: number, b: number) => {
-      const sum = a + sign * b;
-      return Math.abs(sum) < Math.abs(a) * 1e-15 ? 0 : sum;
-    };
-    return (at) => arithmetic(left(at), right(at), add, at);
+    return (at) => arithmetic(left(at), right(at), (a, b) => orNothing(a + sign * b, b), at);
   }
 
   // ---- places ----
@@ -129,7 +125,8 @@ class Compiler {
     };
   }
 
-  #area(node: AreaNode): Run {
+  // `matters`: what is in the cells, not only where they are.
+  #area(node: AreaNode, matters = true): Run {
     const from = this.#place(node.from), to = node.to && this.#place(node.to);
     const whole = node.whole;
     const sheets = this.#sheets(node.sheet);
@@ -141,7 +138,7 @@ class Compiler {
       return whole === 'rows' ? { ...area, left: 0, right: MAX_COLUMNS - 1 } : whole === 'columns' ? { ...area, top: 0, bottom: MAX_ROWS - 1 } : area;
     };
     const all: Locate = sheets ? (_, row, column) => sheets.map((sheet) => locate(sheet, row, column)) : (sheet, row, column) => [locate(sheet, row, column)];
-    this.precedents.push(all);
+    if (matters) this.precedents.push(all);
     return (at) => new Reference(all(at.sheet, at.row, at.column)!);
   }
 
@@ -182,14 +179,17 @@ class Compiler {
     const sheet = prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
     const found = this.#context.findName(name, sheet, prefix?.book);
     if (!found) {
-      const table = prefix ? undefined : this.#context.findTable(name);
-      return table ? this.#table({ type: 'table', table: name, parts: [] }) : constant(prefix && prefix.sheet !== undefined && sheet === undefined ? REF : NAME);
+      if (prefix) return constant(prefix.sheet !== undefined && sheet === undefined ? REF : NAME);
+      if (this.#context.findTable(name)) return this.#table({ type: 'table', table: name, parts: [] });
+      const definition = this.#context.findFunction(name);
+      this.functions.add(name.toUpperCase());
+      return definition ? this.#functionItself(definition) : constant(NAME);
     }
     const { definition, node } = found;
     const programs = this.#names;
     if (programs.includes(definition)) { // it calls itself: a recursive LAMBDA
       let own: Run | undefined;
-      return (at) => (own ??= compile(node, { row: 0, column: 0 }, sheet, true, this.#context).run)(at.scope ? { ...at, scope: undefined as never } : at);
+      return (at) => (own ??= compile(node, { row: 0, column: 0 }, sheet, true, this.#context).run)(at);
     }
     programs.push(definition);
     const inner = new Compiler({ row: 0, column: 0 }, sheet, this.#context);
@@ -198,6 +198,17 @@ class Compiler {
     programs.pop();
     this.#include(inner);
     return (at) => run(at);
+  }
+
+  // BYROW(A1:C9,SUM) is short for BYROW(A1:C9,LAMBDA(x,SUM(x))).
+  #functionItself(definition: Definition): Run {
+    this.volatile ||= definition.volatile === true;
+    this.position ||= definition.position === true;
+    return (at) => new Lambda(fewestArguments(definition), mostArguments(definition), (values) => {
+      const params = values.map((_, i) => paramAt(definition, i));
+      const args = values.map((value, i): Run => constant(params[i]!.takes === 'value' && value instanceof Reference ? dereference(value, at) : value));
+      return caller(definition, params, args)(at);
+    });
   }
 
   #include(inner: Compiler): void {
@@ -274,6 +285,7 @@ class Compiler {
       const a = left(at), b = right(at);
       if (!(a instanceof Reference)) return isError(a) ? a : VALUE;
       if (!(b instanceof Reference)) return isError(b) ? b : VALUE;
+      if (operator !== ':' && a.areas.some((area) => area.sheet !== b.areas[0]!.sheet)) return VALUE;
       if (operator === ',') return new Reference([...a.areas, ...b.areas]);
       if (operator === ':') {
         const sheet = a.areas[0]!.sheet;
@@ -287,21 +299,30 @@ class Compiler {
 
   // ---- calls ----
 
-  #call(node: CallNode, array: boolean): Run {
+  // `builtin`: also if the name has another meaning here.
+  #call(node: CallNode, array: boolean, builtin = false): Run {
     const name = node.name?.toUpperCase();
     if (name === undefined) return this.#apply(this.compile(node.callee!, array), node.args, array);
     if (name === 'LET') return this.#let(node.args, array);
     if (name === 'LAMBDA') return this.#lambda(node.args, array);
-    if (this.#locals.some((local) => sameText(local, name))) return this.#apply(this.#name(name), node.args, array);
+    if (name === 'ANCHORARRAY' && node.args.length === 1) return this.#postfix('#', node.args[0]!, array); // as files write A1#
+    if (name === 'SINGLE' && node.args.length === 1) return this.#unary('@', node.args[0]!, array);
+    if (!builtin && this.#locals.some((local) => sameText(local, name))) {
+      const local = this.#name(name), apply = this.#apply(local, node.args, array);
+      if (!this.#context.findFunction(name)) return apply;
+      const own = this.#call(node, array, true); // LAMBDA(sqrt,SQRT(sqrt))
+      return (at) => (local(at) instanceof Lambda ? apply(at) : own(at));
+    }
     this.functions.add(name);
     const definition = this.#context.findFunction(name);
     if (!definition) return this.#context.findName(name, this.#sheet) ? this.#apply(this.#name(name), node.args, array) : constant(NAME);
     if (node.args.length < fewestArguments(definition) || node.args.length > mostArguments(definition)) return constant(VALUE);
     this.volatile ||= definition.volatile === true;
     this.position ||= definition.position === true;
-    const params = node.args.map((_, i) => definition.params[i] ?? definition.rest!);
+    const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
-      const { takes } = params[i]!;
+      const { takes, place } = params[i]!;
+      if (place && arg.type === 'area') return this.#area(arg, false);
       return takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
     });
     return caller(definition, params, args);
@@ -347,7 +368,10 @@ class Compiler {
     const names: string[] = [];
     let optional = 0;
     for (const arg of args.slice(0, -1)) {
-      if (arg.type === 'name') names.push(arg.name);
+      if (arg.type === 'name') {
+        names.push(arg.name);
+        if (/^_xlop\.$/i.test(arg.prefix ?? '')) optional++;
+      }
       else if (arg.type === 'table' && arg.table === undefined && arg.from !== undefined) { // LAMBDA(x,[y],…)
         names.push(arg.from);
         optional++;
@@ -355,8 +379,7 @@ class Compiler {
     }
     if (!args.length) return constant(VALUE);
     const body = this.#within(names, () => this.compile(args.at(-1)!, array));
-    return (at) => new Lambda(names.length, (values) => {
-      if (values.length > names.length || values.length < names.length - optional) return VALUE;
+    return (at) => new Lambda(names.length - optional, names.length, (values) => {
       let inner = at;
       for (let i = 0; i < names.length; i++) inner = define(inner, names[i]!, values[i]);
       return body(inner);
@@ -392,7 +415,12 @@ const ARITHMETIC: Partial<Record<BinaryOperator, (a: number, b: number) => Value
 };
 export function power(a: number, b: number): Value {
   if (a === 0 && b <= 0) return b === 0 ? NUM : DIV0;
-  return a ** b;                           // not a number for a root of a negative one, which `settle` makes an error
+  const result = a ** b;
+  if (Number.isNaN(result) && a < 0) {     // of the roots of negative numbers there are only the odd ones: (-8)^(1/3)
+    const root = Math.round(1 / b);
+    return root % 2 && Math.abs(1 / b - root) < 1e-9 ? -((-a) ** b) : NUM;
+  }
+  return b < 0 && !Number.isFinite(result) ? DIV0 : result;
 }
 
 const COMPARISONS: Partial<Record<BinaryOperator, (order: number) => boolean>> = {
@@ -518,7 +546,7 @@ function one(result: Result, at: At): Value {
 
 // ---- tables ----
 
-function tableArea(node: TableNode, table: SheetTable, area: Area, row: number): Area | undefined {
+export function tableArea(node: TableNode, table: SheetTable, area: Area, row: number): Area | undefined {
   const header = table.header === false ? 0 : 1, totals = table.totals ? 1 : 0;
   let { left, right } = area;
   if (node.from !== undefined) {
@@ -532,10 +560,8 @@ function tableArea(node: TableNode, table: SheetTable, area: Area, row: number):
   if (has('#This Row')) return row >= first && row <= last ? { sheet: area.sheet, top: row, bottom: row, left, right } : undefined;
   const top = has('#All') || has('#Headers') ? area.top : has('#Totals') && !has('#Data') ? area.bottom : first;
   const bottom = has('#All') || has('#Totals') ? area.bottom : has('#Headers') && !has('#Data') ? area.top : last;
-  if ((has('#Headers') && !header) || (has('#Totals') && !totals) || top > bottom) return undefined;
+  // Together with the data, headers or totals may be missing.
+  if ((!has('#Data') && ((has('#Headers') && !header) || (has('#Totals') && !totals))) || top > bottom) return undefined;
   return { sheet: area.sheet, top, bottom, left, right };
 }
 const columnOf = (table: SheetTable, name: string): number => table.columns.findIndex((column) => sameText(column.name, name));
-
-export const tooLarge = (area: Area): boolean => areaSize(area) > 50_000_000;
-export { toMatrix };

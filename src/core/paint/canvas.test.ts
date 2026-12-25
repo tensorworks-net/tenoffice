@@ -82,6 +82,21 @@ test('a picture that is a scene fills its bounds, and what reaches out of it is 
   expect([at(5, 5)[3], at(15, 5)[3], at(25, 5)[3]]).toEqual([0, 255, 0]);
 });
 
+test('a picture that is a scene is made transparent as a whole', () => {
+  const drawing = { width: 40, height: 40, media: { type: '', data: new Uint8Array() }, scene: [box(0, 0, 20, 20), box(10, 0, 20, 20, solid(GREEN))] };
+  const at = painted([{ type: 'image', image: 'a', bounds: { x: 0, y: 0, width: 40, height: 40 }, opacity: 0.5 }], { images: new Map([['a', drawing]]) });
+  expect(at(5, 5)[3]).toBeCloseTo(128, -1);
+  expect(at(15, 5).slice(0, 2)).toEqual([0, 128]);
+});
+
+test('crisp borders cover whole pixels, one at least', () => {
+  const border = (y: number, width: number): Item => ({ type: 'path', path: [['M', 0, y], ['L', 40, y]], stroke: { paint: solid(BLACK), width } });
+  const at = painted([border(5.1, 0.4), border(20, 2), box(0, 30.3, 40, 0.5, solid(BLACK))], { crisp: true });
+  expect([4, 5, 6].map((y) => at(20, y)[3])).toEqual([0, 255, 0]);
+  expect([18, 19, 20, 21].map((y) => at(20, y)[3])).toEqual([0, 255, 255, 0]);
+  expect([29, 30, 31].map((y) => at(20, y)[3])).toEqual([0, 255, 0]);
+});
+
 // ---- text, with a font in which every letter is as wide as it is high ----
 
 function writes(item: Partial<TextItem>, abilities: object = { letterSpacing: '', wordSpacing: '' }) {

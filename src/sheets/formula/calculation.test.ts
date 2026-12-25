@@ -1,0 +1,230 @@
+import { expect, test } from 'vitest';
+import { apply, type Op } from '../../core/document/op.ts';
+import type { Workbook } from '../model.ts';
+import { parseCell } from '../refs.ts';
+import { Bench, sheetOf, spillOf } from './testing.ts';
+
+test('formulas are calculated after what they use', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=B1+1', B1: '=C1*2', C1: 3, D1: '=SUM(A1:C1)' } });
+  expect(bench.range('A1', 'D1')).toEqual([[7, 6, 3, 16]]);
+});
+
+test('the results in the file are used until something changes', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: { formula: 'A1+1', value: 99 }, C1: { formula: 'B1+1', value: 100 } } });
+  expect(bench.range('B1', 'C1')).toEqual([[99, 100]]);
+  await bench.set({ A1: 5 });
+  expect(bench.range('B1', 'C1')).toEqual([[6, 7]]);
+});
+
+test('an edit recalculates only what it reaches', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: '=A1+1', C1: '=B1+1', A2: 1, B2: '=A2+1', D1: '=SUM(A1:A9)' } });
+  expect(await bench.set({ A2: 10 })).toEqual(['A2', 'B2', 'D1']);
+  expect(bench.range('A1', 'D2')).toEqual([[1, 2, 3, 11], [10, 11, undefined, undefined]]);
+});
+
+test('formulas come and go', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: '=A1*2' } });
+  await bench.set({ C1: '=B1+A1', B1: '=A1*3' });
+  expect(bench.at('C1')).toBe(4);
+  await bench.set({ B1: null });
+  expect(bench.at('C1')).toBe(1);
+  await bench.set({ A1: 'x' });
+  expect(bench.at('C1')).toBe('#VALUE!');
+});
+
+test('a range has the cells that come into it later', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: '=SUM(A:A)', B2: '=SUM(A1:A1000)', B3: '=COUNTA(1:1)' } });
+  await bench.set({ A500: 2, D1: 'x' });
+  expect(bench.range('B1', 'B3')).toEqual([[3], [3], [3]]);
+});
+
+test('OFFSET and INDIRECT wait for what they turn out to read', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=OFFSET(C1,0,1)', B1: '=INDIRECT("D"&1)', C1: 1, D1: '=E1+1', E1: '=1+1' } });
+  expect(bench.range('A1', 'B1')).toEqual([[3, 3]]);
+  await bench.set({ E1: 10 });
+  expect(bench.range('A1', 'B1')).toEqual([[11, 11]]);
+});
+
+test('a circle is 0 and known, unless the workbook iterates', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=B1+1', B1: '=A1+1', C1: '=A1+5', D1: '=D1' } });
+  expect(bench.range('A1', 'D1')).toEqual([[0, 0, 5, 0]]);
+  expect(bench.calculation.circular.size).toBe(3);
+  await bench.set({ B1: 1 });
+  expect(bench.range('A1', 'C1')).toEqual([[2, 1, 7]]);
+  expect(bench.calculation.circular.size).toBe(1);
+  const iterating = await Bench.of({ Sheet1: { A1: '=A1/2+1', B1: '=A1*10' } }, { calculation: { iterate: true, maxChange: 1e-9 } });
+  expect(iterating.at('A1')).toBeCloseTo(2, 8);
+  expect(iterating.at('B1')).toBeCloseTo(20, 7);
+});
+
+test('only a branch that is taken can make a circle', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=IF(TRUE,1,B1)', B1: '=A1+1' } });
+  expect(bench.range('A1', 'B1')).toEqual([[1, 2]]);
+  expect(bench.calculation.circular.size).toBe(0);
+});
+
+test('a long chain does not overflow the stack, in whatever order it is', async () => {
+  const cells: Record<string, string | number> = { A3000: 1 };
+  for (let row = 1; row < 3000; row++) cells[`A${row}`] = row % 2 ? `=A${row + 1}+1` : `=OFFSET(A${row},1,0)+1`;
+  expect((await Bench.of({ Sheet1: cells })).at('A1')).toBe(3000);
+});
+
+test('arrays spill, and move out of the way', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(3)', B1: '=SUM(A1#)', C1: '=A3' } });
+  expect(bench.range('A1', 'C3')).toEqual([[1, 6, 3], [2, undefined, undefined], [3, undefined, undefined]]);
+  await bench.set({ A2: 'x' });
+  expect(bench.range('A1', 'C3')).toEqual([['#SPILL!', '#SPILL!', 0], ['x', undefined, undefined], [undefined, undefined, undefined]]);
+  await bench.set({ A2: null });
+  expect(bench.range('A1', 'C1')).toEqual([[1, 6, 3]]);
+  await bench.set({ A1: '#=SEQUENCE(2)' });
+  expect(bench.range('A1', 'C3')).toEqual([[1, 3, 0], [2, undefined, undefined], [undefined, undefined, undefined]]);
+});
+
+test('formulas of before arrays spilled take the value of their row or column', async () => {
+  const cells = { A1: 1, A2: 2, A3: 3, B2: '=A1:A3*10', C2: '=@A1:A3', B9: '=A1:A3', D1: { formula: 'A1:A3*10', array: 'D1:D4' }, E1: { formula: 'SUM(A1:A3*2)', array: 'E1' }, F1: '=SUM(A1:A3*2)' };
+  const bench = await Bench.of({ Sheet1: cells });
+  expect([bench.at('B2'), bench.at('C2'), bench.at('B9'), bench.at('E1'), bench.at('F1')]).toEqual([20, 2, '#VALUE!', 12, 2]);
+  expect(bench.range('D1', 'D4')).toEqual([[10], [20], [30], ['#N/A']]);
+});
+
+test('names, also of one sheet, and with places relative to the cell', async () => {
+  const sheets = { Sheet1: { A1: 5, B1: '=Rate*2', B2: '=Left', A2: 7, C1: '=Twice(4)', D1: '=Nothing' }, Sheet2: { A1: '=Rate' } };
+  const names = [
+    { name: 'Rate', formula: 'Sheet1!$A$1' }, { name: 'rate', formula: '3', sheet: 'Sheet2' }, { name: 'Left', formula: 'Sheet1!XFD1' }, { name: 'Twice', formula: 'LAMBDA(x,x*2)' },
+  ];
+  const bench = await Bench.of(sheets, { names });
+  expect(bench.range('B1', 'D1')).toEqual([[10, 8, '#NAME?']]);
+  expect(bench.at('B2')).toBe(7);
+  expect(bench.at('A1', 1)).toBe(3);
+});
+
+test('tables', async () => {
+  const table = { id: '1', name: 'Sales', range: 'A1:C4', totals: true, columns: [{ name: 'Item' }, { name: 'Price' }, { name: 'Two words' }] };
+  const cells = {
+    A1: 'Item', B1: 'Price', C1: 'Two words', A2: 'a', B2: 2, C2: '=[@Price]*10', A3: 'b', B3: 3, C3: '=Sales[@Price]*10', B4: '=SUBTOTAL(109,Sales[Price])',
+    E1: '=SUM(Sales[Two words])', E2: '=SUM(Sales)', E3: '=COUNTA(Sales[#All])', E4: '=Sales[[#Totals],[Price]]', E5: '=SUM(Sales[[Price]:[Two words]])', E6: '=Sales[[#Headers],[Price]]',
+  };
+  const bench = await Bench.of([sheetOf('Sheet1', cells, { tables: [table] })]);
+  expect(bench.range('C2', 'C3')).toEqual([[20], [30]]);
+  expect(bench.range('E1', 'E6')).toEqual([[50], [55], [10], [5], [55], ['Price']]);
+});
+
+test('3D references follow the order of the sheets', async () => {
+  const bench = await Bench.of({ One: { A1: 1, B1: '=SUM(One:Three!A1)' }, Two: { A1: 2 }, Three: { A1: 3 }, Four: { A1: 4 } });
+  expect(bench.at('B1')).toBe(6);
+  await bench.set({ A1: 20 }, 1);
+  expect(bench.at('B1')).toBe(24);
+  await bench.apply({ path: ['sheets'], move: 3, count: 1, to: 1 });
+  expect(bench.at('B1')).toBe(28);
+});
+
+test('what-if tables', async () => {
+  const cells = {
+    A1: 2, B1: 3, C1: '=A1*B1+1', A4: '=C1', B4: 10, C4: 20, A5: 1, A6: 2,
+    B5: { table: { range: 'B5:C6', rowInput: 'A1', columnInput: 'B1' } },
+    F4: '=C1', E5: 5, E6: 6, F5: { table: { range: 'F5:F6', columnInput: 'A1' } },
+  };
+  const bench = await Bench.of({ Sheet1: cells });
+  expect(bench.range('B5', 'C6')).toEqual([[11, 21], [21, 41]]);
+  expect(bench.range('F5', 'F6')).toEqual([[16], [19]]);
+  expect(bench.at('C1')).toBe(7);
+  await bench.set({ B4: 100 });
+  expect(bench.at('B6')).toBe(201);
+});
+
+test('a cell as it would be with other values', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 2, B1: 3, C1: '=A1*D1', D1: '=B1+1', A4: 10, B4: '=MULTIPLE.OPERATIONS(C1,A1,A4)', C4: '=MULTIPLE.OPERATIONS(C1,A1,A4,B1,99)' } });
+  expect(bench.range('A1', 'D1')).toEqual([[2, 3, 8, 4]]);
+  expect(bench.range('B4', 'C4')).toEqual([[40, 1000]]);
+  expect(await bench.set({ B1: 0 })).toEqual(['B1', 'B4', 'C1', 'D1']);
+});
+
+test('volatile functions are calculated with every edit', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '=RAND()', B1: '=A1*2', C1: 1 } });
+  const before = bench.at('A1');
+  await bench.set({ C1: 2 });
+  expect(bench.at('A1')).not.toBe(before);
+  expect(bench.at('B1')).toBe(bench.at('A1') as number * 2);
+});
+
+test('precision as displayed', async () => {
+  const cells = { A1: { formula: '1/3', format: { number: '0.00' } }, B1: '=A1*3' };
+  expect((await Bench.of({ Sheet1: cells }, { calculation: { precisionAsDisplayed: true } })).at('B1')).toBe(0.99);
+  expect((await Bench.of({ Sheet1: cells })).at('B1')).toBe(1);
+});
+
+// A row in or out, with the formulas as the editor rewrites them.
+const rows = (what: 'insert' | 'delete', at: number, cells: Readonly<Record<string, string>> = {}): Op[] => [
+  { path: ['sheets', 0, 'grid'], edit: { [what]: 'rows', at, count: 1 } },
+  { path: ['sheets', 0, 'grid'], edit: { cells: Object.entries(cells).map(([name, formula]) => [parseCell(name)!.row, parseCell(name)!.column, { formula }]) } },
+];
+
+test('rows that come and go take the results along', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: '=SUM(A1:A2)', B3: '=A3*2', C3: '=ROW()' } });
+  expect(await bench.apply(...rows('insert', 0, { A4: 'SUM(A2:A3)', B4: 'A4*2' }))).toEqual(['C4']); // the others have the same values in another place
+  expect(bench.range('A4', 'C4')).toEqual([[3, 6, 4]]);
+  await bench.apply(...rows('delete', 1, { A3: 'SUM(A2:A2)', B3: 'A3*2' }));
+  expect(bench.range('A3', 'C3')).toEqual([[2, 4, 3]]);
+});
+
+test('only what a new row changes is calculated again', async () => {
+  const file = { A1: 1, A2: 2, A5: { formula: 'A2+1', value: 99 }, B5: { formula: 'SUM(A1:A2)', value: 98 }, C5: { formula: 'SUM(A1:A4)', value: 97 } };
+  const bench = await Bench.of({ Sheet1: file });
+  expect(await bench.apply(...rows('insert', 3, { A6: 'A2+1', B6: 'SUM(A1:A2)', C6: 'SUM(A1:A5)' }))).toEqual(['C6']);
+  expect(bench.range('A6', 'C6')).toEqual([[99, 98, 3]]);
+});
+
+test('values are there while a workbook is set up again', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: '=A1+1', B1: '#=SEQUENCE(2)' } });
+  const ops = rows('insert', 0, { A3: 'A2+1' });
+  bench.calculation.update(ops.reduce(apply, bench.workbook), ops);
+  expect(bench.calculation.done).toBe(false);
+  expect(bench.range('A2', 'B3')).toEqual([[1, 1], [2, 2]]);
+  expect(bench.calculation.filled(0, 2, 1)).toMatchObject({ top: 1, bottom: 2 });
+});
+
+test('what is typed into a spilled range before that is done stops it', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(3)', C1: '=A3' } });
+  const [ops, typed] = [rows('insert', 0, { C2: 'A4' }), [{ path: ['sheets', 0, 'grid'], edit: { cells: [[2, 0, { value: 'x' }]] } }]] as const;
+  const moved = ops.reduce(apply, bench.workbook);
+  bench.calculation.update(moved, ops);
+  bench.calculation.update(typed.reduce<Workbook>(apply, moved), typed);
+  await bench.calculation.finish();
+  expect(bench.range('A2', 'C4')).toEqual([['#SPILL!', undefined, 0], ['x', undefined, undefined], [undefined, undefined, undefined]]);
+});
+
+test('sheets that change places keep their results', async () => {
+  const bench = await Bench.of({ One: { A1: 1, B1: '=Two!A1+A1' }, Two: { A1: 5 } });
+  await bench.apply({ path: ['sheets'], move: 0, count: 1, to: 1 });
+  expect(bench.at('B1', 1)).toBe(6);
+  await bench.set({ A1: 7 });
+  expect(bench.at('B1', 1)).toBe(8);
+});
+
+test('OFFSET and INDIRECT see what is spilled later', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(4,3)', E1: '=OFFSET(A1,1,0)', E2: '=INDIRECT("B2")', E3: '=E1+E2' } });
+  expect(bench.range('E1', 'E3')).toEqual([[4], [5], [9]]);
+});
+
+test('hidden rows count or not', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)' } });
+  await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });
+  expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
+});
+
+test('work is done in slices', async () => {
+  const cells: Record<string, string | number> = { A1: 1 };
+  for (let row = 2; row < 5000; row++) cells[`A${row}`] = `=A${row - 1}+1`;
+  const { calculation } = await Bench.of({ Sheet1: cells });
+  calculation.recalculate();
+  let slices = 1;
+  while (!calculation.calculate(0)) slices++;
+  expect(slices).toBeGreaterThan(20);
+  expect(calculation.value(0, 4998, 0)).toBe(4999);
+});
+
+test('lambdas', async () => {
+  expect(await spillOf('MAP(SEQUENCE(2),LAMBDA(x,x*x))')).toEqual([[1], [4]]);
+  expect(await spillOf('LET(f,LAMBDA(me,n,IF(n<2,1,n*me(me,n-1))),f(f,5))')).toEqual([[120]]);
+  expect(await spillOf('BYROW({1,2;3,4},SUM)')).toEqual([[3], [7]]);
+});

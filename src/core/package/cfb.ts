@@ -5,10 +5,11 @@
 // shorter than 4096 bytes share the sectors of one more stream, the mini stream, in 64-byte pieces that have a table of
 // their own. Reading never believes that a chain ends, or that it is as long as the directory says.
 import { DamagedError } from '../error.ts';
+import { concat } from './bytes.ts';
 
 export interface CfbStream {
   readonly size: number; // what the file says
-  read(): Uint8Array<ArrayBuffer>;
+  read(most?: number): Uint8Array<ArrayBuffer>; // all of it, or only so many bytes from its start
 }
 
 export interface CfbStorage {
@@ -45,9 +46,9 @@ function find(storage: CfbStorage, path: string): CfbStorage | CfbStream | undef
   return found;
 }
 
-export function readStream(storage: CfbStorage, path: string): Uint8Array<ArrayBuffer> | undefined {
+export function readStream(storage: CfbStorage, path: string, most?: number): Uint8Array<ArrayBuffer> | undefined {
   const found = find(storage, path);
-  return isStream(found) ? found.read() : undefined;
+  return isStream(found) ? found.read(most) : undefined;
 }
 
 export function findStorage(storage: CfbStorage, path: string): CfbStorage | undefined {
@@ -56,6 +57,9 @@ export function findStorage(storage: CfbStorage, path: string): CfbStorage | und
 }
 
 export const hasStream = (storage: CfbStorage, path: string): boolean => isStream(find(storage, path));
+
+// Whether it is an OOXML file with a password, which `crypto/ooxml.ts` opens.
+export const isEncryptedOoxml = (file: CfbStorage): boolean => hasStream(file, 'EncryptedPackage') && hasStream(file, 'EncryptionInfo');
 
 // ---- reading ----
 
@@ -85,11 +89,12 @@ export function readCfb(data: Uint8Array): CfbStorage {
     const start = entries.getUint32(at + 116, true), size = entries.getUint32(at + 120, true);
     return {
       size,
-      read() {
-        if (size >= cutoff) return join(chain(fat, start, size >>> shift), sector, 1 << shift, size);
+      read(most = size) {
+        const length = Math.min(size, most);
+        if (size >= cutoff) return join(chain(fat, start, length >>> shift), sector, 1 << shift, length);
         const { table, bytes } = (mini ??= openMini());
         const piece = (index: number): Uint8Array => bytes.subarray(index << miniShift, (index + 1) << miniShift);
-        return join(chain(table, start, size >>> miniShift), piece, 1 << miniShift, size);
+        return join(chain(table, start, length >>> miniShift), piece, 1 << miniShift, length);
       },
     };
   };
@@ -102,11 +107,11 @@ export function readCfb(data: Uint8Array): CfbStorage {
       index = waiting.pop()!;
       if (index >= taken.length || taken[index]) continue;
       taken[index] = 1;
-      const at = index * ENTRY, type = entries.getUint8(at + 66);
-      if (type === STREAM) into.set(nameAt(entries, at), streamAt(at));
-      if (type === STORAGE) {
+      const at = index * ENTRY, type = entries.getUint8(at + 66), name = nameAt(entries, at);
+      if (type === STREAM && name) into.set(name, streamAt(at));
+      if (type === STORAGE && name) {
         const inner = new Map<string, CfbStorage | CfbStream>();
-        into.set(nameAt(entries, at), storage(directory, at, inner));
+        into.set(name, storage(directory, at, inner));
         storages.push([entries.getUint32(at + 76, true), inner]);
       }
       waiting.push(entries.getUint32(at + 72, true), entries.getUint32(at + 68, true));
@@ -119,7 +124,7 @@ export function readCfb(data: Uint8Array): CfbStorage {
   // What a damaged tree has lost.
   for (let index = 1; index < taken.length; index++) {
     const name = nameAt(entries, index * ENTRY);
-    if (!taken[index] && entries.getUint8(index * ENTRY + 66) === STREAM && !root.has(name)) root.set(name, streamAt(index * ENTRY));
+    if (!taken[index] && entries.getUint8(index * ENTRY + 66) === STREAM && name && !root.has(name)) root.set(name, streamAt(index * ENTRY));
   }
   return storage(directory, 0, root);
 }
@@ -344,15 +349,5 @@ function tableBytes(table: readonly number[], multiple: number): Uint8Array {
   const out = new Uint8Array(Math.ceil((table.length * 4) / multiple) * multiple).fill(0xff);
   const view = new DataView(out.buffer);
   table.forEach((value, i) => view.setUint32(i * 4, value, true));
-  return out;
-}
-
-function concat(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(chunks.reduce((sum, { length }) => sum + length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
   return out;
 }

@@ -106,6 +106,22 @@ test('the formulas of conditions count from their first cell', () => {
   expect(validations).toEqual([{ ranges: 'A7:A11', type: 'list', formulas: ['$F$3:$F$5'] }]);
 });
 
+test('what is fixed in a condition and gone gives way to what comes after it, and thresholds are formulas too', () => {
+  const book = workbook([sheet('S', {}, { conditions: [
+    { ranges: 'B2:B9', priority: 1, rule: { type: 'formula', formulas: ['SUM(B2:$D$7)>$D$7'] } },
+    { ranges: 'B2:B9', priority: 2, rule: { type: 'bar', min: { type: 'number', value: '$A$1' }, max: { type: 'percent', value: '90' }, color: { type: 'rgb', value: 'FF0000' } } as never },
+  ] })]);
+  const { conditions } = edited(edited(book, { delete: 'rows', at: 6, count: 1 }), { insert: 'rows', at: 0, count: 1 }).sheets[0]!;
+  expect(conditions![0]!.rule).toMatchObject({ formulas: ['SUM(B3:$D$8)>#REF!'] });
+  expect(conditions![1]!.rule).toMatchObject({ min: { value: '$A$2' }, max: { value: '90' } });
+});
+
+test('a link to a place that is gone leads nowhere', () => {
+  const book = workbook([sheet('S', {}, { links: [{ range: 'A1', link: { anchor: 'T!A4' } }, { range: 'A2', link: { anchor: 'S!A9' } }] }), sheet('T')]);
+  const after = edited(edited(book, { delete: 'rows', at: 8, count: 1 }), { remove: true }, 'T');
+  expect(after.sheets[0]!.links!.map(({ link }) => link.anchor)).toEqual(['#REF!A4', 'S!#REF!']);
+});
+
 test('a condition stays on the cells that do not move', () => {
   const book = workbook([sheet('S', {}, { conditions: [{ ranges: 'A1:B3', priority: 1, rule: { type: 'duplicates' } }] })]);
   expect(edited(book, { move: parseRange('B2')!, to: { row: 4, column: 4 } }).sheets[0]!.conditions![0]!.ranges).toBe('A1:B1 A2 A3:B3 E5');

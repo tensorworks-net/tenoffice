@@ -14,13 +14,15 @@ import { isElement, parseXml, serialize, type XmlElement } from './xml.ts';
 
 const isReference = (name: string): boolean => name.startsWith('r:') || name === 'o:relid';
 
-// The element with its references as above, ready to be serialized. `keep` is told of each part they lead to.
-export function keepReferences(element: XmlElement, from: Package, source: string, keep?: (part: string) => void): XmlElement {
+// The element with its references as above, ready to be serialized. `keep` is told of each part they lead to, and
+// `rename` may say under which other name that will be written.
+export function keepReferences(element: XmlElement, from: Package, source: string, keep?: (part: string) => void, rename?: (part: string) => string | undefined): XmlElement {
   return mapReferences(element, (id) => {
     const found = from.relationship(source, id);
     if (!found) return '';
     if (!found.external) keep?.(found.target);
-    return `${found.uri ?? found.type}|${found.external ? '|' : ''}${found.target}`;
+    const target = found.external ? found.target : rename?.(found.target) ?? found.target;
+    return `${found.uri ?? found.type}|${found.external ? '|' : ''}${target}`;
   });
 }
 

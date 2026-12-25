@@ -1,0 +1,98 @@
+// Where drawings are on a sheet (xdr:wsDr). What they are is DrawingML, which core/drawing/ooxml reads and writes.
+import type { Drawing } from '../../core/drawing/model.ts';
+import type { ReadContext, WriteContext } from '../../core/drawing/ooxml/context.ts';
+import { readDrawings, writeDrawing } from '../../core/drawing/ooxml/drawing.ts';
+import { attribute, child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import { emu, fromEmu } from '../../core/units.ts';
+import type { CellPoint, SheetAnchor, SheetDrawing } from '../model.ts';
+import { cellName, parseCell } from '../refs.ts';
+import { isYes } from './fields.ts';
+
+const ANCHORS: ReadonlySet<string> = new Set(['xdr:twoCellAnchor', 'xdr:oneCellAnchor', 'xdr:absoluteAnchor']);
+
+// `controls` has the settings of form controls by the number of the shape.
+export function readSheetDrawings(root: XmlElement, context: ReadContext, controls: ReadonlyMap<string, string>): SheetDrawing[] {
+  return [...elements(root)].flatMap((element) => {
+    if (element.name !== 'mc:AlternateContent') return ANCHORS.has(element.name) ? readAnchored(element, context, controls) : [];
+    // Something that not all programs know; form controls are in a choice of their own.
+    for (const choice of elements(element)) {
+      const found = [...elements(choice)].filter(({ name }) => ANCHORS.has(name)).flatMap((anchor) => readAnchored(anchor, context, controls));
+      if (found.length) return found;
+    }
+    return [];
+  });
+}
+
+function readAnchored(element: XmlElement, context: ReadContext, controls: ReadonlyMap<string, string>): SheetDrawing[] {
+  const data = child(element, 'xdr:clientData'), holder = [...elements(element)].find(({ name }) => !['xdr:from', 'xdr:to', 'xdr:ext', 'xdr:pos', 'xdr:clientData'].includes(name));
+  const macro = attribute(holder, 'macro'), control = controls.get(controlled(holder) ?? '');
+  // The macro is said here and not in the drawing, which would keep it as something unknown.
+  const plain = macro ? { ...element, children: element.children.map((node) => (node === holder ? { ...holder!, attributes: { ...holder!.attributes, macro: '' } } : node)) } : element;
+  const editAs = attribute(element, 'editAs'), anchor = readAnchor(element);
+  return readDrawings(plain, context).map((drawing) => ({
+    anchor,
+    drawing: withFrame(drawing),
+    ...((editAs === 'oneCell' || editAs === 'absolute') && { move: editAs }),
+    ...(attribute(data, 'fPrintsWithSheet') !== undefined && !isYes(attribute(data, 'fPrintsWithSheet')) && { printed: false }),
+    ...(macro && { macro }), ...(control && { control }),
+  }));
+}
+
+// Where it is, is said by the anchor. Excel writes all zeros for charts.
+function withFrame({ frame, ...drawing }: Drawing): Drawing {
+  return frame && (frame.width || frame.height) ? { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing : drawing as Drawing;
+}
+
+// The number that a control's shape has in the sheet and in its VML.
+function controlled(shape: XmlElement | undefined): string | undefined {
+  const [properties] = [...elements(shape)].flatMap((inner) => [...elements(inner, 'xdr:cNvPr')]);
+  for (const extension of elements(child(properties, 'a:extLst'))) {
+    const id = /\d+$/.exec(attribute(child(extension, 'a14:compatExt'), 'spid') ?? '')?.[0];
+    if (id) return id;
+  }
+  return undefined;
+}
+
+function readAnchor(element: XmlElement): SheetAnchor {
+  const point = (name: string): CellPoint => {
+    const number = (part: string): number => Number(textContent(child(element, name, part)).trim()) || 0;
+    return { cell: cellName(Math.max(0, number('xdr:row')), Math.max(0, number('xdr:col'))), dx: emu(number('xdr:colOff')), dy: emu(number('xdr:rowOff')) };
+  };
+  const { x = '0', y = '0' } = child(element, 'xdr:pos')?.attributes ?? {}, { cx = '0', cy = '0' } = child(element, 'xdr:ext')?.attributes ?? {};
+  const size = { width: emu(Number(cx) || 0), height: emu(Number(cy) || 0) };
+  if (element.name === 'xdr:absoluteAnchor') return { x: emu(Number(x) || 0), y: emu(Number(y) || 0), ...size };
+  return element.name === 'xdr:oneCellAnchor' ? { from: point('xdr:from'), ...size } : { from: point('xdr:from'), to: point('xdr:to') };
+}
+
+export const writeSheetDrawings = (drawings: readonly SheetDrawing[], context: WriteContext): XmlElement => xml('xdr:wsDr', null, drawings.map((one) => {
+  const { anchor, drawing, move, printed, macro, control } = one;
+  const written = writeDrawing(drawing, 'xdr', context), data = xml('xdr:clientData', printed === false ? { fPrintsWithSheet: false } : null);
+  const holder = macro && written.name !== 'mc:AlternateContent' && written.name !== 'xdr:contentPart' ? { ...written, attributes: { ...written.attributes, macro } } : written;
+  const point = (name: string, { cell, dx, dy }: CellPoint): XmlElement => {
+    const { row = 0, column = 0 } = parseCell(cell) ?? {}, part = (inner: string, value: number): XmlElement => xml(`xdr:${inner}`, null, String(value));
+    return xml(name, null, part('col', column), part('colOff', fromEmu(dx)), part('row', row), part('rowOff', fromEmu(dy)));
+  };
+  const size = 'width' in anchor && xml('xdr:ext', { cx: fromEmu(anchor.width), cy: fromEmu(anchor.height) });
+  const element = 'to' in anchor ? xml('xdr:twoCellAnchor', { editAs: move === 'twoCell' ? undefined : move }, point('xdr:from', anchor.from), point('xdr:to', anchor.to), holder, data)
+    : 'from' in anchor ? xml('xdr:oneCellAnchor', null, point('xdr:from', anchor.from), size, holder, data)
+      : xml('xdr:absoluteAnchor', null, xml('xdr:pos', { x: fromEmu(anchor.x), y: fromEmu(anchor.y) }), size, holder, data);
+  return control === undefined ? element : xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'a14' }, element), xml('mc:Fallback'));
+}));
+
+// ---- form controls ----
+
+// The sheet's list of controls (x:controls): each with the number of its shape and the part that has its settings.
+export function readControls(sheet: XmlElement, context: ReadContext): Map<string, string> {
+  const result = new Map<string, string>();
+  const visit = (element: XmlElement | undefined): void => {
+    for (const inner of elements(element)) {
+      const { shapeId, 'r:id': id } = inner.attributes, part = inner.name === 'x:control' && context.package.relationship(context.source, id)?.target;
+      if (!part) { if (inner.name !== 'mc:Fallback') visit(inner); continue; }
+      const root = context.package.type(part).endsWith('xml') ? context.package.xml(part) : undefined;
+      if (shapeId && root) result.set(shapeId, serialize(root));
+    }
+  };
+  visit(child(sheet, 'x:controls'));
+  visit({ name: '', attributes: {}, children: [...elements(sheet, 'mc:AlternateContent')] });
+  return result;
+}

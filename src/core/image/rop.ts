@@ -76,6 +76,10 @@ export function mixedColor(mode: number, [red, green, blue, alpha]: Rgba): Rgba 
   return [data[0]!, data[1]!, data[2]!, (data[3]! / 255) * alpha];
 }
 
+// An icon is drawn with its mask and then its colors. Where the mask leaves the page alone but the colors are not black, as
+// they should be, Windows inverts it. Nobody meant that.
+export const cleaned = (operation: RasterOperation): RasterOperation => ({ ...operation, flip: operation.flip.map((flip, at) => (operation.keep[at] === ALL ? 0 : flip)) });
+
 // The picture that looks the same painted over a white page. Where the operation is to darken by a gray, or to leave
 // some pixels alone, it is right over anything.
 export function operationRaster({ width, height, keep, flip }: RasterOperation): Raster {

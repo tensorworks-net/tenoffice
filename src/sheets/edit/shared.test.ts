@@ -1,0 +1,230 @@
+import { describe, expect, test } from 'vitest';
+import type { Op } from '../../core/document/op.ts';
+import type { GridEdit } from '../grid.ts';
+import type { Sheet, Workbook } from '../model.ts';
+import { parseCell } from '../refs.ts';
+import { shiftReferences, type SheetEdit } from '../shift.ts';
+import { editWorkbook, SharedWorkbook } from './index.ts';
+import { cellsOf, sheet, workbook, type Cells } from './testing.ts';
+
+const people = (book: Workbook, count = 2) => Array.from({ length: count }, (_, i) => new SharedWorkbook(book, i + 1));
+function sync(...copies: SharedWorkbook[]): Workbook {
+  for (const from of copies) for (const to of copies) if (from !== to) to.merge(JSON.parse(JSON.stringify(from.changes(to.version))));
+  for (const copy of copies) expect(plain(copy.document)).toEqual(plain(copies[0]!.document));
+  return copies[0]!.document;
+}
+const plain = (book: Workbook): unknown => JSON.parse(JSON.stringify(book));
+const cells = (book: Workbook, index = 0) => cellsOf(book.sheets[index]!);
+
+const edit = (grid: GridEdit, index = 0): Op => ({ path: ['sheets', index, 'grid'], edit: grid });
+const put = (values: Cells, index = 0): Op => edit({ cells: Object.entries(cellsOf(sheet('', values))).map(([at]) => {
+  const { row, column } = parseCell(at)!;
+  return [row, column, sheet('', values).grid.cell(row, column)!] as const;
+}) }, index);
+// Rows or columns, with everything that has to follow.
+const structural = (book: Workbook, change: Extract<SheetEdit, { insert: unknown } | { delete: unknown }>, index = 0): Op[] =>
+  [edit(change as GridEdit, index), ...shiftReferences(book, book.sheets[index]!.id, change)];
+
+describe('cells', () => {
+  test('a value lands in its cell whoever inserts rows and columns before it', () => {
+    const [ann, bob] = people(workbook([sheet('S', { B2: 'x' })]));
+    ann!.commit([edit({ insert: 'rows', at: 0, count: 2 }), edit({ insert: 'columns', at: 1, count: 1 })]);
+    bob!.commit([put({ B2: 'y', C3: 'z' })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ C4: 'y', D5: 'z' });
+  });
+
+  test('content and format are apart', () => {
+    const bold = { font: { bold: true } };
+    const [ann, bob] = people(workbook([sheet('S', { A1: 1 })]));
+    ann!.commit([put({ A1: { value: 1, format: bold } })]);
+    bob!.commit([put({ A1: 2 })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: { value: 2, format: bold } });
+    ann!.toggle([1], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: 2 });
+    ann!.commit([put({ A1: { value: 2, format: { font: { italic: true } } } })]);
+    bob!.commit([put({ A1: { value: 2, format: { number: '0.0' } } })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: { value: 2, format: { font: { italic: true }, number: '0.0' } } });
+  });
+
+  test('a cell that is emptied after its row has come back stays empty when that is repeated', () => {
+    const [me] = people(workbook([sheet('S', { A2: 1 })]));
+    me!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
+    me!.toggle([1], true);
+    me!.commit([edit({ cells: [[1, 0, null]] })]);
+    me!.toggle([1], false);
+    me!.toggle([1], true);
+    expect(cells(me!.document)).toEqual({});
+  });
+
+  test('a cell in a deleted row and a deleted column comes back with the last of them', () => {
+    const [ann, bob] = people(workbook([sheet('S', { B2: 'x', C3: 'y' })]));
+    ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
+    bob!.commit([edit({ delete: 'columns', at: 1, count: 1 }), put({ B3: 'z' })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ B2: 'z' });
+    ann!.toggle([1], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ B3: 'z' });
+    bob!.toggle([1], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ B2: 'x', C3: 'y' });
+  });
+
+  test('what someone writes in a row while it is deleted is there when it comes back', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A2: 1 })]));
+    ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
+    bob!.commit([put({ A2: 2, B2: 3 })]);
+    expect(cells(sync(ann!, bob!))).toEqual({});
+    ann!.toggle([1], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ A2: 2, B2: 3 });
+  });
+
+  test('the last rows come back when there is room for them again', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1048575: 'a', A1048576: 'b' })]));
+    ann!.commit([edit({ rows: { height: 9 }, at: 1_048_575, count: 1 })]);
+    ann!.commit([edit({ insert: 'rows', at: 5, count: 1 })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1048576: 'a' });
+    bob!.commit([edit({ delete: 'rows', at: 9, count: 1 })]);
+    const [last] = [...sync(ann!, bob!).sheets[0]!.grid.rows()];
+    expect(cells(bob!.document)).toEqual({ A1048575: 'a', A1048576: 'b' });
+    expect(last).toEqual([1_048_575, 1, { height: 9 }]);
+  });
+});
+
+test('the properties of rows merge, and new rows in a stretch get them', () => {
+  const [ann, bob] = people(workbook([sheet('S')]));
+  ann!.commit([edit({ rows: { height: 20 }, at: 0, count: 4 })]);
+  bob!.commit([edit({ rows: { hidden: true }, at: 1, count: 1 }), edit({ insert: 'rows', at: 3, count: 1 })]);
+  expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([[0, 1, { height: 20 }], [1, 1, { height: 20, hidden: true }], [2, 3, { height: 20 }]]);
+  ann!.toggle([1], true);
+  expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([[1, 1, { hidden: true }]]);
+});
+
+describe('references', () => {
+  test('follow rows that others insert', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1: '=A5+$B$5' })]));
+    ann!.commit(structural(ann!.document, { insert: 'rows', at: 2, count: 1 }));
+    bob!.commit([put({ A2: '=A5*2' })]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: '=A6+$B$6', A2: '=A6*2' });
+  });
+
+  test('to a row that someone has inserted are understood by all', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A5: 5 })]));
+    ann!.commit(structural(ann!.document, { insert: 'rows', at: 2, count: 1 }));
+    ann!.commit([put({ B1: '=SUM(A3:A6)' })]);
+    bob!.commit(structural(bob!.document, { insert: 'rows', at: 0, count: 1 }));
+    expect(cells(sync(ann!, bob!))).toEqual({ A7: 5, B2: '=SUM(A4:A7)' });
+  });
+
+  test('remember what they lost', () => {
+    const [ann, bob] = people(workbook([sheet('S', { B1: '=SUM(A5:A10)', B2: '=A10' })]));
+    ann!.commit(structural(ann!.document, { delete: 'rows', at: 9, count: 1 }));
+    expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A9)', B2: '=#REF!' });
+    bob!.commit(structural(bob!.document, { insert: 'rows', at: 6, count: 2 }));
+    expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A11)', B2: '=#REF!' });
+    ann!.toggle([1], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A12)', B2: '=A12' });
+  });
+
+  test('survive that their cell is formatted while they are incomplete', () => {
+    const [me] = people(workbook([sheet('S', { B1: '=A9' })]));
+    me!.commit(structural(me!.document, { delete: 'rows', at: 8, count: 1 }));
+    me!.commit([put({ B1: { formula: '#REF!', format: { locked: false } } })]);
+    me!.toggle([1], true);
+    expect(cells(me!.document)).toEqual({ B1: { formula: 'A9', format: { locked: false } } });
+  });
+
+  test('follow a sheet that is renamed, moved, deleted and brought back', () => {
+    const [ann, bob] = people(workbook([sheet('S', { A1: '=T!B2+1' }), sheet('T'), sheet('U')]));
+    ann!.commit([{ path: ['sheets', 1, 'name'], set: 'New one' }]);
+    bob!.commit([put({ A2: '=T!C3' }), { path: ['sheets'], move: 1, count: 1, to: 2 }]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: "='New one'!B2+1", A2: "='New one'!C3" });
+    bob!.commit([{ path: ['sheets'], at: 2, remove: 1, insert: [] }]);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: '=#REF!B2+1', A2: '=#REF!C3' });
+    bob!.toggle([2], true);
+    expect(cells(sync(ann!, bob!))).toEqual({ A1: "='New one'!B2+1", A2: "='New one'!C3" });
+  });
+
+  test('mean the sheet that has the name when they are written', () => {
+    const [ann, bob] = people(workbook([sheet('S'), sheet('T', { A1: 'old' })]));
+    ann!.commit([{ path: ['sheets', 1, 'name'], set: 'Old' }, { path: ['sheets'], at: 2, remove: 0, insert: [sheet('T', { A1: 'new', B1: '=T!A1' }, { id: 'T2' })] }]);
+    ann!.commit([put({ A1: '=T!A1', A2: '=Old!A1' })]);
+    sync(ann!, bob!);
+    bob!.commit(structural(bob!.document, { insert: 'rows', at: 0, count: 1 }, 2));
+    const book = sync(ann!, bob!);
+    expect(cells(book)).toEqual({ A1: '=T!A2', A2: '=Old!A1' });
+    expect(cells(book, 2)).toEqual({ A2: 'new', B2: '=T!A2' });
+  });
+});
+
+test('what has come and gone before someone hears of it still counts', () => {
+  const [ann, bob] = people(workbook([sheet('S', { A3: 3 })]));
+  ann!.commit([edit({ insert: 'rows', at: 2, count: 1 }), put({ A3: 'new' })]);
+  ann!.commit([put({ B1: '=A3+A4' })]);
+  ann!.toggle([1], true);
+  expect(cells(sync(ann!, bob!))).toEqual({ A3: 3, B1: '=#REF!+A3' });
+});
+
+test('a reference across sheets ends where a deleted sheet would be, wherever that is moved', () => {
+  const [ann, bob] = people(workbook([sheet('One'), sheet('Two'), sheet('Three'), sheet('Four'), sheet('Five', { A1: '=SUM(Two:Four!A1)' })]));
+  ann!.commit([{ path: ['sheets'], at: 3, remove: 1, insert: [] }]);
+  expect(cells(ann!.document, 3)).toEqual({ A1: '=SUM(Two:Three!A1)' });
+  bob!.commit([{ path: ['sheets'], move: 3, count: 1, to: 0 }]);
+  expect(cells(sync(ann!, bob!), 3)).toEqual({ A1: '=SUM(One:Two!A1)' });
+});
+
+test('of two sheets beside each other that a reference spans, the one that stays is left', () => {
+  for (const gone of [0, 1]) {
+    const [me] = people(workbook([sheet('One'), sheet('Two'), sheet('Three', { A1: '=SUM(One:Two!A1)', A2: '=SUM(Two:One!A1)' })]));
+    me!.commit([{ path: ['sheets'], at: gone, remove: 1, insert: [] }]);
+    const left = ['Two', 'One'][gone];
+    expect(cells(me!.document, 1)).toEqual({ A1: `=SUM(${left}!A1)`, A2: `=SUM(${left}!A1)` });
+  }
+});
+
+test('two sheets that get the same name at once are told apart', () => {
+  const [ann, bob] = people(workbook([sheet('S')]));
+  ann!.commit([{ path: ['sheets'], at: 1, remove: 0, insert: [sheet('New')] }]);
+  bob!.commit([{ path: ['sheets'], at: 1, remove: 0, insert: [sheet('new')] }]);
+  expect(sync(ann!, bob!).sheets.map(({ name }) => name).sort()).toEqual(['New', 'S', 'new (2)']);
+  ann!.toggle([1], true);
+  expect(sync(ann!, bob!).sheets.map(({ name }) => name)).toEqual(['S', 'new']);
+});
+
+test('conditions count from their first cell, merges and names follow', () => {
+  const more: Partial<Sheet> = {
+    merges: ['A5:B6'],
+    conditions: [{ ranges: 'A5:A9', priority: 1, rule: { type: 'formula', formulas: ['B5>$C$5'] } }],
+  };
+  const [ann, bob] = people(workbook([sheet('S', {}, more)], { names: [{ name: 'n', formula: 'S!$A$5+S!A5' }] }));
+  bob!.commit([{ path: ['sheets', 0, 'conditions', 0, 'ranges'], set: 'A3:A9' }]);
+  ann!.commit(structural(ann!.document, { insert: 'rows', at: 3, count: 1 }));
+  const book = sync(ann!, bob!);
+  expect(book.sheets[0]).toMatchObject({ merges: ['A6:B7'], conditions: [{ ranges: 'A3:A10', rule: { formulas: ['B5>$C$6'] } }] });
+  expect(book.names[0]!.formula).toBe('S!$A$6+S!A5');
+});
+
+test('of a complete command, only what does not follow by itself is sent', () => {
+  const book = workbook([sheet('S', { A1: '=A9+T!B1', B1: '=SUM(A1:A9)' }, { merges: ['C1:C9', 'A5:B5'] }), sheet('T', { A1: '=S!A5+S!A9' })], { names: [{ name: 'n', formula: 'S!$A$9' }] });
+  const [me] = people(book);
+  const inserted = me!.commit(structural(book, { insert: 'rows', at: 2, count: 1 })).change;
+  expect(inserted.ops).toEqual([expect.objectContaining({ add: 1 })]);
+  const deleted = me!.commit(structural(me!.document, { delete: 'rows', at: 5, count: 1 })).change;
+  expect(deleted.ops).toHaveLength(2); // the merge that is gone
+});
+
+test('the selection stays on its cells', () => {
+  const book = workbook([sheet('S')]);
+  const ann = editWorkbook<unknown>(book, { client: 1 }), bob = editWorkbook<unknown>(book, { client: 2 });
+  ann.selection = { path: ['sheets', 0], ranges: 'B2:B5 D9', active: 'B2' };
+  bob.apply(structural(book, { insert: 'rows', at: 2, count: 1 }));
+  bob.apply({ path: ['sheets'], at: 0, remove: 0, insert: [sheet('T')] });
+  ann.merge(bob.changes());
+  expect(ann.selection).toEqual({ path: ['sheets', 1], ranges: 'B2:B6 D10', active: 'B2' });
+  bob.apply({ path: ['sheets', 1, 'grid'], edit: { delete: 'rows', at: 0, count: 6 } });
+  ann.merge(bob.changes(ann.version));
+  expect(ann.selection).toEqual({ path: ['sheets', 1], ranges: 'D4', active: 'B1' });
+});
+
+test('a document that is only typed in is the canonical one, and nothing is made for it', () => {
+  const book = workbook([sheet('S', { A1: '=A9' })]), [me] = people(book);
+  me!.commit([put({ B1: 1 })]);
+  expect(me!.document.sheets[0]!.grid.cell(0, 0)).toBe(book.sheets[0]!.grid.cell(0, 0));
+});

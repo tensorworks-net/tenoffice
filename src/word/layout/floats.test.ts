@@ -1,0 +1,109 @@
+import { expect, test } from 'vitest';
+import { embedded, paragraph, richText, run, type Block } from '../../core/text/text.ts';
+import type { Anchor, InlineDrawing } from '../model.ts';
+import { areasOf } from './areas.ts';
+import { bodiesOf, lay, wordDocument } from './testing.ts';
+
+const AT = (relativeTo: Anchor['x']['relativeTo'], offset = 0) => ({ relativeTo, offset });
+const drawing = (width: number, height: number, anchor?: Partial<Anchor>): InlineDrawing => ({
+  type: 'drawing', drawing: { type: 'shape', id: '1', name: '', frame: { x: 0, y: 0, width, height } } as never,
+  ...(anchor && { anchor: { x: AT('column'), y: AT('paragraph'), wrap: 'square', ...anchor } }),
+});
+const places = (...blocks: Block[]): string[][] => bodiesOf(lay(wordDocument(blocks)));
+
+test('a drawing in the line makes the line higher', () => {
+  expect(places(paragraph([run('a'), embedded(drawing(20, 30)), run('b')]), paragraph('c'))).toEqual([['10,10 a#b', '10,42 c']]);
+});
+
+test('text goes around what floats at its left, and below it is as before', () => {
+  expect(places(paragraph([embedded(drawing(40, 15, {})), run('one two three four five six')]))).toEqual([['50,10 one two', '50,20 three four', '10,30 five six']]);
+});
+
+test('text does not go into a gap that is too narrow for it', () => {
+  expect(places(paragraph([embedded(drawing(47, 15, {})), run('one')]))).toEqual([['10,25 one']]);
+  expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
+});
+
+test('text that stands above and below only', () => {
+  expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'topAndBottom' })), run('one')]))).toEqual([['10,25 one']]);
+  expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'none' })), run('one')]))).toEqual([['10,10 one']]);
+});
+
+test('a drawing found late moves the text above it', () => {
+  const late = drawing(100, 20, { y: AT('page', 20), wrap: 'topAndBottom' });
+  expect(places(paragraph('a'), paragraph('b'), paragraph([embedded(late), run('c')]))).toEqual([['10,10 a', '10,40 b', '10,50 c']]);
+});
+
+test('an anchor that its own drawing pushes to the next page settles', () => {
+  const big = drawing(100, 95, { y: AT('margin', 0), wrap: 'topAndBottom' });
+  const layout = lay(wordDocument([paragraph('a'), paragraph('b'), paragraph([embedded(big), run('c')])]));
+  expect(layout.pages.length).toBeLessThanOrEqual(3);
+  expect(bodiesOf(layout).flat().map((line) => line.split(' ')[1])).toEqual(['a', 'b', 'c']);
+});
+
+test('a frame, and the text beside it', () => {
+  const frame = { width: 30, x: { relativeTo: 'column', align: 'right' }, wrap: 'around' } as const;
+  expect(places(paragraph('fr', { frame }), paragraph('one two three four'))).toEqual([['10,10 one two three', '10,20 four', '80,10 fr']]);
+});
+
+test('a drop cap stands beside the first lines of the text', () => {
+  const cap = paragraph([run('D', { size: 20 })], { frame: { dropCap: 'drop', lines: 2, height: { points: 20, rule: 'exactly' }, wrap: 'around' } });
+  expect(places(cap, paragraph('one two three four five six'))).toEqual([['20,10 one two three four', '20,20 five six', '10,10 D']].map((page) => [...page]));
+});
+
+test('what floats in a cell stays with the cell', () => {
+  const cell = richText([paragraph([embedded(drawing(20, 10, {})), run('x')])]);
+  const table = { type: 'table', block: true, columns: [20, 80], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: [{ props: {}, content: richText('a') }, { props: {}, content: cell }] }] } as unknown as Block;
+  expect(places(table, paragraph('end'))[0]).toEqual(['10,10 a', '50,10 x', '10,20 end']);
+});
+
+test.each<[string, Partial<Anchor>, [number, number]]>([
+  ['to the page', { x: AT('page', 5), y: AT('page', 7) }, [5, 7]],
+  ['in the middle and at the bottom of the margins', { x: { relativeTo: 'margin', align: 'center' }, y: { relativeTo: 'margin', align: 'bottom' } }, [50, 100]],
+  ['by a share of the page', { x: { relativeTo: 'page', percent: 0.5 }, y: { relativeTo: 'page', percent: 0.25 } }, [60, 30]],
+  ['to a letter and a line', { x: AT('character', 1), y: AT('line', 2) }, [21, 22]],
+  ['in the left and the bottom margin', { x: AT('leftMargin', 2), y: AT('bottomMargin', 0) }, [2, 110]],
+  ['inside, which is left on odd pages', { x: { relativeTo: 'margin', align: 'inside' }, y: AT('page', 50) }, [10, 50]],
+])('a place by its distance %s', (_, anchor, expected) => {
+  const layout = lay(wordDocument([paragraph('a'), paragraph([run('bc'), embedded(drawing(20, 10, { wrap: 'none', ...anchor }))])]));
+  const { fragment } = [...areasOf(layout.context, layout.pages[0]!)][0]!, [float] = fragment.floats;
+  expect([float!.x + 10, float!.y + 10]).toEqual(expected);
+});
+
+test('a text box that fits itself to its text is as high as that', () => {
+  const box = { ...drawing(50, 5), drawing: { ...drawing(50, 5).drawing, text: richText('one two three'), body: { insetLeft: 0, insetRight: 0, insetTop: 3, insetBottom: 2, fit: { type: 'shape' } } } } as InlineDrawing;
+  expect(places(paragraph([embedded(box), run('a')]), paragraph('b'))[0]!.at(-1)).toBe('10,37 b'); // two lines, margins, and what is below the baseline
+});
+
+test('small text over a word makes the line higher', () => {
+  const ruby = { type: 'ruby', base: richText('base'), text: richText('ruby'), size: 5 } as never;
+  const [first, second] = places(paragraph([run('a'), embedded(ruby)]), paragraph('b'))[0]!;
+  expect([first, second]).toEqual(['10,10 a#', '10,24 b']);
+});
+
+test('a break after which the text goes on below what floats', () => {
+  const broken = (side: string) => places(paragraph([embedded(drawing(40, 35, {})), run('one'), embedded({ type: 'clearingBreak', side } as never), run('two')]))[0];
+  expect([broken('all'), broken('left'), broken('right')]).toEqual([['50,10 one', '10,45 two'], ['50,10 one', '10,45 two'], ['50,10 one', '50,20 two']]);
+});
+
+test('what floats from the end of a paragraph after a page break goes to the next page, and takes no line there', () => {
+  const layout = lay(wordDocument([paragraph([run('a\f'), embedded(drawing(20, 10, { wrap: 'none' }))]), paragraph('b')]));
+  expect(bodiesOf(layout).map((page) => page.filter((line) => /[ab]$/.test(line)))).toEqual([['10,10 a'], ['10,10 b']]);
+  expect(layout.pages.map(({ bands }) => bands[0]!.columns[0]!.floats.length)).toEqual([0, 1]);
+});
+
+test('in a cell, what floats from a paragraph is beside that, not at the top', () => {
+  const cell = richText([paragraph('a'), paragraph([embedded(drawing(20, 10, {})), run('b')])]);
+  const table = { type: 'table', block: true, columns: [100], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: [{ props: {}, content: cell }] }] } as never;
+  expect(places(table, paragraph(''))[0]!.slice(0, 2)).toEqual(['10,10 a', '30,20 b']);
+});
+
+test('a drawing that may not cover others does not go out of its own way', () => {
+  const [page] = lay(wordDocument([paragraph('one\vtwo'), paragraph([embedded(drawing(100, 20, { y: AT('page', 15), wrap: 'topAndBottom', overlap: false })), run('x')])])).pages;
+  expect(page!.bands[0]!.columns[0]!.floats.map(({ y }) => y + 10)).toEqual([15]);
+});
+
+test('what floats from after a page break does not disturb the text before it', () => {
+  const layout = lay(wordDocument([paragraph('a'), paragraph([run('b\f'), embedded(drawing(100, 20, { y: AT('paragraph', -8) }))]), paragraph('c')]));
+  expect(bodiesOf(layout).map((page) => page.filter((line) => /[abc]$/.test(line)))).toEqual([['10,10 a', '10,20 b'], ['10,22 c']]);
+});

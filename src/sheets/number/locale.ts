@@ -61,7 +61,7 @@ export function japaneseEra(date: Date): { readonly year: number; readonly names
 
 // The date in the Islamic calendar, by its arithmetic rules.
 export function islamicDate(date: Date): { readonly year: number; readonly month: number; readonly day: number } {
-  const format = dateFormat('en-US-u-ca-islamic-civil', { year: 'numeric', month: 'numeric', day: 'numeric' });
+  const format = dateFormat('en-US-u-ca-islamic-tbla', { year: 'numeric', month: 'numeric', day: 'numeric' });
   const [year, month, day] = (['year', 'month', 'day'] as const).map((type) => Number(partOf(format, date, type))) as [number, number, number];
   return { year, month, day };
 }

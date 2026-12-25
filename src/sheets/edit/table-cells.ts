@@ -1,0 +1,226 @@
+// Tables and the cells they lie over: the names of the columns are in the header, calculated columns have their formula in
+// every row, and a table grows with what is typed beside it.
+import { applyAll, type Op } from '../../core/document/op.ts';
+import { compareText, sameText } from '../formula/coerce.ts';
+import { parseTable } from '../formula/parse.ts';
+import { copyFormula } from '../formula/rewrite.ts';
+import { rewrite } from '../formula/tokens.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
+import { plainValue } from '../layout/environment.ts';
+import type { Sheet, SheetTable, Workbook } from '../model.ts';
+import { formatValue } from '../number/format.ts';
+import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
+import { cellWith, isIn, putCells, type CellChange, type Place } from './selection.ts';
+import { textsIn } from './texts.ts';
+
+export interface TableHere {
+  readonly item: number;                   // in the sheet's list
+  readonly table: SheetTable;
+  readonly range: CellRange;
+  readonly data: CellRange;                // without header and totals. Its bottom is above its top if it has no rows
+}
+
+export const tablesOf = ({ tables = [] }: Pick<Sheet, 'tables'>): TableHere[] => tables.flatMap((table, item): TableHere[] => {
+  const range = parseRange(table.range);
+  return range ? [{ item, table, range, data: { ...range, top: range.top + (table.header === false ? 0 : 1), bottom: range.bottom - (table.totals ? 1 : 0) } }] : [];
+});
+
+export const tableAt = (sheet: Pick<Sheet, 'tables'>, { row, column }: Place): TableHere | undefined => tablesOf(sheet).find(({ range }) => isIn(range, row, column));
+
+// ---- columns ----
+
+// A name that none of the others has: 'Price', 'Price2'.
+export function freeName(wanted: string, taken: readonly string[]): string {
+  let name = wanted;
+  for (let n = 2; taken.some((other) => sameText(other, name)); n++) name = `${wanted}${n}`;
+  return name;
+}
+
+// For a table, whose name nothing else in the workbook may have: 'Table1', 'Table2'.
+export function freeTableName({ sheets, names }: Pick<Workbook, 'sheets' | 'names'>, wanted?: string): string {
+  const taken = [...sheets.flatMap(({ tables = [] }) => tables.map(({ name }) => name)), ...names.map(({ name }) => name)], base = wanted ?? 'Table';
+  for (let n = wanted === undefined ? 1 : 0; ; n++) {
+    const name = n ? `${base}${n}` : base;
+    if (!taken.some((other) => sameText(other, name))) return name;
+  }
+}
+
+// 'Column1', 'Column2', … for a column that has no name.
+export function columnNumber(taken: readonly string[]): string {
+  let n = 1;
+  while (taken.some((other) => sameText(other, `Column${n}`))) n++;
+  return `Column${n}`;
+}
+
+// The names that columns get from the cells of a header, which has text, no gaps, and nothing twice.
+export function namesFrom(sheet: Pick<Sheet, 'grid'>, row: number, left: number, right: number): string[] {
+  const names: string[] = [], texts = Array.from({ length: right - left + 1 }, (_, i) => textAt(sheet, row, left + i));
+  for (const text of texts) names.push(text === '' ? columnNumber([...names, ...texts]) : freeName(text, names));
+  return names;
+}
+
+function textAt({ grid }: Pick<Sheet, 'grid'>, row: number, column: number): string {
+  const cell = grid.cell(row, column);
+  return formatValue(plainValue(cell?.value), cell?.format?.number).text;
+}
+
+export function headerCells(sheet: Sheet, { table, range }: Pick<TableHere, 'table' | 'range'>): CellChange[] {
+  if (table.header === false) return [];
+  return table.columns.flatMap(({ name }, i): CellChange[] => {
+    const cell = sheet.grid.cell(range.top, range.left + i);
+    return cell?.value === name && cell.formula === undefined ? [] : [[range.top, range.left + i, { value: name, ...(cell?.format && { format: cell.format }) }]];
+  });
+}
+
+// A calculated column's formula is as it is in the first row of the data.
+export const formulaIn = ({ data }: Pick<TableHere, 'data'>, formula: string, row: number): string => copyFormula(formula, row - data.top, 0);
+
+export function calculatedCells(sheet: Sheet, here: TableHere, top: number, bottom: number): CellChange[] {
+  return here.table.columns.flatMap(({ formula }, i): CellChange[] => {
+    if (formula === undefined) return [];
+    const column = here.range.left + i;
+    return Array.from({ length: Math.max(0, bottom - top + 1) }, (_, k): CellChange =>
+      [top + k, column, cellWith(sheet, top + k, column, { formula: formulaIn(here, formula, top + k) }, sheet.grid.cell(top + k, column)?.format)]);
+  });
+}
+
+// ---- after typing ----
+
+// What follows from an entry in a cell: a header renames its column, a table takes in the row or column beside it, and a
+// formula fills an empty column. `workbook` already has the entry.
+export function followEntry(workbook: Workbook, index: number, { row, column }: Place): Op[] {
+  const sheet = workbook.sheets[index]!, cell = sheet.grid.cell(row, column), here = tableAt(sheet, { row, column });
+  if (here) {
+    if (row < here.data.top) return renameColumn(workbook, index, here, column - here.range.left, textAt(sheet, row, column));
+    return cell?.formula !== undefined && row <= here.data.bottom ? fillColumn(index, sheet, here, column, row) : [];
+  }
+  if (!cell || (cell.value === undefined && cell.formula === undefined)) return [];
+  const below = row > 0 ? tableAt(sheet, { row: row - 1, column }) : undefined, beside = column > 0 ? tableAt(sheet, { row, column: column - 1 }) : undefined;
+  const entry = { top: row, left: column, bottom: row, right: column };
+  if (below && !below.table.totals && isFree(sheet, { ...below.range, top: row, bottom: row }, entry)) return growDown(index, sheet, below, row);
+  if (beside && isFree(sheet, { ...beside.range, left: column, right: column }, entry)) return growRight(index, sheet, beside, row, column);
+  return [];
+}
+
+// The same after pasting into an area.
+export function followPaste(workbook: Workbook, index: number, area: CellRange): Op[] {
+  const sheet = workbook.sheets[index]!, above = area.top > 0 ? tablesOf(sheet).find(({ range }) => range.bottom === area.top - 1 && area.left >= range.left && area.right <= range.right) : undefined;
+  if (above && !above.table.totals && isFree(sheet, { ...above.range, top: area.top, bottom: area.bottom }, area)) return growDown(index, sheet, above, area.bottom);
+  let book = workbook;
+  return tablesOf(sheet).filter(({ table, range }) => table.header !== false && range.top >= area.top && range.top <= area.bottom).flatMap(({ range }) => {
+    const ops: Op[] = [];
+    for (let column = Math.max(range.left, area.left); column <= Math.min(range.right, area.right); column++) {
+      const next = followEntry(book, index, { row: range.top, column });
+      book = applyAll(book, next);
+      ops.push(...next);
+    }
+    return ops;
+  });
+}
+
+const isFree = (sheet: Sheet, range: CellRange, except: CellRange): boolean => {
+  for (const [row, column, cell] of sheet.grid.cells(range)) if (!isIn(except, row, column) && (cell.value !== undefined || cell.formula !== undefined)) return false;
+  return !tablesOf(sheet).some((other) => intersection(other.range, range));
+};
+
+const pathOf = (index: number, { item }: Pick<TableHere, 'item'>): (string | number)[] => ['sheets', index, 'tables', item];
+
+export function setTableRange(index: number, here: TableHere, range: CellRange): Op[] {
+  const path = pathOf(index, here), { table } = here, name = rangeName(range), filtered = rangeName({ ...range, bottom: range.bottom - (table.totals ? 1 : 0) });
+  return [{ path: [...path, 'range'], set: name }, ...(table.filter ? [{ path: [...path, 'filter', 'range'], set: filtered }] : [])];
+}
+
+function growDown(index: number, sheet: Sheet, here: TableHere, bottom: number): Op[] {
+  const range = { ...here.range, bottom }, filled = calculatedCells(sheet, here, here.range.bottom + 1, bottom).filter(([r, c]) => !hasContent(sheet, r, c));
+  return [...setTableRange(index, here, range), ...putCells(index, sheet, filled)];
+}
+
+function growRight(index: number, sheet: Sheet, here: TableHere, row: number, column: number): Op[] {
+  const taken = here.table.columns.map(({ name }) => name), isHeader = here.table.header !== false && row === here.range.top;
+  const name = isHeader ? freeName(textAt(sheet, row, column), taken) : columnNumber(taken), range = { ...here.range, right: column };
+  const grown: TableHere = { ...here, range, data: { ...here.data, right: column }, table: { ...here.table, columns: [...here.table.columns, { name }] } };
+  const isFormula = sheet.grid.cell(row, column)?.formula !== undefined && row >= here.data.top && row <= here.data.bottom;
+  return [
+    ...setTableRange(index, here, range), { path: [...pathOf(index, here), 'columns'], at: taken.length, remove: 0, insert: [{ name }] },
+    ...putCells(index, sheet, headerCells(sheet, grown)), ...(isFormula ? fillColumn(index, sheet, grown, column, row) : []),
+  ];
+}
+
+const hasContent = ({ grid }: Sheet, row: number, column: number): boolean => {
+  const cell = grid.cell(row, column);
+  return cell?.value !== undefined || cell?.formula !== undefined;
+};
+
+// A formula in a column that is otherwise empty is for the whole column.
+function fillColumn(index: number, sheet: Sheet, here: TableHere, column: number, row: number): Op[] {
+  const { data } = here, { formula, dynamic, array } = sheet.grid.cell(row, column)!, item = column - here.range.left;
+  if (formula === undefined || dynamic || array !== undefined || here.table.columns[item]?.formula !== undefined || !isAlone(sheet, { ...data, left: column, right: column }, row)) return [];
+  const first = copyFormula(formula, data.top - row, 0), format = sheet.grid.cell(row, column)!.format;
+  const cells = Array.from({ length: data.bottom - data.top + 1 }, (_, i): CellChange => {
+    const own = sheet.grid.cell(data.top + i, column)?.format ?? format;
+    return [data.top + i, column, { formula: copyFormula(first, i, 0), ...(own && { format: own }) }];
+  });
+  return [{ path: [...pathOf(index, here), 'columns', item, 'formula'], set: first }, ...putCells(index, sheet, cells)];
+}
+
+const isAlone = (sheet: Sheet, range: CellRange, row: number): boolean => {
+  for (const [at, , cell] of sheet.grid.cells(range)) if (at !== row && (cell.value !== undefined || cell.formula !== undefined)) return false;
+  return true;
+};
+
+// ---- names in formulas ----
+
+// Gives a column another name, in the header and in all formulas that call it.
+export function renameColumn(workbook: Workbook, index: number, here: TableHere, item: number, wanted: string): Op[] {
+  const { table, range } = here, old = table.columns[item]!.name, others = table.columns.flatMap(({ name }, i) => (i === item ? [] : [name]));
+  const name = wanted.trim() === '' ? columnNumber(others) : freeName(wanted, others), sheet = workbook.sheets[index]!;
+  const renamed: SheetTable = { ...table, columns: table.columns.with(item, { ...table.columns[item]!, name }) };
+  const header = putCells(index, sheet, headerCells(sheet, { table: renamed, range }));
+  if (name === old) return header;
+  return [
+    { path: [...pathOf(index, here), 'columns', item, 'name'], set: name }, ...header,
+    ...(compareText(name, old) === 0 ? [] : rewriteFormulas(workbook, (formula, at) => {
+      const isInside = at.sheet === index && ((at.row !== undefined && isIn(range, at.row, at.column)) || at.table === here.item);
+      return rewrite(formula, ({ type, text }) => {
+        if (type !== 'table') return text;
+        const { table: called } = parseTable(text);
+        if (called === undefined ? !isInside : !sameName(called, table.name)) return text;
+        const start = text.indexOf('['), now = escaped(name), before = escaped(old).toLowerCase();
+        // Between brackets, or behind an @ without them if it is a simple name.
+        return text.slice(0, start) + text.slice(start).replace(/([[@])((?:[^[\]'@]|'.)+)(?=\])/g, (all, mark: string, part: string) =>
+          (part.toLowerCase() !== before ? all : mark === '@' && !/^[\p{L}\p{N}_.]+$/u.test(name) ? `@[${now}]` : mark + now));
+      });
+    })),
+  ];
+}
+
+const escaped = (name: string): string => name.replace(/[[\]#'@]/g, "'$&");
+
+// Where a formula is: in a cell, or in something else of a sheet or of the workbook.
+export interface FormulaPlace {
+  readonly sheet?: number;
+  readonly row?: number;
+  readonly column: number;
+  readonly table?: number;                 // it is a formula of this table's columns
+}
+
+// Changes formulas wherever there are any.
+export function rewriteFormulas(workbook: Workbook, change: (formula: string, at: FormulaPlace) => string): Op[] {
+  const ops: Op[] = [];
+  for (const { path, text, kind } of textsIn(workbook, [])) {
+    if (kind !== 'formula' && kind !== 'name' && kind !== 'relative') continue;
+    const now = change(text, { column: -1, ...(path[0] === 'sheets' && { sheet: path[1] as number }), ...(path[2] === 'tables' && { table: path[3] as number }) });
+    if (now !== text) ops.push({ path, set: now });
+  }
+  workbook.sheets.forEach((sheet, index) => {
+    const cells: CellChange[] = [];
+    sheet.grid.eachFormula((row, column, cell) => {
+      const now = cell.formula === undefined ? undefined : change(cell.formula, { sheet: index, row, column });
+      if (now !== undefined && now !== cell.formula) cells.push([row, column, { ...cell, formula: now }]);
+    });
+    ops.push(...putCells(index, sheet, cells));
+  });
+  return ops;
+}
+
+export const isInSheet = ({ top, left, bottom, right }: CellRange): boolean => top >= 0 && left >= 0 && bottom < MAX_ROWS && right < MAX_COLUMNS;

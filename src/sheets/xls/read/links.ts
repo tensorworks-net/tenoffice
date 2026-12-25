@@ -1,0 +1,291 @@
+// What formulas refer to beyond their own sheet: other sheets, other workbooks with the values they had, names, and
+// functions of add-ins. Since Excel 97 there is one list of these for the workbook; before, each sheet had its own, with
+// a record for every sheet that is referred to.
+import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
+import { cellName, prefixName } from '../../refs.ts';
+import { Reader } from '../../biff/bytes.ts';
+import { plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
+import { cellError } from '../../biff/values.ts';
+import { BUILTIN_NAMES } from '../names.ts';
+import { programLink, readPath } from '../paths.ts';
+import { RECORD } from '../records.ts';
+import { attempt, type Context, type Handlers } from './context.ts';
+
+const LOST = '#REF!';
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+interface Book {
+  readonly kind: 'own' | 'same' | 'functions' | 'outer' | 'program' | 'unused';
+  readonly number?: number;                // in formulas: [1]
+  readonly sheets: { name: string; cells: Record<string, Scalar> }[];
+  readonly names: { name: string; formula?: string; sheet?: string }[];
+}
+// What a number in a formula leads to.
+interface Target {
+  readonly book: Book;
+  readonly first: number;                  // sheet; -1: gone, -2: the workbook
+  readonly last: number;
+}
+
+interface NameRecord {
+  readonly name: string;
+  readonly sheet: number;                  // from 1; 0: known everywhere
+  readonly flags: number;
+  readonly formula: (links: Links) => string;
+  comment?: string;
+}
+
+const FILTER = '_xlnm._FilterDatabase';
+const HIDDEN = 1, FUNCTION = 2, PROCEDURE = 8, BUILTIN = 0x20;
+
+export class LinkReader {
+  readonly #context: Context;
+  readonly #sheetNames: readonly string[];
+  readonly #names: NameRecord[] = [];
+  readonly #externals: ExternalBook[] = [];
+  readonly #books: Book[] = [];            // in the order of their records
+  #targets: Target[] = [];
+  #current = -1;                           // the sheet whose cached cells follow
+
+  // `sheetNames` may fill up while names and formulas are not read yet.
+  constructor(context: Context, sheetNames: readonly string[], outer?: LinkReader) {
+    this.#context = context;
+    this.#sheetNames = sheetNames;
+    if (outer) {
+      this.#names = outer.#names;
+      this.#externals = outer.#externals;
+    }
+  }
+
+  // For a sheet of a workbook from before Excel 97.
+  ofSheet(): LinkReader { return this.#context.biff === 8 ? this : new LinkReader(this.#context, this.#sheetNames, this); }
+
+  readonly handlers: Handlers = {
+    [RECORD.SupBook]: (reader) => this.#books.push(this.#readBook(reader)),
+    [RECORD.ExternSheet]: (reader) => {
+      if (this.#context.biff < 8) return this.#readOldTarget(reader);
+      const count = Math.min(reader.u16(), Math.floor(reader.left / 6));
+      for (let i = 0; i < count; i++) {
+        const book = this.#books[reader.u16()], first = reader.i16(), last = reader.i16();
+        this.#targets.push({ book: book ?? UNUSED, first, last });
+      }
+    },
+    [RECORD.ExternName]: (reader) => {
+      const book = this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1);
+      book?.names.push(this.#readOuterName(reader, book));
+    },
+    [RECORD.XCT]: (reader) => {
+      reader.skip(2);
+      this.#current = reader.left >= 2 ? reader.u16() : this.#targets.at(-1)?.first ?? -1;
+    },
+    [RECORD.CRN]: (reader) => {
+      const last = reader.u8(), first = reader.u8(), row = reader.u16();
+      const cells = (this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1))?.sheets[this.#current]?.cells;
+      for (let column = first; column <= last && cells; column++) {
+        const value = this.#readValue(reader);
+        if (value !== undefined) cells[cellName(row, column)] = value;
+      }
+    },
+    [RECORD.Lbl]: (reader) => this.#names.push(this.#readName(reader)),
+    [RECORD.NameCmt]: (reader) => {
+      const nameLength = reader.skip(12).u16(), length = reader.u16();
+      const name = this.#context.text.characters(reader, nameLength), record = this.#names.at(-1);
+      if (record && nameLength && record.name.endsWith(name)) record.comment = this.#context.text.characters(reader, length);
+    },
+  };
+
+  // How formulas in a sheet find what they refer to. The same goes for names that are known in one sheet only.
+  links(sheet: number): Links {
+    const { biff, text } = this.#context;
+    const texts = new Map<Target, string>();
+    const target = (tokens: Reader): Target | undefined => {
+      if (biff === 8) return this.#targets[tokens.u16()];
+      const index = tokens.i16();
+      if (index >= 0) {
+        tokens.skip(12);
+        return this.#targets[index - 1];
+      }
+      const first = tokens.skip(8).i16(), last = tokens.i16();
+      return { book: OWN, first, last };
+    };
+    return {
+      biff,
+      text: (tokens) => text.short(tokens),
+      sheet: (tokens) => {
+        const to = target(tokens);
+        if (!to) return LOST;
+        let prefix = texts.get(to);
+        if (prefix === undefined) texts.set(to, (prefix = this.#prefix(to)));
+        return prefix;
+      },
+      name: (tokens) => {
+        const name = this.#names[tokens.u16() - 1];
+        tokens.skip(NAME_REST[biff]);
+        return name ? this.#nameText(name, sheet) : '#NAME?';
+      },
+      externalName: (tokens) => {
+        if (biff < 8) {
+          const index = tokens.i16(), to = this.#targets[Math.abs(index) - 1], id = tokens.skip(8).u16();
+          tokens.skip(12);
+          return index < 0 && to?.book.kind !== 'functions' ? this.#ownName(id, sheet) : this.#outerName(to, id);
+        }
+        const to = this.#targets[tokens.u16()], id = tokens.u16();
+        tokens.skip(2);
+        return to?.book.kind === 'own' ? this.#ownName(id, sheet) : this.#outerName(to, id);
+      },
+    };
+  }
+
+  // The formula in `size` bytes, with what belongs to it behind them.
+  formula(reader: Reader, size: number, links: Links, cell?: Cell, wraps = false, extraAt?: number): string {
+    const tokens = reader.sub(size), extra = extraAt === undefined ? reader : new Reader(reader.data, extraAt, reader.end);
+    return readFormula(tokens, extra, links, cell, wraps);
+  }
+
+  names(sheets: readonly Pick<Sheet, 'id'>[]): DefinedName[] {
+    const links = new Map<number, Links>();
+    return this.#names.flatMap((record): DefinedName[] => {
+      const { name, sheet: number, flags, comment } = record, sheet = sheets[number - 1]?.id;
+      if (!name || (number > 0 && sheet === undefined)) return [];
+      let own = links.get(number);
+      if (!own) links.set(number, (own = this.links(number - 1)));
+      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => record.formula(own)) ?? LOST;
+      return [{
+        name, formula: formula || LOST, ...(sheet !== undefined && { sheet }), ...(flags & HIDDEN && { hidden: true }), ...(comment && { comment }),
+        ...(flags & (FUNCTION | PROCEDURE) && { macro: true }),
+      }];
+    });
+  }
+
+  // Where the filter of a sheet is.
+  filterRange(sheet: number): string | undefined {
+    const name = this.#names.find((one) => one.sheet === sheet + 1 && one.name === FILTER) ?? this.#names.find((one) => one.sheet === 0 && one.name === FILTER);
+    const formula = name && attempt(this.#context, 'The range of a filter is damaged', undefined, () => name.formula(this.links(sheet)));
+    return formula ? formula.slice(formula.lastIndexOf('!') + 1).replaceAll('$', '') : undefined;
+  }
+
+  get externals(): readonly ExternalBook[] { return this.#externals; }
+
+  // ---- books ----
+
+  // A workbook or a program that formulas number.
+  #outer(kind: 'outer' | 'program', target: string, sheetNames: readonly string[], more: Pick<ExternalBook, 'kind'> = {}): Book {
+    const sheets = sheetNames.map((name) => ({ name, cells: {} })), names: Mutable<Book['names'][number]>[] = [];
+    this.#externals.push({ ...(target && { target }), sheets, names, ...more });
+    return { kind, number: this.#externals.length, sheets, names };
+  }
+
+  #readBook(reader: Reader): Book {
+    const count = reader.u16(), length = reader.u16();
+    if (length === 0x0401) return OWN;
+    if (length === 0x3a01) return { kind: 'functions', sheets: [], names: [] };
+    const { text } = this.#context, path = text.characters(reader, length), program = programLink(path);
+    if (path === '\0') return SAME;
+    if (path === ' ') return UNUSED;
+    if (program) return this.#outer('program', program.join('|'), [], { kind: 'dde' });
+    const names: string[] = [];
+    for (let i = 0; i < count && reader.left > 2; i++) names.push(text.long(reader));
+    return this.#outer('outer', readPath(path).target, names);
+  }
+
+  // Before Excel 97: a sheet of this or of another workbook.
+  #readOldTarget(reader: Reader): void {
+    const { text } = this.#context, length = reader.u8(), kind = reader.left ? reader.data[reader.at] : 0;
+    if (kind === 3) { // its length does not count what marks it
+      const name = text.characters(reader.skip(1), Math.min(length, reader.left)), sheet = this.#sheetNames.indexOf(name);
+      this.#targets.push({ book: OWN, first: sheet, last: sheet });
+      return;
+    }
+    const path = text.characters(reader, Math.min(length, reader.left)), program = programLink(path);
+    if (path === ':') this.#targets.push({ book: { kind: 'functions', sheets: [], names: [] }, first: -2, last: -2 });
+    else if (!path || path === '\0' || path === '\x02') this.#targets.push({ book: SAME, first: -2, last: -2 });
+    else if (path === '\x04') this.#targets.push({ book: OWN, first: -2, last: -2 });
+    else if (program) this.#targets.push({ book: this.#outer('program', program.join('|'), [], { kind: 'dde' }), first: -2, last: -2 });
+    else {
+      const { target, sheet = '' } = readPath(path);
+      const at = this.#externals.findIndex((book) => book.target === target && !book.kind), found = this.#externals[at];
+      const book: Book = found ? { kind: 'outer', number: at + 1, sheets: found.sheets as Book['sheets'], names: found.names as Book['names'] } : this.#outer('outer', target, []);
+      let index = book.sheets.findIndex(({ name }) => name === sheet);
+      if (index < 0) index = book.sheets.push({ name: sheet, cells: {} }) - 1;
+      this.#targets.push({ book, first: index, last: index });
+    }
+  }
+
+  #readValue(reader: Reader): Scalar | undefined {
+    const type = reader.u8(), { biff, text } = this.#context;
+    if (type === 1) return reader.f64();
+    if (type === 2) return biff === 8 ? text.long(reader) : text.short(reader);
+    const value = reader.u8();
+    reader.skip(7);
+    return type === 4 ? value !== 0 : type === 0x10 ? cellError(value) : undefined;
+  }
+
+  #prefix({ book, first, last }: Target): string {
+    if (book.kind === 'same') return '';
+    if (book.kind === 'unused' || book.kind === 'functions' || first === -1 || last === -1) return LOST;
+    const names = book.kind === 'own' ? this.#sheetNames : book.sheets.map(({ name }) => name), number = book.number === undefined ? {} : { book: String(book.number) };
+    if (first < 0) return book.number === undefined ? '' : prefixName(number);
+    const from = names[first], to = names[last];
+    if (from === undefined || to === undefined) return LOST;
+    return prefixName({ ...number, ...(from && { sheet: from }), ...(last !== first && { last: to }) });
+  }
+
+  // ---- names ----
+
+  #nameText({ name, sheet }: NameRecord, from: number): string {
+    const home = sheet > 0 && sheet !== from + 1 ? this.#sheetNames[sheet - 1] : undefined;
+    return (home === undefined ? '' : prefixName({ sheet: home })) + plainName(name);
+  }
+
+  #ownName(id: number, sheet: number): string {
+    const name = this.#names[id - 1];
+    return name ? this.#nameText(name, sheet) : '#NAME?';
+  }
+
+  #outerName(to: Target | undefined, id: number): string {
+    const name = to?.book.names[id - 1];
+    if (!to || !name) return '#NAME?';
+    if (to.book.kind === 'functions') return plainName(name.name);
+    if (to.book.kind !== 'outer' && to.book.kind !== 'program') return plainName(name.name);
+    return prefixName({ book: String(to.book.number), ...(name.sheet && { sheet: name.sheet }) }) + (/^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(name.name) ? name.name : `'${name.name.replaceAll("'", "''")}'`);
+  }
+
+  #readOuterName(reader: Reader, book: Book): Book['names'][number] {
+    const { biff, text } = this.#context, flags = biff === 2 ? 0 : reader.u16();
+    if (biff < 5) return { name: text.short(reader) };
+    const sheet = reader.u16();
+    let name = text.short(reader.skip(2));
+    if (flags & 1 && name.length === 1) name = builtinName(name);
+    if (book.kind !== 'outer') return { name };
+    const formula = biff === 8 && reader.left > 2 && reader.u16() > 0 ? outerReference(reader, book) : undefined, home = sheet > 0 ? book.sheets[sheet - 1]?.name : undefined;
+    return { name, ...(formula && { formula }), ...(home && { sheet: home }) };
+  }
+
+  #readName(reader: Reader): NameRecord {
+    const { biff, text } = this.#context;
+    const flags = biff === 2 ? (reader.sub(2).u8() & 2 ? PROCEDURE : 0) : reader.u16();
+    const length = reader.skip(1).u8(), size = biff === 2 ? reader.u8() : reader.u16(), sheet = biff < 5 ? 0 : reader.skip(2).u16();
+    if (biff >= 5) reader.skip(4);
+    const given = text.characters(reader, length), name = flags & BUILTIN && given.length === 1 ? builtinName(given) : given;
+    return { name, sheet, flags, formula: (links) => (size ? this.formula(new Reader(reader.data, reader.at, reader.end), size, links) : '') };
+  }
+}
+
+const OWN: Book = { kind: 'own', sheets: [], names: [] }, SAME: Book = { kind: 'same', sheets: [], names: [] }, UNUSED: Book = { kind: 'unused', sheets: [], names: [] };
+const NAME_REST = { 2: 5, 3: 8, 4: 8, 5: 12, 8: 2 } as const; // bytes behind the number of a name in a token
+
+const builtinName = (character: string): string => `_xlnm.${BUILTIN_NAMES[character.charCodeAt(0)] ?? `Name_${character.charCodeAt(0)}`}`;
+
+// Names of other workbooks are of a place there or of an error (ExtNameParsedFormula).
+function outerReference(reader: Reader, book: Book): string | undefined {
+  const token = reader.u8() & 0x1f, isArea = token === 0x1b;
+  if (token !== 0x1a && !isArea) return undefined;
+  const first = reader.i16(), last = reader.i16(), names = book.sheets.map(({ name }) => name), sheet = names[first], end = names[last];
+  if (sheet === undefined) return undefined;
+  const place = new Reader(reader.data, reader.at, reader.end), tokens = place.sub(isArea ? 8 : 4);
+  return readFormula(withToken(isArea ? 0x3b : 0x3a, tokens), place, {
+    ...NOTHING, sheet: () => prefixName({ sheet, ...(end !== undefined && last !== first && { last: end }) }),
+  });
+}
+const withToken = (token: number, rest: Reader): Reader => new Reader(Uint8Array.of(token, ...rest.bytes(rest.left)));
+const NOTHING: Links = { biff: 8, sheet: () => LOST, name: () => '#NAME?', externalName: () => '#NAME?', text: () => '' };

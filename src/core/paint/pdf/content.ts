@@ -1,0 +1,374 @@
+// Scenes as content streams: the operators that draw them, and the resources those refer to (ISO 32000-1, chapter 8).
+// Scenes count from the top, PDF from the bottom, so a page starts by turning everything over; the matrix here has that
+// in it.
+import { contentBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
+import type { NewCanvas } from '../canvas/layer.ts';
+import { fadesAsOne } from '../fading.ts';
+import { isOpaque, simplified } from '../gradient.ts';
+import type { Images } from '../images.ts';
+import { type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem } from '../scene.ts';
+import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref } from './file.ts';
+import { addImage } from './images.ts';
+import { boxProgram, inAlpha, inColor, rectangle, shading } from './paint.ts';
+import { isBehind, pictureOf } from './picture.ts';
+import type { Element, Structure } from './structure.ts';
+import type { PdfFonts } from './text.ts';
+
+// What all pages share, so that it is in the file once.
+export interface Shared {
+  readonly file: PdfFile;
+  readonly fonts: PdfFonts;
+  readonly images: Images;
+  readonly structure: Structure;
+  readonly createCanvas?: NewCanvas;       // for what PDF cannot draw
+  readonly made: Map<string, Ref | undefined>; // pictures and graphics states, by what they are of
+}
+
+export interface Link {
+  readonly bounds: Rect;                   // in the page's own coordinates, from the bottom
+  readonly url?: string;
+  readonly anchor?: string;
+}
+
+// What changes on the way into groups.
+interface State {
+  readonly matrix: Matrix;                 // to the coordinates the stream starts with, in which patterns are placed
+  readonly opacity: number;
+  readonly visible?: Rect;                 // of the page; unknown in what is used in several places
+  readonly element?: Element;              // of the structure tree: what this is part of
+  readonly unseen?: boolean;               // only text to select, over a picture of it
+}
+
+const CATEGORIES = { F: 'Font', X: 'XObject', G: 'ExtGState', P: 'Pattern', S: 'Shading' } as const;
+type Category = keyof typeof CATEGORIES;
+type Part = 'fill' | 'stroke';
+
+const identifiers = new WeakMap<object, number>();
+let identified = 0;
+// A number for an object, by which to find what was made from it.
+function idOf(object: object): number {
+  let id = identifiers.get(object);
+  if (!id) identifiers.set(object, id = ++identified);
+  return id;
+}
+
+export class Content {
+  readonly links: Link[] = [];
+  readonly marks: Element[] = [];          // of the page, by their number in it
+  readonly #shared: Shared;
+  readonly #tagged: boolean;
+  readonly #operators: string[] = [];
+  readonly #resources = new Map<Category, Map<string, Ref>>();
+  #set = new Map<string, string>();        // the operator each part of the graphics state was last set by
+  readonly #saved: Map<string, string>[] = [];
+  #marked: Element | 'artifact' | undefined;
+
+  // Tagged if it is a page and has something to tell of its structure.
+  constructor(shared: Shared, tagged = false) {
+    this.#shared = shared;
+    this.#tagged = tagged;
+  }
+
+  get data(): string {
+    return this.#operators.join('\n');
+  }
+
+  get resources(): PdfDictionary {
+    return Object.fromEntries([...this.#resources].map(([category, refs]) => [CATEGORIES[category], Object.fromEntries(refs)]));
+  }
+
+  add(operator: string): void {
+    this.#operators.push(operator);
+  }
+
+  // Sets a part of the graphics state, unless it is so already.
+  set(part: string, operator: string): void {
+    if (this.#set.get(part) === operator) return;
+    this.#set.set(part, operator);
+    this.add(operator);
+  }
+
+  // What the content calls something in the file.
+  resource(category: Category, ref: Ref): string {
+    let refs = this.#resources.get(category);
+    if (!refs) this.#resources.set(category, refs = new Map());
+    refs.set(`${category}${ref.id}`, ref);
+    return `/${category}${ref.id}`;
+  }
+
+  #within(draw: () => void): void {
+    this.add('q');
+    this.#saved.push(new Map(this.#set));
+    draw();
+    this.#set = this.#saved.pop()!;
+    this.add('Q');
+  }
+
+  // ---- structure ----
+
+  #mark(element: Element | undefined): void {
+    if (!this.#tagged || this.#marked === (element ?? 'artifact')) return;
+    this.#unmark();
+    this.#marked = element ?? 'artifact';
+    if (element) this.add(`/${element.role} <</MCID ${this.marks.push(element) - 1}>> BDC`);
+    else this.add('/Artifact BMC');
+  }
+
+  #unmark(): void {
+    if (this.#marked) this.add('EMC');
+    this.#marked = undefined;
+  }
+
+  // ---- items ----
+
+  page({ scene, width, height }: Page): void {
+    const matrix: Matrix = [1, 0, 0, -1, 0, height];
+    this.add(`${numbers(...matrix)} cm`);
+    this.draw(scene, { matrix, opacity: 1, visible: { x: 0, y: 0, width, height } });
+    this.#unmark();
+  }
+
+  draw(scene: Scene, state: State): void {
+    for (const item of scene) this.#item(item, state);
+  }
+
+  #item(item: Item, state: State): void {
+    if (item.type === 'group') return this.#group(item, state);
+    if (state.unseen && item.type !== 'text') return;
+    this.#mark(state.element);
+    if (item.type === 'text') this.#text(item, state);
+    else if (item.type === 'path') this.#path(item, state);
+    else this.#image(item, state);
+  }
+
+  #path(item: PathItem, state: State): void {
+    const { path, fill, stroke, rule } = item;
+    const trace = pathOperators(path);
+    if (!trace) return;
+    if (fill) this.#painted(fill, 'fill', state, pathBounds(path), () => this.add(`${trace} ${rule === 'evenodd' ? 'f*' : 'f'}`));
+    if (!stroke) return;
+    this.#stroke(stroke);
+    this.#painted(stroke.paint, 'stroke', state, itemBounds(item), () => this.add(`${trace} S`));
+  }
+
+  #stroke({ width, cap = 'butt', join = 'miter', miterLimit = 10, dash = [], dashOffset = 0 }: Stroke): void {
+    this.set('width', `${number(width)} w`);
+    this.set('cap', `${['butt', 'round', 'square'].indexOf(cap)} J`);
+    this.set('join', `${['miter', 'round', 'bevel'].indexOf(join)} j`);
+    this.set('miter', `${number(Math.max(1, miterLimit))} M`);
+    this.set('dash', `[${numbers(...dash.some((length) => length > 0) ? dash : [])}] ${number(dashOffset)} d`);
+  }
+
+  #text(item: TextItem, state: State): void {
+    const text = this.#shared.fonts.text(item), { font: { size } } = item;
+    const { fill, stroke = fill && text.bolder ? { paint: fill, width: size * boldness(size) } : undefined } = state.unseen ? {} : item;
+    if (!fill && !stroke) return text.show(this, 3);
+    const bounds = itemBounds(item);
+    if (text.isPicture && this.#shared.createCanvas) {
+      this.#picture([item], bounds, state);
+      return text.show(this, 3);
+    }
+    if (stroke) this.#stroke(stroke);
+    // Both at once where that is possible, for else the text is there twice.
+    if (fill && stroke && alphaOf(fill) === alphaOf(stroke.paint)) {
+      return this.#painted(fill, 'fill', state, bounds, () => this.#painted(stroke.paint, 'stroke', state, bounds, () => text.show(this, 2)));
+    }
+    if (fill) this.#painted(fill, 'fill', state, bounds, () => text.show(this, 0));
+    if (fill && stroke) this.add('/Span <</ActualText ()>> BDC');
+    if (stroke) this.#painted(stroke.paint, 'stroke', state, bounds, () => text.show(this, 1));
+    if (fill && stroke) this.add('EMC');
+  }
+
+  #image(item: ImageItem, state: State): void {
+    const image = this.#shared.images.get(item.image);
+    const { bounds, crop = { x: 0, y: 0, width: 1, height: 1 }, filters = [] } = item;
+    if (!image || !(crop.width > 0 && crop.height > 0)) return;
+    if (image.scene && filters.length) return this.#picture([item], bounds, state);
+    const opacity = state.opacity * (item.opacity ?? 1), asOne = opacity < 1 ? IDENTITY : undefined;
+    const ref = this.#once(`image ${item.image} ${image.scene ? !asOne : JSON.stringify(filters)}`, () => (image.scene
+      ? this.#form(image.scene, { x: 0, y: 0, width: image.width, height: image.height }, asOne)
+      : addImage(this.#shared.file, image, filters, this.#shared.createCanvas)));
+    if (!ref) return;
+    const width = bounds.width / crop.width, height = bounds.height / crop.height;
+    const x = bounds.x - crop.x * width, y = bounds.y - crop.y * height;
+    this.#within(() => {
+      this.#opacity(opacity);
+      if (item.crop) this.add(`${pathOperators(rectPath(bounds))} W n`);
+      this.#place(ref, image.scene ? [width / image.width, 0, 0, height / image.height, x, y] : [width, 0, 0, -height, x, y + height]);
+    });
+  }
+
+  #place(object: Ref, matrix: Matrix): void {
+    this.add(`${numbers(...matrix)} cm ${this.resource('X', object)} Do`);
+  }
+
+  // What PDF has no way to draw, as pixels.
+  #picture(items: Scene, bounds: Rect, { opacity, visible = bounds }: State, onlyBehind = false): void {
+    const picture = pictureOf(this.#shared, items, intersection(bounds, visible), onlyBehind);
+    if (!picture) return;
+    const { x, y, width, height } = picture.bounds;
+    this.#within(() => {
+      this.#opacity(opacity);
+      this.#place(picture.ref, [width, 0, 0, -height, x, y + height]);
+    });
+  }
+
+  // ---- groups ----
+
+  #group(group: GroupItem, state: State): void {
+    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], link, tag } = group;
+    if (opacity <= 0) return;
+    const { structure, createCanvas } = this.#shared;
+    this.#unmark();
+    const matrix = multiply(state.matrix, transform);
+    const element = this.#tagged && tag ? (tag.role === 'Artifact' ? undefined : structure.element(tag, state.element)) : state.element;
+    const visible = state.visible && transformRect(invertMatrix(transform), state.visible);
+    const inner: State = { ...state, matrix, element, visible, opacity: state.opacity * opacity };
+    if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds) });
+
+    this.#within(() => {
+      if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
+      const behind = effects.filter(isBehind), whole = { ...group, transform: undefined, opacity: undefined };
+      const isPicture = createCanvas && !state.unseen && behind.length < effects.length;
+      if (createCanvas && effects.length && !state.unseen) {
+        this.#mark(isPicture ? element : undefined);
+        this.#picture([whole], itemBounds(whole), inner, !isPicture);
+      }
+      if (isPicture) return this.draw(items, { ...inner, unseen: true });
+      const bounds = contentBounds(group);
+      if (opacity < 1 && !fadesAsOne(items) && !state.unseen) {
+        if (isNowhere(bounds)) return;
+        this.#mark(element);
+        this.#opacity(inner.opacity);
+        this.add(`${this.resource('X', this.#form([{ ...whole, effects: undefined, link: undefined, tag: undefined }], inflate(bounds, 1), matrix))} Do`);
+        return;
+      }
+      if (clip) this.add(`${pathOperators(clip) || '0 0 0 0 re'} ${clipRule === 'evenodd' ? 'W*' : 'W'} n`);
+      this.draw(items, inner);
+      this.#unmark();
+    });
+  }
+
+  // A piece of content by itself, in the coordinates that are in force where it is used. If it is transparent as a
+  // whole it has to be a group, for which the matrix says where on the page it is.
+  #form(scene: Scene, bounds: Rect, group?: Matrix): Ref {
+    const content = new Content(this.#shared);
+    content.draw(scene, { matrix: IDENTITY, opacity: 1 });
+    if (group) this.links.push(...content.links.map((link) => ({ ...link, bounds: transformRect(group, link.bounds) })));
+    return this.#shared.file.stream({
+      Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(bounds), Resources: content.resources,
+      Group: group ? { S: name('Transparency'), I: true } : undefined,
+    }, content.data);
+  }
+
+  #once(key: string, make: () => Ref | undefined): Ref | undefined {
+    const { made } = this.#shared;
+    if (!made.has(key)) made.set(key, make());
+    return made.get(key);
+  }
+
+  // ---- paint ----
+
+  #opacity(opacity: number): void {
+    if (opacity >= 1 && !this.#set.has('opacity')) return;
+    const ref = this.#once(`opacity ${number(opacity)}`, () => this.#shared.file.add({ Type: name('ExtGState'), ca: opacity, CA: opacity }))!;
+    this.set('opacity', `${this.resource('G', ref)} gs`);
+  }
+
+  // Draws with the paint. `area` is what will be painted, or more.
+  #painted(paint: Paint, part: Part, { matrix, opacity }: State, area: Rect, draw: () => void): void {
+    const simple = simplified(paint);
+    if (simple.type === 'solid') {
+      const [red, green, blue, alpha] = simple.color;
+      this.#opacity(opacity * alpha);
+      this.set(part, `${numbers(red / 255, green / 255, blue / 255)} ${part === 'fill' ? 'rg' : 'RG'}`);
+      return draw();
+    }
+    const pattern = simple.type === 'pattern' ? this.#tiles(simple, paint, matrix) : this.#gradient(simple, paint, matrix);
+    if (!pattern) return;
+    const start = () => {
+      this.#opacity(opacity);
+      this.set(part, part === 'fill' ? `/Pattern cs ${this.resource('P', pattern)} scn` : `/Pattern CS ${this.resource('P', pattern)} SCN`);
+      draw();
+    };
+    if (simple.type === 'pattern' || isOpaque(simple)) return start();
+    this.#within(() => {
+      this.#transparency(simple, area);
+      start();
+    });
+  }
+
+  #gradient(gradient: GradientPaint, paint: Paint, matrix: Matrix): Ref | undefined {
+    const place = gradient.type === 'radial' && gradient.transform ? multiply(matrix, gradient.transform) : matrix;
+    return this.#once(`gradient ${idOf(paint)} ${numbers(...place)}`, () =>
+      this.#shared.file.add({ Type: name('Pattern'), PatternType: 2, Matrix: place, Shading: this.#shading(gradient) }));
+  }
+
+  #shading(gradient: GradientPaint, channels = inColor): PdfDictionary {
+    const { file } = this.#shared;
+    const dictionary = shading(gradient, channels);
+    if (gradient.type !== 'box') return dictionary;
+    const outputs = channels(gradient.stops[0]!.color).length;
+    const program = { FunctionType: 4, Domain: dictionary.Domain, Range: Array.from({ length: outputs * 2 }, (_, i) => i % 2) };
+    return { ...dictionary, Function: file.stream(program, boxProgram(gradient, channels)) };
+  }
+
+  // Lets through as much as the gradient's colors are opaque: a gray picture of it is the mask of what follows.
+  #transparency(gradient: GradientPaint, area: Rect): void {
+    const { file } = this.#shared;
+    const transform = gradient.type === 'radial' && gradient.transform;
+    const shade = file.add(this.#shading(gradient, inAlpha));
+    const mask = file.stream({
+      Type: name('XObject'), Subtype: name('Form'), BBox: rectangle(area), Resources: { Shading: { S: shade } },
+      Group: { S: name('Transparency'), CS: name('DeviceGray') },
+    }, `${transform ? `${numbers(...transform)} cm ` : ''}/S sh`);
+    const state = file.add({ Type: name('ExtGState'), SMask: { S: name('Luminosity'), G: mask } });
+    this.add(`${this.resource('G', state)} gs`);
+  }
+
+  #tiles({ tile, width, height, transform = IDENTITY }: PatternPaint, paint: Paint, matrix: Matrix): Ref | undefined {
+    if (!(width > 0 && height > 0)) return undefined;
+    const place = multiply(matrix, transform);
+    return this.#once(`pattern ${idOf(paint)} ${numbers(...place)}`, () => {
+      const content = new Content(this.#shared);
+      content.draw(tile, { matrix: IDENTITY, opacity: 1 });
+      return this.#shared.file.stream({
+        Type: name('Pattern'), PatternType: 1, PaintType: 1, TilingType: 1, BBox: rectangle({ x: 0, y: 0, width, height }), XStep: width, YStep: height,
+        Matrix: place, Resources: content.resources,
+      }, content.data);
+    });
+  }
+}
+
+// The same for all of the paint, or else not a number, which equals nothing.
+function alphaOf(paint: Paint): number {
+  const simple = simplified(paint);
+  return simple.type === 'solid' ? simple.color[3] : simple.type === 'pattern' || isOpaque(simple) ? 1 : NaN;
+}
+
+// How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
+const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));
+
+function pathOperators(path: PathData): string {
+  const [a, b, c, d, end] = path;
+  if (path.length === 5 && a![0] === 'M' && b![0] === 'L' && c![0] === 'L' && d![0] === 'L' && end![0] === 'Z' && a![2] === b![2] && b![1] === c![1] && c![2] === d![2] && d![1] === a![1]) {
+    return `${numbers(a![1], a![2], b![1]! - a![1]!, c![2]! - b![2]!)} re`;
+  }
+  const operators: string[] = [];
+  let x = 0, y = 0;
+  for (const command of path) {
+    switch (command[0]) {
+      case 'M': operators.push(`${numbers(command[1], command[2])} m`); break;
+      case 'L': operators.push(`${numbers(command[1], command[2])} l`); break;
+      case 'C': operators.push(`${numbers(...command.slice(1) as number[])} c`); break;
+      case 'Q': {                          // which PDF has only as a cubic curve
+        const [, x1, y1, toX, toY] = command, third = (from: number, by: number) => from + (by - from) * (2 / 3);
+        operators.push(`${numbers(third(x, x1), third(y, y1), third(toX, x1), third(toY, y1), toX, toY)} c`);
+        break;
+      }
+      case 'Z': operators.push('h'); break;
+    }
+    if (command[0] !== 'Z') [x, y] = command.slice(-2) as [number, number];
+  }
+  return operators.join(' ');
+}

@@ -9,14 +9,14 @@
  *   values/001.csv … spreadsheets: each sheet's values in full precision
  *   shown/001.csv …  spreadsheets: each sheet as its number formats show it
  *
- *   node render.ts --subset 300        # 300 documents per app, every format, small ones first
+ *   node render.ts --limit 300         # a varied sample: every format, from many sources
  *   node render.ts                     # everything; what has a meta.json is skipped
  *   node render.ts --format rtf --source rtfpipe --limit 10
  *   node render.ts --retry timeout     # once more those that ended this way
  *   node render.ts status
  */
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile, copyFile } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, constants } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readIndex } from '../corpus/index.ts';
@@ -72,8 +72,10 @@ export interface RenderOptions {
   imagePages?: number;
   /** Pages whose words are kept. */
   textPages?: number;
-  /** Milliseconds for one conversion. */
+  /** Milliseconds of processor time for one conversion. */
   timeout?: number;
+  /** How many times that it may take by the clock. */
+  patience?: number;
   /** Bytes of address space one program may use. */
   memory?: number;
   /** Largest file one program may write. */
@@ -89,6 +91,7 @@ export const DEFAULTS = {
   imagePages: 20,
   textPages: 200,
   timeout: 90_000,
+  patience: 15,
   memory: 6 * 2 ** 30,
   fileSize: 2 ** 30,
   log: (_: string) => {},
@@ -128,44 +131,24 @@ ${[
 </oor:items>
 `;
 
+/** One from each list in turn, until all are used up. */
+function interleave<T>(lists: T[][]): T[] {
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_, i) => lists.flatMap((list) => list.slice(i, i + 1))).flat();
+}
+
 /**
- * The order to render in: first up to `perApp` documents of each app, taking the smallest of every format in turn,
- * then the rest by size. Documents known to be damaged come last.
+ * The most useful documents first: however far the job gets, what is done is a varied sample. The formats take turns, within
+ * a format its sources, and within a source the hash decides, so that sizes are mixed. Damaged and encrypted ones come last.
  */
-export function schedule(documents: CorpusDocument[], perApp: number): { subset: CorpusDocument[]; rest: CorpusDocument[] } {
-  const bySize = [...documents].sort((a, b) => a.size - b.size || a.sha256.localeCompare(b.sha256));
-  const sound = (document: CorpusDocument) =>
-    !document.flags.some((flag) => ['corrupt', 'expected-fail', 'encrypted'].includes(flag));
-  const subset = new Set<CorpusDocument>();
-  for (const app of ['word', 'sheets', 'slides']) {
-    const formats = new Map<string, CorpusDocument[]>();
-    for (const document of bySize) {
-      // The very smallest files are mostly empty documents.
-      if (document.app !== app || !sound(document) || document.size < 200) continue;
-      if (!formats.has(document.format)) formats.set(document.format, []);
-      formats.get(document.format)!.push(document);
-    }
-    // Spread over the smaller half of each format, so that the subset is quick but not only trivial files.
-    const lists = [...formats.values()].map((list) => {
-      const half = list.slice(0, Math.max(perApp, Math.ceil(list.length / 2)));
-      const step = Math.max(1, Math.floor(half.length / perApp));
-      return half.filter((_, i) => i % step === 0);
-    });
-    let count = 0;
-    for (let i = 0; count < perApp && lists.some((list) => i < list.length); i++) {
-      for (const list of lists) {
-        const document = list[i];
-        if (!document || count === perApp) continue;
-        subset.add(document);
-        count++;
-      }
-    }
-  }
-  const rest = bySize.filter((document) => !subset.has(document));
-  return {
-    subset: [...subset].sort((a, b) => a.size - b.size),
-    rest: [...rest.filter(sound), ...rest.filter((document) => !sound(document))],
-  };
+export function schedule(documents: CorpusDocument[]): CorpusDocument[] {
+  const byHash = [...documents].sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
+  const groups = (list: CorpusDocument[], key: 'format' | 'source') => [...Map.groupBy(list, (document) => document[key]).values()];
+  const varied = (list: CorpusDocument[]) =>
+    interleave(groups(list, 'format').map((format) => interleave(groups(format, 'source'))));
+  const last = (document: CorpusDocument) =>
+    document.flags.some((flag) => ['corrupt', 'expected-fail', 'encrypted'].includes(flag));
+  return [...varied(byHash.filter((document) => !last(document))), ...varied(byHash.filter(last))];
 }
 
 const unescapeXml = (text: string) =>
@@ -203,8 +186,8 @@ class Worker {
     this.settings = settings;
   }
 
-  limited(command: string, args: string[]): Promise<RunResult> {
-    const { memory, fileSize, timeout, fontconfig } = this.settings;
+  async limited(command: string, args: string[]): Promise<RunResult> {
+    const { memory, fileSize, timeout, patience, fontconfig } = this.settings;
     const environment = {
       FONTCONFIG_FILE: fontconfig,
       TMPDIR: this.directory,
@@ -213,11 +196,18 @@ class Worker {
       LC_ALL: 'C.UTF-8',
       TZ: 'UTC',
     };
-    return run('prlimit', [`--as=${memory}`, `--fsize=${fileSize}`, '--core=0', command, ...args], {
-      timeout,
+    // Processor time, since the machine is shared: how long something takes by the clock says little about the document.
+    const seconds = Math.ceil(timeout / 1000);
+    const limits = [`--cpu=${seconds}:${seconds}`, `--as=${memory}`, `--fsize=${fileSize}`, '--core=0'];
+    const result = await run('prlimit', [...limits, command, ...args], {
+      timeout: timeout * patience,
       lenient: true,
       env: environment,
     });
+    // Equal limits kill at once. After a warning (SIGXCPU) LibreOffice would abort, which looks like a crash of its own. Its
+    // launcher turns the signal into an exit code. Running the job out of memory ends the same way.
+    const overran = result.signal === 'SIGKILL' || result.code === 128 + constants.signals.SIGKILL;
+    return { ...result, timedOut: result.timedOut || overran };
   }
 
   /** A profile of its own, a new one after LibreOffice was killed while using it. */
@@ -469,7 +459,6 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       temporary: { type: 'string', default: join(LAB, 'tmp') },
       jobs: { type: 'string', default: String(DEFAULTS.jobs) },
       timeout: { type: 'string', default: String(DEFAULTS.timeout / 1000) },
-      subset: { type: 'string' },
       limit: { type: 'string' },
       format: { type: 'string', multiple: true },
       app: { type: 'string', multiple: true },
@@ -490,9 +479,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
   }
   if (positionals.length) throw new Error(`unknown command ${positionals[0]}: only status`);
 
-  const { subset, rest } = schedule(documents, Number(values.subset ?? 300));
-  let chosen = values.subset ? subset : [...subset, ...rest];
-  if (values.limit) chosen = chosen.slice(0, Number(values.limit));
+  const chosen = schedule(documents).slice(0, values.limit ? Number(values.limit) : undefined);
   const counts = await renderAll(chosen, {
     corpus: values.corpus,
     output: values.output,

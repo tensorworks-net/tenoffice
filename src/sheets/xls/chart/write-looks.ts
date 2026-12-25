@@ -1,0 +1,104 @@
+// Lines, areas, markers, text and places of a chart as records: the opposite of looks.ts.
+import type { ChartLook, ManualLayout, Marker, PictureOptions } from '../../../core/chart/model.ts';
+import { resolveColor, type Color } from '../../../core/color.ts';
+import type { Fill, Line, ShapeLook } from '../../../core/drawing/model.ts';
+import { fillOf, writeProperties, type ArtPictureStore } from '../../../core/ole/art/index.ts';
+import { concat } from '../../../core/ole/records.ts';
+import type { Writer } from '../../biff/bytes.ts';
+import type { RecordWriter } from '../records.ts';
+import type { Palette } from '../write/palette.ts';
+import { DASHES, EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from './looks.ts';
+import { C } from './records.ts';
+
+export interface LookTarget {
+  readonly records: RecordWriter;
+  readonly palette: Palette;
+  readonly pictures: ArtPictureStore;
+}
+
+const TEXT = 0x4d, BACKGROUND = 0x4e;      // the numbers of the window's colors
+const BLACK: Color = { rgb: '000000' }, WHITE: Color = { rgb: 'FFFFFF' };
+const TERTIARY = 0xf122;                   // a second table of properties
+
+// A record with others in it.
+export function writeNode(records: RecordWriter, type: number, write: ((out: Writer) => void) | undefined, inside: () => void): void {
+  records.record(type, write);
+  records.record(C.Begin);
+  inside();
+  records.record(C.End);
+}
+
+export const rgbNumber = (color: Color, { palette }: Pick<LookTarget, 'palette'>): number => { const [red, green, blue] = resolveColor(color, palette.context); return red | (green << 8) | (blue << 16); };
+
+export const colorOf = (fill: Fill | undefined): Color | undefined =>
+  (fill?.type === 'solid' ? fill.color : fill?.type === 'gradient' ? fill.stops[0]?.color : fill?.type === 'pattern' ? fill.foreground : undefined);
+
+// `flags` has a bit for the line of an axis.
+export function writeLine(target: LookTarget, line: Line | undefined, flags = 0): void {
+  const { records, palette } = target, color = line?.fill?.type === 'none' ? undefined : colorOf(line?.fill) ?? BLACK, width = line?.width ?? 0.75;
+  records.record(C.LineFormat, (out) => {
+    if (!color) return out.u32(0).u16(NO_LINE).u16(0xffff).u16(8 | (flags & ~4)).u16(TEXT);
+    const gray = line?.fill?.type === 'pattern' ? GRAYS.indexOf(line.fill.preset as (typeof GRAYS)[number]) + 6 : 0;
+    const dash = gray > 5 ? gray : Math.max(0, DASHES.indexOf(line?.dash as (typeof DASHES)[number])), number = palette.number(color, TEXT);
+    return out.u32(rgbNumber(color, target)).u16(dash).u16((width <= 0.5 ? -1 : width <= 1.5 ? 0 : width <= 2.5 ? 1 : 2) & 0xffff).u16(flags | (number === TEXT ? 8 : 0)).u16(number);
+  });
+}
+
+// The records AreaFormat and, for what that cannot say, GelFrame, which has places of its own: gives what writes it.
+export function writeArea(target: LookTarget, fill: Fill | undefined, { inverts = false, automatic = false, picture }: { readonly inverts?: boolean; readonly automatic?: boolean; readonly picture?: PictureOptions } = {}): () => void {
+  const { records, palette, pictures } = target, pattern = fill?.type === 'pattern' ? Math.max(0, PATTERNS.indexOf(fill.preset)) + 2 : fill?.type === 'none' || !fill ? 0 : 1;
+  const [front, back] = fill?.type === 'pattern' ? [fill.foreground, fill.background] : [colorOf(fill) ?? WHITE, WHITE], flags = inverts ? 2 : 0;
+  records.record(C.AreaFormat, (out) => {
+    if (automatic) return out.u32(0xffffff).u32(0).u16(1).u16(1 | flags).u16(BACKGROUND).u16(TEXT);
+    return out.u32(rgbNumber(front, target)).u32(rgbNumber(back, target)).u16(pattern).u16(flags).u16(palette.number(front, BACKGROUND)).u16(palette.number(back, TEXT));
+  });
+  if (automatic || !fill || fill.type === 'none' || fill.type === 'group' || (fill.type === 'solid' && resolveColor(fill.color, palette.context)[3] === 1)) return () => {};
+  return () => {
+    records.pieces(C.GelFrame, concat([writeProperties(fillOf(fill, { pictures, colors: palette.context })), writeProperties({}, TERTIARY)]));
+    if (fill.type !== 'image') return;
+    const { format = 'stretch', unit = 1, end = true, front = true, sides = true } = picture ?? {};
+    records.record(C.Begin);
+    records.record(C.PicF, (out) => out.u16(PICTURE_FORMATS.indexOf(format)).u16(0).u16((end ? 0x200 : 0) | (front ? 0x400 : 0) | (sides ? 0x800 : 0)).f64(unit));
+    records.record(C.End);
+  };
+}
+
+export function writeFrame(target: LookTarget, look: ChartLook, automaticPlace = true): void {
+  writeNode(target.records, C.Frame, (out) => out.u16(look.effects ? 4 : 0).u16(automaticPlace ? 3 : 0), () => {
+    writeLine(target, look.line ?? NONE);
+    writeArea(target, look.fill)();
+  });
+}
+const NONE: Line = { fill: { type: 'none' } };
+
+export function writeMarker(target: LookTarget, { symbol = 'auto', size = 5, fill, line }: Marker, usual: Color): void {
+  const { records, palette } = target, number = symbol === 'picture' ? 1 : SYMBOLS.indexOf(symbol), isAuto = number < 0;
+  const inner = colorOf(fill) ?? usual, border = colorOf(line?.fill) ?? usual;
+  records.record(C.MarkerFormat, (out) => {
+    out.u32(rgbNumber(border, target)).u32(rgbNumber(inner, target)).u16(isAuto ? 1 : number).u16((isAuto ? 1 : 0) | (fill?.type === 'none' ? 0x10 : 0) | (line?.fill?.type === 'none' ? 0x20 : 0));
+    out.u16(palette.number(border, TEXT)).u16(palette.number(inner, TEXT)).u32(Math.max(40, Math.min(1440, Math.round(size * 20))));
+  });
+}
+
+// What a look is with the style of the theme it may refer to.
+export function spelled({ fill, line, style }: ShapeLook): ChartLook {
+  const solid = (color: Color | undefined): Fill | undefined => color && { type: 'solid', color }, inner = fill ?? solid(style?.fill?.color), stroke = line?.fill ?? solid(style?.line?.color);
+  return { ...(inner && { fill: inner }), ...((line || stroke) && { line: { ...line, ...(stroke && { fill: stroke }) } }) };
+}
+export const over = (automatic: ChartLook, own: ChartLook | undefined): ChartLook => ({ ...automatic, ...own, ...(own?.line && { line: { ...automatic.line, ...own.line } }) });
+
+// ---- text and places ----
+
+// Up to 90 degrees against the clock, then so many above 90 with it.
+export function turnOf({ rotation, direction }: { readonly rotation?: number; readonly direction?: string } = {}): number | undefined {
+  if (direction === 'stacked' || direction === 'stackedRtl') return 255;
+  if (direction === 'rotated90') return 180;
+  if (direction === 'rotated270') return 90;
+  return rotation === undefined || Math.abs(rotation) > 90 ? undefined : Math.round(rotation <= 0 ? -rotation : 90 + rotation);
+}
+
+const mode = (value: number | undefined, isEdge: boolean | undefined): number => (value === undefined ? 0 : isEdge ? EDGE : 1);
+
+export function writeLayout(out: Writer, { x, y, width, height, xEdge, yEdge, rightEdge, bottomEdge }: ManualLayout): void {
+  out.u16(mode(x, xEdge)).u16(mode(y, yEdge)).u16(mode(width, rightEdge)).u16(mode(height, bottomEdge)).f64(x ?? 0).f64(y ?? 0).f64(width ?? 0).f64(height ?? 0).u16(0);
+}

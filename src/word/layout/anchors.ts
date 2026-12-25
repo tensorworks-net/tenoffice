@@ -60,8 +60,8 @@ export interface Positions {
 export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings): Rect {
   const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
   let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
-  // What goes with the text is pushed up rather than off the paper.
-  if (followsText(y)) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
+  // What goes with the text is pushed up rather than off the paper. How high a cell will be is not known.
+  if (followsText(y) && at.page.height) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
   return { x: left, y: top, width: size.width, height: size.height };
 }
 

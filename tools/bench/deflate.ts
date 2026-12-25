@@ -1,29 +1,15 @@
-// How fast inflate and deflate are, next to the zlib in Node, on the XML of a large sheet or on given files.
-//   ./dev node tools/bench/deflate.ts [file...]
-import { readFileSync } from 'node:fs';
+// How fast inflate and deflate are, next to the zlib in Node, on the XML of a large sheet or on given files, of
+// archives on their largest part:  ./dev node tools/bench/deflate.ts [file...]
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { deflate } from '../../src/core/package/deflate.ts';
 import { inflate } from '../../src/core/package/inflate.ts';
-import { sheetXml } from './sheet.ts';
+import { inputs } from './sheet.ts';
+import { reference, time } from './time.ts';
 
-function time(work: () => unknown, times = 7): number {
-  const results = Array.from({ length: times }, () => {
-    const start = performance.now();
-    work();
-    return performance.now() - start;
-  });
-  return Math.min(...results);
-}
-
-const files = process.argv.slice(2);
-const inputs: [string, Uint8Array][] = files.length
-  ? files.map((file) => [file, new Uint8Array(readFileSync(file))])
-  : [['sheet, 40 MB', new TextEncoder().encode(sheetXml(40e6))]];
-
-for (const [name, data] of inputs) {
+console.log(`reference ${reference().toFixed(0)} ms`);
+for (const [name, data] of inputs(40e6)) {
   const packed = new Uint8Array(deflateRawSync(data, { level: 6 }));
-  const speed = (ms: number) => `${(data.length / 1e3 / ms).toFixed(0)} MB/s`.padStart(10);
-  console.log(name, data.length);
+  console.log(name);
   const row = (what: string, ms: number, size = 0): void => {
     console.log(`  ${what.padEnd(18)} ${(data.length / 1e3 / ms).toFixed(0).padStart(5)} MB/s ${size || ''}`);
   };

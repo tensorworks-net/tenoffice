@@ -6,8 +6,9 @@ export interface Media {
   readonly type: string;                   // 'image/png'
   readonly data: Uint8Array;
   readonly name?: string;                  // the file's or the part's
-  // Of a part that refers to others, as the data of a diagram does. Targets are ids of media, or addresses if external.
-  readonly relationships?: readonly { readonly id: string; readonly type: string; readonly target: string; readonly external?: boolean; readonly uri?: string }[];
+  // Of a part that refers to others, as the data of a diagram does. Targets are ids of media, addresses if external, or
+  // what the document calls the part itself, as links do: with `anchor` the id of a slide.
+  readonly relationships?: readonly { readonly id: string; readonly type: string; readonly target: string; readonly external?: boolean; readonly anchor?: true; readonly uri?: string }[];
 }
 
 export interface DocumentProperties {
@@ -60,6 +61,11 @@ export interface ReadOptions {
   readonly onWarning?: (warning: Warning) => void;
 }
 
+export interface WriteOptions {
+  readonly password?: string;              // to open the file with: only for formats with `encrypts`
+  readonly onWarning?: (warning: Warning) => void; // about what the format has no way to say
+}
+
 // One file format, for one kind of document. Each is a module of its own (word/docx, sheets/xls…) that nothing imports
 // but for its use, so an application only loads the formats it meets.
 export interface Format<D extends OfficeDocument> {
@@ -67,5 +73,6 @@ export interface Format<D extends OfficeDocument> {
   readonly extensions: readonly string[];  // the first is the one to save with
   readonly type: string;                   // MIME
   read?(data: Uint8Array, options?: ReadOptions): D | Promise<D>;
-  write?(document: D): Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
+  write?(document: D, options?: WriteOptions): Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
+  readonly encrypts?: true;                // `write` heeds a password
 }

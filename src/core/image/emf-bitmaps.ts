@@ -2,14 +2,16 @@
 import { multiply, solid, transformPoint, type Matrix } from '../paint/scene.ts';
 import { transformPath } from './clip.ts';
 import { isPng } from './png.ts';
-import { readDib, type DibOptions } from './dib.ts';
-import { rect, color, type Player } from './emf.ts';
-import { PIXEL } from './gdi-tools.ts';
+import { BLACK_AND_WHITE, readDib, type DibOptions } from './dib.ts';
+import { rect } from './emf-header.ts';
+import { color, type Player } from './emf.ts';
+import { patternBrush } from './gdi-tools.ts';
 import { box, type Gdi, type Pair } from './gdi.ts';
 import type { Media } from '../document/document.ts';
-import { createRaster, cropRaster, type Raster } from './raster.ts';
+import { cropRaster, type Raster } from './raster.ts';
 import type { Reader } from './reader.ts';
 import { COPY } from './rop.ts';
+import { parallelogram, shadedTriangle } from './triangles.ts';
 
 type Picture = Raster | Media;
 
@@ -23,9 +25,9 @@ function bitmap(gdi: Gdi, reader: Reader, { header, headerSize, bits, bitsSize }
   const { palette, textColor, backColor } = gdi.state;
   const start = reader.start + header;
   const dib = readDib(reader.data.subarray(start, start + headerSize), reader.data.subarray(reader.start + bits, reader.start + bits + bitsSize), {
-    ...options,
     ...(usage === PALETTE_COLORS && { palette: palette?.colors ?? [] }),
-    ...(usage === MONO_COLORS && { mono: [[textColor[0], textColor[1], textColor[2]], [backColor[0], backColor[1], backColor[2]]] }),
+    ...(usage === MONO_COLORS && { mono: [[textColor[0], textColor[1], textColor[2]], [backColor[0], backColor[1], backColor[2]]], tableless: true }),
+    ...options,
   });
   gdi.target.recorder.spend(dib.width * dib.height);
   const picture = dib.decode();
@@ -97,10 +99,6 @@ export function plgBlt(gdi: Gdi, reader: Reader): void {
   gdi.blitOnto(onto, COPY, mask ? masked(picture, part(mask.picture, maskX, maskY, source[2], source[3])) : picture);
 }
 
-// Puts the unit square where its corners go: top left, top right, bottom left.
-export const parallelogram = ([[x, y], [rightX, rightY], [downX, downY]]: readonly [Pair, Pair, Pair]): Matrix =>
-  [rightX - x, rightY - y, downX - x, downY - y, x, y];
-
 export function stretchDibs(gdi: Gdi, reader: Reader): void {
   const x = reader.skip(16).i32(), y = reader.i32();
   const [fromX, fromY, fromWidth, fromHeight] = four(reader);
@@ -151,12 +149,10 @@ function withoutColor(picture: Picture, red: number, green: number, blue: number
   return { ...picture, data };
 }
 
-export function patternBrush(gdi: Gdi, reader: Reader, { tools }: Player): void {
-  const handle = reader.u32(), usage = reader.u32(), pattern = bitmap(gdi, reader, place(reader), usage)?.picture;
-  if (!pattern) return;
-  const [width, height] = 'type' in pattern ? [8, 8] : [pattern.width, pattern.height];
-  tools.set(handle, { type: 'brush', pattern, width: width * PIXEL, height: height * PIXEL });
-}
+export const createPatternBrush = (mono: boolean) => (gdi: Gdi, reader: Reader, { tools }: Player): void => {
+  const handle = reader.u32(), usage = reader.u32(), found = bitmap(gdi, reader, place(reader), usage, mono ? { mono: BLACK_AND_WHITE } : {});
+  if (found) tools.set(handle, patternBrush(found.picture, mono));
+};
 
 // ---- gradients ----
 
@@ -165,7 +161,7 @@ const ACROSS = 0, TRIANGLES = 2;
 export function gradientFill(gdi: Gdi, reader: Reader): void {
   const count = reader.skip(16).u32(), shapes = reader.u32(), mode = reader.u32();
   const corners = reader.list(count, 16, () => {
-    const x = reader.i32(), y = reader.i32(), channel = () => reader.u16() / 257;
+    const x = reader.i32(), y = reader.i32(), channel = () => reader.u16() >> 8;
     const corner = { x, y, color: [channel(), channel(), channel(), 1] as const };
     reader.skip(2);
     return corner;
@@ -175,7 +171,8 @@ export function gradientFill(gdi: Gdi, reader: Reader): void {
     const [a, b, c] = indexes.map((index) => corners[index]);
     if (!a || !b) continue;
     if (mode === TRIANGLES) {
-      if (c) triangle(gdi, [a, b, c]);
+      const place = ({ x, y }: typeof a): Pair => transformPoint(matrix, x, y);
+      if (c) recorder.add(shadedTriangle([place(a), place(b), place(c)], [a.color, b.color, c.color], (raster) => recorder.keep(raster)), gdi.clip);
       continue;
     }
     const from = transformPoint(matrix, a.x, a.y), to = mode === ACROSS ? transformPoint(matrix, b.x, a.y) : transformPoint(matrix, a.x, b.y);
@@ -183,24 +180,4 @@ export function gradientFill(gdi: Gdi, reader: Reader): void {
     const fill = same ? solid(a.color) : { type: 'linear', from, to, stops: [{ at: 0, color: a.color }, { at: 1, color: b.color }] } as const;
     recorder.add({ type: 'path', path: transformPath(box(a.x, a.y, b.x, b.y), matrix), fill }, gdi.clip);
   }
-}
-
-interface Corner { readonly x: number; readonly y: number; readonly color: readonly number[] }
-
-// A color in every corner: a small picture on the parallelogram that the triangle is half of. Colors change evenly, so
-// stretching it adds nothing wrong.
-function triangle(gdi: Gdi, corners: readonly [Corner, Corner, Corner]): void {
-  const SIZE = 32, raster = createRaster(SIZE, SIZE);
-  const [a, b, c] = corners;
-  for (let row = 0, at = 0; row < SIZE; row++) {
-    for (let column = 0; column < SIZE; column++, at += 4) {
-      const right = (column + 0.5) / SIZE, down = (row + 0.5) / SIZE;
-      for (let i = 0; i < 3; i++) raster.data[at + i] = Math.max(0, Math.min(255, a.color[i]! + right * (b.color[i]! - a.color[i]!) + down * (c.color[i]! - a.color[i]!)));
-      raster.data[at + 3] = 255;
-    }
-  }
-  const place = ({ x, y }: Corner): Pair => transformPoint(gdi.matrix, x, y);
-  const [p, q, r] = [place(a), place(b), place(c)];
-  const outline = { path: [['M', ...p], ['L', ...q], ['L', ...r], ['Z']], rule: 'nonzero' } as const;
-  gdi.target.recorder.image(raster, parallelogram([p, q, r]), [...gdi.clip, outline]);
 }

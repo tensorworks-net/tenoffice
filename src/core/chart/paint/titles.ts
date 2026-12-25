@@ -1,0 +1,53 @@
+// Titles, of the chart and its axes, and the other boxes of text that may have a place of their own.
+import type { Embed, RichText } from '../../text/text.ts';
+import { isParagraph } from '../../text/text.ts';
+import type { TextField } from '../../drawing/model.ts';
+import { rectPath, type Rect, type Scene } from '../../paint/scene.ts';
+import type { ChartTitle, ManualLayout } from '../model.ts';
+import type { ChartElement } from './elements.ts';
+import { draw, type Kit, together } from './look.ts';
+import { angleOf, fontOf, isStacked, layoutLabel, turned, type Label } from './text.ts';
+import type { CharacterProps } from '../../text/properties.ts';
+
+const PADDING = 1.4;                       // around the text of a title
+
+export const chartTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined);
+export const axisTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.axisTitle, chart.font?.size ? { size: chart.font.size } : undefined);
+
+export interface TitleBox {
+  readonly title: ChartTitle;
+  readonly label: Label;                   // as it lies on the page, with the padding
+}
+
+// `automatic` is what it says if it does not say anything itself.
+export function titleBox(title: ChartTitle, automatic: string, base: CharacterProps, width: number, angle: number, kit: Kit): TitleBox | undefined {
+  const text = hasText(title.text) ? title.text : title.source?.values.filter((value) => value !== null).join(' ') || automatic;
+  const degrees = angleOf(title) ?? angle;
+  const inner = layoutLabel(text, fontOf(base, title.font), kit.environment, {
+    width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: isStacked(title),
+  });
+  if (!inner.width) return undefined;
+  const padded: Label = { width: inner.width + 2 * PADDING, height: inner.height + 2 * PADDING, paint: (x, y) => inner.paint(x + PADDING, y + PADDING) };
+  return { title, label: turned(padded, degrees) };
+}
+
+const hasText = (text: RichText | undefined): text is RichText =>
+  text?.blocks.some((block) => isParagraph(block) && block.content.some((inline) => Boolean(inline.text ?? (inline.embed as (Embed & Partial<TextField>) | undefined)?.text))) ?? false;
+
+// A place that was set by hand, over the one it would have. Without `xEdge` it is a distance from there.
+export function moved({ x, y, width, height }: Rect, layout: ManualLayout | undefined, kit: Kit): Rect {
+  if (!layout) return { x, y, width, height };
+  const left = layout.x === undefined ? x : layout.x * kit.width + (layout.xEdge ? 0 : x), top = layout.y === undefined ? y : layout.y * kit.height + (layout.yEdge ? 0 : y);
+  return {
+    x: left, y: top,
+    width: layout.width === undefined ? width : Math.max(0, layout.width * kit.width - (layout.rightEdge ? left : 0)),
+    height: layout.height === undefined ? height : Math.max(0, layout.height * kit.height - (layout.bottomEdge ? top : 0)),
+  };
+}
+
+// The box itself with what it says. Titles do not have a size of their own, so only the place of a layout counts.
+export function paintTitle({ title, label }: TitleBox, x: number, y: number, source: ChartElement, kit: Kit): { readonly scene: Scene; readonly box: Rect } {
+  const { width: _, height: __, ...place } = title.layout ?? {};
+  const box = moved({ x, y, width: label.width, height: label.height }, title.layout && place, kit);
+  return { box, scene: [together([...draw(kit, rectPath(box), title, { box }), ...label.paint(box.x, box.y)], source)] };
+}

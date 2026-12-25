@@ -1,0 +1,308 @@
+// Pasting what was copied: all of it, or only values, formulas or formats; turned, added to what is there, or as links to
+// the source. Relative places in formulas move along.
+import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
+import { newId } from '../../core/document/patch.ts';
+import { isRichText, plainText } from '../../core/text/text.ts';
+import { formatOf, formatOver, internFormat, resolveFormat } from '../format.ts';
+import { constantText } from '../formula/print.ts';
+import { copier } from '../formula/rewrite.ts';
+import { rewrite } from '../formula/tokens.ts';
+import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import type { Cell, CellComment, CellFormat, Sheet, Workbook } from '../model.ts';
+import { areaName, bounds, cellName, contains, intersection, parseArea, parseRange, parseRanges, prefixName, rangeName, rangesName, type Place as FixedPlace } from '../refs.ts';
+import { renameInFormula } from '../shift.ts';
+import { cutConditions, cutLinks, cutOut, joined, rebased, removeComments, setRanges, unmerge } from './attached.ts';
+import { countOf, keyOf, piecesOf, translated, wholeOf, type CellClip, type Piece } from './clip.ts';
+import { changedFormat, restyle } from './formats.ts';
+import { cellWith, contentOf, cutsArray, heightOf, isIn, nothing, placesIn, putCells, select, selected, widthOf, type CellChange, type Place, type SheetCommand, type SheetSelection } from './selection.ts';
+import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
+
+export interface Parts {
+  readonly content?: 'formulas' | 'values';
+  readonly format?: 'all' | 'number' | 'noBorders';
+  readonly merges?: boolean;
+  readonly conditions?: boolean;
+  readonly validations?: boolean;
+  readonly links?: boolean;
+  readonly comments?: boolean;
+  readonly tables?: boolean;
+  readonly widths?: boolean;
+}
+
+const ALL: Parts = { content: 'formulas', format: 'all', merges: true, conditions: true, validations: true, links: true, comments: true, tables: true };
+export const FILL: Parts = { content: 'formulas', format: 'all', merges: true, conditions: true, validations: true };
+const WHAT = {
+  all: ALL,
+  page: { content: 'values', format: 'all', merges: true, links: true, widths: true }, // from and for other applications
+  fill: FILL,                              // what goes along when cells are filled from others
+  allWithWidths: { ...ALL, widths: true },
+  allButBorders: { ...ALL, format: 'noBorders' },
+  formulas: { content: 'formulas' },
+  formulasAndNumbers: { content: 'formulas', format: 'number' },
+  values: { content: 'values' },
+  valuesAndNumbers: { content: 'values', format: 'number' },
+  valuesAndFormats: { content: 'values', format: 'all', merges: true, conditions: true },
+  formats: { format: 'all', merges: true, conditions: true },
+  conditions: { conditions: true },
+  validations: { validations: true },
+  comments: { comments: true },
+  widths: { widths: true },
+} satisfies Readonly<Record<string, Parts>>;
+
+export type PasteWhat = keyof typeof WHAT;
+
+export interface PasteOptions {
+  readonly what?: PasteWhat;               // default 'all'
+  readonly operation?: '+' | '-' | '*' | '/'; // with what is there
+  readonly skipBlanks?: boolean;           // where nothing was copied, what is there stays
+  readonly transpose?: boolean;
+  readonly link?: boolean;                 // formulas that refer to the source, instead of its contents
+}
+
+// Into the selected cells: once from the first of them on, or as often as it fits in if it does so exactly. Nothing happens
+// if it does not fit in the sheet, or would change a part of an array formula.
+export function paste(workbook: Workbook, selection: SheetSelection, clip: CellClip, options: PasteOptions = {}): SheetCommand {
+  const { index, sheet, ranges, active } = selected(workbook, selection), { transpose = false } = options, whole = wholeOf(clip);
+  const size = transpose ? [countOf(clip.columns), countOf(clip.rows)] as const : [countOf(clip.rows), countOf(clip.columns)] as const;
+  if (transpose && whole) return nothing(selection);
+  const areas = ranges.map((range) => targetOf(range, size));
+  if (areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS || (whole === 'columns' && range.top > 0) || (whole === 'rows' && range.left > 0))) return nothing(selection);
+  const parts: Parts = WHAT[options.what ?? 'all'];
+  if (parts.content && cutsArray(sheet, areas)) return nothing(selection);
+  // One cell may go into whole columns, which then have its format themselves.
+  const isOne = size[0] === 1 && size[1] === 1, places = isOne ? placesIn(sheet, areas).map(([row, column]) => ({ row, column })) : areas.flatMap((area) => placesFor(area, size));
+  const spread = isOne && parts.format === 'all', cellParts: Parts = spread ? { ...(parts.content && { content: parts.content }) } : parts;
+  const result = chain(workbook, selection,
+    () => ({ ops: spread ? restyle(index, sheet, areas, () => cellFormat(workbook, clip, clip.rows[0]![0], clip.columns[0]![0])) : [], selection }),
+    () => ({ ops: places.flatMap((place) => linesFor(index, clip, place, parts, whole)), selection }),
+    (book) => {
+      const cells = new Map<number, CellChange>();
+      for (const place of places) for (const cell of pastedCells(book, index, clip, place, cellParts, options)) cells.set(keyOf(cell[0], cell[1]), cell);
+      return { ops: putCells(index, book.sheets[index]!, cells.values()), selection };
+    },
+    (book) => ({ ops: attach(book, index, clip, places, areas, parts, transpose, isOne), selection }),
+    (book) => ({ ops: parts.content ? areas.flatMap((area) => followPaste(book, index, area)) : [], selection }));
+  return { ops: result.ops, selection: select(index, areas, areas.some((area) => isIn(area, active.row, active.column)) ? active : undefined) };
+}
+
+function targetOf(range: CellRange, [height, width]: readonly [number, number]): CellRange {
+  const { top, left } = range, down = repeats(heightOf(range), height), across = repeats(widthOf(range), width), fits = down && across;
+  return { top, left, bottom: top + (fits ? down * height : height) - 1, right: left + (fits ? across * width : width) - 1 };
+}
+const repeats = (room: number, size: number): number => (room % size ? 0 : room / size);
+
+function placesFor({ top, left, bottom, right }: CellRange, [height, width]: readonly [number, number]): Place[] {
+  const places: Place[] = [];
+  for (let row = top; row <= bottom; row += height) for (let column = left; column <= right; column += width) places.push({ row, column });
+  return places;
+}
+
+// ---- cells ----
+
+const isForeign = (workbook: Workbook, clip: CellClip): boolean => clip.workbook !== workbook && clip.workbook.styles !== workbook.styles;
+
+// How a cell that was copied is to look here. In another workbook the styles it has may be missing or look differently.
+function cellFormat(workbook: Workbook, clip: CellClip, row: number, column: number): CellFormat | undefined {
+  const format = formatOf(clip.workbook.sheets[clip.sheet]!, row, column);
+  return isForeign(workbook, clip) ? formatOver(resolveFormat(workbook, undefined), resolveFormat(clip.workbook, format)) : format;
+}
+
+const SYMBOLS = { '+': (a: number, b: number) => a + b, '-': (a: number, b: number) => a - b, '*': (a: number, b: number) => a * b, '/': (a: number, b: number) => a / b };
+
+function* pastedCells(workbook: Workbook, index: number, clip: CellClip, at: Place, parts: Parts, { operation, skipBlanks, transpose = false, link }: PasteOptions): Generator<CellChange> {
+  if (!parts.content && !parts.format) return;
+  const from = clip.workbook.sheets[clip.sheet]!, target = workbook.sheets[index]!, isElsewhere = isForeign(workbook, clip);
+  const formats = new Map<CellFormat | undefined, CellFormat | undefined>(), copiers = new Map<string, (rows: number, columns: number) => string>();
+  const formatFor = (row: number, column: number): CellFormat | undefined => {
+    const format = formatOf(from, row, column);
+    if (!formats.has(format)) formats.set(format, cellFormat(workbook, clip, row, column));
+    return formats.get(format);
+  };
+  const adjusted = (formula: string, rows: number, columns: number): string => {
+    let write = copiers.get(formula);
+    if (!write) copiers.set(formula, (write = copier(formula)));
+    return write(rows, columns);
+  };
+  for (const piece of piecesOf(clip)) {
+    for (const [row, column] of placesOf(piece, from, target, at, transpose)) {
+      const down = piece.row + row - piece.range.top, across = piece.column + column - piece.range.left;
+      const to = transpose ? { row: at.row + across, column: at.column + down } : { row: at.row + down, column: at.column + across };
+      const source = from.grid.cell(row, column), old = target.grid.cell(to.row, to.column), isBlank = source?.value === undefined && source?.formula === undefined;
+      if (skipBlanks && isBlank) continue;
+      let content = contentOf(old);
+      if (parts.content) {
+        const area = clip.filled.find(({ range }) => isIn(range, row, column)), result = clip.results.get(keyOf(row, column)) ?? source?.value;
+        if (link) content = { formula: `${clip.sheet === index && !isElsewhere ? '' : prefixName({ sheet: from.name })}${cellName(row, column)}` };
+        else if (parts.content === 'values' || (area && !area.isWhole)) content = result === undefined ? {} : { value: result };
+        else if (area && source?.formula === undefined && !source?.table) content = {}; // filled by a formula that is copied too
+        else if (source?.formula !== undefined) {
+          const formula = transpose ? turned(source.formula, { row, column }, to) : adjusted(source.formula, to.row - row, to.column - column);
+          const array = source.array !== undefined && area ? rangeName(translated(clip, area.range, at, transpose)[0]!) : undefined;
+          content = { formula, ...(source.dynamic && { dynamic: true }), ...(array && { array }) };
+        } else content = contentOf(source);
+        if (operation) content = combined(contentOf(old), content, operation);
+      }
+      const own = formatFor(row, column), had = formatOf(target, to.row, to.column);
+      const format = parts.format === 'all' ? own : parts.format === 'noBorders' ? changedFormat(own, { borders: had?.borders ?? null })
+        : parts.format === 'number' ? changedFormat(had, { number: resolveFormat(clip.workbook, formatOf(from, row, column)).number ?? null }) : had;
+      yield [to.row, to.column, cellWith(target, to.row, to.column, content, format && internFormat(format))];
+    }
+  }
+}
+
+// All places of a piece; of whole rows and columns only those with a cell on either side.
+function* placesOf({ range, row: down, column: across }: Piece, from: Sheet, target: Sheet, at: Place, transpose: boolean): Generator<readonly [number, number]> {
+  const { top, left, bottom, right } = range;
+  if (bottom - top + 1 < MAX_ROWS && right - left + 1 < MAX_COLUMNS) {
+    for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) yield [row, column];
+    return;
+  }
+  const seen = new Set<number>(), rows = at.row + down - top, columns = at.column + across - left;
+  if (transpose) return;
+  for (const [row, column] of from.grid.cells(range)) {
+    seen.add(keyOf(row, column));
+    yield [row, column];
+  }
+  for (const [row, column] of target.grid.cells({ top: top + rows, left: left + columns, bottom: bottom + rows, right: right + columns })) if (!seen.has(keyOf(row - rows, column - columns))) yield [row - rows, column - columns];
+}
+
+// What is there and what comes, as one: numbers are computed, with formulas it becomes a formula.
+function combined(old: Omit<Cell, 'format'>, content: Omit<Cell, 'format'>, operation: keyof typeof SYMBOLS): Omit<Cell, 'format'> {
+  const a = old.value ?? 0, b = content.value ?? 0;
+  if (old.formula === undefined && content.formula === undefined) {
+    if (typeof a !== 'number' || typeof b !== 'number') return old;
+    return { value: operation === '/' && b === 0 ? { error: '#DIV/0!' } : SYMBOLS[operation](a, b) };
+  }
+  const text = ({ formula }: Omit<Cell, 'format'>, value: typeof a): string => (formula !== undefined ? `(${formula})` : isRichText(value) ? constantText(plainText(value)) : constantText(value));
+  return { formula: `${text(old, a)}${operation}${text(content, b)}` };
+}
+
+// A formula of a cell that goes from one place to another with rows and columns exchanged: what was two rows above is now
+// two columns to the left.
+function turned(formula: string, from: Place, to: Place): string {
+  return rewrite(formula, ({ type, text }) => {
+    const area = type === 'area' ? parseArea(text) : undefined;
+    if (!area) return text;
+    let isOutside = false;
+    const turn = ({ row, column, fixedRow, fixedColumn }: FixedPlace): FixedPlace => {
+      const place = { row: fixedColumn ? column : to.row + column - from.column, column: fixedRow ? row : to.column + row - from.row };
+      if (fixedRow && fixedColumn) return { row, column, fixedRow, fixedColumn };
+      if (place.row < 0 || place.column < 0 || place.row >= MAX_ROWS || place.column >= MAX_COLUMNS) isOutside = true;
+      return { ...place, ...(fixedColumn && { fixedRow: true }), ...(fixedRow && { fixedColumn: true }) };
+    };
+    if (area.whole) return text;
+    const place = { from: turn(area.from), ...(area.to && { to: turn(area.to) }), ...(area.sheet && { sheet: area.sheet }) };
+    return isOutside ? '#REF!' : areaName(place);
+  });
+}
+
+// ---- rows and columns ----
+
+// Widths are pasted when asked for, and with whole columns, as heights are with whole rows.
+function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole: 'rows' | 'columns' | undefined): Op[] {
+  const { grid } = clip.workbook.sheets[clip.sheet]!, path: Path = ['sheets', index, 'grid'], ops: Op[] = [];
+  const isAll = whole !== undefined && parts.content === 'formulas' && parts.format === 'all';
+  if (parts.widths || (isAll && whole === 'columns')) {
+    let to = at.column;
+    for (const [first, last] of clip.columns) {
+      for (let column = first; column <= last; column++, to++) {
+        const { width, custom, format } = grid.column(column) ?? {};
+        ops.push({ path, edit: { columns: { width: width ?? null, custom: custom ?? null, ...(isAll && { format: format ?? null }) }, at: to, count: 1 } satisfies GridEdit });
+      }
+    }
+  }
+  if (isAll && whole === 'rows') {
+    let to = at.row;
+    for (const [first, last] of clip.rows) {
+      for (let row = first; row <= last; row++, to++) {
+        const { height, custom, format } = grid.row(row) ?? {};
+        ops.push({ path, edit: { rows: { height: height ?? null, custom: custom ?? null, format: format ?? null }, at: to, count: 1 } satisfies GridEdit });
+      }
+    }
+  }
+  return ops;
+}
+
+// ---- what is attached to cells ----
+
+// Merges, conditions, links and so on, in the place of those that the target has. `areas` is where, all together.
+export function attach(workbook: Workbook, index: number, clip: CellClip, places: readonly Place[], areas: readonly CellRange[], parts: Parts, transpose = false, isOne = false): Op[] {
+  const source = clip.workbook.sheets[clip.sheet]!, isHere = clip.workbook.sheets[clip.sheet]?.id === workbook.sheets[index]!.id;
+  const steps: ((sheet: Sheet, book: Workbook) => Op[])[] = [], list = (key: keyof Sheet & string): Path => ['sheets', index, key];
+  // What one cell has all of them get together.
+  const all = (range: CellRange): readonly CellRange[] => (!isOne ? places.flatMap((place) => translated(clip, range, place, transpose)).flatMap((part) => areas.flatMap((area) => intersection(part, area) ?? [])) : translated(clip, range, places[0]!).length ? areas : []);
+  const add = (key: keyof Sheet & string, items: (book: Workbook) => readonly unknown[]) => steps.push((sheet, book) => {
+    const insert = items(book), at = (sheet[key] as readonly unknown[] | undefined)?.length ?? 0;
+    return insert.length ? [{ path: list(key), at, remove: 0, insert }] : [];
+  });
+  if (parts.merges) {
+    steps.push((sheet) => unmerge(index, sheet, areas));
+    const inside = piecesOf(clip).map(({ range }) => range);
+    add('merges', () => (source.merges ?? []).flatMap((merge) => {
+      const range = parseRange(merge);
+      if (!range || !inside.some((piece) => contains(piece, range))) return [];
+      return all(range).filter((copy) => heightOf(copy) * widthOf(copy) === heightOf(range) * widthOf(range)).map(rangeName);
+    }));
+  }
+  for (const key of ['conditions', 'validations'] as const) {
+    if (!parts[key]) continue;
+    const from: readonly { readonly ranges: string }[] = source[key] ?? [], copies = from.map(({ ranges }) => joined(parseRanges(ranges).flatMap(all)));
+    // In the same sheet a condition reaches further than before; in another there is a new one like it.
+    const isSame = (item: number): boolean => isHere && workbook.sheets[index]![key]?.[item] === from[item] && copies[item]!.length > 0;
+    steps.push((sheet) => from.flatMap((_, item) => (isSame(item) ? setRanges(index, sheet, key, item, joined([...cutOut(parseRanges(from[item]!.ranges), areas), ...copies[item]!])) : [])));
+    steps.push((sheet) => cutConditions(index, sheet, key, areas, (item) => !isSame(item)));
+    add(key, () => from.flatMap((item, i) => {
+      if (isSame(i) || !copies[i]!.length) return [];
+      const start = bounds(parseRanges(item.ranges))!, to = bounds(copies[i]!)!;
+      return [applyAll({ ...item, ranges: rangesName(copies[i]!) }, rebasedItem(item, key, to.top - start.top, to.left - start.left))];
+    }));
+  }
+  if (parts.links) {
+    steps.push((sheet) => cutLinks(index, sheet, areas));
+    add('links', () => (source.links ?? []).flatMap((link) => {
+      const range = parseRange(link.range);
+      return range ? all(range).map((to) => ({ ...link, range: rangeName(to) })) : [];
+    }));
+  }
+  if (parts.comments) {
+    steps.push((sheet) => removeComments(index, sheet, areas));
+    add('comments', () => copiedComments(source.comments ?? [], places, (range, place) => translated(clip, range, place, transpose)[0]));
+  }
+  if (parts.tables && !transpose && places.length === 1) {
+    const inside = piecesOf(clip).map(({ range }) => range), copied = tablesOf(source).filter(({ range }) => inside.some((piece) => contains(piece, range)));
+    for (const { table, range } of copied) {
+      const to = translated(clip, range, places[0]!)[0]!;
+      steps.push((sheet, book) => {
+        if (tablesOf(sheet).some((other) => intersection(other.range, to))) return [];
+        const name = freeTableName(book, table.name), renamed = (formula: string | undefined): string | undefined => formula && renameInFormula(formula, table.name, name);
+        const columns = table.columns.map((column) => ({ ...column, ...(column.formula && { formula: renamed(column.formula)! }), ...(column.totalsFormula && { totalsFormula: renamed(column.totalsFormula)! }) }));
+        const { extra: _, ...rest } = table, bottom = to.bottom - (table.totals ? 1 : 0), cells: CellChange[] = [];
+        for (const [row, column, cell] of sheet.grid.cells(to)) if (cell.formula !== undefined && renamed(cell.formula) !== cell.formula) cells.push([row, column, { ...cell, formula: renamed(cell.formula)! }]);
+        return [
+          { path: list('tables'), at: sheet.tables?.length ?? 0, remove: 0, insert: [{ ...rest, id: newId('t'), name, range: rangeName(to), columns, ...(table.filter && { filter: { range: rangeName({ ...to, bottom }) } }) }] },
+          ...putCells(index, sheet, cells),
+        ];
+      });
+    }
+  }
+  let book = workbook;
+  return steps.flatMap((step) => {
+    const ops = step(book.sheets[index]!, book);
+    book = applyAll(book, ops);
+    return ops;
+  });
+}
+
+// The operations on the item alone, for the formulas are found by where they are in a workbook.
+const rebasedItem = (item: object, key: 'conditions' | 'validations', rows: number, columns: number): Op[] =>
+  (rows || columns ? rebased(item, ['sheets', 0, key, 0], rows, columns).map((op) => ({ ...op, path: op.path.slice(4) }) as Op) : []);
+
+function copiedComments(comments: readonly CellComment[], places: readonly Place[], move: (range: CellRange, place: Place) => CellRange | undefined): CellComment[] {
+  return places.flatMap((place) => {
+    const ids = new Map(comments.map(({ id }) => [id, newId('c')]));
+    return comments.flatMap(({ box: _, ...comment }): CellComment[] => {
+      const range = parseRange(comment.cell), to = range && move(range, place);
+      return to ? [{ ...comment, id: ids.get(comment.id)!, cell: cellName(to.top, to.left), ...(comment.parent !== undefined && { parent: ids.get(comment.parent) ?? comment.parent }) }] : [];
+    });
+  });
+}

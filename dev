@@ -3,19 +3,21 @@
 #
 #   ./dev check [path...]               type-check everything, or show only the errors in these paths
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
-#   ./dev node tools/x.ts [arguments]   run a script
+#   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts: as a long job)
+#   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
 #   ./dev <anything else>               run it in the repository directory there
 #
-# TENOFFICE_HOST picks the server (default server1), TENOFFICE_TREE another copy of the tree there (default repo).
+# TENOFFICE_HOST picks the server (default server1; the other is server2), TENOFFICE_TREE another copy of the tree there (default repo).
 set -euo pipefail
 cd "$(dirname "$0")"
 host=${TENOFFICE_HOST:-server1}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
 ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ControlMaster=auto
-  -o "ControlPath=$HOME/.cache/tenoffice/%r@%h" -o ControlPersist=10m)
+  # A connection carries ten sessions at most, and many of these run at once: spread them over a few.
+  -o "ControlPath=$HOME/.cache/tenoffice/%r@%h-$((RANDOM % 6))" -o ControlPersist=10m)
 
 retry() { # the server's network drops out now and then
   local attempt
@@ -29,19 +31,40 @@ sync() {
 remote() {
   local command
   printf -v command '%q ' "$@"
-  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && $command"
+  ssh "${ssh_options[@]}" "$host" "cd ~/tenoffice/$tree && export PATH=\$PWD/node_modules/.bin:\$HOME/tenoffice/opt/bin:\$HOME/tenoffice/opt/node/bin:\$HOME/.bun/bin:/usr/local/bin:\$PATH && $command"
+}
+reach() { # for commands that may simply be run again if the server could not be reached, which ssh reports as 255
+  local attempt code
+  for attempt in 1 2 3 4; do
+    code=0; remote "$@" || code=$?
+    [ "$code" = 255 ] || return "$code"
+    echo "$host was not reached, trying again" >&2; sleep $((attempt * 3))
+  done
+  echo "NOT RUN: $host cannot be reached" >&2
+  return 255
 }
 
 case ${1:-help} in
   check)
     shift; sync
-    if [ $# = 0 ]; then remote tsc -p tsconfig.json; else
-      pattern=$(printf '|%s' "$@"); output=$(remote tsc -p tsconfig.json || true)
-      ! grep -E -A4 "^(${pattern:1})" <<<"$output"
-    fi ;;
-  test) shift; sync; remote vitest run "$@" ;;
-  install) sync; remote npm install --no-audit --no-fund; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
+    code=0; output=$(reach flock "/tmp/tenoffice.check" tsc -p tsconfig.json --incremental --tsBuildInfoFile .tsbuildinfo) || code=$?
+    # Silence means success only if the compiler has said so, or has found errors and they are all elsewhere.
+    if [ "$code" != 0 ] && ! grep -q 'error TS' <<<"$output"; then
+      printf '%s\n' "$output" "NOT CHECKED: the compiler did not finish (exit code $code)" >&2; exit 3
+    fi
+    if [ $# = 0 ]; then
+      [ -z "$output" ] || printf '%s\n' "$output"
+      exit "$code"
+    fi
+    pattern=$(printf '|%s' "$@")
+    if grep -E -A4 "^(${pattern:1})" <<<"$output"; then exit 1; fi
+    echo "no type errors in $*" ;;
+  test) shift; sync; reach vitest run "$@" ;;
+  install) # node_modules is beside the trees, which share it by a link
+    sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
+  long) shift; sync; remote tools/queue.sh "$@" ;;
+  node) sync; case ${*:2} in *.corpus.ts*) remote tools/queue.sh "$@" ;; *) remote "$@" ;; esac ;;
   *) sync; remote "$@" ;;
 esac

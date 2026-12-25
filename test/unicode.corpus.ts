@@ -27,7 +27,8 @@ class Tally {
   }
 }
 
-const same = (levels: ArrayLike<number>, expected: readonly string[]) => expected.every((level, i) => level === 'x' || Number(level) === levels[i]);
+const same = (levels: ArrayLike<number>, expected: readonly string[]) =>
+  expected.every((level, i) => level === 'x' || Number(level) === levels[i]);
 const orderOf = (levels: readonly number[], expected: readonly string[]) => {
   const kept = expected.flatMap((level, i) => (level === 'x' ? [] : [i]));
   return visualOrder(kept.map((i) => levels[i]!)).map((i) => kept[i]).join(' ');
@@ -61,7 +62,8 @@ function bidiCharacters(): void {
     const text = fromHex(input!), levels = expected!.trim().split(' ');
     const result = bidiLevels(text, direction === '0' ? 'ltr' : direction === '1' ? 'rtl' : undefined);
     const found = characters(text).map((at) => result.levels[at]!);
-    tally.check(result.base === Number(base) && same(found, levels) && orderOf(found, levels) === order!.trim(), () => `${input}: ${found}, not ${levels}`);
+    tally.check(result.base === Number(base) && same(found, levels) && orderOf(found, levels) === order!.trim(),
+      () => `${input}: ${found}, not ${levels}`);
   }
   tally.print();
 }

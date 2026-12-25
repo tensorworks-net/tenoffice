@@ -14,15 +14,29 @@ export interface LineBox {
 
 type Rules = Pick<LayoutParagraph, 'lineSpacing' | 'compatibility' | 'grid'>;
 
+const ABOVE = 0.8;                         // of a line that is given less room than it asks for, the part above the baseline
+
+// PowerPoint gives every font the same room for its size, and the baseline is where the font divides its own. So say the
+// heights of thousands of text boxes that it fitted to their text, and the thumbnails that it made of slides.
+const SLIDES_LINE = 1.2;
+
 // The room a font asks for above and below the baseline.
-export function fontExtent({ ascent, descent, lineGap }: FontMetrics, mode: 'word' | 'slides' | 'cells' = 'word'): Extent {
-  return mode === 'cells' ? { ascent, descent } : { ascent: ascent + lineGap, descent };
+export function fontExtent({ ascent, descent, lineGap, wordGap = lineGap, size }: FontMetrics,
+  mode: 'word' | 'slides' | 'cells' = 'word'): Extent {
+  if (mode === 'slides' && size !== undefined && ascent + descent > 0) {
+    const share = (SLIDES_LINE * size) / (ascent + descent);
+    return { ascent: ascent * share, descent: descent * share };
+  }
+  return mode === 'cells' ? { ascent, descent } : { ascent: ascent + (mode === 'word' ? wordGap : lineGap), descent };
 }
 
-export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibility, grid }: Rules, firstLine: boolean): LineBox {
+// `text` is how high the text alone is: multiples of the line height do not enlarge the objects in a line.
+export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibility, grid }: Rules,
+  text = ascent + descent): LineBox {
   const mode = compatibility?.lineHeight ?? 'word';
   let height = ascent + descent;
-  if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: 0.8 * lineSpacing.exactly };
+  const objects = height - text;
+  if (lineSpacing && 'exactly' in lineSpacing) return { height: lineSpacing.exactly, baseline: ABOVE * lineSpacing.exactly };
   if (grid && grid.pitch > 0) {
     const pitches = Math.ceil(height / grid.pitch - 0.01) * grid.pitch, extra = pitches - height;
     ascent += extra / 2;
@@ -33,8 +47,8 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
     const extra = Math.max(0, lineSpacing.atLeast - height);
     return { height: height + extra, baseline: ascent + extra };
   }
-  const extra = height * (lineSpacing.multiple - 1);
-  void firstLine;
-  if (mode === 'slides' || extra < 0) return { height: height + extra, baseline: ascent + extra };
-  return { height: height + extra, baseline: ascent };
+  const { multiple } = lineSpacing;
+  if (mode === 'slides') return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
+  if (objects > 0) return { height: height + text * (multiple - 1), baseline: ascent };
+  return { height: height * multiple, baseline: multiple < 1 ? ABOVE * height * multiple : ascent };
 }

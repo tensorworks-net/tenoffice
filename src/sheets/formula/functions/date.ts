@@ -1,0 +1,245 @@
+// Dates and times.
+import type { CellError } from '../../model.ts';
+import { daysInMonth, fromSerial, isLeap, LAST_DATE, now, timeOf, toSerial, weekday } from '../dates.ts';
+import { isDateFormat, readNumber } from '../input.ts';
+import { any, type At, dereference, eachValue, type Functions, fnAt, integer, logical, number, omittable, optional, raw, text, toolPak } from '../signature.ts';
+import { toNumber } from '../coerce.ts';
+import { isError, Matrix, NA, NUM, type Result, VALUE, type Value } from '../values.ts';
+import { days360, isBasis, yearFraction } from './daycount.ts';
+
+const isDate = (serial: number): boolean => serial >= 0 && serial <= LAST_DATE + 1;
+const isDay = (serial: number): boolean => serial >= 0 && dayOf(serial) <= LAST_DATE;
+
+const SHORT = 32_767;                      // the largest number of months, days, hours or minutes
+
+// To the day that a moment right before midnight is shown as.
+const dayOf = (serial: number): number => Math.floor(serial + 0.5 / 86_400);
+
+function date(year: number, month: number, day: number, date1904: boolean): number | CellError {
+  const full = year < 0 ? NaN : year < 1900 ? year + 1900 : year;
+  if (!(full <= 9999) || Math.abs(month) >= SHORT) return NUM;
+  const serial = toSerial(full, month, Math.max(-SHORT, Math.min(SHORT, day)), date1904);
+  return serial >= 0 && serial <= LAST_DATE ? serial : NUM;
+}
+
+// The same day some months later, or the last there is.
+function addMonths(serial: number, months: number, date1904: boolean, end = false): number | CellError {
+  if (serial < 0) return NUM;
+  const { year, month, day } = fromSerial(serial, date1904);
+  const index = year * 12 + month - 1 + months;
+  const toYear = Math.floor(index / 12), toMonth = index - toYear * 12 + 1;
+  const last = toYear < 1 ? 0 : daysInMonth(toYear, toMonth);
+  const result = toYear < 1899 ? -1 : toSerial(toYear, toMonth, end ? last : Math.min(day, last), date1904);
+  return result >= 0 && result <= LAST_DATE ? result : NUM;
+}
+
+const part = (what: 'year' | 'month' | 'day') => fnAt([number], (at, serial) => (isDate(serial) ? fromSerial(serial, at.book.date1904)[what] : NUM));
+const time = (what: 'hour' | 'minute' | 'second') => fnAt([number], (_, serial) => (serial < 0 || dayOf(serial) > LAST_DATE ? NUM : timeOf(serial)[what]));
+
+function isoWeek(serial: number, date1904: boolean): number {
+  const day = Math.floor(serial);
+  const thursday = day - ((weekday(day, date1904) + 6) % 7) + 3;
+  const { year } = fromSerial(thursday, date1904);
+  return Math.floor((thursday - toSerial(year, 1, 1, date1904)) / 7) + 1;
+}
+
+// The day a week starts on, 0 for Sunday, by the number that WEEKNUM and WEEKDAY have for it.
+const WEEK_STARTS: Readonly<Record<number, number>> = { 1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0 };
+function weekNumber(serial: number, type: number, date1904: boolean): number | CellError {
+  if (!isDate(serial)) return NUM;
+  if (type === 21) return isoWeek(serial, date1904);
+  const start = WEEK_STARTS[type];
+  if (start === undefined) return NUM;
+  const first = toSerial(fromSerial(serial, date1904).year, 1, 1, date1904);
+  return Math.floor((Math.floor(serial) - first + ((weekday(first, date1904) - start + 7) % 7)) / 7) + 1;
+}
+
+// ---- working days ----
+
+// Which days of the week are free, from Monday.
+const ENDS: Readonly<Record<number, string>> = {
+  1: '0000011', 2: '1000001', 3: '1100000', 4: '0110000', 5: '0011000', 6: '0001100', 7: '0000110',
+  11: '0000001', 12: '1000000', 13: '0100000', 14: '0010000', 15: '0001000', 16: '0000100', 17: '0000010',
+};
+function weekend(value: Value): boolean[] | CellError {
+  if (isError(value)) return value;
+  const days = typeof value === 'string' && /^[01]{7}$/.test(value) ? value : typeof value === 'number' ? ENDS[Math.trunc(value)] : undefined;
+  return days === undefined ? (typeof value === 'number' || value === null ? NUM : VALUE) : [...days].map((day) => day === '1');
+}
+function holidays(result: Result, at: At): Set<number> | CellError {
+  const days = new Set<number>();
+  let failure: CellError | undefined;
+  if (result !== undefined) {
+    eachValue(result, at, (value) => {
+      if (value === null || value === '') return;
+      const day = typeof value === 'boolean' ? VALUE : toNumber(value, at.book.date1904);
+      if (typeof day !== 'number') failure ??= day;
+      else if (day < 0) failure ??= NUM;
+      else days.add(Math.floor(day));
+    });
+  }
+  return failure ?? days;
+}
+
+function workdaysBetween(at: At, from: number, to: number, free: Value, off: Result): number | CellError {
+  const ends = weekend(free), days = holidays(off, at);
+  if (isError(ends)) return ends;
+  if (isError(days)) return days;
+  const start = Math.floor(Math.min(from, to)), end = Math.floor(Math.max(from, to));
+  if (start < 0 || end > LAST_DATE) return NUM;
+  const isFree = (day: number): boolean => ends[(weekday(day, at.book.date1904) + 6) % 7]!;
+  const weeks = Math.floor((end - start + 1) / 7);
+  let count = weeks * ends.filter((free) => !free).length;
+  for (let day = start + weeks * 7; day <= end; day++) if (!isFree(day)) count++;
+  for (const day of days) if (day >= start && day <= end && !isFree(day)) count--;
+  return Math.floor(from) <= Math.floor(to) ? count : -count;
+}
+
+function workdayAfter(at: At, from: number, count: number, free: Value, off: Result): number | CellError {
+  const ends = weekend(free), days = holidays(off, at);
+  if (isError(ends)) return ends;
+  if (isError(days)) return days;
+  if (from < 0) return NUM;
+  if (ends.every(Boolean)) return VALUE;
+  const step = Math.sign(count);
+  let day = Math.floor(from), left = Math.abs(count);
+  if (left > 1000 && !days.size) { // whole weeks at once
+    const weeks = Math.floor(left / ends.filter((one) => !one).length) - 1;
+    day += step * weeks * 7;
+    left -= weeks * ends.filter((one) => !one).length;
+  }
+  while (left > 0) {
+    day += step;
+    if (day < 0 || day > LAST_DATE) return NUM;
+    if (!ends[(weekday(day, at.book.date1904) + 6) % 7] && !days.has(day)) left--;
+  }
+  return day;
+}
+
+// ---- differences ----
+
+function dateDifference(from: number, to: number, unit: string, date1904: boolean): number | CellError {
+  if (Math.floor(from) > Math.floor(to) || from < 0) return NUM;
+  const a = fromSerial(from, date1904), b = fromSerial(to, date1904);
+  const months = (b.year - a.year) * 12 + b.month - a.month - (b.day < a.day ? 1 : 0);
+  switch (unit.toUpperCase()) {
+    case 'D': return Math.floor(to) - Math.floor(from);
+    case 'M': return months;
+    case 'Y': return Math.floor(months / 12);
+    case 'YM': return months % 12;
+    case 'MD': return b.day >= a.day ? b.day - a.day : Math.floor(to) - toSerial(b.year, b.month - 1, a.day, date1904);
+    case 'YD': {
+      const year = toSerial(a.year, b.month, b.day, date1904) >= Math.floor(from) ? a.year : a.year + 1;
+      return toSerial(year, b.month, b.day, date1904) - Math.floor(from);
+    }
+    default: return NUM;
+  }
+}
+
+// By whole periods (0), or by how many ends of weeks, months or years lie between (1), as LibreOffice counts.
+const calendar = (from: number, to: number, type: number, date1904: boolean, unit: 'week' | 'month' | 'year'): number | CellError => {
+  if (type !== 0 && type !== 1) return VALUE;
+  if (unit === 'week') {
+    if (type === 0) return Math.trunc((Math.floor(to) - Math.floor(from)) / 7);
+    const monday = (day: number): number => Math.floor(day) - ((weekday(day, date1904) + 6) % 7);
+    return (monday(to) - monday(from)) / 7;
+  }
+  const a = fromSerial(from, date1904), b = fromSerial(to, date1904);
+  let months = (b.year - a.year) * 12 + b.month - a.month;
+  if (type === 1) return unit === 'month' ? months : b.year - a.year;
+  if (from <= to && b.day < a.day) months--;
+  if (from > to && b.day > a.day) months++;
+  return unit === 'month' ? months : Math.trunc(months / 12);
+};
+const between = (unit: 'week' | 'month' | 'year') => fnAt([number, number, integer], (at, from, to, type) => calendar(from, to, type, at.book.date1904, unit));
+
+function easter(year: number): readonly [month: number, day: number] {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return [Math.floor(n / 31), (n % 31) + 1];
+}
+
+const fraction = (value: number): number => value - Math.floor(value);
+
+export const functions: Functions = {
+  DATE: fnAt([integer, integer, integer], (at, year, month, day) => date(year, month, day, at.book.date1904)),
+  TIME: fnAt([integer, integer, integer], (_, hours, minutes, seconds) => {
+    const total = hours * 3600 + minutes * 60 + seconds;
+    return total < 0 || Math.max(hours, minutes, seconds) > SHORT ? NUM : (total % 86_400) / 86_400;
+  }),
+  DATEVALUE: fnAt([text], (at, source) => {
+    const found = readNumber(source, at.book.date1904);
+    return found && isDateFormat(found.format) && !/^\[?h/.test(found.format!) ? Math.floor(found.value) : VALUE;
+  }),
+  TIMEVALUE: fnAt([text], (at, source) => {
+    const found = readNumber(source, at.book.date1904);
+    return found && isDateFormat(found.format) ? Math.round(fraction(found.value) * 86_400_000) / 86_400_000 : VALUE;
+  }),
+  NOW: fnAt([], (at) => now(at.book.date1904), { volatile: true }),
+  TODAY: fnAt([], (at) => Math.floor(now(at.book.date1904)), { volatile: true }),
+
+  YEAR: part('year'),
+  MONTH: part('month'),
+  DAY: part('day'),
+  HOUR: time('hour'),
+  MINUTE: time('minute'),
+  SECOND: time('second'),
+
+  DAYS: fnAt([number, number], (_, to, from) => (isDay(to) && isDay(from) ? Math.floor(to) - Math.floor(from) : NUM)),
+  DAYS360: fnAt([number, number, optional(logical)], (at, from, to, european = false) =>
+    (isDay(from) && isDay(to) ? days360(fromSerial(dayOf(from), at.book.date1904), fromSerial(dayOf(to), at.book.date1904), european) : NUM)),
+  DATEDIF: fnAt([number, number, text], (at, from, to, unit) => dateDifference(from, to, unit, at.book.date1904)),
+  WEEKDAY: fnAt([number, optional(integer)], (at, serial, type = 1) => {
+    if (!isDate(serial)) return NUM;
+    const day = weekday(serial, at.book.date1904);
+    if (type === 3) return (day + 6) % 7;
+    const start = WEEK_STARTS[type];
+    return start === undefined ? NUM : ((day - start + 7) % 7) + 1;
+  }),
+  ISOWEEKNUM: fnAt([number], (at, serial) => (isDate(serial) ? isoWeek(serial, at.book.date1904) : NUM)),
+  WEEKNUM_EXCEL2003: fnAt([number, optional(integer)], (at, serial, type = 1) => weekNumber(serial, type === 2 ? 2 : 1, at.book.date1904)),
+  WEEKNUM_OOO: fnAt([number, optional(integer)], (at, serial, type = 1) => weekNumber(serial, type === 1 ? 1 : 21, at.book.date1904)),
+
+  NETWORKDAYS_EXCEL2003: fnAt([number, number, optional(raw)], (at, from, to, off) => workdaysBetween(at, from, to, 1, off)),
+  WEEKS: between('week'),
+  MONTHS: between('month'),
+  YEARS: between('year'),
+  DAYSINMONTH: fnAt([number], (at, serial) => {
+    const { year, month } = fromSerial(serial, at.book.date1904);
+    return daysInMonth(year, month);
+  }),
+  DAYSINYEAR: fnAt([number], (at, serial) => (isLeap(fromSerial(serial, at.book.date1904).year) ? 366 : 365)),
+  WEEKSINYEAR: fnAt([number], (at, serial) => isoWeek(toSerial(fromSerial(serial, at.book.date1904).year, 12, 28, at.book.date1904), at.book.date1904)),
+  ISLEAPYEAR: fnAt([number], (at, serial) => (isLeap(fromSerial(serial, at.book.date1904).year) ? 1 : 0)),
+  EASTERSUNDAY: fnAt([integer], (at, year) => {
+    const full = year < 100 ? year + (year < 30 ? 2000 : 1900) : year;
+    return full < 1583 || full > 9956 ? NUM : date(full, ...easter(full), at.book.date1904);
+  }),
+  DATESTRING: fnAt([number], (at, serial) => {
+    const { year, month, day } = fromSerial(serial, at.book.date1904);
+    return `${String(year % 100).padStart(2, '0')}年${String(month).padStart(2, '0')}月${String(day).padStart(2, '0')}日`;
+  }),
+
+  ...toolPak({
+    EDATE: fnAt([integer, integer], (at, serial, months) => addMonths(serial, months, at.book.date1904)),
+    EOMONTH: fnAt([integer, integer], (at, serial, months) => addMonths(serial, months, at.book.date1904, true)),
+    YEARFRAC: fnAt([number, number, optional(integer)], (at, from, to, basis = 0) =>
+      (!isBasis(basis) || from < 0 || to < 0 ? NUM : yearFraction(Math.floor(from), Math.floor(to), basis, at.book.date1904))),
+    WEEKNUM: fnAt([number, optional(integer)], (at, serial, type = 1) => weekNumber(serial, type, at.book.date1904)),
+    NETWORKDAYS: fnAt([number, number, omittable(raw), optional(raw)], (at, from, to, off, week) => workdaysBetween(at, from, to, pattern(week, at), off)),
+    'NETWORKDAYS.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, to, free = 1, off) => workdaysBetween(at, from, to, free, off)),
+    WORKDAY: fnAt([number, number, omittable(raw)], (at, from, count, off) => workdayAfter(at, from, Math.floor(count), 1, off)),
+    'WORKDAY.INTL': fnAt([number, number, omittable(any), omittable(raw)], (at, from, count, free = 1, off) => workdayAfter(at, from, Math.floor(count), free, off)),
+  }),
+};
+
+// The fourth argument that LibreOffice's NETWORKDAYS has: seven values, from Sunday, that are not 0 for free days.
+function pattern(week: Result, at: At): Value {
+  if (week === undefined) return 1;
+  const values = dereference(week, at);
+  if (!(values instanceof Matrix) || values.size !== 7) return typeof values === 'string' ? values : NA;
+  const days = values.values.map((value) => (Number(value) ? '1' : '0'));
+  return [...days.slice(1), days[0]].join('');
+}

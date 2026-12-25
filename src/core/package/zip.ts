@@ -119,19 +119,23 @@ function readEntry(data: Uint8Array, view: DataView, { name, flags, method, offs
   }
 }
 
+// To find out that an entry is damaged may mean to go through all that follows, which a file must not ask for too often.
+const MOST_DAMAGED = 100;
+
 // An archive that was cut short has no directory. Every entry has a header of its own though: go from one to the next,
 // and take those that are whole.
 function readLocalHeaders(data: Uint8Array, view: DataView): Map<string, ZipEntry> | undefined {
   const entries = new Map<string, ZipEntry>();
-  let offset = nextLocal(data, view, 0);
-  while (offset + LOCAL_LENGTH <= data.length) {
+  let offset = nextLocal(data, view, 0), damaged = 0;
+  while (offset + LOCAL_LENGTH <= data.length && damaged < MOST_DAMAGED) {
     const flags = view.getUint16(offset + 6, true), method = view.getUint16(offset + 8, true);
     let packed = view.getUint32(offset + 18, true);
     const size = view.getUint32(offset + 22, true), nameLength = view.getUint16(offset + 26, true);
     const name = nameAt(data, offset + LOCAL_LENGTH, nameLength);
     const start = offset + LOCAL_LENGTH + nameLength + view.getUint16(offset + 28, true);
-    if (flags & SIZES_FOLLOW && !packed) packed = packedLength(data, view, start, method);
+    if ((flags & SIZES_FOLLOW && !packed) || start + packed > data.length) packed = packedLength(data, view, start, method);
     const whole = start + packed <= data.length && packed !== FULL32;
+    if (!whole) damaged++;
     if (whole && name && !name.endsWith('/')) {
       const header: Header = { name, flags, method, offset, packed, size };
       entries.set(name, { name, size, read: () => readEntry(data, view, header) });
@@ -141,7 +145,7 @@ function readLocalHeaders(data: Uint8Array, view: DataView): Map<string, ZipEntr
   return entries.size ? entries : undefined;
 }
 
-// How long data is whose length was only known, and written down, after it.
+// How long data is whose length was only known, and written down, after it, or is damaged.
 function packedLength(data: Uint8Array, view: DataView, start: number, method: number): number {
   if (method === STORED) return nextLocal(data, view, start) - 16 - start; // before the next: signature, checksum, sizes
   try {

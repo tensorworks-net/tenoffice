@@ -34,7 +34,8 @@ export function readOdfProperties(root: XmlElement | undefined): DocumentPropert
     } else if (element.name === 'meta:template') {
       const title = element.attributes['xlink:title'];
       if (title) result.template = title;
-      if (element.attributes['xlink:href']) extra.push(element);
+      const { 'xlink:role': _, ...attributes } = element.attributes; // that some wrote, but is not allowed
+      if (attributes['xlink:href']) extra.unshift({ ...element, attributes }); // first, as it is written
     } else if (element.name !== 'meta:document-statistic') extra.push(element);
   }
   return {
@@ -70,7 +71,7 @@ export function writeOdfProperties(properties: DocumentProperties): XmlElement {
   const kept = child(parseXml(`<extra>${properties.extra ?? ''}</extra>`), 'office:meta')?.children.filter(isElement) ?? [];
   // A template that is still the same keeps its address.
   const isTemplate = (element: XmlElement): boolean => element.name === 'meta:template';
-  const template = kept.find((element) => isTemplate(element) && element.attributes['xlink:title'] === properties.template)
+  const template = kept.find((element) => isTemplate(element) && (element.attributes['xlink:title'] ?? '') === (properties.template ?? ''))
     ?? (properties.template && xml('meta:template', { 'xlink:type': 'simple', 'xlink:actuate': 'onRequest', 'xlink:title': properties.template, 'xlink:href': '' }));
   return xml('office:meta', null,
     texts,

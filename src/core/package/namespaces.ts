@@ -22,6 +22,9 @@ export const namespaces: Readonly<Record<string, string>> = {
   dcterms: 'http://purl.org/dc/terms/',
   dcmitype: 'http://purl.org/dc/dcmitype/',
   mc: OOXML + 'markup-compatibility/2006',
+  pkg: MS + '2006/xmlPackage',
+  enc: MS + '2006/encryption',
+  encp: MS + '2006/keyEncryptor/password',
 
   // OOXML
   r: OOXML + 'officeDocument/2006/relationships',
@@ -48,10 +51,17 @@ export const namespaces: Readonly<Record<string, string>> = {
   xvml: 'urn:schemas-microsoft-com:office:excel',
   pvml: 'urn:schemas-microsoft-com:office:powerpoint',
   ss: 'urn:schemas-microsoft-com:office:spreadsheet',
+  w03: MS + 'word/2003/wordml',
+  wx: MS + 'word/2003/auxHint',
+  aml: 'http://schemas.microsoft.com/aml/2001/core',
   a14: MS + 'drawing/2010/main',
   a15: MS + 'drawing/2012/main',
   a16: MS + 'drawing/2014/main',
   a1611: MS + 'drawing/2016/11/main',
+  a18hc: MS + 'drawing/2018/hyperlinkcolor',
+  aink: MS + 'drawing/2016/ink',
+  am3d: MS + 'drawing/2017/model3d',
+  ask: MS + 'drawing/2018/sketchyshapes',
   adec: MS + 'drawing/2017/decorative',
   asvg: MS + 'drawing/2016/SVG/main',
   c14: MS + 'drawing/2007/8/2/chart',
@@ -61,8 +71,20 @@ export const namespaces: Readonly<Record<string, string>> = {
   c16r3: MS + 'drawing/2017/03/chart',
   cx: MS + 'drawing/2014/chartex',
   cx1: MS + 'drawing/2015/9/8/chartex',
+  cx2: MS + 'drawing/2015/10/21/chartex',
+  cx3: MS + 'drawing/2016/5/9/chartex',
+  cx4: MS + 'drawing/2016/5/10/chartex',
+  cx5: MS + 'drawing/2016/5/11/chartex',
+  cx6: MS + 'drawing/2016/5/12/chartex',
+  cx7: MS + 'drawing/2016/5/13/chartex',
+  cx8: MS + 'drawing/2016/5/14/chartex',
   cs: MS + 'drawing/2012/chartStyle',
   dsp: MS + 'drawing/2008/diagram',
+  dgm14: MS + 'drawing/2010/diagram',
+  sle: MS + 'drawing/2010/slicer',
+  sle15: MS + 'drawing/2012/slicer',
+  tsle: MS + 'drawing/2012/timeslicer',
+  we: MS + 'webextensions/webextension/2010/11',
   w14: MS + 'word/2010/wordml',
   w15: MS + 'word/2012/wordml',
   w16: MS + 'word/2018/wordml',
@@ -82,8 +104,10 @@ export const namespaces: Readonly<Record<string, string>> = {
   x15: MS + 'spreadsheetml/2010/11/main',
   x15ac: MS + 'spreadsheetml/2010/11/ac',
   x16r2: MS + 'spreadsheetml/2015/02/main',
+  x16r3: MS + 'spreadsheetml/2018/08/main',
   xcalcf: MS + 'spreadsheetml/2018/calcfeatures',
   xda: MS + 'spreadsheetml/2017/dynamicarray',
+  xdr14: MS + 'excel/2010/spreadsheetDrawing',
   xlrd: MS + 'spreadsheetml/2017/richdata',
   xlrd2: MS + 'spreadsheetml/2017/richdata2',
   xltc: MS + 'spreadsheetml/2018/threadedcomments',
@@ -98,6 +122,9 @@ export const namespaces: Readonly<Record<string, string>> = {
   p16r3: MS + 'powerpoint/2017/3/main',
   p159: MS + 'powerpoint/2015/09/main',
   p188: MS + 'powerpoint/2018/8/main',
+  psez: MS + 'powerpoint/2016/sectionzoom',
+  pslz: MS + 'powerpoint/2016/slidezoom',
+  psuz: MS + 'powerpoint/2016/summaryzoom',
   ac: MS + 'drawing/2013/main/command',
   pc: MS + 'powerpoint/2013/main/command',
 
@@ -126,6 +153,13 @@ export const namespaces: Readonly<Record<string, string>> = {
   calcext: 'urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0',
   drawooo: 'http://openoffice.org/2010/draw',
   tableooo: 'http://openoffice.org/2009/table',
+  officeooo: 'http://openoffice.org/2009/office',
+  chartooo: 'http://openoffice.org/2010/chart',
+  textooo: 'http://openoffice.org/2013/office',
+  field: 'urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0',
+  formx: 'urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:form:1.0',
+  css3t: 'http://www.w3.org/TR/css3-text/',
+  rdfa: 'http://docs.oasis-open.org/opendocument/meta/rdfa#',
   oooc: 'http://openoffice.org/2004/calc',
   ooow: 'http://openoffice.org/2004/writer',
   ooo: 'http://openoffice.org/2004/office',
@@ -164,11 +198,25 @@ const strict: Readonly<Record<string, string>> = {
 };
 const STRICT = 'http://purl.oclc.org/ooxml/';
 
+// OpenDocument before it was a standard: OpenOffice.org 1 and 2 beta, and those who followed them.
+const DRAFTS = ['urn:oasis:names:tc:openoffice:xmlns:', 'http://openoffice.org/2000/'];
+const drafts: Readonly<Record<string, string>> = {
+  'http://www.w3.org/1999/XSL/Format': 'fo',
+  'http://www.w3.org/2000/svg': 'svg',
+  'http://www.w3.org/2001/SMIL20': 'smil',
+  'http://www.w3.org/2001/SMIL20/': 'smil',
+  'urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:field:1.0': 'field',
+};
+const own = (table: Readonly<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
+
+function draftPrefix(uri: string): string | undefined {
+  const start = DRAFTS.find((address) => uri.startsWith(address));
+  return start === undefined ? own(drafts, uri) : prefixes.get(`${ODF}${uri.slice(start.length).replace(/:1\.0$/, '')}:1.0`);
+}
+
 // This library's prefix for a namespace, or undefined for one it does not know.
 export function prefixOf(uri: string): string | undefined {
-  const prefix = prefixes.get(uri);
-  if (prefix !== undefined || !uri.startsWith(STRICT)) return prefix;
-  return strict[uri.slice(STRICT.length)];
+  return prefixes.get(uri) ?? (uri.startsWith(STRICT) ? own(strict, uri.slice(STRICT.length)) : draftPrefix(uri));
 }
 
 export const isStrict = (uri: string): boolean => uri.startsWith(STRICT);

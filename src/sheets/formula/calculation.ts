@@ -12,23 +12,26 @@
 // left waits for others, they are followed one by one; whoever comes back to where it began is a circle.
 import type { Op } from '../../core/document/op.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
-import type { CellRange, GridEdit } from '../grid.ts';
-import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellValue, Scalar, Workbook } from '../model.ts';
-import { parseCell, parseRange } from '../refs.ts';
-import { cellKey, PENDING, SheetValues, type Stored } from './cells.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import type { CellValue, Scalar, Workbook } from '../model.ts';
+import { parseRange } from '../refs.ts';
+import { PENDING, type SheetValues } from './cells.ts';
+import { type Changes, type CellEdits, changesOf } from './changes.ts';
 import { compile, type Context, crossing, type Program } from './compile.ts';
 import { Directory, type FoundName, type FoundTable } from './directory.ts';
 import { findFunction, isKnownFunction, loadFunctions } from './functions/index.ts';
-import { type Formula, Graph, precedentsOf } from './graph.ts';
+import { eachCell, Formulas } from './formulas.ts';
+import { type Formula, precedentsOf } from './graph.ts';
 import { relativeKey } from './key.ts';
+import { type CellAddress, LastResults } from './moves.ts';
 import { tryParse } from './parse.ts';
 import { Schedule } from './schedule.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
-import { type Area, areaSize, CALC, contains, isCell, Lambda, Matrix, NAME, NUM, Reference, type Result, SPILL, VALUE, type Value } from './values.ts';
+import { type Area, areaSize, CALC, contains, isCell, Lambda, Matrix, NUM, Reference, type Result, SPILL, VALUE, type Value } from './values.ts';
+import { supposing, tableProgram, type WhatIfHost } from './whatif.ts';
 
-export interface CellAddress { readonly sheet: number; readonly row: number; readonly column: number }
+export type { CellAddress } from './moves.ts';
 
 // Thrown when a formula reads cells that are still to be calculated.
 class NotYet {
@@ -39,26 +42,29 @@ class NotYet {
 }
 
 const LARGEST_SPILL = 2_000_000;
+const MOST_AT_ONCE = 1000;                 // of the formulas that another waits for
+const MOST_TEXTS = 10_000;                 // to be kept compiled: INDIRECT can make any number
+const LATE = ['OFFSET', 'INDIRECT'];       // functions that find out where to look
 const MOST_SPILLS = 20;                    // of one formula in one go: it may be chasing its own cells
 
-export class Calculation implements Book, Context {
+export class Calculation implements Book, Context, WhatIfHost {
   workbook: Workbook;
-  sheets: SheetValues[] = [];
   readonly circular = new Set<Formula>();  // they depend on themselves: 0, unless the workbook iterates
   #directory!: Directory;
-  #graph!: Graph;
   #schedule!: Schedule;
-  #formulas: Map<number, Formula>[] = [];  // by sheet and cell, also in the cells they fill
+  #formulas: Formulas;
   readonly #programs = new Map<string, Program>();
   readonly #texts = new Map<string, Program>(); // of formulas in strings
   readonly #remembered = new Map<string, { readonly version: number; readonly value: unknown }>();
-  readonly #volatile = new Set<Formula>();
   readonly #blocked = new Set<Formula>();  // #SPILL!
   readonly #spills = new Map<Formula, number>();
+  #spread = false;                         // something was spilled into new cells
   readonly #missing = new Set<string>();   // functions that are not loaded
-  readonly #typed = new Set<string>();     // cells that got a value of their own where one had been spilled
+  readonly #typed = new Map<string, CellAddress>(); // cells that got a value of their own where one had been spilled
   #changed = new Map<string, CellAddress>();
+  #isSameElsewhere = false;                // names, tables and sheets are as they were when the programs were made
   #touched: CellAddress[] = [];            // edits from before everything was set up
+  #last: LastResults | undefined;              // of before the workbook was rearranged, until everything is set up again
   #work: Generator<void, void> | undefined;
   #built = false;
   #all: boolean;
@@ -67,6 +73,7 @@ export class Calculation implements Book, Context {
   // `all`: calculate every formula, though the file has results.
   constructor(workbook: Workbook, { all = false }: { readonly all?: boolean } = {}) {
     this.workbook = workbook;
+    this.#formulas = this.#noFormulas();
     this.#all = all || workbook.calculation.fullOnLoad === true;
   }
 
@@ -75,17 +82,17 @@ export class Calculation implements Book, Context {
   // What a cell holds: text without its formatting, the result of a formula, undefined if nothing. While calculating, the
   // value from before.
   value(sheet: number, row: number, column: number): Scalar | undefined {
-    if (!this.#built) return plain(this.workbook.sheets[sheet]?.grid.cell(row, column)?.value);
-    const stored = this.sheets[sheet]?.get(row, column);
-    if (stored !== PENDING) return stored ?? undefined;
-    const formula = this.#formulas[sheet]!.get(cellKey(row, column))!;
-    return formula.previous[(row - formula.area.top) * (formula.area.right - formula.area.left + 1) + column - formula.area.left] ?? undefined;
+    if (!this.#built) {
+      const cell = this.workbook.sheets[sheet]?.grid.cell(row, column);
+      return (cell?.value !== undefined && cell.formula === undefined && !cell.table ? undefined : this.#last?.value(sheet, row, column)) ?? plain(cell?.value);
+    }
+    return this.#formulas.value(sheet, row, column) ?? undefined;
   }
 
   // The range that the formula of this cell fills, or that this cell is filled with.
   filled(sheet: number, row: number, column: number): CellRange | undefined {
-    const formula = this.#formulas[sheet]?.get(cellKey(row, column));
-    return formula && !isCell(formula.area) ? formula.area : undefined;
+    const area = this.#built ? this.#formulas.at(sheet, row, column)?.area : this.#last?.areaAt(sheet, row, column);
+    return area && !isCell(area) ? area : undefined;
   }
 
   get done(): boolean {
@@ -106,7 +113,8 @@ export class Calculation implements Book, Context {
     do while (!this.calculate(12)) await pause(); while (await this.load());
   }
 
-  // Loads the functions that formulas use and that are not there yet. Says whether there is more to calculate now.
+  // Loads the functions that formulas use and that are not there yet. Says whether there were any: then there may be more to
+  // calculate, and what `evaluate` gave may be different now.
   async load(): Promise<boolean> {
     if (!this.#missing.size) return false;
     const names = [...this.#missing];
@@ -114,9 +122,10 @@ export class Calculation implements Book, Context {
     this.#missing.clear();
     this.#programs.clear();
     this.#texts.clear();
-    const affected = [...this.#each()].filter(({ program }) => names.some((name) => program!.functions.has(name)));
+    const affected = [...this.#formulas].filter(({ program }) => names.some((name) => program!.functions.has(name)));
     this.#relink(() => affected);
-    return affected.length > 0;
+    this.#work = undefined;
+    return true;
   }
 
   // The cells whose values changed since the last time this was asked.
@@ -129,7 +138,7 @@ export class Calculation implements Book, Context {
   // Every formula anew.
   recalculate(): void {
     if (!this.#built) this.#all = true;
-    else for (const formula of this.#each()) this.#schedule.mark(formula);
+    else for (const formula of this.#formulas) this.#schedule.mark(formula);
     this.#work = undefined;
   }
 
@@ -139,13 +148,23 @@ export class Calculation implements Book, Context {
   evaluate(text: string, at: CellAddress, base?: CellAddress): Value | Matrix;
   evaluate(text: string, at: CellAddress | At, base: CellAddress = at): Result {
     if ('book' in at) return this.#evaluateText(text, at, base);
+    return this.#peek(text, at, base, (result) => {
+      if (!(result instanceof Reference)) return result instanceof Lambda || (result instanceof Matrix && !result.size) ? CALC : result ?? null;
+      const [area] = result.areas;
+      return !area || result.areas.length > 1 ? VALUE : isCell(area) ? this.read(area.sheet, area.top, area.left) : this.matrix(area);
+    });
+  }
+
+  // Where that is what a formula calls 'A1:B2', 'Sheet1!A1', 'Total' or 'Table1[Price]'. Nowhere if it is not a place.
+  areasOf(text: string, at: CellAddress): readonly Area[] {
+    return this.#peek(text, at, at, (result) => (result instanceof Reference ? result.areas : []));
+  }
+
+  #peek<T>(text: string, at: CellAddress, base: CellAddress, look: (result: Result) => T): T {
     if (!this.#built) this.calculate();
     this.#peeking = true;
     try {
-      const result = this.#evaluateText(text, { book: this, ...at, array: true }, base);
-      if (!(result instanceof Reference)) return result instanceof Lambda ? CALC : result ?? null;
-      const [area] = result.areas;
-      return !area || result.areas.length > 1 ? VALUE : isCell(area) ? this.read(area.sheet, area.top, area.left) : this.matrix(area);
+      return look(this.#evaluateText(text, { book: this, ...at, array: true }, base));
     } finally {
       this.#peeking = false;
     }
@@ -155,6 +174,7 @@ export class Calculation implements Book, Context {
     const key = `${at.sheet}!${relativeKey(text, base.row, base.column)}`;
     let program = this.#texts.get(key);
     if (!program) {
+      if (this.#texts.size >= MOST_TEXTS) this.#texts.clear();
       program = compile(tryParse(text) ?? { type: 'error', value: '#NAME?' }, base, at.sheet, true, this);
       this.#texts.set(key, program);
     }
@@ -164,22 +184,25 @@ export class Calculation implements Book, Context {
   // The cells and ranges that a formula looks at, and the formulas that look at a cell.
   precedents({ sheet, row, column }: CellAddress): Area[] {
     if (!this.#built) this.calculate();
-    const formula = this.#formulas[sheet]?.get(cellKey(row, column));
+    const formula = this.#formulas.at(sheet, row, column);
     return formula ? [...precedentsOf(formula)] : [];
   }
   dependents({ sheet, row, column }: CellAddress): CellAddress[] {
     if (!this.#built) this.calculate();
-    return [...this.#usersOf(sheet, row, column)].map((formula) => ({ sheet: formula.sheet, row: formula.row, column: formula.column }));
+    return [...this.usersOf(sheet, row, column)].map((formula) => ({ sheet: formula.sheet, row: formula.row, column: formula.column }));
   }
-  #usersOf(sheet: number, row: number, column: number): Set<Formula> {
+  usersOf(sheet: number, row: number, column: number): Set<Formula> {
     const found = new Set<Formula>();
-    this.#graph.direct(sheet, row, column, (formula) => void found.add(formula));
-    this.#graph.ranges(sheet, row, column, (range) => range.dependents.forEach((formula) => found.add(formula)));
+    this.#formulas.graph.direct(sheet, row, column, (formula) => void found.add(formula));
+    this.#formulas.graph.ranges(sheet, row, column, (range) => range.dependents.forEach((formula) => found.add(formula)));
     return found;
   }
 
   // ---- for the compiler and for functions ----
 
+  get sheets(): readonly SheetValues[] {
+    return this.#formulas.sheets;
+  }
   get date1904(): boolean {
     return this.workbook.calculation.date1904 === true;
   }
@@ -240,52 +263,53 @@ export class Calculation implements Book, Context {
     return found;
   }
   spill(sheet: number, row: number, column: number): Area | undefined {
-    const formula = this.#formulas[sheet]?.get(cellKey(row, column));
-    return formula && isAt(formula, row, column) && formula.kind !== 'cell' ? formula.area : undefined;
+    const formula = this.#formulas.in(sheet, row, column);
+    return formula?.kind === 'cell' ? undefined : formula?.area;
   }
   formulaAt(sheet: number, row: number, column: number): string | undefined {
-    return this.#formulas[sheet]?.get(cellKey(row, column))?.text;
+    return this.#formulas.at(sheet, row, column)?.text;
   }
   hidden(sheet: number, row: number, filtered: boolean): boolean {
-    const { grid, filter } = this.workbook.sheets[sheet] ?? {};
+    const { grid, filter, tables = [] } = this.workbook.sheets[sheet] ?? {};
     if (!grid?.row(row)?.hidden) return false;
-    if (!filtered) return true;
-    const range = filter?.columns && parseRange(filter.range);
-    return range !== undefined && row > range.top && row <= range.bottom;
+    return !filtered || [filter, ...tables.map((table) => table.filter)].some((one) => {
+      const range = one?.columns && parseRange(one.range);
+      return range !== undefined && row > range.top && row <= range.bottom;
+    });
   }
 
   // ---- following edits ----
 
   // `workbook` is the document after `ops`.
   update(workbook: Workbook, ops: readonly Op[]): void {
-    const before = this.workbook;
+    const before = this.workbook, changes = changesOf(before, workbook, ops);
     this.workbook = workbook;
     this.#work = undefined;
-    const edits: { readonly sheet: number; readonly cells: Extract<GridEdit, { cells: unknown }>['cells'] }[] = [];
-    let rebuild = workbook.names !== before.names || workbook.calculation !== before.calculation || workbook.externals !== before.externals;
-    let layout = false;
-    for (const op of ops) {
-      const [root, sheet, part] = op.path;
-      if (root !== 'sheets') continue;
-      const edit = 'edit' in op ? (op.edit as GridEdit) : undefined;
-      if (part === 'grid' && edit && 'cells' in edit) edits.push({ sheet: sheet as number, cells: edit.cells });
-      else if (part === 'filter' || (part === 'grid' && edit && ('rows' in edit || 'columns' in edit))) layout = true;
-      else if (part === undefined || part === 'grid' || part === 'name' || part === 'tables') rebuild = true;
-    }
-    if (rebuild) {
-      this.#built = false;
-      this.#all = true;
-      return;
-    }
+    if (changes.rebuild) this.#rearrange(ops, changes);
     if (!this.#built) {
-      for (const { sheet, cells } of edits) for (const [row, column] of cells) this.#touched.push({ sheet, row, column });
+      this.#touched = [...this.#touched.flatMap((cell) => changes.moves.cell(cell) ?? []), ...changes.touched];
+      for (const cell of changes.touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.set(nameOf(cell), cell);
       return;
     }
     this.#relink(() => {
-      const list = edits.flatMap(({ sheet, cells }) => this.#edit(before, sheet, cells));
-      if (layout) for (const formula of this.#each()) if (formula.program!.position) list.push(formula);
-      return [...list, ...this.#volatile];
+      const list = changes.edits.flatMap(({ sheet, cells }) => this.#edit(before, sheet, cells));
+      if (changes.layout) for (const formula of this.#formulas) if (formula.program!.position) list.push(formula);
+      return [...list, ...this.#formulas.volatile];
     });
+  }
+
+  // Everything will be set up anew when there is time. What is known already goes along.
+  #rearrange(ops: readonly Op[], { hold, tables, names, moves }: Changes): void {
+    if (this.#built) this.#last = new LastResults(this.#formulas, new Set([...this.circular, ...this.#blocked]));
+    else if (!this.#last) this.#all = true; // the results that the file has are of other places
+    this.#last?.add(ops, hold, tables);
+    this.#isSameElsewhere = names && (this.#built || this.#isSameElsewhere);
+    this.#built = false;
+    for (const cells of [this.#changed, this.#typed]) {
+      const moved = [...cells.values()].flatMap((cell) => moves.cell(cell) ?? []);
+      cells.clear();
+      for (const cell of moved) cells.set(nameOf(cell), cell);
+    }
   }
 
   // Changes formulas while nothing is waiting for its turn. `change` gives those that have to be calculated.
@@ -293,30 +317,25 @@ export class Calculation implements Book, Context {
     const waiting = this.#schedule.suspend();
     this.#schedule.newRound();
     const list = change();
-    for (const formula of list) if (this.#isThere(formula)) this.#link(formula);
-    for (const formula of [...waiting, ...list]) if (this.#isThere(formula)) this.#schedule.mark(formula);
-    this.#work = undefined;
-  }
-  #isThere(formula: Formula): boolean {
-    return this.#formulas[formula.sheet]!.get(cellKey(formula.row, formula.column)) === formula;
+    for (const formula of list) if (this.#formulas.has(formula)) this.#formulas.link(formula);
+    for (const formula of [...waiting, ...list]) if (this.#formulas.has(formula)) this.#schedule.mark(formula);
   }
 
-  #edit(before: Workbook, sheet: number, cells: Extract<GridEdit, { cells: unknown }>['cells']): Formula[] {
+  #edit(before: Workbook, sheet: number, cells: CellEdits): Formula[] {
     const list: Formula[] = [];
-    const values = this.sheets[sheet]!, formulas = this.#formulas[sheet]!;
     for (const [row, column] of cells) {
       const cell = this.workbook.sheets[sheet]!.grid.cell(row, column), old = before.sheets[sheet]!.grid.cell(row, column);
       if (cell?.formula === old?.formula && cell?.value === old?.value && cell?.array === old?.array && cell?.table === old?.table) continue;
-      const formula = formulas.get(cellKey(row, column));
-      if (formula && isAt(formula, row, column)) this.#remove(formula);
+      const formula = this.#formulas.at(sheet, row, column);
+      if (formula && formula === this.#formulas.in(sheet, row, column)) this.#remove(formula);
       else if (formula) { // typed over what another formula spilled
         if (cell?.value === undefined && cell?.formula === undefined) continue;
-        formulas.delete(cellKey(row, column));
-        this.#typed.add(`${sheet}:${cellKey(row, column)}`);
+        this.#formulas.free(sheet, row, column);
+        this.#typed.set(nameOf({ sheet, row, column }), { sheet, row, column });
         list.push(formula);
       }
-      if (cell?.formula !== undefined || cell?.table) list.push(this.#place(sheet, row, column, cell));
-      else values.set(row, column, plain(cell?.value));
+      if (cell?.formula !== undefined || cell?.table) list.push(this.#formulas.place(sheet, row, column, cell));
+      else this.sheets[sheet]!.set(row, column, plain(cell?.value));
       this.#schedule.touch(sheet, row, column);
       this.#noteChange(sheet, row, column);
       for (const other of this.#blocked) if (contains(other.wanted!, sheet, row, column)) list.push(other);
@@ -325,96 +344,91 @@ export class Calculation implements Book, Context {
   }
 
   #remove(formula: Formula): void {
-    this.#graph.remove(formula);
-    for (const set of [this.#volatile, this.#blocked, this.circular]) set.delete(formula);
-    this.#cellsOf(formula, (row, column) => this.#release(formula, row, column));
+    this.#formulas.unlink(formula);
+    for (const set of [this.#blocked, this.circular]) set.delete(formula);
+    eachCell(formula.area, (row, column) => this.#release(formula, row, column));
     this.#noteArea(formula.area);
   }
 
   // A cell that a formula no longer fills is empty again.
   #release(formula: Formula, row: number, column: number): void {
-    const { sheet } = formula, key = cellKey(row, column);
-    if (this.#formulas[sheet]!.get(key) !== formula) return;
-    this.#formulas[sheet]!.delete(key);
+    const { sheet } = formula;
+    if (this.#formulas.at(sheet, row, column) !== formula) return;
+    this.#formulas.free(sheet, row, column);
     this.sheets[sheet]!.set(row, column, undefined);
     this.#schedule.touch(sheet, row, column);
   }
 
   #noteChange(sheet: number, row: number, column: number): void {
-    this.#changed.set(`${sheet}:${row}:${column}`, { sheet, row, column });
+    const cell = { sheet, row, column };
+    this.#changed.set(nameOf(cell), cell);
   }
-  #noteArea({ sheet, top, left, bottom, right }: Area): void {
-    for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) this.#noteChange(sheet, row, column);
+  #noteArea(area: Area): void {
+    eachCell(area, (row, column) => this.#noteChange(area.sheet, row, column));
   }
 
   // ---- setting up ----
 
+  #noFormulas(): Formulas {
+    return new Formulas(this.workbook, (formula) => (formula.table ? tableProgram(formula, this) : this.#programOf(formula)));
+  }
+
   *#build(): Generator<void, void> {
-    this.sheets = this.workbook.sheets.map(() => new SheetValues());
-    this.#formulas = this.workbook.sheets.map(() => new Map());
-    this.#directory = new Directory(this.workbook, (values) => this.sheets.push(values) - 1);
-    this.#graph = new Graph();
-    this.#schedule = new Schedule(this.#graph, (formula) => this.#hide(formula));
-    for (const known of [this.#programs, this.#texts, this.#remembered, this.#volatile, this.#blocked, this.circular]) known.clear();
+    this.#formulas = this.#noFormulas();
+    this.#directory = new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1);
+    this.#schedule = new Schedule(this.#formulas.graph, (formula) => {
+      this.circular.delete(formula);
+      this.#formulas.hide(formula);
+    });
+    if (!this.#isSameElsewhere) for (const known of [this.#programs, this.#texts]) known.clear();
+    for (const known of [this.#remembered, this.#blocked, this.circular]) known.clear();
     let count = 0;
     for (const [index, { grid }] of this.workbook.sheets.entries()) {
       const values = this.sheets[index]!;
       for (const [row, column, cell] of grid.cells()) {
         if (cell.value !== undefined) values.set(row, column, plain(cell.value));
-        if (cell.formula !== undefined || cell.table) this.#place(index, row, column, cell);
+        if (cell.formula !== undefined || cell.table) this.#formulas.place(index, row, column, cell);
         if (++count % 2000 === 0) yield;
       }
     }
-    const formulas = [...this.#each()];
+    const formulas = [...this.#formulas];
+    const unknown: Formula[] = [];
     for (const formula of formulas) {
-      this.#link(formula);
+      this.#formulas.link(formula);
+      if (!this.#isKnown(formula)) unknown.push(formula);
       if (++count % 200 === 0) yield;
     }
-    this.#built = true;
-    for (const formula of formulas) {
-      const known = this.sheets[formula.sheet]!.get(formula.row, formula.column) !== undefined;
-      if (this.#all || !known || formula.program!.volatile) this.#schedule.mark(formula);
+    this.#built = this.#isSameElsewhere = true;
+    for (const formula of unknown) {
+      this.#schedule.mark(formula);
       if (++count % 2000 === 0) yield;
     }
-    for (const { sheet, row, column } of this.#touched) {
-      this.#schedule.newRound();
-      this.#schedule.touch(sheet, row, column);
-      const formula = this.#formulas[sheet]?.get(cellKey(row, column));
-      if (formula) this.#schedule.mark(formula);
+    // A formula that is there has either what it had, or is marked, and with it those that use it.
+    this.#schedule.newRound();
+    for (const { sheet, row, column } of [...this.#touched, ...this.#last?.filled() ?? []]) {
+      const formula = this.#formulas.at(sheet, row, column);
+      if (!formula) this.#schedule.touch(sheet, row, column);
+      else if (!this.#last) this.#schedule.mark(formula);
     }
     this.#touched = [];
     this.#all = false;
+    this.#last = undefined;
   }
 
-  // Each formula once, though it may fill many cells.
-  *#each(): Generator<Formula> {
-    for (const formulas of this.#formulas) for (const [key, formula] of formulas) if (key === cellKey(formula.row, formula.column)) yield formula;
-  }
-
-  #place(sheet: number, row: number, column: number, cell: Cell): Formula {
-    const text = cell.table ? cell.table.range : cell.array;
-    const range = (text === undefined ? undefined : parseRange(text)) ?? { top: row, left: column, bottom: row, right: column };
-    const formula: Formula = {
-      sheet, row, column, text: cell.formula ?? '',
-      kind: cell.table ? 'table' : cell.dynamic ? 'spill' : cell.array === undefined ? 'cell' : 'array',
-      ...(cell.table && { table: cell.table }),
-      program: undefined, area: { sheet, ...range }, previous: [], dirty: false, pending: 0,
-    };
-    const formulas = this.#formulas[sheet]!;
-    formulas.set(cellKey(row, column), formula);
-    for (let r = range.top; r <= range.bottom; r++) {
-      for (let c = range.left; c <= range.right; c++) if (!formulas.has(cellKey(r, c))) formulas.set(cellKey(r, c), formula);
+  // Whether a formula has its result from before, or from the file.
+  #isKnown(formula: Formula): boolean {
+    const { sheet, row, column, kind, program } = formula, values = this.sheets[sheet]!;
+    if (!this.#last) return !this.#all && !program!.volatile && values.get(row, column) !== undefined;
+    const filled = kind === 'spill' ? this.#last.areaAt(sheet, row, column) : undefined;
+    if (filled && filled.top === row && filled.left === column) {
+      if (!this.#isFree(formula, filled)) return false;
+      formula.area = filled;
+      eachCell(filled, (r, c) => this.#formulas.fill(formula, r, c));
     }
-    return formula;
-  }
-
-  // Compiles a formula and makes the cells it uses lead to it.
-  #link(formula: Formula): void {
-    if (formula.program) this.#graph.remove(formula);
-    formula.program = formula.table ? this.#tableProgram(formula) : this.#programOf(formula);
-    this.#graph.add(formula);
-    if (formula.program.volatile) this.#volatile.add(formula);
-    else this.#volatile.delete(formula);
+    eachCell(formula.area, (r, c) => {
+      if (this.#formulas.at(sheet, r, c) === formula) values.set(r, c, this.#last!.value(sheet, r, c));
+    });
+    return !this.#all && this.#last.holdsFor(formula);
   }
 
   #programOf({ text, sheet, row, column, kind }: Formula): Program {
@@ -431,37 +445,32 @@ export class Calculation implements Book, Context {
 
   // ---- calculating ----
 
-  // Keeps the values a formula had, and puts in their place that they are not known.
-  #hide(formula: Formula): void {
-    const { area: { sheet, top, left, bottom, right } } = formula;
-    const values = this.sheets[sheet]!;
-    this.circular.delete(formula);
-    if (values.get(formula.row, formula.column) !== PENDING) {
-      formula.previous = [];
-      for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) formula.previous.push(values.get(row, column) as Value | undefined);
-    }
-    for (let row = top; row <= bottom; row++) {
-      for (let column = left; column <= right; column++) if (this.#formulas[sheet]!.get(cellKey(row, column)) === formula) values.set(row, column, PENDING);
-    }
-  }
-
   *#run(): Generator<void, void> {
     if (!this.#built) yield* this.#build();
     this.#spills.clear();
-    let count = 0;
-    for (;;) {
-      let formula: Formula | undefined;
-      while ((formula = this.#schedule.next())) {
-        const result = this.#calculate(formula);
-        if (result instanceof NotYet) this.#schedule.wait(formula, this.#unknownIn(result.area));
-        else this.#finish(formula, result);
-        if (++count % 32 === 0) yield;
+    for (let round = 1; ; round++) {
+      yield* this.#inOrder();
+      for (const left of this.#schedule.dirty) { // those that wait for each other, also what is added to them meanwhile
+        yield* this.#follow(left);
+        yield* this.#inOrder();
       }
-      const [left] = this.#schedule.dirty;
-      if (!left) break;
-      yield* this.#follow(left);
+      if (!this.#spread || round >= MOST_SPILLS) break;
+      // OFFSET and INDIRECT may have looked at cells that got their values later: nobody knew that these would be filled.
+      this.#spread = false;
+      this.#relink(() => [...this.#formulas.volatile].filter(({ program }) => LATE.some((name) => program!.functions.has(name))));
     }
     if (this.circular.size && this.workbook.calculation.iterate) yield* this.#iterate();
+  }
+
+  // Calculates what needs nothing that is still to be calculated, until there is no such formula.
+  *#inOrder(): Generator<void, void> {
+    let formula: Formula | undefined;
+    for (let count = 1; (formula = this.#schedule.next()); count++) {
+      const result = this.#calculate(formula);
+      if (result instanceof NotYet) this.#schedule.wait(formula, this.#unknownIn(result.area));
+      else this.#finish(formula, result);
+      if (count % 32 === 0) yield;
+    }
   }
 
   #calculate({ program, sheet, row, column, kind }: Formula): Result | NotYet {
@@ -482,7 +491,7 @@ export class Calculation implements Book, Context {
   #unknownIn({ sheet, top, left, bottom, right }: Area): Formula[] {
     const found = new Set<Formula>();
     this.sheets[sheet]!.each(top, left, bottom, right, (value, row, column) => {
-      if (value === PENDING) found.add(this.#formulas[sheet]!.get(cellKey(row, column))!);
+      if (value === PENDING) found.add(this.#formulas.at(sheet, row, column)!);
     });
     return [...found];
   }
@@ -490,31 +499,38 @@ export class Calculation implements Book, Context {
   // Calculates a formula after those it turns out to need. Used when every formula left waits for another one.
   *#follow(start: Formula): Generator<void, void> {
     const stack = [start];
-    let path: Formula[] = [];              // of the stack, those that have been tried and wait for the ones after them
-    while (stack.length) {
+    const tried: number[] = [];            // where in the stack those are that wait for the ones above them
+    const place = new Map<Formula, number>(); // and where in `tried` a formula is
+    const drop = (from: number): void => {
+      for (const at of tried.splice(from)) place.delete(stack[at]!);
+    };
+    for (let count = 1; stack.length; count++) {
       const formula = stack.at(-1)!;
       if (!formula.dirty) {
+        if (tried.at(-1) === stack.length - 1) drop(tried.length - 1);
         stack.pop();
-        if (path.at(-1) === formula) path.pop();
         continue;
       }
-      if (path.at(-1) !== formula) path.push(formula);
+      if (!place.has(formula)) place.set(formula, tried.push(stack.length - 1) - 1);
       const result = this.#calculate(formula);
       if (!(result instanceof NotYet)) this.#finish(formula, result);
       else {
         const needed = this.#unknownIn(result.area);
-        const first = path.findIndex((one) => needed.includes(one));
-        if (first < 0) stack.push(...needed.reverse());
-        else {
-          for (const one of path.slice(first)) {
+        const first = Math.min(...needed.slice(0, MOST_AT_ONCE).map((one) => place.get(one) ?? Infinity));
+        if (first === Infinity) {
+          for (const one of needed.slice(0, MOST_AT_ONCE).reverse()) stack.push(one);
+        } else {
+          const bottom = tried[first]!;
+          for (const at of tried.slice(first)) {
+            const one = stack[at]!;
             this.#finish(one, this.workbook.calculation.iterate ? one.previous[0] ?? 0 : 0);
             this.circular.add(one);
           }
-          stack.length = stack.indexOf(path[first]!);
-          path = path.slice(0, first);
+          drop(first);
+          stack.length = bottom;
         }
       }
-      yield;
+      if (count % 32 === 0) yield;
     }
   }
 
@@ -522,7 +538,7 @@ export class Calculation implements Book, Context {
   *#iterate(): Generator<void, void> {
     const { maxIterations = 100, maxChange = 0.001 } = this.workbook.calculation;
     const list = new Set(this.circular);
-    for (const formula of list) this.#cellsOf(formula, (row, column) => this.#usersOf(formula.sheet, row, column).forEach((user) => list.add(user)));
+    for (const formula of list) eachCell(formula.area, (row, column) => this.usersOf(formula.sheet, row, column).forEach((user) => list.add(user)));
     const order = [...list].sort((a, b) => a.sheet - b.sheet || a.row - b.row || a.column - b.column);
     for (let i = 0; i < maxIterations; i++) {
       let change = 0;
@@ -531,7 +547,7 @@ export class Calculation implements Book, Context {
         const old = values.get(formula.row, formula.column);
         const result = this.#calculate(formula) as Result;
         const value = this.#fitted(formula, result);
-        this.#cellsOf(formula, (row, column) => values.set(row, column, value(row, column)));
+        eachCell(formula.area, (row, column) => values.set(row, column, value(row, column)));
         const now = values.get(formula.row, formula.column);
         if (now !== old) change = Math.max(change, typeof now === 'number' && typeof old === 'number' ? Math.abs(now - old) : Infinity);
         this.#noteChange(formula.sheet, formula.row, formula.column);
@@ -542,10 +558,6 @@ export class Calculation implements Book, Context {
   }
 
   // ---- results into cells ----
-
-  #cellsOf({ area }: Formula, visit: (row: number, column: number) => void): void {
-    for (let row = area.top; row <= area.bottom; row++) for (let column = area.left; column <= area.right; column++) visit(row, column);
-  }
 
   #finish(formula: Formula, result: Result): void {
     const { sheet, kind, row, column } = formula;
@@ -559,8 +571,8 @@ export class Calculation implements Book, Context {
       return;
     }
     const value = this.#fitted(formula, result);
-    this.#cellsOf(formula, (r, c) => {
-      if (this.#formulas[sheet]!.get(cellKey(r, c)) === formula) values.set(r, c, value(r, c));
+    eachCell(formula.area, (r, c) => {
+      if (this.#formulas.at(sheet, r, c) === formula) values.set(r, c, value(r, c));
     });
     this.#schedule.complete(formula);
     this.#noteArea(formula.area);
@@ -585,7 +597,7 @@ export class Calculation implements Book, Context {
 
   #spill(formula: Formula, result: Result): void {
     const { sheet, row, column, area: old } = formula;
-    const values = this.sheets[sheet]!, formulas = this.#formulas[sheet]!;
+    const values = this.sheets[sheet]!;
     const matrix = result instanceof Matrix ? result : Matrix.column([single(result)]);
     let area: Area = { sheet, top: row, left: column, bottom: row + matrix.rows - 1, right: column + matrix.columns - 1 };
     let value = this.#fitted(formula, matrix);
@@ -601,15 +613,16 @@ export class Calculation implements Book, Context {
     this.#schedule.complete(formula);
     this.#schedule.newRound();
     formula.area = area;
-    this.#cellsOf({ ...formula, area: old }, (r, c) => {
+    eachCell(old, (r, c) => {
       if (!contains(area, sheet, r, c)) this.#release(formula, r, c);
     });
     const spills = (this.#spills.get(formula) ?? 0) + 1;
     this.#spills.set(formula, spills);
-    this.#cellsOf(formula, (r, c) => {
+    eachCell(formula.area, (r, c) => {
       values.set(r, c, value(r, c));
       if (contains(old, sheet, r, c)) return;
-      formulas.set(cellKey(r, c), formula);
+      this.#formulas.fill(formula, r, c);
+      this.#spread = true;
       if (spills < MOST_SPILLS) this.#schedule.touch(sheet, r, c);
     });
     this.#noteArea(old);
@@ -623,88 +636,31 @@ export class Calculation implements Book, Context {
     const cached = parseRange(grid.cell(row, column)?.array ?? '');
     for (const [r, c, cell] of grid.cells(area)) {
       if (r === row && c === column) continue;
-      const mine = cached && contains({ sheet, ...cached }, sheet, r, c) && !this.#typed.has(`${sheet}:${cellKey(r, c)}`);
+      const mine = cached && contains({ sheet, ...cached }, sheet, r, c) && !this.#typed.has(nameOf({ sheet, row: r, column: c }));
       if (cell.formula !== undefined || cell.table || (cell.value !== undefined && !mine)) return false;
     }
     let free = true;
-    if (!isCell(area)) this.#cellsOf({ ...formula, area }, (r, c) => (free &&= (this.#formulas[sheet]!.get(cellKey(r, c)) ?? formula) === formula));
+    if (!isCell(area)) eachCell(area, (r, c) => (free &&= (this.#formulas.at(sheet, r, c) ?? formula) === formula));
     return free;
   }
 
-  // ---- what-if tables ----
+  // ---- for what-if tables ----
 
-  // In each cell stands what a formula at the table's edge would give, if an input cell had the value at the head of the
-  // row, and another that at the head of the column.
-  #tableProgram(formula: Formula): Program {
-    const { sheet, top, left, bottom, right } = formula.area;
-    const { rowInput, columnInput } = formula.table!;
-    const cellOf = (name: string | undefined): Area | undefined => {
-      const cell = name === undefined ? undefined : parseCell(name);
-      return cell && { sheet, top: cell.row, left: cell.column, bottom: cell.row, right: cell.column };
-    };
-    const inputs = { row: cellOf(rowInput), column: cellOf(columnInput) };
-    const edges: Area[] = [{ sheet, top: top - 1, left: left - 1, bottom: top - 1, right }, { sheet, top: top - 1, left: left - 1, bottom, right: left - 1 }];
-    const areas = [...edges, inputs.row, inputs.column].filter((area) => area !== undefined && area.top >= 0 && area.left >= 0) as Area[];
-    return {
-      run: () => (top < 1 || left < 1 || !(inputs.row || inputs.column) ? VALUE : this.#whatIf(formula, inputs.row, inputs.column)),
-      precedents: [() => areas], volatile: false, position: false, functions: new Set(),
-    };
+  suppose(target: CellAddress, inputs: readonly Area[], values: readonly Value[], at: CellAddress): Value {
+    return supposing(inputs, this.#formulas.at(at.sheet, at.row, at.column), this, (given) => given(values, target.sheet, target.row, target.column));
   }
-
-  #whatIf(formula: Formula, rowInput: Area | undefined, columnInput: Area | undefined): Matrix {
-    const { sheet, top, left, bottom, right } = formula.area;
-    const values = this.sheets[sheet]!;
-    const inputs = [rowInput, columnInput].filter((area) => area !== undefined);
-    const affected = new Set<Formula>();
-    for (const { top: row, left: column } of inputs) this.#usersOf(sheet, row, column).forEach((user) => affected.add(user));
-    affected.delete(formula);
-    for (const one of affected) {
-      this.#cellsOf(one, (row, column) => this.#usersOf(one.sheet, row, column).forEach((user) => user.kind !== 'table' && affected.add(user)));
-    }
-    const saved: (readonly [sheet: number, row: number, column: number, value: Stored])[] = [];
-    const save = (at: number, row: number, column: number): void => void saved.push([at, row, column, this.sheets[at]!.get(row, column)]);
-    for (const { top: row, left: column } of inputs) save(sheet, row, column);
-    for (const one of affected) this.#cellsOf(one, (row, column) => save(one.sheet, row, column));
-    const heads = { row: this.matrix({ sheet, top: top - 1, left, bottom: top - 1, right }), column: this.matrix({ sheet, top, left: left - 1, bottom, right: left - 1 }) };
-    try {
-      return Matrix.build(bottom - top + 1, right - left + 1, (r, c) => {
-        if (rowInput) values.set(rowInput.top, rowInput.left, heads.row.at(0, c));
-        if (columnInput) values.set(columnInput.top, columnInput.left, heads.column.at(r, 0));
-        for (const one of affected) this.#cellsOf(one, (row, column) => this.sheets[one.sheet]!.set(row, column, PENDING));
-        const row = rowInput && !columnInput ? top + r : top - 1, column = columnInput && !rowInput ? left + c : left - 1;
-        return this.#demand(sheet, row, column);
-      });
-    } finally {
-      for (const [at, row, column, value] of saved) this.sheets[at]!.set(row, column, value);
-    }
+  formulaIn(sheet: number, row: number, column: number): Formula | undefined {
+    return this.#formulas.at(sheet, row, column);
   }
-
-  // The value of a cell, calculating only what it takes.
-  #demand(sheet: number, row: number, column: number): Value {
-    const start = this.sheets[sheet]!.get(row, column) === PENDING ? this.#formulas[sheet]!.get(cellKey(row, column)) : undefined;
-    const stack = start ? [start] : [];
-    while (stack.length) {
-      const formula = stack.at(-1)!;
-      let result = this.#calculate(formula);
-      if (result instanceof NotYet) {
-        const needed = this.#unknownIn(result.area);
-        if (!needed.some((one) => stack.includes(one))) {
-          stack.push(...needed);
-          continue;
-        }
-        result = 0;
-      }
-      const value = this.#fitted(formula, result);
-      this.#cellsOf(formula, (r, c) => this.sheets[formula.sheet]!.set(r, c, value(r, c)));
-      stack.pop();
-    }
-    return this.read(sheet, row, column);
+  attempt(formula: Formula): { readonly value: (row: number, column: number) => Value } | { readonly needs: readonly Formula[] } {
+    const result = this.#calculate(formula);
+    return result instanceof NotYet ? { needs: this.#unknownIn(result.area) } : { value: this.#fitted(formula, result) };
   }
 }
 
 // ---- helpers ----
 
-const isAt = (formula: Formula, row: number, column: number): boolean => formula.row === row && formula.column === column;
+const nameOf = ({ sheet, row, column }: CellAddress): string => `${sheet}:${row}:${column}`;
 
 const plain = (value: CellValue | undefined): Scalar | undefined => (isRichText(value) ? plainText(value) : value);
 

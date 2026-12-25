@@ -1,0 +1,228 @@
+// Formulas as OpenDocument files write them (OpenFormula): 'of:=SUM([.A1:.B2];[$Data.C3])'. Its parts are turned into those of
+// Excel's grammar and back, so there is one parser and one tree.
+//
+// The differences: places are in brackets, with a dot before the cell; arguments are separated by ;, the values of an
+// array by ; and its rows by |; both of two places is ~, what they share is !. Functions that are not in the standard have
+// the name of who made them in front.
+import type { Workbook } from '../model.ts';
+import type { CellRange } from '../grid.ts';
+import { areaName, parseArea, parseRange, prefixName, rangeName, sameName, type SheetPrefix } from '../refs.ts';
+import type { Node, TableNode } from './ast.ts';
+import { tableArea } from './compile.ts';
+import { parseTokens, tryParse } from './parse.ts';
+import { constantText, print } from './print.ts';
+import type { Token, TokenType } from './tokens.ts';
+
+const PARTS = /(?<space>\s+)|(?<text>"(?:[^"]|"")*")|\[(?<place>(?:'(?:[^']|'')*'|[^\]'])*)\]|(?<number>(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?)|(?<error>#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)|Err:\d+)|\$\$(?<quoted>'(?:[^']|'')*'|[\p{L}_][\p{L}\p{N}_.]*)|(?<function>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\]*)\s*(?=\()|(?<name>[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*)|(?<operator><=|>=|<>|[-+*/^&=<>%:])|(?<bracket>[(){}])|(?<separator>[;|~!])|(?<other>.)/gsu;
+
+// The functions that have another name in the standard, or come from an add-in of long ago.
+const NAMES: Readonly<Record<string, string>> = {
+  'COM.MICROSOFT.CEILING': 'CEILING', CEILING: 'CEILING.MATH', 'COM.MICROSOFT.FLOOR': 'FLOOR', FLOOR: 'FLOOR.MATH', 'LEGACY.CHIDIST': 'CHIDIST', 'LEGACY.CHIINV': 'CHIINV',
+  'LEGACY.CHITEST': 'CHITEST', 'LEGACY.FDIST': 'FDIST', 'LEGACY.FINV': 'FINV', 'LEGACY.NORMSDIST': 'NORMSDIST', 'LEGACY.NORMSINV': 'NORMSINV', 'LEGACY.TDIST': 'TDIST',
+  'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDIFFWEEKS': 'WEEKS', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDIFFMONTHS': 'MONTHS',
+  'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDIFFYEARS': 'YEARS', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETISLEAPYEAR': 'ISLEAPYEAR',
+  'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDAYSINMONTH': 'DAYSINMONTH', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETDAYSINYEAR': 'DAYSINYEAR',
+  'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETWEEKSINYEAR': 'WEEKSINYEAR', 'COM.SUN.STAR.SHEET.ADDIN.DATEFUNCTIONS.GETROT13': 'ROT13',
+  'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTBARRIER': 'OPT_BARRIER', 'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTTOUCH': 'OPT_TOUCH',
+  'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTPROBHIT': 'OPT_PROB_HIT', 'COM.SUN.STAR.SHEET.ADDIN.PRICINGFUNCTIONS.GETOPTPROBINMONEY': 'OPT_PROB_INMONEY',
+  'ORG.LIBREOFFICE.ERROR.TYPE': 'ERROR.TYPE', FDIST: 'F.DIST', FINV: 'F.INV',
+};
+const NAMES_BACK = new Map(Object.entries(NAMES).filter(([theirs]) => theirs !== 'FDIST' && theirs !== 'FINV').map(([theirs, ours]) => [ours, theirs]));
+const OF_LIBREOFFICE = new Set(('CURRENT DAYSINMONTH DAYSINYEAR EASTERSUNDAY ERRORTYPE ISLEAPYEAR MONTHS ROT13 STYLE WEEKS WEEKSINYEAR YEARS CONVERT_OOO DDE OPT_BARRIER OPT_TOUCH OPT_PROB_HIT '
+  + 'OPT_PROB_INMONEY FOURIER RAWSUBTRACT ROUNDSIG REGEX COLOR WEEKNUM_OOO WEEKNUM_EXCEL2003 NETWORKDAYS_EXCEL2003 RAND.NV RANDBETWEEN.NV FORECAST.ETS.ADD FORECAST.ETS.MULT FORECAST.ETS.PI.ADD '
+  + 'FORECAST.ETS.PI.MULT FORECAST.ETS.STAT.ADD FORECAST.ETS.STAT.MULT').split(' '));
+// Those Excel got later and the standard does not have.
+const OF_MICROSOFT = new Set(('AGGREGATE ANCHORARRAY ARRAYTOTEXT BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BYCOL BYROW CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST '
+  + 'CHOOSECOLS CHOOSEROWS CONCAT CONFIDENCE.NORM CONFIDENCE.T COVARIANCE.P COVARIANCE.S DROP ENCODEURL ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST '
+  + 'FILTER FILTERXML FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GROUPBY HSTACK HYPGEOM.DIST IFS '
+  + 'IMAGE ISO.CEILING ISOMITTED LAMBDA LET LOGNORM.DIST LOGNORM.INV MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL NEGBINOM.DIST NETWORKDAYS.INTL NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV '
+  + 'PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PIVOTBY POISSON.DIST QUARTILE.EXC QUARTILE.INC RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE '
+  + 'REGEXTEST SCAN SEQUENCE SINGLE SORT SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE '
+  + 'UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH Z.TEST').split(' '));
+
+function functionName(name: string): string {
+  return NAMES[name.toUpperCase()] ?? name.replace(/^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE|ORG\.OPENOFFICE|COM\.SUN\.STAR\.SHEET\.ADDIN\.ANALYSIS\.GET|COM\.SUN\.STAR\.SHEET\.ADDIN\.\w+\.GET)\.?/i, '')
+    .replace(/^(?:_XLFN\.|_XLWS\.|_XLPM\.)+/i, '');
+}
+function openName(name: string): string {
+  const upper = name.toUpperCase(), back = NAMES_BACK.get(upper);
+  if (back) return back;
+  if (OF_LIBREOFFICE.has(upper)) return `ORG.LIBREOFFICE.${upper}`;
+  return OF_MICROSOFT.has(upper) ? `COM.MICROSOFT.${upper}` : name;
+}
+
+export function parseOpenFormula(source: string): Node {
+  return parseTokens(tokenizeOpenFormula(source));
+}
+
+// The formula in Excel's grammar. What cannot be read is given back as it is.
+export function fromOpenFormula(source: string): string {
+  if (/^msoxl:/i.test(source)) return source.replace(/^msoxl:=?/i, '');
+  return withOperators(tokenizeOpenFormula(source)).map((token) => token.text).join('');
+}
+
+// SINGLE(A1:A9) is @A1:A9, and ANCHORARRAY(A1) is A1#.
+function withOperators(tokens: readonly Token[]): readonly Token[] {
+  const from = tokens.findLastIndex(({ type, text }) => type === 'function' && (text === 'SINGLE' || text === 'ANCHORARRAY'));
+  if (from < 0) return tokens;
+  let end = from + 1, depth = 0;
+  for (; end < tokens.length; end++) {
+    const { type } = tokens[end]!;
+    if (type === '(') depth++;
+    else if (type === ')' && --depth === 0) break;
+  }
+  if (end >= tokens.length) return tokens;
+  const inner = tokens.slice(from + 2, end), { at } = tokens[from]!;
+  const isOne = inner.length === 1 || ((inner[0]?.type === 'function' || inner[0]?.type === '(') && inner.findIndex(({ type }, i) => type === ')' && depthAt(inner, i) === 0) === inner.length - 1);
+  const operand: readonly Token[] = isOne ? inner : tokens.slice(from + 1, end + 1);
+  const isSingle = tokens[from]!.text === 'SINGLE', operator: Token = { type: 'operator', text: isSingle ? '@' : '#', at };
+  return withOperators([...tokens.slice(0, from), ...(isSingle ? [operator, ...operand] : [...operand, operator]), ...tokens.slice(end + 1)]);
+}
+const depthAt = (tokens: readonly Token[], end: number): number =>
+  tokens.slice(0, end + 1).reduce((depth, { type }) => depth + (type === '(' ? 1 : type === ')' ? -1 : 0), 0);
+
+function tokenizeOpenFormula(source: string): Token[] {
+  const start = source.match(/^\s*(?:(?:of|oooc|calc)\s*:)?\s*=?=?/i)![0].length;
+  const tokens: Token[] = [], joining = new Set<Token>();
+  let braces = 0;
+  const add = (type: TokenType, text: string, at: number): void => void tokens.push({ type, text, at });
+  for (const match of source.slice(start).matchAll(PARTS)) {
+    const at = match.index + start, part = match.groups!;
+    if (part.space !== undefined) add('space', part.space, at);
+    else if (part.text !== undefined) add('text', part.text, at);
+    else if (part.place !== undefined) {
+      const text = placeText(part.place);
+      add(text.endsWith('#REF!') ? 'error' : /[!]?[^!]*[A-Z]*\d|:/i.test(text) && parseArea(text) ? 'area' : 'name', text, at);
+    } else if (part.number !== undefined) add('number', part.number, at);
+    else if (part.error !== undefined) add('error', part.error.startsWith('#') ? part.error : errorOf(part.error), at);
+    else if (part.quoted !== undefined) add('name', part.quoted.startsWith("'") ? part.quoted.slice(1, -1) : part.quoted, at);
+    else if (part.function !== undefined) add('function', functionName(part.function), at);
+    else if (part.name !== undefined) {
+      if (/^(?:true|false)$/i.test(part.name)) add('logical', part.name, at);
+      else add('name', /^(?:COM\.MICROSOFT|ORG\.LIBREOFFICE)\./i.test(part.name) ? functionName(part.name) : part.name, at);
+    } else if (part.operator !== undefined) add('operator', part.operator, at);
+    else if (part.bracket !== undefined) {
+      braces += part.bracket === '{' ? 1 : part.bracket === '}' ? -1 : 0;
+      add(part.bracket as TokenType, part.bracket, at);
+    } else if (part.separator === ';') add(',', ',', at);
+    else if (part.separator === '|') add(braces ? ';' : 'unknown', braces ? ';' : '|', at);
+    else if (part.separator === '~') {
+      add(',', ',', at);
+      joining.add(tokens.at(-1)!);
+    }
+    else if (part.separator === '!') add('space', ' ', at);
+    else add('unknown', match[0], at);
+  }
+  return withUnions(tokens, joining);
+}
+
+// A comma that joins places has to be in parentheses in Excel's grammar, or it would begin another argument.
+function withUnions(tokens: readonly Token[], joining: ReadonlySet<Token>): Token[] {
+  const out: Token[] = [], calls: { start: number; joins: boolean }[] = [{ start: 0, joins: false }];
+  const close = ({ start, joins }: { readonly start: number; readonly joins: boolean }, at: number): void => {
+    if (!joins) return;
+    out.splice(start, 0, { type: '(', text: '(', at });
+    out.push({ type: ')', text: ')', at });
+  };
+  for (const [i, token] of tokens.entries()) {
+    const call = calls.at(-1)!;
+    if (joining.has(token)) call.joins = true;
+    else if (token.type === ',') {
+      close(call, token.at);
+      call.joins = false;
+    } else if (token.type === ')' && calls.length > 1) {
+      // Parentheses that only group are enough as they are.
+      if (out[call.start - 2]?.type === 'function') close(call, token.at);
+      calls.pop();
+    }
+    out.push(token);
+    if (token.type === '(') calls.push({ start: out.length, joins: false });
+    else if (token.type === ',' && !joining.has(token)) call.start = out.length;
+  }
+  close(calls[0]!, 0);
+  return out;
+}
+
+const errorOf = (code: string): string =>
+  ({ 'Err:502': '#VALUE!', 'Err:503': '#NUM!', 'Err:504': '#REF!', 'Err:508': '#VALUE!', 'Err:511': '#VALUE!', 'Err:519': '#VALUE!', 'Err:524': '#REF!', 'Err:525': '#NAME?', 'Err:532': '#DIV/0!' })[code] ?? '#VALUE!';
+
+// '.A1:.B2', '$Sheet1.A1', "'My sheet'.$B$2:.C3", "'file:///x.ods'#$Sheet1.A1", '.A1:$Sheet3.B2', '.A:.B', '.1:.2'
+const END = /^(?:'((?:[^']|'')*)'#)?(?:\$?('(?:[^']|'')*'|[^'.]*))?\.(.*)$/s;
+function placeText(place: string): string {
+  if (place.includes('#REF!')) return '#REF!';
+  const parts = splitOutside(place);
+  const ends = parts.map((part) => {
+    const [, book, sheet, cell] = part.match(END) ?? [undefined, undefined, undefined, part];
+    return { book, sheet: sheet?.startsWith("'") ? sheet.slice(1, -1).replaceAll("''", "'") : sheet, cell: cell! };
+  });
+  const [first, second] = ends;
+  const prefix: SheetPrefix | undefined = first!.sheet
+    ? { ...(first!.book !== undefined && { book: first!.book }), sheet: first!.sheet, ...(second?.sheet && second.sheet !== first!.sheet && { last: second.sheet }) } : undefined;
+  return (prefix ? prefixName(prefix) : '') + first!.cell + (second && !(prefix?.last !== undefined && second.cell === first!.cell) ? `:${second.cell}` : '');
+}
+function splitOutside(place: string): string[] {
+  const parts = [''];
+  let quoted = false;
+  for (const char of place) {
+    if (char === "'") quoted = !quoted;
+    if (char === ':' && !quoted) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts;
+}
+
+// ---- writing ----
+
+// Where the formula is. The standard has no words for the parts of tables: they are written as the places they are now.
+export interface FormulaPlace {
+  readonly workbook: Pick<Workbook, 'externals' | 'sheets'>;
+  readonly sheet: number;
+  readonly row: number;
+  readonly column: number;
+}
+
+export function toOpenFormula(formula: string | Node, place?: FormulaPlace): string {
+  const node = typeof formula === 'string' ? tryParse(formula) : formula;
+  return node ? `of:=${open(node, place)}` : `msoxl:=${formula as string}`;
+}
+
+function open(node: Node, place: FormulaPlace | undefined): string {
+  const inner = (child: Node): string => open(child, place);
+  const text = ((): string => {
+    switch (node.type) {
+      case 'area': return openPlace(node.sheet, areaName({ from: node.from, ...(node.to && { to: node.to }), ...(node.whole && { whole: node.whole }) }), place);
+      case 'table': return openTable(node, place);
+      case 'error': return node.value === '#REF!' ? '[.#REF!]' : node.value;
+      case 'array': return `{${node.rows.map((row) => row.map(constantText).join(';')).join('|')}}`;
+      case 'unary': return node.operator === '@' ? `COM.MICROSOFT.SINGLE(${inner(node.operand)})` : node.operator + inner(node.operand);
+      case 'postfix': return node.operator === '#' ? `COM.MICROSOFT.ANCHORARRAY(${inner(node.operand)})` : `${inner(node.operand)}%`;
+      case 'binary': return inner(node.left) + (node.operator === ',' ? '~' : node.operator === ' ' ? '!' : node.operator) + inner(node.right);
+      case 'parentheses': return `(${inner(node.inner)})`;
+      case 'call': return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.args.map(inner).join(';')})`;
+      default: return print({ ...node, before: '', after: '' });
+    }
+  })();
+  return (node.before ?? '') + text + (node.after ?? '');
+}
+
+function openTable(node: TableNode, place: FormulaPlace | undefined): string {
+  for (const [index, { name, tables = [] }] of place?.workbook.sheets.entries() ?? []) {
+    for (const table of tables) {
+      const range = parseRange(table.range);
+      if (!range || (node.table === undefined ? index !== place!.sheet || !inRange(range, place!) : !sameName(table.name, node.table))) continue;
+      const area = tableArea(node, table, { sheet: index, ...range }, place!.row);
+      return area ? openPlace(index === place!.sheet ? undefined : { sheet: name }, rangeName(area).replace(/[A-Z]+|\d+/g, '$$$&'), place) : '[.#REF!]';
+    }
+  }
+  return place ? '[.#REF!]' : print({ ...node, before: '', after: '' });
+}
+const inRange = ({ top, left, bottom, right }: CellRange, { row, column }: FormulaPlace): boolean => row >= top && row <= bottom && column >= left && column <= right;
+
+function openPlace(prefix: SheetPrefix | undefined, place: string, within: FormulaPlace | undefined): string {
+  const quoted = (sheet: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(sheet) ? sheet : `'${sheet.replaceAll("'", "''")}'`);
+  const book = prefix?.book === undefined ? undefined : within?.workbook.externals?.[Number(prefix.book) - 1]?.target ?? prefix.book;
+  const sheet = prefix?.sheet === undefined ? '' : `$${quoted(prefix.sheet)}`;
+  const [from, to] = place.split(':') as [string, string?];
+  const last = prefix?.last === undefined ? '' : `$${quoted(prefix.last)}`;
+  return `[${book === undefined ? '' : `'${book}'#`}${sheet}.${from}${to === undefined ? (last ? `:${last}.${from}` : '') : `:${last}.${to}`}]`;
+}

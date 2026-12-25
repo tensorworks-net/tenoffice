@@ -1,0 +1,139 @@
+// A chart as a stream of records of its own (MS-XLS 2.1.7.20.1): the opposite of read.ts.
+import type { Axis, Chart, ChartTitle, DataValue, Plot, Wall } from '../../../core/chart/model.ts';
+import { automatic } from '../../../core/chart/paint/automatic.ts';
+import type { Frame } from '../../../core/drawing/model.ts';
+import { errorCode, isErrorName } from '../../biff/values.ts';
+import { RECORD, type RecordWriter } from '../records.ts';
+import { writeLong } from '../text.ts';
+import type { DrawingTarget } from '../write/drawings.ts';
+import { future } from '../write/styles.ts';
+import { PARTS } from './looks.ts';
+import { C } from './records.ts';
+import { CATEGORY_AXIS, POINTS, SERIES_AXIS, TITLE, VALUE_AXIS } from './titles.ts';
+import { writeAxis, writeAxisTitle, type AxisTarget } from './write-axes.ts';
+import { over, spelled, writeFrame, writeLayout, writeNode } from './write-looks.ts';
+import { writePlot } from './write-plots.ts';
+import { extrasOf, isRound, writeExtras, writeSeries, type PlacedSeries } from './write-series.ts';
+import { chartFont, writeLabel, writeLegend, writePlace, writeText } from './write-titles.ts';
+
+const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
+
+// From the units to the values; what is around them, and the shapes that are drawn on the chart, are the caller's.
+export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number): void {
+  const { records, styles, palette, links, workbook: { theme }, art } = drawing, looks = automatic(chart.style, theme), { size: _, ...normal } = styles.normal;
+  const usual: AxisTarget = {
+    records, styles, palette, theme, pictures: art.pictures, automatic: looks, font: { ...normal, size: USUAL_SIZE },
+    reference: (data) => { const { formula } = data ?? {}; return formula ? links.formula(formula.includes(',') ? `(${formula})` : formula, sheet, { as: 'R' })?.tokens : undefined; },
+  };
+  const target: AxisTarget = { ...usual, font: chartFont(usual, looks.fonts.all, chart.font) };
+  const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots), { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
+  const layout = plotArea?.layout, isPlaced = layout?.x !== undefined && layout.y !== undefined && layout.width !== undefined && layout.height !== undefined;
+
+  records.value(C.Units, 0);
+  writeNode(records, C.Chart, (out) => { for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536)); }, () => {
+    records.record(RECORD.Scl, (out) => out.u16(1).u16(1));
+    records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));
+    writeFrame(target, over(spelled(looks.area), area));
+    for (const one of placed) writeSeries(target, one, placed.filter(({ plot }) => plot === one.plot).length, legend?.entries);
+    let extra = placed.length;
+    for (const { series, at } of placed) {
+      writeExtras(target, series, at, extra);
+      extra += extrasOf(series);
+    }
+    records.record(C.ShtProps, (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
+    for (const id of [2, 3]) {
+      records.value(C.DefaultText, id);
+      writeText(target, { look: {}, font: target.font });
+    }
+    records.value(C.AxesUsed, groups.length);
+    let next = 0;
+    groups.forEach((group, i) => {
+      writeNode(records, C.AxisParent, (out) => out.u16(i).zeros(16), () => {
+        const { x = 0.1, y = 0.1, width = 0.8, height = 0.8, rightEdge, bottomEdge } = isPlaced ? layout : {};
+        writePlace(target, [x * PARTS, y * PARTS, (rightEdge ? width - x : width) * PARTS, (bottomEdge ? height - y : height) * PARTS]);
+        writeAxes(target, chart, group[0]!);
+        if (i === 0) {
+          records.record(C.PlotArea);
+          writeFrame(target, over(spelled(looks.plotArea), plotArea));
+        }
+        for (const plot of group) writePlot(target, plot, next, chart, next++ === 0 && !dataTable);
+      });
+    });
+    if (layout) future(records, C.CrtLayout12A, (out) => writeLayout(out.u32(1).u16(layout.inner ? 1 : 0).zeros(8), layout));
+    if (dataTable) {
+      const { horizontalBorder, verticalBorder, outline, keys } = dataTable;
+      writeNode(records, C.Dat, (out) => out.u16((horizontalBorder ? 1 : 0) | (verticalBorder ? 2 : 0) | (outline ? 4 : 0) | (keys ? 8 : 0)), () => writeLegend(target, legend ?? {}, true));
+    }
+    const shown = title ?? automaticTitle(chart);
+    if (shown) writeText(target, { look: shown, font: chartFont(target, looks.fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined, shown.font), link: [TITLE] });
+    for (const { series, plot, at } of placed) {
+      const labels = series.labels ?? plot.labels;
+      if (!labels) continue;
+      const { points = {}, leaderLines: _, range: __, ...all } = labels;
+      if (Object.keys(all).length) writeLabel(target, all, [POINTS, at, WHOLE]);
+      for (const [point, label] of Object.entries(points)) writeLabel(target, label, [POINTS, at, Number(point)], all);
+    }
+  });
+  writeValues(records, placed);
+}
+
+// A chart with one series is titled with its name, unless it says otherwise.
+function automaticTitle({ noAutoTitle, series }: Chart): ChartTitle | undefined {
+  const name = series.length === 1 && !noAutoTitle ? series[0]!.name : undefined;
+  return name && { source: name };
+}
+
+// ---- plots on their axes ----
+
+// There can be two groups of plots, each with axes of its own.
+function groupsOf({ plots }: Chart): Plot[][] {
+  const groups = new Map<string, Plot[]>();
+  for (const plot of plots.slice(0, MOST_GROUPS)) {
+    const key = plot.axes?.join() ?? '', last = [...groups.keys()].at(-1);
+    const found = groups.get(key) ?? (groups.size === 2 ? groups.get(last!)! : undefined);
+    if (found) found.push(plot);
+    else groups.set(key, [plot]);
+  }
+  return groups.size ? [...groups.values()] : [[{ id: '', type: 'bar' }]];
+}
+
+function seriesOf({ series }: Chart, plots: readonly Plot[]): PlacedSeries[] {
+  const shown = series.filter(({ hidden, plot }) => !hidden && plots.some(({ id }) => id === plot));
+  return shown.map((one, at) => { const group = plots.findIndex(({ id }) => id === one.plot); return { series: one, plot: plots[group]!, group, at }; });
+}
+
+const WHAT = [CATEGORY_AXIS, VALUE_AXIS, SERIES_AXIS] as const;
+
+function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Chart, plot: Plot): void {
+  if (isRound(plot) || !axes.length) return;
+  const own = (plot.axes ?? []).flatMap((id) => axes.find((one) => one.id === id) ?? []), isScatter = plot.type === 'scatter' || plot.type === 'bubble';
+  const values = isScatter ? own[1] : own.find(({ type }) => type === 'value'), across = isScatter ? own[0] : own.find(({ type }) => type === 'category' || type === 'date'), depth = own.find(({ type }) => type === 'series');
+  const list: readonly (Axis | undefined)[] = [across, values, plot.threeD || plot.type === 'surface' ? depth : undefined], others = [values, across, undefined], walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
+  list.forEach((axis, kind) => { if (axis && (!axis.hidden || hasScale(axis, others[kind]))) writeAxis(target, axis, kind, others[kind], walls[kind]); });
+  list.forEach((axis, kind) => { if (axis?.title && !axis.hidden) writeAxisTitle(target, axis.title, WHAT[kind]!, axis.position === 'left' || axis.position === 'right'); });
+}
+// An axis that is not shown is left out, unless that would change where things are.
+const hasScale = ({ min, max, logBase, reversed }: Axis, other: Axis | undefined): boolean =>
+  min !== undefined || max !== undefined || logBase !== undefined || reversed === true || (other?.crossesAt ?? 'auto') !== 'auto';
+
+// ---- the values it was drawn from ----
+
+function writeValues(records: RecordWriter, placed: readonly PlacedSeries[]): void {
+  const most = Math.max(0, ...placed.map(({ series: { values, categories } }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
+  records.record(RECORD.Dimensions, (out) => out.u32(0).u32(most).u16(0).u16(placed.length).u16(0));
+  (['values', 'categories', 'sizes'] as const).forEach((what, i) => {
+    records.value(C.SIIndex, i + 1);
+    for (const { series, at } of placed) series[what]?.values.forEach((value, row) => { if (row < 0x10000) writeValue(records, value, row, at); });
+  });
+}
+
+function writeValue(records: RecordWriter, value: DataValue, row: number, column: number): void {
+  const error = typeof value === 'string' && isErrorName(value) ? errorCode(value) : undefined;
+  const type = value === null ? RECORD.Blank : typeof value === 'number' ? RECORD.Number : error === undefined ? RECORD.Label : RECORD.BoolErr;
+  records.record(type, (out) => {
+    out.u16(row).u16(column).u16(0);
+    if (typeof value === 'number') out.f64(value);
+    else if (error !== undefined) out.u8(error).u8(1);
+    else if (value !== null) writeLong(out, value.slice(0, 255));
+  });
+}

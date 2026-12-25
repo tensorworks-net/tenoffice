@@ -4,7 +4,7 @@
 import type { Rgba } from '../../color.ts';
 import { effectBounds, transformRect } from '../bounds.ts';
 import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
-import { composite, contextOf, type Layer, newLayer } from './layer.ts';
+import { contextOf, type Layer, newLayer } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
 import { cssColor } from './style.ts';
 
@@ -13,8 +13,9 @@ type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>;
 const AWAY = 1 << 14;
 const BLACK: Rgba = [0, 0, 0, 1];
 
-// Draws the layer with its effects on the painter's canvas. `content` is what the group covers, before the effects.
-export function applyEffects(painter: Painter, layer: Layer, content: Rect, effects: readonly Effect[]): void {
+// Draws the effects that lie behind the group on the painter's canvas, and gives the layer as the others leave it, to
+// go on top. `content` is what the group covers.
+export function applyEffects(painter: Painter, layer: Layer, content: Rect, effects: readonly Effect[]): Layer {
   const { context } = painter;
   const matrix = matrixOf(context);
   const scale = scaleOf(matrix);
@@ -32,7 +33,7 @@ export function applyEffects(painter: Painter, layer: Layer, content: Rect, effe
     else if (effect.type === 'reflection') drawReflection(painter, layer, content, effect, matrix);
     else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect));
   }
-  composite(context, layer);
+  return layer;
 }
 
 // ---- the parts ----

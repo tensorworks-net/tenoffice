@@ -1,0 +1,121 @@
+import { describe, expect, test } from 'vitest';
+import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import { solid, type Item, type Scene } from '../../paint/scene.ts';
+import { blockCaretAt, blockOffsetAt, blockSelectionRects, layoutBlock, layoutParagraph, paintBlock, paintLines, type BlockOptions,
+  type BlockParagraph, type LayoutInline, type TextStyle } from '../layout.ts';
+
+const fonts = fixedFonts();
+const style: TextStyle = { font: { latin: 'Test' }, size: 10, fill: solid([0, 0, 0, 1]) };
+const para = (text: string, rest: Partial<Omit<BlockParagraph, 'paragraph'>> = {}): BlockParagraph =>
+  ({ paragraph: { inlines: [{ text, style }], mark: style }, ...rest });
+const block = (paragraphs: readonly BlockParagraph[], options: Partial<BlockOptions> = {}) =>
+  layoutBlock(paragraphs, { fonts, width: 100, ...options });
+const tops = (result: ReturnType<typeof block>) => result.parts.flatMap(({ y, lines }) => lines.map(({ top }) => y + top));
+
+describe('a block', () => {
+  test('stacks paragraphs with the space between them', () => {
+    const result = block([para('one', { before: 50, after: 4 }), para('two', { before: 6, after: 50 })]);
+    expect(tops(result)).toEqual([0, 20]);
+    expect(result).toMatchObject({ height: 30, width: 15 });
+  });
+  test('space in lines is of the paragraph\'s own font',
+    () => expect(tops(block([para('one', { after: { lines: 0.5 } }), para('two')]))).toEqual([0, 15]));
+  test('aligns in the height', () => {
+    const two = [para('one'), para('two')];
+    expect(tops(block(two, { height: 100, align: 'center' }))).toEqual([40, 50]);
+    expect(tops(block(two, { height: 100, align: 'bottom' }))).toEqual([80, 90]);
+    expect(tops(block(two, { height: 100, align: 'justify' }))).toEqual([0, 90]);
+    expect(tops(block(two, { height: 10, align: 'center' }))).toEqual([-5, 5]);   // more text than room sticks out on both sides
+  });
+  test('fills columns', () => {
+    const result = block([para('aaaa bbbb cccc')], { height: 20, columns: { count: 2, gap: 20 }, width: 60 });
+    expect(result.parts.map(({ x, lines }) => [x, lines.length])).toEqual([[0, 2], [40, 1]]);
+  });
+  test('turns text that runs down or up', () => {
+    const down = block([para('one two')], { width: 40, height: 80, direction: 'down' }),
+      up = block([para('one two')], { width: 40, height: 80, direction: 'up' });
+    expect(blockCaretAt(down, 0, fonts)).toMatchObject({ x: 30, y: 0, width: 10, height: 0 });
+    expect(blockCaretAt(down, 3, fonts)).toMatchObject({ x: 30, y: 15 });
+    expect(blockCaretAt(up, 0, fonts)).toMatchObject({ x: 0, y: 80 });
+    expect(paintBlock(down)).toMatchObject([{ type: 'group', transform: [0, 1, -1, 0, 40, 0] }]);
+    expect(layoutBlock([para('one two')], { fonts, width: 40, height: 20, direction: 'down' }).parts[0]!.lines).toHaveLength(2);
+  });
+  test('its lines may go the other way', () => {
+    const result = block([para('a\vb')], { width: 40, height: 80, direction: 'mongolian' });
+    expect(blockCaretAt(result, 0, fonts)).toMatchObject({ x: 0 });
+    expect(blockCaretAt(result, 2, fonts)).toMatchObject({ x: 10 });
+  });
+  test('letters that are stacked keep their width and are centered', () => {
+    const result = block([para('ab c')], { width: 40, height: 80, direction: 'stackedLtr' });
+    expect(blockCaretAt(result, 3, fonts)).toMatchObject({ x: 0, y: 30 });
+    const [turned] = paintBlock(result) as [Extract<Item, { type: 'group' }>];
+    expect(turned.items[1]).toMatchObject({ transform: [0, -1, 1, 0, 15, 5 + 30], items: [{ text: 'b', x: -2.5, width: 5 }] });
+  });
+  test('letters that are stacked on slides have a fifth of their size around them, as do their lines', () => {
+    const { paragraph } = para('abcd'), slides = { paragraph: { ...paragraph, compatibility: { lineHeight: 'slides' } } } as const;
+    const result = layoutBlock([slides], { fonts, width: 40, height: 30, direction: 'stackedLtr' });
+    expect(blockCaretAt(result, 1, fonts)?.y).toBeCloseTo(12);
+    expect(blockCaretAt(result, 3, fonts)?.x).toBeCloseTo(12);
+  });
+  test('counts offsets through all paragraphs', () => {
+    const result = block([para('one'), para(''), para('two')]);
+    expect(blockCaretAt(result, 5, fonts)).toMatchObject({ x: 0, y: 20 });
+    expect(blockCaretAt(result, 4, fonts)).toMatchObject({ x: 0, y: 10 });
+    expect([[0, 5], [99, 5], [3, 15], [7, 25]].map(([x, y]) => blockOffsetAt(result, x!, y!, fonts).offset)).toEqual([0, 3, 4, 6]);
+    expect(blockSelectionRects(result, 1, 6, fonts).map(({ y }) => y)).toEqual([0, 10, 20]);
+  });
+  test('finds places in columns and in turned text', () => {
+    for (const options of [{ height: 20, columns: { count: 3, gap: 10 }, width: 110 }, { width: 60, height: 40, direction: 'down' },
+      { width: 60, height: 40, direction: 'up' }, { width: 60, height: 40, direction: 'mongolian' }] as const) {
+      const result = block([para('aaaa bbbb'), para('cccc dddd')], options);
+      for (let offset = 0; offset <= 19; offset++) {
+        const { x, y, width, height } = blockCaretAt(result, offset, fonts)!;
+        const { x: x2, y: y2 } = blockCaretAt(result, blockOffsetAt(result, x + width / 2, y + height / 2, fonts).offset, fonts)!;
+        expect([options, offset, x2, y2]).toEqual([options, offset, x, y]);
+      }
+    }
+  });
+});
+
+describe('painting', () => {
+  const paint = (inlines: readonly LayoutInline[], width = 200): Scene =>
+    paintLines(layoutParagraph({ inlines, mark: style }, { fonts, width }), 10, 20);
+  const of = (scene: Scene, type: Item['type']) => scene.filter((item) => item.type === type);
+  const t = (text: string, more: Partial<TextStyle> = {}): LayoutInline => ({ text, style: { ...style, ...more } });
+  const ends = (item: Item | undefined) => (item?.type === 'path' ? [item.path[0], item.path.at(-1)] : undefined);
+
+  test('text goes on its baseline',
+    () => expect(paint([t('one')])).toMatchObject([{ type: 'text', text: 'one', x: 10, y: 28, width: 15 }]));
+  test('an underline goes on through runs of the same style', () => {
+    const lines = of(paint([t('one ', { underline: { style: 'single' } }), t('two', { underline: { style: 'single' }, bold: true }),
+      t(' x')]), 'path');
+    expect(lines).toHaveLength(1);
+    expect(ends(lines[0])).toEqual([['M', 10, 29], ['L', 45, 29]]);
+  });
+  test('it changes its color with the text and keeps its height', () => {
+    const lines = of(paint([t('one', { underline: { style: 'single' } }),
+      t('two', { underline: { style: 'single' }, fill: solid([1, 0, 0, 1]), size: 20 })]), 'path');
+    expect(lines).toHaveLength(2);
+    expect(ends(lines[0])![0]![2]).toBe(ends(lines[1])![0]![2]);
+  });
+  test('under words only', () =>
+    expect(of(paint([t('one two', { underline: { style: 'words' } })]), 'path').length).toBeGreaterThanOrEqual(1));
+  test('every style of underline draws something', () => {
+    for (const name of ['single', 'double', 'thick', 'dotted', 'dottedHeavy', 'dash', 'dashedHeavy', 'dashLong', 'dashLongHeavy',
+      'dotDash', 'dashDotHeavy', 'dotDotDash', 'dashDotDotHeavy', 'wave', 'wavyHeavy', 'wavyDouble'] as const) {
+      expect([name, of(paint([t('one', { underline: { style: name } })]), 'path').length]).toEqual([name,
+        /double/i.test(name) ? 2 : 1]);
+    }
+    expect(of(paint([t('one', { underline: { style: 'none' } })]), 'path')).toEqual([]);
+  });
+  test('a highlight is behind the text, strikes and frames are over it', () => {
+    const scene = paint([t('one', { background: solid([1, 1, 0, 1]), strike: 'double',
+      border: { style: 'single', width: 1, paint: solid([0, 0, 0, 1]) } })]);
+    expect(scene.map(({ type }) => type)).toEqual(['path', 'text', 'path', 'path', 'path']);
+  });
+  test('emphasis marks, one for each letter', () => expect(of(paint([t('abc', { emphasis: 'dot' })]), 'path')).toHaveLength(3));
+  test('links and effects take the text into a group', () => {
+    expect(paint([t('one', { link: { url: 'https://example.com' } })])).toMatchObject([{ type: 'group',
+      link: { url: 'https://example.com', bounds: { x: 10, y: 20, width: 15, height: 10 } } }]);
+  });
+});

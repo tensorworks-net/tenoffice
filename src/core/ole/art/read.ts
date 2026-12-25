@@ -1,0 +1,201 @@
+// From the records of a drawing to our model. The application gives what only it knows, its colors, where shapes are and
+// what their text is, and may change what comes out.
+import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
+import { isSideways } from '../../drawing/geometry/transform.ts';
+import type { Connector, Drawing, Frame, Group, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
+import { findRecord, records, type OleRecord } from '../records.ts';
+import type { ArtPictures } from './blips.ts';
+import type { LookContext } from './fill.ts';
+import { readFill, readImage } from './fill.ts';
+import { readGeometry } from './geometry.ts';
+import { readLine, readShadow } from './line.ts';
+import { readMetro } from './metro.ts';
+import { PRIMARY, readProperties, TERTIARY, type ArtProps } from './properties.ts';
+import { allShapes, CLIENT_TEXT, type ArtDrawing, type ArtRect, type ArtShape } from './shapes.ts';
+import { isWordArt, readBody, toWordArt } from './text.ts';
+
+export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+export interface ArtHost extends LookContext {
+  readonly pictures: ArtPictures;
+  readonly defaults?: ArtProps;                                // of the drawing group, see `readDefaults`
+  // Where a shape is that is in no group, as its anchor says, in points; before it is turned or, if it lies on its side,
+  // after: that is how the files have it, and is dealt with here.
+  box(shape: ArtShape): Box | undefined;
+  // The properties of the shape that this one was made from (hspMaster), if they are to be looked at.
+  master?(shape: ArtShape): ArtProps | undefined;
+  // Whether what the shape does not say is to be left open, for something else says it: a placeholder's.
+  inherits?(shape: ArtShape): boolean;
+  // Adds what the application's records say: text, links, what the picture stands for. Undefined leaves the shape out.
+  finish?(drawing: Drawing, shape: ArtShape): Drawing | undefined;
+  id?(shape: ArtShape): string;                                // default: the shape's number
+  readonly plain?: boolean;                                    // looks at the old properties only, not at the DrawingML beside them
+}
+
+// What the document says for all its shapes: the properties in the drawing group.
+export const readDefaults = (group: OleRecord | undefined): ArtProps => (group
+  ? Object.assign({}, ...[PRIMARY, TERTIARY].map((type) => findRecord(records(group), type)).map((record) => record && readProperties(record))) as ArtProps : {});
+
+export function readDrawings(drawing: ArtDrawing, host: ArtHost): Drawing[] {
+  const ids = numberShapes(drawing.shapes, host), connections = new Map(drawing.connections.map((rule) => [rule.connector, rule]));
+  const nameOf = (id: number): string | undefined => ids.byNumber.get(id);
+  const connector = (shape: ArtShape): Connector => {
+    const rule = connections.get(shape.id), start = rule && nameOf(rule.start), end = rule && nameOf(rule.end);
+    return { ...(start && { start: { shape: start, site: site(rule!.startSite) } }), ...(end && { end: { shape: end, site: site(rule!.endSite) } }) };
+  };
+  const reading: Reading = { host, connector, id: (shape) => ids.byShape.get(shape) ?? String(shape.id) };
+  return drawing.shapes.flatMap((shape) => readOne(shape, host.box(shape), reading) ?? []);
+}
+
+const site = (index: number): number => (index < 0x10000 ? index : 0);
+
+// One shape that stands alone, such as a picture in a line of text or a background.
+export const readSingle = (shape: ArtShape, host: ArtHost): Drawing | undefined =>
+  readOne(shape, host.box(shape), { host, connector: () => ({}), id: () => host.id?.(shape) ?? String(shape.id) });
+
+// How a shape is filled and lined, for what is not a drawing: the background of a slide.
+export function readLook(shape: ArtShape, host: ArtHost): ShapeLook {
+  const props = allProperties(shape, host);
+  return lookOf(shape, props, host, undefined, host.inherits?.(shape) ?? false);
+}
+
+interface Reading {
+  readonly host: ArtHost;
+  readonly connector: (shape: ArtShape) => Connector;
+  readonly id: (shape: ArtShape) => string;
+}
+
+// Numbers are unique in sound files.
+function numberShapes(shapes: readonly ArtShape[], host: ArtHost): { readonly byNumber: Map<number, string>; readonly byShape: Map<ArtShape, string> } {
+  const byNumber = new Map<number, string>(), byShape = new Map<ArtShape, string>(), taken = new Set<string>();
+  const all = [...allShapes(shapes)];
+  let free = all.reduce((most, { id }) => Math.max(most, id), 0) + 1;
+  for (const shape of all) {
+    let id = host.id?.(shape) ?? String(shape.id);
+    while (taken.has(id) || id === '0') id = String(free++);
+    taken.add(id);
+    byShape.set(shape, id);
+    if (!byNumber.has(shape.id)) byNumber.set(shape.id, id);
+  }
+  return { byNumber, byShape };
+}
+
+const allProperties = (shape: ArtShape, host: ArtHost): ArtProps => ({ ...host.defaults, ...host.master?.(shape), ...shape.props });
+
+// ---- frames ----
+
+// A shape on its side has the box that it covers in its anchor, about the same middle. It is turned first and mirrored
+// after that; in DrawingML it is the other way round.
+function toFrame(box: Box, shape: ArtShape, props: ArtProps): Frame {
+  const mirrored = shape.flags.has('flipH') !== shape.flags.has('flipV'), degrees = Math.round((props.rotation ?? 0) * 1000) / 1000;
+  const rotation = (((mirrored ? -degrees : degrees) % 360) + 360) % 360, { x, y, width, height } = box;
+  const own = isSideways(rotation) ? { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width } : { x, y, width, height };
+  return { ...own, ...(rotation && { rotation }), ...(shape.flags.has('flipH') && { flipH: true }), ...(shape.flags.has('flipV') && { flipV: true }) };
+}
+
+// Children are given in the size they are shown in, so the inner coordinates of a group are the outer ones.
+function childBox({ childAnchor }: ArtShape, inner: ArtRect, frame: Frame): Box | undefined {
+  if (!childAnchor) return undefined;
+  const scaleX = frame.width / (inner.right - inner.left || 1), scaleY = frame.height / (inner.bottom - inner.top || 1);
+  const [left, right] = [childAnchor.left, childAnchor.right].map((x) => frame.x + (x - inner.left) * scaleX) as [number, number];
+  const [top, bottom] = [childAnchor.top, childAnchor.bottom].map((y) => frame.y + (y - inner.top) * scaleY) as [number, number];
+  return { x: Math.min(left, right), y: Math.min(top, bottom), width: Math.abs(right - left), height: Math.abs(bottom - top) };
+}
+
+// ---- drawings ----
+
+function readOne(shape: ArtShape, box: Box | undefined, reading: Reading): Drawing | undefined {
+  const { host } = reading, props = allProperties(shape, host);
+  const frame = box && toFrame(box, shape, props);
+  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : undefined;
+  const drawing = shape.children && known?.type !== 'table' && known?.type !== 'chart' && known?.type !== 'diagram' && known?.type !== 'object'
+    ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined)
+    : known && known.type !== 'group' ? withKnown(known, shape, frame, reading) : readShape(shape, frame, props, reading);
+  return host.finish ? host.finish(drawing, shape) : drawing;
+}
+
+const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
+
+function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { id, connector }: Reading): Drawing {
+  const exact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
+  const { frame: _, ...rest } = known;
+  const placed = exact || !frame ? known : { ...rest, frame: { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } } as Drawing;
+  return { ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
+}
+
+function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, reading: Reading, known: Group | undefined): Group {
+  const { inner } = shape, { rotation: _, flipH: __, flipV: ___, ...outer } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
+  // Without inner coordinates those of the children are taken to be the page's.
+  const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
+    : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
+  const children = shape.children!.flatMap((child) => readOne(child, childBox(child, coordinates, outer), reading) ?? []);
+  return {
+    type: 'group', ...describe(shape, props, reading), ...(frame && { frame }), inner: outer,
+    ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), children,
+  };
+}
+
+const PICTURE = 75, LINE = 20, TEXT_BOX = 202;
+
+function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, reading: Reading): Shape | Picture {
+  const { host } = reading, inherits = host.inherits?.(shape) ?? false;
+  const common = describe(shape, props, reading), look = lookOf(shape, props, host, frame, inherits);
+  if (shape.type === PICTURE || (props.pib !== undefined && props.pib !== 0)) {
+    const image = readImage(props, host);
+    if (shape.type === PICTURE || image.media !== undefined || image.url !== undefined) {
+      const { geometry, ...rest } = look, plain = geometry && 'preset' in geometry && geometry.preset === 'rect';
+      return { type: 'picture', ...common, ...(frame && { frame }), image, ...rest, ...(!plain && geometry && { geometry }) };
+    }
+  }
+  const { upsideDown, ...looks } = look;
+  const turned = upsideDown ? !frame?.flipV : frame?.flipV;
+  const { flipV: _, ...unturned } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
+  // Mirrored from top to bottom, text used to stay as it was; in DrawingML it is turned over.
+  const written = props.lTxid !== undefined || props.gtextUNICODE !== undefined || shape.host.some(({ type }) => type === CLIENT_TEXT);
+  const body = { ...readBody(inherits ? shape.props : props), ...(turned && written && { rotation: 180 }) };
+  const result: Shape = {
+    type: 'shape', ...common, ...(frame && { frame: { ...unturned, ...(turned && { flipV: true }) } }), ...looks,
+    ...((CONNECTORS.has(shape.type) || shape.flags.has('connector')) && { connector: reading.connector(shape) }),
+    ...(shape.type === TEXT_BOX && { textBox: true }),
+    ...(Object.keys(body).length && { body }),
+  };
+  return isWordArt(shape.type, props) ? toWordArt(result, shape.type, props, frame) : result;
+}
+
+const LOCKS = {
+  fLockAgainstGrouping: 'group', fLockAspectRatio: 'aspect', fLockPosition: 'move', fLockRotation: 'rotate', fLockAgainstSelect: 'select', fLockText: 'text',
+  fLockVertices: 'points', fLockAdjustHandles: 'adjust', fLockShapeType: 'shapeType', fLockCropping: 'crop', fLockAgainstUngrouping: 'ungroup',
+} as const;
+
+function describe(shape: ArtShape, props: ArtProps, { id }: Reading): Pick<Drawing, 'id' | 'name' | 'description' | 'hidden' | 'locks'> {
+  const locks = Object.entries(LOCKS).flatMap(([name, lock]) => (props[name as keyof typeof LOCKS] ? [lock] : []));
+  return {
+    id: id(shape), ...(shape.props.wzName && { name: shape.props.wzName }), ...(shape.props.wzDescription && { description: shape.props.wzDescription }),
+    ...(shape.props.fHidden && { hidden: true }), ...(locks.length && { locks }),
+  };
+}
+
+// ---- looks ----
+
+const BLACK_WHITE = ['clr', 'auto', 'gray', 'ltGray', 'invGray', 'grayWhite', 'blackGray', 'blackWhite', 'black', 'white', 'hidden'];
+const UNFILLED: ReadonlySet<number> = new Set([19, LINE, ...CONNECTORS, PICTURE, 85, 86, 87, 88, 185, 186]);
+const NO_SHADOW = {};
+
+const says = (props: ArtProps, words: RegExp): boolean => Object.keys(props).some((name) => words.test(name));
+
+function lookOf(shape: ArtShape, props: ArtProps, host: ArtHost, frame: Frame | undefined, inherits: boolean): ShapeLook & { readonly upsideDown?: true } {
+  const found = !inherits || shape.type > 1 || shape.props.pVertices ? readGeometry(shape.type, props, frame) : undefined;
+  const said = (words: RegExp): boolean => !inherits || says(shape.props, words);
+  // Pictures are bare unless they say otherwise themselves, whatever holds for the other shapes.
+  const own = shape.type === PICTURE ? { ...host.master?.(shape), ...shape.props } : props;
+  const filled = own.fFilled ?? !UNFILLED.has(shape.type), lined = own.fLine ?? shape.type !== PICTURE;
+  const mode = props.bWMode === undefined ? undefined : BLACK_WHITE[props.bWMode];
+  const shadow = said(/^f?shadow/i) && (own.fShadow ? readShadow(props, host) : props.fShadow === false && shape.props.fShadow === false && inherits ? NO_SHADOW : undefined);
+  return {
+    ...found,
+    ...(said(/^f(ill|Filled)/) && { fill: filled ? readFill(props, host) : { type: 'none' } }),
+    ...(said(/^(line|fLine|fInsetPen$)/) && { line: lined ? readLine(props, host) : { fill: { type: 'none' } } }),
+    ...(shadow && { effects: shadow }),
+    ...(mode && mode !== 'auto' && { blackWhite: mode }),
+  };
+}

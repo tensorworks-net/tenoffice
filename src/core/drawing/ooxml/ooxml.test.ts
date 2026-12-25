@@ -6,6 +6,8 @@ import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from '.
 import { readFill, writeFill } from './fill.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLook, writeLook } from './look.ts';
+import { readFrame } from './geometry.ts';
+import { readTable, writeTable } from './table.ts';
 import { readCharacterProps, readText, writeCharacterProps, writeText } from './text.ts';
 
 const PART = '/ppt/slides/slide1.xml';
@@ -89,6 +91,12 @@ describe('text', () => {
     });
   });
 
+  test('the first level is the same said or not', () => {
+    const { read } = contexts(), levelOf = (props: string) => readText(element(`<p:txBody><a:bodyPr/><a:p>${props}<a:r><a:t>a</a:t></a:r></a:p></p:txBody>`), read).text.blocks[0];
+    expect(levelOf('<a:pPr lvl="0"/>')).toEqual(levelOf(''));
+    expect(levelOf('<a:pPr lvl="2"/>')).toMatchObject({ props: { level: 2 } });
+  });
+
   test('runs that look the same are one', () => {
     const { read } = contexts();
     const { text } = readText(element('<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>a</a:t></a:r><a:r><a:rPr lang="en-US" err="1"/><a:t>b</a:t></a:r></a:p></p:txBody>'), read);
@@ -111,4 +119,12 @@ describe('text', () => {
     expect(back).toBe('<a:rPr><a:hlinkClick r:id="rId1" action="ppaction://hlinksldjump"/></a:rPr>');
     expect(written.relationship(PART, 'rId1')?.target).toBe('/ppt/slides/slide9.xml');
   });
+});
+
+test('a table with a style of its own, in a frame without a size', () => {
+  const table = same('<a:tbl><a:tblPr firstRow="1"><a:tableStyle styleId="{1}" styleName="Own"><a:wholeTbl><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl></a:tableStyle></a:tblPr><a:tblGrid/></a:tbl>',
+    readTable, writeTable);
+  expect(table.ownStyle).toMatchObject({ id: '{1}', name: 'Own', parts: { whole: { fill: { type: 'solid' } } } });
+  expect(readFrame(element('<p:xfrm><a:off x="12700" y="25400"/></p:xfrm>'))).toEqual({ x: 1, y: 2, width: 0, height: 0 });
+  expect(readFrame(element('<p:xfrm/>'))).toBeUndefined();
 });

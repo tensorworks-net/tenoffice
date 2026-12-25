@@ -30,10 +30,15 @@ function path(element: XmlElement): string {
   return out.join(' ');
 }
 
+// The definitions have upDownArrow twice and forget upArrow. This is downArrow turned over.
+const UP_ARROW = 'adj1 50000;adj2 50000|maxAdj2 */ 100000 h ss;a1 pin 0 adj1 100000;a2 pin 0 adj2 maxAdj2;dy2 */ ss a2 100000;y2 +- t dy2 0;dx1 */ w a1 200000;'
+  + 'x1 +- hc 0 dx1;x2 +- hc dx1 0;dy1 */ x1 dy2 wd2;y1 +- y2 0 dy1|x1 b xy adj1 0 100000 - - -;l y2 xy - - - adj2 0 maxAdj2|3cd4 hc t;cd2 l y2;cd4 hc b;0 r y2|x1 y1 x2 b|'
+  + 'norm 1 - - M l y2 L hc t L r y2 L x2 y2 L x2 b L x1 b L x1 y2 Z';
+
 function shape(element: XmlElement): string {
   const rect = child(element, 'a:rect');
   return [
-    [...elements(child(element, 'a:avLst'))].map(guide).join(';').replaceAll(' val ', ' '),
+    [...elements(child(element, 'a:avLst'))].map(guide).join(';').replaceAll(' val ', ' ').replaceAll(' cd2', ' 10800000'),
     list(child(element, 'a:gdLst'), guide),
     list(child(element, 'a:ahLst'), handle),
     list(child(element, 'a:cxnLst'), (site) => `${values(site, 'ang')} ${position(site)}`),
@@ -47,7 +52,11 @@ for (const [source, target, name, what] of [
   ['presetTextWarpDefinitions.xml', 'preset-warps.ts', 'PRESET_WARPS', 'The preset text warps'],
 ] as const) {
   const shapes = new Map([...elements(parseXml(readFileSync(join(directory, source))))].map((element) => [local(element), shape(element)]));
-  const lines = [...shapes].map(([key, text]) => `  ${key}: '${text}',\n`);
+  if (name === 'PRESET_SHAPES') {
+    shapes.set('upArrow', UP_ARROW);
+    shapes.set('pie', shapes.get('pie')!.replace('|il ir it ib|', '|il it ir ib|')); // the text rectangle has two sides exchanged
+  }
+  const lines = [...shapes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, text]) => `  ${key}: '${text}',\n`);
   writeFileSync(resolve(import.meta.dirname, '../../src/core/drawing/geometry', target),
     `// ${what} of DrawingML, made by tools/geometry/presets.ts from the definitions in ECMA-376 part 1. Do not edit.\n` +
     `// Read by presets.ts: adjustments | guides | handles | connection sites | text rectangle | paths.\n` +

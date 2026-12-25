@@ -1,0 +1,101 @@
+import { describe, expect, test } from 'vitest';
+import { formatAt, formatOf } from '../format.ts';
+import type { CellBorder, CellFormat, Workbook } from '../model.ts';
+import { parseCell } from '../refs.ts';
+import { allBorders, outline, setBorders } from './borders.ts';
+import { applyStyle, changeDecimals, commonFormat, formatCells, toggleFont, withDecimals } from './formats.ts';
+import { after, at, cellsOf, sheet, workbook } from './testing.ts';
+
+const bold: CellFormat = { font: { bold: true } }, italic: CellFormat = { font: { italic: true } }, both: CellFormat = { font: { bold: true, italic: true } };
+const looks = (book: Workbook, ...cells: string[]) => cells.map((name) => {
+  const { row, column } = parseCell(name)!, format = formatOf(book.sheets[0]!, row, column);
+  return format?.style === 'Normal' ? undefined : format;
+});
+const thin: CellBorder = { style: 'thin' };
+
+test('cells keep what a change does not mention', () => {
+  const book = workbook([sheet('S', { A1: { value: 1, format: italic } })]);
+  const result = after(book, formatCells(book, at('A1:A2'), { font: { bold: true } }));
+  expect(cellsOf(result.sheets[0]!)).toEqual({ A1: { value: 1, format: both }, A2: { format: bold } });
+  expect(cellsOf(after(result, formatCells(result, at('A1:A2'), { font: { bold: null } })).sheets[0]!)).toEqual({ A1: { value: 1, format: italic } });
+  expect(formatCells(result, at('A1:A2'), { font: { bold: true } }).ops).toEqual([]);
+});
+
+describe('whole columns and rows', () => {
+  const book = workbook([sheet('S', { B2: 1 })]), columns = after(book, formatCells(book, at('B:C'), { font: { bold: true } }));
+
+  test('have the format themselves, and so has every cell there is', () => {
+    expect([...columns.sheets[0]!.grid.columns()]).toEqual([[1, 2, { format: bold }]]);
+    expect(looks(columns, 'A1', 'B1', 'B2', 'C1048576', 'D1')).toEqual([undefined, bold, bold, bold, undefined]);
+  });
+  test('cross: the cells they share have both, whichever came first', () => {
+    const result = after(columns, formatCells(columns, at('3:4'), { font: { italic: true } }));
+    expect(looks(result, 'A3', 'B3', 'C4', 'B5', 'B2')).toEqual([italic, both, both, bold, bold]);
+    const rows = after(book, formatCells(book, at('3:4'), { font: { italic: true } })), other = after(rows, formatCells(rows, at('B:C'), { font: { bold: true } }));
+    expect(looks(other, 'A3', 'B3', 'C4', 'B5', 'B2')).toEqual([italic, both, both, bold, bold]);
+  });
+  test('from a row on to the end leave the cells above as they are', () => {
+    const { ops } = formatCells(columns, at('B3:D1048576'), { font: { italic: true } }), result = after(columns, { ops, selection: at('A1') });
+    expect(looks(result, 'B1', 'B2', 'B3', 'D2', 'D3', 'C99')).toEqual([bold, bold, both, undefined, italic, both]);
+    expect(JSON.stringify(ops).length).toBeLessThan(1000);
+  });
+  test('all of the sheet: rows with a format change theirs', () => {
+    const rows = after(book, formatCells(book, at('3:4'), { font: { italic: true } })), { ops } = formatCells(rows, at('A1:XFD1048576'), { font: { bold: true } });
+    expect(ops).toHaveLength(3);
+    expect(looks(after(rows, { ops, selection: at('A1') }), 'A1', 'A3', 'B2')).toEqual([bold, both, bold]);
+  });
+});
+
+test('bold is on for all if the active cell has none', () => {
+  const book = workbook([sheet('S', { A1: { value: 1, format: bold }, A2: 2 })]);
+  expect(looks(after(book, toggleFont(book, at('A1:A2', 'A2'), 'bold')), 'A1', 'A2')).toEqual([bold, bold]);
+  expect(formatAt(book, after(book, toggleFont(book, at('A1:A2'), 'bold')).sheets[0]!, 0, 0).font?.bold).toBe(false);
+  expect(looks(after(book, toggleFont(book, at('A2'), 'underline')), 'A2')).toEqual([{ font: { underline: 'single' } }]);
+});
+
+test('a style takes the place of what it says, and leaves the rest', () => {
+  const styles = { Normal: { format: {} }, Percent: { format: { number: '0%' }, applies: ['number' as const] } };
+  const book = workbook([sheet('S', { A1: { value: 1, format: { ...bold, number: '0.00' } } })], { styles }), result = after(book, applyStyle(book, at('A1'), 'Percent'));
+  expect(looks(result, 'A1')).toEqual([{ ...bold, style: 'Percent' }]);
+  expect(formatAt(result, result.sheets[0]!, 0, 0).number).toBe('0%');
+});
+
+test.each([
+  ['0', 1, '0.0'], ['#,##0.00', 1, '#,##0.000'], ['#,##0.00', -1, '#,##0.0'], ['0.0', -1, '0'], ['0', -1, '0'], ['0.00%', -1, '0.0%'], ['0.00E+00', 1, '0.000E+00'],
+  ['_($* #,##0_);_($* (#,##0);_("-"_)', 1, '_($* #,##0.0_);_($* (#,##0.0);_("-"_)'], ['m/d/yyyy', 1, 'm/d/yyyy'], ['# ?/?', 1, '# ?/?'], ['"0.0" 0', 1, '"0.0" 0.0'],
+])('%s with %i more decimals is %s', (code, by, result) => expect(withDecimals(code, by)).toBe(result));
+
+test('decimals of General begin with those to be seen', () => {
+  const book = workbook([sheet('S', { A1: 1.25 })]);
+  expect(looks(after(book, changeDecimals(book, at('A1'), 1)), 'A1')).toEqual([{ number: '0.000' }]);
+  expect(looks(after(book, changeDecimals(book, at('A1'), -1)), 'A1')).toEqual([{ number: '0.0' }]);
+});
+
+test('what selected cells have in common', () => {
+  const book = workbook([sheet('S', { A1: { value: 1, format: both }, A2: { value: 1, format: bold } })]);
+  expect(commonFormat(book, at('A1:A2'))).toEqual(bold);
+  expect(commonFormat(book, at('A1:A3'))).toEqual({});
+});
+
+describe('borders', () => {
+  test('around and inside', () => {
+    const book = workbook([sheet('S')]), result = after(book, setBorders(book, at('B2:C4'), { ...outline({ style: 'thick' }), insideHorizontal: thin }));
+    const thick = { style: 'thick' };
+    expect(looks(result, 'B2', 'B3', 'C4', 'A1')).toEqual([
+      { borders: { top: thick, left: thick, bottom: thin } }, { borders: { top: thin, left: thick, bottom: thin } }, { borders: { top: thin, right: thick, bottom: thick } }, undefined,
+    ]);
+  });
+  test('the cell beside gives up its line', () => {
+    const book = workbook([sheet('S', { A1: { format: { borders: { right: thin, top: thin } } } })]);
+    expect(looks(after(book, setBorders(book, at('B1'), { left: null })), 'A1')).toEqual([{ borders: { top: thin } }]);
+  });
+  test('of whole columns', () => {
+    const book = workbook([sheet('S')]), { ops } = setBorders(book, at('B:C'), allBorders(thin));
+    expect(ops).toHaveLength(2);
+    expect(looks(after(book, { ops, selection: at('A1') }), 'C7')).toEqual([{ borders: { left: thin, right: thin, top: thin, bottom: thin } }]);
+  });
+  test('diagonals', () => {
+    const book = workbook([sheet('S')]);
+    expect(looks(after(book, setBorders(book, at('A1'), { diagonalUp: thin })), 'A1')).toEqual([{ borders: { diagonal: thin, diagonalUp: true } }]);
+  });
+});

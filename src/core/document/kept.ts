@@ -11,16 +11,24 @@ export class Keeper {
   readonly parts: Record<string, KeptPart> = {};
   readonly #from: Package;
   readonly #modeled: (part: string) => boolean;
+  readonly #name: (part: string) => string | undefined;
 
-  // `modeled` says which parts the model has a place for, so that they are not kept a second time.
-  constructor(from: Package, modeled: (part: string) => boolean = () => false) {
+  // `modeled` says which parts the model has a place for, so that they are not kept a second time. If the writer gives
+  // such a part another name than this file did, `name` says which: what refers to it is kept with that.
+  constructor(from: Package, modeled: (part: string) => boolean = () => false, name: (part: string) => string | undefined = () => undefined) {
     this.#from = from;
     this.#modeled = modeled;
+    this.#name = name;
   }
 
   // An element of the part `source` as text to keep, together with the parts it refers to.
   keep(element: XmlElement, source: string): string {
-    return serialize(keepReferences(element, this.#from, source, (part) => this.part(part)));
+    return serialize(this.kept(element, source));
+  }
+
+  // The same as an element, of which something may still be taken away.
+  kept(element: XmlElement, source: string): XmlElement {
+    return keepReferences(element, this.#from, source, (part) => this.part(part), this.#name);
   }
 
   // A part, and those it leads to in turn. Its bytes stay as they are, so its relationships keep their ids.
@@ -28,9 +36,10 @@ export class Keeper {
     if (this.parts[name] || this.#modeled(name)) return;
     const data = this.#from.data(name);
     if (!data) return;
-    const relationships = this.#from.relationships(name);
+    const own = this.#from.relationships(name);
+    const relationships = own.map((one) => ({ ...one, target: one.external ? one.target : this.#name(one.target) ?? one.target }));
     this.parts[name] = { type: this.#from.type(name), data, ...(relationships.length && { relationships }), ...(from && { from }) };
-    for (const { target, external } of relationships) if (!external) this.part(target);
+    for (const { target, external } of own) if (!external) this.part(target);
   }
 }
 
@@ -43,7 +52,10 @@ export function writeKeptParts(parts: Readonly<Record<string, KeptPart>>, to: Pa
       if (now !== undefined) to.relate(name, type, now, { id, ...(external && { external }), ...(uri && { uri }) });
     }
     const source = from && (from.source && place(from.source));
-    if (from && source !== undefined) to.relate(source, from.type, name, { ...(from.uri && { uri: from.uri }) });
+    if (from && source !== undefined) {
+      const free = !to.relationship(source, from.id);
+      to.relate(source, from.type, name, { ...(free && { id: from.id }), ...(from.uri && { uri: from.uri }) });
+    }
   }
 }
 

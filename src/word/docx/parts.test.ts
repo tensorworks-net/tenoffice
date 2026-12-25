@@ -1,0 +1,102 @@
+// The parts beside the text: what is in the model comes back from the file, and what is only in the file is kept.
+import { expect, test } from 'vitest';
+import { richText, type Paragraph } from '../../core/text/text.ts';
+import { createDocument, LETTER } from '../create.ts';
+import type { ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
+import { readPackage } from './read.ts';
+import { documentOf, partOf, written } from './testing.ts';
+
+const again = (parts: Parameters<typeof createDocument>[1]): WordDocument => readPackage(written(createDocument('x', parts)));
+const P = '<w:p/>';
+
+test('styles of every kind', () => {
+  const styles: Record<string, Style> = {
+    Normal: { type: 'paragraph', name: 'Normal', default: true, quick: true },
+    Heading1: {
+      type: 'paragraph', name: 'heading 1', basedOn: 'Normal', next: 'Normal', linked: 'Heading1Char', priority: 9, quick: true, aliases: 'Top',
+      character: { bold: true, size: 20, color: { theme: 'accent1' } }, paragraph: { spaceBefore: 18, keepWithNext: true, outlineLevel: 1 },
+    },
+    Heading1Char: { type: 'character', name: 'Heading 1 Char', custom: true, linked: 'Heading1', character: { bold: true, size: 20 } },
+    Grid: {
+      type: 'table', name: 'Table Grid', priority: 39, hidden: true, unhideWhenUsed: true, table: { rowBandSize: 1, borders: { top: { style: 'single', width: 0.5, color: { auto: true } } } },
+      conditions: { firstRow: { character: { bold: true }, cell: { shading: { fill: { rgb: 'FF0000' } } } }, oddRows: { paragraph: { spaceAfter: 3 } } },
+    },
+    Bullets: { type: 'list', name: 'Bullets', locked: true, paragraph: { list: { id: '1', level: 0 } } },
+  };
+  expect(again({ styles, lists: { 1: { definition: '0' } }, listDefinitions: { 0: { levels: [] } } }).styles).toEqual(styles);
+});
+
+test('defaults, and what the program has to say of styles that are not there', () => {
+  const document = documentOf(P, {
+    styles: '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:latentStyles w:count="1"><w:lsdException w:name="Normal" w:qFormat="1"/></w:latentStyles></w:styles>',
+  });
+  expect(document.defaults).toEqual({ character: { size: 10.5 }, paragraph: {} });
+  expect(partOf(document, '/word/styles.xml')).toMatch(/<w:sz w:val="21"\/>.*<w:latentStyles w:count="1"><w:lsdException w:name="Normal" w:qFormat="1"\/>/);
+});
+
+test('lists, with a picture for a bullet and levels of their own', () => {
+  const listDefinitions: Record<string, ListDefinition> = {
+    0: {
+      type: 'multi', name: 'Law', code: '1234ABCD', levels: [
+        { start: 1, format: 'upperRoman', text: 'Article %1.', align: 'end', follow: 'space', style: 'Heading1', paragraph: { indentStart: 36, indentFirst: -18 }, character: { bold: true } },
+        { start: 3, format: 'custom', customFormat: '001, 002, 003, ...', text: '%1.%2', restart: 0, legal: true, follow: 'nothing' },
+        { start: 1, format: 'bullet', text: '', picture: 'dot.png', pictureSize: { width: 9, height: 9 } },
+      ],
+    },
+    1: { type: 'single', numberingStyle: 'Bullets', levels: [] },
+  };
+  const lists = { 5: { definition: '0', overrides: { 0: { start: 4 }, 1: { level: { start: 1, format: 'decimal', text: '%2)' } } } }, 7: { definition: '1' } };
+  const document = again({ listDefinitions, lists, media: { 'dot.png': { type: 'image/png', data: new Uint8Array([1]) } } });
+  expect(document.listDefinitions).toEqual(listDefinitions);
+  expect(document.lists).toEqual(lists);
+});
+
+test('sections with all there is to them, and their headers', () => {
+  const section: SectionProps = {
+    ...LETTER, start: 'oddPage', landscape: true, gutter: 9, columns: { count: 2, gap: 36, separator: true, widths: [{ width: 100, gap: 20 }, { width: 200, gap: 0 }] },
+    headers: { default: 'a', first: 'b' }, footers: { even: 'c' }, firstPageDiffers: true, pageNumbers: { start: 5, format: 'lowerRoman' }, lineNumbers: { every: 5, restart: 'section' },
+    verticalAlign: 'center', borders: { top: { style: 'double', width: 1, space: 24, color: { rgb: '112233' } }, offsetFrom: 'page' }, footnotes: { position: 'beneathText', format: 'chicago' },
+    grid: { type: 'lines', linePitch: 18 }, rtl: true,
+  };
+  const headers = { a: richText('Every page'), b: richText('First page'), c: richText('Even page') }, document = again({ section, headers });
+  const { headers: above, footers: below, ...rest } = document.section, { headers: _, footers: __, ...given } = section;
+  expect(rest).toEqual(given);
+  expect([document.headers[above!.default!], document.headers[above!.first!], document.headers[below!.even!]]).toEqual([headers.a, headers.b, headers.c]);
+});
+
+test('colors of a theme that is not there are what the file says besides', () => {
+  const fillOf = (parts: Record<string, string>) => (documentOf('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="DD8047" w:themeFill="accent2"/></w:pPr></w:p>', parts).body.blocks[0] as Paragraph).props.shading?.fill;
+  expect([fillOf({}), fillOf({ theme: '<a:theme/>' })]).toEqual([{ rgb: 'DD8047' }, { theme: 'accent2' }]);
+});
+
+test('settings', () => {
+  const settings: Settings = {
+    zoom: 1.2, evenAndOddHeaders: true, mirrorMargins: true, trackChanges: true, defaultTabSize: 35.4, hyphenation: { auto: true, zone: 21.25, consecutive: 2, caps: false },
+    protection: { type: 'forms', enforced: true }, themeLanguages: { latin: 'de-DE', eastAsian: 'ja-JP' }, decimalSymbol: ',', listSeparator: ';', characterSpacing: 'punctuation',
+    lineBreakRules: { language: 'ja-JP', notAtStart: '!%' }, variables: { 'Two lines': 'a\r\nb', Looks: 'like _x0041_' }, compatibility: { compatibilityMode: '14', useFELayout: true },
+  };
+  expect(again({ settings }).settings).toEqual(settings);
+});
+
+test('settings that nothing here knows of stay, but not the numbers of who edited when', () => {
+  const document = documentOf(P, { settings: '<w:settings><w:savePreviewPicture/><w:rsids><w:rsidRoot w:val="00AA"/></w:rsids><w15:chartTrackingRefBased/></w:settings>' });
+  expect(partOf(document, '/word/settings.xml')).toMatch(/<w:savePreviewPicture\/>.*<w15:chartTrackingRefBased\/>/);
+  expect(partOf(document, '/word/settings.xml')).not.toContain('rsid');
+});
+
+test('fonts in the file are scrambled there, and plain in the document', () => {
+  const data = new Uint8Array(40).fill(7);
+  data.set([0, 1, 0, 0]);
+  const document = createDocument('x', { fonts: { Mine: { family: 'swiss', pitch: 'variable', panose: '020B0604020202020204', embedded: { bold: 'mine.ttf' } } }, media: { 'mine.ttf': { type: 'font/ttf', data } } });
+  const file = written(document), part = file.names.find((name) => name.startsWith('/word/fonts/'))!;
+  expect([file.data(part)!.slice(0, 32), file.data(part)!.slice(32)]).not.toContainEqual(data.slice(0, 32));
+  expect(file.data(part)!.slice(32)).toEqual(data.slice(32));
+  const { fonts, media } = readPackage(file);
+  expect(fonts!['Mine']).toMatchObject({ family: 'swiss', pitch: 'variable' });
+  expect(media[fonts!['Mine']!.embedded!.bold!]).toMatchObject({ type: 'font/ttf', data });
+});
+
+test('parts that nothing here knows of stay, with what they lead to', () => {
+  const document = documentOf(P, { customXml: '<data/>', glossaryDocument: '<w:glossaryDocument/>' });
+  expect(written(document).names).toEqual(expect.arrayContaining(['/word/customXml.xml', '/word/glossaryDocument.xml']));
+});

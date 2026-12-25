@@ -1,0 +1,327 @@
+// Writes rich text as characters: the counterpart of read-text.ts. What stands in the text gets a character of its own, and
+// is noted down with its position for the tables that the file has for such things.
+import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
+import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
+import { equal } from '../../core/equal.ts';
+import type { BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table } from '../model.ts';
+import { Bytes } from './bytes.ts';
+import { writeCharacter, type RawCharacter } from './character.ts';
+import type { WriteContext } from './context.ts';
+import type { Story as StoryName } from './fib.ts';
+import { fieldType } from './field-types.ts';
+import { wrapBinary, writeForm } from './forms.ts';
+import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
+import { firstStyle, writeParagraph, type RawParagraph } from './paragraph.ts';
+import { Story } from './story.ts';
+import { writeTable } from './write-table.ts';
+
+export interface Place {
+  readonly story: StoryName;
+  readonly at: number;
+}
+export interface WrittenRange<T> {
+  readonly what: T;
+  readonly start: Place;
+  end?: Place;
+}
+export interface WrittenNote {
+  readonly at: number;                     // its mark, in the main text
+  readonly isNumbered: boolean;
+  readonly start: number;                  // its text
+}
+
+export interface DrawingsWriter {
+  // Where in the Data stream a picture in the line is, or undefined if it can only be drawn at a place of its own.
+  inline(drawing: InlineDrawing): number | undefined;
+  // An embedded document is kept under a number.
+  object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined;
+  // Whether there can be one at that place.
+  floating(drawing: InlineDrawing, place: Place): boolean;
+}
+
+const NONE: CharacterProps = {};
+const SPECIAL: RawCharacter = { special: true };
+const SIDES = { left: 1, right: 2, all: 3 } as const;
+// Characters that mean something else in the file, and those that it has for them.
+const REPLACED: Readonly<Record<string, string>> = { '\u2011': '\x1e', '\u00ad': '\x1f', '\n': '\v', '\r': '\v' };
+const TO_REPLACE = /[\u2011\u00ad\x00-\x08\n\r\x0f-\x1f]/g;
+const SYMBOLS = /([\uf000-\uf0ff])/;
+const HUGE = 0x6646, STYLE = 0x4600, NO_PRLS = new Uint8Array();
+
+export class TextWriter {
+  readonly context: WriteContext;
+  readonly data: Bytes;                    // the Data stream
+  readonly stories: Readonly<Record<StoryName, Story>>;
+  readonly sections: { readonly end: number; readonly props: SectionProps }[] = [];
+  readonly bookmarks = new Map<string, WrittenRange<BookmarkStart>>();
+  readonly permissions = new Map<string, WrittenRange<PermissionStart>>();
+  readonly tags: WrittenRange<ControlStart>[] = [];
+  readonly #controls: (WrittenRange<ControlStart> | undefined)[] = []; // that have begun
+  readonly comments = new Map<string, { readonly at: number; start?: Place; end?: Place }>();
+  readonly commentStarts = new Map<string, Place>();
+  readonly notes: Readonly<Record<Note['type'], WrittenNote[]>> = { footnote: [], endnote: [] };
+  readonly drawings: DrawingsWriter;
+  readonly #looks = new WeakMap<CharacterProps, Uint8Array>();
+  readonly #same = new Map<string, Uint8Array>();
+
+  constructor(context: WriteContext, data: Bytes, stories: Readonly<Record<StoryName, Story>>, drawings: DrawingsWriter) {
+    this.context = context;
+    this.data = data;
+    this.stories = stories;
+    this.drawings = drawings;
+  }
+
+  // ---- what characters and paragraphs look like ----
+
+  look(props: RawCharacter): Uint8Array {
+    let look = this.#looks.get(props);
+    if (!look) {
+      let to = new Bytes();
+      writeCharacter(to, props, this.context);
+      if (to.length > LONGEST_CHARACTER) {
+        // There is no place for more. What it looked like before is the least.
+        const { formatChange: _, ...now } = props;
+        to = new Bytes();
+        writeCharacter(to, now, this.context);
+      }
+      const data = to.length > LONGEST_CHARACTER ? NO_PRLS : to.take(), key = String.fromCharCode(...data);
+      look = this.#same.get(key) ?? data;
+      this.#same.set(key, look);
+      this.#looks.set(props, look);
+    }
+    return look;
+  }
+  #special(props: CharacterProps, more: RawCharacter = {}): Uint8Array { return this.look({ ...props, ...SPECIAL, ...more }); }
+
+  // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables.
+  endParagraph(story: Story, props: ParagraphProps, more: Partial<RawParagraph> = {}, prls: Uint8Array = NO_PRLS): void {
+    const to = new Bytes(), style = firstStyle(props), istd = (style === undefined ? undefined : this.context.style(style)) ?? 0;
+    to.u16(istd);
+    writeParagraph(to, props, this.context, more);
+    to.bytes(prls);
+    let data = to.take();
+    if (data.length > LONGEST_PARAGRAPH) {
+      // Those that are too long for a page stand in the Data stream.
+      const all = new Bytes().u16(STYLE).u16(istd).bytes(data.subarray(2)).take(), at = this.data.length;
+      this.data.u16(all.length).bytes(all).align(4);
+      data = new Bytes().u16(0, HUGE).u32(at).take();
+    }
+    story.endParagraph(data);
+  }
+
+  // ---- blocks ----
+
+  // `depth`: how many tables it is in. `last`: how its last paragraph ends, if it does not as others do.
+  write(name: StoryName, { blocks }: RichText, depth = 0, last?: () => { readonly mark: string; readonly more: Partial<RawParagraph> }): void {
+    const story = this.stories[name], inTable: Partial<RawParagraph> = depth ? { inTable: true, depth } : {};
+    const waiting: Inline[] = [], end = blocks.findLastIndex((block) => isParagraph(block));
+    blocks.forEach((block, i) => {
+      if (isParagraph(block)) {
+        const { props, mark = NONE, content } = block, isLast = last !== undefined && i === end && blocks.slice(i + 1).every(({ type }) => type !== 'table');
+        this.#content(name, [...waiting.splice(0), ...content]);
+        const own = isLast ? last!() : undefined, section = !depth && name === 'main' ? (props as { readonly section?: SectionProps }).section : undefined;
+        story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark));
+        this.endParagraph(story, props, { ...inTable, ...own?.more });
+        if (section) this.sections.push({ end: story.length, props: section });
+      } else if (block.type === 'table') {
+        this.#content(name, waiting.splice(0));
+        writeTable(this, name, block as unknown as Table, depth + 1);
+      } else waiting.push({ embed: block, props: NONE });
+    });
+    this.#content(name, waiting.splice(0));
+    // A text, and a cell, ends with a paragraph.
+    if (end < 0 || blocks.slice(end + 1).some(({ type }) => type === 'table')) {
+      const own = last?.();
+      story.put(own?.mark ?? '\r');
+      this.endParagraph(story, NONE, { ...inTable, ...own?.more });
+    }
+  }
+
+  hidePictures(bookmark: string, pictures: readonly InlineDrawing[]): void {
+    const story = this.stories.main, start: Place = { story: 'main', at: story.length };
+    for (const picture of pictures) {
+      const at = this.drawings.inline(picture);
+      story.put(at === undefined ? ' ' : '\x01', this.#special({ hidden: true }, at === undefined ? {} : { data: at }));
+    }
+    this.bookmarks.set(bookmark, { what: { type: 'bookmarkStart', id: bookmark, name: bookmark }, start, end: { story: 'main', at: story.length } });
+  }
+
+  // Text that is part of a paragraph, whatever blocks it is made of.
+  #piece(name: StoryName, { blocks }: RichText): void {
+    blocks.forEach((block, i) => {
+      if (!isParagraph(block)) return;
+      this.#content(name, block.content);
+      if (i < blocks.length - 1 && !block.open) {
+        this.stories[name].put('\r', this.look(block.mark ?? NONE));
+        this.endParagraph(this.stories[name], block.props);
+      }
+    });
+  }
+
+  // ---- what is in paragraphs ----
+
+  #content(name: StoryName, content: readonly Inline[]): void {
+    const story = this.stories[name];
+    let link: Hyperlink | undefined;
+    const follow = (next: Hyperlink | undefined): void => {
+      if (equal(next, link)) return;
+      if (link) story.endField(this.#special(NONE));
+      link = next;
+      if (!link) return;
+      const { url, anchor, tooltip, target } = link, quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
+      this.#field(name, `HYPERLINK${url === undefined ? '' : ` ${quoted(url)}`}${anchor === undefined ? '' : ` \\l ${quoted(anchor)}`}${tooltip === undefined ? '' : ` \\o ${quoted(tooltip)}`}${target === undefined ? '' : ` \\t ${quoted(target)}`}`);
+      story.separateField(this.#special(NONE));
+    };
+    content.forEach(({ text, embed, props }, i) => {
+      if (text !== undefined || !/(Start|End)$/.test(embed!.type)) follow(props.link);
+      if (text !== undefined) this.#text(story, text, props);
+      else this.#embed(name, embed!, props, content[i + 1]);
+    });
+    follow(undefined);
+  }
+
+  #text(story: Story, text: string, props: CharacterProps): void {
+    const clean = text.replace(TO_REPLACE, (character) => REPLACED[character] ?? ''), symbol = props.font?.symbol;
+    if (symbol === undefined) {
+      story.put(clean, this.look(props));
+      return;
+    }
+    for (const part of clean.split(SYMBOLS)) {
+      if (SYMBOLS.test(part)) story.put('(', this.#special(props, { symbol: { font: this.context.font(symbol), text: part } }));
+      else story.put(part, this.look(props));
+    }
+  }
+
+  // The code of a field, in which other fields may be.
+  #field(name: StoryName, instruction: string, { code, ...flags }: Pick<FieldStart, 'code' | 'locked' | 'dirty'> = {}, props: CharacterProps = NONE): void {
+    const story = this.stories[name], look = this.#special(props);
+    story.beginField(fieldType(instruction), look, flags);
+    if (code) {
+      this.#piece(name, code);
+      return;
+    }
+    const parts = ` ${instruction} `.split(/([\x13-\x15])/);
+    parts.forEach((part, i) => {
+      if (part === '\x13') story.beginField(fieldType(parts[i + 1] ?? ''), look);
+      else if (part === '\x14') story.separateField(look);
+      else if (part === '\x15') story.endField(look);
+      else story.put(part, this.look(props));
+    });
+  }
+
+  #embed(name: StoryName, embed: Embed, props: CharacterProps, next: Inline | undefined): void {
+    const story = this.stories[name], place: Place = { story: name, at: story.length };
+    switch (embed.type) {
+      case 'fieldStart': {
+        const { instruction, form, ...field } = embed as FieldStart;
+        this.#field(name, instruction, field, props);
+        if (form) {
+          const at = this.#keep(wrapBinary(writeForm(form)));
+          story.put('\x01', this.#special(props, { data: at, isForm: true }));
+        }
+        if (next?.embed?.type !== 'fieldEnd') story.separateField(this.#special(props));
+        return;
+      }
+      case 'fieldEnd':
+        story.endField(this.#special(props));
+        return;
+      case 'footnote': case 'endnote':
+        this.#note(name, embed as Note, props);
+        return;
+      case 'noteMark':
+        story.put('\x02', this.#special(props));
+        return;
+      case 'separator':
+        story.put((embed as Separator).continued ? '\x04' : '\x03', this.#special(props));
+        return;
+      case 'clearingBreak':
+        story.put('\v', this.look({ ...props, clears: SIDES[(embed as ClearingBreak).side] } as RawCharacter));
+        return;
+      case 'positionedTab':
+        story.put('\t', this.look(props));
+        return;
+      case 'drawing': {
+        const drawing = embed as InlineDrawing, at = drawing.anchor ? undefined : this.drawings.inline(drawing), object = this.drawings.object(drawing.drawing);
+        if (object) {
+          // An embedded document: its number stands at the separator, its picture after it.
+          this.#field(name, `EMBED ${object.program}`, {}, props);
+          story.separateField(this.#special(props, { data: object.number, isObject: true }));
+          if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
+          else if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
+          story.endField(this.#special(props));
+        } else if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
+        else if (drawing.anchor) {
+          if (this.drawings.floating(drawing, place)) story.put('\x08', this.#special(props));
+        } else {
+          // Only pictures can be in a line. Others are in a field that holds them there.
+          this.#field(name, 'SHAPE  \\* MERGEFORMAT', {}, props);
+          story.separateField(this.#special(props));
+          if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
+          story.endField(this.#special(props));
+        }
+        return;
+      }
+      case 'bookmarkStart': {
+        const start = embed as BookmarkStart;
+        this.bookmarks.set(start.id, { what: start, start: place });
+        return;
+      }
+      case 'permissionStart': {
+        const start = embed as PermissionStart;
+        this.permissions.set(start.id, { what: start, start: place });
+        return;
+      }
+      case 'bookmarkEnd': case 'permissionEnd': {
+        const range = (embed.type === 'bookmarkEnd' ? this.bookmarks : this.permissions).get((embed as { readonly id?: string }).id!);
+        if (range) range.end ??= place;
+        return;
+      }
+      // Of what surrounds text the file has only smart tags.
+      case 'controlStart':
+        this.#controls.push((embed as ControlStart).kind === 'smartTag' ? { what: embed as ControlStart, start: place } : undefined);
+        return;
+      case 'controlEnd': {
+        const control = this.#controls.pop();
+        if (control) this.tags.push({ ...control, end: place });
+        return;
+      }
+      case 'commentStart':
+        this.commentStarts.set((embed as { readonly id?: string }).id!, place);
+        return;
+      case 'commentEnd': {
+        // Only comments on the main text have a place in the file.
+        const id = (embed as { readonly id?: string }).id!, start = this.commentStarts.get(id);
+        if (name !== 'main' || this.comments.has(id)) return;
+        this.comments.set(id, { at: story.length, ...(start && { start, end: place }) });
+        story.put('\x05', this.#special(props));
+        return;
+      }
+      case 'ruby':
+        this.#piece(name, (embed as Ruby).base);
+        return;
+      case 'math':
+        // Equations came with Word 2007. Their letters are better than nothing.
+        story.put((embed as MathEmbed).omml.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot);/g, (_, entity: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[entity]!), this.look(props));
+        return;
+      default: // Moves are markers around what is written anyway, and what we do not understand has no place here.
+    }
+  }
+
+  // Its text is put after those of the others.
+  #note(name: StoryName, { type, content, mark }: Note, props: CharacterProps): void {
+    const story = this.stories[name], texts = type === 'footnote' ? 'footnotes' : 'endnotes';
+    if (name !== 'main') return; // the file has a place only for those in the main text
+    this.notes[type].push({ at: story.length, isNumbered: mark === undefined, start: this.stories[texts].length });
+    this.write(texts, content);
+    if (mark === undefined) story.put('\x02', this.#special(props));
+    else if (mark) this.#text(story, mark, props);
+  }
+
+  // Puts something into the Data stream.
+  #keep(content: Uint8Array): number {
+    const at = this.data.length;
+    this.data.bytes(content).align(4);
+    return at;
+  }
+}

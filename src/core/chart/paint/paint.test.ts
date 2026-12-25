@@ -1,0 +1,269 @@
+// Whole charts, drawn with letters that are all half as wide as the font is large.
+import { describe, expect, test } from 'vitest';
+import type { Item, PathItem, Rect } from '../../paint/scene.ts';
+import { itemBounds } from '../../paint/bounds.ts';
+import type { Axis, Chart, DataLabels, Legend, Plot, Series, StyleSheet } from '../model.ts';
+import { data, everyItem, painted, series, textsIn } from '../testing.ts';
+import type { ChartElement } from './elements.ts';
+import { boundsOfElement, hitTest } from './hit.ts';
+import type { ChartLayout } from './paint.ts';
+
+const NAMES = data('North', 'South', 'East');
+const AXES: Chart['axes'] = [{ id: 'c', type: 'category', position: 'bottom', crosses: 'v' }, { id: 'v', type: 'value', position: 'left', crosses: 'c', majorGridlines: {}, betweenCategories: true }];
+const chart = (plot: Partial<Plot> = {}, all: readonly Series[] = [series(0, 'Ann', NAMES, data(10, 20, 30)), series(1, 'Bob', NAMES, data(5, 15, 25))], more: Partial<Chart> = {}): Chart =>
+  ({ plots: [{ id: '1', type: 'bar', grouping: 'clustered', axes: ['c', 'v'], ...plot }], series: all, axes: AXES, ...more });
+const boundsOf = (layout: ChartLayout, element: ChartElement): Rect => {
+  const found = boundsOfElement(layout, element);
+  if (!found) throw new Error(`no ${JSON.stringify(element)}`);
+  return found;
+};
+const bar = (layout: ChartLayout, index: number, point: number): Rect => boundsOf(layout, { element: 'series', series: index, point });
+
+describe('columns', () => {
+  const layout = painted(chart());
+
+  test('are as high as their values, and stand on one line', () => {
+    const [ten, twenty, thirty] = [0, 1, 2].map((point) => bar(layout, 0, point)) as [Rect, Rect, Rect];
+    expect(twenty.height / ten.height).toBeCloseTo(2);
+    expect(thirty.height / ten.height).toBeCloseTo(3);
+    expect(ten.y + ten.height).toBeCloseTo(thirty.y + thirty.height);
+  });
+
+  test('beside each other, with one and a half times their width between the groups', () => {
+    const a = bar(layout, 0, 0), b = bar(layout, 1, 0), next = bar(layout, 0, 1);
+    expect(b.x).toBeCloseTo(a.x + a.width);
+    expect(next.x - b.x - b.width).toBeCloseTo(1.5 * a.width);
+  });
+
+  test('stacked, and as parts of a hundred', () => {
+    const stacked = painted(chart({ grouping: 'stacked', overlap: 100 })), low = bar(stacked, 0, 1), high = bar(stacked, 1, 1);
+    expect(high.x).toBeCloseTo(low.x);
+    expect(high.y + high.height).toBeCloseTo(low.y);
+    const parts = painted(chart({ grouping: 'percentStacked', overlap: 100 }));
+    expect(textsIn(parts)).toContain('100%');
+    expect(bar(parts, 0, 0).height / (bar(parts, 0, 0).height + bar(parts, 1, 0).height)).toBeCloseTo(10 / 15);
+  });
+
+  test('lying ones start at the bottom', () => {
+    const lying = painted(chart({ horizontal: true })), first = bar(lying, 0, 0), last = bar(lying, 0, 2);
+    expect(first.y).toBeGreaterThan(last.y);
+    expect(last.width / first.width).toBeCloseTo(3);
+  });
+});
+
+describe('axes the other way round', () => {
+  const reversed = (which: string): Chart['axes'] => AXES.map((axis) => (axis.id === which ? { ...axis, reversed: true } : axis));
+
+  test('turn the columns of a group around, too', () => {
+    const layout = painted(chart({}, undefined, { axes: reversed('c') })), ann = bar(layout, 0, 0), bob = bar(layout, 1, 0);
+    expect(ann.x).toBeCloseTo(bob.x + bob.width);
+    expect(bar(layout, 0, 1).x).toBeLessThan(ann.x);
+  });
+
+  test('and hang them from the top', () => {
+    const layout = painted(chart({}, undefined, { axes: reversed('v') })), one = bar(layout, 0, 0), three = bar(layout, 0, 2);
+    expect(one.y).toBeCloseTo(three.y);
+    expect(three.height / one.height).toBeCloseTo(3);
+  });
+});
+
+test('second axes that are hidden, for they are the same as the first', () => {
+  const second = AXES.map((axis) => ({ ...axis, id: `${axis.id}2`, crosses: axis.id === 'c' ? 'v2' : 'c2' })), values = data(1000, 2000, 3000);
+  const with2 = (hidden: boolean): ChartLayout => painted({
+    plots: [{ id: '1', type: 'bar', axes: ['c', 'v'] }, { id: '2', type: 'bar', axes: ['c2', 'v2'] }], axes: [...AXES, ...second.map((axis) => ({ ...axis, hidden }))],
+    series: [series(0, 'Ann', NAMES, data(10, 20, 30)), { ...series(1, 'Bob', NAMES, values), plot: '2' }],
+  });
+  expect(bar(with2(true), 0, 2).height).toBeLessThan(5);
+  expect(bar(with2(false), 0, 2).height).toBeGreaterThan(100);
+});
+
+describe('dates', () => {
+  // 1 January, 1 February and 1 May 2024.
+  const axes = AXES.map((axis) => (axis.id === 'c' ? { ...axis, type: 'date' as const, format: 'm/d/yyyy' } : axis));
+  const layout = painted(chart({}, [series(0, 'Ann', data(45292, 45323, 45413), data(1, 2, 3))], { axes }));
+  const middle = (point: number): number => { const { x, width } = bar(layout, 0, point); return x + width / 2; };
+
+  test('stand as far apart as they are', () => expect((middle(2) - middle(1)) / (middle(1) - middle(0))).toBeCloseTo(3));
+  test('in the order of time, whatever that of the cells', () => {
+    const mixed = painted(chart({}, [series(0, 'Ann', data(45413, 45292, 45323), data(3, 1, 2))], { axes }));
+    expect(bar(mixed, 0, 1).x).toBeCloseTo(bar(layout, 0, 0).x);
+  });
+});
+
+test('the axes say what is where', () => {
+  const texts = textsIn(painted(chart()));
+  expect(texts).toEqual(expect.arrayContaining(['North', 'South', 'East', '0', '30']));
+  expect(textsIn(painted(chart({}, undefined, { axes: AXES.map((axis) => ({ ...axis, hidden: true })) })))).toEqual([]);
+});
+
+test('a chart with one series has its name for a title, unless it was told not to', () => {
+  const only = [series(0, 'Ann', NAMES, data(1, 2, 3))];
+  expect(textsIn(painted(chart({}, only)))).toContain('Ann');
+  expect(textsIn(painted(chart({}, only, { noAutoTitle: true })))).not.toContain('Ann');
+});
+
+test('the legend takes its room from the plot', () => {
+  const without = painted(chart()), beside = painted(chart({}, undefined, { legend: {} })), over = painted(chart({}, undefined, { legend: { overlay: true } }));
+  const right = (layout: ChartLayout): number => { const { x, width } = bar(layout, 1, 2); return x + width; };
+  expect(textsIn(beside)).toEqual(expect.arrayContaining(['Ann', 'Bob']));
+  expect(right(beside)).toBeLessThanOrEqual(boundsOf(beside, { element: 'legend' }).x);
+  expect(right(over)).toBeCloseTo(right(without));
+  expect(textsIn(painted(chart({}, undefined, { legend: { entries: { 0: { hidden: true } } } })))).not.toContain('Ann');
+});
+
+test('a hidden series is not drawn, and the others keep their colors', () => {
+  const color = (layout: ChartLayout): unknown => [...everyItem(layout.scene)].find((item): item is PathItem => item.type === 'path' && JSON.stringify(item.source) === '{"element":"series","series":1,"point":0}')?.fill;
+  const one = painted(chart({}, [{ ...series(0, 'Ann', NAMES, data(1, 2, 3)), hidden: true }, series(1, 'Bob', NAMES, data(5, 15, 25))]));
+  expect(boundsOfElement(one, { element: 'series', series: 0 })).toBeUndefined();
+  expect(color(one)).toBeDefined();
+  expect(color(one)).toEqual(color(painted(chart())));
+});
+
+describe('the legend lists series', () => {
+  const listed = (plot: Partial<Plot>, legend: Legend = {}, axes = AXES): string[] => {
+    const texts = textsIn(painted(chart(plot, undefined, { legend, axes: axes.map((axis) => ({ ...axis, labels: 'none' as const })) })));
+    return texts.filter((text) => text === 'Ann' || text === 'Bob');
+  };
+  const placed = (plot: Partial<Plot>, axes = AXES): boolean => {
+    const layout = painted(chart(plot, undefined, { legend: {}, axes }));
+    return boundsOf(layout, { element: 'legendEntry', entry: 0 }).y < boundsOf(layout, { element: 'legendEntry', entry: 1 }).y;
+  };
+
+  test('from above, and as they lie where they are stacked, or bars', () => {
+    expect([placed({}), placed({ grouping: 'stacked', overlap: 100 }), placed({ horizontal: true }), placed({ horizontal: true, grouping: 'stacked' })]).toEqual([true, false, false, true]);
+    expect(placed({ horizontal: true }, AXES.map((axis) => (axis.id === 'c' ? { ...axis, reversed: true } : axis)))).toBe(true);
+  });
+  test('but for those that were taken out', () => expect(listed({}, { entries: { 0: { hidden: true } } })).toEqual(['Bob']));
+});
+
+describe('names of categories', () => {
+  const named = (name: string, count: number, axis: Partial<Axis> = {}): Item[] => {
+    const all = data(...Array.from({ length: count }, (_, i) => `${name} ${i}`)), values = data(...Array.from({ length: count }, () => 1));
+    return [...everyItem(painted(chart({}, [series(0, 'Ann', all, values)], { noAutoTitle: true, axes: AXES.map((one) => (one.id === 'c' ? { ...one, ...axis } : { ...one, labels: 'none' as const })) })).scene)];
+  };
+  // How much the texts are turned, and how many there are.
+  const turns = (items: readonly Item[]): number[] => [...new Set(items.flatMap((item) => (item.type === 'group' && item.transform ? [Math.round((Math.atan2(item.transform[1], item.transform[0]) * 180) / Math.PI)] : [])))];
+  const count = (items: readonly Item[]): number => items.filter((item) => item.type === 'text').length;
+
+  test('lie flat if they fit, break into lines, and are turned after that', () => {
+    expect([turns(named('A', 5)), count(named('A', 5))]).toEqual([[], 5]);
+    expect([turns(named('Somewhere far', 6)), count(named('Somewhere far', 6))]).toEqual([[], 12]);
+    expect(turns(named('Somewhereveryfar', 12))).toEqual([-45]);
+    expect(turns(named('Somewhereveryfar', 30))).toEqual([-90]);
+  });
+  test('go by what the axis says', () => {
+    expect(count(named('A', 10, { labelEvery: 3 }))).toBe(4);
+    expect(turns(named('A', 5, { body: { rotation: 30 } }))).toEqual([30]);
+    expect(count(named('A', 5, { labels: 'none' }))).toBe(0);
+  });
+});
+
+test('a plot area with a place of its own is there, with its labels around it', () => {
+  const layout = painted(chart({}, undefined, { plotArea: { layout: { inner: true, xEdge: true, yEdge: true, x: 0.2, y: 0.1, width: 0.7, height: 0.6 } } })), area = boundsOf(layout, { element: 'plotArea' });
+  expect([area.x, area.y, area.width, area.height].map(Math.round)).toEqual([80, 30, 280, 180]);
+});
+
+test('there may be a great many points', () => {
+  const many = { values: Array.from({ length: 150_000 }, (_, i) => i % 1000) }, trendlines = [{ type: 'linear' as const }];
+  for (const type of ['bar', 'line', 'boxWhisker', 'histogram'] as const) expect(painted(chart({ type }, [series(0, 'Ann', undefined, many, { trendlines })])).scene.length, type).toBeGreaterThan(3);
+});
+
+test('the newer kinds look as the style that came with them says', () => {
+  const style = (look: StyleSheet['looks'][string]): StyleSheet => ({ looks: { dataPoint: look }, colors: [{ rgb: '112233' }], variations: [] });
+  const fillOf = (styleSheet: StyleSheet): unknown => {
+    const layout = painted(chart({ type: 'funnel' }, [series(0, 'Ann', NAMES, data(3, 2, 1))], { styleSheet }));
+    return [...everyItem(layout.scene)].find((item): item is PathItem => item.type === 'path' && item.source !== undefined && JSON.stringify(item.source).includes('"point":0'))?.fill;
+  };
+  const own = fillOf(style({ fill: { type: 'solid', color: { theme: 'phClr' } } }));
+  expect(own).toMatchObject({ color: [0x11, 0x22, 0x33, 1] });
+  expect(fillOf(style({ style: { fill: { index: 1, color: { theme: 'phClr' } } } }))).toEqual(own);
+});
+
+test('points above the end of the axis are cut off, and have no label if so asked', () => {
+  const over = (labelsOverMax: boolean): string[] => textsIn(painted(chart({}, [series(0, 'Ann', NAMES, data(1, 2, 55), { labels: { showValue: true } })], {
+    noAutoTitle: true, labelsOverMax, axes: AXES.map((axis) => ({ ...axis, labels: 'none' as const, ...(axis.id === 'v' && { max: 3 }) })),
+  })));
+  expect([over(true), over(false)]).toEqual([['1', '2', '55'], ['1', '2']]);
+});
+
+describe('labels', () => {
+  const labelled = (labels: Series['labels'], plot: Partial<Plot> = {}): ChartLayout => painted(chart(plot, [series(0, 'Ann', NAMES, data(10, 20, 30), labels && { labels })], { noAutoTitle: true }));
+  test('stand on their columns, or in them', () => {
+    const above = labelled({ showValue: true }), inside = labelled({ showValue: true, position: 'insideEnd' }), label = { element: 'label', series: 0, point: 1 } as const;
+    expect(boundsOf(above, label).y + boundsOf(above, label).height).toBeLessThanOrEqual(bar(above, 0, 1).y + 4);
+    expect(boundsOf(inside, label).y).toBeGreaterThanOrEqual(bar(inside, 0, 1).y - 4);
+  });
+  test('a point of its own keeps what the others say, unless it says it itself', () => {
+    const points = { 0: { position: 'insideBase' as const }, 1: { showCategory: true } };
+    const texts = textsIn(painted(chart({}, [series(0, 'Ann', NAMES, data(11, 22, 33), { labels: { showValue: true, points } })], { axes: AXES.map((axis) => ({ ...axis, hidden: true })), noAutoTitle: true })));
+    expect(texts).toEqual(['11', 'South', '33']);
+  });
+  test('have lines to their slices, where they were moved away from them', () => {
+    const lines = (labels: DataLabels): number => {
+      const layout = painted(chart({ type: 'pie' }, [series(0, 'Ann', NAMES, data(1, 1, 1), { labels: { showValue: true, leaderLines: {}, ...labels } })], { axes: [] }));
+      return [...everyItem(layout.scene)].filter((item) => item.type === 'path' && !item.fill && item.stroke).length;
+    };
+    expect([lines({ position: 'center' }), lines({ position: 'center', points: { 0: { layout: { x: 0.3, y: 0.2 } } } })]).toEqual([1, 2]); // with the chart's own border
+  });
+  test('say what is asked for', () => {
+    expect(textsIn(labelled({ showValue: true, showCategory: true, separator: ' / ' }))).toContain('South / 20');
+    expect(textsIn(labelled({ showPercent: true, showCategory: true, separator: ': ' }, { type: 'pie', axes: [] }))).toContain('East: 50%');
+    expect(textsIn(labelled({ showValue: true, points: { 1: { hidden: true } }, format: '0.0' })).filter((text) => /^\d+\.\d$/.test(text))).toEqual(['10.0', '30.0']);
+  });
+});
+
+describe('every type of plot', () => {
+  const SIZES = data(1, 2, 3), solid = { threeD: true } as const, deep: Chart['axes'] = [...AXES, { id: 's', type: 'series', crosses: 'c' }];
+  test.each<[string, Partial<Plot>, Partial<Chart>?]>([
+    ['line', { type: 'line' }], ['area', { type: 'area' }], ['pie', { type: 'pie' }], ['doughnut', { type: 'doughnut' }], ['pie of pie', { type: 'ofPie', second: 'pie' }], ['bar of pie', { type: 'ofPie', second: 'bar' }],
+    ['scatter', { type: 'scatter' }], ['bubble', { type: 'bubble' }], ['radar', { type: 'radar' }], ['filled radar', { type: 'radar', radarStyle: 'filled' }],
+    ['3-D columns', solid], ['3-D bars', { ...solid, horizontal: true }], ['cones', { ...solid, shape: 'cone' }], ['cylinders', { ...solid, shape: 'cylinder' }],
+    ['columns in depth', { ...solid, grouping: 'standard', axes: ['c', 'v', 's'] }, { axes: deep }], ['3-D lines', { ...solid, type: 'line', axes: ['c', 'v', 's'] }, { axes: deep }],
+    ['3-D areas', { ...solid, type: 'area' }], ['3-D pie', { ...solid, type: 'pie' }], ['surface', { ...solid, type: 'surface', axes: ['c', 'v', 's'] }, { axes: deep }],
+    ['wireframe', { ...solid, type: 'surface', wireframe: true, axes: ['c', 'v', 's'] }, { axes: deep }], ['contour', { type: 'surface', axes: ['c', 'v', 's'] }, { axes: deep }],
+    ['waterfall', { type: 'waterfall' }], ['treemap', { type: 'treemap' }], ['sunburst', { type: 'sunburst' }], ['histogram', { type: 'histogram' }], ['box and whisker', { type: 'boxWhisker' }], ['funnel', { type: 'funnel' }], ['map', { type: 'map' }],
+  ])('%s draws its series, inside of the chart', (_, plot, more) => {
+    const all = [series(0, 'Ann', plot.type === 'scatter' || plot.type === 'bubble' ? data(1, 2, 3) : NAMES, data(10, 20, 30), { sizes: SIZES }), series(1, 'Bob', NAMES, data(5, 15, 25), { sizes: SIZES })];
+    const layout = painted(chart(plot, all, more)), items = [...everyItem(layout.scene)];
+    const drawn = boundsOf(layout, { element: 'series', series: 0 });
+    expect(drawn.width).toBeGreaterThan(20);
+    expect(drawn.height).toBeGreaterThan(20);
+    for (const item of items.filter(({ type }) => type !== 'group')) {
+      const { x, y, width, height } = itemBounds(item);
+      expect(x > -30 && y > -30 && x + width < 430 && y + height < 330, JSON.stringify(item).slice(0, 200)).toBe(true);
+    }
+  });
+
+  test('and none fails without data, or without room', () => {
+    for (const type of ['bar', 'line', 'area', 'pie', 'doughnut', 'ofPie', 'scatter', 'bubble', 'radar', 'stock', 'surface', 'waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] as const) {
+      for (const threeD of [false, true]) {
+        for (const all of [[], [series(0, 'Ann', undefined, data())], [series(0, 'Ann', NAMES, data(null, null, null))], [series(0, 'Ann', NAMES, data(0, 0, 0))], [series(0, 'Ann', NAMES, data(-1, 5, 1e300))]]) {
+          for (const [width, height] of [[300, 200], [8, 5], [0, 0]] as const) expect(() => painted(chart({ type, ...(threeD && { threeD }) }, all, { legend: {} }), width, height), `${type} ${threeD} ${width}`).not.toThrow();
+        }
+      }
+    }
+  });
+});
+
+describe('what is at a point', () => {
+  const layout = painted(chart({}, undefined, { legend: {}, title: { font: { size: 14 } } }));
+  const middle = ({ x, y, width, height }: Rect): [number, number] => [x + width / 2, y + height / 2];
+  test('a column, the title, an axis, an entry of the legend, or only the chart', () => {
+    for (const element of [{ element: 'series', series: 1, point: 2 }, { element: 'title' }, { element: 'axis', axis: 'c' }, { element: 'legendEntry', entry: 1 }] satisfies ChartElement[]) {
+      expect(hitTest(layout, ...middle(boundsOf(layout, element)))).toEqual(element);
+    }
+    expect(hitTest(layout, 2, 2)).toEqual({ element: 'chart' });
+    expect(hitTest(layout, -20, -20)).toBeUndefined();
+  });
+  test('a series is found as a whole, too', () => {
+    const { x, width } = boundsOf(layout, { element: 'series', series: 0 });
+    expect(x).toBeCloseTo(bar(layout, 0, 0).x);
+    expect(x + width).toBeCloseTo(bar(layout, 0, 2).x + bar(layout, 0, 2).width);
+  });
+});
+
+test('shapes on a chart are where their corners say', () => {
+  const layout = painted(chart({}, undefined, { shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { type: 'shape', id: '1', geometry: { type: 'preset', name: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as never }] }));
+  const { x, y, width, height } = boundsOf(layout, { element: 'shape', shape: 0 });
+  expect([x, y, width, height].map(Math.round)).toEqual([100, 150, 200, 150]);
+});

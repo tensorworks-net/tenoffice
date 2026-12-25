@@ -21,7 +21,7 @@ export interface Formula {
   wanted?: Area;                           // what it would fill if other cells were not in the way
 }
 
-export interface RangeNode {
+interface RangeNode {
   readonly area: Area;
   readonly dependents: Set<Formula>;
   pending: number;                         // how many of its cells are still to be calculated

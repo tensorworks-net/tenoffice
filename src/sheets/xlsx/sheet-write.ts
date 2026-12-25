@@ -1,0 +1,119 @@
+// One sheet with the parts that belong to it, into a package.
+import type { Drawing } from '../../core/drawing/model.ts';
+import { forPart, relateMedia, type WriteContext } from '../../core/drawing/ooxml/context.ts';
+import { ShapeNumbers } from '../../core/drawing/ooxml/ids.ts';
+import { attribute, child, decodeXml, isElement, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
+import { parseRange, rangeName } from '../refs.ts';
+import type { PivotTable, Sheet } from '../model.ts';
+import type { CellSource } from './cells.ts';
+import { parseVml, writeBoxes, writeNotes, writeThreads, writeVml } from './comments.ts';
+import { CONDITIONS, writeConditions } from './conditions.ts';
+import { writeSheetDrawings } from './drawings.ts';
+import { mergeExtra, ORDER, sorted, writeExtensions } from './extra.ts';
+import { escape, writeColor } from './fields.ts';
+import { writeFilter, writeSort } from './filters.ts';
+import { SHEETS, sheetPart, tablePart, THREADS_URI, TYPES } from './names.ts';
+import { fitsPage, writePage } from './page.ts';
+import { writePivotTable } from './pivots.ts';
+import { SPARKLINES, writeSparklines } from './sparklines.ts';
+import type { StyleWriter } from './styles.ts';
+import { writeTable } from './tables.ts';
+import { writeValidations } from './validations.ts';
+import { writeColumns, writeIgnoredErrors, writeProtectedRanges, writeProtection, writeView } from './view.ts';
+import type { PartTarget } from './write.ts';
+
+export interface SheetWriteContext {
+  readonly target: PartTarget;
+  readonly drawing: WriteContext;
+  readonly styles: StyleWriter;
+  readonly cells: Omit<CellSource, 'grid' | 'tableAt'>;
+  readonly number: number;                                     // of the sheet, for the names of its part
+  readonly index: number;                                      // of the sheet, for the names of the others
+  readonly isActive: boolean;
+  readonly tableNumber: (id: string) => number;
+  readonly pivot: (pivot: PivotTable) => { readonly cacheId: number; readonly cachePart: string; readonly part: string } | undefined;
+  readonly restore: (extra: string | undefined, source: string) => XmlElement | undefined;
+}
+
+export function writeSheet(sheet: Sheet, context: SheetWriteContext): void {
+  const { target, styles, number, index, restore } = context, type = sheet.type ?? 'worksheet', { root } = SHEETS[type], { package: file } = context.drawing;
+  const part = sheetPart(type, number, target.extension), drawing = forPart(context.drawing, part), differential = (format: Parameters<StyleWriter['differential']>[0]): number => styles.differential(format);
+  const { grid, filter, defaults, page, comments = [], drawings = [], tables = [] } = sheet, kept = restore(sheet.extra, part);
+
+  const relate = (name: string, kind: string, contentType: string, element: XmlElement, uri?: string): string => {
+    target.put(file, name, contentType, element);
+    return file.relate(part, kind, name, uri ? { uri } : {});
+  };
+  const conditions = writeConditions(sheet.conditions, number, differential), extensions = writeExtensions([[CONDITIONS, conditions.extension], [SPARKLINES, writeSparklines(sheet.sparklines)]]);
+  const isFiltered = Object.values(filter?.columns ?? {}).some((column) => column.type !== 'none');
+  const outline = { summaryBelow: sheet.outline?.summaryBelow === false ? false : undefined, summaryRight: sheet.outline?.summaryRight === false ? false : undefined };
+  const properties = xml('x:sheetPr', { codeName: sheet.code, filterMode: isFiltered || undefined }, writeColor(sheet.tabColor, 'x:tabColor'),
+    sheet.outline && xml('x:outlinePr', outline), fitsPage(page) && xml('x:pageSetUpPr', { fitToPage: true }));
+
+  const drawingId = drawings.length ? writeDrawings() : undefined, vmlId = writeVmlPart();
+  if (comments.length) relate(`/xl/comments${index}.${target.extension}`, 'comments', TYPES.comments, writeNotes(comments));
+  const threads = comments.filter(({ threaded }) => threaded);
+  if (threads.length) {
+    const name = `/xl/threadedComments/threadedComment${index}.xml`;
+    file.set(name, TYPES.threads, writeXml(writeThreads(threads), { prefix: 'xltc' }));
+    file.relate(part, 'threadedComment', name, { uri: THREADS_URI });
+  }
+  const tableIds = tables.map((table) => {
+    const id = context.tableNumber(table.id);
+    return relate(tablePart(id, target.extension), 'table', TYPES.table, writeTable(table, id, differential, restore(table.extra, tablePart(id, target.extension))));
+  });
+  for (const pivot of sheet.pivots ?? []) {
+    const place = context.pivot(pivot), element = place && writePivotTable(pivot, place.cacheId, restore(pivot.xml, place.part));
+    if (!place || !element) continue;
+    relate(place.part, 'pivotTable', TYPES.pivotTable, element);
+    file.relate(place.part, 'pivotCacheDefinition', place.cachePart);
+  }
+  const links = (sheet.links ?? []).map(({ range, link: { url, anchor, tooltip }, text }) => xml('x:hyperlink', {
+    ref: range, 'r:id': url === undefined ? undefined : file.relate(part, 'hyperlink', url, { external: true }), location: anchor && escape(anchor), tooltip: tooltip && escape(tooltip), display: text && escape(text),
+  }));
+  const picture = relateMedia(sheet.background, drawing), used = grid.used;
+
+  const element = xml(root, null,
+    (Object.keys(properties.attributes).length > 0 || properties.children.length > 0) && properties,
+    xml('x:dimension', { ref: used ? rangeName(used) : 'A1' }), writeView(sheet, context.isActive), writeColumns(grid, defaults, (format) => styles.format(format)), xml('x:sheetData'),
+    writeProtection(sheet.protection), writeProtectedRanges(sheet.protectedRanges), writeFilter(filter, differential), writeSort(sheet.sort, differential),
+    sheet.merges && sheet.merges.length > 0 && xml('x:mergeCells', { count: sheet.merges.length }, sheet.merges.map((ref) => xml('x:mergeCell', { ref }))),
+    conditions.elements, writeValidations(sheet.validations), links.length > 0 && xml('x:hyperlinks', null, links), writePage(page, root), writeIgnoredErrors(sheet.ignoredErrors),
+    drawingId !== undefined && xml('x:drawing', { 'r:id': drawingId }), picture !== undefined && xml('x:picture', { 'r:id': picture }),
+    tableIds.length > 0 && xml('x:tableParts', { count: tableIds.length }, tableIds.map((id) => xml('x:tablePart', { 'r:id': id }))), extensions);
+  // What a kind of sheet cannot have is left out: a chart has no cells
+  const allowed = { ...element, children: element.children.filter((node) => isElement(node) && ORDER[root]!.includes(node.name)) };
+  const merged = mergeExtra(allowed, kept), whole = vmlId === undefined ? merged : { ...merged, children: [...merged.children.filter((node) => !isElement(node) || node.name !== 'x:legacyDrawing'), xml('x:legacyDrawing', { 'r:id': vmlId })] };
+  target.sheet(file, part, TYPES[type], sorted(whole), { ...context.cells, grid, tableAt: tableFinder(tables) });
+
+  function writeDrawings(): string {
+    const name = `/xl/drawings/drawing${index}.xml`, ids = new ShapeNumbers(allIds(drawings.map((one) => one.drawing)));
+    file.set(name, TYPES.drawing, ''); // takes the name: the charts are written first
+    file.set(name, TYPES.drawing, writeXml(writeSheetDrawings(drawings, { ...forPart(drawing, name), ids })));
+    return file.relate(part, 'drawing', name);
+  }
+
+  // The boxes of notes, together with other things of VML that the file had: they are in one part.
+  function writeVmlPart(): string | undefined {
+    const before = file.relationship(part, attribute(child(child(kept, root), 'x:legacyDrawing'), 'r:id'))?.target;
+    if (!comments.length && before === undefined) return undefined;
+    const data = before === undefined ? undefined : file.data(before), old = data && parseVml(decodeXml(data));
+    if (before !== undefined && (!old || !comments.length)) return file.relate(part, 'vmlDrawing', before);
+    const name = before ?? `/xl/drawings/vmlDrawing${index}.vml`;
+    file.set(name, TYPES.vml, writeVml(writeBoxes(comments, old, number)));
+    return file.relate(part, 'vmlDrawing', name);
+  }
+}
+
+function* allIds(drawings: readonly Drawing[]): Generator<string> {
+  for (const drawing of drawings) {
+    if (drawing.id) yield drawing.id;
+    if ('children' in drawing) yield* allIds(drawing.children);
+  }
+}
+
+function tableFinder(tables: NonNullable<Sheet['tables']>): (row: number, column: number) => string | undefined {
+  const places = tables.flatMap(({ name, range }) => { const place = parseRange(range); return place ? [{ name, place }] : []; });
+  return (row, column) => places.find(({ place }) => row >= place.top && row <= place.bottom && column >= place.left && column <= place.right)?.name;
+}
+

@@ -2,15 +2,17 @@
 // application, then `layoutParagraph` breaks the text into lines, `paintLines` draws them, and the functions of
 // layout/caret.ts go between offsets and places. All lengths are points.
 import type { FontMetrics, Fonts } from '../fonts/fonts.ts';
-import type { Effect, Font, Paint, Rect, Scene } from '../paint/scene.ts';
+import type { Effect, Font, Paint, Rect, Scene, Stroke } from '../paint/scene.ts';
 import type { Alignment, BorderLine, FontNames, LineSpacing, TabStop, UnderlineStyle } from './properties.ts';
 import type { Embed } from './text.ts';
 
 export { layoutParagraph } from './layout/paragraph.ts';
+export { contentWidth, type ContentWidth } from './layout/width.ts';
 export { paintLines } from './layout/paint.ts';
 export { caretAt, lineAt, moveVisually, offsetAt, selectionRects, type Caret, type TextPoint } from './layout/caret.ts';
 export { nextLetter, nextWord, previousLetter, previousWord, wordAt } from './layout/words.ts';
-export { blockCaretAt, blockOffsetAt, blockSelectionRects, layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type BlockPart } from './layout/block.ts';
+export { blockCaretAt, blockOffsetAt, blockSelectionRects, layoutBlock, paintBlock, type BlockLayout, type BlockOptions,
+  type BlockParagraph, type BlockPart } from './layout/block.ts';
 
 // Formatting with nothing left to inherit or look up. Fonts are names, colors are paint.
 export interface TextStyle {
@@ -22,7 +24,9 @@ export interface TextStyle {
   readonly boldComplex?: boolean;
   readonly italicComplex?: boolean;
   readonly fill: Paint;
-  readonly stroke?: { readonly paint: Paint; readonly width: number };
+  // instead of `fill` for the letters, where it begins anew with each line, as gradients do
+  readonly fillAt?: (place: Rect) => Paint;
+  readonly stroke?: Stroke;
   readonly underline?: { readonly style: UnderlineStyle; readonly paint?: Paint };
   readonly strike?: 'single' | 'double';
   readonly background?: Paint;             // highlight or shading
@@ -37,14 +41,15 @@ export interface TextStyle {
   readonly complex?: boolean;
   readonly language?: string;
   readonly emphasis?: string;
-  readonly effects?: readonly Effect[];
+  readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };
 }
 
 export type LayoutInline =
   | { readonly text: string; readonly style: TextStyle; readonly hidden?: boolean } // hidden: not shown, but counted
   // An object that takes up room in the line. It stands on the baseline, `descent` below it. Its scene starts at its top left.
-  | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number; readonly scene?: Scene }
+  | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number;
+    readonly scene?: Scene }
   // Text that is not in the document and counts as the one object it comes from: a field's result, a note's number.
   | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string }
   // A tab that goes to a place of its own, whatever the tab stops: Word's w:ptab. `at` is from the edge of the text area.
@@ -68,6 +73,7 @@ export interface LayoutParagraph {
   readonly wrap?: boolean;                 // false: one line, however long
   readonly eastAsianLineBreak?: boolean;   // default true
   readonly hangingPunctuation?: boolean;
+  readonly compressPunctuation?: boolean;  // full-width punctuation next to other gives up the empty half between them
   readonly autoSpaceLatin?: boolean;
   readonly autoSpaceNumbers?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
@@ -92,7 +98,7 @@ export interface LineCompatibility {
   // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below.
   // 'slides': multiples move the baseline down. 'cells': whole pixels.
   readonly lineHeight?: 'word' | 'slides' | 'cells';
-  readonly trailingSpaces?: 'hang' | 'count'; // at the end of a line: outside of it (default), or part of its width
+  readonly trailingSpaces?: 'hang' | 'count'; // at the end of a paragraph: outside of its line (default), or part of its width
   readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
   readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
   readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
@@ -113,8 +119,10 @@ export interface LayoutOptions {
   readonly width: number;                  // of the text area, which indents and tab stops are measured in
   readonly region?: LineRegion;
   readonly top?: number;                   // where the first line goes, for the region
-  readonly from?: number;                  // lay out only from this offset, the start of a line: the rest of a paragraph on the next page
-  readonly vertical?: 'eastAsian' | 'stacked'; // the line will be turned to run down: letters of East Asia (or all) stand upright in it
+  // lay out only from this offset, the start of a line: the rest of a paragraph on the next page
+  readonly from?: number;
+  // the line will be turned to run down: letters of East Asia (or all) stand upright in it
+  readonly vertical?: 'eastAsian' | 'stacked';
 }
 
 export interface ParagraphLayout {
@@ -143,7 +151,8 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly end: number;
   readonly style: TextStyle;
   readonly baseline: number;               // from the line's top, with super- and subscript applied
-  readonly text?: string;                  // as shown, capitals and symbols applied: one for each in the document, or any number for a single one
+  // as shown, capitals and symbols applied: one for each in the document, or any number for a single one
+  readonly text?: string;
   readonly font?: Font;                    // what it is set in, at the size it finally has
   readonly metrics?: FontMetrics;
   readonly rtl?: boolean;
@@ -151,6 +160,7 @@ export interface Fragment extends Rect {   // x is from the edge of the text are
   readonly wordSpacing?: number;           // extra per space, from justification
   readonly features?: readonly string[];
   readonly upright?: boolean;              // in a line that runs down: each letter is turned back
+  readonly letterWidths?: readonly number[]; // how wide each of those is by itself, for centering it
   readonly leader?: { readonly text: string; readonly width: number }; // the dots of a tab, which end where it ends
   readonly bar?: boolean;                  // a bar tab: a line from top to bottom at x
   readonly embed?: Embed;

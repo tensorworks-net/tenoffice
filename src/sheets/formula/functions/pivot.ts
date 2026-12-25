@@ -2,7 +2,8 @@
 // and the row whose heads name all that was asked for.
 import type { At } from '../signature.ts';
 import { sameText, toText } from '../coerce.ts';
-import { intersect, Matrix, REF, type Reference, type Value } from '../values.ts';
+import type { CellRange } from '../../grid.ts';
+import { type Area, intersect, Matrix, REF, type Reference, type Value } from '../values.ts';
 import { parseRange } from '../../refs.ts';
 
 export function pivotData(at: At, field: Value, { areas: [place] }: Reference, pairs: readonly Value[]): Value {
@@ -11,14 +12,39 @@ export function pivotData(at: At, field: Value, { areas: [place] }: Reference, p
     const area = parseRange(range);
     return area && intersect({ sheet: place!.sheet, ...area }, place!);
   });
-  const area = pivot && parseRange(pivot.range);
-  if (!area || pairs.length % 2) return REF;
-  const cells = at.book.matrix({ sheet: place!.sheet, ...area });
+  if (!place || pairs.length % 2) return REF;
+  const area = (pivot && parseRange(pivot.range)) ?? regionAround(at, place);
+  const cells = at.book.matrix({ sheet: place.sheet, ...area });
   const items = pairs.filter((_, i) => i % 2 === 1).map(textOf);
   const wanted = textOf(field);
-  const data = pivot.dataFields ?? [];
+  const data = pivot?.dataFields ?? [];
   const names = data.map((one) => one.name ?? '').filter((name) => sameText(name, wanted) || name.toLowerCase().endsWith(` ${wanted.toLowerCase()}`));
-  return find(cells, items, data.length > 1 ? names : []) ?? REF;
+  const isNamed = data.length > 1 || (!pivot && wanted !== '' && cells.values.some((value) => typeof value === 'string' && sameText(value, wanted)));
+  return find(cells, items, !isNamed ? [] : names.length ? names : [wanted]) ?? REF;
+}
+
+// Not every reader knows of pivot tables. What stands together with the cell will be the one that is meant, as far as it
+// has no formulas.
+function regionAround(at: At, { sheet, top, left, bottom, right }: Area): CellRange {
+  const isEmpty = (t: number, l: number, b: number, r: number): boolean => {
+    for (let row = t; row <= b; row++) {
+      for (let column = l; column <= r; column++) if (at.book.formulaAt(sheet, row, column) === undefined && (at.book.read(sheet, row, column) ?? '') !== '') return false;
+    }
+    return true;
+  };
+  for (;;) {
+    if (!isEmpty(bottom + 1, Math.max(0, left - 1), bottom + 1, right + 1)) bottom++;
+    else if (!isEmpty(Math.max(0, top - 1), right + 1, bottom + 1, right + 1)) right++;
+    else if (top > 0 && !isEmpty(top - 1, Math.max(0, left - 1), top - 1, right + 1)) top--;
+    else if (left > 0 && !isEmpty(Math.max(0, top - 1), left - 1, bottom + 1, left - 1)) left--;
+    else return { top, left, bottom, right };
+  }
+}
+
+// The older way to ask: GETPIVOTDATA(A3,"Sum of Sales North 'New York'"), or 'Region[North]' as LibreOffice does.
+export function pivotDataByText(at: At, where: Reference, text: Value): Value {
+  const items = [...textOf(text).matchAll(/'((?:[^']|'')*)'|[^\s'[\]]*\[([^\]]*)\]|([^\s'[\]]+)/g)].map(([, quoted, item, word]) => quoted?.replaceAll("''", "'") ?? item ?? word!);
+  return pivotData(at, null, where, items.flatMap((item) => [null, item]));
 }
 
 const textOf = (value: Value | undefined): string => String(toText(value ?? null));
@@ -51,7 +77,7 @@ function find(cells: Matrix, items: readonly string[], fields: readonly string[]
   return best?.value;
 }
 const firstNumberRow = (cells: Matrix): number => {
-  for (let row = 0; row < cells.rows; row++) if (typeof cells.at(row, cells.columns - 1) === 'number') return row;
+  for (let row = 0; row < cells.rows; row++) if (firstNumberColumn(cells, row) > 0) return row;
   return -1;
 };
 const firstNumberColumn = (cells: Matrix, row: number): number => {

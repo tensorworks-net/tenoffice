@@ -1,0 +1,221 @@
+// The shapes of a slide, a master or a page of notes, with their text, their links and what they show.
+import type { ArtProps, ArtShape, ArtHost } from '../../core/ole/art/index.ts';
+import type { Warning } from '../../core/document/document.ts';
+import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
+import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
+import type { Drawing, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
+import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
+import { isParagraph, paragraph } from '../../core/text/text.ts';
+import type { Background } from '../model.ts';
+import { readBackground } from '../pptx/read.ts';
+import { readClient, readAnchor, type Client } from './client.ts';
+import { markText, type Footers } from './footers.ts';
+import { mergeText } from './merge.ts';
+import { T } from './names.ts';
+import { readAction, type Objects, type Places } from './objects.ts';
+import { recolor } from './recolor.ts';
+import type { Scheme } from './scheme.ts';
+import { asListStyle, difference, levelsOf, type Styles } from './styles.ts';
+import { mergeTable, readTable } from './tables.ts';
+import { readBody, type Body, type Ruler } from './text.ts';
+import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type StyleContext } from './text-style.ts';
+import { readChart } from './chart.ts';
+
+// What holds in all of the presentation.
+export interface Deck {
+  readonly pictures: ArtPictures;
+  readonly defaults: ArtProps;             // of shapes
+  readonly style: StyleContext;
+  readonly text: PptLevel;                 // the defaults of the document
+  readonly environment: Styles;
+  readonly defaultText: ListStyle;         // of text that is in no placeholder
+  readonly objects: Objects;
+  readonly places: Places;
+  readonly warn: (warning: Warning) => void;
+}
+
+// What the shapes are on.
+export interface Page {
+  readonly kind: 'slide' | 'layout' | 'master' | 'notes' | 'notesMaster' | 'handoutMaster';
+  readonly styles: Styles;                 // of the master
+  readonly scheme: Scheme;
+  readonly footers?: Footers | undefined;
+  readonly number?: number;
+  // The outline: for each text that a shape takes from there its records, and the formatting that later versions add.
+  readonly outline?: readonly OutlineText[];
+  // Which placeholder this is on the layout; what its text looks like there, which undefined leaves open.
+  place?(placeholder: Placed): Placeholder;
+  inherited?(placeholder: Placeholder): ListStyle | undefined;
+  master?(id: number): ArtProps | undefined;
+}
+
+// `id` is what the shape is called on the layout, `known` what its DrawingML says.
+export interface Placed { readonly position: number; readonly kind: Omit<Placeholder, 'index'>; readonly id?: number | undefined; readonly known?: Placeholder | undefined }
+
+export interface OutlineText { readonly records: readonly OleRecord[]; readonly nine?: OleRecord; readonly ten?: OleRecord }
+
+export interface PageShapes {
+  readonly shapes: readonly Drawing[];
+  readonly background?: Background;
+  readonly ids: ReadonlyMap<number, string>;                   // what the shapes with these numbers are called here
+  readonly clients: ReadonlyMap<string, Client>;               // by these ids
+  readonly props: ReadonlyMap<number, ArtProps>;               // for shapes made from these
+  readonly texts: ReadonlyMap<string, Body>;
+}
+
+const NOTHING: ArtDrawing = { shapes: [], connections: [] };
+
+export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Deck): PageShapes {
+  const drawing = findRecord(list, T.Drawing), container = drawing && records(drawing)[0];
+  const art = container ? readShapes(container, deck.warn) : NOTHING;
+  const ids = new Map<number, string>(), clients = new Map<ArtShape, Client>(), byId = new Map<string, Client>(), props = new Map<number, ArtProps>(), texts = new Map<string, Body>();
+  const clientOf = (shape: ArtShape): Client => {
+    let client = clients.get(shape);
+    if (!client) clients.set(shape, client = readClient(shape));
+    return client;
+  };
+  const host: ArtHost = {
+    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor,
+    id: (shape) => String(clientOf(shape).id ?? shape.id),
+    master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
+    inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
+    finish: (drawn, shape) => {
+      const client = clientOf(shape);
+      ids.set(shape.id, drawn.id);
+      byId.set(drawn.id, client);
+      props.set(shape.id, shape.props);
+      return finish(drawn, shape, client, page, deck, texts);
+    },
+  };
+  // The document's defaults are for shapes: backgrounds do not have them.
+  const shapes = readDrawings(art, host), background = art.background && readPageBackground(art.background, { ...host, defaults: {} });
+  return { shapes, ...(background && { background }), ids, clients: byId, props, texts };
+}
+
+function readPageBackground(shape: ArtShape, host: ArtHost): Background | undefined {
+  const known = shape.props.metroBlob && openMetro(shape.props.metroBlob, host.pictures);
+  const read = known ? readBackground(known.root, known.context) : undefined;
+  if (read) return read;
+  const { fill } = readLook(shape, host);
+  return fill && fill.type !== 'none' ? { fill } : undefined;
+}
+
+function omit<T extends object, K extends keyof T>(value: T, ...names: readonly K[]): Omit<T, K> {
+  const result: Partial<T> = { ...value };
+  for (const name of names) delete result[name];
+  return result as Omit<T, K>;
+}
+
+// ---- one shape ----
+
+const TABLE = 1, RIGHT_TO_LEFT = 4;        // bits of tableProperties
+
+function finish(drawn: Drawing, shape: ArtShape, client: Client, page: Page, deck: Deck, texts: Map<string, Body>): Drawing {
+  const { objects, places } = deck;
+  const placeholder = client.placeholder && page.place ? page.place({ ...client.placeholder, id: client.id, known: drawn.placeholder }) : drawn.placeholder ?? client.placeholder?.kind;
+  const link = client.click && readAction(client.click, objects, places), hoverLink = client.hover && readAction(client.hover, objects, places);
+  const common: { placeholder?: Placeholder; link?: Hyperlink; hoverLink?: Hyperlink } = {
+    ...(placeholder && { placeholder }), ...((link ?? drawn.link) && { link: link ?? drawn.link! }), ...((hoverLink ?? drawn.hoverLink) && { hoverLink: hoverLink ?? drawn.hoverLink! }),
+  };
+  const table = shape.children && (drawn.type === 'table' || (shape.props.tableProperties ?? 0) & TABLE) ? tableOf(drawn, shape, page, deck) : undefined;
+  if (table) return { ...table, ...common };
+  if (drawn.type === 'shape') {
+    const read = readText(drawn, client, placeholder, page, deck, texts), withText = placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;
+    return client.object === undefined ? { ...withText, ...common } : { ...showing(withText, client.object, deck), ...common };
+  }
+  if (drawn.type === 'picture') {
+    const changed = client.recolor ? recolor(drawn, client.recolor, page.scheme, deck.pictures) : drawn;
+    return { ...(client.object === undefined ? changed : showing(changed, client.object, deck)), ...common };
+  }
+  if (drawn.type === 'object' && client.object !== undefined) {
+    const { data } = objects.embedded.get(client.object) ?? {};
+    return { ...drawn, ...(!drawn.data && data && { data }), ...common };
+  }
+  return { ...drawn, ...common };
+}
+
+// The children stand beside a table that was read from DrawingML, and are the group when it was not.
+function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawing | undefined {
+  const group = drawn.type === 'group' ? drawn : cellsOf(shape, page, deck), rtl = ((shape.props.tableProperties ?? 0) & RIGHT_TO_LEFT) !== 0;
+  const table = group && readTable(group, rtl);
+  if (drawn.type === 'table') return { ...drawn, table: mergeTable(drawn.table, table) };
+  if (!table) return undefined;
+  return { ...omit(group!, 'type', 'inner', 'children', 'fill', 'effects'), type: 'table', table };
+}
+
+function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
+  const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
+  const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
+    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor,
+    finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
+  });
+  return group?.type === 'group' ? group : undefined;
+}
+
+// ---- text ----
+
+function readText(drawn: Shape, client: Client, placeholder: Placeholder | undefined, page: Page, deck: Deck, texts: Map<string, Body>): Shape {
+  const reference = findRecord(client.text, T.OutlineTextRef), index = reference?.data[0], outline = index === undefined ? undefined : page.outline?.[index];
+  const nine = client.nine ?? outline?.nine, ten = client.ten ?? outline?.ten, styles = new Map<number, readonly PptLevel[]>();
+  const stylesOf = (kind: number): readonly PptLevel[] => {
+    let levels = styles.get(kind);
+    if (!levels) styles.set(kind, levels = levelsOf(kind, page.styles, deck.environment, deck.text));
+    return levels;
+  };
+  const from = outline?.records.length ? [...client.text.filter(({ type }) => type === T.TextRuler), ...outline.records] : client.text;
+  const body = readBody(from, {
+    ...deck.style, nine, ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
+    link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number),
+  });
+  if (!body) return drawn.text && !client.text.length && !placeholder ? drawn : { ...drawn, ...(drawn.text && { text: { blocks: [] } }) };
+  texts.set(drawn.id, body);
+  const merged = drawn.text && mergeText(drawn.text, body.text);
+  if (merged) return { ...drawn, text: merged };
+  const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
+  return { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
+}
+
+// On masters the formatting of dates, footers and numbers is in their text, and slides have it from there. So it is with
+// all that is on the title master.
+const isPattern = ({ type }: Placeholder, { kind }: Page): boolean =>
+  (kind === 'layout' || ((kind === 'master' || kind === 'notesMaster' || kind === 'handoutMaster') && ['date', 'footer', 'header', 'slideNumber'].includes(type)));
+
+function asPattern(shape: Shape): Shape {
+  const levels: (TextLevel | undefined)[] = [], blocks = (shape.text?.blocks ?? []).map((block) => {
+    if (!isParagraph(block)) return block;
+    const { level = 0, ...props } = block.props, first = block.content[0]?.props ?? block.mark ?? {}, plain = ({ language, languageEastAsian, link }: CharacterProps): CharacterProps => ({
+      ...(language && { language }), ...(languageEastAsian && { languageEastAsian }), ...(link && { link }),
+    });
+    if (!levels[level]) levels[level] = { paragraph: props, character: omit(first, 'language', 'languageEastAsian', 'link') };
+    return paragraph(block.content.map((inline) => ({ ...inline, props: plain(inline.props) })), level ? { level } : {}, block.mark && plain(block.mark));
+  });
+  const from = shape.listStyle?.levels ?? [], all = Array.from({ length: Math.max(levels.length, from.length) }, (_, i) => overLevel(from[i], levels[i]));
+  return all.some((level) => Object.keys(level).length) ? { ...shape, listStyle: { levels: all }, text: { blocks } } : shape;
+}
+
+// What the text looks like by its kind, with the indents of its ruler, where it would not look so by itself.
+function styleOf(levels: readonly PptLevel[], ruler: Ruler | undefined, inherited: ListStyle | undefined): ListStyle | undefined {
+  if (inherited) return difference(asListStyle(ruler ? levels.map((level, i) => ({ ...level, paragraph: overPpt(level.paragraph, ruler[i] ?? { props: {} }) })) : levels), inherited);
+  return ruler && { levels: ruler.map((paragraph, i) => ({ paragraph: settle(paragraph, levels[i]?.paragraph) })) };
+}
+
+// ---- objects and media ----
+
+function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
+  const media = deck.objects.media.get(number), object = deck.objects.embedded.get(number);
+  if (media) {
+    const playback = omit(media, 'loop', 'rewind');
+    if (drawn.type === 'picture') return { ...drawn, media: { ...playback, ...drawn.media } };
+    return { ...omit(drawn, 'type', 'text', 'body', 'listStyle', 'connector', 'textBox'), type: 'picture', image: { type: 'image' }, media: playback };
+  }
+  if (!object || drawn.type !== 'picture') return drawn;
+  const { image, geometry, fill, line, effects, style, scene3d, blackWhite } = drawn;
+  const rest = omit(drawn, 'type', 'image', 'geometry', 'fill', 'line', 'effects', 'style', 'scene3d', 'blackWhite', 'media');
+  const look = { ...(geometry && { geometry }), ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }), ...(style && { style }), ...(scene3d && { scene3d }), ...(blackWhite && { blackWhite }) };
+  const chart = object.storage && readChart(object.program ?? '', object.storage), shown = image.media !== undefined || image.url !== undefined;
+  if (chart && !shown) return { ...rest, type: 'chart', chart };
+  return {
+    ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }),
+    ...(shown && { image }), ...(Object.keys(look).length && { look }), ...(chart && { chart }),
+  } satisfies ObjectFrame;
+}

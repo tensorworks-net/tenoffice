@@ -44,7 +44,7 @@ function linearScale(given: Axis, data: Range | undefined, options: ValueScaleOp
     for (const unit of units((limits.max - limits.min) / 100)) {
       major = unit;
       range = rounded(axis, limits, unit);
-      if (options.fits(multiples(range, unit, axis.min))) break;
+      if (unit >= limits.max - limits.min || options.fits(multiples(range, unit, axis.min))) break; // a larger one would only waste the space
     }
   } else if ((range.max - range.min) / major > MOST_TICKS) major = (range.max - range.min) / MOST_TICKS;
   const minor = axis.minorUnit && axis.minorUnit > 0 && (range.max - range.min) / axis.minorUnit <= MOST_TICKS ? axis.minorUnit : major / 5;
@@ -65,10 +65,11 @@ function wanted(axis: Axis, data: Range | undefined, { tight, percent }: ValueSc
     else if (high < 0) high = 0;
     else high = 1;
   }
-  const room = tight || percent ? 0 : (high - low) / 20;
+  // A twentieth of the range away from zero. Towards it all the way, unless the data is within a sixth of its ends: then half the range.
+  const span = high - low, room = tight || percent ? 0 : span / 20;
   let min = low, max = high;
-  if (axis.min === undefined) min = low >= 0 && (high - low) > high / 6 ? 0 : low < 0 || low - room > 0 ? low - room : 0;
-  if (axis.max === undefined) max = high <= 0 && (high - low) > -low / 6 ? 0 : high > 0 || high + room < 0 ? high + room : 0;
+  if (axis.min === undefined) min = low < 0 ? low - room : span > high / 6 ? 0 : Math.max(low - span / 2, 0);
+  if (axis.max === undefined) max = high > 0 ? high + room : span > -low / 6 ? 0 : Math.min(high + span / 2, 0);
   if (max > min) return { min, max };
   // Limits that leave nothing: a set one wins, and the other makes room.
   return axis.min === undefined && axis.max !== undefined ? { min: max - (Math.abs(max) || 1), max } : { min, max: min + (Math.abs(min) || 1) };
@@ -177,8 +178,8 @@ const STEPS: Readonly<Record<TimeUnit, readonly number[]>> = {
 const UNITS: readonly TimeUnit[] = ['days', 'months', 'years'];
 
 export function dateScale(axis: Axis, { dates, between, date1904 = false, fits }: DateScaleOptions): Scale {
-  const known = dates.filter(Number.isFinite);
-  const first = axis.min ?? least(known) ?? 1, last = Math.max(axis.max ?? most(known) ?? first, first);
+  const known = dates.filter(Number.isFinite), range = rangeOf(known);
+  const first = axis.min ?? range?.min ?? 1, last = Math.max(axis.max ?? range?.max ?? first, first);
   const base = axis.baseTimeUnit ?? smallestUnit(known, date1904);
   // A date's place, counted in base units from the axis' first.
   const count = (serial: number): number => {
@@ -231,14 +232,11 @@ function smallestUnit(dates: readonly number[], date1904: boolean): TimeUnit {
   return distinct(months) ? 'months' : 'days';
 }
 
-export function least(values: Iterable<number>): number | undefined {
-  let result: number | undefined;
-  for (const value of values) if (result === undefined || value < result) result = value;
-  return result;
-}
-
-export function most(values: Iterable<number>): number | undefined {
-  let result: number | undefined;
-  for (const value of values) if (result === undefined || value > result) result = value;
-  return result;
+export function rangeOf(values: Iterable<number>): Range | undefined {
+  let min = Infinity, max = -Infinity;
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return min <= max ? { min, max } : undefined;
 }

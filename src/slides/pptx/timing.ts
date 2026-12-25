@@ -32,6 +32,8 @@ const TIME: AttributeTable<TimeNode> = {
   timeFilter: ['tmFilter', text],
   nodeType: ['nodeType', text],
   group: ['grpId', integer],
+  follows: ['masterRel', word('sameClick', 'lastClick', 'nextClick')],
+  afterEffect: ['afterEffect', flag],
 };
 const PRESET: AttributeTable<{ class: string; id: number; subtype: number }> = { class: ['presetClass', text], id: ['presetID', integer], subtype: ['presetSubtype', integer] };
 
@@ -43,7 +45,7 @@ const OWN: Readonly<Partial<Record<NodeType, AttributeTable<TimeNode>>>> = {
     valueType: ['valueType', renamed({ str: 'string', num: 'number', clr: 'color' } as const)],
   },
   color: { colorSpace: ['clrSpc', word('rgb', 'hsl')], direction: ['dir', renamed({ cw: 'clockwise', ccw: 'counterclockwise' } as const)] },
-  effect: { transition: ['transition', word('in', 'out', 'none')], effect: ['filter', text] },
+  effect: { transition: ['transition', word('in', 'out', 'none')], effect: ['filter', text], settings: ['prLst', text] },
   motion: { path: ['path', text], origin: ['origin', word('parent', 'layout')] },
 };
 // Their `from`, `to` and `by`, where they are attributes.
@@ -322,7 +324,7 @@ function writeTargetPart({ background, paragraphs, characters, part }: TimeTarge
   if (!part) return undefined;
   if ('shape' in part) return xml('p:subSp', { spid: shapeNumber(part.shape, context) });
   if ('diagram' in part) return xml('p:graphicEl', null, xml('a:dgm', { id: part.diagram, bldStep: part.step }));
-  return xml('p:graphicEl', null, xml('a:chart', { seriesIdx: part.series ?? -3, categoryIdx: part.category ?? -3, bldStep: part.step ?? 'gridLegend' }));
+  return xml('p:graphicEl', null, xml('a:chart', { seriesIdx: part.series, categoryIdx: part.category, bldStep: part.step ?? 'gridLegend' }));
 }
 
 // ---- builds ----

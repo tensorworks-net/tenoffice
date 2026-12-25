@@ -1,0 +1,112 @@
+// Text in charts: small blocks that are measured first, for everything makes room for them, and placed later, often
+// turned.
+import type { TextBody } from '../../drawing/model.ts';
+import { asListStyle, cascadeCharacter, shapeParagraphs, textStyle, type ParagraphOptions } from '../../drawing/paint/paragraphs.ts';
+import { layoutBlock, paintBlock, type BlockParagraph, type TextStyle } from '../../text/layout.ts';
+import { fontExtent } from '../../text/layout/height.ts';
+import type { Alignment, CharacterProps, ParagraphProps } from '../../text/properties.ts';
+import type { RichText } from '../../text/text.ts';
+import { rotation, multiply, translation, type Font, type Scene } from '../../paint/scene.ts';
+import type { TextLook } from '../model.ts';
+import type { Environment } from './environment.ts';
+
+export interface Label {
+  readonly width: number;
+  readonly height: number;
+  paint(x: number, y: number): Scene;      // with its top left there
+}
+
+export const EMPTY: Label = { width: 0, height: 0, paint: () => [] };
+
+// Layers of formatting, the weakest first.
+export const fontOf = (...layers: readonly (CharacterProps | undefined)[]): CharacterProps =>
+  cascadeCharacter(layers.map((layer) => layer && asListStyle(layer)), 0);
+
+const styles = new WeakMap<Environment, WeakMap<CharacterProps, TextStyle>>();
+
+export function styleOf(font: CharacterProps, environment: Environment): TextStyle {
+  let known = styles.get(environment);
+  if (!known) styles.set(environment, known = new WeakMap());
+  let style = known.get(font);
+  if (!style) known.set(font, style = textStyle(font, undefined, environment));
+  return style;
+}
+
+const UNLIMITED = 1e5;                     // points: layout does its sums with it, which infinity would spoil
+
+export interface LabelOptions {
+  readonly width?: number;                 // the most there is; longer lines break
+  readonly align?: Alignment;              // default center
+  readonly paragraph?: ParagraphProps;
+  readonly field?: ParagraphOptions['field'];
+  readonly stacked?: boolean;              // letters upright, one below the other
+}
+
+export function layoutLabel(text: string | RichText, font: CharacterProps, environment: Environment, options: LabelOptions = {}): Label {
+  if (text === '') return EMPTY;
+  const { align = 'center', paragraph, field, stacked } = options, width = Math.min(options.width ?? UNLIMITED, UNLIMITED);
+  const { fonts } = environment;
+  const paragraphs = typeof text === 'string'
+    ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align })
+    : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
+  if (stacked) {
+    const { width: across } = layoutBlock(paragraphs, { fonts, width: UNLIMITED, direction: 'stacked' }), block = layoutBlock(paragraphs, { fonts, width: across, direction: 'stacked' });
+    return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
+  }
+  // Measured from the left first: without a width there is nothing to center in.
+  let block = layoutBlock(paragraphs.map(toLeft), { fonts, width });
+  if (block.parts.length > 1 || block.parts.some(({ lines }) => lines.length > 1)) block = layoutBlock(paragraphs, { fonts, width: Math.ceil(block.width * 100) / 100 });
+  return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
+}
+
+const plain = (text: string, style: TextStyle, { align }: ParagraphProps): BlockParagraph[] => text.split('\n').map((line) => ({
+  paragraph: { inlines: [{ text: line, style }], mark: style, compatibility: { lineHeight: 'slides' }, ...(align && { align }) },
+}));
+
+const toLeft = ({ paragraph: { align: _, ...paragraph }, ...rest }: BlockParagraph): BlockParagraph => ({ ...rest, paragraph });
+
+// The width of a line of plain text, for deciding what fits without laying it out.
+export function textWidth(text: string, font: CharacterProps, environment: Environment): number {
+  const style = styleOf(font, environment);
+  const set: Font = { family: style.font.latin, size: style.size, ...(style.bold && { bold: true }), ...(style.italic && { italic: true }) };
+  return environment.fonts.width(text, set);
+}
+
+export function lineHeight(font: CharacterProps, environment: Environment): number {
+  const { font: { latin }, size, bold } = styleOf(font, environment);
+  const { ascent, descent } = fontExtent(environment.fonts.metrics({ family: latin, size, ...(bold && { bold }) }), 'slides');
+  return ascent + descent;
+}
+
+// ---- turned text ----
+
+const TURNS: Readonly<Record<string, number>> = { rotated90: 90, eastAsian: 90, rotated270: -90 };
+
+// Degrees clockwise, or undefined where the text's look leaves it to the chart.
+export function angleOf({ body }: TextLook | { readonly body?: TextBody } = {}): number | undefined {
+  if (!body) return undefined;
+  const turned = TURNS[body.direction ?? ''], { rotation: own } = body;
+  if (own === undefined || own <= -1000) return turned;
+  return (turned ?? 0) + own;
+}
+
+export const isStacked = ({ body }: TextLook = {}): boolean => body?.direction === 'stacked' || body?.direction === 'stackedRtl';
+
+export function turnedSize({ width, height }: Pick<Label, 'width' | 'height'>, degrees: number): { readonly width: number; readonly height: number } {
+  const angle = (degrees * Math.PI) / 180, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  return { width: width * cos + height * sin, height: width * sin + height * cos };
+}
+
+// Paints a label turned about one of its own points, given as fractions of its size, which goes to (x, y).
+export function paintTurned(label: Label, degrees: number, [across, down]: readonly [number, number], x: number, y: number): Scene {
+  if (!degrees) return label.paint(x - across * label.width, y - down * label.height);
+  const items = label.paint(-across * label.width, -down * label.height);
+  return items.length ? [{ type: 'group', items, transform: multiply(translation(x, y), rotation(degrees)) }] : [];
+}
+
+// The same label as a block that is turned already, about its middle.
+export function turned(label: Label, degrees: number): Label {
+  if (!degrees) return label;
+  const size = turnedSize(label, degrees);
+  return { ...size, paint: (x, y) => paintTurned(label, degrees, [0.5, 0.5], x + size.width / 2, y + size.height / 2) };
+}

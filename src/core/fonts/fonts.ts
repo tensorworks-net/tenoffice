@@ -4,6 +4,7 @@
 //
 // Layouts are remembered by the `Fonts` they were made with: when more fonts have loaded, make a new one.
 import type { Font } from '../paint/scene.ts';
+import type { FontFile, Glyph } from './font-file.ts';
 
 export interface Fonts {
   // How far the text advances, in points, without letter spacing. Characters the font does not have are measured in the
@@ -14,7 +15,20 @@ export interface Fonts {
   metrics(font: Font, text?: string): FontMetrics;
   // The family that is really used for a family a document names: 'Carlito' for 'Calibri' where Calibri is missing.
   resolve(family: string): string;
+  // Which glyphs show a text, for PDF: only fonts that come from files can tell. From left to right, a run for each font
+  // it takes.
+  shape?(text: string, font: Font, options?: TextOptions): readonly GlyphRun[];
 }
+
+export interface GlyphRun {
+  readonly face: FontFace;
+  readonly glyphs: readonly Glyph[];       // their clusters are places in the whole text
+  readonly bolder?: boolean;                  // the family has no bold, or no italic: whoever draws makes one up
+  readonly slanted?: boolean;
+}
+
+// A font file (font-file.ts), as far as PDF needs it. The same object each time, for it stands for the font in the file.
+export type FontFace = Pick<FontFile, 'kind' | 'names' | 'measures' | 'advance' | 'outline' | 'subset' | 'table'>;
 
 export interface TextOptions {
   readonly rtl?: boolean;
@@ -34,4 +48,6 @@ export interface FontMetrics {
   readonly strikePosition: number;      // of the line's middle, above the baseline
   readonly xHeight: number;
   readonly capHeight: number;
+  readonly wordGap?: number;            // the gap in Word, where that is not `lineGap`: it gives the fonts of East Asia more room
+  readonly size?: number;               // the font's: lines on slides go by it
 }

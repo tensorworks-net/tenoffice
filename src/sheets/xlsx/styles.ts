@@ -1,0 +1,247 @@
+// styles.xml. The file has lists of fonts, fills and borders, lists of cell formats that number them, and cells that number
+// the formats. A cell's format there says all of its look, and which style it came from; the model has only what differs.
+import { attribute, child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { INDEXED_COLORS } from '../../core/color-names.ts';
+import { formatOver, internFormat, NORMAL, resolveFormat, styleFormat } from '../format.ts';
+import type { CellFormat, NamedStyle, TableStyle, Workbook } from '../model.ts';
+import { builtinCode, builtinId } from '../number/builtin.ts';
+import { leftover, mergeExtra, sorted, type Known } from './extra.ts';
+import { escape, flag, integer, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
+import { readFont, writeFont } from './font.ts';
+import { PROTECTION, PROTECTION_IN_DIFFERENTIAL, readAlign, readBorders, readFill, writeAlign, writeBorders, writeFill } from './look.ts';
+
+type Part = NonNullable<NamedStyle['applies']>[number];
+// The attribute that says whether a style's part counts, and what of the format is meant.
+const PARTS: readonly (readonly [attribute: string, part: Part, keys: readonly (keyof CellFormat)[]])[] = [
+  ['applyNumberFormat', 'number', ['number']], ['applyFont', 'font', ['font']], ['applyFill', 'fill', ['fill']], ['applyBorder', 'borders', ['borders']],
+  ['applyAlignment', 'align', ['align']], ['applyProtection', 'protection', ['locked', 'formulaHidden']],
+];
+const STYLE: Fields<NamedStyle> = { builtin: ['builtinId', number], level: ['iLevel', integer], hidden: ['hidden', flag], custom: ['customBuiltin', flag] };
+const FLAGS: Fields<CellFormat> = { quotePrefix: ['quotePrefix', flag], pivotButton: ['pivotButton', flag] };
+
+export interface StyleSheet {
+  readonly styles: Readonly<Record<string, NamedStyle>>;
+  readonly formats: readonly (CellFormat | undefined)[];      // by the number that cells have
+  readonly differentials: readonly CellFormat[];
+  readonly tableStyles?: Readonly<Record<string, TableStyle>>;
+  readonly defaultTableStyle?: string;
+  readonly palette?: readonly string[];
+  readonly rest?: XmlElement;
+}
+
+// Of files that name none.
+const USUAL_FONT = internFormat({ font: { font: { latin: 'Calibri' }, size: 11, family: 2 } }).font!;
+
+const KNOWN: Known = {
+  children: {
+    'x:numFmts': true, 'x:fonts': true, 'x:fills': true, 'x:borders': true, 'x:cellStyleXfs': true, 'x:cellXfs': true, 'x:cellStyles': true, 'x:dxfs': true,
+    'x:tableStyles': { attributes: ['count', 'defaultTableStyle'], children: { 'x:tableStyle': true } },
+    'x:colors': { children: { 'x:indexedColors': true } },
+  },
+};
+
+const defined = <T extends object>(object: T): T => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
+
+export function readStyles(root: XmlElement | undefined): StyleSheet {
+  const all = (list: string, name: string): XmlElement[] => [...elements(child(root, list), name)];
+  const codes = new Map<number, string>();
+  for (const { attributes } of all('x:numFmts', 'x:numFmt')) if (attributes['formatCode'] !== undefined) codes.set(Number(attributes['numFmtId']), unescape(attributes['formatCode']));
+  const fonts = all('x:fonts', 'x:font').map((font) => readFont(font)), fills = all('x:fills', 'x:fill').map((fill) => readFill(fill));
+  const borders = all('x:borders', 'x:border').map(readBorders);
+
+  // All that a format says, as if there were no styles.
+  const readFormat = (xf: XmlElement): CellFormat => {
+    const { numFmtId, fontId, fillId, borderId } = xf.attributes, align = child(xf, 'x:alignment');
+    const id = Number(numFmtId ?? 0), code = codes.get(id) ?? builtinCode(id);
+    return defined<Partial<CellFormat>>({
+      number: code === undefined || code.toLowerCase() === 'general' ? undefined : code,
+      font: fonts[Number(fontId ?? 0)], fill: fills[Number(fillId ?? 0)], borders: borders[Number(borderId ?? 0)],
+      align: align && readAlign(align), ...readFields(child(xf, 'x:protection'), PROTECTION), ...readFields(xf, FLAGS),
+    } as CellFormat);
+  };
+
+  const looks = all('x:cellStyleXfs', 'x:xf'), styles: Record<string, NamedStyle> = {}, names: string[] = [];
+  for (const element of all('x:cellStyles', 'x:cellStyle')) {
+    const id = Number(attribute(element, 'xfId') ?? 0), look = looks[id];
+    const about = readFields(element, STYLE), name = about.builtin === 0 && !styles[NORMAL] ? NORMAL : unescape(attribute(element, 'name') ?? `Style ${id + 1}`);
+    if (look && !Object.hasOwn(styles, name)) styles[name] = { format: internFormat(clean(name === NORMAL ? readFormat(look) : applied(look))), ...about, ...appliesOf(look, name) };
+    if (Object.hasOwn(styles, name)) names[id] ??= name;
+  }
+  function applied(look: XmlElement): CellFormat {
+    const format = readFormat(look), { applies } = appliesOf(look, '');
+    if (!applies) return format;
+    const keys = PARTS.filter(([, part]) => applies.includes(part)).flatMap(([, , own]) => own);
+    return Object.fromEntries(Object.entries(format).filter(([key]) => (keys as string[]).includes(key))) as CellFormat;
+  }
+  if (!styles[NORMAL]) {
+    styles[NORMAL] = { format: internFormat(clean(looks[0] ? readFormat(looks[0]) : { font: fonts[0] ?? {} })), builtin: 0 };
+    names[0] ??= NORMAL;
+  }
+  const { format: normal } = styles[NORMAL];
+  if (!normal.font?.font || !normal.font.size) styles[NORMAL] = { ...styles[NORMAL], format: internFormat({ ...normal, font: { ...USUAL_FONT, ...normal.font } }) };
+
+  const bases = new Map<string, CellFormat>();
+  const formats = all('x:cellXfs', 'x:xf').map((xf) => {
+    const name = names[Number(attribute(xf, 'xfId') ?? 0)] ?? NORMAL;
+    let base = bases.get(name);
+    if (!base) bases.set(name, (base = styleFormat(styles, name)));
+    const own = formatOver(base, readFormat(xf)), format = name === NORMAL ? own : { style: name, ...own };
+    return Object.keys(format).length ? internFormat(format) : undefined;
+  });
+
+  const differentials = all('x:dxfs', 'x:dxf').map(readDifferential);
+  const tableStyles = all('x:tableStyles', 'x:tableStyle').map((style): [string, TableStyle] => {
+    const parts = [...elements(style, 'x:tableStyleElement')].map(({ attributes: { type = '', size, dxfId } }) => {
+      const format = dxfId === undefined ? undefined : differentials[Number(dxfId)];
+      return [type, { ...(format && { format }), ...(size !== undefined && { size: Number(size) }) }] as const;
+    });
+    const off = (name: string): boolean => attribute(style, name) === '0' || attribute(style, name) === 'false';
+    return [unescape(attribute(style, 'name') ?? ''), { ...(off('table') && { table: false }), ...(off('pivot') && { pivot: false }), parts: Object.fromEntries(parts) }];
+  });
+  const defaultTableStyle = attribute(child(root, 'x:tableStyles'), 'defaultTableStyle');
+  const palette = [...elements(child(root, 'x:colors', 'x:indexedColors'), 'x:rgbColor')].map(({ attributes: { rgb = '' } }) => rgb.slice(-6).toUpperCase().padStart(6, '0'));
+  const rest = leftover(root, KNOWN);
+  return {
+    styles, formats, differentials,
+    ...(tableStyles.length && { tableStyles: Object.fromEntries(tableStyles) }),
+    ...(defaultTableStyle && { defaultTableStyle }),
+    ...(palette.length && palette.some((color, i) => color !== INDEXED_COLORS[i]) && { palette }),
+    ...(rest && { rest }),
+  };
+}
+
+// Without what goes without saying: the look of a style is over nothing.
+const clean = (format: CellFormat): CellFormat => formatOver({}, format);
+
+function appliesOf(look: XmlElement, name: string): { applies?: Part[] } {
+  const isOff = (value: string | undefined): boolean => value === '0' || value === 'false';
+  const applies = PARTS.filter(([name]) => !isOff(attribute(look, name))).map(([, part]) => part);
+  return name === NORMAL || applies.length === PARTS.length ? {} : { applies };
+}
+
+// What a condition, a table style or a filter changes.
+export function readDifferential(dxf: XmlElement): CellFormat {
+  const font = child(dxf, 'x:font'), code = attribute(child(dxf, 'x:numFmt'), 'formatCode'), align = child(dxf, 'x:alignment'), borders = child(dxf, 'x:border');
+  return internFormat(defined({
+    font: font && readFont(font), number: code === undefined ? undefined : unescape(code), fill: readFill(child(dxf, 'x:fill'), true),
+    align: align && readAlign(align, true), borders: borders && readBorders(borders), ...readFields(child(dxf, 'x:protection'), PROTECTION_IN_DIFFERENTIAL),
+  } as CellFormat));
+}
+
+export function writeDifferential(format: CellFormat, name = 'x:dxf', idOf: (code: string) => number = (code) => builtinId(code) ?? 164): XmlElement {
+  const { font, number: code, fill, align, borders } = format, protection = writeFields(format, PROTECTION_IN_DIFFERENTIAL);
+  return xml(name, null,
+    font && writeFont(font), code !== undefined && xml('x:numFmt', { numFmtId: idOf(code), formatCode: escape(code) }), fill && writeFill(fill, true),
+    align && writeAlign(align, true), borders && writeBorders(borders, true), Object.keys(protection).length > 0 && xml('x:protection', protection));
+}
+
+// ---- writing ----
+
+// Numbers for things, each different thing once, in the order they are met.
+class Numbers<T extends object> {
+  readonly #ids = new Map<T, number>();
+  readonly list: T[] = [];
+  // These have their numbers already, though some may be the same.
+  start(values: readonly T[]): void {
+    this.list.push(...values);
+    values.forEach((value, i) => { if (!this.#ids.has(value)) this.#ids.set(value, i); });
+  }
+  of(value: T): number {
+    let id = this.#ids.get(value);
+    if (id === undefined) this.#ids.set(value, (id = this.list.push(value) - 1));
+    return id;
+  }
+}
+
+const NOTHING = internFormat({});
+// These differ from country to country, so files say what they were.
+const LOCAL = new Set([5, 6, 7, 8, 41, 42, 43, 44]);
+
+export class StyleWriter {
+  readonly #workbook: Workbook;
+  readonly #fonts = new Numbers<object>();
+  readonly #fills = new Numbers<object>();
+  readonly #borders = new Numbers<object>();
+  readonly #formats = new Map<CellFormat, number>();
+  readonly #xfs: XmlElement[] = [];
+  readonly #names: readonly string[];
+  readonly #codes = new Map<string, number>();
+  readonly #differentials = new Numbers<CellFormat>();
+  readonly #styles: readonly XmlElement[];
+
+  constructor(workbook: Workbook) {
+    this.#workbook = workbook;
+    this.#names = [NORMAL, ...Object.keys(workbook.styles).filter((name) => name !== NORMAL)];
+    for (const pattern of ['none', 'gray125']) this.#fills.of(internFormat({ fill: { type: 'pattern', pattern } }).fill!);
+    this.#styles = this.#names.map((name) => {
+      const { format = NOTHING, applies } = workbook.styles[name] ?? {};
+      return this.#xf(internFormat(applies ? styleFormat(workbook.styles, name) : format), null, applies && Object.fromEntries(PARTS.filter(([, part]) => !applies.includes(part)).map(([key]) => [key, false])));
+    });
+    this.format(undefined);                // cells that say nothing have the first
+    if (workbook.differentials) this.#differentials.start(workbook.differentials);
+  }
+
+  // The number for a cell's format.
+  format(given: CellFormat = NOTHING): number {
+    let id = this.#formats.get(given);
+    if (id === undefined) {
+      const format = internFormat(given);
+      id = this.#formats.get(format);
+      if (id !== undefined) return id;
+      const full = resolveFormat(this.#workbook, format), style = Math.max(0, this.#names.indexOf(format.style ?? NORMAL));
+      const applies = PARTS.filter(([, , keys]) => keys.some((key) => format[key] !== undefined)).map(([key]) => [key, true]);
+      id = this.#xfs.push(this.#xf(full, style, Object.fromEntries(applies))) - 1;
+      this.#formats.set(format, id);
+    }
+    return id;
+  }
+
+  differential(format: CellFormat): number {
+    return this.#differentials.of(internFormat(format));
+  }
+
+  #code(code: string): number {
+    if (code.toLowerCase() === 'general') return 0;
+    const id = builtinId(code);
+    if (id !== undefined && !LOCAL.has(id)) return id;
+    const known = this.#codes.get(code);
+    if (known !== undefined) return known;
+    const free = id ?? 164 + [...this.#codes.values()].filter((other) => other >= 164).length;
+    this.#codes.set(code, free);
+    return free;
+  }
+
+  #xf(format: CellFormat, style: number | null, attributes?: Record<string, boolean | undefined>): XmlElement {
+    const { number: code = 'General', font = USUAL_FONT, fill, borders = {}, align } = format, protection = writeFields(format, PROTECTION);
+    const alignment = align && writeAlign(align);
+    return xml('x:xf', {
+      numFmtId: this.#code(code), fontId: this.#fonts.of(font), fillId: fill ? this.#fills.of(fill) : 0, borderId: this.#borders.of(internFormat({ borders: clean({ borders }).borders ?? {} }).borders!),
+      ...(style !== null && { xfId: style }), ...writeFields(format, FLAGS), ...attributes,
+    }, alignment && Object.keys(alignment.attributes).length > 0 && alignment, Object.keys(protection).length > 0 && xml('x:protection', protection));
+  }
+
+  // The element, when all formats are known. `rest` holds what the file had beside them.
+  write(rest: XmlElement | undefined): XmlElement {
+    const { styles, tableStyles, defaultTableStyle, palette } = this.#workbook;
+    const list = (name: string, items: readonly XmlElement[]): XmlElement | undefined => (items.length ? xml(name, { count: items.length }, items) : undefined);
+    const custom = Object.entries(tableStyles ?? {}).map(([name, { table, pivot, parts }]) =>
+      xml('x:tableStyle', { name: escape(name), ...(table === false && { table: false }), ...(pivot === false && { pivot: false }), count: Object.keys(parts).length },
+        Object.entries(parts).map(([type, { format, size }]) => xml('x:tableStyleElement', { type, size, dxfId: format && this.differential(format) }))));
+    const named = this.#names.map((name, xfId) => {
+      const style = styles[name];
+      return xml('x:cellStyle', { name: escape(name), xfId, ...(style ? writeFields(style, STYLE) : { builtinId: 0 }) });
+    });
+    const differentials = this.#differentials.list.map((format) => writeDifferential(format, 'x:dxf', (code) => this.#code(code))); // before the codes are listed
+    return mergeExtra(sorted(xml('x:styleSheet', null,
+      list('x:numFmts', [...this.#codes].map(([code, numFmtId]) => xml('x:numFmt', { numFmtId, formatCode: escape(code) }))),
+      list('x:fonts', this.#fonts.list.map((font) => writeFont(font))),
+      list('x:fills', this.#fills.list.map((fill) => writeFill(fill as NonNullable<CellFormat['fill']>))),
+      list('x:borders', this.#borders.list.map((borders) => writeBorders(borders))),
+      list('x:cellStyleXfs', this.#styles), list('x:cellXfs', this.#xfs), list('x:cellStyles', named),
+      xml('x:dxfs', { count: differentials.length }, differentials),
+      xml('x:tableStyles', { count: custom.length, defaultTableStyle }, custom),
+      palette && xml('x:colors', null, xml('x:indexedColors', null, palette.map((color) => xml('x:rgbColor', { rgb: `00${color}` })))),
+    )), rest);
+  }
+}
+

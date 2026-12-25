@@ -1,0 +1,35 @@
+// Showing sheets: on the screen, for a pointer, and on paper.
+
+// ---- measures ----
+
+export { prepare, loadConditions } from './prepare.ts';
+export type { CellSource, SheetEnvironment } from './environment.ts';
+export { cellRect, columnAt, geometryOf, leftOf, rangeRect, type SheetGeometry } from './geometry.ts';
+export type { Axis } from './axis.ts';
+export { fittingHeight, fittingWidth, measureRows } from './heights.ts';
+export { columnPixels, columnWidth, digitOf, PIXEL, pointsToWidth, widthToPoints, type Digit } from './sizes.ts';
+
+// ---- painting ----
+
+export { paintCells, type PaintOptions } from './cells.ts';
+export { SheetTiles, type Tile } from './tiles.ts';
+export { headingSizes, outlineSize, paintColumnHeadings, paintLevelButtons, paintOutline, paintRowHeadings, type HeadingState } from './headings.ts';
+export { drawingEnvironment, drawingsIn, drawingsRect, frameOfDrawing, paintDrawings, type PlacedDrawing } from './drawings.ts';
+export { chartSheetHit, chartWindowOf, isChartSheet, paintChartSheet, type ChartSheetWindow } from './chart-sheet.ts';
+export { noteRect, paintNote, paintNotes } from './notes.ts';
+export { paintActive, paintBackground } from './overlay.ts';
+export { presetStyle, presetStyleNames } from './styles/presets.ts';
+export { pages } from './print/pages.ts';
+
+// ---- the window: panes, what is under the pointer, where the keys lead ----
+
+export {
+  cellAtPoint, paneAt, scrollBy, scrollTo, toSheet, toWindow, visibleParts, windowOf,
+  type Pane, type PaneName, type Scroll, type SheetWindow, type VisiblePart, type WindowSize,
+} from './panes.ts';
+export { fillHandleRect, sheetHit, type HitOptions, type SheetHit, type SheetLink } from './hit.ts';
+export { currentRegion, dataEdge, lastCell, neighbor, nextInSelection, withMerges } from './navigate.ts';
+export { sizeText, tooltipOf, widthOfPoints } from './tooltips.ts';
+export { buttonAt, commentAt, hasList, linksIn, validationAt } from './extras.ts';
+export { mistakeAt, MISTAKES } from './mistakes.ts';
+export { mergeAt, viewOf, type AreaView, type CellView } from './view.ts';

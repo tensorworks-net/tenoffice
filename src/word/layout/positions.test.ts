@@ -1,0 +1,158 @@
+import { expect, test } from 'vitest';
+import type { Path } from '../../core/document/op.ts';
+import { embedded, isParagraph, paragraph, richText, run, type Block, type RichText } from '../../core/text/text.ts';
+import type { Table } from '../model.ts';
+import { caret, lineEdges, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
+import { commentAnchors, commentRects, drawingAt, tableEdgeAt } from './hits.ts';
+import { lay, wordDocument } from './testing.ts';
+
+const table = (columns: number[], ...rows: (string | Block[])[][]): Block => ({
+  type: 'table', block: true, columns, props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: rows.map((cells) => ({ props: {}, cells: cells.map((cell) => ({ props: {}, content: richText(cell) })) })),
+}) as unknown as Block;
+const shape = (text: string, anchor?: object) => embedded({
+  type: 'drawing', ...(anchor && { anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'square', ...anchor } }),
+  drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 50, height: 20 }, text: richText(text), body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } },
+} as never);
+const words = (count: number, name = 'word') => Array.from({ length: count }, (_, i) => `${name}${i}`).join(' ');
+
+// Every place for a caret in a text and the tables in it.
+function* places(text: RichText, path: Path): Generator<{ path: Path; offset: number }> {
+  let start = 0;
+  for (const block of text.blocks) {
+    if (isParagraph(block)) {
+      const length = block.content.reduce((sum, inline) => sum + (inline.text?.length ?? 1), 0);
+      for (let i = 0; i <= length; i++) yield { path, offset: start + i };
+      start += length + 1;
+    } else {
+      for (const [r, row] of (block as unknown as Table).rows.entries()) for (const [c, cell] of row.cells.entries()) yield* places(cell.content, [...path, start, 'rows', r, 'cells', c, 'content']);
+      start += 1;
+    }
+  }
+}
+
+const rich = () => lay(wordDocument([
+  paragraph(words(12)), table([50, 50], ['a b', words(5)], [[paragraph('x'), table([20, 20], ['p', 'q'])], 'last']), paragraph(words(30), { widowControl: false }), paragraph(''), paragraph('end'),
+]));
+
+test('a click on the caret of any position gives that position', () => {
+  const layout = rich();
+  expect(layout.pages.length).toBeGreaterThan(1);
+  let count = 0;
+  for (const position of places(layout.document.body, ['body'])) {
+    const at = caret(layout, position)!;
+    expect(at, JSON.stringify(position)).toBeDefined();
+    expect(positionAt(layout, at.page, at.x, at.y + at.height / 2), JSON.stringify(position)).toMatchObject(position);
+    count++;
+  }
+  expect(count).toBeGreaterThan(250);
+});
+
+test('the arrow down goes through all lines once and then stops, the arrow up back again', () => {
+  const layout = rich(), seen: string[] = [];
+  let at: { path: Path; offset: number; side: -1 | 1; x?: number; page?: number } | undefined = { path: ['body'], offset: 0, side: 1 };
+  for (let i = 0; at && i < 100; i++) {
+    seen.push(`${at.page ?? 0}:${Math.round(caret(layout, at, at.side, at.page)!.y)}`);
+    at = moveLine(layout, at, 1, at.side, at.x, at.page);
+  }
+  expect(at).toBeUndefined();
+  expect(new Set(seen).size).toBe(seen.length);
+  const last = caret(layout, { path: ['body'], offset: [...places(layout.document.body, ['body'])].at(-1)!.offset })!;
+  expect(seen.at(-1)).toBe(`${last.page}:${Math.round(last.y)}`);
+
+  const back: string[] = [];
+  at = { path: ['body'], offset: [...places(layout.document.body, ['body'])].at(-1)!.offset - 3, side: 1 };
+  for (let i = 0; at && i < 100; i++) {
+    back.push(`${at.page ?? last.page}:${Math.round(caret(layout, at, at.side, at.page)!.y)}`);
+    at = moveLine(layout, at, -1, at.side, at.x, at.page);
+  }
+  expect(back.toReversed()).toEqual(seen);
+});
+
+test('moving down keeps to the same place across, past a shorter line', () => {
+  const layout = lay(wordDocument([paragraph('aaaaaaaa'), paragraph('b'), paragraph('cccccccc')]));
+  const first = moveLine(layout, { path: ['body'], offset: 6 }, 1)!, second = moveLine(layout, first, 1, first.side, first.x)!;
+  expect([first.offset, second.offset]).toEqual([10, 17]);
+});
+
+test('home and end of a line that is broken for want of room', () => {
+  const layout = lay(wordDocument([paragraph('one two three four five six')]));
+  const { start, end } = lineEdges(layout, { path: ['body'], offset: 3 })!;
+  expect([start.offset, end.offset]).toEqual([0, 19]);
+  expect(caret(layout, end, end.side)).toMatchObject({ y: 10 });
+  expect(caret(layout, { path: ['body'], offset: 19 })).toMatchObject({ x: 10, y: 20 });
+});
+
+test('a page down, to the same place', () => {
+  const layout = lay(wordDocument([paragraph(words(60), { widowControl: false })]));
+  const from = caret(layout, { path: ['body'], offset: 25 })!, to = movePage(layout, { path: ['body'], offset: 25 }, 1)!;
+  expect(caret(layout, to, to.side)).toMatchObject({ page: 1, y: from.y });
+  expect(movePage(layout, { path: ['body'], offset: 3 }, -1)).toBeUndefined();
+});
+
+test('a selection over lines, a table and pages', () => {
+  const layout = lay(wordDocument([paragraph('one'), table([50, 50], ['a', 'b']), paragraph(Array.from({ length: 10 }, (_, i) => `l${i}`).join('\v'), { widowControl: false })]));
+  const found = selectionRects(layout, ['body'], 1, 40);
+  expect(found.map(({ page, rects }) => [page, rects.length])).toEqual([[0, 1 + 1 + 8], [1, 2]]);
+  expect(found[0]!.rects[1]).toMatchObject({ x: 0, y: 10, width: 100, height: 10 });
+  expect(selectionRects(layout, ['body'], 2, 2)).toEqual([]);
+});
+
+test('text in a shape, in a header and in a note', () => {
+  const note = { type: 'footnote', content: richText('note') } as never;
+  const layout = lay(wordDocument([paragraph([shape('in it', {}), run('beside'), embedded(note)])], { headers: { h: richText('head') }, section: { headers: { default: 'h' }, headerDistance: 0 } }));
+  expect(positionAt(layout, 0, 21, 15)).toMatchObject({ path: ['body', 0, 'drawing', 'text'], offset: 2 });
+  expect(caret(layout, { path: ['body', 0, 'drawing', 'text'], offset: 2 })).toMatchObject({ x: 20, y: 10 });
+  expect(positionAt(layout, 0, 20, 5, 'header')).toMatchObject({ path: ['headers', 'h'], offset: 2 });
+  expect(caret(layout, { path: ['headers', 'h'], offset: 2 })).toMatchObject({ page: 0, x: 20, y: 0 });
+  expect(positionAt(layout, 0, 15, 105)).toMatchObject({ path: ['body', 7, 'content'], offset: 1 });
+  expect(caret(layout, { path: ['body', 7, 'content'], offset: 1 })).toMatchObject({ page: 0, x: 15, y: 100 });
+});
+
+test('text that is turned in its cell', () => {
+  const block = table([30, 70], ['', 'x']) as unknown as Table;
+  const turned = { ...block, rows: [{ props: { height: { points: 40, rule: 'exactly' } }, cells: [{ props: { direction: 'down' }, content: richText('abcd') }, block.rows[0]!.cells[1]] }] } as unknown as Block;
+  const layout = lay(wordDocument([turned, paragraph('end')])), path = ['body', 0, 'rows', 0, 'cells', 0, 'content'];
+  const at = caret(layout, { path, offset: 2 })!;
+  expect(at).toMatchObject({ x: 40, y: 20, angle: 90 });
+  expect(positionAt(layout, 0, 35, 20.1)).toMatchObject({ path, offset: 2 });
+});
+
+test('what is under the pointer: a drawing, the edge of a column, of a row', () => {
+  const layout = lay(wordDocument([table([40, 60], ['a', 'b']), paragraph([run('x'), shape('s')])]));
+  expect(drawingAt(layout, 0, 20, 25)).toMatchObject({ path: ['body', 2, 'drawing'], inline: true });
+  expect(drawingAt(layout, 0, 90, 90)).toBeUndefined();
+  expect(tableEdgeAt(layout, 0, 51, 15)).toMatchObject({ path: ['body', 0], column: 1 });
+  expect(tableEdgeAt(layout, 0, 30, 19)).toMatchObject({ row: 0 });
+});
+
+test('what a comment is on', () => {
+  const start = embedded({ type: 'commentStart', id: 'c' } as never), end = embedded({ type: 'commentEnd', id: 'c' } as never);
+  const layout = lay(wordDocument([paragraph([run('one '), start, run('two'), end, run(' three')])])), [anchor] = commentAnchors(layout);
+  expect(anchor).toEqual({ id: 'c', path: ['body'], from: 4, to: 8 });
+  expect(commentRects(layout, anchor!)[0]!.rects).toMatchObject([{ x: 20, y: 0, width: 15, height: 10 }]);
+});
+
+test('a page with nothing but the rest of a note', () => {
+  const note = { type: 'footnote', content: richText(Array.from({ length: 14 }, (_, i) => paragraph(`n${i}`))) }, layout = lay(wordDocument([paragraph([run('a'), embedded(note as never)])]));
+  expect(layout.pages.length).toBe(2);
+  const inNote = positionAt(layout, 1, 12, 105)!;
+  expect(inNote.path).toEqual(['body', 1, 'content']);
+  expect(caret(layout, inNote, inNote.side)).toMatchObject({ page: 1, y: 100 });
+  expect(positionAt(layout, 1, 12, 5)).toMatchObject({ path: ['body'] });
+  expect(selectionRects(layout, ['body'], 0, 1).length).toBe(1);
+});
+
+test('a shape without a fill is under the pointer only on its line', () => {
+  const shape = (fill: object) => ({ type: 'drawing', drawing: { type: 'shape', id: '1', name: '', frame: { x: 0, y: 0, width: 40, height: 40 }, line: { fill: { type: 'solid', color: { rgb: '000000' } }, width: 1 }, ...fill } }) as never;
+  const at = (fill: object) => [10, 30].map((x) => drawingAt(lay(wordDocument([paragraph([embedded(shape(fill))])])), 0, x, 30)?.drawing.id);
+  expect(at({})).toEqual(['1', undefined]);
+  expect(at({ fill: { type: 'solid', color: { rgb: 'ff0000' } } })).toEqual(['1', '1']);
+});
+
+test('drawings in a group that is mirrored and turned are found where they are seen', () => {
+  const child = { type: 'shape', id: 'c', name: '', frame: { x: 0, y: 0, width: 10, height: 10 }, fill: { type: 'solid', color: { rgb: 'ff0000' } } };
+  const group = { type: 'drawing', drawing: { type: 'group', id: 'g', name: '', frame: { x: 0, y: 0, width: 40, height: 40, flipH: true, rotation: 90 }, inner: { x: 0, y: 0, width: 40, height: 40 }, children: [child] } } as never;
+  const layout = lay(wordDocument([paragraph([embedded(group)])]));
+  // To the right by the mirror, then down by the turn.
+  expect([[15, 15], [45, 15], [45, 45], [15, 45]].map(([x, y]) => drawingAt(layout, 0, x!, y!)?.path.slice(2))).toEqual([undefined, undefined, ['drawing', 'children', 0], undefined]);
+});

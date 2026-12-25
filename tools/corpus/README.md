@@ -4,18 +4,17 @@ Real documents from public repositories and research collections, on server1 in 
 in `~/tenoffice/corpus/index.json`. They are untrusted: only parse them.
 
 ```
-./dev node tools/corpus/fetch.ts                    # fetch every source of sources.json; what is done is skipped
-./dev node tools/corpus/fetch.ts poi libreoffice    # only these
-./dev node tools/corpus/index.ts                    # write index.json again, after fetching
+./dev long node tools/corpus/fetch.ts               # fetch every source of sources.json; what is done is skipped
+./dev long node tools/corpus/fetch.ts poi           # only this one
+./dev long node tools/corpus/index.ts               # write index.json again, after fetching
 ./dev node --test tools/corpus/corpus.test.ts       # tests of these tools (Node's own runner)
 ```
 
-A long fetch should not hang on the connection:
+A long fetch should not hang on the connection. This does all of it in the background, through the queue: fetch,
+index, and restart the reference job.
 
 ```
-ssh server1 systemd-run --user --unit=tenoffice-fetch --collect --setenv=PATH=/usr/local/bin:/usr/bin:/bin \
-  -p StandardOutput=append:/home/tw/tenoffice/logs/fetch.log -p StandardError=append:/home/tw/tenoffice/logs/fetch.log \
-  node /home/tw/tenoffice/repo/tools/corpus/fetch.ts
+./dev bash tools/corpus/refresh.sh
 ssh server1 tail -f tenoffice/logs/fetch.log
 ```
 
@@ -24,7 +23,8 @@ ssh server1 tail -f tenoffice/logs/fetch.log
 - `source.ts`: fetches a git repository (only the matching files of one commit), archives, single files, a Debian package or a local
   directory. The fonts and specifications of `tools/reference` come through it too.
 - `sniff.ts`: what a file is, from its content. It shares no code with the library, so that the library can be checked against it.
-- `index.ts`: writes the index. `readIndex()` reads it.
+- `index.ts`: writes the index. `readIndex()` reads it. A second run reads only new files (`~/tenoffice/cache/index.json`), and all of
+  them after a change to `sniff.ts`.
 
 Downloads and git directories are kept in `~/tenoffice/cache`; deleting them only costs time.
 

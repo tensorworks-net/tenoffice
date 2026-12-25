@@ -1,0 +1,164 @@
+// Where the boxes in a box go: one function for each algorithm of ECMA-376 part 1, 21.4.7.1. Each finds how far its
+// boxes have to be made smaller to have room, does that, and places them in the coordinates of the box around them.
+import type { Box } from './boxes.ts';
+import { scaleValues, valueOf, within } from './constraints.ts';
+
+// How far the boxes went over what there is, if they did: 0.5 for twice too large.
+export type Overflow = number;
+
+export function place(box: Box): Overflow {
+  return (ALGORITHMS[box.algorithm] ?? composite)(box);
+}
+
+const ALGORITHMS: Readonly<Record<string, (box: Box) => Overflow>> = {
+  composite: (box) => composite(box), lin: (box) => linear(box), snake: (box) => snake(box), cycle: (box) => cycle(box), pyra: (box) => pyramid(box),
+};
+
+const number = (value: string | undefined, otherwise: number): number => (value !== undefined && Number.isFinite(Number(value)) ? Number(value) : otherwise);
+const get = ({ values }: Box, type: string): number => values.get(type) ?? 0;
+
+// Makes a box smaller, and what is in it with it.
+export function shrink(box: Box, by: number): void {
+  if (by === 1) return;
+  for (const one of [box, ...within(box)]) scaleValues(one, by);
+  box.width *= by;
+  box.height *= by;
+}
+
+// 0 at the start, 0.5 in the middle, 1 at the end of the room that is left.
+const SHARE: Readonly<Record<string, number>> = { l: 0, t: 0, ctr: 0.5, mid: 0.5, none: 0.5, r: 1, b: 1 };
+const share = (name: string | undefined): number => SHARE[name ?? 'ctr'] ?? 0.5;
+
+// Moves all boxes together to where they are wanted.
+function align({ width, height, children, parameters: { horzAlign, vertAlign } }: Box, boxes: readonly Box[] = children): void {
+  if (!boxes.length) return;
+  const { left, top, right, bottom } = bounds(boxes);
+  const x = share(horzAlign) * (width - (right - left)) - left, y = share(vertAlign) * (height - (bottom - top)) - top;
+  for (const one of boxes) { one.x += x; one.y += y; }
+}
+
+export function bounds(boxes: readonly Box[]): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const { x, y, width, height } of boxes) { left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x + width); bottom = Math.max(bottom, y + height); }
+  return { left, top, right, bottom };
+}
+
+// ---- where the constraints say ----
+
+function composite(box: Box): Overflow {
+  for (const one of box.children) {
+    one.x = (valueOf(one, 'l') ?? 0) + get(one, 'lOff') + get(one, 'ctrXOff') - get(one, 'rOff');
+    one.y = (valueOf(one, 't') ?? 0) + get(one, 'tOff') + get(one, 'ctrYOff') - get(one, 'bOff');
+    one.width += get(one, 'wOff');
+    one.height += get(one, 'hOff');
+  }
+  if (box.parameters['horzAlign'] || box.parameters['vertAlign']) align(box);
+  return 1;
+}
+
+// ---- in a row ----
+
+function linear(box: Box): Overflow {
+  const { children, parameters: { linDir = 'fromL', nodeHorzAlign, nodeVertAlign, fallback = '2D' } } = box, down = linDir === 'fromT' || linDir === 'fromB';
+  const lengths = (): number => children.reduce((sum, one) => sum + (down ? one.height : one.width), 0), across = (): number => Math.max(0, ...children.map((one) => (down ? one.width : one.height)));
+  const [room, wide] = down ? [box.height, box.width] : [box.width, box.height], fits = Math.min(1, room / Math.max(lengths(), 1e-6), fallback === '2D' ? wide / Math.max(across(), 1e-6) : 1);
+  if (fits < 1) for (const one of children) {
+    const { width, height } = one;
+    shrink(one, fits);
+    if (fallback === '1D') { if (down) one.width = width; else one.height = height; }
+  }
+  const back = linDir === 'fromR' || linDir === 'fromB', widest = across();
+  let at = 0;
+  for (const one of back ? [...children].reverse() : children) {
+    one.x = down ? share(nodeHorzAlign) * (widest - one.width) : at;
+    one.y = down ? at : share(nodeVertAlign) * (widest - one.height);
+    at += down ? one.height : one.width;
+  }
+  align(box, children.filter((one) => one.algorithm !== 'sp' || one.width > 0 || one.height > 0));
+  return fits;
+}
+
+// ---- in rows, one after the other ----
+
+function snake(box: Box): Overflow {
+  const { children, parameters: { grDir = 'tL', flowDir = 'row', contDir = 'sameDir', bkpt = 'endCnv', bkPtFixedVal, off = 'ctr', nodeHorzAlign, nodeVertAlign } } = box;
+  const nodes = children.filter((one) => one.algorithm !== 'sp' && one.algorithm !== 'conn'), spaces = children.filter((one) => !nodes.includes(one)), byRow = flowDir === 'row';
+  if (!nodes.length) return 1;
+  const along = (one: Box): number => (byRow ? one.width : one.height), across = (one: Box): number => (byRow ? one.height : one.width);
+  const long = Math.max(...nodes.map(along)), wide = Math.max(...nodes.map(across)), between = Math.max(0, ...spaces.map(along)), apart = box.values.get('sp') ?? between;
+  const [room, height] = byRow ? [box.width, box.height] : [box.height, box.width], { length: count } = nodes;
+
+  // As many in a row as leave them largest. The first of those that do as well.
+  let columns = 1, scale = 0;
+  const fixed = bkpt === 'fixed' ? Math.max(1, Math.min(count, number(bkPtFixedVal, 2))) : undefined;
+  for (let n = fixed ?? 1; n <= (fixed ?? count); n++) {
+    const rows = Math.ceil(count / n), fits = Math.min(1, room / (n * long + (n - 1) * between), height / (rows * wide + (rows - 1) * apart));
+    if (fits > scale + 1e-6) [columns, scale] = [n, fits];
+  }
+  for (const one of children) shrink(one, scale);
+
+  const cell = long * scale, line = wide * scale, gap = between * scale, space = apart * scale, wideAll = columns * cell + (columns - 1) * gap;
+  const fromRight = /R$/.test(grDir), fromBottom = /^b/.test(grDir), placed: Box[] = [];
+  nodes.forEach((one, i) => {
+    const row = Math.floor(i / columns), inRow = Math.min(columns, count - row * columns), turned = contDir === 'revDir' && row % 2 === 1;
+    const short = off === 'ctr' && contDir !== 'revDir' ? (columns - inRow) * (cell + gap) / 2 : 0;
+    let start = short + (i % columns) * (cell + gap) + (cell - along(one)) * share(byRow ? nodeHorzAlign : nodeVertAlign), top = row * (line + space) + (line - across(one)) * share(byRow ? nodeVertAlign : nodeHorzAlign);
+    if (turned !== (byRow ? fromRight : fromBottom)) start = wideAll - start - along(one);
+    if (byRow ? fromBottom : fromRight) top = -top - across(one);
+    if (row % 2 === 1) start += box.values.get('alignOff') ?? 0;
+    [one.x, one.y] = byRow ? [start, top] : [top, start];
+    placed.push(one);
+  });
+  align(box, placed);
+  return scale;
+}
+
+// ---- around a middle ----
+
+function cycle(box: Box): Overflow {
+  const { children, width, height, parameters: { ctrShpMap, rotPath } } = box, start = number(box.parameters['stAng'], 0), span = number(box.parameters['spanAng'], 360);
+  const nodes = children.filter((one) => one.algorithm !== 'sp' && one.algorithm !== 'conn'), middle = ctrShpMap === 'fNode' ? nodes.shift() : undefined;
+  if (!nodes.length) { if (middle) align(box, [middle]); return 1; }
+  const whole = Math.abs(span) >= 360, step = span / Math.max(1, whole ? nodes.length : nodes.length - 1), turn = (Math.abs(step) * Math.PI) / 180;
+
+  // Neighbors keep their distance, and so do they from the one in the middle.
+  const size = Math.max(...nodes.map((one) => (Math.abs(one.width - one.height) < 1e-6 ? one.width : Math.hypot(one.width, one.height)))), apart = box.values.get('sibSp') ?? 0;
+  const between = nodes.length > 1 ? (size + apart) / (2 * Math.sin(Math.min(Math.PI, turn) / 2)) : 0;
+  const around = middle ? (Math.max(middle.width, middle.height) + size) / 2 + (box.values.get('sp') ?? 0) : 0;
+  let radius = Math.max(between, around, box.values.has('diam') ? Math.abs(get(box, 'diam')) / 2 : 0);
+  const put = (): void => nodes.forEach((one, i) => {
+    const angle = ((start + i * step) * Math.PI) / 180;
+    one.x = radius * Math.sin(angle) - one.width / 2;
+    one.y = -radius * Math.cos(angle) - one.height / 2;
+    if (rotPath === 'alongPath') one.values.set('turn', start + i * step);
+  });
+  put();
+  if (middle) { middle.x = -middle.width / 2; middle.y = -middle.height / 2; }
+  const all = middle ? [middle, ...nodes] : nodes, { left, top, right, bottom } = bounds(all), fits = Math.min(1, width / (right - left), height / (bottom - top));
+  if (fits < 1) {
+    for (const one of children) shrink(one, fits);
+    radius *= fits;
+    put();
+    if (middle) { middle.x = -middle.width / 2; middle.y = -middle.height / 2; }
+  }
+  align(box, all);
+  return fits;
+}
+
+// ---- one above the other, wider and wider ----
+
+function pyramid(box: Box): Overflow {
+  const { children, parameters: { linDir = 'fromT' } } = box, levels = linDir === 'fromB' ? [...children].reverse() : children, { length: count } = levels;
+  const accents = get(box, 'pyraAcctRatio') * box.width, wide = box.width - accents, tall = box.height / Math.max(1, count);
+  levels.forEach((one, i) => {
+    one.width = (wide * (i + 1)) / count;
+    one.height = tall;
+    one.x = (wide - one.width) / 2;
+    one.y = i * tall;
+    one.values.set('w', one.width);
+    one.values.set('h', tall);
+    one.values.set('level', i);
+    one.values.set('levels', count);
+  });
+  return 1;
+}

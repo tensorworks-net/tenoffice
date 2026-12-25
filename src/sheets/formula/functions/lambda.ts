@@ -16,7 +16,7 @@ export const functions: Functions = {
     const matrices = [first, ...rest.map((arg) => toMatrix(arg, at))];
     const failure = matrices.find((one): one is CellError => !(one instanceof Matrix));
     if (failure) return failure;
-    if (call.parameters !== matrices.length) return VALUE;
+    if (matrices.length < call.fewest || matrices.length > call.most) return VALUE;
     const all = matrices as Matrix[];
     const rows = Math.max(...all.map((one) => one.rows)), columns = Math.max(...all.map((one) => one.columns));
     if (all.length === 1) return first.map((value) => one(call.call([value]), at));
@@ -24,17 +24,17 @@ export const functions: Functions = {
   }),
   REDUCE: fnAt([optional(raw), matrix, lambda], (_, start, values, call) => {
     let sum: Result = start;
-    for (const value of values.trimmed().values) sum = call.call([sum, value]);
+    for (const value of values.stored().values) sum = call.call([sum, value]);
     return sum;
   }),
   SCAN: fnAt([optional(raw), matrix, lambda], (at, start, values, call) => {
     let sum: Result = start;
-    return values.trimmed().map((value) => one((sum = call.call([sum, value])), at));
+    return values.stored().map((value) => one((sum = call.call([sum, value])), at));
   }),
   BYROW: fnAt([matrix, lambda], (at, values, call) =>
-    Matrix.build(values.trimmed().rows, 1, (row) => one(call.call([Matrix.row(values.row(row))]), at))),
+    Matrix.build(values.stored().rows, 1, (row) => one(call.call([Matrix.row(values.row(row))]), at))),
   BYCOL: fnAt([matrix, lambda], (at, values, call) =>
-    Matrix.build(1, values.trimmed().columns, (_, column) => one(call.call([Matrix.column(values.column(column))]), at))),
+    Matrix.build(1, values.stored().columns, (_, column) => one(call.call([Matrix.column(values.column(column))]), at))),
   MAKEARRAY: fnAt([integer, integer, lambda], (at, rows, columns, call) =>
     (rows < 1 || columns < 1 ? VALUE : Matrix.build(rows, columns, (row, column) => one(call.call([row + 1, column + 1]), at)))),
 };

@@ -1,0 +1,174 @@
+// Text of shapes and tables made ready for layout: list styles laid over one another, the bullets and numbers, colors
+// and theme fonts looked up. For slides, sheets and charts; Word has styles of its own.
+import { resolveColor, type Color } from '../../color.ts';
+import type { Line, ListStyle, TextField } from '../model.ts';
+import type { ThemeFont } from '../theme.ts';
+import { solid, type Paint, type Rect } from '../../paint/scene.ts';
+import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
+import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
+import { isParagraph, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
+import { innerEffects, outerEffects } from './effects.ts';
+import type { DrawingEnvironment } from './environment.ts';
+import { fillPaint } from './fill.ts';
+import { lineStroke } from './line.ts';
+import { bulletNumber } from './numbering.ts';
+
+export interface ParagraphOptions {
+  readonly styles: readonly (ListStyle | undefined)[]; // the weakest first
+  readonly box?: Rect;                     // what gradients and pictures in letters span
+  readonly field?: (field: TextField) => string; // what it shows now; absent: what it showed when saved
+  readonly embed?: (embed: Embed, style: TextStyle) => LayoutInline | undefined; // formulas, and what else is not known here
+}
+
+// What holds where no style says anything.
+const DEFAULT_SIZE = 18, DEFAULT_TAB = 72, FONTS: FontNames = { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' };
+const DEFAULT_COLOR: Color = { theme: 'tx1' };
+const RAISED_SCALE = 2 / 3;                // of superscripts and subscripts
+
+// Defaults that a shape's style or a table's style gives, as a list style to put among the others.
+export const asListStyle = (character: CharacterProps): ListStyle => ({ base: { character }, levels: [] });
+
+export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions, environment: DrawingEnvironment): BlockParagraph[] {
+  const count = numbers();
+  return blocks.filter(isParagraph).map((paragraph) => {
+    const level = paragraph.props.level ?? 0, props = cascadeParagraph(options.styles, level, paragraph.props);
+    const inherited = cascadeCharacter(options.styles, level);
+    const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
+    const inlines = paragraph.content.map((inline): LayoutInline => {
+      const look = style(inline.props);
+      return inline.embed ? embedInline(inline.embed, look, options) : { text: inline.text ?? '', style: look };
+    });
+    const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
+    return {
+      paragraph: layoutProps(props, inlines, mark, label),
+      ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
+      ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
+    };
+  });
+}
+
+// ---- styles over styles ----
+
+type Defined<T> = { [K in keyof T]?: T[K] };
+const over = <T extends object>(below: T, above: Defined<T> | undefined): T => (above ? { ...below, ...above } : below);
+
+const mergeCharacter = (below: CharacterProps, above: CharacterProps | undefined): CharacterProps => {
+  if (!above) return below;
+  const merged = { ...below, ...above, ...(above.font && { font: { ...below.font, ...above.font } }) };
+  if (above.color && !above.fill) delete (merged as { fill?: unknown }).fill; // the two are one property in the file
+  return merged;
+};
+
+export function cascadeCharacter(styles: readonly (ListStyle | undefined)[], level: number): CharacterProps {
+  return styles.reduce<CharacterProps>((props, style) => mergeCharacter(mergeCharacter(props, style?.base?.character), style?.levels[level]?.character), {});
+}
+
+export function cascadeParagraph(styles: readonly (ListStyle | undefined)[], level: number, own: ParagraphProps): ParagraphProps {
+  const merge = (below: ParagraphProps, above: ParagraphProps | undefined): ParagraphProps =>
+    (above ? { ...over(below, above), ...(below.bullet && above.bullet && { bullet: { ...below.bullet, ...above.bullet } }) } : below);
+  return merge(styles.reduce<ParagraphProps>((props, style) => merge(merge(props, style?.base?.paragraph), style?.levels[level]?.paragraph), {}), own);
+}
+
+// ---- characters ----
+
+export function textStyle(props: CharacterProps, box: Rect | undefined, environment: DrawingEnvironment): TextStyle {
+  const { colors, theme } = environment, color = (value: Color): Paint => solid(resolveColor(value, colors));
+  const size = props.size ?? DEFAULT_SIZE, around = box ?? { x: 0, y: 0, width: 1, height: 1 };
+  const { fill: filled } = props, own = filled && (filled.type === 'none' ? solid([0, 0, 0, 0]) : fillPaint(filled, around, environment));
+  const fill = own ?? color(props.link && !props.color?.changes ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
+  const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
+  const underline = props.underline ?? (props.link ? 'single' : 'none');
+  const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
+  const stroke = outline && lineStroke(outline, environment, around);
+  const effects = props.effects && ((place: Rect) => [...innerEffects(props.effects!, place, environment), ...outerEffects(props.effects!, place, environment)]);
+  return {
+    font: themeFonts({ ...FONTS, ...props.font }, theme), size, fill,
+    ...(props.sizeComplex !== undefined && { sizeComplex: props.sizeComplex }),
+    ...(props.bold && { bold: true }),
+    ...(props.italic && { italic: true }),
+    ...(props.boldComplex !== undefined && { boldComplex: props.boldComplex }),
+    ...(props.italicComplex !== undefined && { italicComplex: props.italicComplex }),
+    ...(own && filled?.type === 'gradient' && { fillAt: (place: Rect) => fillPaint(filled, place, environment) ?? own }),
+    ...(stroke && { stroke }),
+    ...(underline !== 'none' && { underline: { style: underline, ...(props.underlineColor && { paint: color(props.underlineColor) }) } }),
+    ...(props.strike && props.strike !== 'none' && { strike: props.strike }),
+    ...(props.highlight && { background: color(props.highlight) }),
+    ...(props.caps && props.caps !== 'none' && { caps: props.caps }),
+    ...(raised && { shift: { raise: raised * size, scale: RAISED_SCALE } }),
+    ...(props.spacing && { spacing: props.spacing }),
+    ...(props.kerning !== undefined && { kerning: props.kerning > 0 && size >= props.kerning }),
+    ...(props.rtl !== undefined && { rtl: props.rtl }),
+    ...(props.language && { language: props.language }),
+    ...(effects && { effects }),
+    ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
+  };
+}
+
+const ROLES: Readonly<Record<string, readonly ['major' | 'minor', keyof Pick<ThemeFont, 'latin' | 'eastAsian' | 'complex'>]>> = {
+  '+mj-lt': ['major', 'latin'], '+mj-ea': ['major', 'eastAsian'], '+mj-cs': ['major', 'complex'],
+  '+mn-lt': ['minor', 'latin'], '+mn-ea': ['minor', 'eastAsian'], '+mn-cs': ['minor', 'complex'],
+};
+
+// Without the names that say nothing: a theme often leaves the East Asian font to the script.
+export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme']): TextStyle['font'] {
+  const named = (name: string | undefined): string | undefined => {
+    const role = name !== undefined && ROLES[name];
+    return (role ? theme?.[role[0]][role[1]] : name) || undefined;
+  };
+  const eastAsian = named(names.eastAsian), complex = named(names.complex), symbol = named(names.symbol);
+  return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };
+}
+
+function embedInline(embed: Embed, style: TextStyle, { field, embed: other }: ParagraphOptions): LayoutInline {
+  if (embed.type === 'field') return { embed, style, shows: field ? field(embed as TextField) : (embed as TextField).text };
+  return other?.(embed, style) ?? { embed, style };
+}
+
+// ---- paragraphs ----
+
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined): LayoutParagraph => ({
+  inlines, mark,
+  compatibility: { lineHeight: 'slides' },
+  defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
+  ...(label && { label }),
+  ...(props.align && { align: props.align }),
+  ...(props.rtl && { rtl: true }),
+  ...(props.indentStart && { indentStart: props.indentStart }),
+  ...(props.indentEnd && { indentEnd: props.indentEnd }),
+  ...(props.indentFirst && { indentFirst: Math.max(props.indentFirst, -(props.indentStart ?? 0)) }),
+  ...(props.lineSpacing && { lineSpacing: props.lineSpacing }),
+  ...(props.tabs?.length && { tabs: props.tabs }),
+  ...(props.verticalAlign && { verticalAlign: props.verticalAlign }),
+  ...(props.eastAsianLineBreak !== undefined && { eastAsianLineBreak: props.eastAsianLineBreak }),
+  ...(props.wordWrap !== undefined && { wordWrap: props.wordWrap }),
+  ...(props.hangingPunctuation !== undefined && { hangingPunctuation: props.hangingPunctuation }),
+});
+
+// Counts by level. A paragraph on a higher level, or one there without a number, starts those below it over.
+function numbers(): (level: number, bullet: Bullet | undefined) => number {
+  const counters: ({ readonly scheme: string; readonly start: number; value: number } | undefined)[] = [];
+  return (level, bullet) => {
+    counters.length = Math.min(counters.length, level + 1);
+    if (bullet?.type !== 'number') { counters[level] = undefined; return 0; }
+    const { scheme = 'arabicPeriod', start = 1 } = bullet, counter = counters[level];
+    if (counter?.scheme === scheme && counter.start === start) return ++counter.value;
+    counters[level] = { scheme, start, value: start };
+    return start;
+  };
+}
+
+function labelOf(props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>, { colors, theme }: DrawingEnvironment): LayoutLabel | undefined {
+  const { bullet } = props;
+  if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
+  const number = count(level, bullet);
+  if (!bullet?.type || bullet.type === 'none') return undefined;
+  const size = !bullet.size ? text.size : 'points' in bullet.size ? bullet.size.points : text.size * bullet.size.relative;
+  const { underline: _, strike: __, background: ___, link: ____, shift: _____, caps: ______, ...plain } = text;
+  const style: TextStyle = {
+    ...plain, size,
+    ...(bullet.font && { font: { ...themeFonts({ latin: bullet.font }, theme), symbol: bullet.font } }),
+    ...(bullet.color && bullet.color !== 'text' && { fill: solid(resolveColor(bullet.color, colors)) }),
+  };
+  if (bullet.type === 'picture') return bullet.picture === undefined ? undefined : { image: bullet.picture, style, width: size * 0.8, height: size * 0.8 };
+  return { style, text: bullet.type === 'number' ? bulletNumber(bullet.scheme ?? 'arabicPeriod', number) : bullet.text ?? '•' };
+}

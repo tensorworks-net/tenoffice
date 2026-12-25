@@ -1,0 +1,133 @@
+// A diagram's layout is a small program (ECMA-376 part 1, 21.4.2): nested boxes, repeated for each of some points of the
+// data and chosen by conditions. This runs it, and gives the boxes, not yet placed.
+import { child, elements, type XmlElement } from '../../package/xml.ts';
+import { DEFAULTS, depthOf, isNode, select, type DiagramData, type Point } from './data.ts';
+
+export interface Box {
+  readonly name: string;
+  readonly point: Point;                   // that it is made for
+  readonly written?: Point;                // what the file has for it: changes by hand, the label of its looks
+  readonly parent?: Box;
+  readonly children: Box[];
+  readonly label: string;                  // of the looks in the colors and the style of the diagram
+  readonly firstOnTop: boolean;
+  readonly constraints: Constraint[];
+  readonly rules: Readonly<Record<string, string>>[];
+  readonly defaults: Record<string, string>; // of variables
+  readonly values: Map<string, number>;    // what the constraints come to, in points
+  readonly limits: Map<string, number>;    // of font sizes: larger ones were too large
+  algorithm: string;
+  parameters: Readonly<Record<string, string>>;
+  shape?: XmlElement;
+  texts: readonly Point[];
+  // The place, in the parent's box at first, in the diagram's in the end.
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Constraint {
+  readonly type: string;
+  readonly of: Which;
+  readonly from?: Which & { readonly type: string };
+  readonly relation: string;               // 'none', 'equ', 'gte', 'lte'
+  readonly value: number;
+  readonly factor: number;
+}
+export interface Which {
+  readonly who: string;                    // 'self', 'ch', 'des'
+  readonly name?: string;
+  readonly points?: string;
+}
+
+const MOST = 4000, DEEPEST = 60;           // boxes: a definition may repeat itself without end
+
+export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefined {
+  const start = child(definition, 'dgm:layoutNode'), named = new Map<string, XmlElement>();
+  if (!start) return undefined;
+  const collect = (element: XmlElement): void => { for (const one of elements(element)) { if (one.name === 'dgm:forEach' && one.attributes['name']) named.set(one.attributes['name'], one); collect(one); } };
+  collect(start);
+
+  let count = 0;
+  const used = new Map<string, number>();
+  const build = (element: XmlElement, point: Point, parent: Box | undefined, depth: number): Box => {
+    count++;
+    const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
+    used.set(key, turn + 1);
+    const box: Box = {
+      name, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), algorithm: '', parameters: {}, texts: [], x: 0, y: 0, width: 0, height: 0,
+      ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
+    };
+    fill(box, element, point, depth);
+    return box;
+  };
+  const fill = (box: Box, content: XmlElement, point: Point, depth: number): void => {
+    if (depth > DEEPEST) return;
+    for (const element of elements(content)) {
+      const { attributes } = element;
+      switch (element.name) {
+        case 'dgm:varLst': for (const one of elements(element)) box.defaults[one.name.slice(4)] = one.attributes['val'] ?? DEFAULTS[one.name.slice(4)] ?? ''; break;
+        case 'dgm:alg':
+          box.algorithm = attributes['type'] ?? '';
+          box.parameters = Object.fromEntries([...elements(element, 'dgm:param')].map((one) => [one.attributes['type'] ?? '', one.attributes['val'] ?? '']));
+          break;
+        case 'dgm:shape': box.shape = element; break;
+        case 'dgm:presOf': box.texts = select(point, attributes); break;
+        case 'dgm:constrLst': for (const one of elements(element, 'dgm:constr')) box.constraints.push(constraint(one.attributes)); break;
+        case 'dgm:ruleLst': for (const one of elements(element, 'dgm:rule')) box.rules.push(one.attributes); break;
+        case 'dgm:choose': {
+          const chosen = [...elements(element)].find((one) => one.name === 'dgm:else' || holds(box, point, one.attributes));
+          if (chosen) fill(box, chosen, point, depth + 1);
+          break;
+        }
+        case 'dgm:forEach': {
+          const loop = attributes['ref'] ? named.get(attributes['ref']) : element;
+          if (loop) for (const one of select(point, loop.attributes)) if (count < MOST) fill(box, loop, one, depth + 1);
+          break;
+        }
+        case 'dgm:layoutNode': if (count < MOST) box.children.push(build(element, point, box, depth + 1)); break;
+      }
+    }
+  };
+  return build(start, data.root, undefined, 0);
+}
+
+function constraint({ type = '', for: who = 'self', forName, ptType, refType = 'none', refFor = 'self', refForName, refPtType, op = 'none', val = '0', fact = '1' }: Readonly<Record<string, string>>): Constraint {
+  const which = (of: string, name: string | undefined, points: string | undefined): Which => ({ who: of, ...(name && { name }), ...(points && points !== 'all' && { points }) });
+  return { type, of: which(who, forName, ptType), relation: op, value: val === 'INF' ? Infinity : Number(val) || 0, factor: Number.isFinite(Number(fact)) ? Number(fact) : 1, ...(refType !== 'none' && { from: { ...which(refFor, refForName, refPtType), type: refType } }) };
+}
+
+// ---- conditions ----
+
+function holds(box: Box, point: Point, attributes: Readonly<Record<string, string>>): boolean {
+  const { func = 'cnt', arg = 'none', op = 'equ', val = '' } = attributes;
+  if (func === 'var') return compare(variable(box, arg), op, val);
+  const found = select(point, attributes), [first] = found;
+  const nodes = first?.parent?.children.filter((one) => (isNode(first) ? isNode(one) : one.type === first.type)) ?? (first ? [first] : []), position = first ? nodes.indexOf(first) + 1 : 0;
+  switch (func) {
+    case 'pos': return compare(position, op, val);
+    case 'revPos': return compare(first ? nodes.length - position + 1 : 0, op, val);
+    case 'posEven': return compare(position % 2 === 0 ? 1 : 0, op, val);
+    case 'posOdd': return compare(position % 2, op, val);
+    case 'depth': return compare(depthOf(point), op, val);
+    case 'maxDepth': return compare(Math.max(0, ...found.filter(isNode).map(depthOf)) - depthOf(point), op, val);
+    default: return compare(found.length, op, val);
+  }
+}
+
+// As set in the file for the box or the nearest around it that has such a variable.
+export function variable(box: Box, name: string): string {
+  for (let at: Box | undefined = box; at; at = at.parent) {
+    const value = at.written?.variables[name] ?? at.defaults[name];
+    if (value !== undefined) return value;
+  }
+  return DEFAULTS[name] ?? '';
+}
+
+const TRUTH: Readonly<Record<string, string>> = { true: '1', on: '1', false: '0', off: '0' };
+function compare(has: string | number, op: string, wanted: string): boolean {
+  const a = Number(has), b = Number(wanted);
+  if (op === 'equ' || op === 'neq') return (Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (TRUTH[wanted] ?? wanted) : a === b) === (op === 'equ');
+  return op === 'gt' ? a > b : op === 'lt' ? a < b : op === 'gte' ? a >= b : a <= b;
+}

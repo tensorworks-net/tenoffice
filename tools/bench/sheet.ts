@@ -1,3 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { isZip, readZip } from '../../src/core/package/zip.ts';
+
+// What to measure with: the files named on the command line, of archives the largest part, else a sheet of that size.
+export function inputs(size: number): [name: string, data: Uint8Array][] {
+  const files = process.argv.slice(2);
+  if (!files.length) return [[`a sheet of ${size / 1e6} MB`, new TextEncoder().encode(sheetXml(size))]];
+  return files.map((file) => {
+    const data = new Uint8Array(readFileSync(file)), parts = isZip(data) ? [...readZip(data).values()].sort((a, b) => b.size - a.size) : [];
+    const content = parts[0]?.read() ?? data;
+    return [`${basename(file)}${parts[0] ? ` ${parts[0].name}` : ''}, ${(content.length / 1e6).toFixed(0)} MB`, content];
+  });
+}
+
 // The XML of a worksheet much like the ones Excel writes, about as large as asked: numbers, dates, shared strings,
 // formulas, some styles.
 export function sheetXml(size: number): string {

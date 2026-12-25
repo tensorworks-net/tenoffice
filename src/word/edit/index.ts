@@ -1,0 +1,32 @@
+// Editing Word documents: commands that take a document and a selection and give operations and a selection, see "Editing"
+// in docs/architecture.md. Whoever tracks changes puts what a command gives through `tracked`.
+export { select, selectAll, selectParagraphs, selectWord, isCaret, mapSelection, type TextEdit, type TextRange, type TextSelection } from '../../core/text/edit/index.ts';
+export * from './cells.ts';
+export * from './check.ts';
+export * from './clipboard/copy.ts';
+export * from './clipboard/exchange.ts';
+export { asFragment, paste, type PasteMode } from './clipboard/paste.ts';
+export * from './comments.ts';
+export * from './controls.ts';
+export * from './drawings.ts';
+export * from './effects.ts';
+export * from './equations.ts';
+export * from './fields.ts';
+export * from './format.ts';
+export * from './input-rules.ts';
+export * from './keys.ts';
+export * from './lists.ts';
+export * from './marks.ts';
+export * from './move.ts';
+export * from './notes.ts';
+export * from './properties.ts';
+export * from './revisions.ts';
+export * from './sections.ts';
+export * from './sort.ts';
+export * from './styles.ts';
+export * from './tables/insert.ts';
+export * from './tables/look.ts';
+export * from './tables/merge.ts';
+export * from './tables/rows.ts';
+export * from './text.ts';
+export { revisionBy, tracked } from './track.ts';

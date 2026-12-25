@@ -1,0 +1,158 @@
+// Writes a Word document as OpenDocument text: the body first, for what it uses, then the page styles with headers and
+// footers, then the styles and what else the file says about itself.
+import { writeOdfProperties } from '../../core/document/odf-properties.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import { drawingsIn, embedsIn } from '../walk.ts';
+import type { OdfTarget, TextOwner } from '../../core/odf/context.ts';
+import { OdfOutput, type StyleBook } from '../../core/odf/output.ts';
+import { configItem, keptPart, keptParts, writeSettings, type SettingValue } from '../../core/odf/settings.ts';
+import { writeTheme } from '../../core/odf/theme.ts';
+import { toLength } from '../../core/odf/values.ts';
+import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
+import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
+import type { BookmarkEnd, BookmarkStart, InlineDrawing, Note, SectionProps, WordDocument } from '../model.ts';
+import { themeFont, type Place } from '../resolve/index.ts';
+import { describeFonts } from './fonts.ts';
+import { writeNotesConfiguration } from './notes.ts';
+import { ChangeWriter } from './write-changes.ts';
+import { StyleNames, type NoteId, type OdtTarget, type SharedOutput } from './write-context.ts';
+import { ListWriter, Numbering } from './write-lists.ts';
+import { writePages } from './write-pages.ts';
+import { StyleWriter } from './write-styles.ts';
+import { writeStory } from './write-text.ts';
+
+export interface OdtKind { readonly kind: string; readonly flat: boolean } // 'text', 'text-template', 'text-master'
+
+export function write(document: WordDocument, { kind, flat }: OdtKind): Uint8Array<ArrayBuffer> {
+  const { theme, settings, media } = document, fromOdf = document.kept?.format === 'odf', map = settings.colorMap;
+  const fonts = Object.fromEntries(['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'].flatMap((role) => {
+    const name = themeFont(role, document);
+    return name ? [[role, name]] : [];
+  }));
+  const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(map && { map }) }, themeFonts: fonts, flat });
+  describeFonts(document.fonts, out);
+
+  const shared = share(document, fromOdf), joined = joinedDrawings(document);
+  const target = (book: StyleBook, inText: boolean): OdtTarget => {
+    const text = (content: RichText, around: OdfTarget, { defaults, drawing }: TextOwner): XmlElement[] => {
+      const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
+      return inner.changes.aside(() => writeStory(content, { ...inner, marks: { open: 0 }, room: drawing.frame?.width ?? inner.room }, place));
+    };
+    return {
+      out, book, text, theme, inText: true, idOf: (id) => (joined.has(id) ? `drawing${id.replace(/[^\w.-]/g, '_')}` : undefined), shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
+      numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
+    };
+  };
+  const content = target(out.content, true), master = target(out.master, false), { body, masters } = writePages(document, content, master);
+
+  const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
+  const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }));
+  const styles = [
+    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...lists.styles(out, out.content, characterStyle), ...notes, lineNumbering(document.section),
+  ];
+  const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
+  return out.write({
+    kind, meta: writeOdfProperties(document.properties), settings: settingsOf(document, fromOdf), scripts: keptPart(document, 'office:scripts'), styles, master: masters, body: text,
+  } as Parameters<OdfOutput['write']>[0], keptParts(document));
+}
+
+// ---- what is in the document ----
+
+function share(document: WordDocument, fromOdf: boolean): SharedOutput {
+  const counts = new Map<string, number>(), taken = new Map<string, Set<string>>(), names = new StyleNames(document, fromOdf), notes = new Map<string, NoteId>(), noteIds = new Map<Note, string>(), bookmarks = new Map<string, string>(), known = new Set<string>();
+  const anchors: Record<Note['type'], { anchor?: string; symbol?: string }> = { footnote: {}, endnote: {} };
+  const count = (what: string): number => {
+    const next = (counts.get(what) ?? 0) + 1;
+    counts.set(what, next);
+    return next;
+  };
+  const visit = (text: RichText): void => {
+    const open = new Map<string, string>(); // bookmarks that a note may be in
+    for (const { embed, props } of embedsIn(text)) {
+      if (embed.type === 'bookmarkStart') {
+        const { id, name } = embed as BookmarkStart, kind = /^(ref|seq|note):/.exec(id)?.[0] ?? '';
+        open.set(id, name);
+        if (!known.has(`${kind}${name}`)) bookmarks.set(id, name);
+        known.add(`${kind}${name}`);
+      } else if (embed.type === 'bookmarkEnd') open.delete((embed as BookmarkEnd).id);
+      else if (embed.type === 'footnote' || embed.type === 'endnote') {
+        const note = embed as Note, own = [...open.keys()].find((id) => id.startsWith('note:')), id = own?.slice(5) ?? `${note.type === 'footnote' ? 'ftn' : 'edn'}${count(`${note.type} id`)}`, { blocks: [first] } = note.content;
+        noteIds.set(note, id);
+        for (const name of open.values()) if (!notes.has(name)) notes.set(name, { id, type: note.type });
+        const symbol = isParagraph(first) ? first.content.find(({ embed: inner, text: label }) => inner?.type === 'noteMark' || (note.mark && label === note.mark))?.props.style : undefined, styles = anchors[note.type];
+        if (props.style !== undefined) styles.anchor ??= props.style;
+        if (symbol !== undefined) styles.symbol ??= symbol;
+        visit(note.content);
+      }
+    }
+  };
+  visit(document.body);
+  Object.values(document.headers).forEach(visit);
+  return {
+    document, fromOdf, names, lists: new ListWriter(document, fromOdf), count, notes, noteIds, noteStyles: anchors, bookmarks, answered: new Set(Object.values(document.comments).flatMap(({ parent }) => parent ?? [])), begun: new Set(), sequences: new Set(), variables: new Map(),
+    uniqueName: (what, wanted) => {
+      let names_ = taken.get(what), name = wanted;
+      if (!names_) taken.set(what, (names_ = new Set()));
+      for (let i = 2; names_.has(name); i++) name = `${wanted} ${i}`;
+      names_.add(name);
+      return name;
+    },
+  };
+}
+
+// Ids of the shapes that connectors are joined to
+function joinedDrawings(document: WordDocument): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const text of [document.body, ...Object.values(document.headers)]) {
+    for (const { embed } of embedsIn(text)) {
+      if (embed.type !== 'drawing') continue;
+      for (const drawing of drawingsIn((embed as InlineDrawing).drawing)) if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) ids.add(end.shape);
+    }
+  }
+  return ids;
+}
+
+// ---- what the file says besides ----
+
+// The variables that fields show, and the sequences that number captions. Those of the file it came from are there still.
+function declarations(document: WordDocument, { sequences }: SharedOutput): XmlElement[] {
+  const kept = keptPart(document, 'office:declarations'), { variables = {} } = document.settings, lists = [...elements(kept)];
+  const users = new Set(lists.filter(({ name }) => name === 'text:user-field-decls').flatMap((list) => [...elements(list)].map(({ attributes }) => attributes['text:name'])));
+  const own = Object.entries(variables).filter(([name]) => !users.has(name)).map(([name, value]) => xml('text:user-field-decl', { 'office:value-type': 'string', 'office:string-value': value, 'text:name': name }));
+  const named = (name: string): XmlElement | undefined => lists.find((list) => list.name === name), fields = named('text:user-field-decls');
+  return [
+    named('text:variable-decls'),
+    sequences.size ? xml('text:sequence-decls', null, [...new Set([...USUAL_SEQUENCES, ...sequences])].map((name) => xml('text:sequence-decl', { 'text:display-outline-level': '0', 'text:name': name }))) : undefined,
+    fields || own.length ? xml('text:user-field-decls', null, fields?.children, own) : undefined, named('text:dde-connection-decls'), named('text:alphabetical-index-auto-mark-file'),
+  ].filter((element) => element !== undefined);
+}
+const USUAL_SEQUENCES = ['Illustration', 'Table', 'Text', 'Drawing', 'Figure'];
+
+function lineNumbering({ lineNumbers }: SectionProps): XmlElement {
+  if (!lineNumbers) return xml('text:linenumbering-configuration', { 'text:number-lines': 'false', 'text:offset': '14.15pt', 'style:num-format': '1', 'text:number-position': 'left', 'text:increment': '5' });
+  const { every, distance, restart } = lineNumbers;
+  return xml('text:linenumbering-configuration', {
+    'text:offset': distance === undefined ? undefined : toLength(distance), 'style:num-format': '1', 'text:number-position': 'left', 'text:increment': every, 'text:restart-on-page': restart === 'page' ? 'true' : undefined, 'text:count-empty-lines': 'true',
+  });
+}
+
+// ---- settings ----
+
+// The switches that make LibreOffice lay a text out as Word does, which it sets when it reads a file of Word's itself.
+const AS_WORD = [
+  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacingAtStart', 'AddVerticalFrameOffsets', 'AlignTabStopPosition', 'ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph', 'ApplyParagraphMarkFormatToNumbering',
+  'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
+  'FootnoteInColumnToPageEnd', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
+  'MsWordCompTrailingBlanks', 'NoClippingWithWrapPolygon', 'NoGapAfterNoteNumber', 'NoNumberingShowFollowBy', 'PaintHellOverHeaderFooter', 'PropLineSpacingShrinksFirstLine', 'SurroundTextWrapSmall', 'TabAtLeftIndentForParagraphsInList', 'TabOverSpacing', 'TabOverflow',
+  'TableRowKeep', 'TreatSingleColumnBreakAsPageBreak', 'UnbreakableNumberings',
+] as const;
+const NOT_AS_WORD = ['AddParaTableSpacing', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering', 'OutlineLevelYieldsNumbering', 'SubtractFlysAnchoredAtFlys', 'UseFormerLineSpacing', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering'] as const;
+
+function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
+  const { settings } = document, recent = Number(settings.compatibility.compatibilityMode ?? 12) >= 15;
+  const usual: Record<string, SettingValue> = fromOdf ? {} : { ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])) };
+  const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
+  return writeSettings({ ...usual, TabsRelativeToIndent: false, ...(settings.gutterAtTop && { GutterAtTop: true }) }, keptPart(document, 'office:settings'), view);
+}
+// These changed with Word 2013.
+const BY_AGE = [['AddFrameOffsets', false], ['HiddenParagraphMarkPerLineProperties', true], ['JustifyLinesWithShrinking', true], ['MsWordCompMinLineHeightByFly', true], ['TabOverMargin', false]] as const;

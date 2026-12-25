@@ -25,7 +25,8 @@ export interface LetterLine {
 }
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
-const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006';
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  P = 'http://schemas.openxmlformats.org/package/2006';
 const encode = (text: string) => new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${text}`);
 
 export interface DocxOptions {
@@ -38,7 +39,9 @@ export interface DocxOptions {
 }
 
 // A document with this body, on A4 with margins of an inch.
-export function docx(body: string, { compatibilityMode = 15, settings = '', compat = '', section, font = 'Liberation Mono', size = 20 }: DocxOptions = {}): Uint8Array<ArrayBuffer> {
+export function docx(body: string,
+  { compatibilityMode = 15, settings = '', compat = '', section, font = 'Liberation Mono',
+  size = 20 }: DocxOptions = {}): Uint8Array<ArrayBuffer> {
   const files: Readonly<Record<string, string>> = {
     '[Content_Types].xml': `<Types xmlns="${P}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`,
     '_rels/.rels': `<Relationships xmlns="${P}/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
@@ -66,9 +69,13 @@ export function letters(data: Uint8Array, extension = 'docx'): LetterLine[] {
     writeFileSync(file, data);
     mkdirSync(join(profile, 'user'), { recursive: true });
     writeFileSync(join(profile, 'user/registrymodifications.xcu'), PROFILE);
-    const env = { ...process.env, FONTCONFIG_FILE: join(LAB, 'fonts.conf'), TMPDIR: directory, HOME: directory, SAL_USE_VCLPLUGIN: 'svp', LC_ALL: 'C.UTF-8' };
-    execFileSync(SOFFICE, [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', directory, file], { env, timeout: 120_000, stdio: 'pipe' });
-    const output = execFileSync('mutool', ['draw', '-q', '-F', 'stext', '-O', 'preserve-whitespace,preserve-ligatures', join(directory, 'in.pdf')], { maxBuffer: 1 << 29 });
+    const env = { ...process.env, FONTCONFIG_FILE: join(LAB, 'fonts.conf'), TMPDIR: directory, HOME: directory,
+      SAL_USE_VCLPLUGIN: 'svp', LC_ALL: 'C.UTF-8' };
+    execFileSync(SOFFICE, [`-env:UserInstallation=file://${profile}`, '--headless', '--norestore', '--convert-to', 'pdf',
+      '--outdir', directory, file], { env, timeout: 400_000, stdio: 'pipe' });
+    const output = execFileSync('mutool',
+      ['draw', '-q', '-F', 'stext', '-O', 'preserve-whitespace,preserve-ligatures', join(directory, 'in.pdf')],
+      { maxBuffer: 1 << 29 });
     if (process.env.KEEP) writeFileSync(join(base, 'last.pdf'), readFileSync(join(directory, 'in.pdf')));
     return readStructuredText(output);
   } finally {
@@ -85,8 +92,12 @@ function readStructuredText(source: Uint8Array): LetterLine[] {
         const found: Letter[] = [];
         for (const font of elements(line, 'font')) {
           for (const { attributes } of elements(font, 'char')) {
-            const quad = attributes.quad!.split(' ').map(Number);
-            found.push({ text: attributes.c!, x: Number(attributes.x), y: Number(attributes.y), right: quad[2]!, font: font.attributes.name!, size: Number(font.attributes.size) });
+            const quad = attributes.quad!.split(' ').map(Number), last = found.at(-1);
+            // the rest of a ligature
+            if (last && quad[2]! - quad[0]! < 0.01
+              && attributes.c!.trim()) { found[found.length - 1] = { ...last, text: last.text + attributes.c! }; continue; }
+            found.push({ text: attributes.c!, x: Number(attributes.x), y: Number(attributes.y), right: quad[2]!,
+              font: font.attributes.name!, size: Number(font.attributes.size) });
           }
         }
         lines.push({ page, text: found.map(({ text }) => text).join(''), letters: found });

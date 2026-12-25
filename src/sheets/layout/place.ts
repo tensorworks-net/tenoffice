@@ -1,0 +1,222 @@
+// Where the text of a cell goes: aligned, indented, shrunk to fit, turned, with letters one below the other. Text that is
+// too wide goes on over empty neighbors, numbers never do.
+import { type Item, type Matrix, type Rect, type Scene, translation } from '../../core/paint/scene.ts';
+import { isRichText, type RichText } from '../../core/text/text.ts';
+import { internFormat } from '../format.ts';
+import type { Scalar } from '../model.ts';
+import { type BlockOptions, stackedBlock, type TextBlock, textBlock } from './block.ts';
+import { fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
+import type { Look, Looks } from './look.ts';
+import { iconSize } from './marks.ts';
+import { PIXEL } from './sizes.ts';
+import type { CellView } from './view.ts';
+
+export interface PlacedText extends Rect {  // what the text covers, before it is turned
+  readonly transform?: Matrix;             // of turned text: the box is around it as it is seen
+  readonly scene: Scene;
+  readonly overflows: boolean;             // may go on over empty neighbors
+}
+
+type Side = 'left' | 'center' | 'right';
+
+// The text of a cell without a place: a line, or a block of them.
+type Content =
+  | { readonly line: TextLine; readonly look: Look; readonly width: number; readonly height: number }
+  | { readonly block: TextBlock; readonly look: Look; readonly width: number; readonly height: number };
+
+const isWord = (value: Scalar | undefined): value is string => typeof value === 'string';
+
+// Which side `general` is: text begins where it is read from, numbers end on the right, TRUE and errors are in the middle.
+export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side {
+  const { horizontal, rotation, rtl } = look;
+  if (horizontal === 'left' || horizontal === 'right') return horizontal;
+  if (horizontal === 'fill') return 'left';
+  if (horizontal === 'justify') return (rtl ?? (isWord(value) && readsRightToLeft(value))) ? 'right' : 'left';
+  if (horizontal !== 'general') return 'center';
+  if (rotation === 'stacked') return 'center';
+  if (typeof rotation === 'number' && rotation !== 0) return isWord(value) ? (rotation > 0 ? 'left' : 'right') : typeof value === 'number' ? 'right' : 'center';
+  if (isWord(value)) return (rtl ?? readsRightToLeft(value)) ? 'right' : 'left';
+  return typeof value === 'number' ? 'right' : 'center';
+}
+
+const richOf = ({ source }: CellView): RichText | undefined => (isRichText(source) ? source : undefined);
+const joined = memoRich((text) => ({ blocks: [{ type: 'paragraph', props: {}, content: text.blocks.flatMap((block) => ('content' in block ? block.content : [])) }] }));
+
+function memoRich(make: (text: RichText) => RichText): (text: RichText) => RichText {
+  const known = new WeakMap<RichText, RichText>();
+  return (text) => {
+    if (text.blocks.length < 2) return text;
+    let result = known.get(text);
+    if (!result) known.set(text, (result = make(text)));
+    return result;
+  };
+}
+
+const blocks = new WeakMap<Look, Map<string | RichText, Map<string, TextBlock>>>();
+const MOST_BLOCKS = 5000;
+
+function blockOf(text: string | RichText, look: Look, looks: Looks, options: BlockOptions): TextBlock {
+  let known = blocks.get(look);
+  if (!known) blocks.set(look, (known = new Map()));
+  if (known.size > MOST_BLOCKS) known.clear();
+  let sizes = known.get(text);
+  if (!sizes) known.set(text, (sizes = new Map()));
+  const key = `${options.width}|${options.align}|${options.justifyLast}`;
+  let block = sizes.get(key);
+  if (!block) sizes.set(key, (block = textBlock(text, look, looks, options)));
+  return block;
+}
+
+// What the cell shows, as wide as it is, or broken into lines of a width. `room` is what a number has to fit into.
+function contentOf(cell: CellView, look: Look, looks: Looks, side: Side, width: number, room: number, options: LineOptions): Content | undefined {
+  const { value } = cell, rich = richOf(cell);
+  if (value === undefined || value === '') return undefined;
+  if (isWord(value) && (look.wrap || rich)) {
+    const { horizontal } = look, align = horizontal === 'justify' || horizontal === 'distributed' ? horizontal : side;
+    const shown = rich ? undefined : lineOf(value, look, looks, options), text = rich ?? shown!.shown.text;
+    if (look.wrap && (rich || shown!.width > width || /[\r\n]/.test(text as string) || align === 'distributed')) {
+      const justifyLast = horizontal === 'distributed' || (horizontal === 'justify' && look.format.align?.justifyLastLine === true);
+      const block = blockOf(text, look, looks, { width: Math.max(width, 1), align, ...(justifyLast && { justifyLast }), ...(shown?.paint && { paint: shown.paint }) });
+      return { block, look, width: look.rotation === 0 ? width : block.width, height: block.height };
+    }
+    if (rich) {
+      const block = blockOf(joined(rich), look, looks, {});
+      return { block, look, width: block.width, height: block.height };
+    }
+  }
+  const line = look.rotation === 0 && !look.shrink ? fittedLine(value, look, looks, room, options) : lineOf(value, look, looks, options);
+  return { line, look, width: line.width, height: look.line.height };
+}
+
+const smaller = (look: Look, looks: Looks, scale: number): Look => {
+  const size = Math.max(1, Math.floor(look.text.size * scale * 4) / 4);
+  return looks.of(internFormat({ ...look.format, font: { ...look.format.font, size } }));
+};
+
+function draw(content: Content, looks: Looks, x: number, y: number, room: number): Scene {
+  if ('block' in content) {
+    return content.block.lines.flatMap(({ scene }): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y) }] : []));
+  }
+  const { line, look } = content;
+  const spans = look.format.font?.accounting && look.text.underline ? [x, x + Math.max(room, line.width)] as const : undefined;
+  return paintLine(line, look, looks.fonts, x, y + look.line.ascent, line.fill ? Math.max(room, line.width) : line.width, spans);
+}
+
+// The text of a cell in its box, which for merged cells is all of theirs.
+export function placeText(cell: CellView, box: Rect, looks: Looks, options: LineOptions = {}): PlacedText | undefined {
+  const { value } = cell, { padding } = looks, side = sideOf(cell);
+  let { look } = cell;
+  const icon = cell.conditions?.icon && side === 'left' ? iconSize(look) + PIXEL : 0;
+  // Two pixels before the text, and three after it, one of which has the line of the grid.
+  const left = padding + icon + (side === 'left' ? look.indent : 0), right = padding + PIXEL + (side === 'right' ? look.indent : 0);
+  const { rotation } = look;
+  if (rotation === 'stacked') return placeStacked(cell, box, looks, side, left, right, options);
+  if (rotation !== 0) return placeTurned(cell, rotation, box, looks, side, options);
+
+  const room = Math.max(0, box.width - left - right);
+  let content = contentOf(cell, look, looks, side, room, Math.max(0, box.width - 2 * PIXEL - (side === 'center' ? 0 : look.indent)), options);
+  if (!content) return undefined;
+  if (look.shrink && content.width > room && room > 0) {
+    look = smaller(look, looks, room / content.width);
+    content = contentOf(cell, look, looks, side, room, room, options)!;
+  }
+  if (look.horizontal === 'fill' && 'line' in content && content.width > 0) return placeRepeated(content, look, looks, box, left, room);
+
+  const { height } = content, fills = 'line' in content && content.line.fill !== undefined;
+  const width = fills ? Math.max(room, content.width) : content.width;
+  const over = Math.max(0, width - room);
+  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2);
+  const isText = isWord(value), y = box.y + topOf(look, box.height, height);
+  const spread = 'block' in content && (look.vertical === 'justify' || look.vertical === 'distributed') && content.block.lines.length > 1 && box.height > height;
+  const scene = spread ? spreadLines(content, box.height - height, x, box.y) : draw(content, looks, x, y, room);
+  return { x, y: spread ? box.y : y, width, height: spread ? box.height : height, scene, overflows: over > 0 && isText && !look.wrap && !look.shrink };
+}
+
+// How far down in a box something of a height begins. What is higher than its cell shows its beginning.
+function topOf({ vertical }: Look, room: number, height: number): number {
+  const spare = room - height;
+  if (vertical === 'bottom') return spare;
+  if (vertical === 'center') return Math.round(spare / 2 / PIXEL) * PIXEL;
+  return 0;
+}
+
+const spreadLines = (content: Content, spare: number, x: number, y: number): Scene => {
+  if (!('block' in content)) return [];
+  const { lines } = content.block, each = spare / (lines.length - 1);
+  return lines.flatMap(({ scene }, i): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y + i * each) }] : []));
+};
+
+// As many times as it fits.
+function placeRepeated(content: Content & { readonly line: TextLine }, look: Look, looks: Looks, box: Rect, left: number, room: number): PlacedText {
+  const { width, height } = content, count = Math.max(1, Math.floor(room / width + 1e-6)), x = box.x + left;
+  const y = box.y + topOf(look, box.height, height);
+  const scene = Array.from({ length: count }, (_, i) => draw(content, looks, x + i * width, y, width)).flat();
+  return { x, y, width: count * width, height, scene, overflows: false };
+}
+
+function placeStacked(cell: CellView, box: Rect, looks: Looks, side: Side, left: number, right: number, options: LineOptions): PlacedText | undefined {
+  const { value, look } = cell;
+  if (value === undefined || value === '') return undefined;
+  const block = stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, box.height);
+  const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - block.width : (box.width - block.width) / 2);
+  const y = box.y + Math.max(0, topOf(look, box.height, block.height));
+  const { width, height } = block;
+  return { x, y, width, height, scene: draw({ block, look, width, height }, looks, x, y, 0), overflows: false };
+}
+
+// ---- turned text ----
+
+const RADIANS = Math.PI / 180;
+
+// The text runs along the slanted sides of the cell, which stand on its lower edge: turned up it begins there, turned down
+// it ends there. The strip that it takes up between the sides is `height / sin` wide.
+function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, side: Side, options: LineOptions): PlacedText | undefined {
+  const { look } = cell, up = degrees > 0, sin = Math.sin(Math.abs(degrees) * RADIANS);
+  const cos = Math.abs(degrees) === 90 ? 0 : Math.cos(degrees * RADIANS);
+  const margin = PIXEL;
+  const inner = look.wrap && look.horizontal !== 'general' ? side : 'left';
+  const content = contentOf(cell, look, looks, inner, Math.max(1, box.height - 2 * margin) / sin, Infinity, options);
+  if (!content) return undefined;
+  const { width, height } = content, strip = height / sin, edge = PIXEL + (cos ? 0 : look.indent);
+  const start = box.x + (side === 'left' ? edge : side === 'right' ? box.width - edge - strip : (box.width - strip) / 2);
+  // Along the text from the lower edge, if there is room left above it.
+  const spare = box.height - 2 * margin - width * sin - height * cos;
+  const along = look.vertical === 'center' ? spare / 2 / sin : look.vertical === 'top' ? spare / sin : 0;
+  const bottom = box.y + box.height - margin - height * cos - along * sin;
+  const x = up ? start + (height * cos * cos) / sin + along * cos : start + strip - (height * cos * cos) / sin - (width + along) * cos;
+  const y = up ? bottom : bottom - width * sin, s = up ? -sin : sin;
+  const transform: Matrix = [cos, s, -s, cos, x, y];
+  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([a, b]) => [x + a! * cos - b! * s, y + a! * s + b! * cos] as const);
+  const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys);
+  return {
+    x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top, transform, overflows: cos > 0,
+    scene: [{ type: 'group', items: draw(content, looks, 0, 0, width), transform }],
+  };
+}
+
+// ---- how much room text needs ----
+
+// The height that a row needs for one of its cells, whose column is so wide.
+export function neededHeight(cell: CellView, width: number, looks: Looks, options: LineOptions = {}): number {
+  const { look, value } = cell, { rotation } = look;
+  if (value === undefined || value === '' || (!look.wrap && rotation === 0 && !richOf(cell))) return look.line.height;
+  const side = sideOf(cell), room = Math.max(1, width - 2 * looks.padding - PIXEL - (side === 'center' ? 0 : look.indent));
+  if (rotation === 'stacked') return stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height;
+  const content = contentOf(cell, look, looks, side, rotation === 0 ? room : Infinity, Infinity, options);
+  if (!content) return look.line.height;
+  if (rotation === 0) return content.height;
+  const sin = Math.sin(Math.abs(rotation) * RADIANS);
+  return Math.ceil((content.width * sin + content.height * Math.cos(rotation * RADIANS) + 2 * PIXEL) / PIXEL) * PIXEL;
+}
+
+// The width that a column needs for one of its cells: what "AutoFit" sets.
+export function neededWidth(cell: CellView, looks: Looks, options: LineOptions = {}): number {
+  const { look, value } = cell, { rotation } = look;
+  if (value === undefined || value === '') return 0;
+  const sides = 2 * looks.padding + PIXEL + look.indent + (cell.conditions?.icon ? iconSize(look) : 0), rich = richOf(cell);
+  if (rotation === 'stacked') return sides + stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).width;
+  const broken = rich ?? (isWord(value) && look.wrap && /[\r\n]/.test(value) ? value : undefined);
+  const size = broken ? blockOf(broken, look, looks, {}) : { width: lineOf(value, look, looks, options).width, height: look.line.height };
+  const angle = Math.abs(rotation) * RADIANS;
+  return sides + size.width * Math.cos(angle) + size.height * Math.sin(angle);
+}

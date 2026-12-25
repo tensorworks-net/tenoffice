@@ -1,0 +1,70 @@
+import { expect, test } from 'vitest';
+import type { Workbook } from '../model.ts';
+import { findDelimiter } from './fields.ts';
+import { csv, readCsv, writeCsv } from './index.ts';
+
+const values = ({ sheets }: Workbook) => [...sheets[0]!.grid.cells()].map(([row, column, { value }]) => [row, column, value]);
+
+test('quotes hold delimiters, line breaks and doubled quotes', () => {
+  expect(values(readCsv('"a,b","say ""hi""","two\nlines"\r\nx,,y'))).toEqual([[0, 0, 'a,b'], [0, 1, 'say "hi"'], [0, 2, 'two\nlines'], [1, 0, 'x'], [1, 2, 'y']]);
+});
+
+test('text after a closing quote belongs to the field, and a quote inside one is a quote', () => {
+  expect(values(readCsv('"a"b,5" pipe'))).toEqual([[0, 0, 'ab'], [0, 1, '5" pipe']]);
+});
+
+test('a quote that never closes takes the rest', () => {
+  expect(values(readCsv('a,"b\nc,d'))).toEqual([[0, 0, 'a'], [0, 1, 'b\nc,d']]);
+});
+
+test('the delimiter is the one that splits all lines alike', () => {
+  expect(findDelimiter('a;b;c\n1,5;2,5;3,5\n')).toBe(';');
+  expect(findDelimiter('a\tb\n1\t2\n')).toBe('\t');
+  expect(findDelimiter('one column\nof text, with a comma\n')).toBe(',');
+  expect(findDelimiter('x|y\n1|2')).toBe('|');
+});
+
+test('Excel’s first line says the delimiter', () => {
+  expect(values(readCsv('sep=#\r\na#b'))).toEqual([[0, 0, 'a'], [0, 1, 'b']]);
+});
+
+test('fields mean what they would if they were typed', () => {
+  const { grid } = readCsv('12,-0.5,1.50,TRUE,2024-01-31,50%,#N/A').sheets[0]!;
+  expect([0, 1, 2, 3, 4, 5, 6].map((column) => grid.cell(0, column)?.value)).toEqual([12, -0.5, 1.5, true, 45322, 0.5, { error: '#N/A' }]);
+  expect(grid.cell(0, 2)?.format?.number).toBe('0.00');
+  expect(grid.cell(0, 5)?.format?.number).toBe('0%');
+});
+
+test('codes that look like numbers stay text', () => {
+  expect(values(readCsv('00123,1234567890123456,="42"')).map(([, , value]) => value)).toEqual(['00123', '1234567890123456', '42']);
+});
+
+test('formulas are text unless they are asked for', () => {
+  expect(readCsv('=1+1').sheets[0]!.grid.cell(0, 0)).toEqual({ value: '=1+1' });
+  expect(readCsv('=1+1', { formulas: true }).sheets[0]!.grid.cell(0, 0)).toEqual({ formula: '1+1' });
+  expect(readCsv('-A1+2').sheets[0]!.grid.cell(0, 0)).toEqual({ value: '-A1+2' });
+});
+
+test('all can be left as text', () => {
+  expect(values(readCsv('1,TRUE', { types: 'text' })).map(([, , value]) => value)).toEqual(['1', 'TRUE']);
+});
+
+test('numbers are read as the place writes them', () => {
+  expect(values(readCsv('1.234,56;31.01.2024', { locale: 'de-DE' })).map(([, , value]) => value)).toEqual([1234.56, 45322]);
+});
+
+test('the encoding is found out', () => {
+  expect(values(csv.read!(Uint8Array.of(0xff, 0xfe, 0xe9, 0, 0x2c, 0, 0x31, 0)) as Workbook)).toEqual([[0, 0, 'é'], [0, 1, 1]]);
+  expect(values(csv.read!(Uint8Array.of(0x63, 0x61, 0x66, 0xe9)) as Workbook)).toEqual([[0, 0, 'café']]);
+});
+
+test('cells are written as they are shown, or in full', () => {
+  const workbook = readCsv('a,,0.25%\n\n"x,y",TRUE');
+  expect(writeCsv(workbook)).toBe('a,,0.25%\r\n\r\n"x,y",TRUE\r\n');
+  expect(writeCsv(workbook, { values: 'full', lineEnd: '\n' })).toBe('a,,0.0025\n\n"x,y",TRUE\n');
+});
+
+test('a mark goes before what is more than ASCII', () => {
+  expect(writeCsv(readCsv('é'))).toBe('\ufeffé\r\n');
+  expect(writeCsv(readCsv('é'), { mark: false })).toBe('é\r\n');
+});

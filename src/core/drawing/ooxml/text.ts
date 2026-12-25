@@ -68,6 +68,7 @@ export function readBody(element: XmlElement | undefined, context: ReadContext):
     columnsRtl: bool(get('rtlCol')),
     fit: readFit(element),
     spaceFirstLast: bool(get('spcFirstLastPara')),
+    fromWordArt: bool(get('fromWordArt')) || undefined,
     horizontalOverflow: HORIZONTAL_OVERFLOW.read(get('horzOverflow')),
     verticalOverflow: VERTICAL_OVERFLOW.read(get('vertOverflow')),
     warp: warp && defined<NonNullable<TextBody['warp']>>({ preset: attribute(warp, 'prst') ?? 'textNoShape', adjust: readAdjustments(child(warp, 'a:avLst')) }),
@@ -92,6 +93,7 @@ export function writeBody(body: TextBody, name: string, context: WriteContext): 
   return withExtra(xml(name, {
     rot: toAngle(body.rotation),
     spcFirstLastPara: body.spaceFirstLast,
+    fromWordArt: body.fromWordArt,
     vertOverflow: VERTICAL_OVERFLOW.write(body.verticalOverflow),
     horzOverflow: HORIZONTAL_OVERFLOW.write(body.horizontalOverflow),
     vert: DIRECTION.write(body.direction),
@@ -152,7 +154,9 @@ export function readParagraph(element: XmlElement, context: ReadContext): Paragr
       }
     }
   }
-  return paragraph(content, readParagraphProps(child(element, 'a:pPr'), context), readCharacterProps(child(element, 'a:endParaRPr'), context));
+  // Without anything in it, a paragraph may still have a run, of no text, that says what its text would look like.
+  const mark = child(element, 'a:endParaRPr') ?? (content.length ? undefined : child([...elements(element, 'a:r')].at(-1), 'a:rPr'));
+  return paragraph(content, readParagraphProps(child(element, 'a:pPr'), context), readCharacterProps(mark, context));
 }
 
 // Neither the end of a paragraph nor any other control character can be in a run: PowerPoint shows line ends as spaces.
@@ -204,11 +208,13 @@ export function readParagraphProps(element: XmlElement | undefined, context: Rea
     eastAsianLineBreak: bool(get('eaLnBrk')),
     hangingPunctuation: bool(get('hangingPunct')),
     defaultTabSize: length(get('defTabSz')),
-    extra: leftover({ ...element, name: 'a:pPr' }, context),
+    extra: leftover({ ...element, name: kindOf(element.name) }, context),
   });
 }
 
 const NONE = Object.freeze({});
+// The properties of a level in a list style have those of its characters inside.
+const kindOf = (name: string): string => (name === 'a:pPr' ? name : 'a:defPPr');
 
 function readSpacing(element: XmlElement | undefined): number | { readonly lines: number } | undefined {
   const lines = fraction(attribute(child(element, 'a:spcPct'), 'val'));
@@ -216,7 +222,7 @@ function readSpacing(element: XmlElement | undefined): number | { readonly lines
 }
 
 export function writeParagraphProps(props: ParagraphProps, name: string, context: WriteContext, defaults?: XmlElement): XmlElement {
-  const written = xml('a:pPr', {
+  const written = xml(kindOf(name), {
     marL: toLength(props.indentStart), marR: toLength(props.indentEnd), lvl: props.level || undefined, indent: toLength(props.indentFirst),
     algn: ALIGN.write(props.align === 'start' ? (props.rtl ? 'right' : 'left') : props.align === 'end' ? (props.rtl ? 'left' : 'right') : props.align as 'left' | undefined),
     defTabSz: toLength(props.defaultTabSize), rtl: props.rtl, eaLnBrk: props.eastAsianLineBreak, fontAlgn: VERTICAL_ALIGN.write(props.verticalAlign),

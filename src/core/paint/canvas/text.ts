@@ -46,11 +46,12 @@ interface Glyphs {
 const NEARLY = 0.001;
 
 // Sets the font and all that goes with it on the context.
-function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [] }: TextItem, fonts?: Pick<Fonts, 'resolve'>): Glyphs {
+function place(context: Context, { text, font, width, rtl, spacing = 0, wordSpacing = 0, scale = 1, features = [], language }: TextItem, fonts?: Pick<Fonts, 'resolve'>): Glyphs {
   context.font = cssFont(font, fonts);
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
   context.direction = rtl ? 'rtl' : 'ltr';
+  if ('lang' in context) context.lang = language ?? 'inherit';
   const spaced = 'letterSpacing' in context;
   if (spaced) {
     context.letterSpacing = `${spacing / scale || (features.includes('-liga') ? NO_LIGATURES : 0)}px`;

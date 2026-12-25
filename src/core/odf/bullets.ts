@@ -1,0 +1,79 @@
+// List levels (§16.33 to §16.35) for text in shapes ↔ `Bullet`. In Word documents lists are definitions: word/odt/lists.ts.
+import type { Bullet, ParagraphProps } from '../text/properties.ts';
+import { child, elements, xml, type XmlElement } from '../package/xml.ts';
+import type { OdfTarget, OdfInput } from './context.ts';
+import { familyOf } from './character.ts';
+import { color, defined, integer, length, percent, toLength, toPercent } from './values.ts';
+
+const NUMBERS: Readonly<Record<string, string>> = { '1': 'arabic', a: 'alphaLc', A: 'alphaUc', i: 'romanLc', I: 'romanUc' };
+const FRAMES: Readonly<Record<string, readonly [string, string]>> = { Plain: ['', ''], Period: ['', '.'], ParenR: ['', ')'], ParenBoth: ['(', ')'] };
+const EAST_ASIAN: Readonly<Record<string, string>> = { 'circleNumDbPlain': '①, ②, ③, ...', ea1ChsPlain: '一, 二, 三, ...', ea1JpnChsDbPeriod: '一, 二, 三, ...' };
+
+export const levelOf = (list: XmlElement | undefined, level: number): XmlElement | undefined => {
+  for (const element of elements(list)) if (integer(element.attributes['text:level']) === level + 1) return element;
+  return undefined;
+};
+
+// The bullet of a level, and the room for it, which comes on top of the paragraph's own indent.
+export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 'file' | 'styles' | 'media'>): { readonly bullet: Bullet; readonly space: number; readonly width: number } | undefined {
+  if (!level) return undefined;
+  const { attributes } = level, look = child(level, 'style:text-properties')?.attributes ?? {}, place = child(level, 'style:list-level-properties');
+  const aligned = child(place, 'style:list-level-label-alignment')?.attributes;
+  const width = aligned ? -(length(aligned['fo:text-indent']) ?? 0) : length(place?.attributes['text:min-label-width']) ?? 0;
+  const space = aligned ? (length(aligned['fo:margin-left']) ?? 0) - width : length(place?.attributes['text:space-before']) ?? 0;
+  const size = percent(look['fo:font-size'] ?? attributes['text:bullet-relative-size']), points = length(look['fo:font-size']);
+  const face = look['style:font-name'], font = familyOf(input.styles.font(face)?.attributes['svg:font-family'] ?? look['fo:font-family']) ?? face;
+  const common = {
+    color: look['style:use-window-font-color'] === 'true' ? 'text' as const : color(look['fo:color']),
+    size: size !== undefined ? { relative: size } : points ? { points } : undefined,
+    font: font || undefined,
+  };
+  let bullet: Bullet = { type: 'none' };
+  if (level.name === 'text:list-level-style-bullet') {
+    const text = attributes['text:bullet-char'];
+    if (text) bullet = defined<Bullet>({ type: 'character', text, ...common });
+  } else if (level.name === 'text:list-level-style-image') {
+    const picture = input.media.add(input.file, attributes['xlink:href'], level);
+    if (picture) bullet = defined<Bullet>({ type: 'picture', picture, size: common.size });
+  } else if (attributes['style:num-format']) {
+    const format = attributes['style:num-format'], before = attributes['style:num-prefix'] ?? '', after = attributes['style:num-suffix'] ?? '';
+    const frame = Object.keys(FRAMES).find((name) => FRAMES[name]![0] === before && FRAMES[name]![1] === after) ?? (after ? 'Period' : 'Plain');
+    const start = integer(attributes['text:start-value']), other = Object.keys(EAST_ASIAN).find((name) => EAST_ASIAN[name] === format);
+    bullet = defined<Bullet>({ type: 'number', scheme: other ?? (NUMBERS[format] ?? 'arabic') + frame, start: start !== undefined && start !== 1 ? start : undefined, ...common });
+  }
+  return { bullet, space, width };
+}
+
+// A list style with these levels; those that have nothing are left out.
+export function writeBullets(levels: readonly (Bullet | undefined)[], target: OdfTarget): string {
+  return target.book.add('L', (name) => xml('text:list-style', { 'style:name': name }, levels.map((bullet, i) => bullet && writeBullet(bullet, i, target))));
+}
+
+function writeBullet(bullet: Bullet, level: number, { out }: OdfTarget): XmlElement {
+  const { size, font, color: tint } = bullet, common = { 'text:level': level + 1 };
+  const place = xml('style:list-level-properties', { 'text:space-before': '0pt', 'text:min-label-width': '0pt' });
+  const look = xml('style:text-properties', {
+    'fo:font-family': font || undefined, 'fo:color': tint && tint !== 'text' && !('auto' in tint) ? `#${out.rgb(tint).toLowerCase()}` : undefined, 'style:use-window-font-color': tint === 'text' ? 'true' : undefined,
+    'fo:font-size': size && ('relative' in size ? toPercent(size.relative) : toLength(size.points)),
+  });
+  const link = bullet.type === 'picture' ? out.media.link(bullet.picture) : undefined;
+  if (link) {
+    return xml('text:list-level-style-image', { ...common, ...link.attributes }, link.children,
+      xml('style:list-level-properties', { ...place.attributes, 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line', 'fo:width': '9pt', 'fo:height': '9pt' }));
+  }
+  if (bullet.type === 'number') {
+    const scheme = bullet.scheme ?? 'arabicPeriod', format = Object.keys(NUMBERS).find((key) => scheme.startsWith(NUMBERS[key]!)) ?? EAST_ASIAN[scheme] ?? '1';
+    const [before, after] = Object.entries(FRAMES).find(([name]) => scheme.endsWith(name))?.[1] ?? ['', '.'];
+    return xml('text:list-level-style-number', {
+      ...common, 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': format, 'text:start-value': bullet.start,
+    }, place, look);
+  }
+  if (bullet.type === 'none' || !bullet.type) return xml('text:list-level-style-number', { ...common, 'style:num-format': '' }, place);
+  return xml('text:list-level-style-bullet', { ...common, 'text:bullet-char': bullet.text || '•' }, place, look);
+}
+
+// Where the lines of a paragraph are when its list has room for the bullet.
+export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }): ParagraphProps {
+  const start = (props.indentStart ?? 0) + space + width, first = (props.indentFirst ?? 0) - width;
+  return { ...props, ...((start || props.indentStart !== undefined) && { indentStart: start }), ...((first || props.indentFirst !== undefined) && { indentFirst: first }) };
+}

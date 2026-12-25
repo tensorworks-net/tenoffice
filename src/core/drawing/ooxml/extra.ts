@@ -17,11 +17,11 @@ const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEdit
 // is looked into. An element that is not here is not understood at all.
 const UNDERSTOOD: Readonly<Record<string, string>> = {
   // drawings
-  sp: '@useBgFill @textlink >nvSpPr >spPr style txBody txXfrm',
+  sp: '@useBgFill @textlink >nvSpPr >spPr style txBody txXfrm txSp',
   wsp: '>cNvPr >cNvSpPr >cNvCnPr >spPr style txbx linkedTxbx >bodyPr',
   cxnSp: '>nvCxnSpPr >spPr style',
   pic: '>nvPicPr blipFill >spPr style',
-  grpSp: '>nvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
+  grpSp: '>nvGrpSpPr >cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
   wgp: '>cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
   wpc: 'sp wsp pic wgp grpSp cxnSp graphicFrame contentPart AlternateContent',
   graphicFrame: '>nvGraphicFramePr >cNvPr >cNvFrPr xfrm graphic',
@@ -44,9 +44,10 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   spLocks: LOCKS, cxnSpLocks: LOCKS, picLocks: LOCKS, grpSpLocks: LOCKS, graphicFrameLocks: LOCKS,
   nvPr: 'ph audioFile videoFile wavAudioFile >extLst',
   hlinkClick: LINK, hlinkHover: LINK,
-  spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} >ln ${EFFECTS} scene3d sp3d`,
-  grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS} scene3d`,
+  spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
+  grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS}`,
   extLst: '',
+  theme: '@name themeElements',
 
   // looks
   blip: '@r:embed @r:link alphaModFix lum grayscl biLevel duotone clrChange >extLst',
@@ -54,7 +55,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   effectLst: 'blur glow innerShdw outerShdw reflection softEdge',
 
   // text
-  bodyPr: '@rot @spcFirstLastPara @vertOverflow @horzOverflow @vert @wrap @lIns @tIns @rIns @bIns @numCol @spcCol @rtlCol @anchor @anchorCtr @upright '
+  bodyPr: '@rot @spcFirstLastPara @vertOverflow @horzOverflow @vert @wrap @lIns @tIns @rIns @bIns @numCol @spcCol @rtlCol @anchor @anchorCtr @upright @fromWordArt '
     + 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d',
   pPr: '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
     + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst',
@@ -62,7 +63,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
     + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick',
 
   // tables
-  tblPr: `@rtl @firstRow @firstCol @lastRow @lastCol @bandRow @bandCol ${FILLS} ${EFFECTS} tableStyleId`,
+  tblPr: `@rtl @firstRow @firstCol @lastRow @lastCol @bandRow @bandCol ${FILLS} ${EFFECTS} tableStyle tableStyleId`,
   tcPr: `@marL @marR @marT @marB @vert @anchor @anchorCtr @horzOverflow lnL lnR lnT lnB lnTlToBr lnBlToTr ${FILLS}`,
 };
 for (const [name, like] of [['defRPr', 'rPr'], ['endParaRPr', 'rPr'], ['defPPr', 'pPr']] as const) {
@@ -75,6 +76,8 @@ const EXTENSIONS: ReadonlySet<string> = new Set([
   '{96DAC541-7B7A-43D3-8B79-37D633B846F1}', // asvg:svgBlip
   '{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}', // p14:media
 ]);
+
+const EMPTY: ReadonlySet<string> = new Set(['extLst', 'custDataLst', 'objectDefaults', 'extraClrSchemeLst']); // say nothing when they are
 
 interface Known {
   readonly attributes: ReadonlySet<string>;
@@ -98,20 +101,28 @@ function understood(name: string): Known | undefined {
 export function leftover(element: XmlElement | undefined, context: ReadContext, also: readonly XmlElement[] = []): string | undefined {
   const rest = element && strip(element);
   if (!rest && !also.length) return undefined;
-  return keepXml({ name: element!.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), ...also] }, context);
+  return keepXml({ name: element!.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), ...also.map(tidy)] }, context);
 }
 
 function strip(element: XmlElement): XmlElement | undefined {
   const model = understood(localName(element));
-  if (!model) return element;
+  if (!model) return tidy(element);
   const attributes = Object.fromEntries(Object.entries(element.attributes).filter(([name, value]) => value !== '' && !model.attributes.has(name)));
-  const children = element.children.flatMap((node): XmlNode[] => {
+  const children = element.children.flatMap((node): readonly XmlNode[] => {
     if (!isElement(node)) return [];
     const name = localName(node);
     if (model.whole.has(name) || (name === 'ext' && EXTENSIONS.has(node.attributes['uri'] ?? ''))) return [];
-    return model.inside.has(name) ? [strip(node) ?? []].flat() : [node];
+    if (EMPTY.has(name) && !node.children.length) return [];
+    const rest = model.inside.has(name) ? strip(node) : tidy(node);
+    return rest ? [rest] : [];
   });
   return children.length || Object.keys(attributes).length ? { name: element.name, attributes, children } : undefined;
+}
+
+// Without the white space that some programs put between elements.
+function tidy(element: XmlElement): XmlElement {
+  if (!element.children.some(isElement)) return element;
+  return { ...element, children: element.children.filter((node) => typeof node !== 'string' || node.trim()).map((node) => (isElement(node) ? tidy(node) : node)) };
 }
 
 // The order the schema wants the children in, where something may be left over between those that are written.
@@ -126,6 +137,7 @@ const ORDER: Readonly<Record<string, string>> = {
   rPr: `ln ${FILLS} ${EFFECTS} highlight uLnTx uLn uFillTx uFill latin ea cs sym hlinkClick hlinkMouseOver rtl`,
   tblPr: `${FILLS} ${EFFECTS} tableStyle tableStyleId`,
   tcPr: `lnL lnR lnT lnB lnTlToBr lnBlToTr cell3D ${FILLS} headers`,
+  theme: 'themeElements objectDefaults extraClrSchemeLst custClrLst',
   cNvPr: 'hlinkClick hlinkHover',
   docPr: 'hlinkClick hlinkHover',
   graphicFrame: 'nvGraphicFramePr cNvPr cNvFrPr xfrm graphic',
@@ -139,10 +151,11 @@ export function withExtra(written: XmlElement, extra: string | undefined, contex
 }
 
 function merge(written: XmlElement, kept: XmlElement): XmlElement {
-  const children = [...written.children];
+  const children = [...written.children], inside = understood(localName(written))?.inside;
   for (const node of kept.children) {
     if (!isElement(node)) continue;
-    const same = node.name === 'a:ext' || node.name === 'p:ext' ? -1 : children.findIndex((other) => isElement(other) && other.name === node.name);
+    // Only what `leftover` looked into was taken apart; anything else is whole.
+    const same = inside?.has(localName(node)) ? children.findIndex((other) => isElement(other) && other.name === node.name) : -1;
     if (same < 0) children.push(node);
     else children[same] = merge(children[same] as XmlElement, node);
   }

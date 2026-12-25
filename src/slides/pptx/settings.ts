@@ -4,13 +4,12 @@ import type { CustomShow, Guide, Presentation, Section, ShowSettings } from '../
 import { readColor, writeColor } from '../../core/drawing/ooxml/color.ts';
 import type { ReadContext, WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
-import { attributeNames, flag, integer, readAttributes, writeAttributes, type AttributeTable } from './attributes.ts';
-import { extension, keepLeftover, merge, writeExtensions } from './extra.ts';
+import { attributeNames, flag, integer, readAttributes, seconds, writeAttributes, type AttributeTable } from './attributes.ts';
+import { extension, keepLeftover, merge } from './extra.ts';
 
 export const SECTIONS = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
 export const SLIDE_GUIDES = '{EFAFB233-063F-42B5-8137-9DF3F51BA10A}';
 export const NOTES_GUIDES = '{2D200454-40CA-4A62-9FC3-DE9A4176ACB9}';
-const LASER_COLOR = '{EC167BDD-8182-4AB7-AECC-EB403E3ABB37}';
 
 // ---- sections and custom shows ----
 
@@ -66,30 +65,33 @@ export const writeGuides = (guides: readonly Guide[] | undefined, name = 'p15:sl
 // ---- the show ----
 
 const SHOW: AttributeTable<ShowSettings> = { loop: ['loop', flag], narration: ['showNarration', flag], animation: ['showAnimation', flag], useTimings: ['useTimings', flag] };
-const SHOW_TYPES = { 'p:present': 'presenter', 'p:browse': 'window', 'p:kiosk': 'kiosk' } as const;
+const SHOW_TYPES: Readonly<Record<NonNullable<ShowSettings['type']>, readonly [name: string, attributes: AttributeTable<ShowSettings>]>> = {
+  presenter: ['p:present', {}], window: ['p:browse', { scrollbar: ['showScrollbar', flag] }], kiosk: ['p:kiosk', { restartAfter: ['restart', seconds] }],
+};
 
 export function readShow(presentationProperties: XmlElement | undefined, context: ReadContext): ShowSettings | undefined {
   const element = child(presentationProperties, 'p:showPr');
   if (!element) return undefined;
-  const type = [...elements(element)].map(({ name }) => (SHOW_TYPES as Readonly<Record<string, ShowSettings['type']>>)[name]).find(Boolean);
+  const type = (['presenter', 'window', 'kiosk'] as const).find((one) => child(element, SHOW_TYPES[one][0]));
   const range = child(element, 'p:sldRg')?.attributes, show = child(element, 'p:custShow')?.attributes['id'];
   const slides = range ? { from: integer.read(range['st'] ?? '') ?? 1, to: integer.read(range['end'] ?? '') ?? 1 } : show !== undefined ? { show } : undefined;
   const penColor = readColor(child(element, 'p:penClr'));
   return {
-    ...(type && { type }),
+    ...(type && { type, ...readAttributes(child(element, SHOW_TYPES[type][0])?.attributes, SHOW_TYPES[type][1]) }),
     ...readAttributes(element.attributes, SHOW),
     ...(slides && { slides }),
     ...(penColor && { penColor }),
     ...keepLeftover(element, {
       attributes: attributeNames(SHOW),
-      children: { 'p:present': {}, 'p:browse': {}, 'p:kiosk': {}, 'p:sldAll': true, 'p:sldRg': true, 'p:custShow': true, 'p:penClr': true },
+      children: { 'p:present': true, 'p:browse': true, 'p:kiosk': true, 'p:sldAll': true, 'p:sldRg': true, 'p:custShow': true, 'p:penClr': true },
     }, context),
   };
 }
 
-export function writeShow({ type, slides, penColor, extra, ...rest }: ShowSettings, context: WriteContext): XmlElement {
-  return merge(xml('p:showPr', writeAttributes(rest, SHOW),
-    type && xml(Object.keys(SHOW_TYPES).find((name) => (SHOW_TYPES as Readonly<Record<string, string>>)[name] === type)!),
+export function writeShow(show: ShowSettings, context: WriteContext): XmlElement {
+  const { type, slides, penColor, extra } = show;
+  return merge(xml('p:showPr', writeAttributes(show, SHOW),
+    type && xml(SHOW_TYPES[type][0], writeAttributes(show, SHOW_TYPES[type][1])),
     !slides ? xml('p:sldAll') : 'show' in slides ? xml('p:custShow', { id: slides.show }) : xml('p:sldRg', { st: slides.from, end: slides.to }),
     penColor && xml('p:penClr', null, writeColor(penColor))), extra, context);
 }
@@ -101,5 +103,3 @@ const flagOff = { read: (value: string) => flag.read(value) === false, write: (v
 export const PRESENTATION: AttributeTable<Attributes> = {
   firstSlideNumber: ['firstSlideNum', integer], hideTitleFooters: ['showSpecialPlsOnTitleSld', flagOff], rtl: ['rtl', flag],
 };
-
-export { LASER_COLOR, writeExtensions };

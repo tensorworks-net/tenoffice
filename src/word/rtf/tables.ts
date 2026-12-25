@@ -1,0 +1,146 @@
+// Tables, put together from rows that each say for themselves where their cells end. The grid has a column for every
+// place where a cell of any row does.
+import { paragraph, type Block } from '../../core/text/text.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableCell, TableProps, TableRow } from '../model.ts';
+import type { Mutable } from './codec.ts';
+import { characterOf, revisionOf, type RawCharacter } from './character.ts';
+import type { ReadContext } from './context.ts';
+import { pointsOf, widthOf, type RawCell, type RawRow } from './table-props.ts';
+import { tidyLine, tidyShading } from './values.ts';
+import type { TableBorders } from '../model.ts';
+
+export interface ReadRow {
+  readonly definition: RawRow;
+  readonly cells: readonly (readonly Block[])[];
+  readonly mark: RawCharacter;             // the formatting of the row's end, which says whether the row is new
+}
+
+interface Placed {
+  readonly left: number;
+  right: number;
+  readonly cell: RawCell;
+  content: readonly Block[];
+}
+const CELL_WIDTH = 1440, NARROWEST = 1;
+
+export function buildTable(rows: readonly ReadRow[], context: ReadContext): Table {
+  const placed = rows.map(placeCells);
+  const edges = [...new Set(placed.flatMap((cells) => cells.flatMap(({ left, right }) => [left, right])))].sort((a, b) => a - b);
+  const at = new Map(edges.map((edge, i) => [edge, i]));
+  const first = rows[0]!.definition, props = tableProps(first, edges[0]!), last = edges.length - 1;
+
+  const built = rows.map(({ definition, mark }, r): TableRow => {
+    const cells = placed[r]!, before = at.get(cells[0]!.left)!, after = last - at.get(cells.at(-1)!.right)!;
+    const own = tableProps(definition, edges[0]!), { inserted, deleted } = characterOf(mark, context);
+    const widthBefore = widthOf(definition.before), widthAfter = widthOf(definition.after);
+    const rowProps: RowProps = {
+      ...definition.row,
+      ...(before && { columnsBefore: before, widthBefore: widthBefore || (cells[0]!.left - edges[0]!) / 20 }),
+      ...(after && { columnsAfter: after, widthAfter: widthAfter || (edges[last]! - cells.at(-1)!.right) / 20 }),
+      ...exceptions(props, own),
+      ...(inserted && { inserted }), ...(deleted && { deleted }),
+    };
+    const { align = 'start', ...rest } = rowProps;
+    return {
+      props: align === (props.align ?? 'start') ? rest : rowProps,
+      cells: cells.map(({ left, right, cell, content }): TableCell => ({
+        props: cellProps(cell, (right - left) / 20, at.get(right)! - at.get(left)!, context),
+        content: { blocks: content.length ? content : [paragraph()] },
+      })),
+    };
+  });
+  return { type: 'table', block: true, props, columns: edges.slice(1).map((edge, i) => (edge - edges[i]!) / 20), rows: joinMerged(built) };
+}
+
+function placeCells({ definition, cells }: ReadRow): Placed[] {
+  const result: Placed[] = [];
+  let left = definition.left ?? 0;
+  cells.forEach((content, i) => {
+    const cell: RawCell = definition.cells[i] ?? {};
+    const right = Math.max(left + NARROWEST, cell.right ?? left + CELL_WIDTH);
+    const before = result.at(-1);
+    if (cell.across === 'continue' && before) {
+      before.right = right;
+      if (content.some((block) => block.type !== 'paragraph' || (block as { content: readonly unknown[] }).content.length)) before.content = [...before.content, ...content];
+    } else result.push({ left, right, cell, content });
+    left = right;
+  });
+  return result;
+}
+
+export function tableProps(row: RawRow, left: number): TableProps {
+  const { table, borders, padding, spacing, preferred, indent, gap = 0 } = row;
+  const margins: CellMargins = {
+    start: pointsOf(padding?.start) ?? gap / 20, end: pointsOf(padding?.end) ?? gap / 20,
+    ...(pointsOf(padding?.top) && { top: pointsOf(padding?.top) }), ...(pointsOf(padding?.bottom) && { bottom: pointsOf(padding?.bottom) }),
+  };
+  const width = widthOf(preferred), between = pointsOf(spacing?.start ?? spacing?.top), { align } = row.row;
+  const { floating, look, layout, ...rest } = table;
+  const inset = (indent?.unit ?? 3) === 3 && indent?.value !== undefined ? indent.value / 20 : left / 20 + (margins.start ?? 0);
+  return {
+    ...rest,
+    ...(width !== undefined && { width }),
+    ...(align && align !== 'start' && { align }),
+    ...(inset && { indent: Math.round(inset * 20) / 20 }),
+    ...(layout !== 'auto' && { layout: 'fixed' }),
+    ...(borders && Object.keys(borders).length && { borders: tidyBorders(borders) }),
+    cellMargins: margins,
+    ...(between && { cellSpacing: between }),
+    ...((look || rest.style !== undefined) && { look: { ...look, bandedRows: look?.bandedRows ?? true, bandedColumns: look?.bandedColumns ?? true } }),
+    // Distances alone do not make it float.
+    ...(floating && (floating.x || floating.y) && { floating }),
+  };
+}
+
+const tidyBorders = (borders: TableBorders): TableBorders => Object.fromEntries(Object.entries(borders).map(([side, line]) => [side, tidyLine(line)]));
+
+// What a row says of the table that is not what the first row says.
+function exceptions(props: TableProps, own: TableProps): { readonly exceptions?: Partial<TableProps> } {
+  const different: Mutable<Partial<TableProps>> = {};
+  for (const key of ['borders', 'cellMargins', 'cellSpacing'] as const) {
+    if (own[key] !== undefined && JSON.stringify(own[key]) !== JSON.stringify(props[key])) (different as Record<string, unknown>)[key] = own[key];
+  }
+  return Object.keys(different).length ? { exceptions: different } : {};
+}
+
+export function cellProps(cell: RawCell, width: number, span: number, context: ReadContext): CellProps {
+  const { right: _, across: _1, preferred, padding, isInserted, insertedBy, insertedAt, isDeleted, deletedBy, deletedAt, borders, shading, direction, ...rest } = cell;
+  const tidy = tidyShading(shading);
+  const margins = Object.fromEntries(Object.entries(padding ?? {}).flatMap(([edge, measure]) => { const points = pointsOf(measure); return points === undefined ? [] : [[edge, points]]; }));
+  return {
+    ...rest,
+    width: widthOf(preferred) || width,
+    ...(span > 1 && { span }),
+    ...(borders && Object.keys(borders).length && { borders: tidyBorders(borders) }),
+    ...(tidy && { shading: tidy }),
+    ...(direction && direction !== 'horizontal' && { direction }),
+    ...(Object.keys(margins).length && { margins }),
+    ...(isInserted && { inserted: revisionOf(insertedBy, insertedAt, context) }),
+    ...(isDeleted && { deleted: revisionOf(deletedBy, deletedAt, context) }),
+  };
+}
+
+// A cell that goes on from one above it that does not say so: some files only mark the lower ones. One with nothing above
+// it to go on from is a cell of its own.
+function joinMerged(rows: TableRow[]): TableRow[] {
+  const starts = ({ props, cells }: TableRow): Map<number, number> => {
+    let at = props.columnsBefore ?? 0;
+    return new Map(cells.map((cell, i) => { const start = at; at += cell.props.span ?? 1; return [start, i]; }));
+  };
+  const grid = rows.map(starts);
+  for (let r = 0; r < rows.length; r++) {
+    for (const [start, i] of grid[r]!) {
+      const cell = rows[r]!.cells[i]!;
+      if (cell.props.merge !== 'continue') continue;
+      const above = r ? grid[r - 1]!.get(start) : undefined, over = above === undefined ? undefined : rows[r - 1]!.cells[above]!;
+      if (over?.props.merge) continue;
+      if (over) rows[r - 1] = withCell(rows[r - 1]!, above!, { ...over, props: { ...over.props, merge: 'start' } });
+      else {
+        const { merge: _, ...props } = cell.props;
+        rows[r] = withCell(rows[r]!, i, { ...cell, props });
+      }
+    }
+  }
+  return rows;
+}
+const withCell = (row: TableRow, at: number, cell: TableCell): TableRow => ({ ...row, cells: row.cells.with(at, cell) });

@@ -1,0 +1,70 @@
+// Serves a page that opens documents with tenoffice in the browser. It is a harness for us, not a product.
+//
+//   ./dev node tools/viewer/server.ts [--port 5300]     then, from here: ssh -L 5300:localhost:5300 server1
+//
+// Whatever `./dev` brings over is bundled again by itself; reload the page to see it.
+import { readFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import { homedir } from 'node:os';
+import { basename, extname, join, normalize } from 'node:path';
+import { parseArgs } from 'node:util';
+import { context, type Plugin } from 'esbuild';
+import { LAB } from '../corpus/source.ts';
+import { APPS, findDocuments, moduleFile, readerDirectories } from '../documents.ts';
+
+const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.map': 'application/json' };
+
+// The module that knows how to load each reader and layout, of those that have been written.
+const applications: Plugin = {
+  name: 'applications',
+  setup(build) {
+    build.onResolve({ filter: /^tenoffice:applications$/ }, () => ({ path: 'applications', namespace: 'tenoffice' }));
+    build.onLoad({ filter: /.*/, namespace: 'tenoffice' }, () => {
+      const load = (file: string) => `() => import(${JSON.stringify(file)})`;
+      const readers = readerDirectories().map(({ extension, app, file }) => `${JSON.stringify(extension)}: { app: '${app}', read: ${load(file)} }`);
+      const layouts = APPS.flatMap((app) => { const file = moduleFile(app, 'layout'); return file ? [`${app}: ${load(file)}`] : []; });
+      return { contents: `export const readers = { ${readers.join(', ')} };\nexport const layouts = { ${layouts.join(', ')} };`, resolveDir: import.meta.dirname };
+    });
+  },
+};
+
+export async function serve({ port = 0, watch = false } = {}): Promise<{ readonly server: Server; readonly url: string; close(): Promise<void> }> {
+  const output = join(LAB, 'tmp/viewer');
+  const bundler = await context({
+    entryPoints: [join(import.meta.dirname, 'page.ts')], outdir: output, bundle: true, splitting: true, format: 'esm', target: 'es2024', sourcemap: true, plugins: [applications], logLevel: 'warning',
+  });
+  await bundler.rebuild();
+  if (watch) await bundler.watch();
+
+  const within = (root: string, path: string) => readFile(join(root, normalize(`/${path}`)));
+  const server = createServer(async (request, response) => {
+    const { pathname, searchParams } = new URL(request.url!, 'http://localhost');
+    try {
+      const send = (data: Uint8Array, name: string): void => {
+        response.writeHead(200, { 'content-type': TYPES[extname(name)] ?? 'application/octet-stream', 'x-name': encodeURIComponent(name), 'cache-control': 'no-store' }).end(data);
+      };
+      if (pathname === '/') return send(await readFile(join(import.meta.dirname, 'index.html')), 'index.html');
+      if (pathname === '/fonts.json') return send(await readFile(join(import.meta.dirname, '../reference/fonts.json')), 'fonts.json');
+      if (pathname.startsWith('/app/')) return send(await within(output, pathname.slice(5)), pathname);
+      if (pathname.startsWith('/fonts/')) return send(await within(join(homedir(), 'tenoffice/fonts'), decodeURIComponent(pathname.slice(7))), pathname);
+      if (pathname === '/file') {
+        const [file] = await findDocuments(searchParams.get('name') ?? '');
+        if (file) return send(await readFile(file.path), basename(file.path));
+      }
+      response.writeHead(404).end('There is no such thing');
+    } catch (error) {
+      response.writeHead(404).end(String(error));
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+  const { port: actual } = server.address() as { port: number };
+  return {
+    server, url: `http://localhost:${actual}`,
+    async close() { server.close(); server.closeAllConnections(); await bundler.dispose(); },
+  };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { port: { type: 'string', default: '5300' } } });
+  console.log((await serve({ port: Number(values.port), watch: true })).url);
+}

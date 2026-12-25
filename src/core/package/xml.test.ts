@@ -37,6 +37,42 @@ test('damage is an error', () => {
   for (const bad of ['', 'x', '<a>', '<a', '<a b>', '<a b=c/>', '</a>', '<a><b></a>', '<!-- ']) expect(() => parseXml(bad), bad).toThrow(XmlError);
 });
 
+test('damage after the root element does not matter', () => {
+  for (const end of ['</a>', 'orksheet>', '\0\0', '<', '<b']) expect(parseXml(`<a><b/></a>${end}`).children).toHaveLength(1);
+});
+
+test('white space in attributes is spaces, unless it is written as references', () => {
+  expect(parseXml('<a b="1\r\n2\t3&#10;4"/>').attributes['b']).toBe('1 2 3\n4');
+});
+
+test('declarations count for the whole tag, wherever they are in it, and for nothing after it', () => {
+  const root = parseXml(`<a><q:b q:c="1" xmlns:q="${W}" d='2'/><q:b/></a>`);
+  expect(serialize(root)).toBe('<a><w:b w:c="1" d="2"/><q:b/></a>');
+});
+
+test('what cannot be meant: endless nesting, entities that explode, markup without an end', () => {
+  expect(() => parseXml('<a>'.repeat(100_000))).toThrow(/too deep/);
+  const lines = Array.from({ length: 30 }, (_, i) => `<!ENTITY e${i + 1} "&e${i};&e${i};">`).join('');
+  expect(textContent(parseXml(`<!DOCTYPE a [<!ENTITY e0 "ha">${lines}]><a>&e30;</a>`))).toBe('&e29;&e29;');
+  expect(() => parseXml(`<!DOCTYPE a [<!ENTITY e "${'x'.repeat(10_000)}">]><a>${'&e;'.repeat(10_000)}</a>`)).toThrow(/too much/);
+  for (const start of ['<!DOCTYPE a', '<!DOCTYPE a [', '<!DOCTYPE a "', '<!DOCTYPE a [<!--', '<!', '<?xml']) expect(() => parseXml(start), start).toThrow(XmlError);
+});
+
+test('a document type may hold anything', () => {
+  const root = parseXml('<!DOCTYPE a PUBLIC "-//x>" "y" [<!-- ]> \' --><!ENTITY f \'"]>\'><!ELEMENT a (#PCDATA)>]><a>&f;</a>');
+  expect(textContent(root)).toBe('"]>');
+});
+
+test('references', () => {
+  expect(textContent(parseXml('<a>&lt;&amp;lt;&#65;&#x1F600;&#xFFFFFFFF; &nbsp;&&amp;; a&b &amp</a>'))).toBe('<&lt;A\u{1f600}\ufffd &nbsp;&&; a&b &amp');
+});
+
+test('end tags with other names, with more in them, or cut off at the end', () => {
+  expect(serialize(parseXml('<a><b>1</b></a'))).toBe('<a><b>1</b></a>');
+  expect(() => parseXml('<a><b>1</b')).toThrow(/not closed/);
+  expect(serialize(parseXml('<abc><d></x >1</d\n><e></eeee></abc>'))).toBe('<abc><d/>1</abc>');
+});
+
 test('encodings', () => {
   const utf16 = new Uint8Array(new Uint16Array([0xfeff, ...'<a>é</a>'].map((c) => (typeof c === 'number' ? c : c.charCodeAt(0)))).buffer);
   expect(decodeXml(utf16)).toBe('<a>é</a>');
@@ -56,4 +92,10 @@ test('building and writing', () => {
 
 test('characters XML cannot hold are dropped, surrogate pairs are kept', () => {
   expect(serialize(xml('a', null, 'a\0b\ud800c😀'))).toBe('<a>abc😀</a>');
+});
+
+test('prefixes in the lists of markup compatibility are ours too', () => {
+  const root = parseXml('<x:a xmlns:x="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:shape="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:new="urn:new" x:Ignorable="shape  new"><x:Choice Requires="shape"/></x:a>');
+  expect(root.attributes['mc:Ignorable']).toBe('wps new');
+  expect(child(root, 'mc:Choice')!.attributes['Requires']).toBe('wps');
 });

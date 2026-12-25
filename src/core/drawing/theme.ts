@@ -22,9 +22,13 @@ export interface Theme {
   readonly minor: ThemeFont;
   readonly fills: readonly Fill[];
   readonly lines: readonly Line[];
-  readonly effects: readonly Effects[];
+  readonly effects: readonly EffectStyle[];
   readonly backgrounds: readonly Fill[];
   readonly extra?: string;
+}
+
+export interface EffectStyle extends Effects {
+  readonly scene3d?: string;               // XML of the camera, lights and bevels
 }
 
 // Which slot of the theme 'bg1', 'tx1' and the others mean here: a master, or a slide overriding it, may swap them.

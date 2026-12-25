@@ -39,8 +39,12 @@ export class MediaReader {
   readonly #package: Package;
   readonly #ids = new Map<string, string>();
 
-  constructor(source: Package) {
+  readonly #anchor: (part: string) => string | undefined;
+
+  // `anchor` gives what the document calls a part that is no medium, such as a slide that a diagram has a link to.
+  constructor(source: Package, anchor: (part: string) => string | undefined = () => undefined) {
     this.#package = source;
+    this.#anchor = anchor;
   }
 
   // The id of the medium that a part becomes, or undefined if there is no such part.
@@ -56,6 +60,8 @@ export class MediaReader {
     this.#ids.set(key, id);
     const medium = this.media[id] = { type: this.#package.type(part), data, name: part };
     const relationships = this.#package.relationships(part).flatMap((relationship) => {
+      const anchor = relationship.external ? undefined : this.#anchor(relationship.target);
+      if (anchor !== undefined) return [{ ...relationship, target: anchor, anchor: true as const }];
       const target = relationship.external ? relationship.target : this.add(relationship.target);
       return target === undefined ? [] : [{ ...relationship, target }];
     });
@@ -81,10 +87,13 @@ export class MediaWriter {
   readonly #media: Readonly<Record<string, Media>>;
   readonly #package: Package;
   readonly #root: string;
+  readonly #part: (anchor: string) => string | undefined;
   readonly #parts = new Map<string, string>();
   readonly #byName: Map<string, string>;
 
-  constructor(target: Package, media: Readonly<Record<string, Media>>, root: string) {
+  // `part` gives the part that an anchor means.
+  constructor(target: Package, media: Readonly<Record<string, Media>>, root: string, part: (anchor: string) => string | undefined = () => undefined) {
+    this.#part = part;
     this.#package = target;
     this.#media = media;
     this.#root = root;
@@ -97,18 +106,27 @@ export class MediaWriter {
     if (known !== undefined) return known;
     const medium = this.#media[id];
     if (!medium) return undefined;
-    const directory = `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
-    const extension = EXTENSIONS[medium.type] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
+    const { name: was = '' } = medium; // in a file of the same application it goes where it was
+    const directory = was.startsWith(`${this.#root}/`) ? was.slice(0, was.lastIndexOf('/')) : `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
+    const extension = EXTENSIONS[medium.type] ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     let name = /^[\w.() -]+\.\w{1,5}$/.test(id) ? id : `image1.${extension}`;
-    for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `image${i}.${extension}`;
+    const [, stem = 'image', ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];
+    for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `${stem || 'image'}${i}${ending}`;
     const part = `${directory}/${name}`;
     this.#parts.set(id, part);
     this.#package.set(part, medium.type, medium.data);
-    for (const { target, type, id: relationship, external, uri } of medium.relationships ?? []) {
-      const to = external ? target : this.add(target);
+    for (const { target, type, id: relationship, external, anchor, uri } of medium.relationships ?? []) {
+      // A slide that is gone: Office too writes links to what is no longer there as NULL.
+      const to = external ? target : anchor ? this.#part(target) ?? `${this.#root}/${type}s/NULL` : this.add(target);
       if (to !== undefined) this.#package.relate(part, type, to, { id: relationship, ...(external && { external }), ...(uri && { uri }) });
     }
     return part;
+  }
+
+  // A part for whoever asks now, and for nobody who asked before.
+  own(id: string): string | undefined {
+    this.#parts.delete(id);
+    return this.add(id);
   }
 
   // Where a part is now that was read under this name.

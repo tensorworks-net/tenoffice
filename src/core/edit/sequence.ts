@@ -20,8 +20,9 @@ export interface Run<S> {
   length: number;
   readonly left: Id | null;    // what the first element was put after, and before: null at the ends
   readonly right: Id | null;
-  visible: boolean;
-  value: unknown;              // the content while hidden; while visible it is in the document
+  visible: boolean;            // it is in the document
+  touched: boolean;            // something happened to it that the document does not show yet
+  value: unknown;              // the content while it is not in the document
   state: S | undefined;        // whatever else the owner knows about these elements. Shared by the parts of a split run
   chunk: Chunk<S>;
 }
@@ -30,6 +31,7 @@ interface Chunk<S> {
   readonly runs: Run<S>[];
   length: number;
   visible: number;
+  touched: boolean;            // one of its runs is
 }
 
 export interface Place<S> {
@@ -40,14 +42,18 @@ export interface Place<S> {
 const CHUNK = 64;
 
 export class Sequence<S> {
-  readonly #chunks: Chunk<S>[] = [{ runs: [], length: 0, visible: 0 }];
+  revision = 0;                // another one whenever elements come, go, or get another place, hidden ones too
+  readonly #chunks: Chunk<S>[] = [{ runs: [], length: 0, visible: 0, touched: false }];
   readonly #clients = new Map<number, Run<S>[]>(); // each in the order of counters
   readonly #splitValue: (value: unknown, offset: number) => readonly [unknown, unknown];
 
-  // `split` divides the content of a hidden run.
+  // `split` divides the content of a run that is not in the document.
   constructor(length: number, split: (value: unknown, offset: number) => readonly [unknown, unknown]) {
     this.#splitValue = split;
-    if (length) this.#insert(undefined, this.#run(BASE, 0, length, null, null));
+    if (!length) return;
+    const run = this.#run(BASE, 0, length, null, null);
+    run.visible = true;
+    this.#insert(undefined, run);
   }
 
   get length(): number {
@@ -55,7 +61,7 @@ export class Sequence<S> {
   }
 
   #run(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
-    return { client, counter, length, left, right, visible: true, value: undefined, state: undefined, chunk: this.#chunks[0]! };
+    return { client, counter, length, left, right, visible: false, touched: false, value: undefined, state: undefined, chunk: this.#chunks[0]! };
   }
 
   // ---- finding ----
@@ -121,6 +127,14 @@ export class Sequence<S> {
     return this.#chunks[index]?.runs[0];
   }
 
+  previous(run: Run<S> | undefined): Run<S> | undefined {
+    const at = run ? run.chunk.runs.indexOf(run) : 0;
+    if (at > 0) return run!.chunk.runs[at - 1];
+    let index = (run ? this.#chunks.indexOf(run.chunk) : this.#chunks.length) - 1;
+    while (index >= 0 && !this.#chunks[index]!.runs.length) index--;
+    return this.#chunks[index]?.runs.at(-1);
+  }
+
   // What an element inserted before the visible one at `index` stands between.
   gapAt(index: number): { readonly after: Id | null; readonly before: Id | null } {
     if (!index) return { after: null, before: firstId(this.next(undefined)) };
@@ -129,17 +143,16 @@ export class Sequence<S> {
     return { after, before: offset + 1 < run.length ? [run.client, run.counter + offset + 1] : firstId(this.next(run)) };
   }
 
-  // The ids of visible elements, as few ranges as they make.
-  idsAt(index: number, count: number): IdRange[] {
+  // The ids of visible elements, as few ranges as they make. `stands` says for which run another one stands.
+  idsAt(index: number, count: number, stands = (run: Run<S>): Run<S> => run): IdRange[] {
     const ranges: [number, number, number][] = [];
     let place: Place<S> | undefined = count ? this.at(index) : undefined;
     while (place && count > 0) {
       const { run, offset }: Place<S> = place;
       if (run.visible) {
-        const length = Math.min(count, run.length - offset);
-        const last = ranges.at(-1);
-        if (last && last[0] === run.client && last[1] + last[2] === run.counter + offset) last[2] += length;
-        else ranges.push([run.client, run.counter + offset, length]);
+        const { client, counter } = stands(run), length = Math.min(count, run.length - offset), last = ranges.at(-1);
+        if (last && last[0] === client && last[1] + last[2] === counter + offset) last[2] += length;
+        else ranges.push([client, counter + offset, length]);
         count -= length;
       }
       const next = this.next(run);
@@ -151,7 +164,7 @@ export class Sequence<S> {
 
   // ---- changing ----
 
-  // Puts in what someone inserted between two elements, where everyone else will put it too.
+  // Puts in what someone inserted between two elements, where everyone else will put it too. It is not visible yet.
   integrate(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
     const run = this.#run(client, counter, length, left, right);
     const before = left ? this.#endingWith(left) : undefined;
@@ -197,8 +210,40 @@ export class Sequence<S> {
     }
   }
 
+  touch(run: Run<S>): void {
+    run.touched = run.chunk.touched = true;
+  }
+
+  // The runs that were touched, in order, each with the index it has, or would have. They are not touched any more.
+  takeTouched(): { readonly run: Run<S>; readonly index: number }[] {
+    const result: { run: Run<S>; index: number }[] = [];
+    let start = 0;
+    for (const chunk of this.#chunks) {
+      if (chunk.touched) {
+        let index = start;
+        for (const run of chunk.runs) {
+          if (run.touched) result.push({ run, index });
+          if (run.visible) index += run.length;
+          run.touched = false;
+        }
+        chunk.touched = false;
+      }
+      start += chunk.visible;
+    }
+    return result;
+  }
+
+  // All runs in order.
+  *runs(which: 'all' | 'touched' = 'all'): Generator<Run<S>> {
+    for (const chunk of this.#chunks) {
+      if (which === 'all') yield* chunk.runs;
+      else if (chunk.touched) for (const run of chunk.runs) if (run.touched) yield run;
+    }
+  }
+
   setVisible(run: Run<S>, visible: boolean): void {
     if (run.visible === visible) return;
+    this.revision++;
     run.visible = visible;
     run.chunk.visible += visible ? run.length : -run.length;
   }
@@ -212,6 +257,7 @@ export class Sequence<S> {
       left: [run.client, run.counter + offset - 1],
       right: run.right,
       visible: run.visible,
+      touched: run.touched,
       value: undefined,
       state: run.state,
       chunk: run.chunk,
@@ -230,7 +276,7 @@ export class Sequence<S> {
     const previous = run.chunk.runs[at - 1];
     if (
       !previous || previous.client !== run.client || previous.counter + previous.length !== run.counter ||
-      !previous.visible || !run.visible || previous.state !== run.state ||
+      !previous.visible || !run.visible || previous.touched || run.touched || previous.state !== run.state ||
       !sameId(run.left, [previous.client, run.counter - 1]) || !sameId(previous.right, run.right)
     ) return;
     previous.length += run.length;
@@ -251,6 +297,7 @@ export class Sequence<S> {
   }
 
   #insert(before: Run<S> | undefined, run: Run<S>): void {
+    this.revision++;
     const chunk = before?.chunk ?? this.#chunks.at(-1)!;
     run.chunk = chunk;
     chunk.runs.splice(before ? chunk.runs.indexOf(before) : chunk.runs.length, 0, run);
@@ -268,7 +315,7 @@ export class Sequence<S> {
 
   #divide(chunk: Chunk<S>): void {
     if (chunk.runs.length <= CHUNK) return;
-    const rest: Chunk<S> = { runs: chunk.runs.splice(CHUNK / 2), length: 0, visible: 0 };
+    const rest: Chunk<S> = { runs: chunk.runs.splice(CHUNK / 2), length: 0, visible: 0, touched: chunk.touched };
     for (const run of rest.runs) {
       run.chunk = rest;
       rest.length += run.length;

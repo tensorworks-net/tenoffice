@@ -1,0 +1,114 @@
+// A workbook as an Excel 97 file: a compound file with the stream of records. The sheets are written first, because what
+// stands in front of them (texts, formats, names) is known only then.
+import { writeOleProperties } from '../../../core/document/ole-properties.ts';
+import { writeCfb, type CfbSource } from '../../../core/package/cfb.ts';
+import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../../core/ole/art/index.ts';
+import type { SheetTable, Workbook } from '../../model.ts';
+import { writeEmbedded } from '../embedded.ts';
+import { HeaderPictureWriter } from '../header-pictures.ts';
+import { GLOBALS, RECORD, RecordWriter, writeBof } from '../records.ts';
+import { writeLong, writeShort } from '../text.ts';
+import { Kept } from './kept.ts';
+import { LinkTable } from './links.ts';
+import { Palette } from './palette.ts';
+import { writeChartStream } from './charts.ts';
+import { writeSheet, type SheetTarget } from './sheet.ts';
+import { StringTable } from './strings.ts';
+import { future, StyleTable } from './styles.ts';
+import { writeThemeRecord } from './theme.ts';
+
+const EXCEL = '00020820-0000-0000-C000-000000000046';
+const UNICODE = 1200, NAME_ROOM = 112, FUNCTION_GROUPS = 14;
+const ART_DEFAULTS = { fillColor: 0x08000041, lineColor: 0x08000040 };
+const STATES = ['visible', 'hidden', 'veryHidden'];
+
+// What macros call the workbook.
+const codeName = ({ extra = '' }: Workbook): string => /codeName="([^"]+)"/.exec(extra)?.[1] ?? 'ThisWorkbook';
+
+export function writeWorkbook(workbook: Workbook): Uint8Array<ArrayBuffer> {
+  const embedded: [name: string, content: CfbSource][] = [];
+  const { stream, storages } = writeStream(workbook, (data, program) => {
+    embedded.push([`MBD${(embedded.length + 1).toString(16).toUpperCase().padStart(8, '0')}`, writeEmbedded(data, program)]);
+    return embedded.length;
+  });
+  return writeCfb({ clsid: EXCEL, entries: [['Workbook', stream], ...embedded, ...storages, ...writeOleProperties(workbook.properties)] });
+}
+
+function writeStream(workbook: Workbook, embed: SheetTarget['embed']): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
+  const { sheets, activeSheet = 0, calculation, protection } = workbook;
+  const palette = new Palette(workbook), styles = new StyleTable(workbook, palette), strings = new StringTable(), links = new LinkTable(workbook, sheets);
+  const tables = new Map<SheetTable, number>();
+  for (const table of sheets.flatMap(({ tables = [] }) => tables)) tables.set(table, tables.size + 1);
+  const body = new RecordWriter(), places: SheetTarget['places'] = [], starts: number[] = [];
+  const pictures = new ArtPictureStore(workbook.media), numbers = new ArtNumbers();
+  const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media);
+  const target: SheetTarget = {
+    records: body, styles, strings, links, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
+    art: { pictures, numbers }, kept, headerPictures, embed, chart: (chart, frame, sheet) => writeChartStream(target, chart, frame, sheet),
+  };
+  sheets.forEach((sheet, i) => {
+    starts.push(body.out.length);
+    writeSheet(target, sheet, i);
+  });
+
+  // The names may still ask for fonts, colors and other sheets, so their records are made before the lists of those
+  const names = new RecordWriter();
+  links.write(names);
+
+  const records = new RecordWriter(), { out } = records;
+  writeBof(records, GLOBALS);
+  records.value(RECORD.InterfaceHdr, UNICODE);
+  records.value(RECORD.Mms, 0);
+  records.record(RECORD.InterfaceEnd);
+  records.record(RECORD.WriteAccess, (out) => out.u16(0).u8(0).latin(' '.repeat(NAME_ROOM - 3)));
+  kept.write(records, 'sharing');
+  records.value(RECORD.CodePage, UNICODE);
+  records.value(RECORD.DSF, 0);
+  records.record(RECORD.Excel9File);
+  records.record(RECORD.RRTabId, (out) => { for (let i = 1; i <= sheets.length; i++) out.u16(i); });
+  kept.write(records, 'macros');
+  if (kept.hasMacros) {
+    records.record(RECORD.ObProj);
+    records.record(RECORD.CodeName, (out) => writeLong(out, codeName(workbook)));
+  }
+  records.value(RECORD.FnGroupCount, FUNCTION_GROUPS);
+  records.value(RECORD.WinProtect, protection?.windows ? 1 : 0);
+  records.value(RECORD.Protect, protection?.structure ? 1 : 0);
+  records.value(RECORD.Password, 0);
+  records.value(RECORD.Prot4Rev, 0);
+  records.value(RECORD.Prot4RevPass, 0);
+  records.record(RECORD.Window1, (out) => out.u16(0).u16(0).u16(0x5dc0).u16(0x32a0).u16(0x38).u16(activeSheet).u16(0).u16(Math.max(1, sheets.filter(({ view }) => view?.selected).length)).u16(600));
+  records.value(RECORD.Backup, 0);
+  records.value(RECORD.HideObj, 0);
+  records.value(RECORD.Date1904, calculation.date1904 ? 1 : 0);
+  records.value(RECORD.CalcPrecision, calculation.precisionAsDisplayed ? 0 : 1);
+  records.value(RECORD.RefreshAll, 0);
+  records.value(RECORD.BookBool, 0);
+  styles.write(records);
+  palette.write(records);
+  kept.write(records, 'caches');
+  kept.write(records, 'bookViews');
+  records.value(RECORD.UsesELFs, 0);
+  const sheetPlaces = sheets.map(({ name, state = 'visible', type = 'worksheet' }) => {
+    const at = out.length + 4;
+    records.record(RECORD.BoundSheet, (out) => writeShort(out.u32(0).u8(STATES.indexOf(state)).u8(type === 'chartsheet' ? 2 : type === 'macro' ? 1 : 0), name.slice(0, 31)));
+    return at;
+  });
+  if (calculation.fullOnLoad) future(records, RECORD.ForceFullCalculation, (out) => out.u32(1));
+  records.record(RECORD.Country, (out) => out.u16(1).u16(1));
+  out.bytes(names.out.done);
+  kept.write(records, 'links');
+  headerPictures.writeBook(records);
+  if (sheets.some(({ drawings, comments, filter }) => drawings?.length || comments?.length || filter)) {
+    records.pieces(RECORD.MsoDrawingGroup, writeGroupContainer({ numbers, pictures }, { defaults: ART_DEFAULTS }).container);
+  }
+  strings.write(records);
+  writeThemeRecord(records, workbook);
+  records.record(RECORD.EOF);
+
+  // Now it is known where the sheets begin
+  const base = out.length, all = body.out;
+  sheetPlaces.forEach((at, i) => out.setU32(at, base + starts[i]!));
+  for (const [at, position] of places) all.setU32(at, position + base);
+  return { stream: out.bytes(all.done).done, storages: kept.storages };
+}

@@ -1,0 +1,99 @@
+import { describe, expect, test } from 'vitest';
+import { parse, show } from '../../../../test/notation.ts';
+import { applyAll } from '../../document/op.ts';
+import { Editor } from '../../edit/editor.ts';
+import { paragraph, richText, run } from '../text.ts';
+import { changeCase, type LetterCase } from './case.ts';
+import { PLAIN } from './context.ts';
+import { find, findNext, replace, type Query, type Replacement } from './find.ts';
+import { caret, isCaret } from './selection.ts';
+
+const found = (notation: string, query: Query): [number, number][] => find(parse(notation).text, query, PLAIN).map(({ from, to }) => [from, to]);
+
+describe('finding', () => {
+  test('letters, whatever their case, unless asked to match it', () => {
+    expect(found('Ab ab\nAB\n', { text: 'ab' })).toEqual([[0, 2], [3, 5], [6, 8]]);
+    expect(found('Ab ab\nAB\n', { text: 'ab', matchCase: true })).toEqual([[3, 5]]);
+  });
+  test('across runs and markers', () => expect(found('a*b*{c}d\n', { text: 'bcd' })).toEqual([[1, 6]]));
+  test('whole words', () => expect(found('an ant, an\n', { text: 'an', wholeWords: true })).toEqual([[0, 2], [8, 10]]));
+  test('signs that mean something in regular expressions', () => expect(found('a.b a+b\n', { text: 'a+b' })).toEqual([[4, 7]]));
+  test('straight quotes find curly ones', () => expect(found('don’t\n', { text: "n't" })).toEqual([[2, 5]]));
+  test('regular expressions, by paragraph', () => {
+    expect(found('ab\ncb\n', { text: '^.b$', regex: true })).toEqual([[0, 2], [3, 5]]);
+    expect(found('ab\ncb\n', { text: 'b\\nc', regex: true })).toEqual([[1, 4]]);
+    expect(found('ab\n', { text: 'x*', regex: true })).toEqual([]);
+    expect(() => found('ab\n', { text: '(', regex: true })).toThrow(SyntaxError);
+  });
+  test('formatting, with text or without', () => {
+    expect(found('ab*ab*\n*c*d\n', { text: 'ab', character: { bold: true } })).toEqual([[2, 4]]);
+    expect(found('ab*ab*\n*c*d\n', { character: { bold: true } })).toEqual([[2, 4], [5, 6]]);
+  });
+  test('in all texts of a document, or in one', () => {
+    const cell = { type: 'table', block: true, cells: [{ content: richText('xa') }] };
+    const document = { body: richText([paragraph('a'), cell as never, paragraph('a')]), headers: { h: richText('a') } };
+    expect(find(document, { text: 'a' }, PLAIN).map(({ path, from }) => [path.join('/'), from])).toEqual([['body', 0], ['body', 3], ['body/2/cells/0/content', 1], ['headers/h', 0]]);
+    expect(find(document, { text: 'a' }, PLAIN, ['headers', 'h'])).toHaveLength(1);
+  });
+  test('the next one, going round', () => {
+    const { text } = parse('a a a\n');
+    const next = findNext(text, caret([], 1), { text: 'a' }, PLAIN)!;
+    expect(next.anchor.offset).toBe(2);
+    expect(findNext(text, caret([], 5), { text: 'a' }, PLAIN)!.anchor.offset).toBe(0);
+    expect(findNext(text, next, { text: 'a' }, PLAIN, -1)!.anchor.offset).toBe(0);
+    expect(findNext(text, caret([], 0), { text: 'b' }, PLAIN)).toBeUndefined();
+  });
+});
+
+describe('replacing', () => {
+  const replaced = (notation: string, query: Query, replacement: Replacement): string => {
+    const { text, selection } = parse(notation);
+    const edit = replace(text, selection, find(text, query, PLAIN), replacement);
+    return show(applyAll(text, edit.ops), edit.selection);
+  };
+  test.each<[string, Query, Replacement, string]>([
+    ['|one two one\n', { text: 'one' }, { text: '1' }, '|1 two 1\n'],
+    ['|a*b*c\n', { text: 'bc' }, { text: 'x' }, '|a*x*\n'],
+    ['|John Smith\n', { text: '(\\w+) (\\w+)', regex: true }, { text: '$2, $1', regex: true }, '|Smith, John\n'],
+    ['|a\nb\nc\n', { text: '\\n', regex: true }, { text: ' ' }, '|a b c\n'],
+    ['|a;b\n', { text: ';' }, { text: '\\n', regex: true }, '|a\nb\n'],
+    ['|a<b>c\n', { text: 'abc' }, { text: 'x' }, '|x\n'],
+    ['|ab\n', { text: 'b' }, { character: { bold: true } }, '|a*b*\n'],
+    ['|ab\n', { text: 'b' }, { text: 'x', character: { bold: true } }, '|a*x*\n'],
+    ['|a$1\n', { text: 'a' }, { text: '$1' }, '|$1$1\n'],
+  ])('%j', (before, query, replacement, after) => expect(replaced(before, query, replacement)).toBe(after));
+
+  test('writes only what differs', () => {
+    const { text, selection } = parse('|my colour\n');
+    expect(replace(text, selection, find(text, { text: 'colour' }, PLAIN), { text: 'color' }).ops).toEqual([{ path: [], delta: [{ retain: 7 }, { delete: 1 }] }]);
+  });
+  test('texts within each other', () => {
+    const cell = { type: 'table', block: true, cells: [{ content: richText('ab') }] };
+    const document = { body: richText([paragraph('ab'), cell as never, paragraph('ab')]) };
+    const { ops } = replace(document, caret(['body'], 0), find(document, { text: 'b' }, PLAIN), { text: 'xyz' });
+    expect(applyAll(document, ops)).toEqual({ body: richText([paragraph([run('axyz')]), { ...cell, cells: [{ content: richText('axyz') }] } as never, paragraph([run('axyz')])]) });
+  });
+});
+
+test.each<[string, LetterCase, string]>([
+  ['a[bc *de*]f\n', 'upper', 'a[BC *DE*]f\n'],
+  ['[STRASSE]\n', 'lower', '[strasse]\n'],
+  ['[straße]\n', 'upper', '[STRASSE]\n'],
+  ['[the end. it’s OVER]\n', 'title', '[The End. It’s Over]\n'],
+  ['[the end. it IS over.]\n', 'sentence', '[The end. It is over.]\n'],
+  ['[aB]\n', 'toggle', '[Ab]\n'],
+  ['one t|wo\n', 'upper', 'one T|WO\n'],
+])('%j to %s case', (before, to, after) => {
+  const { text, selection } = parse(before);
+  const edit = changeCase(text, selection, PLAIN, to);
+  const result = show(applyAll(text, edit.ops), isCaret(selection) ? selection : edit.selection);
+  expect(result).toBe(after);
+});
+
+test('replacing everywhere is one step to undo', () => {
+  const { text, selection } = parse('|a a a\n'), editor = new Editor<typeof text, unknown>(text);
+  const edit = replace(text, selection, find(text, { text: 'a' }, PLAIN), { text: 'b' });
+  editor.apply(edit.ops);
+  editor.undo();
+  expect(editor.document).toEqual(text);
+});

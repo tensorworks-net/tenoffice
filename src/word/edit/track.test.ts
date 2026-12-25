@@ -1,0 +1,160 @@
+import { expect, test } from 'vitest';
+import { applyAll, get } from '../../core/document/op.ts';
+import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
+import { embedded, paragraph, run, type Paragraph } from '../../core/text/text.ts';
+import { sectionOf, type Table, type WordDocument } from '../model.ts';
+import { validate } from './check.ts';
+import { formatParagraphs, formatText } from './format.ts';
+import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
+import { insertSectionBreak, setOrientation } from './sections.ts';
+import { deleteColumns, deleteRows, insertColumns, insertRows, moveRows } from './tables/rows.ts';
+import { deleteTable, insertTable, tableToText, textToTable } from './tables/insert.ts';
+import { mergeCells } from './tables/merge.ts';
+import { at, document, done, shown, table, tableIn } from './testing.ts';
+import { backspace, deleteForward, deleteSelection, enter, typeText } from './text.ts';
+import { revisionBy, tracked } from './track.ts';
+
+const ann = { author: 'Ann', date: '2024-01-01T00:00:00Z' }, bob = { author: 'Bob', date: '2024-01-02T00:00:00Z' };
+const track = (document: WordDocument, selection: TextSelection, edit: TextEdit, who = ann) => done(document, tracked(document, selection, edit, who));
+
+// What has been deleted in braces, what is new in brackets with a plus.
+const marked = (value: WordDocument): string => value.body.blocks.map((block) => {
+  const { content, mark = {} } = block as Paragraph;
+  return [...content.map((inline) => ({ said: inline.text ?? `<${inline.embed!.type}>`, props: inline.props })), { said: '¶', props: mark }]
+    .map(({ said, props }) => (props.deleted ? `{${said}}` : props.inserted ? `(${said})` : said === '¶' ? '' : said)).join('');
+}).join('\n');
+
+// Recorded, it is the same as not once it is accepted, and nothing once it is rejected.
+function check(document: WordDocument, selection: TextSelection, edit: TextEdit): WordDocument {
+  const { document: after } = track(document, selection, edit);
+  expect(applyAll(after, acceptRevisions(after, selection).ops).body).toEqual(applyAll(document, edit.ops).body);
+  expect(applyAll(after, rejectRevisions(after, selection).ops).body).toEqual(document.body);
+  return after;
+}
+
+test('typing over a selection', () => {
+  const start = document('a bc d'), selection = at(start, 'a [bc]');
+  expect(marked(check(start, selection, typeText(start, selection, 'x')))).toBe('a {bc}(x) d');
+});
+
+test('what one has put in oneself is just gone, that of others is not', () => {
+  const start = document('ab'), typed = track(start, at(start, 'a|b'), typeText(start, at(start, 'a|b'), 'xyz'));
+  const own = track(typed.document, typed.selection, backspace(typed.document, typed.selection));
+  expect([marked(own.document), own.selection.focus.offset]).toEqual(['a(xy)b', 3]);
+  const other = track(typed.document, typed.selection, backspace(typed.document, typed.selection), bob).document;
+  expect((other.body.blocks[0] as Paragraph).content.map(({ text, props }) => [text, props.inserted?.author, props.deleted?.author])).toEqual([['a', undefined, undefined], ['xy', 'Ann', undefined], ['z', 'Ann', 'Bob'], ['b', undefined, undefined]]);
+});
+
+test('Backspace leaves the caret before what it deleted, Delete after it', () => {
+  const start = document('abc'), back = track(start, at(start, 'ab|c'), backspace(start, at(start, 'ab|c')));
+  expect([marked(back.document), back.selection.focus.offset]).toEqual(['a{b}c', 1]);
+  const more = track(back.document, back.selection, backspace(back.document, back.selection));
+  expect([marked(more.document), more.selection.focus.offset]).toEqual(['{ab}c', 0]);
+  const forward = track(start, at(start, 'a|bc'), deleteForward(start, at(start, 'a|bc')));
+  expect([marked(forward.document), forward.selection.focus.offset]).toEqual(['a{b}c', 2]);
+});
+
+test('joining and splitting paragraphs', () => {
+  const start = document([paragraph('ab', { style: 'Heading1' }), paragraph('cd'), paragraph('ef')]);
+  expect(marked(check(start, at(start, '|cd'), backspace(start, at(start, '|cd'))))).toBe('ab{¶}\ncd\nef');
+  expect(marked(check(start, at(start, 'a[b', 'e]f'), deleteSelection(start, at(start, 'a[b', 'e]f'))))).toBe('a{b}{¶}\n{cd}{¶}\n{e}f');
+  expect(marked(check(start, at(start, 'a|b'), enter(start, at(start, 'a|b'))))).toBe('a(¶)\nb\ncd\nef');
+  expect(marked(check(start, at(start, 'ab|'), enter(start, at(start, 'ab|'))))).toBe('ab\n(¶)\ncd\nef');
+});
+
+test('formatting knows what it was, and forgets when it is that again', () => {
+  const start = document([paragraph([run('ab', { italic: true })], { align: 'end' })]), selection = at(start, 'a[b]');
+  const bold = check(start, selection, formatText(start, selection, { bold: true }));
+  expect((bold.body.blocks[0] as Paragraph).content[1]!.props.formatChange).toEqual({ ...ann, before: { italic: true } });
+  expect(track(bold, selection, formatText(bold, selection, { bold: null })).document.body).toEqual(start.body);
+  const centered = check(start, selection, formatParagraphs(start, selection, { align: 'center' }));
+  expect((centered.body.blocks[0] as Paragraph).props).toEqual({ align: 'center', formatChange: { ...ann, before: { align: 'end' } } });
+});
+
+test('fields and notes go with the text', () => {
+  const start = document([paragraph([run('a'), embedded({ type: 'fieldStart', instruction: 'PAGE' } as never), run('1'), embedded({ type: 'fieldEnd' }), run('b')])]);
+  expect(marked(check(start, at(start, '[a', 'b]'), deleteSelection(start, at(start, '[a', 'b]'))))).toBe('{a}{<fieldStart>}{1}{<fieldEnd>}{b}');
+});
+
+test('rows and columns', () => {
+  const start = document([table([['a', 'b'], ['c', 'd'], ['e', 'f']])]), on = at(start, 'c|');
+  expect(tableIn(check(start, on, insertRows(start, on))).rows.map(({ props }) => !!props.inserted)).toEqual([false, false, true, false]);
+  expect(tableIn(check(start, on, deleteRows(start, on))).rows.map(({ props }) => !!props.deleted)).toEqual([false, true, false]);
+  expect(tableIn(check(start, on, insertColumns(start, on))).rows[0]!.cells.map(({ props }) => !!props.inserted)).toEqual([false, true, false]);
+  expect(tableIn(check(start, on, deleteColumns(start, on))).columns).toHaveLength(2);
+  expect(shown(check(start, on, moveRows(start, on, 0)))).toBe('[c|d / a|b / c|d / e|f]\n');
+  check(start, on, moveRows(start, on, 3));
+  check(start, on, deleteTable(start, on));
+});
+
+test('cells that are merged are not recorded', () => {
+  const start = document([table([['a', 'b']])]), selection = at(start, '[a', 'b]'), edit = mergeCells(start, selection);
+  expect(track(start, selection, edit).document).toEqual(done(start, edit).document);
+});
+
+test('a table in place of all that a paragraph held goes before what is still there', () => {
+  const start = document('x\nabc\ny'), selection = at(start, '[abc]'), edit = insertTable(start, selection, 1, 1), { document: after, selection: inside } = track(start, selection, edit);
+  expect(validate(after)).toEqual([]);
+  expect(shown(after)).toBe('x\n[]\nabc\ny');
+  expect(inside.focus.path).toEqual(['body', 2, 'rows', 0, 'cells', 0, 'content']);
+  const typed = typeText(after, { anchor: { path: ['body'], offset: 3 }, focus: { path: ['body'], offset: 6 } }, 'z');
+  expect(shown(applyAll(after, typed.ops))).toBe('x\n[]\nz\ny');
+  expect(shown(applyAll(after, acceptRevisions(after, inside).ops))).toBe(shown(applyAll(start, edit.ops)));
+  expect(applyAll(after, rejectRevisions(after, inside).ops).body).toEqual(start.body);
+});
+
+test('text that is turned into a table and back is not recorded', () => {
+  const start = document('a\tb\nc'), selection = at(start, '[a\tb]'), edit = textToTable(start, selection), after = track(start, selection, edit);
+  expect([shown(after.document), revisionsIn(after.document)]).toEqual(['[a|b]\nc', []]);
+  expect(shown(track(after.document, after.selection, tableToText(after.document, after.selection)).document)).toBe('a\tb\nc');
+});
+
+test('sections', () => {
+  const start = document('ab\ncd'), on = at(start, 'a|b');
+  const wide = track(start, on, setOrientation(start, on, true)).document;
+  expect(wide.section.formatChange?.before.width).toBe(start.section.width);
+  expect(applyAll(wide, rejectRevisions(wide, on).ops).section).toEqual(start.section);
+  check(start, at(start, 'c|d'), insertSectionBreak(start, at(start, 'c|d')));
+  const two = done(start, insertSectionBreak(start, at(start, '|cd'))).document, first = track(two, at(two, 'a|b'), setOrientation(two, at(two, 'a|b'), true)).document;
+  expect(sectionOf((first.body.blocks[0] as Paragraph).props)).toMatchObject({ landscape: true, formatChange: { ...ann, before: { width: 612 } } });
+  expect(applyAll(first, rejectRevisions(first, on).ops).body).toEqual(two.body);
+});
+
+test('one after the other, each in what the ones before came to', () => {
+  const start = document('one two three');
+  let state = { document: start, selection: at(start, 'one[ two]') };
+  for (const edit of [deleteSelection, (d: WordDocument, s: TextSelection) => typeText(d, s, '!'), (d: WordDocument, s: TextSelection) => typeText(d, s, '?')]) state = track(state.document, state.selection, edit(state.document, state.selection));
+  expect(applyAll(state.document, acceptRevisions(state.document, state.selection).ops).body).toEqual(document('one!? three').body);
+});
+
+test('only some of them: by author, or in the selection', () => {
+  const start = document('abcd'), one = track(start, at(start, '[a]b'), deleteSelection(start, at(start, '[a]b'))).document;
+  const two = track(one, at(one, 'c[d]'), deleteSelection(one, at(one, 'c[d]')), bob).document, all = revisionsIn(two), on = at(two, '|a');
+  expect(all.map(({ kind, from, to, revision }) => [kind, from, to, revision.author])).toEqual([['deleted', 0, 1, 'Ann'], ['deleted', 3, 4, 'Bob']]);
+  expect(marked(applyAll(two, acceptRevisions(two, on, all.filter(({ revision }) => revision.author === 'Bob')).ops))).toBe('{a}bc');
+  expect(marked(applyAll(two, rejectRevisions(two, on, revisionsAt(two, on)).ops))).toBe('abc{d}');
+});
+
+test('from one to the next', () => {
+  const start = document([paragraph([run('ab'), run('cd', { deleted: ann }), run('ef')]), table([{ cells: ['x', 'y'], props: { inserted: ann } }]), paragraph([run('gh', { inserted: ann })])]);
+  const first = nextRevision(start, at(start, '|ab'), 1)!, second = nextRevision(start, first, 1)!, third = nextRevision(start, second, 1)!;
+  expect([first.anchor.offset, first.focus.offset]).toEqual([2, 4]);
+  expect(get(start, second.anchor.path.slice(0, 2)) as Table).toMatchObject({ type: 'table' });
+  expect([third.anchor, nextRevision(start, third, 1)]).toEqual([{ path: ['body'], offset: 8 }, undefined]);
+  expect([nextRevision(start, third, -1), nextRevision(start, second, -1)]).toEqual([second, first]);
+});
+
+test('moved text: the markers around it go when it is settled', () => {
+  const start = document([paragraph([
+    embedded({ type: 'moveFromStart', id: '1' } as never), run('a', { movedFrom: ann }), embedded({ type: 'moveFromEnd', id: '1' } as never), run('b'),
+    embedded({ type: 'moveToStart', id: '2' } as never), run('a', { movedTo: ann }), embedded({ type: 'moveToEnd', id: '2' } as never),
+  ])]), on = at(start, 'b|');
+  expect(shown(applyAll(start, acceptRevisions(start, on).ops))).toBe('ba');
+  expect(shown(applyAll(start, rejectRevisions(start, on).ops))).toBe('ab');
+});
+
+test('what is typed within a minute is one change', () => {
+  const [one, other] = ['2024-01-01T00:00:05Z', '2024-01-01T00:00:55Z'].map((time) => revisionBy('A', new Date(time)));
+  expect(one).toEqual(other);
+  expect(one).toMatchObject({ author: 'A', utc: '2024-01-01T00:00:00Z' });
+});

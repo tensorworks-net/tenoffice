@@ -1,8 +1,8 @@
 // Between offsets in a paragraph and places in its layout, in text of both directions. An offset is between two
 // characters, which may be far apart where the direction changes or a line ends; `side` says which of the two is meant,
 // -1 the one before, 1 the one after. Places are relative to the paragraph's own top left, as its lines are.
-import type { Fonts } from '../../fonts/fonts.ts';
-import type { Rect } from '../../paint/scene.ts';
+import type { Fonts, TextOptions } from '../../fonts/fonts.ts';
+import type { Font, Rect } from '../../paint/scene.ts';
 import type { Fragment, Line, ParagraphLayout } from '../layout.ts';
 import { letterCount } from './characters.ts';
 import { nextLetter } from './words.ts';
@@ -33,6 +33,20 @@ export function lineAt(layout: ParagraphLayout, offset: number, side: -1 | 1 = 1
 
 const isText = ({ kind, start, end }: Fragment): boolean => kind !== 'label' && end > start;
 
+// Measured a word at a time, as the layout did: `Fonts` remembers words, and beginnings of lines are all different.
+const WORDS = / +|[\u2e80-\u9fff\uac00-\ud7a3]|[^ \u2e80-\u9fff\uac00-\ud7a3]+/g;
+function widthByWords(text: string, font: Font, options: TextOptions, fonts: Fonts): number {
+  let width = 0, end = '';
+  for (const [word] of text.matchAll(WORDS)) {
+    width += fonts.width(word, font, options);
+    const start = word[0]!;
+    if (end && end <= '\u02ff' && start <= '\u02ff') width += fonts.width(end + start, font, options)
+      - fonts.width(end, font, options) - fonts.width(start, font, options);
+    end = word.at(-1)!;
+  }
+  return width;
+}
+
 // How far the first `count` characters of a fragment reach, in the direction it runs.
 function advance(fragment: Fragment, count: number, fonts: Fonts): number {
   const { start, end, width, text, font, style, rtl, features, spacing = 0, wordSpacing = 0 } = fragment;
@@ -41,8 +55,11 @@ function advance(fragment: Fragment, count: number, fonts: Fonts): number {
   if (!text || !font || text.length !== end - start) return (width * count) / (end - start);
   const part = text.slice(0, count);
   if (fragment.upright) return (width * letterCount(part)) / letterCount(text);
-  const own = fonts.width(part, font, { ...(rtl && { rtl }), ...(features && { features }), ...(style.language && { language: style.language }) }) * (style.scale ?? 1);
-  return Math.min(width, own + (spacing ? spacing * letterCount(part) : 0) + (wordSpacing ? wordSpacing * (part.split(' ').length - 1) : 0));
+  const own = widthByWords(part, font,
+    { ...(rtl && { rtl }), ...(features && { features }), ...(style.language && { language: style.language }) },
+    fonts) * (style.scale ?? 1);
+  return Math.min(width, own + (spacing ? spacing * letterCount(part) : 0)
+    + (wordSpacing ? wordSpacing * (part.split(/[ \u00a0]/).length - 1) : 0));
 }
 
 const placeIn = (fragment: Fragment, offset: number, fonts: Fonts): number => {
@@ -56,7 +73,8 @@ export function caretAt(layout: ParagraphLayout, offset: number, fonts: Fonts, s
   const before = line.fragments.find((fragment) => isText(fragment) && fragment.start < offset && offset <= fragment.end);
   const fragment = (side < 0 ? before ?? after : after ?? before);
   if (!fragment) return { x: line.x, y: line.top, height: line.height, rtl: layout.paragraph.rtl ?? false, line: index };
-  return { x: placeIn(fragment, offset, fonts), y: line.top + fragment.y, height: fragment.height, rtl: fragment.rtl ?? false, line: index };
+  return { x: placeIn(fragment, offset, fonts), y: line.top + fragment.y, height: fragment.height, rtl: fragment.rtl ?? false,
+    line: index };
 }
 
 // The offset nearest to a place, which may be outside of the text.
@@ -72,7 +90,9 @@ function offsetInLine(line: Line, x: number, fonts: Fonts): TextPoint {
   for (const fragment of line.fragments) {
     if (!isText(fragment) || fragment.kind === 'break') continue;
     const away = x < fragment.x ? fragment.x - x : x > fragment.x + fragment.width ? x - fragment.x - fragment.width : 0;
-    if (away < distance || (away === distance && nearest!.width === 0)) { nearest = fragment; distance = away; }
+    // Of two that lie over each other, as punctuation of East Asia that moved closer does, the later one.
+    const isOver = away === 0 && distance === 0 && fragment.x < nearest!.x + nearest!.width - 0.01;
+    if (away < distance || isOver || (away === distance && nearest!.width === 0)) { nearest = fragment; distance = away; }
   }
   if (!nearest) return { offset: line.start, side: 1 };
   const { start, end, text, rtl } = nearest;
@@ -100,11 +120,16 @@ export function selectionRects(layout: ParagraphLayout, from: number, to: number
     const last = index === layout.lines.length - 1;
     if (line.end < from || line.start >= to) if (!(last && to > line.end && from <= line.end)) continue;
     const spans: [number, number][] = [];
+    let joined: Fragment | undefined;
     for (const fragment of line.fragments) {
       const start = Math.max(from, fragment.start), end = Math.min(to, fragment.end);
       if (!isText(fragment) || start >= end) continue;
       const a = placeIn(fragment, start, fonts), b = placeIn(fragment, end, fonts);
-      if (a !== b) spans.push([Math.min(a, b), Math.max(a, b)]);
+      // The room between scripts is of no fragment.
+      const lead = joined && joined.end === fragment.start && !joined.rtl && !fragment.rtl
+        && start === fragment.start ? joined.x + joined.width : a;
+      if (a !== b) spans.push([Math.min(a, b, lead), Math.max(a, b)]);
+      joined = end === fragment.end ? fragment : undefined;
     }
     if (last && to > line.end && from <= line.end) {
       const { x } = caretAt(layout, line.end, fonts, -1), size = (layout.paragraph.mark.size) / 3;
@@ -112,7 +137,8 @@ export function selectionRects(layout: ParagraphLayout, from: number, to: number
     }
     spans.sort((a, b) => a[0] - b[0]);
     let current: [number, number] | undefined;
-    const add = (): void => { if (current) rects.push({ x: current[0], y: line.top, width: current[1] - current[0], height: line.height }); };
+    const add = (): void => { if (current) rects.push({ x: current[0], y: line.top, width: current[1] - current[0],
+      height: line.height }); };
     for (const span of spans) {
       if (current && span[0] <= current[1] + 0.01) current[1] = Math.max(current[1], span[1]);
       else { add(); current = [...span]; }
@@ -124,7 +150,8 @@ export function selectionRects(layout: ParagraphLayout, from: number, to: number
 
 // Where the caret goes with an arrow key if it follows what is seen: to the next letter on that side, whichever way the
 // text runs, and at the end of a line on to the next one. Undefined at the end of the paragraph.
-export function moveVisually(layout: ParagraphLayout, point: TextPoint, direction: 'left' | 'right', fonts: Fonts): TextPoint | undefined {
+export function moveVisually(layout: ParagraphLayout, point: TextPoint, direction: 'left' | 'right',
+  fonts: Fonts): TextPoint | undefined {
   const index = lineAt(layout, point.offset, point.side), { x } = caretAt(layout, point.offset, fonts, point.side);
   const step = direction === 'right' ? 1 : -1;
   const stops = stopsOf(layout.lines[index]!, fonts);
@@ -132,7 +159,8 @@ export function moveVisually(layout: ParagraphLayout, point: TextPoint, directio
   if (next) return next.point;
   const forward = (direction === 'right') !== (layout.paragraph.rtl ?? false);
   const line = layout.lines[index + (forward ? 1 : -1)];
-  return line && (forward ? { offset: line.start, side: 1 } : line.ends ? { offset: line.end - 1, side: 1 } : { offset: line.end, side: -1 });
+  return line && (forward ? { offset: line.start, side: 1 } : line.ends ? { offset: line.end - 1, side: 1 }
+    : { offset: line.end, side: -1 });
 }
 
 function stopsOf(line: Line, fonts: Fonts): { readonly x: number; readonly point: TextPoint }[] {

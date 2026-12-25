@@ -5,15 +5,20 @@
 //   socket.onmessage = (changes) => editor.merge(changes);
 //
 // It follows Svelte's store contract, with the document as its value.
-import type { Op } from '../document/op.ts';
+import { get, type Op } from '../document/op.ts';
 import type { Change, Version } from './change.ts';
 import { Replica, type Anchor, type PlaceIn } from './replica.ts';
 
-export interface EditorOptions {
+export interface EditorOptions<D = unknown> {
   readonly client?: number;              // default: a random one
   readonly changes?: readonly Change[];  // made to the document so far
   readonly joinWithin?: number;          // milliseconds between edits that become one step. Default 1000
+  readonly shared?: (document: D, client?: number) => SharedDocument<D>; // default: a Replica
 }
+
+// What an editor needs of a replica. An application whose documents say things that others' edits make read differently,
+// as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
+export type SharedDocument<D> = Pick<Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'>;
 
 export interface EditOptions<S> {
   readonly join?: string;                // an edit is one step with the one before if they have the same: 'typing'
@@ -38,15 +43,15 @@ interface Step {
 // `S`, the selection, is whatever plain data the application uses. Places in it, which are any objects with a `path` and
 // perhaps an `offset`, go on pointing at the same things through edits, undo and other people's changes.
 export class Editor<D, S = unknown> {
-  readonly #replica: Replica<D>;
+  readonly #replica: SharedDocument<D>;
   readonly #joinWithin: number;
   readonly #listeners = new Set<(event: EditEvent<D>) => void>();
   readonly #done: Step[] = [];
   readonly #undone: Step[] = [];
   #selection: S | undefined;
 
-  constructor(document: D, options: EditorOptions = {}) {
-    this.#replica = new Replica(document, options.client);
+  constructor(document: D, options: EditorOptions<D> = {}) {
+    this.#replica = options.shared?.(document, options.client) ?? new Replica(document, options.client);
     this.#joinWithin = options.joinWithin ?? 1000;
     if (options.changes) this.#replica.merge(options.changes);
   }
@@ -65,8 +70,16 @@ export class Editor<D, S = unknown> {
   }
 
   apply(ops: Op | readonly Op[], { join, selection }: EditOptions<S> = {}): void {
-    const list = 'path' in ops ? [ops] : ops;
-    if (!list.length) return;
+    const all = 'path' in ops ? [ops] : ops, files = all.filter((op) => addsFile(this.document, op)), list = files.length ? all.filter((op) => !files.includes(op)) : all;
+    // Others may use a file as soon as it is there, so undoing what it came with does not take it away again.
+    if (files.length) {
+      const before = this.document;
+      this.#tell(before, this.#replica.commit(files).ops, 'edit');
+    }
+    if (!list.length) {
+      if (selection !== undefined) this.selection = selection;
+      return;
+    }
     const kept = keep(this.#selection, this.#replica);
     const before = this.document;
     const { change, ops: done } = this.#replica.commit(list);
@@ -159,24 +172,28 @@ export class Editor<D, S = unknown> {
   }
 }
 
+const addsFile = (document: unknown, op: Op): boolean =>
+  'set' in op && op.path.length === 2 && op.path[0] === 'media' && op.set !== undefined && get(document, op.path) === undefined;
+
+type Keeper = Pick<SharedDocument<unknown>, 'anchor' | 'place'>;
 interface Kept {
   readonly anchor: Anchor;
   readonly rest: Readonly<Record<string, unknown>>;
 }
 
 // A selection with each place in it anchored.
-function keep(value: unknown, replica: Replica<unknown>): unknown {
+function keep(value: unknown, replica: Keeper): unknown {
   if (Array.isArray(value)) return value.map((item) => keep(item, replica));
   if (typeof value !== 'object' || value === null) return value;
   if ('path' in value && Array.isArray(value.path)) {
     const { path, offset, ...rest } = value as PlaceIn;
-    return { anchor: replica.anchor({ path, ...(offset !== undefined && { offset }) }), rest: keep(rest, replica) };
+    return { anchor: replica.anchor(value as PlaceIn), rest: keep(rest, replica) };
   }
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, keep(inner, replica)]));
 }
 
 // And back. A selection in something that is gone is gone as a whole.
-function restore<S>(kept: unknown, replica: Replica<unknown>): S | undefined {
+function restore<S>(kept: unknown, replica: Keeper): S | undefined {
   let lost = false;
   const visit = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(visit);
@@ -185,7 +202,7 @@ function restore<S>(kept: unknown, replica: Replica<unknown>): S | undefined {
       const { anchor, rest } = value as Kept;
       const place = replica.place(anchor);
       if (!place) lost = true;
-      return { ...place, ...(visit(rest) as object) };
+      return { ...(visit(rest) as object), ...place };
     }
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, visit(inner)]));
   };

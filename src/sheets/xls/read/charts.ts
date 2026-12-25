@@ -1,0 +1,23 @@
+// The stream of records that is a chart, in a sheet or as a sheet of its own.
+import { ChartReader, type SizedChart } from '../chart/read.ts';
+import { isBof, RECORD, type Records } from '../records.ts';
+import { attempt, type Context } from './context.ts';
+import { artColor, type DrawingNeeds } from './drawings.ts';
+import type { ReadFormula } from './objects.ts';
+import { drawingReader } from './old-objects.ts';
+
+export interface ChartNeeds extends DrawingNeeds { readonly formula: ReadFormula }
+
+// `records` is on its BOF, and afterwards on its EOF. What is not of the chart itself is given to `other`.
+export function readChart(records: Records, context: Context, needs: ChartNeeds, other?: (records: Records) => void): SizedChart | undefined {
+  const { font, code, pictures, palette, formula } = needs, scheme = artColor(palette);
+  const reader = new ChartReader(context, { font, code, formula, art: { pictures, scheme } }), drawings = drawingReader(context, needs, formula, () => undefined);
+  while (records.move() && records.type !== RECORD.EOF) {
+    if (isBof(records.number)) records.leave();
+    else if (!drawings.read(records)) attempt(context, 'A record of a chart is damaged', undefined, () => { if (!reader.read(records)) other?.(records); });
+  }
+  return attempt(context, 'A chart is damaged', undefined, () => {
+    const found = reader.finish(), shapes = found && drawings.shapes(found.width, found.height);
+    return found && shapes?.length ? { ...found, chart: { ...found.chart, shapes } } : found;
+  });
+}

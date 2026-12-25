@@ -1,0 +1,18 @@
+// Office Art, the drawings of the binary formats (MS-ODRAW). To read: take the drawing group's record for the pictures
+// (`ArtPictures`) and what holds for all shapes (`readDefaults`), then for each drawing `readShapes` for its records and
+// `readDrawings` with an `ArtHost`, the application's part in it, for our model.
+export { ArtPictures, ArtPictureStore } from './blips.ts';
+export { readColor, type SchemeColor } from './color.ts';
+export { artArray, kindOf, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
+export { openMetro, openPart, type OpenedPart } from './metro.ts';
+export { readDefaults, readDrawings, readLook, readSingle, type ArtHost, type Box } from './read.ts';
+export {
+  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, DG_CONTAINER, DGG_CONTAINER, readGroup, readShape, readShapes, SP_CONTAINER, SPGR_CONTAINER,
+  type ArtDrawing, type ArtRect, type ArtShape,
+} from './shapes.ts';
+
+// To write: one `ArtPictureStore` and one `ArtNumbers` for the document, `writeDrawings` with an `ArtWriteHost` for each
+// drawing, and `writeGroupContainer` when all are done.
+export { ArtNumbers, rectOf, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost, type WrittenDrawing } from './write.ts';
+export { fillOf, lineOf, propertiesOf } from './properties-of.ts';
+export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';

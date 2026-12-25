@@ -1,0 +1,146 @@
+// The graphic properties of a shape in all: fill, outline, effects, and how its text sits in it ↔ `ShapeLook` and `TextBody`.
+import type { Effects, Fill, Line, Shadow, TextBody } from '../drawing/model.ts';
+import { child, xml, type XmlElement } from '../package/xml.ts';
+import type { OdfInput } from './context.ts';
+import { readFill, writeFill } from './fills.ts';
+import { readLine, writeLine } from './lines.ts';
+import type { OdfOutput } from './output.ts';
+import type { OdfStyle } from './styles.ts';
+import { color, defined, integer, length, opacityOf, percent, round, toLength, toPercent, withOpacity, words, type Attributes } from './values.ts';
+
+const GRAPHIC = 'style:graphic-properties';
+
+// What the graphic properties of a style come to, with the elements in them that belong to the attributes that hold.
+export interface Graphic {
+  readonly attributes: Attributes;
+  readonly themed: (attribute: string, element: string) => XmlElement | undefined; // where the theme color of an attribute is
+}
+
+export function graphicOf(style: OdfStyle | undefined, input: Pick<OdfInput, 'styles'>, family = style?.family ?? 'graphic'): Graphic {
+  const { styles } = input, layers = styles.properties(style, GRAPHIC, family);
+  return {
+    // The default style of shapes on slides is that of graphics.
+    attributes: family === 'presentation' ? { ...styles.attributes(undefined, GRAPHIC, 'graphic'), ...styles.attributes(style, GRAPHIC, family) } : styles.attributes(style, GRAPHIC, family),
+    themed: (attribute, element) => {
+      const layer = layers.findLast(({ attributes }) => attributes[attribute] !== undefined);
+      return child(layer, element) ? layer : undefined;
+    },
+  };
+}
+
+export const fillOf = ({ attributes, themed }: Graphic, input: OdfInput, usual?: 'solid'): Fill | undefined => readFill(attributes, themed('draw:fill-color', 'loext:fill-complex-color'), input, usual);
+export const lineOf = ({ attributes, themed }: Graphic, input: OdfInput, usual?: 'solid'): Line | undefined => readLine(attributes, themed('svg:stroke-color', 'loext:stroke-complex-color'), input, usual);
+
+// ---- effects ----
+
+const polar = (x: number, y: number): Pick<Shadow, 'distance' | 'direction'> => ({ distance: round(Math.hypot(x, y), 3), direction: round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, 2) });
+
+export function readEffects({ attributes }: Graphic): Effects | undefined {
+  const glow = length(attributes['loext:glow-radius']), soft = length(attributes['loext:softedge-radius']);
+  let outerShadow: Shadow | undefined;
+  if (attributes['draw:shadow'] === 'visible') {
+    outerShadow = {
+      color: withOpacity(color(attributes['draw:shadow-color']) ?? { rgb: '808080' }, percent(attributes['draw:shadow-opacity'])),
+      blur: length(attributes['loext:shadow-blur']) ?? 0, ...polar(length(attributes['draw:shadow-offset-x']) ?? 8.5, length(attributes['draw:shadow-offset-y']) ?? 8.5),
+    };
+  } else if (attributes['style:shadow'] && attributes['style:shadow'] !== 'none') outerShadow = readBoxShadow(attributes['style:shadow']);
+  const effects = defined<Effects>({
+    outerShadow,
+    glow: glow ? { radius: glow, color: withOpacity(color(attributes['loext:glow-color']) ?? { rgb: '000000' }, round(1 - (percent(attributes['loext:glow-transparency']) ?? 0), 4)) } : undefined,
+    softEdge: soft ? { radius: soft } : undefined,
+  });
+  return Object.keys(effects).length ? effects : undefined;
+}
+
+// '#808080 0.18cm 0.18cm', as text frames, cells and paragraphs have it
+export function readBoxShadow(text: string): Shadow | undefined {
+  const parts = text.trim().split(/\s+/), lengths = parts.map(length).filter((value) => value !== undefined);
+  if (lengths.length < 2) return undefined;
+  return { color: parts.map(color).find((value) => value !== undefined) ?? { rgb: '808080' }, blur: lengths[2] ?? 0, ...polar(lengths[0]!, lengths[1]!) };
+}
+
+export function writeEffects(effects: Effects | undefined, out: Record<string, string | undefined>, output: OdfOutput): void {
+  if (!effects) return;
+  const { outerShadow: shadow, glow, softEdge } = effects;
+  if (shadow) {
+    const angle = (shadow.direction * Math.PI) / 180, share = opacityOf(shadow.color);
+    out['draw:shadow'] = 'visible';
+    out['draw:shadow-offset-x'] = toLength(shadow.distance * Math.cos(angle));
+    out['draw:shadow-offset-y'] = toLength(shadow.distance * Math.sin(angle));
+    out['draw:shadow-color'] = `#${output.rgb(shadow.color).toLowerCase()}`;
+    out['draw:shadow-opacity'] = toPercent(share);
+    if (shadow.blur) out['loext:shadow-blur'] = toLength(shadow.blur);
+  } else out['draw:shadow'] = 'hidden';
+  if (glow) {
+    out['loext:glow-radius'] = toLength(glow.radius);
+    out['loext:glow-color'] = `#${output.rgb(glow.color).toLowerCase()}`;
+    out['loext:glow-transparency'] = toPercent(1 - opacityOf(glow.color));
+  }
+  if (softEdge) out['loext:softedge-radius'] = toLength(softEdge.radius);
+}
+
+// ---- the text's place ----
+
+const VERTICAL = words<NonNullable<TextBody['anchor']>>({ top: 'top', middle: 'center', bottom: 'bottom', justify: 'justify' });
+const DIRECTIONS = words<NonNullable<TextBody['direction']>>({
+  'lr-tb': 'horizontal', 'tb-rl90': 'rotated90', 'bt-lr': 'rotated270', 'tb-rl': 'eastAsian', 'tb-lr': 'mongolian', 'rl-tb': 'horizontal', lr: 'horizontal', rl: 'horizontal', tb: 'eastAsian', page: 'horizontal',
+});
+const SIDES = [['insetLeft', 'left'], ['insetTop', 'top'], ['insetRight', 'right'], ['insetBottom', 'bottom']] as const;
+
+// `paragraph` are the paragraph properties of the same style, which have the direction of text on slides.
+export function readBody({ attributes }: Graphic, paragraph: Attributes = {}, columns?: XmlElement): TextBody {
+  const padding = (side: string): number | undefined => length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']);
+  const grows = attributes['draw:auto-grow-height'], fits = attributes['draw:fit-to-size'], shrinks = fits === 'shrink-to-fit' || (attributes['style:shrink-to-fit'] === 'true' && fits !== 'true');
+  const writing = paragraph['loext:writing-mode'] ?? attributes['loext:writing-mode'] ?? paragraph['style:writing-mode'] ?? attributes['style:writing-mode'], count = integer(columns?.attributes['fo:column-count']);
+  const scale = percent(attributes['draw:fit-to-size-font-scale'] ?? attributes['loext:fit-to-size-font-scale']), spacing = percent(attributes['draw:fit-to-size-spacing'] ?? attributes['loext:fit-to-size-spacing']);
+  const direction = DIRECTIONS.read(writing);
+  return defined<TextBody>({
+    ...Object.fromEntries(SIDES.map(([key, side]) => [key, padding(side)])),
+    anchor: VERTICAL.read(attributes['draw:textarea-vertical-align']),
+    anchorCenter: attributes['draw:textarea-horizontal-align'] === 'center' ? true : undefined,
+    wrap: attributes['fo:wrap-option'] === 'no-wrap' ? false : attributes['fo:wrap-option'] === 'wrap' ? true : undefined,
+    direction: direction === 'horizontal' ? undefined : direction,
+    columns: count && count > 1 ? count : undefined,
+    columnGap: count && count > 1 ? length(columns?.attributes['fo:column-gap']) : undefined,
+    fit: shrinks ? { type: 'text', ...(scale !== undefined && scale < 1 && { scale }), ...(spacing !== undefined && spacing < 1 && { spacing: round(1 - spacing, 4) }) }
+      : grows === 'true' ? { type: 'shape' } : grows === 'false' ? { type: 'none' } : undefined,
+  });
+}
+
+export function writeBody(body: TextBody | undefined, out: Record<string, string | undefined>, children: XmlElement[]): Record<string, string | undefined> {
+  if (!body) return {};
+  for (const [key, side] of SIDES) if (body[key] !== undefined) out[`fo:padding-${side}`] = toLength(Math.max(0, body[key]));
+  if (body.anchor) out['draw:textarea-vertical-align'] = VERTICAL.write(body.anchor === 'distribute' ? 'justify' : body.anchor);
+  if (body.anchorCenter) out['draw:textarea-horizontal-align'] = 'center';
+  if (body.wrap !== undefined) out['fo:wrap-option'] = body.wrap ? 'wrap' : 'no-wrap';
+  if (body.fit) {
+    out['draw:auto-grow-height'] = body.fit.type === 'shape' ? 'true' : 'false';
+    if (body.fit.type === 'shape' && body.wrap === false) out['draw:auto-grow-width'] = 'true';
+    out['draw:fit-to-size'] = body.fit.type === 'text' ? 'shrink-to-fit' : 'false';
+    out['style:shrink-to-fit'] = body.fit.type === 'text' ? 'true' : 'false';
+  }
+  if (body.columns && body.columns > 1) {
+    children.push(xml('style:columns', { 'fo:column-count': body.columns, 'fo:column-gap': toLength(body.columnGap ?? 0) },
+      Array.from({ length: body.columns }, () => xml('style:column', { 'style:rel-width': '1*', 'fo:start-indent': toLength((body.columnGap ?? 0) / 2), 'fo:end-indent': toLength((body.columnGap ?? 0) / 2) }))));
+  }
+  // For the paragraph properties of the shape's style
+  if (!body.direction || body.direction === 'horizontal') return {};
+  const mode = DIRECTIONS.write(body.direction) ?? 'tb-rl', plain = mode === 'tb-rl' || mode === 'tb-lr';
+  return plain ? { 'style:writing-mode': mode } : { 'style:writing-mode': mode === 'bt-lr' ? 'lr-tb' : 'tb-rl', 'loext:writing-mode': mode };
+}
+
+export interface LookOf { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects; readonly body?: TextBody }
+
+// The style of a shape with this look: its name.
+export function writeGraphicStyle(look: LookOf, output: OdfOutput, more: Readonly<Record<string, string | undefined>> = {}): { readonly graphic: XmlElement | undefined; readonly paragraph: XmlElement | undefined } {
+  const out: Record<string, string | undefined> = {}, children: XmlElement[] = [];
+  writeLine(look.line, out, output, children);
+  writeFill(look.fill, out, output, children);
+  writeEffects(look.effects, out, output);
+  const paragraph = writeBody(look.body, out, children);
+  const graphic = xml(GRAPHIC, { ...out, ...more }, children);
+  return {
+    graphic: Object.keys(graphic.attributes).length || graphic.children.length ? graphic : undefined,
+    paragraph: Object.keys(paragraph).length ? xml('style:paragraph-properties', paragraph) : undefined,
+  };
+}

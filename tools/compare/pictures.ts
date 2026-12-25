@@ -60,9 +60,13 @@ function mostFrequent(pixels: Uint8Array): readonly number[] {
 
 function ink(pixels: Uint8Array, channel: number, paper: number): Float32Array {
   const result = new Float32Array(pixels.length / 3);
-  for (let i = 0, at = channel; i < result.length; i++, at += 3) result[i] = paper - pixels[at]!;
+  for (let i = 0, at = channel; i < result.length; i++, at += 3) {
+    const value = paper - pixels[at]!;
+    result[i] = Math.abs(value) > SAME ? value : 0;
+  }
   return result;
 }
+const SAME = 3;                            // of 255: what nobody sees, though a whole page of it would add up
 
 // The mean of 3 by 3, twice.
 function blur(values: Float32Array, width: number, height: number): void {

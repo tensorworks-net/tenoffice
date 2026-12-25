@@ -1,0 +1,51 @@
+// What is at a point of a chart, and where a part of it is: for selecting, and for drawing around what is selected.
+import { distanceTo, flatten, isInside, type Point } from '../../drawing/geometry/path.ts';
+import { itemBounds, NOWHERE, isNowhere, transformRect, union } from '../../paint/bounds.ts';
+import { IDENTITY, invertMatrix, multiply, transformPoint, type GroupItem, type Item, type Matrix, type Paint, type Rect } from '../../paint/scene.ts';
+import { equal } from '../../equal.ts';
+import type { ChartElement } from './elements.ts';
+import type { ChartLayout } from './paint.ts';
+
+// These are hit anywhere in their box, also between their letters and lines.
+const BOXES: ReadonlySet<ChartElement['element']> = new Set(['title', 'legend', 'legendEntry', 'axis', 'axisTitle', 'axisUnits', 'label', 'trendlineLabel', 'dataTable'] as const);
+
+const elementOf = ({ source }: Item): ChartElement | undefined => (typeof source === 'object' && source !== null && 'element' in source ? source as ChartElement : undefined);
+
+// What was painted last is found first. `tolerance` is how far off a line one may be, in points.
+export const hitTest = ({ scene }: ChartLayout, x: number, y: number, tolerance = 3): ChartElement | undefined => hitItems(scene, [x, y], tolerance, undefined);
+
+function hitItems(items: readonly Item[], point: Point, tolerance: number, within: ChartElement | undefined): ChartElement | undefined {
+  for (const item of items.toReversed()) {
+    const own = elementOf(item) ?? within, found = item.type === 'group' ? hitGroup(item, point, tolerance, own) : isOn(item, point, tolerance) ? own : undefined;
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function hitGroup(group: GroupItem, point: Point, tolerance: number, own: ChartElement | undefined): ChartElement | undefined {
+  const inner = group.transform ? transformPoint(invertMatrix(group.transform), ...point) : point;
+  if (group.clip && !isInside(flatten(group.clip), inner)) return undefined;
+  return hitItems(group.items, inner, tolerance, own) ?? (own && BOXES.has(own.element) && isIn(itemBounds(group), point) ? own : undefined);
+}
+
+function isOn(item: Exclude<Item, GroupItem>, point: Point, tolerance: number): boolean {
+  if (item.type !== 'path') return isIn(itemBounds(item), point);
+  const lines = flatten(item.path);
+  if (item.fill && isSeen(item.fill) && isInside(lines, point, item.rule)) return true;
+  return item.stroke !== undefined && distanceTo(lines, point) <= Math.max(tolerance, item.stroke.width / 2);
+}
+
+const isSeen = (paint: Paint): boolean => paint.type !== 'solid' || paint.color[3] > 0;
+const isIn = ({ x, y, width, height }: Rect, [px, py]: Point): boolean => px >= x && py >= y && px <= x + width && py <= y + height;
+
+// The box around everything that was drawn for a part. All of a series is asked for without a `point`.
+export function boundsOfElement({ scene }: ChartLayout, element: ChartElement): Rect | undefined {
+  const wanted = (own: ChartElement): boolean => equal(own, element) || (own.element === 'series' && element.element === 'series' && element.point === undefined && own.series === element.series);
+  const around = (items: readonly Item[], matrix: Matrix): Rect => items.reduce((bounds, item) => {
+    const own = elementOf(item);
+    if (own && wanted(own)) return union(bounds, transformRect(matrix, itemBounds(item)));
+    return item.type === 'group' ? union(bounds, around(item.items, item.transform ? multiply(matrix, item.transform) : matrix)) : bounds;
+  }, NOWHERE);
+  const found = around(scene, IDENTITY);
+  return isNowhere(found) ? undefined : found;
+}

@@ -1,67 +1,34 @@
 // Plays Windows metafiles, [MS-WMF]: what EMF was in 16 bits. A file does not say how large it is, only what its
 // coordinates run over; most begin with a header that does ("placeable"), others get their size from who shows them.
+import { concat } from '../package/bytes.ts';
 import type { Rgba } from '../color.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { sceneBounds } from '../paint/bounds.ts';
 import { translation } from '../paint/scene.ts';
 import { decodeBytes } from './charsets.ts';
-import { isPng, join } from './png.ts';
-import { readDib, type Color } from './dib.ts';
-import { isEmf, playEmf } from './emf.ts';
-import { createBrush, createPen, PIXEL, type Tool } from './gdi-tools.ts';
+import { isPng } from './png.ts';
+import { BLACK_AND_WHITE, readDib, type Color, type DibOptions } from './dib.ts';
+import { isEmf } from './emf-header.ts';
+import { playEmf } from './emf.ts';
+import { createBrush, createPen, patternBrush, PIXEL, type Tool } from './gdi-tools.ts';
 import { ANISOTROPIC, Gdi, ISOTROPIC, TEXT, type Pair } from './gdi.ts';
 import { cropRaster, createRaster, type Raster } from './raster.ts';
 import type { Media } from '../document/document.ts';
+import { characterSteps } from './metafile-text.ts';
 import { Reader } from './reader.ts';
 import { Recorder, type Picture } from './recorder.ts';
+import { pair, readWmfHeader, records, SET_WINDOW_EXTENT, SET_WINDOW_ORIGIN } from './wmf-header.ts';
 import { COPY } from './rop.ts';
 
-const PLACEABLE = 0x9ac6cdd7;
-
-export const isWmf = (data: Uint8Array): boolean => {
-  if (data.length < 24) return false;
-  const view = new DataView(data.buffer, data.byteOffset);
-  if (view.getUint32(0, true) === PLACEABLE) return true;
-  const type = view.getUint16(0, true), version = view.getUint16(4, true);
-  return (type === 1 || type === 2) && view.getUint16(2, true) === 9 && (version === 0x100 || version === 0x300);
-};
-
-export interface WmfHeader {
-  readonly origin: Pair;                   // the window: where the coordinates start and how far they go, down if negative
-  readonly extent: Pair;
-  readonly width: number;                  // points
-  readonly height: number;
-}
-
-// Nothing if the file leaves both open.
-export function readWmfHeader(data: Uint8Array): WmfHeader | undefined {
-  const reader = new Reader(data);
-  if (reader.u32() === PLACEABLE) {
-    const [left, top, right, bottom] = [reader.skip(2).i16(), reader.i16(), reader.i16(), reader.i16()], perInch = reader.u16() || 1440;
-    if (left !== right && top !== bottom) {
-      return { origin: [left, top], extent: [right - left, bottom - top], width: (Math.abs(right - left) / perInch) * 72, height: (Math.abs(bottom - top) / perInch) * 72 };
-    }
-  }
-  let origin: Pair = [0, 0];
-  for (const { type, reader } of records(data)) {
-    if (type === SET_WINDOW_ORIGIN) origin = pair(reader);
-    if (type !== SET_WINDOW_EXTENT) continue;
-    const extent = pair(reader);
-    if (extent[0] && extent[1]) return { origin, extent, width: Math.abs(extent[0]) * PIXEL, height: Math.abs(extent[1]) * PIXEL };
-  }
-  return undefined;
-}
-
-export function playWmf(data: Uint8Array, fonts: Fonts): Picture {
+export function playWmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
   const inner = embedded(data);
-  if (inner) return playEmf(inner, fonts);
+  if (inner) return playEmf(inner, fonts, depth);
 
   // The device is the scene itself, and the picture is as large as it says.
-  const header = readWmfHeader(data);
+  const header = readWmfHeader(data), { width = 0, height = 0 } = header ?? {};
   const recorder = new Recorder();
-  const gdi = new Gdi({ recorder, fonts, device: [1, 0, 0, 1, 0, 0], perMillimeter: [72 / 25.4, 72 / 25.4] });
-  gdi.state.mapMode = ANISOTROPIC;
-  gdi.state.viewportExtent = header ? [header.width, header.height] : [PIXEL, PIXEL];
+  const gdi = new Gdi({ recorder, fonts, device: [1, 0, 0, 1, 0, 0], perMillimeter: [72 / 25.4, 72 / 25.4], screen: [width, height], width, height, depth });
+  stretch(gdi);
   if (header) {
     gdi.state.windowOrigin = header.origin;
     gdi.state.windowExtent = header.extent;
@@ -74,21 +41,21 @@ export function playWmf(data: Uint8Array, fonts: Fonts): Picture {
       if (!(error instanceof RangeError)) throw error;
     }
   }
-  if (header) return recorder.finish(header.width, header.height);
-  const picture = recorder.finish(0, 0), { x, y, width, height } = sceneBounds(picture.scene);
-  if (!(width > 0 || height > 0)) return { ...picture, width: 1, height: 1 };
-  return { ...picture, width: width || 1, height: height || 1, scene: [{ type: 'group', transform: translation(-x, -y), items: picture.scene }] };
+  const picture = recorder.finish(width, height);
+  return header ? picture : trimmed(picture);
 }
 
-function* records(data: Uint8Array): Generator<{ readonly type: number; readonly reader: Reader }> {
-  const file = new Reader(data);
-  if (file.u32() === PLACEABLE) file.skip(18);
-  else file.at = 0;
-  for (file.skip(18); file.left >= 6; ) {
-    const length = file.u32() * 2 - 6, type = file.u16();
-    if (type === 0 || length < 0) return;
-    yield { type, reader: file.sub(Math.min(length, file.left)) };
-  }
+// What the window shows becomes as large as the picture, whatever the file says. Only units with a size of their own are different.
+function stretch({ state, target: { width, height } }: Gdi): void {
+  state.mapMode = ANISOTROPIC;
+  state.viewportExtent = [width || PIXEL, height || PIXEL];
+}
+
+// As large as what is drawn.
+function trimmed(picture: Picture): Picture {
+  const { x, y, width, height } = sceneBounds(picture.scene);
+  if (!(width >= 0 && height >= 0)) return { ...picture, width: 1, height: 1 };
+  return { ...picture, width: width || 1, height: height || 1, scene: [{ type: 'group', transform: translation(-x, -y), items: picture.scene }] };
 }
 
 // An EMF file that was turned into a WMF may be in it still, in pieces, for those who can do better.
@@ -100,16 +67,12 @@ function embedded(data: Uint8Array): Uint8Array | undefined {
     const length = reader.skip(4 + 4 + 2 + 4 + 4).u32();
     if (length <= reader.left - 8) parts.push(reader.skip(8).bytes(length));
   }
-  const whole = join(parts);
+  const whole = concat(parts);
   return isEmf(whole) && new Reader(whole, 48).u32() <= whole.length ? whole : undefined;
 }
 
 // ---- what records are made of. Most arguments are in the opposite order of the function's ----
 
-const pair = (reader: Reader): Pair => {
-  const y = reader.i16();
-  return [reader.i16(), y];
-};
 const point = (reader: Reader): Pair => [reader.i16(), reader.i16()];
 const points = (reader: Reader, count: number): Pair[] => reader.list(count, 4, point);
 const rect = (reader: Reader): [left: number, top: number, right: number, bottom: number] => {
@@ -157,31 +120,30 @@ function readRegion(reader: Reader): Region {
 
 // ---- bitmaps ----
 
-function dib(gdi: Gdi, reader: Reader, usage = 0, rows?: number): { picture: Raster | Media; topDown: boolean } {
+function dib(gdi: Gdi, reader: Reader, usage = 0, options: DibOptions = {}): { picture: Raster | Media; topDown: boolean } {
   const { palette, textColor, backColor } = gdi.state;
   const mono: [Color, Color] = [[textColor[0], textColor[1], textColor[2]], [backColor[0], backColor[1], backColor[2]]];
-  const found = readDib(reader.bytes(reader.left), undefined, { rows, ...(usage === 1 && { palette: palette?.colors ?? [] }), ...(usage === 2 && { mono }) });
+  const found = readDib(reader.bytes(reader.left), undefined, { ...(usage === 1 && { palette: palette?.colors ?? [] }), ...(usage === 2 && { mono, tableless: true }), ...options });
   gdi.target.recorder.spend(found.width * found.height);
   const picture = found.decode();
   return { picture: 'data' in picture ? picture : { type: isPng(picture) ? 'image/png' : 'image/jpeg', data: picture }, topDown: found.topDown };
 }
 
 // A bitmap as a device had it, rows from the top. Only what does not depend on the device can be told.
-function deviceBitmap(gdi: Gdi, reader: Reader, pattern = false): Raster | undefined {
+function deviceBitmap(gdi: Gdi, reader: Reader, pattern = false): { picture: Raster; mono: boolean } | undefined {
   const width = reader.skip(2).i16(), height = reader.i16(), stride = reader.i16(), depth = reader.skip(1).u8();
   const bits = reader.skip(pattern ? 4 + 18 : 0).bytes(reader.left);
   if (depth !== 1 && depth !== 24 && depth !== 32) return undefined;
   gdi.target.recorder.spend(width * height);
-  const raster = createRaster(width, height);
-  const { textColor, backColor } = gdi.state;
+  const raster = createRaster(width, height, bits.length);
   for (let y = 0, to = 0; y < height; y++) {
     for (let x = 0; x < width; x++, to += 4) {
       const from = y * stride + (x * depth) / 8;
-      const value = depth === 1 ? ((bits[from | 0]! >> (7 - (x & 7))) & 1 ? backColor : textColor) : [bits[from + 2]!, bits[from + 1]!, bits[from]!];
+      const value = depth === 1 ? BLACK_AND_WHITE[(bits[from | 0]! >> (7 - (x & 7))) & 1]! : [bits[from + 2]!, bits[from + 1]!, bits[from]!];
       raster.data.set([value[0]!, value[1]!, value[2]!, 255], to);
     }
   }
-  return raster;
+  return { picture: raster, mono: depth === 1 };
 }
 
 const part = (picture: Raster | Media, x: number, y: number, width: number, height: number): Raster | Media =>
@@ -196,14 +158,14 @@ const blt = (stretched: boolean, independent: boolean): Play => (gdi, reader) =>
   const [sourceWidth, sourceHeight] = stretched ? pair(reader) : [0, 0], [x, y] = pair(reader);
   if (without) reader.skip(2);
   const target = area(reader);
-  const picture = without ? undefined : independent ? dib(gdi, reader).picture : deviceBitmap(gdi, reader);
-  if (picture) gdi.blit(target, rop, part(picture, x, y, stretched ? sourceWidth : target[2], stretched ? sourceHeight : target[3]));
+  const { picture, mono = false }: { picture?: Raster | Media; mono?: boolean } = (without ? undefined : independent ? dib(gdi, reader) : deviceBitmap(gdi, reader)) ?? {};
+  if (picture) gdi.blit(target, rop, part(mono ? gdi.tinted(picture as Raster) : picture, x, y, stretched ? sourceWidth : target[2], stretched ? sourceHeight : target[3]));
   else if (((rop >> 2) & 0x33) === (rop & 0x33)) gdi.blit(target, rop);
 };
 
 // ---- text ----
 
-const OPAQUE = 2, CLIPPED = 4;
+const OPAQUE = 2, CLIPPED = 4, RIGHT_TO_LEFT = 0x80, WITH_Y = 0x2000;
 
 function text(gdi: Gdi, reader: Reader): void {
   const length = reader.u16(), bytes = reader.bytes(length);
@@ -216,25 +178,26 @@ function extendedText(gdi: Gdi, reader: Reader): void {
   const rect = options & (OPAQUE | CLIPPED) ? ([reader.i16(), reader.i16(), reader.i16(), reader.i16()] as const) : undefined;
   const { text, from } = decodeBytes(reader.bytes(Math.min(length, reader.left)), gdi.state.font.charset);
   if (length % 2 && reader.left) reader.skip(1);
-  const given = length && reader.left >= length * 2 ? reader.list(length, 2, () => reader.i16()) : undefined;
-  const advances = given && Array.from({ length: text.length }, (_, i) => given.slice(from[i], from[i + 1]).reduce((sum, advance) => sum + advance, 0));
-  gdi.text(x, y, text, { advances, rect, opaque: (options & OPAQUE) !== 0, clipped: (options & CLIPPED) !== 0 });
+  const inPairs = (options & WITH_Y) !== 0, distances = inPairs ? length * 2 : length;
+  const given = length && reader.left >= distances * 2 ? reader.list(distances, 2, () => reader.i16()) : undefined;
+  const steps = given && characterSteps(given, inPairs, text.length, from);
+  gdi.text(x, y, text, { ...steps, rect, opaque: (options & OPAQUE) !== 0, clipped: (options & CLIPPED) !== 0, rtl: (options & RIGHT_TO_LEFT) !== 0 });
 }
 
 // ---- the records ----
 
 type Play = (gdi: Gdi, reader: Reader, slots: Slots) => void;
 
-const SET_WINDOW_ORIGIN = 0x020b, SET_WINDOW_EXTENT = 0x020c, ESCAPE = 0x0626;
+const ESCAPE = 0x0626;
 
 const RECORDS: Readonly<Record<number, Play>> = {
   0x001e: (gdi) => gdi.save(),
   0x0127: (gdi, reader) => gdi.restore(reader.i16()),
   0x0102: ({ state }, reader) => { state.opaque = reader.u16() === 2; },
-  // What stretches is stretched to the picture's size. Only units with a size of their own are different.
-  0x0103: ({ state }, reader) => {
+  0x0103: (gdi, reader) => {
     const mode = reader.u16();
-    state.mapMode = mode === TEXT || mode === ISOTROPIC ? ANISOTROPIC : mode;
+    if (mode > TEXT && mode < ISOTROPIC) gdi.setMapMode(mode);
+    else stretch(gdi);
   },
   0x0104: ({ state }, reader) => { state.mixMode = reader.u16(); },
   0x0106: ({ state }, reader) => { state.rule = reader.u16() === 2 ? 'nonzero' : 'evenodd'; },
@@ -309,7 +272,7 @@ const RECORDS: Readonly<Record<number, Play>> = {
   },
   0x0d33: (gdi, reader) => {
     const usage = reader.u16(), rows = reader.u16(), firstRow = reader.u16(), [fromX, fromY] = pair(reader), [x, y, width, height] = area(reader);
-    const { picture } = dib(gdi, reader, usage, rows), shown = Math.min(rows, height);
+    const { picture } = dib(gdi, reader, usage, { rows }), shown = Math.min(rows, height);
     gdi.blit([x, y + Math.max(0, fromY + height - firstRow - rows), width, shown], COPY, part(picture, fromX, 0, width, shown));
   },
 
@@ -344,19 +307,17 @@ const RECORDS: Readonly<Record<number, Play>> = {
     return { type: 'palette', colors };
   }),
   0x06ff: (gdi, reader, slots) => create(slots, () => readRegion(reader)),
-  0x0142: (gdi, reader, slots) => create(slots, () => patternBrush(dib(gdi, reader.skip(2), reader.u16()).picture)),
+  0x0142: (gdi, reader, slots) => create(slots, () => {
+    const BITMAP_PATTERN = 3, style = reader.u16(), usage = reader.u16(), mono = style === BITMAP_PATTERN && new Reader(reader.data, reader.at + 14).u16() === 1;
+    return patternBrush(dib(gdi, reader, usage, mono ? { mono: BLACK_AND_WHITE } : {}).picture, mono);
+  }),
   0x01f9: (gdi, reader, slots) => create(slots, () => {
-    const pattern = deviceBitmap(gdi, reader, true);
-    return pattern && patternBrush(pattern);
+    const found = deviceBitmap(gdi, reader, true);
+    return found && patternBrush(found.picture, found.mono);
   }),
   0x02fd: (gdi, reader, slots) => create(slots, () => undefined),
   0x06fe: (gdi, reader, slots) => create(slots, () => undefined),
 };
-
-function patternBrush(pattern: Raster | Media): Tool {
-  const [width, height] = 'type' in pattern ? [8, 8] : [pattern.width, pattern.height];
-  return { type: 'brush', pattern, width: width * PIXEL, height: height * PIXEL };
-}
 
 function arc(kind: 'arc' | 'pie' | 'chord'): Play {
   return (gdi, reader) => {

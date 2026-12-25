@@ -1,0 +1,85 @@
+import { expect, test } from 'vitest';
+import { get } from '../../core/document/op.ts';
+import { resize, rotate } from '../../core/drawing/edit/index.ts';
+import { embedded, paragraph, run } from '../../core/text/text.ts';
+import type { Anchor, InlineDrawing, WordDocument } from '../model.ts';
+import { deleteDrawings, inText, insertPicture, insertShape, insertTextBox, moveDrawing, reorder, selectedDrawing, setWrapping } from './drawings.ts';
+import { at, document, done, shown, table } from './testing.ts';
+import { applyAll } from '../../core/document/op.ts';
+
+// A PNG's beginning, which says how large it is, in pixels.
+function png(width: number, height: number): Uint8Array {
+  const data = new Uint8Array(33);
+  data.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(data.buffer).setUint32(16, width);
+  new DataView(data.buffer).setUint32(20, height);
+  data.set([8, 6], 24);
+  return data;
+}
+const float = (x: number, y: number, z = 1): Anchor => ({ x: { relativeTo: 'column', offset: x }, y: { relativeTo: 'paragraph', offset: y }, wrap: 'square', z });
+const shape = (id: string, anchor?: Anchor) => embedded({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 50, height: 20 } }, ...(anchor && { anchor }) } as InlineDrawing);
+const one = document([paragraph([run('ab'), shape('1', float(10, 20)), run('cd')]), paragraph('ef')]);
+const selected = { drawings: [{ path: ['body', 2, 'drawing'] }] };
+const embed = (value: WordDocument, path: readonly (string | number)[] = ['body', 2]) => get(value, path) as InlineDrawing;
+
+test('a picture is as large as it says, or as there is room for', () => {
+  const start = document('ab'), small = done(start, insertPicture(start, at(start, 'a|b'), { type: 'image/png', data: png(96, 48) })).document;
+  expect(shown(small)).toBe('a<drawing>b');
+  expect(embed(small, ['body', 1]).drawing.frame).toMatchObject({ width: 72, height: 36 });
+  expect(Object.values(small.media)).toHaveLength(1);
+  expect(embed(done(start, insertPicture(start, at(start, 'a|b'), { type: 'image/png', data: png(9600, 960) })).document, ['body', 1]).drawing.frame).toMatchObject({ width: 468, height: 46.8 });
+});
+
+test('the same picture twice is one file', () => {
+  const start = document('ab'), media = { type: 'image/png', data: png(10, 10) }, once = done(start, insertPicture(start, at(start, 'a|b'), media));
+  expect(Object.keys(done(once.document, insertPicture(once.document, once.selection, { ...media, data: png(10, 10) })).document.media)).toHaveLength(1);
+});
+
+test('shapes float, above those that are there', () => {
+  const after = done(one, insertShape(one, at(one, '|ef'), 'ellipse', { width: 30, height: 30 })).document;
+  expect(embed(after, ['body', 6])).toMatchObject({ anchor: { z: 2, wrap: 'none' }, drawing: { geometry: { preset: 'ellipse' }, frame: { width: 30 } } });
+  expect(embed(done(one, insertTextBox(one, at(one, '|ef'), { width: 30, height: 30 }, 'x')).document, ['body', 6])).toMatchObject({ anchor: { wrap: 'square' }, margin: { left: 9 }, drawing: { textBox: true } });
+});
+
+test('into the line and out of it', () => {
+  const inline = applyAll(one, setWrapping(one, selected, 'inline').ops);
+  expect(embed(inline).anchor).toBeUndefined();
+  expect(embed(applyAll(inline, setWrapping(inline, selected, 'tight', { x: 5, y: 6 }).ops))).toMatchObject({ anchor: { wrap: 'tight', x: { offset: 5 }, y: { offset: 6 } }, margin: { left: 9 } });
+  expect(embed(applyAll(one, setWrapping(one, selected, 'behind').ops)).anchor).toMatchObject({ wrap: 'none', behind: true });
+});
+
+test('resized at its top left, it is the anchor that moves', () => {
+  const after = applyAll(one, inText(one, selected, (document, selection) => resize(document, selection, 'nw', [-10, -5])).ops);
+  expect([embed(after).drawing.frame, embed(after).anchor!.x.offset, embed(after).anchor!.y.offset]).toEqual([{ x: 0, y: 0, width: 60, height: 25 }, 0, 15]);
+  expect(embed(applyAll(one, inText(one, selected, (document, selection) => rotate(document, selection, 90)).ops)).drawing.frame!.rotation).toBe(90);
+});
+
+test('dragged within its paragraph and to another', () => {
+  const to = { x: { relativeTo: 'column', offset: 1 }, y: { relativeTo: 'paragraph', offset: 2 } } as const;
+  const near = moveDrawing(one, selected, { path: ['body'], offset: 0 }, to);
+  expect([shown(applyAll(one, near.ops)), embed(applyAll(one, near.ops)).anchor!.x.offset]).toEqual(['ab<drawing>cd\nef', 1]);
+  const far = moveDrawing(one, selected, { path: ['body'], offset: 6 }, to);
+  expect([shown(applyAll(one, far.ops)), far.selection]).toEqual(['abcd\n<drawing>ef', { drawings: [{ path: ['body', 5, 'drawing'] }] }]);
+});
+
+test('dragged into a cell that comes after it', () => {
+  const start = document([paragraph([run('a'), shape('1', float(0, 0))]), table([['b']])]);
+  const { ops, selection } = moveDrawing(start, { drawings: [{ path: ['body', 1, 'drawing'] }] }, { path: ['body', 3, 'rows', 0, 'cells', 0, 'content'], offset: 1 }, float(1, 2)), after = applyAll(start, ops);
+  expect(shown(after)).toBe('a\n[b<drawing>]\n');
+  expect(get(after, selection.drawings[0]!.path)).toMatchObject({ id: '1' });
+});
+
+test('to the front and the back', () => {
+  const start = document([paragraph([shape('1', float(0, 0, 1)), shape('2', float(0, 0, 2)), shape('3', float(0, 0, 3))])]);
+  const order = (index: number, to: Parameters<typeof reorder>[2]): string => {
+    const after = applyAll(start, reorder(start, { drawings: [{ path: ['body', index, 'drawing'] }] }, to).ops);
+    return [0, 1, 2].map((i) => embed(after, ['body', i])).sort((a, b) => a.anchor!.z! - b.anchor!.z!).map(({ drawing }) => drawing.id).join('');
+  };
+  expect([order(0, 'front'), order(2, 'back'), order(0, 'forward'), order(2, 'backward'), order(2, 'front')]).toEqual(['231', '312', '213', '132', '123']);
+});
+
+test('the drawing that is selected, and deleting it', () => {
+  expect(selectedDrawing(one, { anchor: { path: ['body'], offset: 2 }, focus: { path: ['body'], offset: 3 } })).toEqual(selected);
+  expect(selectedDrawing(one, at(one, '[ef]'))).toBeUndefined();
+  expect(shown(applyAll(one, deleteDrawings(one, selected)!.ops))).toBe('abcd\nef');
+});

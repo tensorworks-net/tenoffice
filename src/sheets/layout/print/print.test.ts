@@ -1,0 +1,99 @@
+import { expect, test } from 'vitest';
+import { internFormat } from '../../format.ts';
+import { axisOf } from '../axis.ts';
+import { environment, type SheetInput, textsIn, wordsIn, workbookOf } from '../testing.ts';
+import { breakAxis } from './breaks.ts';
+import { parseHeader } from './header-footer.ts';
+import { pages } from './pages.ts';
+import type { Workbook } from '../../model.ts';
+
+const MARGINS = { left: 10, right: 10, top: 10, bottom: 10, header: 0, footer: 0 };
+const PAPER = { width: 220, height: 120, margins: MARGINS };
+const print = (sheet: SheetInput, rest: Partial<Omit<Workbook, 'sheets'>> = {}) =>
+  [...pages(workbookOf({ ...sheet, page: { ...PAPER, ...sheet.page } }, rest), { ...environment, now: new Date(2026, 0, 2) })];
+const rowsOf = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`A${i + 1}`, i + 1]));
+
+test('lines are filled into pages', () => {
+  const axis = axisOf(100, 10, [[3, 1, 50], [5, 2, 0]]);
+  expect(breakAxis(axis, 0, 9, 50).map(({ from, to }) => [from, to])).toEqual([[0, 2], [3, 3], [4, 9]]);
+  expect(breakAxis(axis, 0, 9, 1000, [2, 4]).map(({ from, to }) => [from, to])).toEqual([[0, 1], [2, 3], [4, 9]]);
+});
+
+test('repeated lines take their room on the pages after them', () => {
+  expect(breakAxis(axisOf(100, 10, []), 0, 9, 50, [], [0, 0])).toEqual([{ from: 0, to: 4 }, { from: 5, to: 8, titles: [0, 0] }, { from: 9, to: 9, titles: [0, 0] }]);
+});
+
+test('a line larger than a page has one of its own', () => {
+  expect(breakAxis(axisOf(3, 100, []), 0, 2, 50)).toHaveLength(3);
+});
+
+test('rows go on to the next page', () => {
+  const [first, second] = print({ cells: rowsOf(10) }).map(({ scene }) => wordsIn(scene)); // 100 points high, rows of 12.75
+  expect(first).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+  expect(second).toEqual(['8', '9', '10']);
+});
+
+test('all columns on one page', () => {
+  const wide = { cells: { A1: 1, H1: 8 } };
+  expect(print(wide)).toHaveLength(2);
+  const [page, ...others] = print({ ...wide, page: { fitWidth: 1, fitHeight: 0 } });
+  expect(others).toEqual([]);
+  expect(wordsIn(page!.scene)).toEqual(['1', '8']);
+});
+
+test('only the print area, with titles from outside of it', () => {
+  const names = (name: string, formula: string) => ({ name, formula, sheet: 'sheet1' });
+  const [page] = print({ cells: { A1: 'head', A5: 'in', A6: 'out' } }, { names: [names('_xlnm.Print_Area', 'Sheet1!$A$5:$A$5'), names('_xlnm.Print_Titles', 'Sheet1!$1:$1')] });
+  expect(textsIn(page!.scene)).toMatchObject([{ text: 'head', y: 19.75 }, { text: 'in', y: 32.5 }]);
+});
+
+test('codes in headers', () => {
+  expect(parseHeader('&L&"Arial,Bold"&12Budget && more&RPage &P of &N')).toEqual({
+    left: [{ text: 'Budget & more', font: { font: { latin: 'Arial' }, bold: true, italic: false, size: 12 } }], center: [],
+    right: [{ text: 'Page ', font: {} }, { field: 'page', font: {} }, { text: ' of ', font: {} }, { field: 'pages', font: {} }],
+  });
+  expect(parseHeader('plain').center).toEqual([{ text: 'plain', font: {} }]);
+  expect(parseHeader('&P+2').center).toEqual([{ field: 'page', add: 2, font: {} }]);
+  expect(parseHeader('&Kff0000red').center).toEqual([{ text: 'red', font: { color: { rgb: 'FF0000' } } }]);
+});
+
+test('pages are numbered through all sheets', () => {
+  const sheet: SheetInput = { cells: { A1: 'x' }, page: { width: 220, height: 120, margins: { ...MARGINS, top: 30 }, headerFooter: { oddHeader: '&P/&N &A' } } };
+  const all = [...pages(workbookOf([sheet, { ...sheet, state: 'hidden' }, sheet]), environment)];
+  expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2Sheet1x', '2/2Sheet3x']);
+});
+
+test('there is a page even if there is nothing to print', () => {
+  expect(print({})).toHaveLength(1);
+});
+
+test('there is a page even without a sheet', () => {
+  const all = [...pages({ ...workbookOf({}), sheets: [] }, environment)];
+  expect(all).toHaveLength(1);
+});
+
+test('drawings are printed wherever they are, also where there are no cells', () => {
+  const drawing = { id: '1', type: 'shape', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as const;
+  const at = (x: number, y: number) => ({ drawings: [{ anchor: { x, y, width: 50, height: 50 }, drawing }] });
+  expect(print(at(20, 20))).toHaveLength(1);
+  expect(print({ ...at(20, 120), cells: { A1: 1 } }).map(({ scene }) => scene.length > 0)).toEqual([true, true]);
+  expect(print({ ...at(20, 20), view: { rtl: true } })[0]!.scene).not.toEqual([]);
+});
+
+test('pages with nothing on them are left out, however many there are', () => {
+  expect(print({ cells: { A1: 'first', XFD1048576: 'last' } }).map(({ scene }) => wordsIn(scene))).toEqual([['first'], ['last']]);
+});
+
+test('text that goes on beyond the last cell is printed, on the next page too', () => {
+  const long = { A1: 'word '.repeat(20).trim() };
+  expect(print({ cells: long })).toHaveLength(3);
+  expect(print({ cells: { ...long, B1: 1 } })).toHaveLength(1);
+  expect(print({ cells: long, page: { fitWidth: 1, fitHeight: 0 } })).toHaveLength(1);
+});
+
+test('what gives empty cells a look makes a page of them', () => {
+  const yellow = { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } } } as const, cells = { A1: 1, A30: 30 };
+  expect(print({ cells })).toHaveLength(2);
+  expect(print({ cells, rows: { 12: { format: internFormat(yellow) } } })).toHaveLength(3);
+  expect(print({ cells, conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toHaveLength(3);
+});

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 /** Where the lab lives; every tool takes its default paths from here. */
 export const LAB = process.env.LAB ?? join(homedir(), 'tenoffice');
@@ -107,6 +107,8 @@ export interface RunOptions {
 
 export interface RunResult {
   code: number | null;
+  /** What ended it, when it did not exit by itself. */
+  signal: NodeJS.Signals | null;
   stdout: string;
   stderr: string;
   timedOut: boolean;
@@ -140,9 +142,9 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
       clearTimeout(timer);
       fail(error);
     });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
-      const result = { code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), timedOut };
+      const result = { code, signal, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), timedOut };
       if ((code !== 0 || timedOut) && !options.lenient) {
         fail(new Error(`${command} ${args.slice(0, 6).join(' ')}: exit ${code}\n${result.stderr.slice(-2000)}`));
       } else done(result);
@@ -193,10 +195,9 @@ export async function sha256(path: string): Promise<string> {
 /** Every regular file below a directory, relative to it. Links are left out. */
 export async function listFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  const root = resolve(directory);
   return entries
     .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
+    .map((entry) => relative(directory, join(entry.parentPath, entry.name)))
     .sort();
 }
 
@@ -298,12 +299,13 @@ async function fetchGit(source: Source, target: string, cache: string): Promise<
 }
 
 /** Copies the chosen files of a directory. */
-async function pick(source: Source, from: string, target: string): Promise<number> {
+/** Takes over the files that count. Those in a temporary directory are moved: on a busy disk, copying gigabytes takes hours. */
+async function pick(source: Source, from: string, target: string, transfer: typeof copyFile | typeof rename = copyFile): Promise<number> {
   const paths = select(source, await listFiles(from));
   for (const path of paths) {
     const to = join(target, source.flatten ? basename(path) : path);
     await mkdir(dirname(to), { recursive: true });
-    await copyFile(join(from, path), to);
+    await transfer(join(from, path), to);
   }
   return paths.length;
 }
@@ -332,25 +334,32 @@ async function fetchFiles(source: Source, target: string, cache: string): Promis
   return withTemporary(async (temporary) => {
     if (source.git) {
       await fetchGit(source, temporary, cache);
-      return pick(source, temporary, target);
+      return pick(source, temporary, target, rename);
     }
-    const archives: string[] = [];
+    const unpacked = join(temporary, 'unpacked');
     if (source.deb) {
       await retry(() => run('apt-get', ['download', '-q', source.deb!], { cwd: temporary }));
-      for (const name of await readdir(temporary)) archives.push(join(temporary, name));
+      for (const name of await readdir(temporary)) await unpack(join(temporary, name), unpacked);
     }
-    for (const url of source.archives ?? []) {
+    const urls = source.archives ?? [];
+    for (const url of urls) {
       const archive = join(downloads, fileName(url));
-      await download(url, archive);
-      archives.push(archive);
+      // An archive of several gets a directory with its name, so that equal paths do not collide.
+      const directory = urls.length > 1 ? join(unpacked, basename(archive).replace(/\.[^.]+$/, '')) : unpacked;
+      await retry(
+        async () => {
+          await download(url, archive);
+          await rm(directory, { recursive: true, force: true });
+          // What does not unpack was damaged on the way: fetch it again.
+          await unpack(archive, directory).catch(async (error) => {
+            await rm(archive);
+            throw error;
+          });
+        },
+        { attempts: 2 },
+      );
     }
-    // An archive of several gets a directory with its name, so that equal paths do not collide.
-    const unpacked = join(temporary, 'unpacked');
-    for (const archive of archives) {
-      const own = archives.length > 1 ? join(unpacked, basename(archive).replace(/\.[^.]+$/, '')) : unpacked;
-      await unpack(archive, own);
-    }
-    return pick(source, unpacked, target);
+    return pick(source, unpacked, target, rename);
   });
 }
 

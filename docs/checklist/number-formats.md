@@ -1,0 +1,51 @@
+# Number formats
+
+ECMA-376 part 1, 18.8.30 and 18.8.31, and what Excel does beyond them. `sheets/number/`.
+
+## Codes (`code.ts`)
+
+- [x] Up to four sections: positive, negative, zero, text. With one or two, which numbers and signs they are for
+- [x] Conditions (`[>=100]`), and which section then writes the minus sign
+- [x] Colors: the eight names, and `[Color 1]` to `[Color 56]`
+- [x] Text in quotes, behind `\`, and the signs that need neither
+- [x] `_x` and `*x`: given as places in the text (`pads`, `fill`), for only who draws the cell knows widths
+- [x] `[$€-407]`: a currency sign, and the language, calendar and digits that the number behind it says
+- [x] Codes that make no sense show something. What Excel would refuse to take is not refused here
+
+## Numbers (`format.ts`, `decimal.ts`)
+
+- [x] `0`, `#`, `?`, points, thousands separators, scaling by commas, percent, several percent signs, text between digits
+- [x] Rounding as Excel does: on the 15 digits it keeps, halves away from zero
+- [x] Scientific, also with several digits before the point (`##0.0E+0`), `E-`
+- [x] Fractions: up to so many digits, or with a given denominator, with and without whole numbers
+- [x] `General`: 11 characters in a cell of the usual width, or what `width` says there is room for; exponents where Excel has them
+- [x] Text with `@`, several times or not at all. Logical values and errors do not mind the format
+- [x] Negative dates and dates after 9999: `overflow`, for the cell is filled with `#`
+
+## Dates and times (`date.ts`)
+
+- [x] `y m d h s`, `mmmmm`, `m` as minutes beside hours or seconds, `AM/PM`, `A/P`, fractions of seconds, `[h]` `[m]` `[s]`
+- [x] The 1900 system with its 29 February 1900, and the 1904 system
+- [~] `[$-F800]` and `[$-F400]`, the long date and the time as the system has them: shown by the code behind them, which is the writer's system's
+- [~] Names of months and days, and halves of the day, in other languages: from the browser's `Intl`. A few are abbreviated differently from Windows
+- [x] Calendars: Thai (`b`, `[$-107041E]`), Japanese eras (`g`, `e`), Taiwan (`[$-404]e`)
+- [ ] The Korean and Hebrew calendars, and the lunar ones of China, Japan and Korea: shown as Gregorian
+- [~] Hijri calendar: from `Intl`. It may be a day off from Windows', which goes by a table and an adjustment of the user
+
+## Languages (`locale.ts`, `builtin.ts`)
+
+- [x] Separators of the `locale` that the caller asks for: also Swiss and Indian ones. Grouping by threes, unless the code says otherwise
+- [ ] `#,##0` in groups of two for Indian languages
+- [x] Digits: Arabic, Persian, Devanagari, Thai and so on (`[$-2000000]`), `[DBNum1]` to `[DBNum3]` in Chinese, Japanese and Korean
+- [ ] `[NatNum1]` and its like, which only LibreOffice writes: left out of what is shown
+- [x] The formats that files name by a number (0 to 49), with those of Chinese, Japanese, Korean and Thai files (27 to 36, 50 to 81)
+- [x] Short dates by country
+- [x] Names that Office's HTML and SpreadsheetML 2003 have for formats (`Short Date`, `named.ts`)
+
+## Typed input (`input.ts`)
+
+- [x] Numbers with separators, signs, parentheses, currency, percent, exponents, fractions; dates and times in the usual orders; logical values; errors
+- [x] The format that a cell without one gets by it
+- [x] `'` for text, `=`, `+`, `-` and `@` for formulas, `5` in a cell of percentages
+- [x] In the order and with the separators of other places
+- [~] Names of months in other languages than English are not known when typing

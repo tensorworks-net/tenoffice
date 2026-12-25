@@ -20,8 +20,8 @@ const STYLES: Readonly<Record<string, (w: number) => readonly number[]>> = {
   thickThinLargeGap: (w) => [THIN, w, LARGE_LINE],
   thinThickThinLargeGap: (w) => [THIN, w, LARGE_LINE, w, THIN],
   doubleWave: (w) => [w, w * 2, w],
-  threeDEmboss: (w) => [w / 4, w / 2, w / 4].map((part) => part),
-  threeDEngrave: (w) => [w / 4, w / 2, w / 4].map((part) => part),
+  threeDEmboss: (w) => [w / 4, w / 2, w / 4],
+  threeDEngrave: (w) => [w / 4, w / 2, w / 4],
 };
 
 // Dashes and gaps, as multiples of the width.
@@ -75,3 +75,7 @@ function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'le
   const topLeft = inward === 'down' || inward === 'right', light = topLeft === raised === (part === 0);
   return light ? [Math.round((color[0] + 255 * 2) / 3), Math.round((color[1] + 255 * 2) / 3), Math.round((color[2] + 255 * 2) / 3), color[3]] : color;
 }
+
+// Page borders may also be made of little pictures (apples, hearts…), which the file only names.
+export const drawnStyle = (style: string): boolean => style in STYLES || style in DASHES || PLAIN.has(style);
+const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave', 'inset', 'outset']);

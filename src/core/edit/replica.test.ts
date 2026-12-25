@@ -143,6 +143,75 @@ describe('several people', () => {
   });
 });
 
+describe('moving', () => {
+  const move = (from: number, to: number, count = 1): Op => ({ path: ['slides'], move: from, count, to });
+  const names = (document: Doc) => document.slides.map(({ name }) => name).join('');
+
+  test('several at once, both ways', () => {
+    const [me] = people({ ...START, slides: [...'abcde'].map((name) => ({ name })) });
+    me!.commit([move(0, 3, 2)]);
+    expect(names(me!.document)).toBe('cdeab');
+    me!.commit([move(3, 1, 2)]);
+    expect(names(me!.document)).toBe('cabde');
+    me!.toggle([1], true);
+    expect(names(me!.document)).toBe('cabde');
+    me!.toggle([2], true);
+    expect(names(me!.document)).toBe('abcde');
+  });
+
+  test('two people moving the same slide leave one slide, where the last put it', () => {
+    const [ann, bob] = people();
+    ann!.commit([move(0, 2)]);
+    bob!.commit([move(0, 1)]);
+    expect(names(sync(ann!, bob!))).toBe('bac');
+    bob!.toggle([1], true);
+    expect(names(sync(ann!, bob!))).toBe('bca');
+  });
+
+  test('what is changed in a slide while it is moved is kept, and told as it is', () => {
+    const [ann, bob] = people();
+    ann!.commit([move(0, 2)]);
+    bob!.commit([{ path: ['slides', 0, 'name'], set: 'A' }]);
+    expect(bob!.merge(ann!.changes())).toEqual([move(0, 2)]);
+    expect(names(sync(ann!, bob!))).toBe('bcA');
+  });
+
+  test('deleting wins over moving, whichever comes first, and undone it is where it was moved to', () => {
+    const [ann, bob] = people();
+    ann!.commit([move(0, 2)]);
+    bob!.commit([{ path: ['slides'], at: 0, remove: 1, insert: [] }]);
+    expect(names(sync(ann!, bob!))).toBe('bc');
+    bob!.toggle([1], true);
+    expect(names(sync(ann!, bob!))).toBe('bca');
+  });
+
+  test('an anchor follows what is moved', () => {
+    const [ann, bob] = people();
+    const anchor = ann!.anchor({ path: ['slides', 0] });
+    ann!.commit([move(0, 2)]);
+    sync(ann!, bob!);
+    expect([ann!.place(anchor), bob!.place(anchor)]).toEqual([{ path: ['slides', 2] }, { path: ['slides', 2] }]);
+    expect(bob!.anchor({ path: ['slides', 2] })).toEqual(anchor);
+  });
+});
+
+test('a list that was not there is not there when all that was put in it is undone', () => {
+  const [ann, bob] = people();
+  ann!.commit([{ path: ['slides', 0, 'shapes'], at: 0, remove: 0, insert: ['x'] }]);
+  bob!.commit([{ path: ['slides', 0, 'shapes'], at: 0, remove: 0, insert: ['y'] }]);
+  expect(sync(ann!, bob!).slides[0]!.shapes).toEqual(['x', 'y']);
+  ann!.toggle([1], true);
+  bob!.commit([{ path: ['slides', 0, 'shapes'], at: 1, remove: 1, insert: [] }]);
+  bob!.toggle([1], true);
+  expect('shapes' in sync(ann!, bob!).slides[0]!).toBe(false);
+});
+
+test('a change that did nothing is not sent', () => {
+  const [me] = people();
+  expect(me!.commit([{ path: ['title'], set: 'old' }]).ops).toEqual([]);
+  expect(me!.changes()).toEqual([]);
+});
+
 test('anchors stay with their character', () => {
   const [ann, bob] = people();
   const anchor = ann!.anchor({ path: ['body'], offset: 5 });

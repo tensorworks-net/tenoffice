@@ -1,0 +1,121 @@
+import { describe, expect, test } from 'vitest';
+import type { Sheet, Workbook } from '../model.ts';
+import { clear } from './clear.ts';
+import { linkAt, removeLinks, setLink } from './links.ts';
+import { hasMerges, mergeCells, unmergeCells } from './merges.ts';
+import type { SheetCommand } from './selection.ts';
+import { deleteCells, deleteLines, insertCells, insertLines } from './structure.ts';
+import { after, at, cellsOf, sheet, workbook } from './testing.ts';
+
+const bold = { font: { bold: true } };
+const first = (book: Workbook, edit: SheetCommand): Sheet => after(book, edit).sheets[0]!;
+const table = { id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'a' }, { name: 'b', formula: 'A2*2' }] };
+
+describe('rows and columns', () => {
+  const more: Partial<Sheet> = { conditions: [{ ranges: 'A1:A2', priority: 1, rule: { type: 'duplicates' } }] };
+  const book = workbook([sheet('S', { A1: 1, A2: { value: 2, format: bold }, A3: 3, B3: '=A1+A3' }, more)]);
+
+  test('new rows look like the one above, and formulas follow', () => {
+    const result = first(book, insertLines(book, at('A3:A4'), 'rows'));
+    expect(cellsOf(result)).toEqual({ A1: 1, A2: { value: 2, format: bold }, A3: { format: bold }, A4: { format: bold }, A5: 3, B5: '=A1+A5' });
+    expect(result.conditions![0]!.ranges).toBe('A1:A4');
+  });
+  test('before each of several rows as many as it has', () => {
+    const edit = insertLines(book, at('A3 A1:A2', 'A1'), 'rows');
+    expect(Object.keys(cellsOf(first(book, insertLines(book, at('1:1 3:3'), 'rows'))))).toEqual(['A2', 'A3', 'A4', 'A5', 'B5']);
+    expect(edit.selection).toEqual({ path: ['sheets', 0], ranges: '1:3', active: 'A1' });
+  });
+  test('go, and what refers to them is lost', () => {
+    expect(cellsOf(first(book, deleteLines(book, at('A1'), 'rows')))).toEqual({ A1: { value: 2, format: bold }, A2: 3, B2: '=#REF!+A2' });
+    expect(cellsOf(first(book, deleteLines(book, at('A:A'), 'columns')))).toEqual({ A3: '=#REF!+#REF!' });
+  });
+  test('nothing is pushed over the end, or into an array formula', () => {
+    const full = workbook([sheet('S', { A1048576: 1 })]), array = workbook([sheet('S', { A1: { formula: 'B1:B3', array: 'A1:A3' } })]);
+    expect(insertLines(full, at('A1'), 'rows').ops).toEqual([]);
+    expect(insertLines(array, at('A2'), 'rows').ops).toEqual([]);
+    expect(deleteLines(array, at('A2'), 'rows').ops).toEqual([]);
+    expect(deleteLines(array, at('A1:A3'), 'rows').ops).not.toEqual([]);
+  });
+  test('inserted in a table have its formulas and names', () => {
+    const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2' }, { tables: [table] })]);
+    expect(cellsOf(first(from, insertLines(from, at('A3'), 'rows')))).toMatchObject({ B2: '=A2*2', B3: '=A3*2', B4: '=A4*2' });
+    const wider = first(from, insertLines(from, at('B:B'), 'columns'));
+    expect(wider.tables![0]!.columns.map(({ name }) => name)).toEqual(['a', 'Column1', 'b']);
+    expect(cellsOf(wider)['B1']).toBe('Column1');
+  });
+});
+
+describe('cells', () => {
+  const book = workbook([sheet('S', { A1: 1, A2: 2, B1: 10, B2: '=A2', C2: '=SUM(A1:A2)' }, { merges: ['A4:A5'] })]);
+
+  test('move down, with their merges and what refers to them', () => {
+    const result = first(book, insertCells(book, at('A2:A3'), 'down'));
+    expect(cellsOf(result)).toEqual({ A1: 1, A4: 2, B1: 10, B2: '=A4', C2: '=SUM(A1:A4)' });
+    expect(result.merges).toEqual(['A6:A7']);
+  });
+  test('move to the right', () => expect(cellsOf(first(book, insertCells(book, at('A2'), 'right')))).toEqual({ A1: 1, B1: 10, B2: 2, C2: '=B2', D2: '=SUM(A1:A2)' }));
+  test('go, and the others move up or to the left', () => {
+    expect(cellsOf(first(book, deleteCells(book, at('A1'), 'up')))).toEqual({ A1: 2, B1: 10, B2: '=A1', C2: '=SUM(A1:A1)' });
+    expect(cellsOf(first(book, deleteCells(book, at('A2'), 'left')))).toEqual({ A1: 1, B1: 10, A2: '=#REF!', B2: '=SUM(A1:A2)' });
+  });
+  test('do not tear merged cells or tables apart', () => {
+    const wide = workbook([sheet('S', { A1: 1 }, { merges: ['A3:B3'] })]), tables = workbook([sheet('S', { A5: 'a', B5: 'b' }, { tables: [{ ...table, range: 'A5:B7' }] })]);
+    expect(insertCells(wide, at('A1'), 'down').ops).toEqual([]);
+    expect(insertCells(tables, at('A1'), 'down').ops).toEqual([]);
+    expect(first(tables, insertCells(tables, at('A1:B1'), 'down')).tables![0]!.range).toBe('A6:B8');
+  });
+  test('in a table are whole rows of it', () => {
+    const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2', C3: 'beside' }, { tables: [table] })]), edit = insertCells(from, at('A3'), 'down'), result = first(from, edit);
+    expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', B3: '=A3*2', A4: 2, B4: '=A4*2', C3: 'beside' });
+    expect(result.tables![0]!.range).toBe('A1:B4');
+    expect(edit.selection.ranges).toBe('A3:B3');
+  });
+});
+
+describe('merging', () => {
+  const book = workbook([sheet('S', { B1: { value: 'x', format: bold }, A2: 2, B2: 3 })]);
+  test('keeps the first content', () => {
+    const result = after(book, mergeCells(book, at('A1:B2'))), { merges } = result.sheets[0]!;
+    expect(merges).toEqual(['A1:B2']);
+    expect(cellsOf(result.sheets[0]!)).toEqual({ A1: { value: 'x', format: bold } });
+    expect(hasMerges(result, at('B2'))).toBe(true);
+    expect(after(result, unmergeCells(result, at('B2:C9'))).sheets[0]!.merges).toEqual([]);
+  });
+  test('row by row', () => expect(first(book, mergeCells(book, at('A1:B2'), 'across')).merges).toEqual(['A1:B1', 'A2:B2']));
+  test('takes in older merges, but no tables', () => {
+    const old = workbook([sheet('S', {}, { merges: ['A1:B1', 'D1:E1'], tables: [{ ...table, range: 'G1:H2' }] })]);
+    expect(first(old, mergeCells(old, at('A1:B2'))).merges).toEqual(['D1:E1', 'A1:B2']);
+    expect(mergeCells(old, at('F1:G1')).ops).toEqual([]);
+  });
+});
+
+describe('clearing', () => {
+  const book = workbook([sheet('S', { A1: { value: 1, format: bold }, A2: 2 }, {
+    merges: ['A1:B1'], links: [{ range: 'A1:A3', link: { url: 'u' } }], comments: [{ id: 'c', cell: 'A1', text: { blocks: [] } }],
+    conditions: [{ ranges: 'A1:A9', priority: 1, rule: { type: 'formula', formulas: ['B1>$C$1'] } }],
+  })]);
+  test('contents leaves the look', () => {
+    const result = first(book, clear(book, at('A1:A2')));
+    expect(cellsOf(result)).toEqual({ A1: { format: bold } });
+    expect(result.links!.map(({ range }) => range)).toEqual(['A3']);
+  });
+  test('formats takes conditions off these cells, and the others go on with theirs', () => {
+    const result = first(book, clear(book, at('A1:A2'), 'formats'));
+    expect(cellsOf(result)).toEqual({ A1: 1, A2: 2 });
+    expect(result).toMatchObject({ merges: [], conditions: [{ ranges: 'A3:A9', rule: { formulas: ['B3>$C$1'] } }] });
+  });
+  test('all', () => expect(first(book, clear(book, at('A:B'), 'all'))).toMatchObject({ merges: [], links: [], comments: [], conditions: [] }));
+  test('a blank cell in a formatted column can still look plain', () => {
+    const grid = book.sheets[0]!.grid.edited({ columns: { format: bold }, at: 0, count: 1 }), column = workbook([{ ...book.sheets[0]!, grid }]);
+    expect(cellsOf(first(column, clear(column, at('A2'), 'all')))['A2']).toEqual({ format: { style: 'Normal' } });
+  });
+});
+
+test('links', () => {
+  const book = workbook([sheet('S', { A1: 'x' })]), linked = after(book, setLink(book, at('A1:A2'), { anchor: 'S!B2' }));
+  expect(linkAt(linked, at('A2'))?.link).toEqual({ anchor: 'S!B2' });
+  expect(after(linked, setLink(linked, at('A2'), { url: 'u' })).sheets[0]!.links!.map(({ range }) => range)).toEqual(['A1', 'A2']);
+  const without = after(linked, removeLinks(linked, at('A1:A2')));
+  expect(without.sheets[0]!.links).toEqual([]);
+  expect(cellsOf(without.sheets[0]!)).toEqual({ A1: 'x' });
+});

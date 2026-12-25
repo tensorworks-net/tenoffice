@@ -1,11 +1,10 @@
 // Finds what formulas call by name: sheets, defined names, tables, and the workbooks they link to.
 import type { DefinedName, ExternalBook, SheetTable, Workbook } from '../model.ts';
-import { parseRange } from '../refs.ts';
+import { parseCell, parseRange } from '../refs.ts';
 import type { Node } from './ast.ts';
 import { SheetValues } from './cells.ts';
 import { tryParse } from './parse.ts';
 import { type Area, contains } from './values.ts';
-import { parseCell } from '../refs.ts';
 
 export interface FoundTable { readonly sheet: number; readonly table: SheetTable; readonly area: Area }
 export interface FoundName { readonly definition: DefinedName; readonly node: Node }
@@ -13,6 +12,7 @@ export interface FoundName { readonly definition: DefinedName; readonly node: No
 const baseName = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1).toLowerCase();
 
 export class Directory {
+  readonly hasSheetNames: boolean;         // names that mean something else in each sheet
   readonly #workbook: Workbook;
   readonly #sheets = new Map<string, number>();
   readonly #names = new Map<string, DefinedName>(); // 'total', and for those of one sheet '3!total'
@@ -24,6 +24,7 @@ export class Directory {
   constructor(workbook: Workbook, addSheet: (values: SheetValues) => number) {
     this.#workbook = workbook;
     this.#addSheet = addSheet;
+    this.hasSheetNames = workbook.names.some((name) => name.sheet !== undefined);
     const ids = new Map(workbook.sheets.map((sheet, index) => [sheet.id, index]));
     for (const [index, sheet] of workbook.sheets.entries()) {
       this.#sheets.set(sheet.name.toLowerCase(), index);
@@ -81,10 +82,6 @@ export class Directory {
     let node = this.#parsed.get(definition);
     if (!node) this.#parsed.set(definition, (node = tryParse(definition.formula) ?? { type: 'error', value: '#NAME?' }));
     return { definition, node };
-  }
-
-  get hasSheetNames(): boolean {
-    return this.#workbook.names.some((name) => name.sheet !== undefined);
   }
 
   findTable(name: string): FoundTable | undefined {

@@ -1,0 +1,157 @@
+// Writes the style sheet and the lists: the counterpart of styles.ts and lists.ts ([MS-DOC] 2.9.271 STSH, 2.9.150 LSTF,
+// 2.9.131 LFO). What formatting refers to them by is their place in these tables, which is settled first.
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
+import { Bytes } from './bytes.ts';
+import { writeCharacter } from './character.ts';
+import type { WriteContext } from './context.ts';
+import { writeLatent } from './latent.ts';
+import { writeParagraph } from './paragraph.ts';
+import { newRow, ROW, writeWidth } from './row.ts';
+import { writePrl, writeProps } from './sprm.ts';
+import { DEFAULT_FONT, FIXED, NO_LIST, NORMAL, NORMAL_TABLE, STYLE_NUMBERS, USER_STYLE } from './style-names.ts';
+import { CONDITIONAL, CONDITIONS, EXTRAS, HIDDEN, LOCKED, NO_STYLE, QUICK, TYPES, UNHIDE } from './styles.ts';
+import { NUMBER_FORMATS } from './values.ts';
+
+// ---- styles ----
+
+// The places before are for the styles that have to be there; two of them are left empty.
+const FIRST_FREE = 15;
+const DEFAULTS: readonly (readonly [number: number, type: Style['type'], name: string])[] = [
+  [NORMAL, 'paragraph', 'Normal'], [DEFAULT_FONT, 'character', 'Default Paragraph Font'], [NORMAL_TABLE, 'table', 'Normal Table'], [NO_LIST, 'list', 'No List'],
+];
+
+export interface PlacedStyle {
+  readonly id: string | undefined;
+  readonly style: Style;
+}
+
+export function placeStyles(styles: WordDocument['styles']): readonly (PlacedStyle | undefined)[] {
+  const places: (PlacedStyle | undefined)[] = Array.from({ length: FIRST_FREE }, () => undefined), rest: PlacedStyle[] = [];
+  for (const [id, style] of Object.entries(styles)) {
+    const byDefault = style.default ? DEFAULTS.find(([, type]) => type === style.type)?.[0] : undefined;
+    const at = FIXED.indexOf(byDefault ?? (style.custom ? -1 : STYLE_NUMBERS.get(style.name.toLowerCase()) ?? -1));
+    if (at >= 0 && !places[at]) places[at] = { id, style };
+    else rest.push({ id, style });
+  }
+  for (const [number, type, name] of DEFAULTS) places[FIXED.indexOf(number)] ??= { id: undefined, style: { type, name, default: true } };
+  return [...places, ...rest];
+}
+
+// `standard`: what the document says about all text, for which there is no place but the styles that are based on nothing.
+export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defaults: { character, paragraph }, settings }: WordDocument, context: WriteContext): Uint8Array {
+  const { font, ...others } = character, to = new Bytes();
+  const fonts = [font?.latin, font?.eastAsian, font?.other ?? font?.latin, font?.complex].map((name) => context.font(name ?? 'Times New Roman'));
+  const latent = writeLatent(settings.latentStyles);
+  to.u16(20 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
+  places.forEach((place, istd) => {
+    const style = place && writeStyle(place, istd, places, context, { character: others, paragraph });
+    to.u16(style?.length ?? 0);
+    if (style) to.bytes(style).align(2);
+  });
+  return to.take();
+}
+
+function writeStyle({ style }: PlacedStyle, istd: number, places: readonly (PlacedStyle | undefined)[], context: WriteContext, standard: { readonly character: CharacterProps; readonly paragraph: ParagraphProps }): Uint8Array {
+  const placeOf = (id: string | undefined): number => (id === undefined ? -1 : places.findIndex((place) => place?.id === id)), { type } = style;
+  const base = placeOf(style.basedOn), next = placeOf(style.next), linked = placeOf(style.linked), isFirst = type === 'paragraph' && base < 0;
+  const number = style.default ? DEFAULTS.find(([, kind]) => kind === type)![0] : (style.custom ? undefined : STYLE_NUMBERS.get(style.name.toLowerCase())) ?? USER_STYLE;
+  const character = isFirst ? { ...standard.character, ...style.character } : style.character ?? {};
+  const paragraph = isFirst ? { ...standard.paragraph, ...style.paragraph } : style.paragraph ?? {};
+
+  const paragraphs = new Bytes().u16(istd), characters = new Bytes(), tables = new Bytes();
+  writeParagraph(paragraphs, paragraph, context);
+  writeCharacter(characters, character, context);
+  if (type === 'table') {
+    writeTableLook(tables, style, context);
+    for (const [condition, look] of Object.entries(style.conditions ?? {}) as [TableCondition, StyleCondition][]) {
+      const bit = Number(Object.entries(CONDITIONS).find(([, name]) => name === condition)?.[0] ?? 0), write = (kind: keyof typeof CONDITIONAL, into: Bytes, fill: (inner: Bytes) => void): void => {
+        const inner = new Bytes().u16(bit);
+        fill(inner);
+        if (bit && inner.length > 2 && inner.length < 256) writePrl(into, CONDITIONAL[kind], inner.take());
+      };
+      write('table', tables, (inner) => writeTableLook(inner, look, context));
+      write('paragraph', paragraphs, (inner) => writeParagraph(inner, look.paragraph ?? {}, context));
+      write('character', characters, (inner) => writeCharacter(inner, look.character ?? {}, context));
+    }
+  }
+  const formatting = { paragraph: [paragraphs, characters], character: [characters], table: [tables, paragraphs, characters], list: [paragraphs] }[type];
+
+  const to = new Bytes().u16(number, TYPES.indexOf(type) | ((base < 0 ? NO_STYLE : base) << 4), formatting.length | ((next < 0 ? istd : next) << 4), 0);
+  to.u16((style.hidden ? HIDDEN : 0) | (style.locked ? LOCKED : 0) | (style.unhideWhenUsed ? UNHIDE : 0) | (style.quick ? QUICK : 0)
+    | EXTRAS.reduce((bits, [bit, element]) => (style.extra?.includes(`<w:${element}/>`) ? bits | bit : bits), 0));
+  to.u16(linked < 0 ? 0 : linked).u32(0).u16((style.priority ?? 0) << 4);
+  const name = style.aliases ? `${style.name},${style.aliases}` : style.name;
+  to.u16(name.length).text(name).u16(0);
+  for (const part of formatting) to.align(2).u16(part.length).bytes(part.take());
+  to.align(2).setU16(6, to.length);
+  return to.take();
+}
+
+function writeTableLook(to: Bytes, { table = {}, row = {}, cell = {} }: StyleCondition, context: WriteContext): void {
+  writeProps(to, { ...newRow(), table, row, cell }, ROW, context);
+  for (const [side, bit] of [['top', 1], ['start', 2], ['bottom', 4], ['end', 8]] as const) {
+    const margin = table.cellMargins?.[side];
+    if (margin !== undefined) writePrl(to, 0xd634, [0, 1, bit, ...writeWidth(margin)]);
+  }
+}
+
+// ---- lists ----
+
+const ALIGNS = ['start', 'center', 'end'] as const, FOLLOWS = ['tab', 'space', 'nothing'] as const, NO_LEVEL_STYLE = 0xfff, MOST_LEVELS = 9;
+
+export interface WrittenLists {
+  readonly definitions: Uint8Array;
+  readonly lists: Uint8Array;
+  readonly names: readonly string[];
+}
+
+// `bullet`: the number of a level's picture, or a negative one.
+export function writeLists(definitions: Readonly<Record<string, ListDefinition>>, lists: Readonly<Record<string, List>>, context: WriteContext, bullet: (level: ListLevel) => number): WrittenLists {
+  const writeLevel = (to: Bytes, level: ListLevel, index: number, start = level.start): void => putLevel(to, start === undefined ? level : { ...level, start }, index, bullet(level), context);
+  const entries = Object.entries(definitions), numbers = new Map<string, number>(), used = new Set<number>();
+  for (const [id, { code }] of entries) {
+    // Word tells lists apart by this number.
+    let number = code === undefined ? Number.NaN : Number.parseInt(code, 16);
+    for (let next = 0x10000000 + numbers.size; !(number > 0) || number >= 0xffffffff || used.has(number); next++) number = next;
+    used.add(number);
+    numbers.set(id, number);
+  }
+  const heads = new Bytes().u16(entries.length), levels = new Bytes();
+  for (const [id, { type, levels: own }] of entries) {
+    const count = type === 'single' ? 1 : MOST_LEVELS;
+    heads.u32(numbers.get(id)!, numbers.get(id)!);
+    for (let i = 0; i < MOST_LEVELS; i++) heads.u16((own[i]?.style === undefined ? undefined : context.style(own[i]!.style!)) ?? NO_LEVEL_STYLE);
+    heads.u8(type === 'single' ? 1 : type === 'hybrid' ? 0x10 : 0, 0);
+    for (let i = 0; i < count; i++) writeLevel(levels, own[i] ?? { format: 'none', text: '' }, i);
+  }
+
+  const overrides = new Bytes().u32(Object.keys(lists).length), more = new Bytes();
+  for (const { definition, overrides: changes = {} } of Object.values(lists)) {
+    const changed = Object.entries(changes);
+    overrides.u32(numbers.get(definition) ?? 0, 0, 0).u8(changed.length, 0, 0, 0);
+    more.u32(0xffffffff);
+    for (const [at, { start, level }] of changed) {
+      more.u32(start ?? level?.start ?? 1).u32(Number(at) | (start === undefined ? 0 : 16) | (level ? 32 : 0));
+      if (level) writeLevel(more, level, Number(at), start);
+    }
+  }
+  return { definitions: heads.bytes(levels.take()).take(), lists: overrides.bytes(more.take()).take(), names: entries.map(([, { name = '' }]) => name) };
+}
+
+function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow = 'tab', restart, legal, tentative, paragraph = {}, character = {} }: ListLevel, index: number, bullet: number, context: WriteContext): void {
+  // '%1.' is the number of the first level and a point; the places of the numbers are listed as well.
+  const places: number[] = [], written = text.replace(/%([1-9])|[^]/g, (piece, level: string | undefined) => (level ? String.fromCharCode(Number(level) - 1) : piece));
+  let at = 0;
+  for (const [piece] of text.matchAll(/%[1-9]|[^]/g)) {
+    at++;
+    if (piece.length === 2 && piece[0] === '%' && places.length < MOST_LEVELS) places.push(at);
+  }
+  const paragraphs = new Bytes(), characters = new Bytes();
+  writeParagraph(paragraphs, paragraph, context);
+  writeCharacter(characters, { ...character, ...(bullet >= 0 && { bullet, bulletFlags: 1 }) }, context);
+  const [papx, chpx] = [paragraphs, characters].map((part) => (part.length > 255 ? new Uint8Array() : part.take())) as [Uint8Array, Uint8Array];
+  to.u32(start).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined && restart !== index ? 8 : 0) | (tentative ? 0x80 : 0));
+  to.u8(...Array.from({ length: MOST_LEVELS }, (_, i) => places[i] ?? 0)).u8(FOLLOWS.indexOf(follow)).u32(0, 0).u8(chpx.length, papx.length, restart ?? 0, 0);
+  to.bytes(papx).bytes(chpx).u16(written.length).text(written);
+}

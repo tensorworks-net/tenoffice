@@ -1,0 +1,136 @@
+// The parts of a document's file: what they are called, their types, and how a reader gets at them.
+import type { Warning } from '../../core/document/document.ts';
+import { DocumentError } from '../../core/document/document.ts';
+import { namespaces } from '../../core/package/namespaces.ts';
+import { chooseAlternates, type Package } from '../../core/package/opc.ts';
+import { isElement, writeXml, XmlError, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
+const MS_RELATIONSHIPS = 'http://schemas.microsoft.com/office/';
+export const MAIN = '/word/document.xml';
+
+export interface PartKind {
+  readonly relationship: string;
+  readonly name: string;
+  readonly type: string;
+  readonly uri?: string;                   // of the relationship, if it is not one of the standard's
+}
+const part = (relationship: string, uri?: string, name = relationship, type = `${WORD}${name}+xml`): PartKind => ({ relationship, name: `/word/${name}.xml`, type, ...(uri && { uri: MS_RELATIONSHIPS + uri }) });
+export const PARTS = {
+  styles: part('styles'),
+  numbering: part('numbering'),
+  settings: part('settings'),
+  fontTable: part('fontTable'),
+  footnotes: part('footnotes'),
+  endnotes: part('endnotes'),
+  comments: part('comments'),
+  commentsExtended: part('commentsExtended', '2011/relationships/commentsExtended'),
+  commentsIds: part('commentsIds', '2016/09/relationships/commentsIds'),
+  commentsExtensible: part('commentsExtensible', '2018/08/relationships/commentsExtensible'),
+  theme: { relationship: 'theme', name: '/word/theme/theme1.xml', type: 'application/vnd.openxmlformats-officedocument.theme+xml' },
+} as const satisfies Readonly<Record<string, PartKind>>;
+export const STORY_TYPES = { header: `${WORD}header+xml`, footer: `${WORD}footer+xml` } as const;
+
+// Namespaces that came after the standard. A reader that does not know them is told to pass over what is in them.
+const LATER = ['w14', 'w15', 'w16', 'w16cex', 'w16cid', 'w16du', 'w16sdtdh', 'w16se', 'wp14'];
+const UNDERSTOOD: ReadonlySet<string> = new Set([...LATER, 'a14', 'wps', 'wpg', 'wpc', 'wpi']);
+
+// ---- reading ----
+
+export class Loader {
+  readonly file: Package;
+  readonly main: string;
+  readonly #warn: (warning: Warning) => void;
+  readonly #themed: boolean;               // there is a theme
+  #strict = false;                         // which the main part says, and that is the first to be loaded
+
+  constructor(file: Package, main: string, warn: (warning: Warning) => void) {
+    this.file = file;
+    this.main = main;
+    this.#warn = warn;
+    this.#themed = this.partOf(PARTS.theme) !== undefined;
+  }
+
+  partOf(kind: PartKind): string | undefined {
+    return this.file.related(this.main, kind.relationship);
+  }
+
+  // The root of a part, or undefined if there is none or it makes no sense: the rest of the document may.
+  load(name: string | undefined): XmlElement | undefined {
+    if (name === undefined || !this.file.has(name)) return undefined;
+    try {
+      const root = this.file.xml(name);
+      this.#strict ||= root?.attributes['w:conformance'] === 'strict';
+      const known = root && withoutForeign(this.#strict ? shapesOfStrict(root) : root);
+      return known && !this.#themed ? withoutTheme(known) : known;
+    } catch (error) {
+      if (!(error instanceof XmlError || error instanceof DocumentError)) throw error;
+      this.#warn({ message: `A part could not be read: ${error.message}`, where: name });
+      return undefined;
+    }
+  }
+
+  // The same for parts that are lists of definitions, where a choice between versions can be made right away.
+  definitions(name: string | undefined): XmlElement | undefined {
+    const root = this.load(name);
+    return root && chooseAlternates(root, UNDERSTOOD);
+  }
+}
+
+// In strict files Word has its shapes in the namespace of the drawing around them, and their text in yet another one.
+const SHAPES: Readonly<Record<string, string>> = { 'wp:wsp': 'wps', 'wp:wgp': 'wpg', 'wp:grpSp': 'wpg', 'wp:wpc': 'wpc' };
+function shapesOfStrict(element: XmlElement, around = ''): XmlElement {
+  const inside = SHAPES[element.name] ?? around, text = element.name === 'wne:txbxContent';
+  const name = text ? 'w:txbxContent' : inside && element.name.startsWith('wp:') ? inside + element.name.slice(2) : element.name;
+  return { ...element, name, children: element.children.map((node) => (isElement(node) ? shapesOfStrict(node, text ? '' : inside) : node)) };
+}
+
+// Colors of a theme that is not there are what they were when the file was made.
+const THEMED = [[['w:fill'], ['w:themeFill', 'w:themeFillTint', 'w:themeFillShade']], [['w:color', 'w:val'], ['w:themeColor', 'w:themeTint', 'w:themeShade']]] as const;
+function withoutTheme(element: XmlElement): XmlElement {
+  const attributes = { ...element.attributes };
+  for (const [colors, names] of THEMED) if (colors.some((name) => /^[\da-f]{6}$/i.test(attributes[name] ?? ''))) for (const name of names) delete attributes[name];
+  return { ...element, attributes, children: element.children.map((node) => (isElement(node) ? withoutTheme(node) : node)) };
+}
+
+// Namespaces that this library does not know. What a reader may pass over is left out, as Word does; the others are
+// declared again where they are used, for that is what may be kept.
+function withoutForeign(root: XmlElement): XmlElement {
+  const foreign = new Map(Object.entries(root.attributes).flatMap(([name, uri]) => (name.startsWith('xmlns:') ? [[name.slice(6), uri] as const] : [])));
+  if (!foreign.size) return root;
+  const ignorable = new Set((root.attributes['mc:Ignorable'] ?? '').split(' '));
+  const prefixOf = (name: string): string | undefined => {
+    const prefix = name.slice(0, Math.max(0, name.indexOf(':')));
+    return prefix && !(prefix in namespaces) && foreign.has(prefix) ? prefix : undefined;
+  };
+  const visit = (element: XmlElement, top: boolean): XmlElement => {
+    const attributes: Record<string, string> = {}, own = prefixOf(element.name), declared = new Set(own && [own]);
+    for (const name in element.attributes) {
+      const prefix = prefixOf(name);
+      if (prefix ? ignorable.has(prefix) : top && name.startsWith('xmlns:')) continue;
+      if (prefix) declared.add(prefix);
+      attributes[name] = element.attributes[name]!;
+    }
+    if (element.name === 'mc:Choice') for (const prefix of (element.attributes['Requires'] ?? '').split(' ')) if (foreign.has(prefix)) declared.add(prefix);
+    for (const prefix of declared) attributes[`xmlns:${prefix}`] ??= foreign.get(prefix)!;
+    const children = element.children.flatMap((node): XmlNode[] => {
+      if (!isElement(node)) return [node];
+      const prefix = prefixOf(node.name);
+      return prefix && ignorable.has(prefix) ? [] : [visit(node, false)];
+    });
+    return { name: element.name, attributes, children };
+  };
+  return visit(root, true);
+}
+
+// ---- writing ----
+
+// A part as Word has it: with everything declared that came after the standard, for a reader that does not know it.
+export function setPart(file: Package, name: string, type: string, root: XmlElement): void {
+  file.set(name, type, writeXml({ ...root, attributes: { ...root.attributes, 'mc:Ignorable': LATER.join(' ') } }, { declare: ['w', 'r', 'mc', ...LATER] }));
+}
+
+export function addPart(file: Package, { name, type, relationship, uri }: PartKind, root: XmlElement): void {
+  setPart(file, name, type, root);
+  file.relate(MAIN, relationship, name, { ...(uri && { uri }) });
+}

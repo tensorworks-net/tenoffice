@@ -8,7 +8,7 @@ const files = readdirSync(source, { recursive: true, encoding: 'utf8' }).filter(
 
 const LAYERS = [
   ['core/package'],
-  ['core/text', 'core/fonts', 'core/paint', 'core/document', 'core/drawing', 'core/chart', 'core/math', 'core/image'],
+  ['core/text', 'core/fonts', 'core/paint', 'core/document', 'core/drawing', 'core/chart', 'core/math', 'core/image', 'core/html'],
   ['core/odf', 'core/ole', 'core/edit'],
   ['word', 'sheets', 'slides'],
 ];

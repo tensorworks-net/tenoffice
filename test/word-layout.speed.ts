@@ -1,0 +1,71 @@
+// How long it takes to lay out a long Word document, to show its first page, and to follow a keystroke:
+//   ./dev node test/word-layout.speed.ts [pages] [fixed]
+// `fixed` leaves out what measuring real fonts takes, so that only layout itself is seen.
+import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
+import { embedded, isParagraph, paragraph, richText, run, type Block } from '../src/core/text/text.ts';
+import { layoutDocument, paintPage } from '../src/word/layout/index.ts';
+import type { WordDocument } from '../src/word/model.ts';
+
+const WORDS = 'the of and layout page section when lines are broken between two columns a paragraph has more words than its width allows for reading'.split(' ');
+let seed = 1;
+const random = (below: number): number => (seed = (seed * 16807) % 2147483647) % below;
+const words = (count: number): string => Array.from({ length: count }, () => WORDS[random(WORDS.length)]).join(' ');
+
+const cell = (text: string) => ({ props: {}, content: richText(text) });
+const table = (rows: number) => ({
+  type: 'table', block: true, columns: [150, 150, 150], props: { borders: { insideHorizontal: { style: 'single', width: 0.5 } } },
+  rows: Array.from({ length: rows }, () => ({ props: {}, cells: [cell(words(3)), cell(words(8)), cell(words(15))] })),
+}) as unknown as Block;
+const note = () => embedded({ type: 'footnote', content: richText(words(12)) } as never);
+const field = (instruction: string) => [embedded({ type: 'fieldStart', id: instruction, instruction } as never), run('1'), embedded({ type: 'fieldEnd', id: instruction } as never)];
+
+function book(pages: number): WordDocument {
+  const blocks: Block[] = [];
+  for (let i = 0; i < pages * 6; i++) {
+    if (i % 25 === 0) blocks.push(paragraph(words(4), { outlineLevel: 0, keepWithNext: true, spaceBefore: 12, spaceAfter: 6 }));
+    if (i % 40 === 7) blocks.push(table(8));
+    const list = i % 9 < 3 ? { list: { id: '1', level: 0 } } : {};
+    blocks.push(paragraph([run(words(40 + random(60))), run(words(5), { bold: true }), ...(i % 17 === 0 ? [note()] : []), run(` ${words(20)}`)], { align: 'justify', spaceAfter: 8, ...list }));
+  }
+  return {
+    kind: 'word', body: richText(blocks), headers: { f: richText([paragraph([...field('PAGE'), run(' of '), ...field('NUMPAGES')])]) }, styles: {}, comments: {}, theme: {}, media: {}, properties: {},
+    listDefinitions: { d: { levels: [{ format: 'decimal', text: '%1.' }] } }, lists: { 1: { definition: 'd' } },
+    defaults: { character: { size: 11, font: { latin: 'Carlito' } }, paragraph: {} }, settings: { defaultTabSize: 36, compatibility: { compatibilityMode: '15' } },
+    section: { width: 595, height: 842, marginTop: 72, marginBottom: 72, marginLeft: 72, marginRight: 72, headerDistance: 36, footerDistance: 36, footers: { default: 'f' } },
+  } as unknown as WordDocument;
+}
+
+const time = <T>(what: string, run: () => T): T => {
+  const start = performance.now(), result = run();
+  console.log(`${what.padEnd(44)}${(performance.now() - start).toFixed(1).padStart(9)} ms`);
+  return result;
+};
+const typed = (document: WordDocument, index: number, text: string): WordDocument => {
+  const { blocks } = document.body, block = blocks[index]!;
+  return isParagraph(block) ? { ...document, body: richText(blocks.with(index, { ...block, content: [run(text), ...block.content.slice(1)] })) } : document;
+};
+
+const fonts = process.argv[3] === 'fixed' ? fixedFonts(0.2) : (await import('../tools/environment.ts')).fonts;
+const document = book(Number(process.argv[2] ?? 300));
+time('first page', () => { const layout = layoutDocument(document, { fonts }); paintPage(layout.context, layout.pageAt(0)!); });
+let layout = time('all pages', () => layoutDocument(document, { fonts }).finish());
+console.log(`${layout.pages.length} pages, ${document.body.blocks.length} blocks`);
+time('drawing all of them', () => { for (const page of layout.pages) paintPage(layout.context, page); });
+
+const KEYSTROKES = 200;
+for (const [name, share] of [['at the start', 0.01], ['in the middle', 0.5], ['at the end', 0.99]] as const) {
+  let index = Math.floor(document.body.blocks.length * share);
+  while (!isParagraph(document.body.blocks[index])) index++;
+  const times: number[] = [];
+  for (let i = 0; i < KEYSTROKES; i++) {
+    const next = typed(layout.document as WordDocument, index, `${words(30)} ${'typed'.slice(0, i % 6)}`), page = layout.pages.findLast(({ start }) => start.at.block <= index)!.index;
+    const start = performance.now();
+    layout = layout.update(next);
+    const laid = layout.pageAt(page);
+    if (laid) paintPage(layout.context, laid);
+    layout.finish();
+    times.push(performance.now() - start);
+  }
+  times.sort((a, b) => a - b);
+  console.log(`a keystroke ${name}`.padEnd(44) + `${times[KEYSTROKES >> 1]!.toFixed(1).padStart(9)} ms (worst ${times.at(-1)!.toFixed(1)})`);
+}

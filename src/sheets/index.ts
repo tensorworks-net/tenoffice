@@ -1,0 +1,37 @@
+// Workbooks: `read` opens any file there is one in, `write` saves it in the format asked for. Each format is loaded when
+// it is first needed. Calculating is in `tenoffice/sheets/formula`, showing in `tenoffice/sheets/layout`, changing in
+// `tenoffice/sheets/edit`.
+import type { Format, WriteOptions } from '../core/document/document.ts';
+import { openFile, saveFile, type OpenOptions } from '../core/document/files.ts';
+import type { Workbook } from './model.ts';
+
+export * from './model.ts';
+export { createSheet, createWorkbook, NORMAL_STYLE, sheetName, type NewWorkbook } from './create.ts';
+export { formatAt, formatOf, formatOver, internFormat, mergeFormat, NORMAL, resolveFormat, styleFormat } from './format.ts';
+export { EMPTY_GRID, Grid, GridBuilder, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit } from './grid.ts';
+export * from './number/index.ts';
+export { bounds, cellName, columnIndex, columnName, contains, intersection, parseCell, parseRange, parseRanges, rangeName, rangesName } from './refs.ts';
+export { shiftReferences, type SheetEdit } from './shift.ts';
+
+const FORMATS = {
+  xlsx: async () => (await import('./xlsx/index.ts')).xlsx,
+  xlsm: async () => (await import('./xlsx/index.ts')).xlsm,
+  xltx: async () => (await import('./xlsx/index.ts')).xltx,
+  xltm: async () => (await import('./xlsx/index.ts')).xltm,
+  xls: async () => (await import('./xls/index.ts')).xls,
+  'xml-excel2003': async () => (await import('./spreadsheetml/index.ts')).spreadsheetml,
+  csv: async () => (await import('./csv/index.ts')).csv,
+  tsv: async () => (await import('./csv/index.ts')).tsv,
+  html: async () => (await import('./html/index.ts')).html,
+  slk: async () => (await import('./slk/index.ts')).slk,
+  dif: async () => (await import('./dif/index.ts')).dif,
+  dbf: async () => (await import('./dbf/index.ts')).dbf,
+} satisfies Record<string, () => Promise<Format<Workbook>>>;
+
+export type WorkbookFormat = keyof typeof FORMATS;
+export const WORKBOOK_FORMATS = Object.keys(FORMATS) as readonly WorkbookFormat[];
+const FILES = { noun: 'workbook', formats: FORMATS, readAs: { ooxml: 'xlsx', xlt: 'xls', mht: 'html', txt: 'tsv', tab: 'tsv' } } as const;
+
+export const read = (data: Uint8Array, options?: OpenOptions): Promise<Workbook> => openFile(FILES, data, options);
+export const write = (workbook: Workbook, format: WorkbookFormat = 'xlsx', options?: WriteOptions): Promise<Uint8Array<ArrayBuffer>> =>
+  saveFile(FILES, workbook, format, options);

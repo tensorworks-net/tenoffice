@@ -1,0 +1,222 @@
+import { expect, test } from 'vitest';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { loadPresets } from '../../core/drawing/geometry/presets.ts';
+import { pathBounds } from '../../core/paint/bounds.ts';
+import type { GroupItem, Item, PathData, Scene } from '../../core/paint/scene.ts';
+import { flatten, isInside } from '../../core/drawing/geometry/path.ts';
+import { paragraph, richText } from '../../core/text/text.ts';
+import { createPresentation } from '../create.ts';
+import { paintSlide, type SlideEnvironment } from '../layout/index.ts';
+import type { Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import { parseFormula } from './formula.ts';
+import { paintPassage, paintSlideAt, slideAt, stepsOf } from './index.ts';
+import { MASKS, without, type Mask } from './masks.ts';
+import { alongMotion } from './motion.ts';
+import { eased } from './timeline.ts';
+
+const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
+const blank = createPresentation(), layout = Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === 'Blank')!;
+const red = { type: 'solid', color: { rgb: 'FF0000' } } as const;
+const box: Shape = { type: 'shape', id: '2', frame: { x: 100, y: 100, width: 200, height: 100 }, geometry: { preset: 'rect' }, fill: red };
+const withTiming = (timing: Timing | undefined, ...shapes: Drawing[]): Presentation => ({ ...blank, slides: [{ id: '256', layout, shapes: shapes.length ? shapes : [box], ...(timing && { timing }) }] });
+
+// ---- timings as PowerPoint writes them ----
+
+const target = { shape: '2' };
+const appear = (delay = 0, more: Partial<TimeNode> = {}): TimeNode => ({ type: 'set', duration: 0.001, fill: 'hold', start: [{ delay }], target, attribute: ['style.visibility'], to: 'visible', ...more });
+const effect = (nodeType: string, children: TimeNode[], more: Partial<TimeNode> = {}): TimeNode => ({ type: 'parallel', fill: 'hold', nodeType, start: [{ delay: 0 }], children, ...more });
+const click = (...groups: (readonly [begin: number, ...TimeNode[]])[]): TimeNode => ({
+  type: 'parallel', fill: 'hold', start: [{ delay: 'indefinite' }],
+  children: groups.map(([delay, ...children]) => ({ type: 'parallel', fill: 'hold', start: [{ delay }], children })),
+});
+const main = (...children: TimeNode[]): Timing => ({
+  root: { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot', children: [{ type: 'sequence', id: '2', concurrent: true, duration: 'indefinite', nodeType: 'mainSeq', children }] },
+});
+const single = (...children: TimeNode[]): Timing => main(click([0, effect('clickEffect', children)]));
+const look = (timing: Timing, step: number, seconds: number, ...shapes: Drawing[]) => { const all = withTiming(timing, ...shapes); return slideAt(all, all.slides[0]!, step, seconds, environment).shapes['2']; };
+
+const flyIn = [
+  appear(),
+  { type: 'animate', duration: 0.5, fill: 'hold', target, attribute: ['ppt_x'], keyframes: [{ at: 0, value: '#ppt_x' }, { at: 1, value: '#ppt_x' }] },
+  { type: 'animate', duration: 0.5, fill: 'hold', target, attribute: ['ppt_y'], keyframes: [{ at: 0, value: '1+#ppt_h/2' }, { at: 1, value: '#ppt_y' }] },
+] satisfies TimeNode[];
+
+test('formulas', () => {
+  const names = (name: string): number => ({ '#ppt_x': 0.25, ppt_w: 0.5, $: 0.5 })[name] ?? NaN;
+  const value = (text: string) => parseFormula(text)?.(names);
+  expect(['#ppt_x+ppt_w/2', '2/3*#ppt_x', '1-2-3', '2*(1+$)', 'sin(pi*$)', '-#ppt_x*-2', 'max(1,2)+1e1', '-2^2'].map(value)).toEqual([0.5, 2 / 3 / 4, -4, 3, 1, 0.5, 12, -4]);
+  expect(['1+', '(1', 'Times New Roman', ''].map(value)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(parseFormula('('.repeat(5000))).toBeUndefined();
+});
+
+test('motion paths, by length', () => {
+  expect(alongMotion('M 0 0 L 0.5 0 L 0.5 0.5 E', 0.75)).toEqual([0.5, 0.25]);
+  expect(alongMotion('M 0 0 l 0.5 0 0 0.5 z', 1).map((value) => Math.abs(Math.round(value * 1000)))).toEqual([0, 0]);
+  const [x, y] = alongMotion('M 0 0 C 0.25 0 0.25 0.5 0.5 0.5 E', 0.5);
+  expect(x).toBeCloseTo(0.25);
+  expect(y).toBeCloseTo(0.25);
+  expect(alongMotion('nonsense', 0.5)).toEqual([0, 0]);
+});
+
+test('masks show as much as their share, and what they leave out is the rest', () => {
+  const seen = (path: PathData): number => {
+    const lines = flatten(path, 0.001);
+    let count = 0;
+    for (let i = 0; i < 400; i++) if (isInside(lines, [(i % 20 + 0.5) / 20 + 0.0011, (Math.floor(i / 20) + 0.5) / 20 + 0.0007])) count++;
+    return count / 400;
+  };
+  for (const [name, mask] of Object.entries(MASKS) as [string, Mask][]) {
+    expect([name, seen(mask(0)), seen(mask(1))]).toEqual([name, 0, 1]);
+    const half = seen(mask(0.5));
+    expect(half, name).toBeGreaterThan(0.1);
+    expect(half, name).toBeLessThan(0.9);
+    expect(seen(without(mask(0.5))), name).toBeCloseTo(1 - half, 5);
+  }
+});
+
+test('a pace that speeds up and slows down still gets there', () => {
+  expect([0, 0.25, 0.5, 0.75, 1].map((share) => eased(share, 0.5, 0.5))).toEqual([0, 0.125, 0.5, 0.875, 1]);
+  expect(eased(0.5, 0, 0)).toBe(0.5);
+});
+
+test('steps are clicks; what follows by itself belongs to the click before', () => {
+  const fade: TimeNode = { type: 'effect', transition: 'in', effect: 'fade', duration: 0.5, target };
+  const timing = main(
+    click([0, effect('clickEffect', [appear(), fade])], [0.5, effect('afterEffect', [appear(), { ...fade, duration: 2 }], { start: [{ delay: 1 }] })]),
+    click([0, effect('clickEffect', [{ type: 'rotate', by: 360, duration: 2, target }], { repeat: 'indefinite' })]),
+  );
+  expect(stepsOf(withTiming(timing).slides[0]!)).toEqual([{ steps: [{ seconds: 0, shapes: [] }, { seconds: 3.5, shapes: ['2'] }, { seconds: 0, shapes: ['2'], endless: true }] }]);
+  const itself = main({ ...click([0, effect('afterEffect', [appear(), fade])]), start: [{ delay: 'indefinite' }, { event: 'onBegin', delay: 0, node: '2' }] });
+  expect(stepsOf(withTiming(itself).slides[0]!)[0]!.steps).toEqual([{ seconds: 0.5, shapes: ['2'] }]);
+  expect(stepsOf(blank.slides[0]!)).toEqual([{ steps: [{ seconds: 0, shapes: [] }] }]);
+});
+
+test('fly in: hidden, on its way from below, there', () => {
+  const timing = single(...flyIn);
+  expect(look(timing, 0, 5)).toMatchObject({ visible: false });
+  expect(look(timing, 1, 0)).toMatchObject({ visible: true, x: 0, y: 440 }); // its top at the lower edge of the slide
+  expect(look(timing, 1, 0.25)!.y).toBeCloseTo(220);
+  expect(look(timing, 1, 60)).toMatchObject({ visible: true, y: 0 });
+});
+
+test('leaving: seen until it is gone', () => {
+  const timing = single({ type: 'effect', transition: 'out', effect: 'fade', duration: 0.5, target }, appear(0.499, { to: 'hidden' }));
+  expect(look(timing, 0, 0)).toBeUndefined();
+  expect(look(timing, 1, 0.25)).toMatchObject({ visible: true, opacity: 0.5 });
+  expect(look(timing, 1, 0.5)).toMatchObject({ visible: false });
+});
+
+test('emphasis: growing, turning there and back, a color', () => {
+  const grow: TimeNode = { type: 'scale', duration: 2, fill: 'hold', target, by: { x: 1.5, y: 1.5 } };
+  expect(look(single(grow), 1, 1)).toMatchObject({ scaleX: 1.25, scaleY: 1.25 });
+  expect(look(single(grow), 1, 9)).toMatchObject({ scaleX: 1.5 });
+  const teeter: TimeNode = { type: 'rotate', duration: 1, fill: 'hold', target, by: 10, autoReverse: true, repeat: 2 };
+  expect([0.5, 1, 1.5, 2, 3, 4, 9].map((seconds) => look(single(teeter), 1, seconds)!.rotation)).toEqual([5, 10, 5, 0, 10, 0, 0]);
+  const color: TimeNode = { type: 'color', duration: 1, fill: 'hold', target, attribute: ['fillcolor'], to: { color: { rgb: '0000FF' } } };
+  const all = withTiming(single(color)), fillAt = (seconds: number) => JSON.stringify(paintSlideAt(all, all.slides[0]!, 1, seconds, environment));
+  expect(fillAt(0.5)).toContain('[128,0,128,1]');
+  expect(fillAt(1)).toContain('[0,0,255,1]');
+});
+
+test('a path moves the shape by shares of the slide, at its pace', () => {
+  const along = effect('clickEffect', [{ type: 'motion', duration: 2, fill: 'hold', path: 'M 0 0 L 0.5 0 E', target, attribute: ['ppt_x', 'ppt_y'] }], { accelerate: 0.5, decelerate: 0.5 });
+  const timing = main(click([0, along]));
+  expect([0, 0.5, 1, 2, 5].map((seconds) => look(timing, 1, seconds)!.x)).toEqual([0, 60, 240, 480, 480]);
+});
+
+test('what goes on until the next click ends with it, what goes on for ever does not', () => {
+  const spin = (more: Partial<TimeNode>): Timing => main(click([0, effect('clickEffect', [{ type: 'rotate', by: 360, duration: 2, fill: 'hold', target }], { repeat: 'indefinite', ...more })]), click([0, effect('clickEffect', [])]));
+  expect(look(spin({}), 1, 3)).toMatchObject({ rotation: 180 });
+  expect(look(spin({}), 2, 0.5)).toMatchObject({ rotation: 90 });
+  expect(look(spin({ end: [{ event: 'onNext', delay: 0, target: { slide: true } }], fill: 'remove' }), 2, 0.5)?.rotation ?? 0).toBe(0);
+});
+
+test('an effect may hide or dim its shape when it is over, or on the next click', () => {
+  const after = (follows: 'sameClick' | 'nextClick'): Timing => main(
+    click([0, effect('clickEffect', flyIn, { id: '5', followers: [{ type: 'set', duration: 0.001, fill: 'hold', follows, afterEffect: true, target, attribute: ['style.visibility'], to: 'hidden', start: follows === 'sameClick' ? [{ event: 'end', delay: 0, node: '5' }] : [] }] })]),
+    click([0, effect('clickEffect', [])]),
+  );
+  expect([0.4, 0.6].map((seconds) => look(after('sameClick'), 1, seconds)!.visible)).toEqual([true, false]);
+  expect([look(after('nextClick'), 1, 9)!.visible, look(after('nextClick'), 2, 0)!.visible]).toEqual([true, false]);
+});
+
+test('paragraphs come one by one', () => {
+  const list: Shape = { ...box, text: richText([paragraph('one'), paragraph('two')]) };
+  const line = (index: number): TimeNode => effect('clickEffect', flyIn.map((node) => ({ ...node, target: { shape: '2', paragraphs: [index, index] as const } })));
+  const all = withTiming(main(click([0, line(0)]), click([0, line(1)])), list), slide = all.slides[0]!;
+  const texts = (step: number, seconds: number) => [...items(paintSlideAt(all, slide, step, seconds, environment))].flatMap((item) => (item.type === 'text' ? item.text : []));
+  expect([texts(0, 0), texts(1, 1), texts(2, 0.1), texts(2, 9)]).toEqual([[], ['one'], ['one', 'two'], ['one', 'two']]);
+  // It comes from below the slide by its own height, not that of the shape.
+  const { y } = slideAt(all, slide, 1, 0, environment).shapes['2']!.paragraphs![0]!;
+  expect(y).toBeGreaterThan(540 - 150);
+  expect(y).toBeLessThan(540 - 100);
+});
+
+test('text letter by letter', () => {
+  const word: Shape = { ...box, text: richText('ab c') };
+  const timing = main(click([0, effect('clickEffect', [appear()], { iterate: { by: 'letter', delay: 0.1 } })]));
+  const letters = (seconds: number) => look(timing, 1, seconds, word)!.letters!.map(({ from, look: { visible } }) => [from, visible]);
+  expect(letters(0.15)).toEqual([[0, true], [1, true]]);
+  expect(stepsOf(withTiming(timing, word).slides[0]!)[0]!.steps[1]!.seconds).toBeCloseTo(0.201);
+});
+
+test('a shape that plays something when it is clicked', () => {
+  const sequence: TimeNode = {
+    type: 'sequence', id: '9', nodeType: 'interactiveSeq', start: [{ event: 'onClick', delay: 0, target: { shape: '3' } }],
+    children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 0 }], children: [effect('clickEffect', flyIn)] }],
+  };
+  const all = withTiming({ root: { type: 'parallel', nodeType: 'tmRoot', children: [sequence] } }, box, { ...box, id: '3' }), slide = all.slides[0]!;
+  expect(stepsOf(slide)).toMatchObject([{ steps: [{ seconds: 0 }] }, { trigger: '3', steps: [{ seconds: 0 }, { seconds: 0.5, shapes: ['2'] }] }]);
+  expect(slideAt(all, slide, 0, 9).shapes['2']).toMatchObject({ visible: false });
+  expect(slideAt(all, slide, 0, 9, undefined, { 3: { step: 1, seconds: 1 } }).shapes['2']).toMatchObject({ visible: true, y: 0 });
+});
+
+test('films play by command', () => {
+  const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 1, fill: 'hold', target }]);
+  const all = withTiming(main(click([0, play('playFrom(2.0)')]), click([0, play('togglePause')]))), slide = all.slides[0]!;
+  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5 } });
+  expect(slideAt(all, slide, 2, 3).media['2']).toMatchObject({ playing: false });
+});
+
+// ---- scenes ----
+
+function* items(scene: Scene): Generator<Item> {
+  for (const item of scene) {
+    yield item;
+    if (item.type === 'group') yield* items(item.items);
+  }
+}
+
+test('a slide where nothing moves is painted as ever, and one that wipes is cut', () => {
+  const still = withTiming(undefined), wipe = withTiming(single(appear(), { type: 'effect', transition: 'in', effect: 'wipe(left)', duration: 1, target }));
+  expect(paintSlideAt(still, still.slides[0]!, 0, 0, environment)).toEqual(paintSlide(still, still.slides[0]!, environment));
+  const clip = [...items(paintSlideAt(wipe, wipe.slides[0]!, 1, 0.5, environment))].find((item): item is GroupItem => item.type === 'group' && item.clip !== undefined)!.clip!;
+  expect(pathBounds(clip).width).toBeCloseTo(101, 0);
+  expect(paintSlideAt(wipe, wipe.slides[0]!, 1, 1, environment)).toHaveLength(2);
+  expect(paintSlideAt(wipe, wipe.slides[0]!, 0, 0, environment)).toHaveLength(1);
+});
+
+test('every transition begins with the old slide, ends with the new one and paints both between', () => {
+  const slides: Slide[] = [{ id: '256', layout, shapes: [box] }, { id: '257', layout, shapes: [{ ...box, id: '3', fill: { type: 'solid', color: { rgb: '0000FF' } } }] }];
+  const presentation = { ...blank, slides }, has = (scene: Scene, color: string) => JSON.stringify(scene).includes(color), old = '[255,0,0,1]', fresh = '[0,0,255,1]';
+  const kinds = ('fade push cover pull wipe split blinds checker randomBar comb circle diamond plus wedge dissolve strips wheel zoom newsflash flash reveal pan conveyor gallery ferris prism flip switch doors window '
+    + 'flythrough warp ripple honeycomb glitter vortex shred curtains drape wind airplane origami peelOff pageCurlSingle pageCurlDouble fallOver crush fracture prestige unheardOf').split(' ');
+  for (const type of kinds) {
+    const at = (seconds: number) => paintPassage(presentation, slides[0], { ...slides[1]!, transition: { type, duration: 1 } }, seconds, environment);
+    expect([type, has(at(0), old), has(at(0), fresh), has(at(1), old), has(at(1), fresh)]).toEqual([type, true, false, false, true]);
+    const early = at(0.15), late = at(0.6);
+    expect(has(early, old) || has(late, old), type).toBe(true);
+    expect(has(early, fresh) || has(late, fresh), type).toBe(true);
+    expect(JSON.stringify([early, late]), type).not.toMatch(/null|NaN/);
+  }
+});
+
+test('morph carries a shape from its old place to the new one', () => {
+  const star: Shape = { ...box, name: '!!star' }, moved: Shape = { ...star, id: '7', frame: { x: 500, y: 100, width: 400, height: 100 } };
+  const slides: Slide[] = [{ id: '256', layout, shapes: [star] }, { id: '257', layout, shapes: [moved], transition: { type: 'morph', duration: 2 } }];
+  const [, carried] = paintPassage({ ...blank, slides }, slides[0], slides[1]!, 1, environment) as GroupItem[];
+  const [a, , , d, e] = carried!.transform!;
+  expect([a, d]).toEqual([0.75, 1]);       // 300 wide on the way from 200 to 400
+  expect(a * 500 + e).toBeCloseTo(300);
+});

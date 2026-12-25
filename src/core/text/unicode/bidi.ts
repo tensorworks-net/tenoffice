@@ -6,9 +6,12 @@ import { lookup } from './table.ts';
 export const bidiClassOf = lookup(BIDI_CLASS);
 const classNumber = (name: (typeof BIDI_CLASS.values)[number]): number => BIDI_CLASS.values.indexOf(name);
 export const L = classNumber('L'), R = classNumber('R');
-const AL = classNumber('AL'), EN = classNumber('EN'), ES = classNumber('ES'), ET = classNumber('ET'), AN = classNumber('AN'), CS = classNumber('CS');
-const NSM = classNumber('NSM'), BN = classNumber('BN'), B = classNumber('B'), S = classNumber('S'), WS = classNumber('WS'), ON = classNumber('ON');
-const LRE = classNumber('LRE'), LRO = classNumber('LRO'), RLE = classNumber('RLE'), RLO = classNumber('RLO'), PDF = classNumber('PDF');
+const AL = classNumber('AL'), EN = classNumber('EN'), ES = classNumber('ES'), ET = classNumber('ET'), AN = classNumber('AN'),
+  CS = classNumber('CS');
+const NSM = classNumber('NSM'), BN = classNumber('BN'), B = classNumber('B'), S = classNumber('S'), WS = classNumber('WS'),
+  ON = classNumber('ON');
+const LRE = classNumber('LRE'), LRO = classNumber('LRO'), RLE = classNumber('RLE'), RLO = classNumber('RLO'),
+  PDF = classNumber('PDF');
 const LRI = classNumber('LRI'), RLI = classNumber('RLI'), FSI = classNumber('FSI'), PDI = classNumber('PDI');
 
 const isIsolateStart = (c: number) => c === LRI || c === RLI || c === FSI;
@@ -43,7 +46,8 @@ export interface BidiOptions {
 }
 
 // The level of every UTF-16 unit. `base` is the paragraph's direction; undefined finds it from its first strong letter.
-export function bidiLevels(text: string, base?: 'ltr' | 'rtl', { classOf = bidiClassOf }: BidiOptions = {}): { readonly levels: Uint8Array; readonly base: number } {
+export function bidiLevels(text: string, base?: 'ltr' | 'rtl',
+  { classOf = bidiClassOf }: BidiOptions = {}): { readonly levels: Uint8Array; readonly base: number } {
   if (!brackets.size) fillPairs();
   const count = text.length;
   const original = new Uint8Array(count), codes = new Int32Array(count);
@@ -57,7 +61,8 @@ export function bidiLevels(text: string, base?: 'ltr' | 'rtl', { classOf = bidiC
   const match = matchIsolates(original);
   const baseLevel = base ? Number(base === 'rtl') : firstStrong(original, match, 0, count);
   const explicit = explicitLevels(original, types, match, baseLevel), levels = explicit.slice();
-  for (const run of isolatingRuns(original, explicit, match)) resolve(run, types, original, codes, explicit, levels, baseLevel, match);
+  for (const run of isolatingRuns(original, explicit, match))
+    resolve(run, types, original, codes, explicit, levels, baseLevel, match);
 
   // L1: separators, and the white space before them and at the end, go back to the paragraph's level.
   let trailing = true;
@@ -105,7 +110,8 @@ function explicitLevels(original: Uint8Array, types: Uint8Array, match: Map<numb
     if (isolate || (type >= LRE && type <= RLO)) {
       levels[i] = top.level;
       if (isolate && top.override !== NO_MATCH) types[i] = top.override;
-      const rtl = type === RLE || type === RLO || type === RLI || (type === FSI && firstStrong(original, match, i + 1, match.get(i) ?? original.length) === 1);
+      const rtl = type === RLE || type === RLO || type === RLI
+        || (type === FSI && firstStrong(original, match, i + 1, match.get(i) ?? original.length) === 1);
       const level = rtl ? (top.level + 1) | 1 : (top.level + 2) & ~1;
       if (level <= MAX_DEPTH && !overflowIsolates && !overflowEmbeddings) {
         if (isolate) validIsolates++;
@@ -166,7 +172,8 @@ function isolatingRuns(original: Uint8Array, levels: Uint8Array, match: Map<numb
 }
 
 // W1 to W7, N0 to N2, I1 and I2 on one isolating run sequence.
-function resolve(run: number[], types: Uint8Array, original: Uint8Array, codes: Int32Array, explicit: Uint8Array, levels: Uint8Array, base: number, match: Map<number, number>): void {
+function resolve(run: number[], types: Uint8Array, original: Uint8Array, codes: Int32Array, explicit: Uint8Array,
+  levels: Uint8Array, base: number, match: Map<number, number>): void {
   const level = explicit[run[0]!]!, count = run.length;
   const neighbor = (index: number, step: number): number => {
     let i = index + step;
@@ -190,7 +197,8 @@ function resolve(run: number[], types: Uint8Array, original: Uint8Array, codes: 
   for (let i = 0; i < count; i++) if (type[i] === AL) type[i] = R;                                         // W3
   for (let i = 1; i < count - 1; i++) {                                                                    // W4
     const sides = type[i - 1]!;
-    if (sides === type[i + 1] && ((sides === EN && (type[i] === ES || type[i] === CS)) || (sides === AN && type[i] === CS))) type[i] = sides;
+    if (sides === type[i + 1] && ((sides === EN && (type[i] === ES || type[i] === CS)) || (sides === AN && type[i] === CS)))
+      type[i] = sides;
   }
   for (let i = 0; i < count; i++) {                                                                        // W5
     if (type[i] !== ET) continue;
@@ -223,7 +231,8 @@ function resolve(run: number[], types: Uint8Array, original: Uint8Array, codes: 
 }
 
 // N0: brackets take a direction in pairs, from what is inside them or else from what is before them.
-function resolveBrackets(run: number[], type: Uint8Array, original: Uint8Array, codes: Int32Array, embedding: number, before: number): void {
+function resolveBrackets(run: number[], type: Uint8Array, original: Uint8Array, codes: Int32Array, embedding: number,
+  before: number): void {
   const open: { closes: number; at: number }[] = [], found: [number, number][] = [];
   for (let i = 0; i < run.length; i++) {
     if (type[i] !== ON) continue;

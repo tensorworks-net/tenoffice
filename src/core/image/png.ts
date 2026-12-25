@@ -1,10 +1,13 @@
 // PNG: writing pixels as one, taking one apart (the PDF writer embeds the compressed data as it is where it can), and
 // decoding it.
+import { concat } from '../package/bytes.ts';
 import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
 import { unzlib } from '../package/inflate.ts';
 import { checkSize, createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
+
+export { concat as join };                 // paint/ knows it by this name
 
 const SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
@@ -34,7 +37,7 @@ export function encodePng({ width, height, data }: Raster): Uint8Array<ArrayBuff
   view.setUint32(4, height);
   header[8] = depth;
   header[9] = type;
-  return join([SIGNATURE, chunk('IHDR', header), chunk('IDAT', zlib(rows, 'fast')), chunk('IEND', new Uint8Array(0))]);
+  return concat([SIGNATURE, chunk('IHDR', header), chunk('IDAT', zlib(rows, 'fast')), chunk('IEND', new Uint8Array(0))]);
 }
 
 function layoutOf(data: Uint8Array): { type: number; depth: number } {
@@ -77,16 +80,6 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return bytes;
 }
 
-export function join(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    bytes.set(part, at);
-    at += part.length;
-  }
-  return bytes;
-}
-
 // ---- reading ----
 
 export interface Png {
@@ -119,7 +112,7 @@ export function readPng(data: Uint8Array): Png {
   const channels = CHANNELS[type];
   checkSize(width, height);
   if (!channels || ![1, 2, 4, 8, 16].includes(depth) || (depth < 8 && channels > 1)) throw new RangeError('Not a PNG');
-  return { width, height, depth, type, channels, interlaced, palette: chunks.PLTE, transparency: chunks.tRNS, data: join(parts) };
+  return { width, height, depth, type, channels, interlaced, palette: chunks.PLTE, transparency: chunks.tRNS, data: concat(parts) };
 }
 
 // Where the pixels of each of the seven passes of an interlaced picture are: first column and row, steps across and down.

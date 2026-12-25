@@ -1,0 +1,108 @@
+# Editing drawings and presentations (`core/drawing/edit`, `slides/edit`)
+
+What PowerPoint's own commands do, by its ribbon, its panes and its mouse, as functions that give operations ("Editing" in
+architecture.md). Drawings are edited alike on slides, on sheets and in texts. An application gives its `DrawingOptions`; for
+slides that is `onSlides(presentation)`, and what any command gives goes through `settled`, which adds what has to follow.
+`slides/edit/edit.fuzz.test.ts` tries all commands at random on small presentations, alone and by two people at once;
+`test/slides-editing.corpus.ts` on the presentations of the corpus, which are then written and read again.
+
+## Drawings: insert, copy, delete
+
+- [x] Shapes by any preset or path, text boxes, lines, arrows and connectors, tables, charts, groups
+- [x] Pictures, as large as the file says and no larger than the room; a file that is there already is used again
+- [x] Videos and sounds with a picture to show for them, with their player in the show
+- [x] Freeforms drawn point by point or by hand (`drawn`)
+- [x] Duplicate, with ids of their own, connectors and animations among the copies
+- [x] Delete: groups left empty go, connectors let go of what is gone, animations and comments forget it
+- [~] Charts: put in, placed and deleted. Their data and looks are properties of the model, with no commands of their own
+- [ ] Objects of other programs, equations, 3D models and ink: kept, placed and copied, not made
+- [-] Icons, stock pictures, screenshots: for the application to get, and then pictures
+
+## Place, size, order
+
+- [x] Move, nudge, resize by any of eight handles: in proportion, about the middle, several as one, turned, mirrored when dragged past the other side
+- [x] Exact place and size, rotation about each middle or that of all, mirrored
+- [x] In groups all distances are those of the page, and groups close around what is in them
+- [x] Group, ungroup. SmartArt becomes a group of its shapes
+- [x] To the front, to the back, one step either way, several keeping their order
+- [x] Align and distribute, to each other or to the slide
+- [x] Snapping to edges, middles, guides, the grid, equal gaps, with the lines to show
+- [x] Locks: position, size, proportions, rotation, grouping, points, handles
+- [x] Handles of the presets (all of them tried), points of shapes: move, add, take away, lines and curves, smooth and corner, open and closed
+- [x] Connectors: glued to sites, following their shapes, bent as the sides they leave and arrive on ask for
+- [~] Connectors do not go around shapes in their way, only around the two they join
+- [ ] Merging shapes: union, combine, fragment, intersect, subtract
+
+## Looks
+
+- [x] Fill, line, effects, theme style, 3D: only what is new is said, and what the style had is kept when one effect of several changes
+- [x] Another shape with everything else as it is; text box properties: margins, anchor, columns, direction, wrapping, fitting, WordArt's bends
+- [x] Copying the format of a shape onto others, with that of its text
+- [x] Pictures: cropped by handles, to a shape, to proportions, to fill or fit; replaced; reset; opacity and recoloring
+- [x] Alternative text, decorative, title, name, hidden, links and actions
+- [ ] Removing the background of a picture, artistic effects, compressing: these are made by other programs and kept
+
+## Tables
+
+- [x] Rows and columns: insert, delete, move, also where cells are merged across them; widths, heights, all the same
+- [x] Merge, split, take apart; whole rows, columns and tables selected with all of every merged cell
+- [x] Fill, borders by side, diagonals, margins, anchor, direction of text; table styles with their options, and clearing
+- [x] Pasting a table from HTML as one
+
+## Text (`core/text/edit` with what slides know)
+
+- [x] All of the common commands. What is in force comes from the shape, layout, master, theme, table style
+- [x] In shapes, cells, notes, over several shapes or cells at once
+- [x] Levels in and out, bullets and numbers on and off as the level has them, larger and smaller in PowerPoint's steps, formatting cleared
+- [x] Fitting after every edit: text that shrinks, shapes that grow, with the connectors that follow
+- [x] Find and replace on slides, in groups, tables and notes, and in layouts and masters if wanted; next and previous
+- [~] Not found: text in SmartArt and charts. SmartArt is written as its files say, so text changed in its picture would be lost
+- [ ] SmartArt: its text and layout (ungroup it to edit its shapes)
+
+## Slides
+
+- [x] New from a layout with its placeholders, the layout that comes after a title slide; duplicate, move, delete, hide, rename
+- [x] Another layout: placeholders go to those of the same kind, then of a like kind; empty ones that have no place go, full ones stay where they were
+- [x] Reset, background of some or all, hiding what the master shows
+- [x] Empty placeholders: prompts are the layout's; pictures, tables and charts go into the first that is for them; a full one that is deleted is empty first
+- [x] Sections: add, rename, remove with or without slides, move, remove all; they follow every move of slides
+- [x] Size of the slides, with contents to fit, to fill or as they are
+- [x] Outline: titles and bullets as text, edited and put back with formatting kept where the letters are; from plain text; a slide split in two and joined
+- [x] Notes, with the notes page made when it is needed
+- [x] Date, footer, number, headers on notes: on some slides, on all, not on title slides
+- [x] Custom shows
+- [x] Comments: on a slide, a shape, a stretch of text; answers, resolved, deleted with their answers; authors
+- [~] Guides and settings of the show are plain properties, with no commands
+- [-] Zooms, summary slides, recording, cameos
+
+## Design
+
+- [x] Colors, fonts, effects or all of a theme, for the masters of some slides or of all
+- [x] Design of another presentation for some slides or all, layouts matched by kind and name
+- [x] Masters: duplicate, remove, rename. Layouts: add, duplicate, remove, rename, move, their placeholders
+- [x] Shapes on masters, layouts, notes and handout masters by the same commands as on slides
+- [-] Designer's suggestions
+
+## Animations and transitions
+
+- [x] The list as PowerPoint shows it, from the tree that files have, and back without touching what stays
+- [x] Add, several at once, by paragraph with its build, at a click, with, after, at a click on another shape; remove, move, time, trigger, delay
+- [x] Copied with shapes and slides, given from one shape to others
+- [~] 19 entrances and exits, 7 emphases, 6 paths, play, pause and stop. The others of PowerPoint's gallery are kept and retimed when a file has them, but cannot be chosen
+- [~] Text by word or letter, charts by series: kept, not chosen
+- [x] Transitions with their options, time, sound and going on by itself; for all slides
+
+## Clipboard
+
+- [x] Slides and shapes with their pictures, files, table styles, layouts, masters, themes, links between slides, comments and authors
+- [x] Into the same presentation, another, one of another size; with the design there or their own
+- [~] Their own design: SmartArt still takes the colors of the theme it comes to
+- [x] Out: PNG, SVG, HTML with pictures in it, plain text
+- [x] In: text as a text box, lists with their levels, HTML with or without its looks, tables, pictures; into a text at the caret
+- [~] Pictures that HTML only links to come along if the application fetches them (`resource`)
+
+## Together
+
+- [x] Two people's random commands, undos and redos come to the same presentation, which `repair` makes valid whatever they did
+- [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
+- [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 20, mostly two empty placeholders for the same place

@@ -6,7 +6,7 @@ import type { Fonts } from '../fonts/fonts.ts';
 import { contentBounds } from './bounds.ts';
 import { simplified } from './gradient.ts';
 import type { Images } from './images.ts';
-import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, multiply, type Page, type Paint, type PathData, type Rect, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
+import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, multiply, type Page, type Paint, type PathData, type Rect, rectPath, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
 import { area, type Attributes, color, type Element, element, lines, matrix, number, numbers } from './svg/element.ts';
 import { effectFilters, pictureFilter } from './svg/filters.ts';
 
@@ -110,7 +110,7 @@ class Writer {
     const units = { gradientUnits: 'userSpaceOnUse' };
     return this.define('gradient', paint.type === 'linear'
       ? element('linearGradient', { ...units, x1: paint.from[0], y1: paint.from[1], x2: paint.to[0], y2: paint.to[1] }, stops)
-      : element('radialGradient', { ...units, cx: paint.center[0], cy: paint.center[1], r: paint.radius, gradientTransform: paint.transform && matrix(paint.transform) }, stops));
+      : element('radialGradient', { ...units, cx: paint.center[0], cy: paint.center[1], r: paint.radius, fx: paint.focus?.[0], fy: paint.focus?.[1], gradientTransform: paint.transform && matrix(paint.transform) }, stops));
   }
 
   // The focus and the four sides around it, each a linear gradient. Within a pattern coordinates start at its corner.
@@ -144,9 +144,10 @@ class Writer {
 
   // ---- text ----
 
-  private text({ x, y, text, font, fill, stroke, width, rtl, spacing, wordSpacing, scale = 1, features }: TextItem): Element {
+  private text({ x, y, text, font, fill, stroke, width, rtl, spacing, wordSpacing, scale = 1, features, language }: TextItem): Element {
     return element('text', {
       x, y,
+      'xml:lang': language,
       'font-family': this.options.fonts?.resolve(font.family) ?? font.family,
       'font-size': font.size,
       'font-weight': font.bold ? 'bold' : undefined,
@@ -179,7 +180,7 @@ class Writer {
       x: bounds.x - (crop.x / crop.width) * bounds.width, y: bounds.y - (crop.y / crop.height) * bounds.height,
       width: bounds.width / crop.width, height: bounds.height / crop.height,
     } : bounds;
-    const clip = crop && { 'clip-path': this.clip([['M', bounds.x, bounds.y], ['L', bounds.x + bounds.width, bounds.y], ['L', bounds.x + bounds.width, bounds.y + bounds.height], ['L', bounds.x, bounds.y + bounds.height], ['Z']]) };
+    const clip = (crop || image?.scene) && { 'clip-path': this.clip(rectPath(bounds)) };
     let content: Element;
     if (image?.scene) {
       const place = multiply(translation(whole.x, whole.y), [whole.width / image.width, 0, 0, whole.height / image.height, 0, 0]);

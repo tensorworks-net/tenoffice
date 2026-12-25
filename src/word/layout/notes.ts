@@ -4,7 +4,7 @@ import type { Note } from '../model.ts';
 import type { Context } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { PageFacts } from './format.ts';
-import type { Cursor, NoteFragment, NotePlace, NoteRest, Rule } from './types.ts';
+import type { Cursor, NoteFragment, NotePlace, NoteRest, StoryFragment } from './types.ts';
 
 export interface NoteReference {
   readonly note: Note;
@@ -24,7 +24,7 @@ export class NoteArea {
   readonly #room: number;                  // the height of the column, which text and notes share
   readonly #pieces: Piece[] = [];
   readonly #continued: boolean;
-  #height = 0;
+  #height = 0;                             // of the line above, the notes and the notice below
 
   constructor(context: Context, facts: PageFacts, width: number, room: number, rests: readonly NoteRest[]) {
     this.#context = context;
@@ -33,7 +33,7 @@ export class NoteArea {
     this.#room = room;
     this.#continued = rests.length > 0;
     // What is left of the notes of the page before comes first. A line of text has to remain possible.
-    for (const { note, place, from } of rests) this.#add({ note, place }, from, room - this.#height - this.#ruleHeight - 12, true);
+    for (const { note, place, from } of rests) this.#add({ note, place }, from, room - this.#height - this.#separator.height - 12, true);
   }
 
   get count(): number { return this.#pieces.length; }
@@ -42,10 +42,10 @@ export class NoteArea {
   // Whether text down to `bottom` and these notes fit. If so, they are in.
   take(notes: readonly NoteReference[], bottom: number, forced: boolean): boolean {
     const before = this.#pieces.length;
+    if (this.#goesOn && !forced) return false; // the page is full, though the lines kept together may leave some room
     if (!notes.length) return forced || bottom + this.#height <= this.#room + 0.05;
-    if (this.#pieces.at(-1)?.flowed.next && !forced) return false;
     for (const reference of notes) {
-      const rule = this.#pieces.length ? 0 : this.#ruleHeight;
+      const rule = this.#pieces.length ? 0 : this.#separator.height;
       if (this.#add(reference, undefined, this.#room - bottom - this.#height - rule, forced)) continue;
       this.back(before);
       return false;
@@ -56,39 +56,44 @@ export class NoteArea {
   back(count: number): void {
     if (this.#pieces.length === count) return;
     this.#pieces.length = count;
-    this.#height = count ? this.#pieces.reduce((sum, { flowed }) => sum + flowed.fragment.height, this.#ruleHeight) : 0;
+    this.#height = count ? this.#pieces.reduce((sum, { flowed }) => sum + flowed.fragment.height, this.#separator.height + (this.#goesOn ? this.#noticeHeight : 0)) : 0;
   }
 
-  get #ruleHeight(): number { return this.#context.noteRule('footnote', this.#continued, this.#width).height; }
+  get #goesOn(): boolean { return this.#pieces.some(({ flowed }) => flowed.next); }
+  get #notice(): StoryFragment | undefined { return this.#context.notice('footnote', this.#width, this.#facts); }
+  get #noticeHeight(): number { return this.#notice?.height ?? 0; }
+  get #separator(): StoryFragment { return this.#context.separator('footnote', this.#continued, this.#width, this.#facts); }
 
   #add(reference: NoteReference, from: Cursor | undefined, height: number, forced: boolean): boolean {
-    const story = this.#context.story(reference.note.content);
-    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width, height: room, spaceAbove: true }, story, from);
+    const story = this.#context.source.note(reference.note, this.#facts.noteNumber(reference.note));
+    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width, height: room, spaceAbove: true, ...(!from && { occupied: true }) }, story, from);
     let flowed = from ? lay(Infinity) : this.#context.cell(story, this.#width, this.#facts);
     if (flowed.bottom > height + 0.05) {
       const first = firstLineHeight(flowed);
       if (first > height + 0.05 && !forced) return false;
-      flowed = lay(Math.max(height, first));
+      flowed = lay(Math.max(height - this.#noticeHeight, first));
+      if (flowed.next && !this.#goesOn) this.#height += this.#noticeHeight;
     }
-    if (!this.#pieces.length) this.#height = this.#ruleHeight;
+    if (!this.#pieces.length) this.#height += this.#separator.height;
     this.#pieces.push({ ...reference, flowed });
     this.#height += flowed.fragment.height;
     return true;
   }
 
   // Everything where it is on the page, from the bottom of the column upwards, or right below the text.
-  settle(x: number, bottom: number): { notes: NoteFragment[]; rule?: Rule; rests: NoteRest[] } {
+  settle(x: number, bottom: number): { readonly notes: readonly NoteFragment[]; readonly separators: readonly StoryFragment[]; readonly rests: readonly NoteRest[] } {
     const notes: NoteFragment[] = [], rests: NoteRest[] = [];
-    if (!this.#pieces.length) return { notes, rests };
-    const { height, ...rule } = this.#context.noteRule('footnote', this.#continued, this.#width);
-    const top = bottom - this.#height;
-    let y = top + height;
+    if (!this.#pieces.length) return { notes, rests, separators: [] };
+    const separator = { ...this.#separator, x, y: bottom - this.#height };
+    let y = separator.y + separator.height;
     for (const { note, place, flowed } of this.#pieces) {
-      notes.push({ note, place, content: { ...flowed.fragment, x, y } });
+      // One whose lines may not be parted there goes to the next page as a whole.
+      if (flowed.fragment.blocks.length) notes.push({ note, place, content: { ...flowed.fragment, x, y } });
       if (flowed.next) rests.push({ note, place, from: flowed.next });
       y += flowed.fragment.height;
     }
-    return { notes, rests, rule: { ...rule.line, x: x + rule.line.x, y: top + rule.line.y } };
+    const notice = rests.length ? this.#notice : undefined;
+    return { notes, rests, separators: [...(notes.length ? [separator] : []), ...(notice ? [{ ...notice, x, y }] : [])] };
   }
 }
 

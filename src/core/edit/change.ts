@@ -1,7 +1,7 @@
 // What people's editors send each other. A change is one step of one person: operations as in document/op.ts, but naming
 // what they touch by identity instead of by place, so that they mean the same wherever they arrive. Plain data.
 import type { DeltaItem, Patch } from '../text/delta.ts';
-import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
+import type { ParagraphProps } from '../text/properties.ts';
 import type { Id, IdRange } from './sequence.ts';
 
 // Names a value in the document: where it was when it came to be, whatever has moved or changed since. It starts from the
@@ -11,11 +11,25 @@ export type ObjectId = string;
 
 export type ChangeOp =
   | { readonly object: ObjectId; readonly key: string; readonly set?: unknown }
-  | { readonly object: ObjectId; readonly after: Id | null; readonly before: Id | null; readonly insert: readonly unknown[] }          // into a list
-  | { readonly object: ObjectId; readonly after: Id | null; readonly before: Id | null; readonly write: readonly Insertion[] }          // into text
+  | Gap & { readonly insert: readonly unknown[] }      // into a list
+  | Gap & { readonly write: readonly Insertion[] }     // into text
+  | Gap & { readonly add: number }                     // rows or columns, which have nothing in them yet
+  | Gap & { readonly move: readonly IdRange[] }        // elements of the same list
   | { readonly object: ObjectId; readonly delete: readonly IdRange[] }
-  | { readonly object: ObjectId; readonly format: readonly [from: Id, to: Id]; readonly props?: Patch<CharacterProps>; readonly paragraph?: Patch<ParagraphProps> }
+  | { readonly object: ObjectId; readonly format: readonly [from: Id, to: Id]; readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps> }
+  | { readonly object: ObjectId; readonly cells: readonly CellChange[] }
   | { readonly undo: number; readonly off: boolean };  // a change of the same client, by seq: switched off, or on again
+
+// Two neighbors in a sequence, null at its ends.
+interface Gap {
+  readonly object: ObjectId;
+  readonly after: Id | null;
+  readonly before: Id | null;
+}
+
+// A cell of a grid by its row and column, and what is new about it: each of the parts it is made of (for a sheet its
+// content and the properties of its format) is a value for itself. Null takes one away.
+export type CellChange = readonly [row: Id, column: Id, parts: Readonly<Record<string, unknown>>];
 
 export type Insertion = Extract<DeltaItem, { insert: unknown }>;
 
@@ -33,8 +47,15 @@ export type Version = Readonly<Record<number, number>>;
 export const insertionLength = (items: readonly Insertion[]): number =>
   items.reduce((sum, { insert }) => sum + (typeof insert === 'string' ? insert.length : 1), 0);
 
-// How many counters an operation takes: one for each element it brings in, so that each has its id.
-export const opLength = (op: ChangeOp): number => ('insert' in op ? op.insert.length : 'write' in op ? insertionLength(op.write) : 1);
+// How many counters an operation takes: one for each element it brings in, or place it moves one to, so that each has its id.
+export function opLength(op: ChangeOp): number {
+  if ('insert' in op) return op.insert.length;
+  if ('write' in op) return insertionLength(op.write);
+  if ('add' in op) return op.add;
+  return 'move' in op ? idCount(op.move) : 1;
+}
+
+export const idCount = (ranges: readonly IdRange[]): number => ranges.reduce((sum, [, , length]) => sum + length, 0);
 
 // ---- object ids ----
 

@@ -8,9 +8,12 @@ const FILE_HEADER = 14;
 
 export type Color = readonly [red: number, green: number, blue: number];
 
+export const BLACK_AND_WHITE: readonly [Color, Color] = [[0, 0, 0], [255, 255, 255]];
+
 export interface DibOptions {
   readonly palette?: readonly Color[];     // what the numbers in the color table refer to, where they do
-  readonly mono?: readonly [Color, Color]; // instead of the color table: what 0 and 1 stand for
+  readonly mono?: readonly [Color, Color]; // what 0 and 1 stand for, whatever the color table says
+  readonly tableless?: boolean;            // there is no color table
   readonly alpha?: boolean;                // the fourth byte of 32 bits is alpha, and multiplied in
   readonly rows?: number;                  // that are there, if not all that the header announces
 }
@@ -31,8 +34,9 @@ export const isBmp = (data: Uint8Array): boolean => data[0] === 0x42 && data[1] 
 export function readBmp(data: Uint8Array, options?: DibOptions): Dib {
   const bits = new Reader(data, 10).u32();
   const dib = readDib(data.subarray(FILE_HEADER), undefined, options);
-  // Some writers leave the offset out, or let it point into the header.
-  return bits > FILE_HEADER && bits < data.length ? readDib(data.subarray(FILE_HEADER), data.subarray(bits), options) : dib;
+  // Some writers leave the offset out, or let it point into the header. Into the color table is fine: then that is shorter.
+  const least = dib.depth > 8 ? FILE_HEADER + dib.end : FILE_HEADER + 1;
+  return bits >= least && bits < data.length ? readDib(data.subarray(FILE_HEADER), data.subarray(bits), options) : dib;
 }
 
 // `bits` are where the header ends if they are not given.
@@ -57,9 +61,8 @@ export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions
   }
 
   const table: Color[] = [];
-  const entries = depth <= 8 ? Math.min(used || 1 << depth, 256) : compression === RGB || used <= 256 ? used : 0;
-  if (options.mono && depth === 1) table.push(...options.mono);
-  else {
+  const entries = !depth ? 0 : depth <= 8 ? Math.min(used || 1 << depth, 256) : compression === RGB || used <= 256 ? used : 0;
+  if (!options.tableless) {
     const colors = new Reader(data, Math.min(at, data.length)), step = options.palette ? 2 : core ? 3 : 4;
     for (let i = 0; i < entries && colors.left >= step; i++) {
       if (options.palette) { table.push(options.palette[colors.u16()] ?? [0, 0, 0]); continue; }
@@ -69,6 +72,7 @@ export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions
     }
     at += entries * step;
   }
+  if (options.mono && depth === 1) table.splice(0, 2, ...options.mono);
 
   const height = options.rows ?? Math.abs(signedHeight);
   const body = bits ?? data.subarray(Math.min(at, data.length));
@@ -81,7 +85,7 @@ export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions
     end: at,
     decode() {
       if (compression === JPEG || compression === PNG) return body;
-      const raster = createRaster(width, height);
+      const raster = createRaster(width, height, body.length);
       const topDown = signedHeight < 0;
       if (compression === RLE8 || compression === RLE4) runs(raster, body, compression === RLE4, table);
       else if (depth === 1 || depth === 2 || depth === 4 || depth === 8) indexed(raster, body, depth, table, topDown);

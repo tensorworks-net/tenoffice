@@ -1,10 +1,10 @@
 // What the flow has to know about each block of a text, with all styles applied: made by `source.ts`, used everywhere
 // else in the layout.
 import type { Paint } from '../../core/paint/scene.ts';
-import type { LayoutParagraph } from '../../core/text/layout.ts';
+import type { LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableProps } from '../model.ts';
+import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
 export interface Story {
@@ -32,6 +32,7 @@ export interface ParagraphFormat {
   readonly shading?: Paint;
   readonly frame?: FrameProps;
   readonly floats: readonly { readonly offset: number; readonly drawing: InlineDrawing }[];
+  readonly clears: readonly { readonly offset: number; readonly side: ClearingBreak['side'] }[]; // line breaks after which the text goes on below what floats
   readonly notes: readonly { readonly offset: number; readonly note: Note }[];
   readonly changed?: boolean;              // has tracked changes: there is a bar beside its lines
 }
@@ -75,7 +76,15 @@ export interface PageFacts {
   readonly pages: number | undefined;      // unknown until all have been laid out
   readonly section: number;
   readonly sectionPages: number | undefined;
-  readonly noteNumber?: (note: Note) => string; // where notes are counted anew on every page
+  readonly styled?: ((style: string, last: boolean, number: boolean) => string | undefined) | undefined; // in headers: the text on this page, or before it, in a style (or its number)
+  noteNumber(note: Note): string;
+  readonly notesByPage: boolean;           // which depends on the page, for they are counted anew on each
+  sizeOf(object: WordEmbed, style: TextStyle, width: number): Extents | undefined; // of one that takes room in the line
+}
+export interface Extents {
+  readonly width: number;
+  readonly ascent: number;
+  readonly descent: number;
 }
 export interface PageNumber {
   readonly value: number;

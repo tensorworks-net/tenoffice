@@ -1,0 +1,86 @@
+// The text of a diagram's box: what its points say, at the sizes the layout found, with the spacing, bullets and
+// indents that PowerPoint gives it. The numbers are those in the drawings it wrote.
+import type { Frame, Shape, TextBody } from '../model.ts';
+import type { DrawingEnvironment } from '../paint/environment.ts';
+import { textLayout } from '../paint/text.ts';
+import type { ReadContext } from '../ooxml/context.ts';
+import { readText } from '../ooxml/text.ts';
+import { child } from '../../package/xml.ts';
+import type { ParagraphProps } from '../../text/properties.ts';
+import { isParagraph, type Paragraph, type RichText } from '../../text/text.ts';
+import type { Box } from './boxes.ts';
+import { depthOf, type Point } from './data.ts';
+
+export interface BoxText {
+  readonly paragraphs: readonly { readonly paragraph: Paragraph; readonly level: number }[]; // 0 for what the box is about, then what is below it
+  readonly nested: boolean;                // both are there
+  readonly body: TextBody;                 // set by hand
+}
+
+export function readBoxText({ texts, point }: Box, context: ReadContext): BoxText | undefined {
+  const said = texts.map((one) => ({ one, element: child(one.element, 'dgm:t') })).flatMap(({ one, element }) => (element ? [{ one, ...readText(element, context) }] : []));
+  if (!said.some(({ text }) => text.blocks.some((block) => isParagraph(block) && block.content.length))) return undefined;
+  const top = Math.min(...said.map(({ one }) => depthOf(one))), own = said.some(({ one }) => one === point || !isBelow(one, point));
+  const paragraphs = said.flatMap(({ one, text }) => text.blocks.filter(isParagraph).map((paragraph) => ({ paragraph, level: depthOf(one) - top + (own ? 0 : 1) })));
+  return { paragraphs, nested: own && paragraphs.some(({ level }) => level > 0), body: said[0]!.body };
+}
+
+const isBelow = (point: Point, of: Point): boolean => { for (let at = point.parent; at; at = at.parent) if (at === of) return true; return false; };
+
+export interface Sizes {
+  readonly primary: number;
+  readonly secondary: number;
+}
+
+const SECONDARY = 0.78;                    // of the primary size, where the definition says nothing
+export function sizesOf({ values }: Box, { nested }: BoxText): Sizes {
+  const primary = Math.round(values.get('primFontSz') ?? values.get('secFontSz') ?? 65), secondary = values.get('secFontSz');
+  return { primary, secondary: Math.max(1, Math.round(secondary ?? (nested ? primary * SECONDARY : primary))) };
+}
+
+// Bullets hang by 4.5 points for each of these sizes that the text has reached.
+const HANGS = [0, 12, 16, 20, 28];
+const hang = (size: number): number => 4.5 * HANGS.filter((from) => size >= from).length;
+
+const ALIGN: Readonly<Record<string, ParagraphProps['align']>> = { l: 'start', ctr: 'center', r: 'end' };
+const ANCHOR: Readonly<Record<string, TextBody['anchor']>> = { t: 'top', mid: 'center', b: 'bottom' };
+
+export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly text: RichText; readonly body: TextBody } {
+  const { parameters: { stBulletLvl = '2', parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values, written } = box;
+  const below = text.paragraphs.some(({ level }) => level > 0), bulleted = Number(stBulletLvl) || 2, own = ['1', 'true'].includes(written?.settings['custT'] ?? '');
+  const blocks = text.paragraphs.map(({ paragraph, level }): Paragraph => {
+    const size = level > 0 ? sizes.secondary : sizes.primary, bullet = level > 0 && level + (text.nested ? 1 : 0) >= bulleted, by = hang(size);
+    const props: ParagraphProps = {
+      align: ALIGN[below ? shpTxLTRAlignCh : parTxLTRAlign] ?? 'start',
+      indentStart: bullet ? level * by : 0, indentFirst: bullet ? -by : 0, bullet: bullet ? { type: 'character', text: '•' } : { type: 'none' },
+      lineSpacing: { multiple: (Number(level > 0 ? lnSpCh : lnSpPar) || 90) / 100 }, spaceBefore: 0, spaceAfter: { lines: (Number(level > 0 ? lnSpAfChP : lnSpAfParP) || 0) / 100 },
+      ...paragraph.props,
+    };
+    const sized = <T extends { readonly size?: number } | undefined>(character: T) => (own && character?.size ? character : { ...character, size });
+    return { ...paragraph, props, content: paragraph.content.map((inline) => ({ ...inline, props: sized(inline.props) })), mark: sized(paragraph.mark) };
+  });
+  const margin = (name: string): number | undefined => values.get(name), middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
+  const [insetLeft = 0, insetTop = 0, insetRight = 0, insetBottom = 0] = ['lMarg', 'tMarg', 'rMarg', 'bMarg'].map(margin);
+  return { text: { blocks }, body: { insetLeft, insetTop, insetRight, insetBottom, anchor: ANCHOR[below ? txAnchorVertCh : txAnchorVert] ?? 'center', ...(middle && { anchorCenter: true }), ...text.body } };
+}
+
+// ---- measuring ----
+
+const TALL = 1e5;
+
+// How high the text is at these sizes in a shape as wide as this, with the margins.
+export function heightOf(shape: Shape, width: number, environment: DrawingEnvironment): number {
+  const { insetTop = 0, insetBottom = 0 } = shape.body ?? {}, frame: Frame = { x: 0, y: 0, width, height: TALL };
+  return (textLayout({ ...shape, body: { ...shape.body, anchor: 'top' } }, environment, frame)?.block.height ?? 0) + insetTop + insetBottom;
+}
+
+// The width of the longest word, which is not to be broken.
+export function widestWord(shape: Shape, environment: DrawingEnvironment): number {
+  const words = (shape.text?.blocks ?? []).filter(isParagraph).flatMap((paragraph) => paragraph.content.flatMap((inline) => (inline.text ?? '').split(/[\s-]+/).filter(Boolean)
+    .map((text): Paragraph => ({ ...paragraph, props: { ...paragraph.props, indentFirst: 0 }, content: [{ ...inline, text }] }))));
+  if (!words.length) return 0;
+  const layout = textLayout({ ...shape, text: { blocks: words }, body: { ...shape.body, wrap: false } }, environment, { x: 0, y: 0, width: TALL, height: TALL });
+  let widest = 0;
+  for (const { lines } of layout?.block.parts ?? []) for (const line of lines) widest = Math.max(widest, line.width);
+  return widest;
+}

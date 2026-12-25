@@ -1,0 +1,47 @@
+// How the presentation is shown (SlideShowDocInfoAtom, MS-PPT 2.6.1), and the shows made of some of its slides (2.6.2).
+import { bytes, concat, findRecord, readUtf16, records, utf16, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
+import type { ColorContext } from '../../core/color.ts';
+import type { CustomShow, ShowSettings } from '../model.ts';
+import { T } from './names.ts';
+import { stringAt } from './tags.ts';
+import { readIndexedColor, writeIndexedColor } from './text-style.ts';
+
+const FLAGS = { auto: 1, still: 2, range: 4, named: 8, window: 0x10, kiosk: 0x20, silent: 0x40, loop: 0x80, noScrollbar: 0x100 } as const;
+const NAME = 64, MANUAL = 1;
+
+export function readShow(list: readonly OleRecord[], shows: readonly CustomShow[]): ShowSettings | undefined {
+  const data = findRecord(list, T.SlideShowDocInfoAtom)?.data;
+  if (!data || data.length < 78) return undefined;
+  const view = new DataView(data.buffer, data.byteOffset), flags = view.getUint16(12 + NAME, true), has = (flag: number): boolean => (flags & flag) !== 0;
+  const penColor = readIndexedColor(view.getUint32(0, true)), restart = view.getUint32(4, true), named = shows.find(({ name }) => name === readUtf16(data.subarray(12, 12 + NAME)));
+  return {
+    type: has(FLAGS.kiosk) ? 'kiosk' : has(FLAGS.window) ? 'window' : 'presenter', ...(has(FLAGS.kiosk) && restart > 0 && { restartAfter: restart / 1000 }),
+    ...(has(FLAGS.window) && has(FLAGS.noScrollbar) && { scrollbar: false }), ...(has(FLAGS.loop) && { loop: true }), narration: !has(FLAGS.silent),
+    ...(has(FLAGS.still) && { animation: false }), ...(!has(FLAGS.auto) && { useTimings: false }),
+    ...(has(FLAGS.named) && named ? { slides: { show: named.id } } : has(FLAGS.range) ? { slides: { from: view.getInt16(8, true), to: view.getInt16(10, true) } } : {}),
+    ...(penColor && { penColor }),
+  };
+}
+
+export function writeShow(show: ShowSettings, shows: readonly CustomShow[], colors: ColorContext): Uint8Array {
+  const { type, slides, restartAfter = 300, penColor } = show, range = slides && 'from' in slides ? slides : undefined, named = slides && 'show' in slides ? shows.find(({ id }) => id === slides.show) : undefined;
+  const flags = (show.useTimings === false ? 0 : FLAGS.auto) | (show.animation === false ? FLAGS.still : 0) | (range ? FLAGS.range : 0) | (named ? FLAGS.named : 0) | (type === 'window' ? FLAGS.window : 0)
+    | (type === 'kiosk' ? FLAGS.kiosk : 0) | (show.narration ? 0 : FLAGS.silent) | (show.loop || type === 'kiosk' ? FLAGS.loop : 0) | (type === 'window' && show.scrollbar === false ? FLAGS.noScrollbar : 0);
+  const name = new Uint8Array(NAME);
+  name.set(utf16((named?.name ?? '').slice(0, NAME / 2 - 1)));
+  return writeRecord(T.SlideShowDocInfoAtom, concat([
+    writeIndexedColor(penColor, colors), bytes('u4 i2', type === 'kiosk' ? Math.round(restartAfter * 1000) : 0, range?.from ?? 0, range?.to ?? 0), name, bytes('u2', flags, 0),
+  ]), { version: MANUAL });
+}
+
+export function readCustomShows(list: readonly OleRecord[], slide: (id: number) => string | undefined): CustomShow[] {
+  const container = findRecord(list, T.NamedShows);
+  return (container ? records(container) : []).filter(({ type }) => type === T.NamedShow).map((record, i) => {
+    const parts = records(record), data = findRecord(parts, T.NamedShowSlides)?.data ?? new Uint8Array(), view = new DataView(data.buffer, data.byteOffset);
+    const slides = Array.from({ length: data.length >> 2 }, (_, at) => slide(view.getUint32(at * 4, true)));
+    return { id: String(i), name: stringAt(parts, 0) ?? '', slides: slides.filter((id) => id !== undefined) };
+  });
+}
+
+export const writeCustomShows = (shows: readonly CustomShow[], slide: (id: string) => number | undefined): Uint8Array => writeContainer(T.NamedShows, shows.map(({ name, slides }) =>
+  writeContainer(T.NamedShow, [writeRecord(T.String, utf16(name)), writeRecord(T.NamedShowSlides, bytes('u4', ...slides.map(slide).filter((id) => id !== undefined)))])));

@@ -40,6 +40,14 @@ test('what the model does not have is kept, what was counted is not', () => {
   expect(again(properties)).toEqual(properties);
 });
 
+test('what is kept comes back in one order, wherever the template was', () => {
+  const properties = read('<meta:editing-duration>PT3M</meta:editing-duration><meta:template xlink:title="T" xlink:href="../t.ott"/>');
+  expect(readOdfProperties(writeOdfProperties(properties))).toEqual(properties);
+  const untitled = read('<meta:template xlink:title="" xlink:href="Normal.dotm"/>');
+  expect(readOdfProperties(writeOdfProperties(untitled))).toEqual(untitled);
+  expect(untitled.extra).toContain('Normal.dotm');
+});
+
 test('a template keeps its address until it is another', () => {
   const properties = read('<meta:template xlink:type="simple" xlink:title="T" xlink:href="../t.ott"/>');
   expect(properties.template).toBe('T');

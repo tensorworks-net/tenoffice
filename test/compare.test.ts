@@ -1,8 +1,12 @@
 // The measures that tell how right a rendering is have to be right themselves.
 import { expect, test } from 'vitest';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
+import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { scoreOf } from '../tools/compare/measure.ts';
+import { varied } from '../tools/compare/sample.ts';
+import { wordsOf } from '../tools/compare/scene-words.ts';
 import { compareWords, matchWords, type Word } from '../tools/compare/words.ts';
+import { canvas, fonts } from '../tools/environment.ts';
 
 // Words of 30 points, ten to a line of 12 points, fifty lines to a page, in no order that repeats itself.
 const PROSE = 'the quick brown fox jumps over the lazy dog and the cat sat on the mat while the rain in Spain fell mainly on the plain'.split(' ');
@@ -28,6 +32,16 @@ test('words are recognized when blocks of them come in another order', () => {
   expect(result.line).toBeGreaterThan(0.98);
 });
 
+test('only the same words are matched, also in a list of few', () => {
+  const [a, b, c] = words(3).map((word, i) => ({ ...word, text: ['March', '2013', '1'][i]! }));
+  expect(matchWords([a!, b!, c!], [c!, a!, b!].map((word) => ({ ...word, x: word.x + 9 })))).toEqual([[0, 1], [1, 2], [2, 0]]);
+});
+
+test('of many equal words those in the same place go together', () => {
+  const theirs = words(100).map((word) => ({ ...word, text: '1' }));
+  expect(compareWords(theirs.toReversed().slice(1), theirs)).toMatchObject({ missing: 1 / 100, p95: 0 });
+});
+
 test('one word that is missing does not shift the others', () => {
   const theirs = words(500), ours = theirs.toSpliced(100, 1);
   const result = compareWords(ours, theirs);
@@ -48,10 +62,21 @@ test('ligatures and invisible characters are the same word', () => {
   expect(matchWords([{ text: 'office', ...at }, { text: 'a\u00adb', ...at }], [{ text: 'oﬃce', ...at }, { text: 'ab', ...at }])).toEqual([[0, 0], [1, 1]]);
 });
 
+test('a Hebrew word is the same with its letters in the order of the page', () => {
+  const [word] = words(1);
+  expect(matchWords([{ ...word!, text: 'שלום' }], [{ ...word!, text: 'םולש' }])).toEqual([[0, 0]]);
+});
+
+test('a word that reaches over the edge of the page is not looked for', () => {
+  const at = (x: number, text: string) => ({ type: 'text', x, y: 50, text, width: 40, font: { family: 'Liberation Sans', size: 10 }, fill: { type: 'solid', color: [0, 0, 0, 1] } }) as const;
+  const found = wordsOf([{ width: 200, height: 100, scene: [at(20, 'inside'), at(180, 'across'), at(300, 'outside')] }], { fonts, context: canvas(1, 1).context });
+  expect(found.map(({ text }) => text)).toEqual(['inside']);
+});
+
 test('matching takes no more than a moment for a long document of the same few words', () => {
-  const start = performance.now();
+  const start = process.cpuUsage();        // not the clock, for the machine may be busy with other things
   matchWords(words(50_000, 11), words(50_000));
-  expect(performance.now() - start).toBeLessThan(3000);
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(3000);
 });
 
 // ---- pictures ----
@@ -78,7 +103,8 @@ test('text in the wrong lines and missing backgrounds are not alike', () => {
   expect(likeness(picture([]), picture(TEXT))).toBeLessThan(0.15);
 });
 
-test('an empty page is like an empty page', () => {
+test('an empty page is like an empty page, and one of nearly the same color', () => {
+  expect(likeness(picture([], [1, 1, 1]), picture([], [0, 0, 0]))).toBe(1);
   expect(likeness(picture([]), picture([]))).toBe(1);
 });
 
@@ -87,4 +113,16 @@ test('an empty page is like an empty page', () => {
 test('a perfect document scores 100, and one with nothing of it 0', () => {
   expect(scoreOf({ pages: 20, expectedPages: 20, looks: [1, 1], text: compareWords(words(1000), words(1000)) })).toBe(100);
   expect(scoreOf({ pages: 0, expectedPages: 20, looks: [0, 0], text: compareWords([], words(1000)) })).toBe(0);
+});
+
+// ---- samples ----
+
+test('a sample is the same each time, and has rare formats and small sources in it', () => {
+  const document = (format: string, source: string, i: number): CorpusDocument => ({ path: `${source}/${i}.${format}`, sha256: ((i * 7919) % 100_003).toString(16).padStart(8, '0') + source + format, size: 1, format, app: 'word', source, license: '', flags: [] });
+  const many = (count: number, format: string, source: string) => Array.from({ length: count }, (_, i) => document(format, source, i));
+  const documents = [...many(9000, 'docx', 'large'), ...many(20, 'docx', 'small'), ...many(100, 'rtf', 'large')];
+  const chosen = varied(documents).slice(0, 40);
+  expect(varied(documents.toReversed()).slice(0, 40)).toEqual(chosen);
+  expect(chosen.filter(({ format }) => format === 'rtf').length).toBeGreaterThanOrEqual(3);
+  expect(chosen.filter(({ source }) => source === 'small').length).toBeGreaterThan(10);
 });

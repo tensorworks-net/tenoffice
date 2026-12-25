@@ -1,0 +1,151 @@
+// Borders and the lines of the grid. Neighbors share an edge and each may have an opinion on it: the heavier one is drawn.
+// Edges that go on from cell to cell become one line, so that dashes run through.
+import type { Item, PathCommand, Scene } from '../../core/paint/scene.ts';
+import type { CellBorder } from '../model.ts';
+import type { Point, Span } from './frame.ts';
+import type { BorderPaint } from './look.ts';
+import { PIXEL } from './sizes.ts';
+
+type Style = CellBorder['style'];
+
+// How heavy each style is, how many pixels wide, and its dashes in pixels.
+const STYLES: Readonly<Record<Style, { readonly rank: number; readonly width: number; readonly dash?: readonly number[] }>> = {
+  none: { rank: 0, width: 0 },
+  hair: { rank: 1, width: 1, dash: [1, 1] },
+  dotted: { rank: 2, width: 1, dash: [2, 2] },
+  dashDotDot: { rank: 3, width: 1, dash: [9, 3, 3, 3, 3, 3] },
+  dashDot: { rank: 4, width: 1, dash: [9, 3, 3, 3] },
+  dashed: { rank: 5, width: 1, dash: [3, 1] },
+  thin: { rank: 6, width: 1 },
+  mediumDashDotDot: { rank: 7, width: 2, dash: [9, 3, 3, 3, 3, 3] },
+  slantDashDot: { rank: 8, width: 2, dash: [11, 1, 5, 1] },
+  mediumDashDot: { rank: 9, width: 2, dash: [9, 3, 3, 3] },
+  mediumDashed: { rank: 10, width: 2, dash: [9, 3] },
+  medium: { rank: 11, width: 2 },
+  double: { rank: 12, width: 3 },
+  thick: { rank: 13, width: 3 },
+};
+
+export const borderWidth = (border: BorderPaint | undefined): number => (border ? STYLES[border.style].width * PIXEL : 0);
+
+export const heavier = (first: BorderPaint | undefined, second: BorderPaint | undefined): BorderPaint | undefined =>
+  (!first || !second ? first ?? second : STYLES[second.style].rank > STYLES[first.style].rank ? second : first);
+
+// Gathers lines, for all of one kind to be painted together.
+export class Lines {
+  readonly #paths = new Map<BorderPaint['paint'], Map<Style, PathCommand[]>>();
+
+  add({ style, paint }: BorderPaint, ...path: readonly PathCommand[]): void {
+    let styles = this.#paths.get(paint);
+    if (!styles) this.#paths.set(paint, (styles = new Map()));
+    const known = styles.get(style);
+    if (known) known.push(...path);
+    else styles.set(style, [...path]);
+  }
+
+  scene(): Scene {
+    const items: (Item & { readonly rank: number })[] = [];
+    for (const [paint, styles] of this.#paths) {
+      for (const [style, path] of styles) {
+        const { rank, width, dash } = STYLES[style];
+        const stroke = { paint, width: (style === 'double' ? 1 : width) * PIXEL, ...(dash && { dash: dash.map((length) => length * PIXEL) }) };
+        items.push({ type: 'path', path, stroke, rank });
+      }
+    }
+    return items.sort((a, b) => a.rank - b.rank).map(({ rank: _, ...item }) => item);
+  }
+}
+
+// What there is on each edge between the cells of a frame. `vertical(r, c)` is on the left of cell c, `horizontal(r, c)`
+// above cell r, both one more than there are cells.
+export interface Edges {
+  vertical(row: number, column: number): BorderPaint | undefined;
+  horizontal(row: number, column: number): BorderPaint | undefined;
+}
+
+// The edges of a list of spans: where each begins, and where the last one ends.
+export const edgesOf = (spans: readonly Span[]): number[] => (spans.length ? [...spans.map(({ start }) => start), spans.at(-1)!.start + spans.at(-1)!.size] : []);
+
+// A thin line lies on the last pixel of the cell before the edge, as the line of the grid does; wider ones around that.
+const centerOf = (edge: number, { style }: BorderPaint, pixel: number, begin: number): number => {
+  const { width } = STYLES[style];
+  return edge === begin ? edge + (width / 2) * pixel : edge - (width === 2 ? 1 : 0.5) * pixel;
+};
+
+// `begins` is where the sheet does: no pixel is before that.
+export function paintBorders(lines: Lines, edges: Edges, xs: readonly number[], ys: readonly number[], pixel: number, begins: Point = { x: 0, y: 0 }): void {
+  const rows = ys.length - 1, columns = xs.length - 1;
+  const { vertical, horizontal } = edges;
+  // Which lines meet at a corner: lines end where the outer side of those across them is.
+  const up = (r: number, c: number) => (r > 0 ? vertical(r - 1, c) : undefined);
+  const down = (r: number, c: number) => (r < rows ? vertical(r, c) : undefined);
+  type Border = BorderPaint | undefined;
+  const before = (r: number, c: number) => (c > 0 ? horizontal(r, c - 1) : undefined);
+  const after = (r: number, c: number) => (c < columns ? horizontal(r, c) : undefined);
+
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c < columns;) {
+      const border = horizontal(r, c), from = c++;
+      if (!border) continue;
+      while (c < columns && horizontal(r, c) === border) c++;
+      const y = centerOf(ys[r]!, border, pixel, begins.y);
+      const end = (at: number, sign: 1 | -1, upper: Border, lower: Border) =>
+        endOf(centerOfEdge(xs[at]!, heavier(upper, lower), pixel, begins.x), sign, border, upper, lower);
+      const [a, a2] = end(from, -1, up(r, from), down(r, from)), [b, b2] = end(c, 1, up(r, c), down(r, c));
+      if (border.style !== 'double') lines.add(border, ['M', a, y], ['L', b, y]);
+      else lines.add(border, ['M', a, y - PIXEL], ['L', b, y - PIXEL], ['M', a2, y + PIXEL], ['L', b2, y + PIXEL]);
+    }
+  }
+  for (let c = 0; c <= columns; c++) {
+    for (let r = 0; r < rows;) {
+      const border = vertical(r, c), from = r++;
+      if (!border) continue;
+      while (r < rows && vertical(r, c) === border) r++;
+      const x = centerOf(xs[c]!, border, pixel, begins.x);
+      const end = (at: number, sign: 1 | -1, left: Border, right: Border) =>
+        endOf(centerOfEdge(ys[at]!, heavier(left, right), pixel, begins.y), sign, border, left, right);
+      const [a, a2] = end(from, -1, before(from, c), after(from, c)), [b, b2] = end(r, 1, before(r, c), after(r, c));
+      if (border.style !== 'double') lines.add(border, ['M', x, a], ['L', x, b]);
+      else lines.add(border, ['M', x - PIXEL, a], ['L', x - PIXEL, b], ['M', x + PIXEL, a2], ['L', x + PIXEL, b2]);
+    }
+  }
+}
+
+const centerOfEdge = (edge: number, across: BorderPaint | undefined, pixel: number, begin: number): number =>
+  (across ? centerOf(edge, across, pixel, begin) : edge - (edge === begin ? 0 : pixel / 2));
+
+// Where a line ends that runs into others, for both lines of a double one: the outer of these goes around the corner, and
+// the inner one stops at the inner one of the line across. `sign` says which way the line leaves its cells.
+function endOf(center: number, sign: 1 | -1, border: BorderPaint, first: BorderPaint | undefined, second: BorderPaint | undefined): readonly [number, number] {
+  const across = heavier(first, second), outer = center + (sign * Math.max(borderWidth(across), PIXEL)) / 2;
+  if (border.style !== 'double' || across?.style !== 'double') return [outer, outer];
+  const inner = center - sign * PIXEL * 0.5;
+  return [first ? inner : outer, second ? inner : outer];
+}
+
+// The lines of the grid, where nothing hides them.
+export interface HiddenEdges {
+  vertical(row: number, column: number): boolean;
+  horizontal(row: number, column: number): boolean;
+}
+
+export function gridPath(xs: readonly number[], ys: readonly number[], pixel: number, hides: HiddenEdges): PathCommand[] {
+  const path: PathCommand[] = [], rows = ys.length - 1, columns = xs.length - 1, back = pixel / 2;
+  for (let c = pixel ? 1 : 0; c <= columns; c++) {
+    for (let r = 0; r < rows;) {
+      if (hides.vertical(r, c)) { r++; continue; }
+      const from = r++;
+      while (r < rows && !hides.vertical(r, c)) r++;
+      path.push(['M', xs[c]! - back, ys[from]!], ['L', xs[c]! - back, ys[r]!]);
+    }
+  }
+  for (let r = pixel ? 1 : 0; r <= rows; r++) {
+    for (let c = 0; c < columns;) {
+      if (hides.horizontal(r, c)) { c++; continue; }
+      const from = c++;
+      while (c < columns && !hides.horizontal(r, c)) c++;
+      path.push(['M', xs[from]!, ys[r]! - back], ['L', xs[c]!, ys[r]! - back]);
+    }
+  }
+  return path;
+}

@@ -1,0 +1,206 @@
+// Text inside shapes and cells: the room it has, how it is anchored, turned and shrunk there, and how far a shape has to
+// grow for it.
+import type { Frame, Shape, TextBody } from '../model.ts';
+import { IDENTITY, invertMatrix, multiply, rectPath, rotation, translation, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
+import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type TextStyle } from '../../text/layout.ts';
+import type { LineSpacing, Spacing } from '../../text/properties.ts';
+import type { RichText } from '../../text/text.ts';
+import { resolveGeometry } from '../geometry/shape.ts';
+import { frameMatrix, isSideways } from '../geometry/transform.ts';
+import type { DrawingEnvironment, TextOwner } from './environment.ts';
+import { resolveLook } from './look.ts';
+
+export interface TextLayout {
+  readonly block: BlockLayout;             // from the top left of the room
+  readonly matrix: Matrix;                 // from there to what the drawing is in
+  readonly room: Rect;                     // what the insets leave, from 0, 0
+}
+
+const SIDE = 7.2, ABOVE = 3.6;             // insets where none are given: a tenth of an inch, and half of that
+const insetsOf = ({ insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE }: TextBody) => ({ left: insetLeft, top: insetTop, right: insetRight, bottom: insetBottom });
+
+const DIRECTIONS: Readonly<Record<string, NonNullable<BlockOptions['direction']>>> = {
+  rotated90: 'down', rotated270: 'up', eastAsian: 'eastAsian', mongolian: 'mongolian', stacked: 'stackedLtr', stackedRtl: 'stacked',
+};
+const ANCHORS: Readonly<Record<string, NonNullable<BlockOptions['align']>>> = { center: 'center', bottom: 'bottom', justify: 'justify', distribute: 'justify' };
+
+// ---- in shapes ----
+
+// The box for the text of a shape, 0, 0 to its size, and the way from there to what the shape is in. Text is never
+// mirrored: in a shape that is flipped upside down it is turned around instead.
+export function textBox({ geometry, body = {}, textFrame }: Shape, frame: Frame, { presets }: DrawingEnvironment): { readonly width: number; readonly height: number; readonly matrix: Matrix } {
+  if (textFrame) return { width: textFrame.width, height: textFrame.height, matrix: frameMatrix(textFrame) };
+  const { x, y, width: shapeWidth, height: shapeHeight, rotation: turned = 0, flipH, flipV } = frame;
+  const rect = resolveGeometry(geometry, shapeWidth, shapeHeight, presets).textRect;
+  const left = flipH ? shapeWidth - rect.x - rect.width : rect.x, top = flipV ? shapeHeight - rect.y - rect.height : rect.y;
+  const swapped = body.upright === true && isSideways(turned); // text that stays upright has the room that is there then
+  const [width, height] = swapped ? [rect.height, rect.width] : [rect.width, rect.height];
+  const own = (body.rotation ?? 0) + (body.upright ? -turned : flipV ? 180 : 0);
+  const placed = translation(left + (rect.width - width) / 2, top + (rect.height - height) / 2);
+  const inShape = own ? multiply(rotation(own, left + rect.width / 2, top + rect.height / 2), placed) : placed;
+  return { width, height, matrix: multiply(translation(x, y), turned ? multiply(rotation(turned, shapeWidth / 2, shapeHeight / 2), inShape) : inShape) };
+}
+
+export function textLayout(shape: Shape, environment: DrawingEnvironment, frame = shape.frame, fit = fitOf(shape.body)): TextLayout | undefined {
+  if (!shape.text || !frame) return undefined;
+  const { width, height, matrix } = textBox(shape, frame, environment);
+  const { text } = resolveLook(shape, environment);
+  return layoutText(shape.text, shape.body ?? {}, { width, height, matrix }, { drawing: shape, defaults: text }, environment, fit);
+}
+
+interface Fit {
+  readonly scale: number;                  // of the letters
+  readonly spacing: number;                // 1 less what is taken off the space between lines
+}
+const fitOf = (body: TextBody | undefined): Fit => (body?.fit?.type === 'text' ? { scale: body.fit.scale ?? 1, spacing: body.fit.spacing ?? 1 } : { scale: 1, spacing: 1 });
+
+export function layoutText(
+  text: RichText, body: TextBody, box: { readonly width: number; readonly height?: number; readonly matrix: Matrix },
+  owner: Omit<TextOwner, 'box'>, environment: DrawingEnvironment, fit: Fit = fitOf(body),
+): TextLayout | undefined {
+  const { left, top, right, bottom } = insetsOf(body);
+  const width = Math.max(1, box.width - left - right), height = box.height === undefined ? undefined : Math.max(0, box.height - top - bottom);
+  const room = { x: 0, y: 0, width, height: height ?? 0 };
+  let paragraphs = environment.paragraphs?.(text, { ...owner, box: room, ...(environment.colors && { colors: environment.colors }) });
+  if (!paragraphs?.length) return undefined;
+  if (fit.scale !== 1 || fit.spacing !== 1) paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit));
+  if (body.wrap === false) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
+
+  const direction = DIRECTIONS[body.direction ?? ''], first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
+  const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
+    fonts: environment.fonts, width, ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
+    ...(direction && { direction }), ...(body.columns && body.columns > 1 && { columns: { count: body.columns, gap: body.columnGap ?? 0 } }),
+  });
+  let block = lay();
+  // Of a text that is cut off one sees the beginning, wherever it is anchored.
+  if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
+  if (body.anchorCenter) block = centered(block, direction ? height ?? 0 : width);
+  return { block, matrix: multiply(box.matrix, translation(left, top + above)), room };
+}
+
+// The text as a whole in the middle, though its lines may start at the left.
+function centered(block: BlockLayout, along: number): BlockLayout {
+  let from = Infinity, to = -Infinity;
+  for (const { x, lines } of block.parts) for (const line of lines) {
+    from = Math.min(from, x + line.x);
+    to = Math.max(to, x + line.x + line.width);
+  }
+  const by = from <= to ? (along - from - to) / 2 : 0;
+  return by ? { ...block, parts: block.parts.map((part) => ({ ...part, x: part.x + by })) } : block;
+}
+
+const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 'clip' || overflow === 'ellipsis';
+
+export function paintText(layout: TextLayout | undefined, body: TextBody = {}): Scene {
+  if (!layout) return [];
+  const items = paintBlock(layout.block);
+  if (!items.length) return [];
+  // "Vertical" is the way the lines go, which in vertical text is across.
+  const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';
+  const [across, down] = isVertical(body) ? [lines, letters] : [letters, lines];
+  const clip = down || across ? rectPath({ x: across ? 0 : -1e5, y: down ? 0 : -1e5, width: across ? width : 2e5, height: down ? height : 2e5 }) : undefined;
+  return [{ type: 'group', items, transform: layout.matrix, ...(clip && { clip }) }];
+}
+
+// ---- fitting text into a shape ----
+
+function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockParagraph {
+  const { scale } = fit;
+  const styles = new Map<TextStyle, TextStyle>();
+  const style = (own: TextStyle): TextStyle => {
+    let smaller = styles.get(own);
+    if (!smaller) {
+      const { sizeComplex, shift, stroke, spacing } = own;
+      styles.set(own, smaller = {
+        ...own, size: own.size * scale,
+        ...(sizeComplex !== undefined && { sizeComplex: sizeComplex * scale }), ...(shift && { shift: { ...shift, raise: shift.raise * scale } }),
+        ...(stroke && { stroke: { ...stroke, width: stroke.width * scale } }), ...(spacing && { spacing: spacing * scale }),
+      });
+    }
+    return smaller;
+  };
+  const inline = (own: LayoutInline): LayoutInline => {
+    if (!('width' in own)) return { ...own, style: style(own.style) };
+    const { scene } = own;
+    return {
+      ...own, style: style(own.style), width: own.width * scale, ascent: own.ascent * scale, descent: own.descent * scale,
+      ...(scene && { scene: [{ type: 'group', items: scene, transform: [scale, 0, 0, scale, 0, 0] }] }),
+    };
+  };
+  const { label, lineSpacing } = paragraph;
+  return {
+    paragraph: {
+      ...paragraph, inlines: paragraph.inlines.map(inline), mark: style(paragraph.mark),
+      ...(label && { label: {
+        ...label, style: style(label.style),
+        ...(label.width !== undefined && { width: label.width * scale }), ...(label.height !== undefined && { height: label.height * scale }),
+      } }),
+      lineSpacing: closer(lineSpacing, fit),
+    },
+    ...(before !== undefined && { before: smallerSpace(before, scale) }),
+    ...(after !== undefined && { after: smallerSpace(after, scale) }),
+  };
+}
+
+const closer = (spacing: LineSpacing | undefined, { scale, spacing: share }: Fit): LineSpacing => {
+  if (spacing && 'exactly' in spacing) return { exactly: spacing.exactly * scale };
+  if (spacing && 'atLeast' in spacing) return { atLeast: spacing.atLeast * scale };
+  return { multiple: Math.max(0.1, (spacing?.multiple ?? 1) - (1 - share)) };
+};
+const smallerSpace = (space: Spacing, scale: number): Spacing => (typeof space === 'number' ? space * scale : space);
+
+// The steps PowerPoint takes until the text fits, by the files it wrote. Titles are only ever made a little smaller.
+const STEPS: readonly Fit[] = [
+  { scale: 1, spacing: 1 }, { scale: 1, spacing: 0.9 }, { scale: 0.925, spacing: 1 }, { scale: 0.925, spacing: 0.9 }, { scale: 0.925, spacing: 0.8 }, { scale: 0.85, spacing: 0.9 },
+  ...[0.85, 0.775, 0.7, 0.625, 0.55, 0.475, 0.4, 0.325, 0.25].map((scale) => ({ scale, spacing: 0.8 })),
+];
+const TITLE_STEPS: readonly Fit[] = [{ scale: 1, spacing: 1 }, { scale: 0.9, spacing: 1 }];
+
+// How much the text has to be shrunk to stay inside its shape: what `body.fit` stores.
+export function shrinkToFit(shape: Shape, environment: DrawingEnvironment, frame = shape.frame): Fit {
+  const steps = /title/i.test(shape.placeholder?.type ?? '') && shape.placeholder?.type !== 'subtitle' ? TITLE_STEPS : STEPS;
+  return steps.find((fit) => {
+    const layout = textLayout(shape, environment, frame, fit);
+    return !layout || needed(shape.body, layout) <= along(shape.body, layout.room.width, layout.room.height) + 0.5;
+  }) ?? steps.at(-1)!;
+}
+
+const isVertical = (body: TextBody | undefined): boolean => DIRECTIONS[body?.direction ?? ''] !== undefined;
+const along = (body: TextBody | undefined, width: number, height: number): number => (isVertical(body) ? width : height); // where lines pile up
+const needed = (body: TextBody | undefined, { block }: Pick<TextLayout, 'block'>): number => along(body, block.width, block.height);
+
+// The frame a shape has to have to take in its text, for shapes that grow with it. It stays where the text is anchored.
+export function grownFrame(shape: Shape, environment: DrawingEnvironment, frame = shape.frame): Frame | undefined {
+  if (!frame) return undefined;
+  const { body } = shape, vertical = isVertical(body);
+  let { width, height } = frame;
+  // The room for text is not all of the shape, and in what way it grows with it is up to the geometry: approach it.
+  for (let i = 0; i < 6; i++) {
+    const layout = textLayout(shape, environment, { ...frame, width, height });
+    if (!layout) return frame;
+    const { room } = layout, across = body?.wrap === false ? naturalWidth(layout) - (vertical ? room.height : room.width) : 0;
+    const down = needed(body, layout) - (vertical ? room.width : room.height);
+    const [byWidth, byHeight] = vertical ? [down, across] : [across, down];
+    if (Math.abs(byWidth) < 0.05 && Math.abs(byHeight) < 0.05) break;
+    width = Math.max(1, width + byWidth);
+    height = Math.max(1, height + byHeight);
+  }
+  const share = body?.anchor === 'center' ? 0.5 : body?.anchor === 'bottom' ? 1 : 0;
+  const [shareX, shareY] = vertical ? [1 - share, 0] : [body?.wrap === false && body.anchorCenter ? 0.5 : 0, share];
+  const moved: Frame = { ...frame, width, height, x: frame.x + (frame.width - width) * shareX, y: frame.y + (frame.height - height) * shareY };
+  if (!frame.rotation) return moved;
+  // A turned shape turns about its new middle: move it back so that the side that was to stay does.
+  const here = frameMatrix(frame), there = frameMatrix(moved), anchorX = frame.width * shareX, anchorY = frame.height * shareY;
+  const point = (matrix: Matrix, x: number, y: number): readonly [number, number] => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
+  const [x1, y1] = point(here, anchorX, anchorY), [x2, y2] = point(there, width * shareX, height * shareY);
+  return { ...moved, x: moved.x + x1 - x2, y: moved.y + y1 - y2 };
+}
+
+function naturalWidth({ block }: TextLayout): number {
+  let widest = 0;
+  for (const { lines } of block.parts) for (const line of lines) widest = Math.max(widest, line.width);
+  return widest;
+}
+
+// From what the drawing is in to the text's room: for carets and clicks.
+export const intoText = ({ matrix }: TextLayout): Matrix => (matrix === IDENTITY ? matrix : invertMatrix(matrix));

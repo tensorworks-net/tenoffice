@@ -1,0 +1,379 @@
+// A workbook that several people edit. Underneath is a replica (core/edit/replica.ts) of the workbook in canonical form,
+// with references that mean the same for everyone (canonical.ts). What the application sees is made from that: the same
+// workbook with its references as they read now. It follows that whoever has the same changes sees the same, and that
+// what a reference lost with a deleted row is there again when the row is.
+//
+// Operations go in and come out in terms of the workbook that is seen, and are translated here. As long as no row,
+// column or sheet has come, gone or got another name, both forms are the same and there is nothing to do.
+import { apply, get, mapPath, type Op, type Path } from '../../core/document/op.ts';
+import { elementId, propertyId, type Change, type ChangeOp, type ObjectId, type Version } from '../../core/edit/change.ts';
+import type { SharedDocument } from '../../core/edit/editor.ts';
+import { Replica, type Anchor, type PlaceIn } from '../../core/edit/replica.ts';
+import { sheetName } from '../create.ts';
+import { Grid, type GridEdit } from '../grid.ts';
+import type { Cell, Sheet, Workbook } from '../model.ts';
+import { axisOf } from './axis.ts';
+import { canonical, leadsElsewhere, LOST, shown, type Axes, type Kind, type Structure, type Where } from './canonical.ts';
+import { grids } from './cells.ts';
+import { textsIn } from './texts.ts';
+
+type Reading = (text: string, kind: Kind, where: Where, path: Path) => string;
+
+const SHEETS: Path = ['sheets'];
+
+export class SharedWorkbook implements SharedDocument<Workbook> {
+  readonly #replica: Replica<Workbook>;    // its document is the canonical one
+  readonly #original: Originals;
+  readonly #moved = new Set<ObjectId>();   // sheets whose rows or columns have come or gone since `#structure` was made
+  #structure: Structure | undefined;       // absent as long as nobody has rearranged anything
+  readonly #axes = new Map<ObjectId, Axes>(); // until the next change
+  #isRearranged = false;
+  #order = 0;                              // the revision of the order of the sheets that `#structure` was made from
+  #shown: Workbook;
+
+  constructor(workbook: Workbook, client?: number) {
+    this.#replica = new Replica(workbook, {
+      ...(client !== undefined && { client }),
+      grids: grids((grid) => this.#moved.add(grid.slice(0, -'/grid'.length))),
+    });
+    this.#original = originalsOf(workbook);
+    this.#shown = workbook;
+  }
+
+  get document(): Workbook {
+    return this.#shown;
+  }
+
+  get version(): Version {
+    return this.#replica.version;
+  }
+
+  get incomplete(): boolean {
+    return this.#replica.incomplete;
+  }
+
+  changes(since?: Version): Change[] {
+    return this.#replica.changes(since);
+  }
+
+  commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
+    const before = this.#shown, done: Op[] = [];
+    try {
+      const { change } = this.#replica.commit(this.#translate(ops, done));
+      return { change, ops: done };
+    } catch (error) {
+      this.#axes.clear();
+      this.#moved.clear();
+      if (this.#structure) this.#structure = this.#look();
+      this.#shown = before;
+      throw error;
+    }
+  }
+
+  toggle(changes: readonly number[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
+    const { change, ops } = this.#replica.toggle(changes, off);
+    return { change, ops: this.#follow(ops) };
+  }
+
+  merge(changes: Iterable<Change>): Op[] {
+    const all = [...changes];
+    // Something may have come and gone again in one go, and what was written in between counts on it.
+    this.#isRearranged ||= all.some(({ ops }) => ops.some(rearranges));
+    return this.#follow(this.#replica.merge(all));
+  }
+
+  // Cells are remembered too: any other text that a place in a sheet has is taken for ranges there.
+  anchor(place: PlaceIn, side?: -1 | 1): Anchor {
+    const anchor = this.#replica.anchor(place, side), sheet = this.#sheetAt(place.path);
+    return { ...anchor, ...mapTexts(place, (text) => this.#canonical(text, 'ranges', { sheet })) };
+  }
+
+  place(anchor: Anchor): PlaceIn | undefined {
+    const place = this.#replica.place(anchor);
+    if (!place) return undefined;
+    const sheet = this.#sheetAt(place.path);
+    return { ...place, ...mapTexts(anchor, (text) => {
+      const now = this.#show(text, 'ranges', { sheet });
+      return now === LOST ? this.#show(text, 'points', { sheet }) : now;
+    }) };
+  }
+
+  // ---- where everything is ----
+
+  // The id of the sheet that a path leads to or into.
+  #sheetAt([first, index]: Path): ObjectId | undefined {
+    if (first !== 'sheets' || typeof index !== 'number') return undefined;
+    return this.#structure ? this.#structure.ids[index] : this.#original.ids[index];
+  }
+
+  #look(): Structure {
+    const replica = this.#replica, original = this.#original, { sheets } = replica.document;
+    const ids = sheets.map((_, i) => replica.identify([...SHEETS, i])), names = uniqueNames(sheets, ids, original);
+    const byName = new Map(names.map((name, i) => [name.toLowerCase(), ids[i]!]));
+    return {
+      ids, names,
+      sheetNamed: (name) => byName.get(name.toLowerCase()),
+      originally: (name) => original.byName.get(name.toLowerCase()),
+      originalName: (sheet) => original.names.get(sheet),
+      position: (sheet) => replica.position(sheet),
+      axes: (sheet) => {
+        let known = this.#axes.get(sheet);
+        if (!known) {
+          const grid = propertyId(sheet, 'grid'), rows = replica.sequence(propertyId(grid, 'rows')), columns = replica.sequence(propertyId(grid, 'columns'));
+          this.#axes.set(sheet, (known = { rows: rows && axisOf(rows), columns: columns && axisOf(columns) }));
+        }
+        return known;
+      },
+    };
+  }
+
+  #canonical(text: string, kind: Kind, where: Where): string {
+    return this.#structure ? canonical(text, kind, where, this.#structure) : text;
+  }
+
+  #show(text: string, kind: Kind, where: Where): string {
+    return this.#structure ? shown(text, kind, where, this.#structure) : text;
+  }
+
+  // ---- in ----
+
+  *#translate(ops: Iterable<Op>, done: Op[]): Generator<Op> {
+    for (const op of ops) {
+      const before = this.#shown;
+      if (isGridOrList(op.path) && 'set' in op) throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
+      if (op.path.length === 1 && op.path[0] === 'sheets' && 'at' in op) {
+        // New sheets are known by the names they come with to their own formulas, so they are brought in for themselves.
+        this.#structure ??= this.#look();
+        if (op.remove) yield { ...op, insert: [] };
+        if (op.insert.length) yield this.#translateSheets({ ...op, remove: 0 });
+      } else yield this.#translateOp(op);
+      done.push(...this.#follow(this.#replica.done()));
+      // Where a condition is has changed, but not what it says: that is said once more, for it counts from there.
+      if (!this.#structure || !('set' in op) || op.path.at(-1) !== 'ranges') continue;
+      const item = op.path.slice(0, -1);
+      for (const { path, text, kind } of textsIn(get(before, item), item)) {
+        if (kind !== 'relative' || get(this.#shown, path) === text) continue;
+        yield this.#translateOp({ path, set: text });
+        done.push(...this.#follow(this.#replica.done()));
+      }
+    }
+  }
+
+  #translateOp(op: Op): Op {
+    if (!this.#structure || 'delta' in op || 'move' in op) return op;
+    const { path } = op, sheet = this.#sheetAt(path);
+    if ('set' in op) return { path, set: this.#canonicalValue(op.set, path, sheet) };
+    if ('at' in op) return { ...op, insert: op.insert.map((item, i) => this.#canonicalValue(item, [...path, op.at + i], sheet, false)) };
+    const edit = op.edit as GridEdit;
+    if (!('cells' in edit)) return op;
+    const seen = get(this.#shown, path) as Grid, own = get(this.#replica.document, path) as Grid;
+    return { path, edit: { cells: edit.cells.map(([row, column, cell]) => {
+      if (!cell || !hasReferences(cell)) return [row, column, cell] as const;
+      const before = seen.cell(row, column), kept = own.cell(row, column);
+      if (before && cell.formula === before.formula && cell.array === before.array && cell.table === before.table) {
+        return [row, column, { ...cell, ...(kept?.formula !== undefined && { formula: kept.formula }), ...(kept?.array && { array: kept.array }), ...(kept?.table && { table: kept.table }) }] as const;
+      }
+      return [row, column, inCell(cell, (text, kind) => this.#canonical(text, kind, { sheet }))] as const;
+    }) } satisfies GridEdit };
+  }
+
+  // What is written as it was seen has not changed, even if something it refers to is missing at the moment. Except that
+  // the same formula means something else if its condition is to be elsewhere.
+  #canonicalValue(value: unknown, path: Path, sheet: ObjectId | undefined, isKnown = true): unknown {
+    const own = this.#replica.document, isSame = (text: string, kind: Kind, { ranges }: Where, at: Path): boolean =>
+      get(this.#shown, at) === text && (kind !== 'relative' || (ranges?.shown === rangesAt(this.#shown, at) && ranges?.canonical === rangesAt(own, at)));
+    return convert(value, path, sheet, rangesAt(this.#shown, path), rangesAt(own, path), (text, kind, where, at) =>
+      isKnown && isSame(text, kind, where, at) ? (get(own, at) as string) : this.#canonical(text, kind, where), 'shown');
+  }
+
+  #translateSheets(op: Extract<Op, { at: number }>): Op {
+    const structure = this.#structure!, { client, clock } = this.#replica;
+    const ids = op.insert.map((_, i) => elementId(propertyId('', 'sheets'), [client, clock + 1 + i]));
+    const names = new Map((op.insert as Sheet[]).map(({ name }, i) => [name.toLowerCase(), ids[i]!]));
+    const withThese: Structure = { ...structure, sheetNamed: (name) => structure.sheetNamed(name) ?? names.get(name.toLowerCase()) };
+    return { ...op, insert: (op.insert as Sheet[]).map((sheet, i) =>
+      convertSheet(sheet, [...op.path, op.at + i], ids[i]!, (text, kind, where) => canonical(text, kind, where, withThese), 'shown')) };
+  }
+
+  // ---- out ----
+
+  // Does to what is shown what was done to the canonical workbook. Returns that as operations.
+  #follow(ops: readonly Op[]): Op[] {
+    this.#axes.clear();
+    // The order may change without an operation: that of a deleted sheet, at which references across several end.
+    const order = this.#replica.sequence('/sheets')?.revision ?? 0;
+    const isRearranged = order !== this.#order || ops.some(({ path }) => path[0] === 'sheets' && (path.length === 1 || (path.length === 3 && path[2] === 'name')));
+    this.#order = order;
+    const moved = new Set(this.#moved);
+    this.#moved.clear();
+    if (isRearranged || moved.size || (this.#isRearranged && !this.#structure)) this.#structure = this.#look();
+    if (!this.#structure) {
+      this.#shown = this.#replica.document;
+      return [...ops];
+    }
+    const done: Op[] = [];
+    const add = (op: Op): void => {
+      done.push(op);
+      this.#shown = apply(this.#shown, op);
+    };
+    const conditions: Path[] = [], after = pathsAfter(ops);
+    for (const [i, op] of ops.entries()) {
+      add(this.#showOp(op, (path) => after(path, i)));
+      if ('set' in op && op.path.at(-1) === 'ranges') conditions.push(after(op.path.slice(0, -1), i) ?? []);
+    }
+    if (isRearranged || moved.size) for (const op of this.#differences(moved)) add(op);
+    else for (const path of conditions) if (path.length) for (const op of this.#textDifferences(path)) add(op);
+    return done;
+  }
+
+  // An operation of several that were done. Its path was right when it was; `after` gives where that is now.
+  #showOp(op: Op, after: (path: Path) => Path | undefined): Op {
+    if ('delta' in op || 'move' in op) return op;
+    const { path } = op, own = this.#replica.document;
+    const sheetAt = (at: Path): ObjectId | undefined => {
+      const now = at.length > 1 ? after(at.slice(0, 2)) : undefined;
+      return now && this.#sheetAt(now);
+    };
+    const reading: Reading = (text, kind, where, at) => (kind === 'title' ? this.#structure!.names[this.#structure!.ids.indexOf(where.sheet!)] ?? text : this.#show(text, kind, where));
+    if ('at' in op && path.length === 1 && path[0] === 'sheets') {
+      return { ...op, insert: (op.insert as Sheet[]).map((sheet, i) => {
+        const id = sheetAt([...path, op.at + i]);
+        return id === undefined ? sheet : convertSheet(sheet, [...path, op.at + i], id, reading, 'canonical');
+      }) };
+    }
+    if (!('edit' in op)) {
+      const now = after(path), sheet = sheetAt(path), ranges = now && rangesAt(own, now);
+      const show = (value: unknown, at: Path): unknown => convert(value, at, sheet, ranges, ranges && this.#show(ranges, 'ranges', { sheet }), reading, 'canonical');
+      return 'set' in op ? { path, set: show(op.set, path) } : { ...op, insert: op.insert.map((item, i) => show(item, [...path, op.at + i])) };
+    }
+    const edit = op.edit as GridEdit, sheet = sheetAt(path);
+    if (!('cells' in edit)) return op;
+    return { path, edit: { cells: edit.cells.map(([row, column, cell]) => [row, column, cell && inCell(cell, (text, kind) => this.#show(text, kind, { sheet }))] as const) } satisfies GridEdit };
+  }
+
+  // What has to be written differently now that things are elsewhere.
+  *#differences(moved: ReadonlySet<ObjectId>): Generator<Op> {
+    yield* this.#textDifferences([]);
+    for (const [i, { grid }] of this.#replica.document.sheets.entries()) {
+      const sheet = this.#structure!.ids[i]!, isMoved = moved.has(sheet), cells: [number, number, Cell][] = [];
+      const seen = this.#shown.sheets[i]!.grid;
+      grid.eachFormula((row, column, own) => {
+        if (!isMoved && !own.table && (own.formula === undefined || !leadsElsewhere(own.formula))) return;
+        const cell = seen.cell(row, column)!;
+        const now = inCell(own, (text, kind) => this.#show(text, kind, { sheet }));
+        if (now.formula !== cell.formula || now.array !== cell.array || !sameTable(now, cell)) cells.push([row, column, now]);
+      });
+      if (cells.length) yield { path: [...SHEETS, i, 'grid'], edit: { cells } satisfies GridEdit };
+    }
+  }
+
+  *#textDifferences(at: Path): Generator<Op> {
+    const own = this.#replica.document, structure = this.#structure!;
+    let ranges: Where['ranges'];
+    for (const { path, text, kind } of textsIn(get(own, at), at)) {
+      const sheet = this.#sheetAt(path);
+      const now = kind === 'title' ? structure.names[path[1] as number]! : this.#show(text, kind, { ...(sheet !== undefined && { sheet }), ...(ranges && { ranges }) });
+      if (kind === 'ranges') ranges = { canonical: text, shown: now };
+      if (now !== get(this.#shown, path)) yield { path, set: now };
+    }
+  }
+}
+
+// ---- the workbook everyone started from ----
+
+interface Originals {
+  readonly ids: readonly ObjectId[];
+  readonly names: ReadonlyMap<ObjectId, string>;
+  readonly byName: ReadonlyMap<string, ObjectId>;
+}
+
+function originalsOf({ sheets }: Workbook): Originals {
+  const ids = sheets.map((_, i) => elementId(propertyId('', 'sheets'), [0, i]));
+  return {
+    ids,
+    names: new Map(sheets.map(({ name }, i) => [ids[i]!, name])),
+    byName: new Map(sheets.map(({ name }, i) => [name.toLowerCase(), ids[i]!])),
+  };
+}
+
+// Two people may give two sheets the same name at once. The one that has been there longer keeps it.
+function uniqueNames(sheets: readonly Sheet[], ids: readonly ObjectId[], { names }: Originals): string[] {
+  const result = sheets.map(({ name }) => name), taken = new Set<string>();
+  const age = (id: ObjectId): readonly number[] => (id.startsWith('@') ? [1, ...id.slice(1).split('.').map(Number).reverse()] : [0, Number(id.slice(id.indexOf('#') + 1))]);
+  const order = ids.map((id, i) => ({ i, age: age(id), isOriginal: names.get(id) === result[i] }))
+    .sort((a, b) => Number(b.isOriginal) - Number(a.isOriginal) || a.age[0]! - b.age[0]! || a.age[1]! - b.age[1]! || (a.age[2] ?? 0) - (b.age[2] ?? 0));
+  for (const { i } of order) {
+    if (taken.has(result[i]!.toLowerCase())) result[i] = sheetName(result[i]!, [...taken]);
+    taken.add(result[i]!.toLowerCase());
+  }
+  return result;
+}
+
+// Whether a change brings rows, columns or sheets in or takes them away, moves them or gives them another name.
+const rearranges = (op: ChangeOp): boolean =>
+  'object' in op && (op.object === '/sheets' || ('key' in op ? op.key === 'name' : !('format' in op) && /\/(rows|columns)$/.test(op.object)));
+
+// ---- values with references in them ----
+
+const isGridOrList = (path: Path): boolean => path[0] === 'sheets' && (path.length === 1 || (path.length === 3 && path[2] === 'grid'));
+
+const hasReferences = (cell: Cell): boolean => cell.formula !== undefined || cell.array !== undefined || cell.table !== undefined;
+
+function inCell(cell: Cell, reading: (text: string, kind: Kind) => string): Cell {
+  const { formula, array, table } = cell;
+  if (!hasReferences(cell)) return cell;
+  return {
+    ...cell,
+    ...(formula !== undefined && { formula: reading(formula, 'formula') }),
+    ...(array !== undefined && { array: reading(array, 'range') }),
+    ...(table && { table: {
+      range: reading(table.range, 'range'),
+      ...(table.rowInput !== undefined && { rowInput: reading(table.rowInput, 'formula') }),
+      ...(table.columnInput !== undefined && { columnInput: reading(table.columnInput, 'formula') }),
+    } }),
+  };
+}
+
+const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean => a?.range === b?.range && a?.rowInput === b?.rowInput && a?.columnInput === b?.columnInput;
+
+// The ranges of the condition that a path leads into.
+function rangesAt(workbook: Workbook, path: Path): string | undefined {
+  if (path[2] !== 'conditions' && path[2] !== 'validations') return undefined;
+  return (get(workbook, path.slice(0, 4)) as { readonly ranges?: string } | undefined)?.ranges;
+}
+
+// A value for a path with its references read the other way. `ranges` are for a part of a condition; `form` is which of the
+// two forms the value is in, and `ranges` first.
+function convert(value: unknown, path: Path, sheet: ObjectId | undefined, ranges: string | undefined, others: string | undefined, reading: Reading, form: 'shown' | 'canonical'): unknown {
+  const pair = (a: string, b: string): Where['ranges'] => (form === 'shown' ? { shown: a, canonical: b } : { canonical: a, shown: b });
+  let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value;
+  for (const { path: at, text, kind } of textsIn(value, path)) {
+    const now = reading(text, kind, { ...(sheet !== undefined && { sheet }), ...(origin && { ranges: origin }) }, at);
+    if (kind === 'ranges') origin = pair(text, now);
+    if (now !== text) result = at.length === path.length ? now : apply(result, { path: at.slice(path.length), set: now });
+  }
+  return result;
+}
+
+function convertSheet(sheet: Sheet, path: Path, id: ObjectId, reading: Reading, form: 'shown' | 'canonical'): unknown {
+  const cells: [number, number, Cell][] = [];
+  sheet.grid.eachFormula((row, column, cell) => {
+    const now = inCell(cell, (text, kind) => reading(text, kind, { sheet: id }, path));
+    if (now.formula !== cell.formula || now.array !== cell.array || !sameTable(now, cell)) cells.push([row, column, now]);
+  });
+  return convert(cells.length ? { ...sheet, grid: sheet.grid.edited({ cells }) } : sheet, path, id, undefined, undefined, reading, form);
+}
+
+// Of several operations that were done one after the other: where what was at a path after one is after all of them.
+function pathsAfter(ops: readonly Op[]): (path: Path, index: number) => Path | undefined {
+  const moving = [...ops.entries()].filter(([, op]) => !('set' in op || 'edit' in op));
+  return (path, index) => {
+    let now: Path | undefined = path;
+    for (const [i, op] of moving) if (now && i > index) now = mapPath(now, op);
+    return now;
+  };
+}
+
+function mapTexts(place: object, reading: (text: string) => string): Record<string, string> {
+  return Object.fromEntries(Object.entries(place).filter(([key, value]) => key !== 'object' && typeof value === 'string').map(([key, value]) => [key, reading(value as string)]));
+}

@@ -1,7 +1,8 @@
 // What Word 2010 added to run properties ([MS-DOCX] 2.6): OpenType features, and text that is filled, outlined and lit
 // like a shape. The latter is DrawingML in a namespace of its own, so it is read and written as DrawingML.
 import type { CharacterProps } from '../../core/text/properties.ts';
-import type { Effects } from '../../core/drawing/model.ts';
+import { equal } from '../../core/equal.ts';
+import type { Effects, Line } from '../../core/drawing/model.ts';
 import { readEffects, writeEffects } from '../../core/drawing/ooxml/effects.ts';
 import { readFill, writeFill } from '../../core/drawing/ooxml/fill.ts';
 import { readLine, writeLine } from '../../core/drawing/ooxml/line.ts';
@@ -42,12 +43,15 @@ const effect = (key: 'glow' | 'outerShadow' | 'reflection', drawing: string): Co
   },
 });
 
+// What the old w:outline means when it is off. Others are outlines of the new kind.
+export const NO_OUTLINE: Line = { fill: { type: 'none' } };
+
 export const TEXT_EFFECTS: Codecs<CharacterProps> = {
   'w14:glow': effect('glow', 'a:glow'),
   'w14:shadow': effect('outerShadow', 'a:outerShdw'),
   'w14:reflection': effect('reflection', 'a:reflection'),
   'w14:textOutline': property('outline', (element, context) => readLine(toDrawing(element, 'a:ln'), context),
-    (outline, name, context) => (outline === true || (outline.fill?.type === 'none' && !outline.width) ? undefined : fromDrawing(writeLine(outline, 'a:ln', context), name))),
+    (outline, name, context) => (outline === true || equal(outline, NO_OUTLINE) ? undefined : fromDrawing(writeLine(outline, 'a:ln', context), name))),
   'w14:textFill': property('fill', (element, context) => readFill(toDrawing(element), context), (fill, name, context) => xml(name, null, fromDrawing(writeFill(fill, context)))),
   'w14:scene3d': null,
   'w14:props3d': null,

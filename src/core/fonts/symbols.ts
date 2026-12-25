@@ -11,11 +11,20 @@ const WEBDINGS = '🕷🕸🕲🕶🏆🎖🖇🗨🗩🗰🗱🌶🎗🙾🙼�
 const DINGBATS = '✁✂✃✄☎✆✇✈✉☛☞✌✍✎✏✐✑✒✓✔✕✖✗✘✙✚✛✜✝✞✟✠✡✢✣✤✥✦✧★✩✪✫✬✭✮✯✰✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿❀❁❂❃❄❅❆❇❈❉❊❋●❍■❏❐❑❒▲▼◆❖◗❘❙❚❛❜❝❞_❨❩❪❫❬❭❮❯❰❱❲❳❴❵___________________❡❢❣❤❥❦❧♣♦♥♠①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉➊➋➌➍➎➏➐➑➒➓➔→↔↕➘➙➚➛➜➝➞➟➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯_➱➲➳➴➵➶➷➸➹➺➻➼➽➾';
 
 const TABLES: Readonly<Record<string, string>> = {
-  symbol: SYMBOL, symbolmt: SYMBOL, 'symbol mt': SYMBOL, wingdings: WINGDINGS, 'wingdings 2': WINGDINGS_2, 'wingdings 3': WINGDINGS_3, webdings: WEBDINGS,
+  symbol: SYMBOL, symbolmt: SYMBOL, 'symbol mt': SYMBOL, wingdings: WINGDINGS, 'wingdings 2': WINGDINGS_2,
+  'wingdings 3': WINGDINGS_3, webdings: WEBDINGS,
   'zapf dingbats': DINGBATS, zapfdingbats: DINGBATS, 'itc zapf dingbats': DINGBATS, 'monotype sorts': DINGBATS,
 };
-// Marlett, the parts of old windows, has few in use.
-const MARLETT: Readonly<Record<string, string>> = { a: '✓', b: '✓', h: '●', i: '●', n: '●', r: '✕', 0: '🗕', 1: '🗖', 2: '🗗', 3: '◀', 4: '▶', 5: '▲', 6: '▼', 8: '▶', t: '▲', u: '▼', w: '◀' };
+// Fonts of which few characters are in use: Marlett, the parts of old windows, and the one of the equation editors.
+const FEW: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  marlett: { a: '✓', b: '✓', h: '●', i: '●', n: '●', r: '✕', 0: '🗕', 1: '🗖', 2: '🗗', 3: '◀', 4: '▶', 5: '▲', 6: '▼', 8: '▶', t: '▲',
+    u: '▼', w: '◀' },
+  'mt extra': {
+    '&': '˙', '(': '⌢', ')': '⌣', '<': '⊲', '>': '⊳', C: '∐', D: 'ƛ', I: '⋂', K: '…', L: '⋯', M: '⋮', N: '⋰', O: '⋱', Q: '∵',
+    U: '⋃',
+    a: '↦', b: '↕', c: '⇕', f: '≻', h: 'ℏ', l: 'ℓ', m: '∓', o: '∘', p: '≺', r: '→', s: '←', t: '↔', v: '⇀', w: '↼',
+  },
+};
 
 // What Windows' Latin character set has at 0x80 to 0x9F, for text that was read as if it were letters.
 const WINDOWS = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ';
@@ -31,7 +40,7 @@ function tableOf(family: string): readonly string[] | undefined {
 
 export const isSymbolFont = (family: string): boolean => {
   const name = family.toLowerCase();
-  return name in TABLES || name === 'marlett';
+  return name in TABLES || name in FEW;
 };
 
 // The character that a symbol font shows for one, or the same one if that is not known.
@@ -44,9 +53,10 @@ export function symbolFor(family: string, char: string): string {
     code = 0x80 + place;
   }
   if (code <= 0x20) return ' ';
-  if (family.toLowerCase() === 'marlett') return MARLETT[String.fromCharCode(code)] ?? char;
+  const few = FEW[family.toLowerCase()];
+  if (few) return few[String.fromCharCode(code)] ?? char;
   const symbol = tableOf(family)?.[code - 0x21];
-  return symbol && symbol !== '_' ? symbol : char;
+  return symbol && (symbol !== '_' || code === 0x5f) ? symbol : char;
 }
 
 export const symbolText = (family: string, text: string): string => Array.from(text, (char) => symbolFor(family, char)).join('');

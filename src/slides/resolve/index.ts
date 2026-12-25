@@ -1,0 +1,169 @@
+// What a slide's shapes look like when everything they do not say themselves has been looked up: a placeholder's place
+// and formatting from the layout and the master, text formatting through the list styles, colors through the color map.
+import type { Drawing, Frame, Group, ListStyle, Placeholder, Shape, ShapeLook, TextBody, TextLevel } from '../../core/drawing/model.ts';
+import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
+import { fontOf } from '../../core/drawing/paint/look.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
+import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { defaultNotesMaster } from '../create.ts';
+import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
+import { remember } from './remember.ts';
+
+// A slide, layout, master or notes page with what it stands on. `slide` is there for a slide and its notes, `notes`
+// only for the notes page, whose master is `notesMaster`.
+export interface Sheet {
+  readonly presentation: Presentation;
+  readonly slide?: Slide;
+  readonly layout?: Layout;
+  readonly master?: Master;
+  readonly notes?: Notes;
+  readonly notesMaster?: NotesMaster;
+  readonly theme: Theme;
+  readonly colorMap: ColorMap;
+}
+
+const withOverride = remember((theme: Theme, override: Partial<Theme> | undefined): Theme => (override ? { ...theme, ...override } : theme));
+const themeOf = ({ themes }: Presentation, id: string | undefined): Theme => themes[id ?? ''] ?? Object.values(themes)[0] ?? OFFICE_THEME;
+
+export const sheetOf = (presentation: Presentation, slide: Slide): Sheet => sheets(slide, presentation);
+const sheets = remember((slide: Slide, presentation: Presentation): Sheet => {
+  const below = presentation.layouts[slide.layout] ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, presentation.masterOrder[0] ?? '');
+  return { ...below, slide, theme: withOverride(below.theme, slide.theme), colorMap: slide.colorMap ?? below.colorMap };
+});
+
+// A layout's own colors hold for the slides that stand on it too.
+export function sheetOfLayout(presentation: Presentation, id: string): Sheet {
+  const layout = presentation.layouts[id], below = sheetOfMaster(presentation, layout?.master ?? '');
+  return layout ? { ...below, layout, theme: withOverride(below.theme, layout.theme), colorMap: layout.colorMap ?? below.colorMap } : below;
+}
+
+export function sheetOfMaster(presentation: Presentation, id: string): Sheet {
+  const master = presentation.masters[id];
+  return { presentation, ...(master && { master }), theme: themeOf(presentation, master?.theme), colorMap: master?.colorMap ?? {} };
+}
+
+const notesMasterFor = remember((presentation: Presentation) => presentation.notesMaster ?? defaultNotesMaster(presentation));
+export function sheetOfNotes(presentation: Presentation, slide: Slide): Sheet {
+  const { notes } = slide, notesMaster = notesMasterFor(presentation);
+  return {
+    presentation, slide, notesMaster, ...(notes && { notes }),
+    theme: withOverride(themeOf(presentation, notesMaster.theme), notes?.theme), colorMap: notes?.colorMap ?? notesMaster.colorMap,
+  };
+}
+
+// ---- placeholders ----
+
+// Kinds between which placeholders pass on what they look like. Whatever is not of these holds content, of any type.
+const KINDS: Readonly<Partial<Record<Placeholder['type'], 'title' | 'date' | 'footer' | 'header' | 'slideNumber' | 'slideImage'>>> = {
+  title: 'title', centeredTitle: 'title', date: 'date', footer: 'footer', header: 'header', slideNumber: 'slideNumber', slideImage: 'slideImage',
+};
+const kindOf = ({ type }: Placeholder): string => KINDS[type] ?? 'content';
+
+// The placeholder of a layout that one on a slide fills: that with its index. There is one title, whatever its index,
+// and dates, footers and numbers go by their type where the index does not help. A slide may have content for which its
+// layout has no place (left over from another layout): that inherits from nothing there.
+export function onLayout(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
+  const kind = kindOf(placeholder), alike = shapes.filter((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
+  const index = placeholder.index ?? 0;
+  if (kind === 'title') return alike[0];
+  const same = alike.find((shape) => (shape.placeholder!.index ?? 0) === index);
+  if (same || kind !== 'content') return same ?? alike[0];
+  return placeholder.index === undefined ? alike.find((shape) => shape.placeholder!.type === placeholder.type) : undefined;
+}
+
+// The placeholder of a master that stands behind one: masters have one of each kind.
+export function onMaster(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
+  const kind = kindOf(placeholder);
+  return shapes.find((shape) => shape.placeholder?.type === placeholder.type) ?? shapes.find((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
+}
+
+// What a drawing on the sheet inherits from, the nearest first.
+export function ancestorsOf({ placeholder }: Drawing, { slide, layout, master, notesMaster }: Sheet): readonly Drawing[] {
+  if (!placeholder) return [];
+  if (notesMaster) return present(onMaster(placeholder, notesMaster.shapes));
+  const onIt = slide && layout ? onLayout(placeholder, layout.shapes) : undefined;
+  return present(onIt, (slide || layout) && master ? onMaster(onIt?.placeholder ?? placeholder, master.shapes) : undefined);
+}
+const present = <T>(...values: readonly (T | undefined)[]): T[] => values.filter((value) => value !== undefined);
+
+export function frameOf(drawing: Drawing, sheet: Sheet): Frame | undefined {
+  return drawing.frame ?? ancestorsOf(drawing, sheet).find(({ frame }) => frame)?.frame;
+}
+
+const merged = <T extends object>(own: T | undefined, inherited: readonly (T | undefined)[]): T | undefined => {
+  const all = present(own, ...inherited);
+  return all.length > 1 ? Object.assign({}, ...all.toReversed()) as T : all[0];
+};
+const shapesIn = (drawings: readonly Drawing[]): Shape[] => drawings.filter((drawing) => drawing.type === 'shape');
+
+export const bodyOf = (shape: Shape, sheet: Sheet): TextBody => merged(shape.body, shapesIn(ancestorsOf(shape, sheet)).map(({ body }) => body)) ?? {};
+
+// The drawing with all that it inherits laid in, apart from the formatting of its text.
+export function resolveDrawing<D extends Drawing>(drawing: D, sheet: Sheet): D {
+  if (drawing.type === 'group') return withChildren(drawing, sheet) as D;
+  const from = ancestorsOf(drawing, sheet);
+  if (!from.length) return drawing;
+  const frame = drawing.frame ?? from.find((other) => other.frame)?.frame, result = frame ? { ...drawing, frame } : drawing;
+  if (drawing.type !== 'shape' && drawing.type !== 'picture') return result;
+  const looks: readonly ShapeLook[] = shapesIn(from), own: ShapeLook = drawing;
+  const first = <K extends keyof ShapeLook>(key: K): Partial<ShapeLook> => {
+    const value = own[key] ?? looks.find((look) => look[key] !== undefined)?.[key];
+    return value === undefined ? {} : { [key]: value };
+  };
+  const line = merged(own.line, looks.map((look) => look.line));
+  return {
+    ...result, ...first('geometry'), ...first('fill'), ...first('effects'), ...first('style'), ...first('scene3d'), ...(line && { line }),
+    ...(drawing.type === 'shape' && { body: bodyOf(drawing, sheet) }),
+  };
+}
+
+// Files have placeholders in groups now and then, though PowerPoint makes none.
+function withChildren(group: Group, sheet: Sheet): Group {
+  const children = group.children.map((child) => resolveDrawing(child, sheet));
+  return children.some((child, i) => child !== group.children[i]) ? { ...group, children } : group;
+}
+
+// ---- text ----
+
+// The list styles that a shape's text takes its formatting from, the weakest first. `defaults` are what the shape's
+// style or the table's says. Text that is in no placeholder follows the presentation's defaults, and that in tables the
+// master's: so say the heights that PowerPoint gave text boxes and rows where the two differ.
+export function stylesOf(drawing: Drawing, sheet: Sheet, defaults: CharacterProps): readonly (ListStyle | undefined)[] {
+  const { presentation: { defaultText }, master, notesMaster } = sheet, { placeholder } = drawing;
+  const own = drawing.type === 'shape' ? drawing.listStyle : undefined;
+  if (drawing.type === 'table') return [defaultText, master?.otherStyle, asListStyle(defaults)];
+  if (!placeholder) return [master?.otherStyle, defaultText, asListStyle(defaults), own];
+  const kind = kindOf(placeholder), below = shapesIn(ancestorsOf(drawing, sheet)).map(({ listStyle }) => listStyle).toReversed();
+  // Titles and contents have a style of their own, and take nothing from the defaults that it does not say.
+  const of = kind === 'title' ? [master?.titleStyle] : kind === 'content' ? [notesMaster ? notesMaster.textStyle : master?.bodyStyle] : [defaultText, master?.otherStyle];
+  return [...of, asListStyle(defaults), ...below, own];
+}
+
+// The formatting of a paragraph with these properties of its own, for toolbars and for editing.
+export function paragraphOf(shape: Shape, props: ParagraphProps, sheet: Sheet): TextLevel {
+  const font = resolveDrawing(shape, sheet).style?.font, level = props.level ?? 0;
+  const styles = stylesOf(shape, sheet, font ? { ...fontOf(font.role), ...(font.color && { color: font.color }) } : {});
+  return { paragraph: cascadeParagraph(styles, level, props), character: cascadeCharacter(styles, level) };
+}
+
+// ---- backgrounds ----
+
+// The slide's own background, or that of what it stands on.
+export const backgroundOf = ({ slide, layout, master, notes, notesMaster }: Sheet): Background | undefined =>
+  (notesMaster ? notes?.background ?? notesMaster.background : slide?.background ?? layout?.background ?? master?.background);
+
+// ---- what is seen ----
+
+// The drawings that a slide shows of its layout and master, from the back to the front: all but the placeholders, which
+// are only patterns for the slide's own.
+export function behind({ slide, layout, master, notes, notesMaster }: Sheet): readonly { readonly of: 'master' | 'layout'; readonly shapes: readonly Drawing[] }[] {
+  const fixed = (shapes: readonly Drawing[] = []): Drawing[] => shapes.filter(({ placeholder }) => !placeholder);
+  if (notesMaster) return notes?.showMasterShapes === false ? [] : [{ of: 'master', shapes: fixed(notesMaster.shapes) }];
+  const above = slide ?? layout;
+  if (!above || above.showMasterShapes === false) return [];
+  return [
+    ...(slide && layout?.showMasterShapes === false ? [] : [{ of: 'master', shapes: fixed(master?.shapes) } as const]),
+    ...(slide && layout ? [{ of: 'layout', shapes: fixed(layout.shapes) } as const] : []),
+  ];
+}

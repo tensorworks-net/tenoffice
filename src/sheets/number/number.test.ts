@@ -1,0 +1,113 @@
+import { expect, test } from 'vitest';
+import { builtinCode, builtinId, formatValue, generalText, isDateCode, localCode, shortDateCode } from './index.ts';
+
+const show = (value: number | string | boolean, code: string, options?: Parameters<typeof formatValue>[2]) => formatValue(value, code, options).text;
+
+test.each([
+  [1234.5, '#,##0.00', '1,234.50'], [0.5, '#,##0.00', '0.50'], [0.5, '#.##', '.5'], [5, '000', '005'], [5, '???', '  5'], [1.005, '0.00', '1.01'], [0.256, '0.0%', '25.6%'],
+  [1234567, '#,##0,', '1,235'], [1234567, '0.0,,"M"', '1.2M'], [12345, '0.0,', '12.3'], [-5, '0', '-5'], [-0.4, '0', '0'], [1e15, '0', '1000000000000000'],
+  [2813308004, '(###) ###-####', '(281) 330-8004'], [5, '0,000', '0,005'], [0.00012, '0.000', '0.000'], [12.345, '#.0000,', '.0123'],
+])('%d as %s is %s', (value, code, text) => {
+  expect(show(value, code)).toBe(text);
+});
+
+test('sections are for positive, negative, zero and text', () => {
+  const code = '0.0;(0.0);"none";"<"@">"';
+  expect([5, -5, 0, 'x'].map((value) => show(value, code))).toEqual(['5.0', '(5.0)', 'none', '<x>']);
+  expect([5, -5, 'x'].map((value) => show(value, '0;@'))).toEqual(['5', '-5', 'x']);
+});
+
+test('conditions pick a section, which stands for the sign only if all its numbers are negative', () => {
+  expect([150, 50, -50].map((value) => show(value, '[>100]"big";[<0]"minus "0;0'))).toEqual(['big', '50', 'minus 50']);
+  expect(show(-5, '[>100]0;0.0')).toBe('-5.0');
+  expect(formatValue(4, '[>5]0;[<3]0').overflow).toBe(true);
+});
+
+test('what a cell needs to draw it: color, room and repeated characters', () => {
+  expect(formatValue(-5, '_(* 0_);[Red]_(* (0)')).toEqual({ text: ' (5)', color: { rgb: 'FF0000' }, pads: [{ at: 0, like: '(' }], fill: { at: 1, text: ' ' } });
+  expect(formatValue(1, '[Color 10]0').color).toEqual({ indexed: 17 });
+});
+
+test.each([
+  [12345.6789, '0.00E+00', '1.23E+04'], [0.00012, '0.0E-0', '1.2E-4'], [12345.6789, '##0.0E+0', '12.3E+3'], [999.96, '##0.0E+0', '1.0E+3'], [0, '0.0E+00', '0.0E+00'],
+])('scientific: %d as %s is %s', (value, code, text) => {
+  expect(show(value, code)).toBe(text);
+});
+
+test.each([
+  [1.5, '# ?/?', '1 1/2'], [0.5, '# ?/?', ' 1/2'], [3, '# ?/?', '3    '], [0, '# ?/?', '0    '], [0.3, '# ?/?', ' 1/3'], [1.25, '# ??/16', '1  4/16'], [2.5, '?/?', '5/2'], [-1.25, '# ?/4', '-1 1/4'],
+  [1, '#\\:#/#', '1'], [0.75, '#\\:#/#', '3/4'], [0.75, '?\\:?/?', '  3/4'], [1, '#\\:#/?', '1    '], [0, '# 0/0', '0/1'], [0.75, '0\\:#/#', '0:3/4'],
+])('fractions: %d as %s is %s', (value, code, text) => {
+  expect(show(value, code)).toBe(text);
+});
+
+test.each([
+  [45292.75, 'yyyy-mm-dd hh:mm', '2024-01-01 18:00'], [45292, 'dddd, mmmm d', 'Monday, January 1'], [45292.75, 'h:mm AM/PM', '6:00 PM'], [45292.75, 'h:mm am/pm', '6:00 PM'], [45292.75, 'h:mm a/p', '6:00 p'], [1.5, '[h]:mm', '36:00'],
+  [60, 'yyyy-mm-dd', '1900-02-29'], [0, 'yyyy-mm-dd', '1900-01-00'], [0.70707, 'hh:mm:ss.000', '16:58:10.848'], [45292, 'mmmmm', 'J'], [0.5, 'mm:ss', '00:00'],
+])('dates: %d as %s is %s', (value, code, text) => {
+  expect(show(value, code)).toBe(text);
+});
+
+test('dates in the 1904 system, where they may be negative', () => {
+  expect(show(0, 'yyyy-mm-dd', { date1904: true })).toBe('1904-01-01');
+  expect(show(-0.5, '[h]:mm', { date1904: true })).toBe('-12:00');
+  expect(formatValue(-1, 'yyyy').overflow).toBe(true);
+});
+
+test('other languages, calendars and digits', () => {
+  expect(show(45356, '[$-407]d. mmmm yyyy')).toBe('5. März 2024');
+  expect(show(45356, '[$-419]d mmmm')).toBe('5 марта');
+  expect(show(43831, '[$-411]ggge"年"')).toBe('令和2年');
+  expect(show(45356, '[$-107041E]yyyy')).toBe('2567');
+  expect(show(123, '[$-D00041E]0')).toBe('๑๒๓');
+  expect(show(1204, '[DBNum1][$-804]General')).toBe('一千二百○四');
+  expect(show(1234.5, '[$€-407] #,##0.00', { locale: 'de-DE' })).toBe('€ 1.234,50');
+});
+
+test('General shows what fits', () => {
+  expect([1234.56789012, 123456789012, 0.000012345678, 0.00001, 1 / 3, -1 / 3, 99999999999.9, 1e100].map((value) => generalText(value)))
+    .toEqual(['1234.56789', '1.23457E+11', '1.23457E-05', '0.00001', '0.333333333', '-0.333333333', '1E+11', '1E+100']);
+  expect([generalText(1234.567, 6), generalText(1234567, 5), generalText(1234567, 4), generalText(0.0001234, 4)]).toEqual(['1234.6', '1E+06', undefined, '0']);
+});
+
+test('logical values and errors do not mind the format', () => {
+  expect(show(true, '0.00')).toBe('TRUE');
+  expect(formatValue({ error: '#N/A' }, '0.00').text).toBe('#N/A');
+});
+
+test('codes that make no sense show something', () => {
+  for (const code of ['', '[', '"', '\\', '*', '_', ';;;', '0/', 'E+', '[$', '/0', ';', '☃', '0E', '[h', '#/#/#', '0.0.0', '@@;0;0;@']) {
+    for (const value of [1.5, -1.5, 0, 'x']) expect(typeof show(value, code)).toBe('string');
+  }
+  expect(show(5, ';;;')).toBe('');
+});
+
+test('formats that files know by number', () => {
+  expect(builtinCode(10)).toBe('0.00%');
+  expect(builtinId('0.00%')).toBe(10);
+  expect(builtinCode(31, 'ja-JP')).toBe('yyyy"年"m"月"d"日"');
+  expect([shortDateCode('de-DE'), shortDateCode('en-GB'), localCode('m/d/yyyy h:mm', 'de-DE'), localCode('0', 'de-DE')]).toEqual(['d.m.yyyy', 'dd/mm/yyyy', 'd.m.yyyy h:mm', '0']);
+});
+
+test('which formats are dates', () => {
+  expect(['m/d/yyyy', '[h]:mm', '[$-409]mmm', '0.00', 'General', '"day"0', '[Red]0', '@'].map(isDateCode)).toEqual([true, true, true, false, false, false, false, false]);
+});
+
+test('true and false go through the section for text', () => {
+  expect(show(true, '0;0;0;"is "@')).toBe('is TRUE');
+  expect(show(false, '0.00')).toBe('FALSE');
+  expect(show(true, ';;;')).toBe('');
+});
+
+test('a unit that is shown in total once is so everywhere', () => {
+  expect(show(3.14159, '[h]" of "h:mm')).toBe('75 of 75:23');
+});
+
+test('m between seconds and hours is minutes, but behind seconds the month', () => {
+  expect(show(45292.75, 's:m:h')).toBe('0:0:18');
+  expect(show(45292.75, 'h:mm:ss m/d/yyyy')).toBe('18:00:00 1/1/2024');
+});
+
+test('a comma before all digits is only a comma', () => {
+  expect(show(1234567, ',0')).toBe(',1234567');
+});

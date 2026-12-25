@@ -1,0 +1,367 @@
+import { describe, expect, test } from 'vitest';
+import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import { solid } from '../../paint/scene.ts';
+import { layoutParagraph, type LayoutInline, type LayoutParagraph, type ParagraphLayout, type TextStyle } from '../layout.ts';
+
+// At size 10 every letter is 5 wide, and a line 10 high.
+const fonts = fixedFonts();
+const style: TextStyle = { font: { latin: 'Test' }, size: 10, fill: solid([0, 0, 0, 1]) };
+const embed = { type: 'x' };
+type Rest = Partial<Omit<LayoutParagraph, 'inlines'>>;
+const para = (content: string | readonly LayoutInline[], rest: Rest = {}): LayoutParagraph =>
+  ({ inlines: typeof content === 'string' ? [{ text: content, style }] : content, mark: style, ...rest });
+const layout = (content: string | readonly LayoutInline[], width = 100, rest: Rest = {}): ParagraphLayout =>
+  layoutParagraph(para(content, rest), { fonts, width });
+const texts = ({ lines }: ParagraphLayout) =>
+  lines.map(({ fragments }) => fragments.map(({ text }) => text ?? '').join('').trimEnd());
+const edges = ({ lines }: ParagraphLayout) => lines.map(({ x, width }) => [x, x + width]);
+const places = (result: ParagraphLayout, line = 0) =>
+  result.lines[line]!.fragments.filter(({ text }) => text?.trim()).map(({ text, x }) => [text!.trimEnd(), x]);
+
+describe('breaking lines', () => {
+  test('words that do not fit go to the next line, spaces hang at the end', () => {
+    const result = layout('one two three four', 40);
+    expect(texts(result)).toEqual(['one two', 'three', 'four']);
+    expect(result.lines.map(({ start, end }) => [start, end])).toEqual([[0, 8], [8, 14], [14, 18]]);
+    expect(result.lines.map(({ top }) => top)).toEqual([0, 10, 20]);
+    expect(result.height).toBe(30);
+    expect(result.lines[2]!.ends).toBe('paragraph');
+  });
+  test('any number of spaces hangs', () => expect(texts(layout('one two          three', 35))).toEqual(['one two', 'three']));
+  test('a word longer than a line is broken anywhere',
+    () => expect(texts(layout('ab abcdefghijk', 25))).toEqual(['ab', 'abcde', 'fghij', 'k']));
+  test('a word of several styles stays together', () => {
+    expect(texts(layout([{ text: 'one tw', style }, { text: 'oo', style: { ...style, bold: true } }], 35))).toEqual(['one',
+      'twoo']);
+  });
+  test('an empty paragraph has one line, as high as its mark', () => {
+    const result = layout([], 100, { mark: { ...style, size: 20 } });
+    expect(result.lines).toHaveLength(1);
+    expect(result.lines[0]).toMatchObject({ start: 0, end: 0, height: 20, ends: 'paragraph' });
+  });
+  test('breaks in the text end a line and say which they are', () => {
+    const result = layout('a\vb\fc\x0ed');
+    expect(result.lines.map(({ ends }) => ends)).toEqual(['line', 'page', 'column', 'paragraph']);
+    expect(result.lines.map(({ start, end }) => [start, end])).toEqual([[0, 2], [2, 4], [4, 6], [6, 7]]);
+  });
+  test('a break at the end leaves an empty line', () => expect(layout('a\v').lines).toHaveLength(2));
+  test('without wrapping there is one line',
+    () => expect(texts(layout('one two three', 20, { wrap: false }))).toEqual(['one two three']));
+  test('a line that does not wrap is aligned in the width it was given, and may stick out on both sides', () => {
+    const [line] = layout('one two', 100, { wrap: false, align: 'center' }).lines;
+    expect(line!.x + line!.width / 2).toBeCloseTo(50);
+    const [long] = layout('one two three', 20, { wrap: false, align: 'center' }).lines;
+    expect(long!.x + long!.width / 2).toBeCloseTo(10);
+  });
+  test('the rest of a paragraph can be laid out in another width', () => {
+    const paragraph = para('one two three four', { indentFirst: 10 });
+    expect(texts(layoutParagraph(paragraph, { fonts, width: 60, from: 8 }))).toEqual(['three four']);
+  });
+  test('an optional hyphen shows only where the line ends', () => {
+    expect(texts(layout('wonder\u00adful', 40))).toEqual(['wonder\u00ad-', 'ful']);
+    expect(layout('wonder\u00adful', 50).lines).toHaveLength(1);
+    // no room for the hyphen after 'a wonder'
+    expect(texts(layout('a wonder\u00adful', 40)).slice(0, 2)).toEqual(['a', 'wonder\u00ad-']);
+  });
+  test('a dictionary divides words', () => {
+    const result = layout('a wonderful day', 45, { hyphenate: (word) => (word === 'wonderful' ? [3, 6] : []) });
+    expect(texts(result)).toEqual(['a wonder-', 'ful day']);
+    expect(result.lines[0]!.end).toBe(8);
+  });
+  test('objects take their room and make the line higher', () => {
+    const result = layout([{ text: 'ab ', style }, { embed, style, width: 30, ascent: 25, descent: 5 }, { text: ' cd', style }],
+      50);
+    expect(result.lines.map(({ height }) => height)).toEqual([30, 10]);
+    expect(result.lines[0]!.fragments.find(({ kind }) => kind === 'object')).toMatchObject({ x: 15, y: 0, width: 30, height: 30,
+      start: 3, end: 4 });
+  });
+  test('objects without room do not divide words',
+    () => expect(texts(layout([{ text: 'one tw', style }, { embed, style }, { text: 'o', style }], 30))).toEqual(['one', 'two']));
+  test('hidden text is counted and not shown', () => {
+    const result = layout([{ text: 'ab', style }, { text: 'XX', style, hidden: true }, { text: 'cd', style }]);
+    expect(result.lines[0]).toMatchObject({ width: 20, end: 6 });
+  });
+  test('text that stands for one object', () => {
+    const result = layout([{ text: 'Page ', style }, { embed, style, shows: '12' }, { text: '.', style }]);
+    expect(places(result)).toEqual([['Page', 0], ['12', 25], ['.', 35]]);
+    expect(result.lines[0]!.end).toBe(7);
+  });
+});
+
+describe('where lines stand', () => {
+  test('indents', () => expect(edges(layout('one two three', 60, { indentStart: 10, indentFirst: 10, indentEnd: 5 }))).toEqual([[20,
+    55], [10, 35]]));
+  test('alignment', () => {
+    expect(edges(layout('one', 100, { align: 'center' }))).toEqual([[42.5, 57.5]]);
+    expect(edges(layout('one', 100, { align: 'end' }))).toEqual([[85, 100]]);
+    expect(edges(layout('one two', 30, { align: 'right' }))).toEqual([[15, 30], [15, 30]]);
+  });
+  test('justified lines stretch their spaces, but not in the last line', () => {
+    const result = layout('a b c d', 28, { align: 'justify' });
+    expect(edges(result)).toEqual([[0, 28], [0, 5]]);
+    expect(result.lines[0]!.fragments[0]).toMatchObject({ text: 'a b c', wordSpacing: 1.5, width: 28 });
+  });
+  test('distributed lines stretch between all letters, the last line too', () => {
+    const result = layout('abc', 25, { align: 'distribute' });
+    expect(edges(result)).toEqual([[0, 25]]);
+    expect(places(result)).toEqual([['ab', 0], ['c', 20]]);
+    expect(result.lines[0]!.fragments[0]!.spacing).toBe(5);
+  });
+  test('East Asian lines stretch between letters', () => {
+    const result = layout('中文字中文', 34, { align: 'justify' });
+    expect(edges(result)).toEqual([[0, 34], [0, 20]]);
+    expect(places(result)).toEqual([['中文', 0], ['字', 24]]);
+  });
+  test('around something in the middle', () => {
+    const region = (top: number) =>
+      (top < 15 ? { spans: [{ x: 0, width: 30 }, { x: 60, width: 40 }] } : { spans: [{ x: 0, width: 100 }] });
+    const result = layoutParagraph(para('one two three four five six'), { fonts, width: 100, region });
+    expect(result.lines.map((line) =>
+      line.fragments.filter(({ text }) => text?.trim()).map(({ text, x }) => [text!.trim(), x]))).toEqual([[['one', 0],
+      ['two', 60]], [['three', 0], ['four', 60]], [['five six', 0]]]);
+  });
+  test('below something that leaves too little room', () => {
+    const region = (top: number) => (top < 20 ? { spans: [{ x: 0, width: 10 }], next: 20 } : { spans: [{ x: 0, width: 100 }] });
+    expect(layoutParagraph(para('one'), { fonts, width: 100, region }).lines[0]!.top).toBe(20);
+  });
+});
+
+describe('tabs', () => {
+  test('regular stops', () => expect(places(layout('a\tb\t\tc', 200, { defaultTabSize: 20 }))).toEqual([['a', 0], ['b', 20],
+    ['c', 60]]));
+  test('stops that are set come first, the regular ones follow after the last', () => {
+    expect(places(layout('a\tb\tc', 200, { defaultTabSize: 20, tabs: [{ at: 50 }] }))).toEqual([['a', 0], ['b', 50], ['c', 60]]);
+  });
+  test('aligned stops', () => {
+    expect(places(layout('a\tbcd', 200, { tabs: [{ at: 100, align: 'end' }] }))).toEqual([['a', 0], ['bcd', 85]]);
+    expect(places(layout('a\tbcd\te', 200, { tabs: [{ at: 100, align: 'center' }, { at: 150 }] }))).toEqual([['a', 0],
+      ['bcd', 92.5], ['e', 150]]);
+    expect(places(layout('\t12.75', 200, { tabs: [{ at: 100, align: 'decimal' }] }))).toEqual([['12.75', 90]]);
+    expect(places(layout('\t12', 200, { tabs: [{ at: 100, align: 'decimal' }] }))).toEqual([['12', 90]]);
+  });
+  test('the hanging indent is a stop',
+    () => expect(places(layout('1\tb', 200, { indentStart: 25, indentFirst: -25 }))).toEqual([['1', 0], ['b', 25]]));
+  test('leaders fill the tab', () => {
+    const result = layout('a\tb', 200, { tabs: [{ at: 50, align: 'end', leader: 'dot' }] });
+    expect(result.lines[0]!.fragments[1]).toMatchObject({ kind: 'tab', x: 5, width: 40, leader: { text: '........', width: 40 } });
+  });
+  test('a tab that an object brings along', () => {
+    expect(places(layout([{ text: 'a', style }, { embed, style, tab: { at: 80, align: 'end' } }, { text: 'bc', style }],
+      200))).toEqual([['a', 0], ['bc', 70]]);
+  });
+});
+
+describe('found by comparing with LibreOffice', () => {
+  test('a tab whose stop is past the edge ends, on a line of its own if need be', () => {
+    for (const align of ['start', 'center', 'end', 'decimal'] as const) {
+      for (const text of ['a\tb', '\tb', '\t\t\tb', 'aaaaaa\tbbbbbb'])
+        expect(layout(text, 30, { tabs: [{ at: 500, align }] }).lines.length).toBeLessThan(8);
+    }
+    expect(texts(layout('a\tb', 30, { tabs: [{ at: 50 }] }))).toEqual(['a', '', 'b']);
+  });
+  test('what ends at a stop may go beyond the indent', () => {
+    expect(places(layout('one\ttwo', 100, { tabs: [{ at: 90, align: 'end' }], indentEnd: 40 }))).toEqual([['one', 0], ['two', 75]]);
+    expect(places(layout('one\ttwo', 100, { tabs: [{ at: 110, align: 'end' }] }))).toEqual([['one', 0], ['two', 95]]);
+  });
+  test('negative indents lead out of the text area', () => {
+    const result = layout('one two three four', 60, { indentStart: -10, indentEnd: -10 });
+    expect(texts(result)).toEqual(['one two three', 'four']);
+    expect(result.lines[0]!.x).toBe(-10);
+  });
+  test('the decimal point is the one of the language', () => {
+    const decimal = (text: string, language: string) =>
+      places(layout([{ text, style: { ...style, language } }], 200, { tabs: [{ at: 100, align: 'decimal' }] }))[0]![1];
+    expect(decimal('\t1,234.5', 'en-US')).toBe(75);
+    expect(decimal('\t1.234,5', 'de-DE')).toBe(75);
+    expect(decimal('\t1,234', 'en-US')).toBe(75);
+    expect(decimal('\t.5', 'en-US')).toBe(100);
+    expect(decimal('\tnone', 'en-US')).toBe(80);
+  });
+  test('tabs take the font of a run that is complex', () => {
+    const complex = { ...style, font: { latin: 'Test', complex: 'Other' }, complex: true };
+    const [line] = layout([{ text: 'a\tb', style: complex }]).lines;
+    expect(line!.fragments.map(({ font }) => font?.family)).toEqual(['Other', 'Other', 'Other']);
+  });
+  test('lines of less than their height keep four fifths above the baseline',
+    () => expect(layout('a', 100, { lineSpacing: { multiple: 0.5 } }).lines[0]).toMatchObject({ height: 5, baseline: 4 }));
+  test('a line on a slide is 1.2 times as high as its letters are large, whatever the font', () => {
+    const tall = { ...fonts, metrics: () => ({ ...fonts.metrics({ family: '', size: 10 }), ascent: 12, descent: 4, lineGap: 3 }) };
+    const compatibility = { lineHeight: 'slides' } as const;
+    expect(layoutParagraph(para('a', { compatibility }), { fonts: tall, width: 100 }).lines[0]).toMatchObject({ height: 12,
+      baseline: 9 });
+    expect(layoutParagraph(para('a'), { fonts: tall, width: 100 }).lines[0]).toMatchObject({ height: 19 });
+  });
+});
+
+describe('between scripts', () => {
+  test('there is room between East Asian letters and Latin ones or digits', () => {
+    const props = { autoSpaceLatin: true, autoSpaceNumbers: true };
+    expect(places(layout('日ab1日', 200, props))).toEqual([['日', 0], ['ab1', 12], ['日', 29]]);
+    expect(places(layout('日1', 200, { autoSpaceLatin: true }))).toEqual([['日', 0], ['1', 10]]);
+    expect(places(layout('日 a、b', 200, props))).toEqual([['日', 0], [' a', 10], ['、', 20], ['b', 30]]);
+  });
+  test('but not where a line is broken', () => {
+    const result = layout('日日ab', 22, { autoSpaceLatin: true });
+    expect(texts(result)).toEqual(['日日', 'ab']);
+    expect(result.lines[1]!.fragments[0]!.x).toBe(0);
+  });
+});
+
+describe('letters of several sizes', () => {
+  const mixed = [{ text: 'a', style }, { text: 'B', style: { ...style, size: 20 } }];
+  const baselines = (verticalAlign: LayoutParagraph['verticalAlign']) =>
+    layout(mixed, 100, { verticalAlign }).lines[0]!.fragments.map(({ baseline }) => baseline);
+  test('stand on the baseline, or are in line at the top, the middle or the bottom', () => {
+    expect(baselines('baseline')).toEqual([16, 16]);
+    expect(baselines('top')).toEqual([8, 16]);
+    expect(baselines('bottom')).toEqual([18, 16]);
+    expect(baselines('center')).toEqual([13, 16]);
+  });
+});
+
+describe('labels', () => {
+  const label = { text: '1.', style };
+  test('text after a label starts at the indent', () => {
+    const result = layout('one two three', 60, { indentStart: 20, indentFirst: -20, label });
+    expect(places(result)).toEqual([['1.', 0], ['one two', 20]]);
+    expect(places(result, 1)).toEqual([['three', 20]]);
+  });
+  test('a wide label pushes the text to the next stop', () => {
+    expect(places(layout('a', 200,
+      { indentStart: 20, indentFirst: -20, defaultTabSize: 36, label: { text: '10.10.', style } }))).toEqual([['10.10.', 0],
+      ['a', 36]]);
+  });
+  test('labels end or are centered where they are asked to', () => {
+    expect(places(layout('a', 200, { indentStart: 20, label: { ...label, align: 'end', follow: 'space' } }))).toEqual([['1.', 10],
+      ['a', 25]]);
+  });
+  test('a label goes with its text when that is centered or at the end', () => {
+    const label = { text: '1.', style },
+      at = (align: 'center' | 'right') => places(layout('ab', 200, { indentStart: 20, indentFirst: -20, align, label }));
+    expect(at('center')).toEqual([['1.', 85], ['ab', 105]]);
+    expect(at('right')).toEqual([['1.', 170], ['ab', 190]]);
+  });
+  test('a label counts nothing in the text',
+    () => expect(layout('ab', 200, { label }).lines[0]).toMatchObject({ start: 0, end: 2 }));
+  test('symbols of a font that is missing', () => {
+    const missing = { ...fonts, resolve: () => 'Other' };
+    const result = layoutParagraph(para('a', { label: { text: '\uf0a7', style: { ...style, font: { latin: 'Wingdings' } } } }),
+      { fonts: missing, width: 100 });
+    expect(result.lines[0]!.fragments[0]!.text).toBe('▪');
+  });
+});
+
+describe('spaces at the end', () => {
+  test('may count for the last line', () => {
+    expect(edges(layout('ab  ', 100, { align: 'end' }))).toEqual([[90, 100]]);
+    expect(places(layout('ab  ', 100, { align: 'end', compatibility: { trailingSpaces: 'count' } }))).toEqual([['ab', 80]]);
+  });
+});
+
+describe('height', () => {
+  const spaced = (lineSpacing: LayoutParagraph['lineSpacing'], gap = 0) => {
+    const { height, baseline } = layoutParagraph(para('a', { lineSpacing }), { fonts: fixedFonts(gap), width: 100 }).lines[0]!;
+    return { height, baseline };
+  };
+  test('the largest font of the line decides', () => {
+    const { lines } = layout([{ text: 'a', style }, { text: 'b', style: { ...style, size: 20 } }]);
+    expect(lines[0]).toMatchObject({ height: 20, baseline: 16 });
+    expect(lines[0]!.fragments.map(({ y, height }) => [y, height])).toEqual([[8, 10], [0, 20]]);
+  });
+  test('exact, at least, multiple', () => {
+    expect(spaced({ exactly: 20 })).toEqual({ height: 20, baseline: 16 });
+    expect(spaced({ atLeast: 15 })).toEqual({ height: 15, baseline: 13 });
+    expect(spaced({ atLeast: 5 })).toEqual({ height: 10, baseline: 8 });
+    expect(spaced({ multiple: 1.5 })).toEqual({ height: 15, baseline: 8 });
+  });
+  test('multiples do not enlarge objects, only what the text needs', () => {
+    const result = layout([{ embed, style, width: 30, ascent: 40, descent: 0 }], 100, { lineSpacing: { multiple: 1.5 } });
+    expect(result.lines[0]!.height).toBe(40 + 5);
+  });
+  test('superscript is smaller and higher', () => {
+    const [, raised] = layout([{ text: 'a', style },
+      { text: 'b', style: { ...style, shift: { raise: 4, scale: 0.5 } } }]).lines[0]!.fragments;
+    expect(raised).toMatchObject({ baseline: 4, width: 2.5, font: { size: 5 } });
+  });
+});
+
+describe('what is shown', () => {
+  test('all capitals, letter for letter',
+    () => expect(texts(layout([{ text: 'Straße', style: { ...style, caps: 'all' } }]))).toEqual(['STRAßE']));
+  test('small capitals are small where there were small letters', () => {
+    const { fragments } = layout([{ text: 'Ab', style: { ...style, caps: 'small' } }]).lines[0]!;
+    expect(fragments.map(({ text, font }) => [text, font!.size])).toEqual([['A', 10], ['B', 8]]);
+  });
+  test('letter spacing and width', () => {
+    expect(layout([{ text: 'abc', style: { ...style, spacing: 1, scale: 2 } }]).lines[0]!.width).toBe(33);
+  });
+  test('each script in its font', () => {
+    const { fragments } = layout([{ text: 'a中א',
+      style: { ...style, font: { latin: 'L', eastAsian: 'E', complex: 'C' } } }]).lines[0]!;
+    expect(fragments.map(({ text, font }) => text! + font!.family)).toEqual(['aL', '中E', 'אC']);
+  });
+});
+
+describe('from right to left', () => {
+  test('words of the other direction are turned', () => {
+    expect(places(layout('ab אבג cd'))).toEqual([['ab', 0], ['אבג', 15], [' cd', 30]]);
+  });
+  test('a paragraph from right to left starts at the right', () => {
+    const result = layout('אב ab', 100, { rtl: true, indentStart: 10 });
+    expect(places(result)).toEqual([['ab', 65], ['אב', 80]]);
+    expect(edges(result)).toEqual([[65, 90]]);
+  });
+  test('its tabs are measured from the right', () => {
+    expect(places(layout('א\tב', 100, { rtl: true, tabs: [{ at: 40 }] }))).toEqual([['ב', 55], ['א', 95]]);
+  });
+  test('spaces at the end hang to the left', () => {
+    expect(edges(layout('אב גד הו', 30, { rtl: true }))).toEqual([[5, 30], [20, 30]]);
+  });
+});
+
+describe('a tab stop beyond the margin', () => {
+  const at = (compatibility: LayoutParagraph['compatibility']) =>
+    texts(layout('ab\tcd ef', 50, { tabs: [{ at: 70 }], compatibility }));
+  test('takes a line of its own', () => expect(at({})).toEqual(['ab', '', 'cd ef']));
+  test('but counts in documents of Word 2010 and before', () => expect(at({ tabsPastMargin: true })).toEqual(['abcd ef']));
+});
+
+describe('East Asian punctuation', () => {
+  const eastAsian = (text: string, width = 100, extra: Partial<LayoutParagraph> = {}) =>
+    layout(text, width, { compressPunctuation: true, ...extra });
+  test('gives up the empty half beside other punctuation', () => {
+    const result = eastAsian('「日」、「本」');
+    expect(places(result)).toEqual([['「日」', 0], ['、', 25], ['「本」', 30]]);
+    expect(result.lines[0]!.width).toBe(60);
+    expect(eastAsian('「日」、「本」', 100, { compressPunctuation: false }).lines[0]!.width).toBe(70);
+  });
+  test('so that more fits', () => {
+    expect(eastAsian('日本「日」「本」', 75).lines).toHaveLength(1);
+    expect(eastAsian('日本「日」「本」', 75, { compressPunctuation: false }).lines).toHaveLength(2);
+  });
+});
+
+describe('justified lines that squeeze their spaces', () => {
+  const words = (width: number, text = 'aaaa bbbb cccc dddd eeee ffff', extra: Partial<LayoutParagraph> = {}) =>
+    layout(text, width, { align: 'justify', compatibility: { shrinkSpaces: true }, ...extra });
+  test('take in a word that almost fits', () => {            // it needs 120
+    const [line] = words(115).lines;
+    expect(line!.end).toBe(25);
+    expect(line!.width).toBeCloseTo(115);
+    expect(line!.fragments[0]).toMatchObject({ wordSpacing: -1.25 });
+  });
+  test('also one of several styles', () => {
+    const [line] = layout([{ text: 'aaaa bbbb cccc dddd ee', style }, { text: 'ee, ffff', style: { ...style, bold: true } }], 120,
+      { align: 'justify', compatibility: { shrinkSpaces: true } }).lines;
+    expect(line!.end).toBe(26);
+    expect(line!.width).toBeCloseTo(120);
+  });
+  test('not if it is too much for them', () => expect(words(114).lines[0]!.end).toBe(20));
+  test('nor if the line needs little to be full without it',
+    () => expect(words(125.5, 'aaaa bbbb cccc dddd eeee f gggg').lines[0]!.end).toBe(25));
+  test('nor in a line that is not justified: the last, or one aligned otherwise', () => {
+    expect(words(115, 'aaaa bbbb cccc dddd eeee').lines[0]!.end).toBe(20);
+    expect(words(115, undefined, { align: 'start' }).lines[0]!.end).toBe(20);
+    expect(words(115, undefined, { compatibility: {} }).lines[0]!.end).toBe(20);
+  });
+});

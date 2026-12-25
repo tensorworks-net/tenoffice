@@ -1,0 +1,75 @@
+// Draws charts. `layoutChart` gives the scene with what its parts were drawn for (elements.ts), `paintChart` only the
+// scene, which is what frames in documents want.
+import { rectPath, type Item, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
+import type { Chart, PlotType } from '../model.ts';
+import { arrange, plainPlotArea } from './arrange.ts';
+import { automatic, modern } from './automatic.ts';
+import { isContour } from './axes.ts';
+import { drawCartesian, isCartesian } from './cartesian.ts';
+import { drawCube, isCube } from './cube-plots.ts';
+import { plotViews, type PlotView } from './data.ts';
+import { environmentOf, type ChartEnvironment } from './environment.ts';
+import { drawSunburst, drawTreemap } from './hierarchy.ts';
+import { combine, draw, type Kit } from './look.ts';
+import { drawMap } from './regions.ts';
+import { isNewer } from './newer.ts';
+import { drawRadar } from './radar.ts';
+import { drawRound } from './round.ts';
+import { isRound } from './series-look.ts';
+import { drawContour } from './surface.ts';
+import { drawShapes } from './shapes.ts';
+import { fontOf } from './text.ts';
+import { paintTitle } from './titles.ts';
+
+export interface ChartLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly scene: Scene;
+}
+
+const ROUNDING = 8;
+
+export const paintChart = (chart: Chart, width: number, height: number, environment: ChartEnvironment): Scene => layoutChart(chart, width, height, environment).scene;
+
+export function layoutChart(chart: Chart, width: number, height: number, given: ChartEnvironment): ChartLayout {
+  if (!(width > 0 && height > 0)) return { width, height, scene: [] };
+  const environment = environmentOf(chart, given), auto = chart.plots.some(isNewer) ? modern(given.transparentCharts, chart.styleSheet) : automatic(chart.style, environment.theme, given.transparentCharts);
+  const kit: Kit = { chart, environment, auto, width, height, font: fontOf({ ...auto.fonts.all, color: auto.text }, chart.font) };
+  const plots = plotViews(chart), arrangement = arrange(plots, kit), { title, legend } = arrangement;
+  const area: Rect = { x: 0, y: 0, width, height };
+  return {
+    width, height,
+    scene: [
+      ...draw(kit, chart.roundedCorners ? roundedPath(area, Math.min(ROUNDING, width / 4, height / 4)) : rectPath(area), combine(auto.area, chart.area), { box: area, source: { element: 'chart' } }),
+      ...drawPlots(plots, arrangement, kit),
+      ...(title ? paintTitle(title.box, title.at.x, title.at.y, { element: 'title' }, kit).scene : []),
+      ...(legend ? legend.box.paint(legend.at) : []),
+      ...drawShapes(kit),
+    ],
+  };
+}
+
+// Those that need no axes and fill the plot area.
+const WHOLE: Readonly<Partial<Record<PlotType, (plot: PlotView, area: Rect, kit: Kit) => Item[]>>> = { treemap: drawTreemap, sunburst: drawSunburst, map: drawMap };
+
+function drawPlots(plots: readonly PlotView[], arrangement: ReturnType<typeof arrange>, kit: Kit): Item[] {
+  const shown = plots.filter(({ series }) => series.length > 0), cubes = shown.filter(isCube);
+  const between = shown.filter((plot) => isCartesian(plot) && !isCube(plot)), radars = shown.filter(({ plot }) => plot.type === 'radar');
+  return [
+    ...(cubes.length ? drawCube(cubes, arrangement, kit) : []),
+    ...shown.flatMap((plot) => WHOLE[plot.plot.type]?.(plot, plainPlotArea(arrangement, kit), kit) ?? []),
+    ...shown.filter(isContour).flatMap((plot) => drawContour(plot, arrangement, kit)),
+    ...(between.length ? drawCartesian(between, arrangement, kit) : []),
+    ...(radars.length ? drawRadar(radars, arrangement, kit) : []),
+    ...shown.filter(isRound).flatMap((plot) => drawRound(plot, plainPlotArea(arrangement, kit), kit)),
+  ];
+}
+
+function roundedPath({ x, y, width, height }: Rect, r: number): PathData {
+  const k = r * 0.4477;
+  return [
+    ['M', x + r, y], ['L', x + width - r, y], ['C', x + width - k, y, x + width, y + k, x + width, y + r],
+    ['L', x + width, y + height - r], ['C', x + width, y + height - k, x + width - k, y + height, x + width - r, y + height],
+    ['L', x + r, y + height], ['C', x + k, y + height, x, y + height - k, x, y + height - r], ['L', x, y + r], ['C', x, y + k, x + k, y, x + r, y], ['Z'],
+  ];
+}

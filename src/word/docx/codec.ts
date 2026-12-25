@@ -24,7 +24,7 @@ export function property<P, K extends keyof P>(
   return {
     read(element, props, context) {
       const value = read(element, context);
-      if (value !== undefined) (props as Mutable<P>)[key] = value;
+      if (value !== undefined && !isNothing(value)) (props as Mutable<P>)[key] = value;
     },
     write(props, name, context) {
       const value = props[key];
@@ -32,6 +32,9 @@ export function property<P, K extends keyof P>(
     },
   };
 }
+
+// What says nothing, <w:rPr/>, is as good as not there.
+const isNothing = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 0;
 
 const OFF = new Set(['0', 'false', 'off']);
 export const isOn = (value: string | undefined): boolean => value === undefined || !OFF.has(value);
@@ -77,22 +80,27 @@ export const ignored: Codec<unknown> = { read() {}, write: () => undefined };
 // ---- whole properties elements ----
 
 export function readProps<P extends { readonly extra?: string }>(element: XmlElement | undefined, codecs: Codecs<P>, context: ReadContext): P {
-  const props = {} as Mutable<P>;
-  let extra = '';
+  const props = {} as Mutable<P>, kept: { readonly place: number; readonly xml: string }[] = [], place = placeIn(codecs as Codecs<never>);
   for (const child of elements(element)) {
     const codec = codecs[child.name];
     if (codec) codec.read(child, props, context);
-    else extra += keepRaw(child, context);
+    // The tables have all there is in Word's namespace: anything else there makes Word refuse the file.
+    else if (codec === null || !child.name.startsWith('w:')) kept.push({ place: place(child), xml: keepRaw(child, context) });
   }
-  if (extra) (props as { extra?: string }).extra = extra;
+  const extra = kept.sort((a, b) => a.place - b.place).map(({ xml: text }) => text).join('');
+  if (extra) (props as { extra?: string }).extra = (props.extra ?? '') + extra;
   return props;
 }
 
-const orders = new WeakMap<object, ReadonlyMap<string, number>>();
-function orderOf(codecs: Codecs<never>): ReadonlyMap<string, number> {
-  let order = orders.get(codecs);
-  if (!order) orders.set(codecs, (order = new Map(Object.keys(codecs).map((name, i) => [name, i]))));
-  return order;
+// Where the schema wants an element.
+const places = new WeakMap<object, (node: XmlNode) => number>();
+function placeIn(codecs: Codecs<never>): (node: XmlNode) => number {
+  let place = places.get(codecs);
+  if (!place) {
+    const order = new Map(Object.keys(codecs).map((name, i) => [name, i])), unknown = order.get('*') ?? order.size;
+    places.set(codecs, (place = (node) => (isElement(node) ? order.get(node.name) ?? unknown : unknown)));
+  }
+  return place;
 }
 
 // The children in the schema's order: what the table writes, `more` that the caller has, and what was kept.
@@ -106,9 +114,7 @@ export function writeChildren<P extends { readonly extra?: string }>(
   }
   const others = [...more.filter((node) => node !== undefined), ...(props.extra ? restoreRaw(props.extra, context) : [])];
   if (!others.length) return nodes;
-  const order = orderOf(codecs as Codecs<never>);
-  const unknown = order.get('*') ?? order.size;
-  const place = (node: XmlNode): number => (isElement(node) ? order.get(node.name) ?? unknown : unknown);
+  const place = placeIn(codecs as Codecs<never>);
   return [...nodes, ...others].sort((a, b) => place(a) - place(b));
 }
 

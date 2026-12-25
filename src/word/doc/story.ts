@@ -1,0 +1,60 @@
+// One of the texts of a document while it is written: the main one, all notes, all headers… Each is a row of characters
+// with what they look like, and in the file they follow each other.
+import { Bytes } from './bytes.ts';
+
+export interface Stretch {
+  readonly end: number;                    // a character
+  readonly data: Uint8Array;
+}
+
+const NO_DATA = new Uint8Array();
+const BEGIN = 0x13, SEPARATE = 0x14, END = 0x15, NO_TYPE = 0xff;
+const LOCKED = 0x10, DIRTY = 0x04, NESTED = 0x40, HAS_RESULT = 0x80;
+
+export class Story {
+  readonly #texts: string[] = [];
+  readonly characters: Stretch[] = [];     // one after the other, without gaps
+  readonly paragraphs: Stretch[] = [];
+  readonly fields: { readonly at: number; readonly data: Uint8Array }[] = [];
+  readonly #open: { readonly flags: number; hasResult: boolean }[] = [];
+  length = 0;
+
+  get text(): string { return this.#texts.join(''); }
+
+  // `data`: the modifications of these characters. The same ones are the same object.
+  put(text: string, data: Uint8Array = NO_DATA): void {
+    if (!text) return;
+    this.#texts.push(text);
+    this.length += text.length;
+    if (this.characters.at(-1)?.data === data) this.characters.pop();
+    this.characters.push({ end: this.length, data });
+  }
+
+  // What was put last ends a paragraph.
+  endParagraph(data: Uint8Array): void {
+    this.paragraphs.push({ end: this.length, data });
+  }
+
+  // ---- fields ----
+
+  beginField(type: number, data: Uint8Array, { locked, dirty }: { readonly locked?: boolean; readonly dirty?: boolean } = {}): void {
+    this.#open.push({ flags: (locked ? LOCKED : 0) | (dirty ? DIRTY : 0) | (this.#open.length ? NESTED : 0), hasResult: false });
+    this.#border(BEGIN, type, data);
+  }
+  separateField(data: Uint8Array): void {
+    const field = this.#open.at(-1);
+    if (!field || field.hasResult) return;
+    field.hasResult = true;
+    this.#border(SEPARATE, NO_TYPE, data);
+  }
+  endField(data: Uint8Array): void {
+    const field = this.#open.pop();
+    if (field) this.#border(END, field.flags | (field.hasResult ? HAS_RESULT : 0), data);
+  }
+  get openFields(): number { return this.#open.length; }
+
+  #border(character: number, more: number, data: Uint8Array): void {
+    this.fields.push({ at: this.length, data: new Bytes().u8(character, more).take() });
+    this.put(String.fromCharCode(character), data);
+  }
+}

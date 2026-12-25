@@ -13,7 +13,13 @@ export function error(code: ErrorCode): CellError {
 export const NULL = error('#NULL!'), DIV0 = error('#DIV/0!'), VALUE = error('#VALUE!'), REF = error('#REF!'), NAME = error('#NAME?'),
   NUM = error('#NUM!'), NA = error('#N/A'), SPILL = error('#SPILL!'), CALC = error('#CALC!'), BLOCKED = error('#BLOCKED!');
 
+// As ERROR.TYPE counts them; 0 for one that it does not know.
+const NUMBERED = ['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA', '#SPILL!', '#CONNECT!', '#BLOCKED!', '#UNKNOWN!', '#FIELD!', '#CALC!'];
+export const errorNumber = ({ error }: CellError): number => NUMBERED.indexOf(error) + 1;
+
 export const isError = (value: unknown): value is CellError => typeof value === 'object' && value !== null && 'error' in value;
+
+const MOST_STORED = 200_000;
 
 // A table of values. It may be far larger than what is in it: `A:A` has a million rows, of which `height` are stored and
 // the others all hold `rest`. Computing with one keeps it that way.
@@ -94,9 +100,14 @@ export class Matrix {
     return Array.from({ length: this.rows }, (_, row) => this.row(row));
   }
 
-  // The same without what is only `rest` at its end, for functions that look at every value.
+  // The same without what is only `rest` at its end.
   trimmed(): Matrix {
     return this.isFull ? this : new Matrix(this.height, this.width, this.values);
+  }
+  // The same with all its values stored, for functions that look at every one. Of whole columns only what is in use: nobody
+  // wants the other million.
+  stored(): Matrix {
+    return this.isFull || this.size > MOST_STORED ? this.trimmed() : Matrix.build(this.rows, this.columns, (row, column) => this.at(row, column));
   }
 }
 
@@ -123,6 +134,18 @@ export function zip(matrices: readonly Matrix[], combine: (values: Value[]) => V
   if (height === rows && width === columns) return new Matrix(rows, columns, values);
   for (let m = 0; m < matrices.length; m++) operands[m] = matrices[m]!.spread(rows - 1, columns - 1);
   return new Matrix(rows, columns, values, height, width, combine(operands));
+}
+
+// Visits what stands at the same place in two matrices, as far as there is something in either. If they have the same size
+// but not the same shape, the places are counted row by row.
+export function eachPair(a: Matrix, b: Matrix, visit: (x: Value, y: Value) => void): void {
+  if (a.rows === b.rows && a.columns === b.columns) {
+    const height = Math.max(a.height, b.height), width = Math.max(a.width, b.width);
+    for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) visit(a.at(row, column), b.at(row, column));
+    return;
+  }
+  const count = Math.min(a.size, b.size, Math.max(a.height * a.columns, b.height * b.columns));
+  for (let i = 0; i < count; i++) visit(a.at(Math.floor(i / a.columns), i % a.columns), b.at(Math.floor(i / b.columns), i % b.columns));
 }
 
 export interface Area {
@@ -158,11 +181,17 @@ export class Reference {
   }
 }
 
+// It takes from `fewest` to `most` arguments.
 export class Lambda {
-  readonly parameters: number;
-  readonly call: (args: readonly Result[]) => Result;
-  constructor(parameters: number, call: (args: readonly Result[]) => Result) {
-    this.parameters = parameters;
-    this.call = call;
+  readonly fewest: number;
+  readonly most: number;
+  readonly #run: (args: readonly Result[]) => Result;
+  constructor(fewest: number, most: number, run: (args: readonly Result[]) => Result) {
+    this.fewest = fewest;
+    this.most = most;
+    this.#run = run;
+  }
+  call(args: readonly Result[]): Result {
+    return args.length < this.fewest || args.length > this.most ? VALUE : this.#run(args);
   }
 }

@@ -23,7 +23,7 @@ export interface Presentation extends OfficeDocument {
   readonly handoutMaster?: NotesMaster;
   readonly themes: Readonly<Record<string, Theme>>;
   readonly defaultText?: ListStyle;        // for text in shapes that are not placeholders
-  readonly tableStyles: Readonly<Record<string, DrawingTableStyle>>; // those the file brings; PowerPoint's own are in resolve/table-styles.ts
+  readonly tableStyles: Readonly<Record<string, DrawingTableStyle>>; // those the file brings; PowerPoint's own are known to core/drawing/paint
   readonly defaultTableStyle?: string;
   readonly sections?: readonly Section[];
   readonly customShows?: readonly CustomShow[];
@@ -124,21 +124,8 @@ export interface HeaderFooter {
 }
 
 export type Background =
-  | { readonly fill: Fill; readonly effects?: Effects }
-  | { readonly style: StyleReference };    // into the theme's: 1001 and up are its background fills
-
-// Embeds in the text of shapes.
-export interface SlideField {              // a slide number, a date: shown as `text` was when last computed
-  readonly type: 'field';
-  readonly id?: string;
-  readonly field: string;                  // 'slidenum', 'datetime1'…
-  readonly text: string;
-}
-export interface SlideMath {
-  readonly type: 'math';
-  readonly omml: string;
-  readonly display?: boolean;
-}
+  | { readonly fill: Fill; readonly effects?: Effects; readonly followsTitle?: boolean; readonly blackWhite?: string } // followsTitle: a gradient spreads from the title
+  | { readonly style: StyleReference; readonly blackWhite?: string }; // into the theme's: 1001 and up are its background fills
 
 export interface Transition {
   readonly type: string;                   // 'fade', 'push', 'morph'…: pptx/transition.ts lists them with their options. 'none' for the time and clicks alone
@@ -185,7 +172,9 @@ export interface TimeNode {
   readonly concurrent?: boolean;
   readonly iterate?: { readonly by: 'element' | 'word' | 'letter'; readonly backwards?: boolean; readonly delay: number | { readonly share: number } }; // text piece by piece
   readonly children?: readonly TimeNode[];
-  readonly followers?: readonly TimeNode[];     // what happens after it, such as dimming (subTnLst)
+  readonly followers?: readonly TimeNode[];     // what happens because of it, such as sounds and dimming (subTnLst)
+  readonly follows?: 'sameClick' | 'lastClick' | 'nextClick'; // followers: at once, or when the next click comes
+  readonly afterEffect?: boolean;               // followers: what the shape is like when the effect is over
 
   // What it is to the person who made it
   readonly nodeType?: string;              // 'tmRoot', 'mainSeq', 'interactiveSeq', 'clickEffect', 'withEffect', 'afterEffect', 'clickPar'…
@@ -203,7 +192,8 @@ export interface TimeNode {
   readonly steps?: 'discrete' | 'linear' | 'formula'; // how to get from one keyframe to the next
   readonly valueType?: 'string' | 'number' | 'color';
   readonly transition?: 'in' | 'out' | 'none';  // effect
-  readonly effect?: string;                // 'fade', 'wipe(left)', 'barn(inVertical)'…
+  readonly effect?: string;                // 'fade', 'wipe(left)', 'barn(inVertical)'…; of several with a ; between, the first one known
+  readonly settings?: string;              // effect: for 'image' its 'opacity: 0.5'
   readonly path?: string;                  // motion: 'M 0 0 L 0.25 0 E', in fractions of the slide
   readonly origin?: 'parent' | 'layout';
   readonly center?: { readonly x: number; readonly y: number };
@@ -255,8 +245,8 @@ export interface Build {
 
 // ---- comments ----
 
-// PowerPoint has two kinds. In the older one authors are numbered and comments are plain text; it is written if all
-// authors' ids are numbers, else the present one is, with its threads and its state.
+// PowerPoint has two kinds. In the older one authors are numbered, comments are 'author.number' and plain text. An author
+// whose id is a number writes that kind, any other ('{GUID}') the present one, with its threads and its state.
 export interface CommentAuthor {
   readonly name: string;
   readonly initials?: string;
@@ -275,13 +265,16 @@ export interface SlideComment {
   readonly parent?: string;                // what it replies to
   readonly resolved?: boolean;
   readonly shape?: string;                 // what it is about
+  readonly characters?: readonly [start: number, end: number]; // of the shape's text
   readonly extra?: string;
 }
 
 export interface ShowSettings {
   readonly type?: 'presenter' | 'window' | 'kiosk';
+  readonly restartAfter?: number;          // kiosk: seconds without anyone there
+  readonly scrollbar?: boolean;            // window
   readonly loop?: boolean;
-  readonly narration?: boolean;            // default true
+  readonly narration?: boolean;            // default false
   readonly animation?: boolean;            // default true
   readonly useTimings?: boolean;           // default true
   readonly slides?: { readonly from: number; readonly to: number } | { readonly show: string }; // counted from 1, or a custom show

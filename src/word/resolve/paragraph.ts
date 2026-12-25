@@ -3,7 +3,7 @@
 // go in right below whatever names the list: above the paragraph's style if the paragraph does, but below what the style says
 // itself if the list comes from the style.
 import { luminance, type Rgba } from '../../core/color.ts';
-import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { ListLevel, WordDocument } from '../model.ts';
 import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
 import { shadingColor } from './color.ts';
@@ -51,8 +51,8 @@ export function resolveParagraph(document: WordDocument, props: ParagraphProps, 
 
 // The list a paragraph is in, from itself or its style.
 export function listOf(document: WordDocument, props: ParagraphProps): ParagraphProps['list'] {
-  if (props.list && props.list.id) return props.list;
-  if (props.list === null) return null;
+  if (props.list === null || props.list?.id === NO_LIST.id) return null;
+  if (props.list?.id) return props.list;
   const sheet = styleSheet(document);
   const style = props.style !== undefined && document.styles[props.style]?.type === 'paragraph' ? props.style : sheet.paragraphStyle;
   const inherited = style === undefined ? undefined : styledBy(sheet, NOWHERE, style, true).paragraph.list;
@@ -82,7 +82,7 @@ function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined,
     let props = one.paragraph ?? NONE as ParagraphProps, text = one.character ?? NONE as CharacterProps;
     if (one.default && i === 0 && place.table) [props, text] = yieldToTable(sheet, place, props, text);
     const { list } = props;
-    if (list === null) paragraph = { ...paragraph, list: null };
+    if (list === null || list?.id === NO_LIST.id) paragraph = { ...paragraph, list: null };
     else if (list) {
       // A level that has this style is the one meant, whatever the style says.
       const id = list.id || paragraph.list?.id || '';
@@ -131,15 +131,20 @@ const fromLevel = (level: ListLevel | undefined): ParagraphProps => {
 function resolve(sheet: StyleSheet, place: Place, style: string | undefined, below: Styled, props: ParagraphProps): ResolvedParagraph {
   let result = below.paragraph;
   let direct = props;
-  if (props.list) {
+  if (props.list?.id === NO_LIST.id) direct = { ...props, list: null };
+  else if (props.list) {
     const list = { id: props.list.id || result.list?.id || '', level: props.list.level };
     direct = { ...props, list };
     result = mergeParagraph(result, fromLevel(sheet.level(list)));
   }
   result = mergeParagraph(result, direct);
   result = inPoints(result, below.character.size ?? 10);
-  // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66).
-  if (place.table) result = { ...result, keepLines: false, widowControl: false, mirrorIndents: false };
+  // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66), except that since Word 2013 rows break
+  // only where widow control lets them.
+  if (place.table) {
+    const recent = Number(sheet.document.settings.compatibility.compatibilityMode ?? 12) >= 15;
+    result = { ...result, keepLines: false, mirrorIndents: false, ...(!recent && { widowControl: false }) };
+  }
   const heading = /^heading ([1-9])$/i.exec((style !== undefined && sheet.document.styles[style]?.name) || '');
   if (heading) result = { ...result, outlineLevel: Number(heading[1]) - 1 };
 

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
+import { indexCorpus } from './index.ts';
+import type { Memory } from './index.ts';
 import { sniff } from './sniff.ts';
 import { globPattern, select } from './source.ts';
 import type { Source } from './source.ts';
@@ -85,4 +90,29 @@ test('text formats', () => {
   assert.equal(sniff(Buffer.from('a,b\n1,2\n'), 'csv')?.format, 'csv');
   assert.equal(sniff(Buffer.from('digraph { a -> b }'), 'dot'), undefined);
   assert.equal(sniff(Buffer.from('<html><table></table></html>'), 'xls'), undefined);
+});
+
+test('a second index reads only what changed and says the same', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'corpus-'));
+  try {
+    for (const [name, text] of [['one/a.csv', 'a,b\n1,2\n'], ['two/b.csv', 'a,b\n1,2\n'], ['two/c.rtf', '{\\rtf1 x}'], ['two/d.xls', '?']] as const) {
+      await mkdir(join(root, name, '..'), { recursive: true });
+      await writeFile(join(root, name), text);
+    }
+    const sources: Source[] = ['one', 'two'].map((name) => ({ name, license: '', include: ['**'] }));
+    const memory: Memory = { sniffer: '', files: {} };
+    const first = await indexCorpus(root, sources, memory);
+    assert.deepEqual(first.documents.map(({ path, copies }) => [path, copies]), [['one/a.csv', ['two/b.csv']], ['two/c.rtf', undefined]]);
+    assert.deepEqual(first.unrecognized.map(({ path }) => path), ['two/d.xls']);
+
+    const kept: Memory = JSON.parse(JSON.stringify(memory));
+    const again = await indexCorpus(root, sources, kept);
+    assert.deepEqual({ ...again, generated: '' }, { ...first, generated: '' });
+
+    await writeFile(join(root, 'two/c.rtf'), 'a,b,c\n1,2,3\n4,5,6\n');
+    const changed = await indexCorpus(root, sources, kept);
+    assert.notEqual(changed.documents.find(({ path }) => path === 'two/c.rtf')?.format, 'rtf');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

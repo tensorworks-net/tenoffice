@@ -1,0 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { layOut } from '../../tools/compare/ours.ts';
+import { openDocument } from '../../tools/documents.ts';
+const file = 'libreoffice/sd/qa/unit/data/pptx/tcPr-vert-roundtrip.pptx', opened = await openDocument(new Uint8Array(readFileSync(join(homedir(), 'tenoffice/corpus', file))), file);
+const page = (await layOut(opened, 1))[0]!;
+const walk = (items: any, depth = 0): void => { for (const item of items) { if (item.type === 'text' && item.text.length < 9) console.log(' '.repeat(depth), item.text, item.font.family, item.font.size, item.x.toFixed(2), item.y.toFixed(2)); if (item.items) { if (item.transform) console.log(' '.repeat(depth), 'at', item.transform.map((n: number) => n.toFixed(2)).join(' ')); walk(item.items, depth + 1); } } };
+walk(page.scene);
+const { fonts } = await import('../../tools/environment.ts') as any;
+console.log(Object.keys(await import('../../tools/environment.ts')));
+console.log(fonts?.metrics({ family: 'Calibri', size: 18 }), fonts?.metrics({ family: 'Arial', size: 18 }));

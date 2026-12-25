@@ -41,7 +41,7 @@ export const weekday = (serial: number, date1904 = false): number => (((Math.flo
 export const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 export const daysInMonth = (year: number, month: number): number => new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate();
 
-export interface TimeParts { readonly hour: number; readonly minute: number; readonly second: number }
+interface TimeParts { readonly hour: number; readonly minute: number; readonly second: number }
 
 // To the nearest second, as HOUR, MINUTE and SECOND have it.
 export function timeOf(serial: number): TimeParts {

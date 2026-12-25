@@ -1,33 +1,24 @@
-// Draws the scenes of test/scenes.ts with each backend, side by side, for looking at.
+// Draws the scenes of test/scenes.ts with each backend, for looking at: canvas, SVG in Chromium; PDF in Poppler, in MuPDF.
 //
 //   ./dev node tools/gallery.ts [scene…]     → ~/tenoffice/tmp/paint/gallery-<scene>.png
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { type Canvas, type Image, loadImage } from '@napi-rs/canvas';
 import { paintScene } from '../src/core/paint/canvas.ts';
+import { toPdf } from '../src/core/paint/pdf.ts';
 import { toSvg } from '../src/core/paint/svg.ts';
-import type { Images, LoadedImage } from '../src/core/paint/images.ts';
-import { DRAWING, SCENES } from '../test/scenes.ts';
+import { sceneImages, SCENES } from '../test/scenes.ts';
 import { openBrowser } from './browser.ts';
-import { canvas, decodeImage, paintOptions } from './environment.ts';
+import { likeness } from './compare/pictures.ts';
+import { canvas, decodeImage, fonts, newCanvas, paintOptions } from './environment.ts';
 
 const SCALE = 2;
 const out = join(homedir(), 'tenoffice/tmp/paint');
 mkdirSync(out, { recursive: true });
 
-async function drawn(width: number, height: number, draw: (x: number, y: number) => string): Promise<LoadedImage> {
-  const canvas = createCanvas(width, height), context = canvas.getContext('2d');
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { context.fillStyle = draw(x, y); context.fillRect(x, y, 1, 1); }
-  const data = canvas.toBuffer('image/png');
-  return { width, height, media: { type: 'image/png', data }, source: await decodeImage(data, 'image/png') };
-}
-const images: Images = new Map<string, LoadedImage>([
-  ['photo', await drawn(160, 120, (x, y) => (Math.hypot(x - 50, y - 50) < 30 ? '#f00' : `rgb(${x + 60}, ${255 - y}, ${(x ^ y) & 255})`))],
-  ['small', await drawn(8, 6, (x, y) => ((x + y) % 2 ? '#fff' : '#147'))],
-  ['drawing', { width: 100, height: 75, scene: DRAWING, media: { type: 'image/x-emf', data: new Uint8Array() } }],
-]);
-
+const images = await sceneImages({ decode: decodeImage });
 const chosen = process.argv.slice(2);
 const browser = await openBrowser();
 for (const [name, page] of Object.entries(SCENES)) {
@@ -46,9 +37,22 @@ for (const [name, page] of Object.entries(SCENES)) {
   const shown = await loadImage(await tab.screenshot());
   await tab.close();
 
-  const sheet = canvas(width * 2, height);
-  sheet.canvas.getContext('2d').drawImage(ours, 0, 0);
-  sheet.canvas.getContext('2d').drawImage(shown, width, 0);
+  const pdf = join(out, `gallery-${name}.pdf`);
+  writeFileSync(pdf, toPdf([page], { images, fonts, createCanvas: newCanvas, properties: { title: `Gallery: ${name}`, language: 'en' } }));
+  const checked = spawnSync('qpdf', ['--check', pdf], { encoding: 'utf8' });
+  if (checked.status) console.log(checked.stdout + checked.stderr);
+  execFileSync('pdftoppm', ['-png', '-r', String(72 * SCALE), '-singlefile', pdf, join(out, 'poppler')]);
+  execFileSync('mutool', ['draw', '-q', '-N', '-r', String(72 * SCALE), '-o', join(out, 'mupdf.png'), pdf]);
+
+  const sheet = canvas(width * 2, height * 2);
+  const others = { svg: shown, poppler: await loadImage(join(out, 'poppler.png')), mupdf: await loadImage(join(out, 'mupdf.png')) };
+  const pixelsOf = (picture: Canvas | Image) => {
+    const copy = canvas(width, height);
+    copy.canvas.getContext('2d').drawImage(picture, 0, 0);
+    return copy.context.getImageData(0, 0, width, height);
+  };
+  for (const [i, picture] of [ours, ...Object.values(others)].entries()) sheet.canvas.getContext('2d').drawImage(picture, (i % 2) * width, (i >> 1) * height);
+  console.log(`  as alike as ${Object.entries(others).map(([name, picture]) => `${name} ${likeness(pixelsOf(picture), pixelsOf(ours)).toFixed(3)}`).join(', ')}`);
   writeFileSync(join(out, `gallery-${name}.png`), sheet.canvas.toBuffer('image/png'));
 }
 await browser.close();

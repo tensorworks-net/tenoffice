@@ -1,0 +1,237 @@
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import { pathBounds } from '../../paint/bounds.ts';
+import { IDENTITY, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
+import { paragraph, richText, run } from '../../text/text.ts';
+import { loadPresets } from '../geometry/presets.ts';
+import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
+import { OFFICE_THEME } from '../office-theme.ts';
+import { cameraMatrix } from './camera.ts';
+import { paintDrawing } from './drawing.ts';
+import type { DrawingEnvironment } from './environment.ts';
+import { hitTest, selectionHandles } from './hit.ts';
+import { bulletNumber } from './numbering.ts';
+import { lineItems } from './outline.ts';
+import { asListStyle, shapeParagraphs } from './paragraphs.ts';
+import { cellText, layoutTable } from './table.ts';
+import { builtInTableStyle, builtInTableStyles, DEFAULT_TABLE_STYLE } from './table-styles.ts';
+import { grownFrame, shrinkToFit, textLayout } from './text.ts';
+
+const environment: DrawingEnvironment = {
+  fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
+  paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
+};
+const red: Fill = { type: 'solid', color: { rgb: 'FF0000' } };
+const shape = (props: Partial<Shape> = {}, frame: Partial<Frame> = {}): Shape => ({ type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50, ...frame }, ...props });
+const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
+const paint = (drawing: Drawing, own = environment): Item[] => flat(paintDrawing(drawing, own));
+const paths = (items: readonly Item[]): PathItem[] => items.filter((item) => item.type === 'path');
+const colorOf = (item: PathItem | undefined): unknown => (item?.fill?.type === 'solid' ? item.fill.color : undefined);
+
+test('a shape takes from its style what it does not say itself', () => {
+  const style = { fill: { index: 1, color: { theme: 'accent2' } }, line: { index: 1, color: { theme: 'accent1' } } } as const;
+  const [fill, line] = paths(paint(shape({ style })));
+  expect(colorOf(fill)).toEqual([237, 125, 49, 1]);
+  expect(line!.stroke).toMatchObject({ width: 0.5, paint: { color: [68, 114, 196, 1] } });
+  expect(colorOf(paths(paint(shape({ style, fill: red })))[0])).toEqual([255, 0, 0, 1]);
+  expect(paths(paint(shape({ style, line: { width: 3 } })))[1]!.stroke).toMatchObject({ width: 3, paint: { color: [68, 114, 196, 1] } });
+  expect(paint(shape())).toEqual([]);
+});
+
+test('parts of a shape are darker', () => {
+  const colors = paths(paint(shape({ geometry: { preset: 'cube' }, fill: red }))).map(colorOf);
+  expect(colors).toContainEqual([255, 0, 0, 1]);
+  expect(colors).toContainEqual([204, 0, 0, 1]);
+});
+
+test('children of a group are where the group puts them, in its fill, and are read the right way round', () => {
+  const child = shape({ fill: { type: 'group' }, text: richText('ab') }, { x: 10, y: 10, width: 10, height: 10 });
+  const group: Group = { type: 'group', id: '9', frame: { x: 100, y: 0, width: 200, height: 200, flipH: true }, inner: { x: 0, y: 0, width: 100, height: 100 }, fill: red, children: [child] };
+  const items = paint(group), [fill] = paths(items), holder = items.find((item): item is GroupItem => item.type === 'group' && item.items.includes(fill!))!;
+  expect(colorOf(fill)).toEqual([255, 0, 0, 1]);
+  expect(holder.transform).toEqual([-1, 0, 0, 1, 280, 20]);
+  const text = items.find((item): item is GroupItem => item.type === 'group' && item.items.some(({ type }) => type === 'text'))!;
+  expect(text.transform!.slice(0, 4)).toEqual([1, 0, 0, 1]);
+});
+
+test('text in a shape that is upside down is turned around', () => {
+  const { matrix } = textLayout(shape({ text: richText('a') }, { flipV: true }), environment)!;
+  expect(matrix.map((value) => Math.round(value * 10) / 10 || 0)).toEqual([-1, 0, 0, -1, 92.8, 46.4]);
+});
+
+test('text shrinks until it fits, or the shape grows', () => {
+  const long = shape({ text: richText('one two three four five six seven eight nine ten eleven twelve thirteen'), body: { anchor: 'bottom' } });
+  const fit = shrinkToFit(long, environment);
+  expect(fit.scale).toBeLessThan(1);
+  const { block, room } = textLayout(long, environment, long.frame, fit)!;
+  expect(block.height).toBeLessThanOrEqual(room.height + 0.5);
+  const grown = grownFrame(long, environment)!;
+  expect(grown.y + grown.height).toBeCloseTo(50);
+  expect(textLayout(long, environment, grown)!.block.height).toBeCloseTo(grown.height - 7.2);
+});
+
+test('arrowheads take the place of the end of the line', () => {
+  const line = { fill: red, width: 4, tail: { type: 'triangle' } } as const;
+  const [shaft, head] = paths(lineItems([[['M', 0, 0], ['L', 100, 0]]], line, environment, { x: 0, y: 0, width: 100, height: 0 }));
+  expect(shaft!.path.at(-1)).toEqual(['L', 100 - 12 * 0.9, 0]);
+  expect(head!.path).toEqual([['M', 100, 0], ['L', 88, 6], ['L', 88, -6], ['Z']]);
+});
+
+test('a double line is two thin ones', () => {
+  const two = paths(lineItems([[['M', 0, 0], ['L', 100, 0]]], { fill: red, width: 6, compound: 'double' }, environment, { x: 0, y: 0, width: 100, height: 0 }));
+  expect(two.map(({ path, stroke }) => [path[0]![2], stroke!.width])).toEqual([[-2, 2], [2, 2]]);
+});
+
+// ---- tables ----
+
+const table = (props: Partial<DrawingTable> = {}, texts = [['a', 'b'], ['c', 'd'], ['e', 'f']]): TableFrame => ({
+  type: 'table', id: '2', frame: { x: 0, y: 0, width: 100, height: 60 },
+  table: { columns: [{ id: 'a', width: 60 }, { id: 'b', width: 40 }], rows: texts.map((row, i) => ({ id: String(i), height: 20, cells: row.map((text) => ({ text: richText(text) })) })), ...props },
+});
+
+test('rows grow with their text', () => {
+  const { rows, columns, cells } = layoutTable(table({}, [['a', 'b'], ['one two three four five six', 'd']]), environment);
+  expect(columns).toEqual([0, 60, 100]);
+  expect(rows[1]).toBe(20);
+  expect(rows[2]! - rows[1]!).toBeGreaterThan(30);
+  expect(cells).toHaveLength(4);
+});
+
+test('the built-in styles are there without being in the file', () => {
+  expect(builtInTableStyles().size).toBe(74);
+  const styled = table({ style: DEFAULT_TABLE_STYLE, parts: { firstRow: true, bandedRows: true } });
+  expect(cellText(styled.table, 0, 0, {})).toMatchObject({ bold: true, color: { theme: 'lt1' } });
+  expect(cellText(styled.table, 1, 0, {}).bold).toBeUndefined();
+  const fills = paths(paint(styled)).filter(({ fill }) => fill).map(colorOf) as number[][];
+  expect(fills[0]).toEqual([68, 114, 196, 1]);
+  expect(fills[2]).not.toEqual(fills[4]);
+  expect(builtInTableStyle(DEFAULT_TABLE_STYLE.toLowerCase())!.name).toBe('Medium Style 2 - Accent 1');
+});
+
+test('a table may have a style of its own', () => {
+  const ownStyle = { id: '{1}', name: 'x', parts: { whole: { fill: red } } };
+  expect(paths(paint(table({ ownStyle }))).filter(({ fill }) => fill).map(colorOf)).toContainEqual([255, 0, 0, 1]);
+  expect(paths(paint(table({ ownStyle, style: DEFAULT_TABLE_STYLE }))).map(colorOf)).not.toContainEqual([255, 0, 0, 1]);
+});
+
+test('a round gradient that says nothing of its focus spreads from the middle', () => {
+  const stops = [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { rgb: '0000FF' } }];
+  const fill = paths(paint(shape({ fill: { type: 'gradient', path: 'circle', stops } })))[0]!.fill;
+  expect(fill).toMatchObject({ type: 'radial', center: [50, 25], radius: Math.hypot(100, 50) / 2 });
+  expect(fill).not.toHaveProperty('focus');
+});
+
+test('a round gradient grows from its focus to the circle around the shape, and mixes light', () => {
+  const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }];
+  const fill = paths(paint(shape({ fill: { type: 'gradient', path: 'circle', focus: { left: 0.5, top: 1, right: 0.5, bottom: 0 }, stops } })))[0]!.fill;
+  expect(fill).toMatchObject({ type: 'radial', center: [50, 25], focus: [50, 50] });
+  const middle = fill?.type === 'radial' && fill.stops.find(({ at }) => at === 0.5);
+  expect(middle && middle.color).toEqual([188, 188, 188, 1]);
+});
+
+test('where two cells meet there is one line, and that of a cell wins over that of the style', () => {
+  const grid = table({ style: '{5940675A-B579-460E-94D1-54222C63F5DA}' });
+  const own = { ...grid, table: { ...grid.table, rows: grid.table.rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => (r === 0 && c === 0 ? { ...cell, borders: { bottom: { fill: red, width: 5 } } } : cell)) })) } };
+  const lines = paths(paint(own)).filter(({ stroke }) => stroke);
+  expect(paths(paint(grid)).filter(({ stroke }) => stroke)).toHaveLength(7);
+  expect(lines.filter(({ stroke }) => stroke!.width === 5).map(({ path }) => path)).toEqual([[['M', 0, 20], ['L', 60, 20]]]);
+  expect(lines).toHaveLength(8);
+});
+
+// ---- text ----
+
+test('numbers go on after deeper levels, and start over below others', () => {
+  const item = (level: number, scheme?: string) => paragraph([run('x')], { level, bullet: scheme ? { type: 'number', scheme } : { type: 'none' } });
+  const labels = shapeParagraphs({ blocks: [item(0, 'arabicPeriod'), item(1, 'alphaLcParenR'), item(1, 'alphaLcParenR'), item(0, 'arabicPeriod'), item(1, 'alphaLcParenR'), item(0), item(0, 'arabicPeriod')] }, { styles: [] }, environment)
+    .map(({ paragraph: { label } }) => label?.text);
+  expect(labels).toEqual(['1.', 'a)', 'b)', '2.', 'a)', undefined, '1.']);
+});
+
+test('number formats', () => {
+  expect([['romanUcPeriod', 14], ['alphaUcParenBoth', 28], ['circleNumDbPlain', 3], ['ea1ChsPeriod', 21], ['arabicPlain', 7], ['thaiNumParenR', 10]].map(([scheme, value]) => bulletNumber(scheme as string, value as number)))
+    .toEqual(['XIV.', '(BB)', '③', '二十一.', '7', '๑๐)']);
+});
+
+test('stronger styles win, property by property', () => {
+  const [{ paragraph: { inlines, indentStart } }] = shapeParagraphs({ blocks: [paragraph([run('a', { italic: true })], { level: 1 })] }, {
+    styles: [{ base: { character: { size: 20, bold: true } }, levels: [undefined, { paragraph: { indentStart: 9 }, character: { size: 12 } }] }, asListStyle({ font: { latin: '+mj-lt' } })],
+  }, environment) as [ReturnType<typeof shapeParagraphs>[0]];
+  expect(inlines[0]!.style).toMatchObject({ size: 12, bold: true, italic: true, font: { latin: OFFICE_THEME.major.latin } });
+  expect(indentStart).toBe(9);
+});
+
+// ---- clicking ----
+
+test('a shape without a fill is hit on its line and its text only', () => {
+  const line = { fill: red, width: 1 };
+  const at = (drawing: Drawing, x: number, y: number) => hitTest([drawing], x, y, environment).at(-1)?.on;
+  expect([at(shape({ line }), 50, 25), at(shape({ line }), 50, 1), at(shape({ fill: red }), 50, 25)]).toEqual([undefined, 'line', 'fill']);
+  expect(at(shape({ text: richText('a') }), 50, 25)).toBe('text');
+  expect(at(shape({ geometry: { preset: 'ellipse' }, fill: red }), 2, 2)).toBeUndefined();
+  expect(at(shape({ fill: red }, { rotation: 90 }), 50, 70)).toBe('fill');
+  expect(at(shape({ fill: red }, { rotation: 90 }), 5, 25)).toBeUndefined();
+});
+
+test('what is on top is found first, with the groups it is in', () => {
+  const inner = shape({ id: '3', fill: red }), group: Group = { type: 'group', id: '2', frame: { x: 0, y: 0, width: 50, height: 25 }, inner: { x: 0, y: 0, width: 100, height: 50 }, children: [inner] };
+  expect(hitTest([shape({ fill: red }), group], 10, 10, environment).map(({ drawing }) => drawing.id)).toEqual(['2', '3']);
+  expect(hitTest([shape({ fill: red }), group], 60, 10, environment).map(({ drawing }) => drawing.id)).toEqual(['1']);
+});
+
+test('handles turn with the shape', () => {
+  const { resize, rotate, adjust } = selectionHandles(shape({ geometry: { preset: 'roundRect' } }), { x: 0, y: 0, width: 100, height: 50, rotation: 90 }, environment);
+  expect(resize[0]!.at.map(Math.round)).toEqual([75, -25]);
+  expect(rotate.map(Math.round)).toEqual([95, 25]);
+  expect(adjust).toHaveLength(1);
+});
+
+test('text that is cut off begins at the top, and vertical text at its side', () => {
+  const text = richText('a\nb\nc\nd\ne\nf\ng'), insets = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 }, box = { width: 30, height: 30 };
+  const at = (body: TextBody): unknown => {
+    const items = paint(shape({ text, body: { ...insets, anchor: 'center', ...body } }, box)), clip = items.flatMap((item) => (item.type === 'group' && item.clip ? [pathBounds(item.clip)] : [])).at(0);
+    return { first: textLayout(shape({ text, body: { ...insets, anchor: 'center', ...body } }, box), environment)!.block.parts[0]!.y, width: clip?.width, height: clip?.height };
+  };
+  expect(at({})).toMatchObject({ first: -27, width: undefined });
+  expect(at({ verticalOverflow: 'clip' })).toMatchObject({ first: 0, height: 30 });
+  expect(at({ verticalOverflow: 'clip', direction: 'rotated90' })).toMatchObject({ width: 30 });
+});
+
+test('letters are not drawn where text is only hidden', () => {
+  expect(paint({ ...shape({ text: richText('a') }), hidden: true })).toEqual([]);
+  expect(paint(shape({ text: richText('a') })).filter((item): item is TextItem => item.type === 'text')).toHaveLength(1);
+});
+
+test('a camera turns and slants a flat shape, counterclockwise and with its text', () => {
+  const box = { x: 0, y: 0, width: 20, height: 20 };
+  const at = (camera: string, x: number, y: number): number[] => {
+    const matrix = cameraMatrix(`<a:scene3d><a:camera ${camera}</a:camera></a:scene3d>`, box) ?? IDENTITY;
+    return transformPoint(matrix, x, y).map((value) => Math.round(value * 100) / 100);
+  };
+  expect(at('prst="orthographicFront"><a:rot lat="0" lon="0" rev="5400000"/>', 20, 10)).toEqual([10, 0]);
+  expect(at('prst="isometricRightUp">', 20, 10)).toEqual([17.07, 5.92]); // up to the right, as in PowerPoint's own picture of it
+  expect(at('prst="isometricTopUp">', 20, 10)).toEqual([17.07, 5.92]);
+  expect(at('prst="isometricTopUp">', 10, 0)).toEqual([2.93, 5.92]);
+  expect(at('prst="perspectiveLeft">', 20, 10)).toEqual([19.4, 10]);
+  expect(at('prst="obliqueTopLeft">', 20, 10)).toEqual([20, 10]);
+});
+
+test('a pattern does not turn with its shape', () => {
+  const fill = { type: 'pattern', preset: 'narVert', foreground: { rgb: 'FF0000' }, background: { rgb: 'FFFFFF' } } as const;
+  const [item] = paths(paint(shape({ fill }, { rotation: 90 })));
+  const matrix = item!.fill?.type === 'pattern' ? item!.fill.transform! : IDENTITY;
+  expect(matrix.slice(0, 4).map(Math.round)).toEqual([0, -1, 1, 0].map((value) => value + 0));
+});
+
+test('the fills and borders of a table throw one shadow, its texts none', () => {
+  const effects = { outerShadow: { color: { rgb: 'FF0000' }, blur: 0, distance: 10, direction: 0 } } as const;
+  const shadowed = paint(table({ effects, style: DEFAULT_TABLE_STYLE })).filter((item) => item.type === 'group' && item.effects?.length);
+  expect(shadowed).toMatchObject([{ effects: [{ type: 'shadow', dx: 10, color: [255, 0, 0, 1] }] }]);
+  expect(flat(shadowed).map(({ type }) => type)).not.toContain('text');
+});
+
+test('beveled edges are not soft', () => {
+  const kinds = (scene3d?: string): string[] =>
+    paint(shape({ fill: red, effects: { softEdge: { radius: 5 } }, ...(scene3d && { scene3d }) })).flatMap((item) => (item.type === 'group' ? item.effects ?? [] : [])).map(({ type }) => type);
+  expect(kinds()).toEqual(['softEdge']);
+  expect(kinds('<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>')).toEqual(['innerShadow', 'innerShadow']);
+});

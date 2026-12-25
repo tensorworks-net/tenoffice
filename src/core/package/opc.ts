@@ -1,6 +1,7 @@
 // Open Packaging Conventions: the zip of parts, content types and relationships that every OOXML file is.
+import { isFlat, readFlat, writeFlat, type FlatPart } from './flat.ts';
 import { child, elements, parseXml, writeXml, xml, type XmlElement } from './xml.ts';
-import { readZip, writeZip, type ZipEntry, type ZipFile } from './zip.ts';
+import { isZip, readZip, writeZip, type ZipEntry } from './zip.ts';
 
 export interface Relationship {
   readonly id: string;
@@ -15,13 +16,19 @@ const PACKAGE_RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/re
 const STRICT_RELATIONSHIPS = 'http://purl.oclc.org/ooxml/officeDocument/relationships/';
 
 // Where a package's parts come from and go to. Part names begin with a slash and are matched without case, as the
-// standard says. A part is inflated when first read.
+// standard says. Here they are as people read them, in the file spaces and letters beyond ASCII are percent-encoded. A
+// part is inflated when first read.
 export class Package {
   readonly #parts = new Map<string, Part>();
   readonly #relationships = new Map<string, Relationship[]>();
 
+  // A zip, or a package in one XML file.
   static read(data: Uint8Array): Package {
     const result = new Package();
+    if (!isZip(data) && isFlat(data)) {
+      for (const part of readFlat(data)) result.set(decodeName(part.name), part.type, part.data);
+      return result;
+    }
     const entries = readZip(data);
     const defaults = new Map<string, string>(), overrides = new Map<string, string>();
     const types = [...entries.values()].find((entry) => entry.name.toLowerCase() === '[content_types].xml');
@@ -29,12 +36,12 @@ export class Package {
       for (const element of elements(parseXml(types.read()))) {
         const { Extension, PartName, ContentType = '' } = element.attributes;
         if (element.name === 'ct:Default' && Extension) defaults.set(Extension.toLowerCase(), ContentType);
-        if (element.name === 'ct:Override' && PartName) overrides.set(PartName.toLowerCase(), ContentType);
+        if (element.name === 'ct:Override' && PartName) overrides.set(decodeName(PartName).toLowerCase(), ContentType);
       }
     }
     for (const entry of entries.values()) {
       if (entry === types) continue;
-      const name = `/${entry.name.replace(/^\/+/, '')}`;
+      const name = decodeName(`/${entry.name.replace(/^\/+/, '')}`);
       const key = name.toLowerCase();
       result.#parts.set(key, { name, type: overrides.get(key) ?? defaults.get(extension(key)) ?? '', source: entry });
     }
@@ -119,42 +126,51 @@ export class Package {
   }
 
   write(): Uint8Array<ArrayBuffer> {
-    const utf8 = new TextEncoder();
-    const parts = [...this.#parts.values()].filter((part) => !part.name.toLowerCase().endsWith('.rels'));
-    const defaults = new Map([['rels', 'application/vnd.openxmlformats-package.relationships+xml'], ['xml', 'application/xml']]);
+    const parts = this.#all();
+    const defaults = new Map([['rels', RELS], ['xml', 'application/xml']]);
     const overrides: XmlElement[] = [];
     for (const { name, type } of parts) {
       const key = extension(name.toLowerCase());
       if (!type) continue;
-      if (!defaults.has(key) && !type.endsWith('+xml')) defaults.set(key, type);
+      if (key && !defaults.has(key) && !type.endsWith('+xml')) defaults.set(key, type);
       if (defaults.get(key) !== type) overrides.push(xml('ct:Override', { PartName: name, ContentType: type }));
     }
     const types = xml('ct:Types', null, [...defaults].map(([Extension, ContentType]) => xml('ct:Default', { Extension, ContentType })), overrides);
+    return writeZip([
+      { name: '[Content_Types].xml', data: new TextEncoder().encode(writeXml(types, { prefix: 'ct' })) },
+      ...parts.map(({ name, data }) => ({ name: name.slice(1), data })),
+    ]);
+  }
 
-    const files: ZipFile[] = [{ name: '[Content_Types].xml', data: utf8.encode(writeXml(types, { prefix: 'ct' })) }];
-    const addRelationships = (source: string): void => {
+  // The same in one XML file. `program` is what opens it: 'Word.Document'.
+  writeFlat(program: string): Uint8Array<ArrayBuffer> {
+    return writeFlat(this.#all(), program);
+  }
+
+  // Every part as it goes into a file, with its relationships behind it.
+  #all(): FlatPart[] {
+    const relationshipsPart = (source: string): FlatPart[] => {
       const relationships = this.relationships(source);
-      if (!relationships.length) return;
+      if (!relationships.length) return [];
       const root = xml('rel:Relationships', null, relationships.map((r) => xml('rel:Relationship', {
         Id: r.id,
         Type: r.uri ?? (r.type === 'core-properties' || r.type === 'thumbnail' ? PACKAGE_RELATIONSHIPS : RELATIONSHIPS) + r.type,
-        Target: r.external ? r.target : relativeTarget(source, r.target),
+        Target: r.external ? r.target : encodeName(relativeTarget(source, r.target)),
         TargetMode: r.external ? 'External' : undefined,
       })));
-      files.push({ name: relationshipsOf(source).slice(1), data: utf8.encode(writeXml(root, { prefix: 'rel' })) });
+      return [{ name: relationshipsOf(source), type: RELS, data: new TextEncoder().encode(writeXml(root, { prefix: 'rel' })) }];
     };
-    addRelationships('');
-    for (const { name } of parts) {
-      files.push({ name: name.slice(1), data: this.data(name)! });
-      addRelationships(name);
-    }
-    return writeZip(files);
+    const parts = [...this.#parts.values()].filter((part) => !part.name.toLowerCase().endsWith('.rels'));
+    return [...relationshipsPart(''), ...parts.flatMap(({ name, type }) => [{ name, type, data: this.data(name)! }, ...relationshipsPart(name)])]
+      .map((part) => ({ ...part, name: encodeName(part.name) }));
   }
 }
 
+const RELS = 'application/vnd.openxmlformats-package.relationships+xml';
+
 type Part = { readonly name: string; readonly type: string } & ({ readonly source: ZipEntry } | { readonly data: Uint8Array });
 
-const extension = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
+const extension = (name: string): string => /\.([^./]+)$/.exec(name)?.[1] ?? '';
 
 function relationshipsOf(source: string): string {
   const slash = source.lastIndexOf('/');
@@ -169,17 +185,18 @@ function resolveTarget(source: string, target: string): string {
     if (step === '..') parts.pop();
     else if (step && step !== '.') parts.push(step);
   }
-  const name = `/${parts.join('/')}`;
-  return name.includes('%') ? safeDecode(name) : name;
+  return decodeName(`/${parts.join('/')}`);
 }
 
-function safeDecode(name: string): string {
+function decodeName(name: string): string {
   try {
-    return decodeURIComponent(name);
+    return name.includes('%') ? decodeURIComponent(name) : name;
   } catch {
     return name;
   }
 }
+
+const encodeName = (name: string): string => (name.startsWith('#') ? name : encodeURI(name).replace(/[#?]/g, encodeURIComponent));
 
 function relativeTarget(source: string, target: string): string {
   if (target.startsWith('#')) return target;

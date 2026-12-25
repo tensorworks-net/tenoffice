@@ -23,10 +23,10 @@ const list: Codec<ParagraphProps> = {
     if (id === '0') props.list = null;
     else if (id !== undefined || level !== undefined) props.list = { id: id ?? '', level: Math.min(8, Math.max(0, level ?? 0)) };
   },
-  write({ list }, name) {
+  write({ list }, name, context) {
     if (list === undefined) return undefined;
     if (!list) return xml(name, null, xml('w:numId', { 'w:val': 0 }));
-    return xml(name, null, xml('w:ilvl', { 'w:val': list.level }), list.id && xml('w:numId', { 'w:val': list.id }));
+    return xml(name, null, xml('w:ilvl', { 'w:val': list.level }), list.id && xml('w:numId', { 'w:val': context.listNumber(list.id) }));
   },
 };
 
@@ -258,4 +258,3 @@ export function readMarkOf(element: XmlElement | undefined, context: ReadContext
 export const writeParagraphProps = (props: ParagraphProps, mark: CharacterProps | undefined, context: WriteContext): XmlElement | undefined =>
   writeProps('w:pPr', props, PARAGRAPH, context, [writeMark(mark, context)]);
 
-export type { Mutable };

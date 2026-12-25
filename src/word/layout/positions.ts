@@ -1,0 +1,255 @@
+// The way from points on pages to positions in the document and back, for the editor: where a click goes, where the
+// caret is, what a selection covers, and where the arrow keys lead.
+//
+// One position may be in two places, at the end of a line and at the start of the next. `side` tells them apart: -1 is
+// after the character before it, 1 before the character after it.
+import { samePath, type Path, type TextPosition } from '../../core/document/op.ts';
+import { invertMatrix, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { caretAt, lineAt, offsetAt, selectionRects as rectsOf, type Line } from '../../core/text/layout.ts';
+import { blockStarts, embedAt, locate } from '../../core/text/text.ts';
+import type { Note } from '../model.ts';
+import { areasOf, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
+import type { WordLayout } from './layout.ts';
+import type { LaidPage, ParagraphFragment } from './types.ts';
+
+export interface PlacedPosition extends TextPosition {
+  readonly side: -1 | 1;
+}
+export interface CaretPlace {
+  readonly page: number;
+  readonly x: number;                      // its upper end
+  readonly y: number;
+  readonly height: number;
+  readonly angle: number;                  // of the text, in degrees clockwise: 0, except in what is turned
+  readonly rtl: boolean;
+}
+// Rectangles as the text sees them; `matrix` takes them to the page.
+export interface PlacedRects {
+  readonly page: number;
+  readonly matrix: Matrix;
+  readonly rects: readonly Rect[];
+}
+
+// ---- from points to positions ----
+
+// The position nearest to a point of a page. `part` keeps it within the body, say, while that is being edited.
+export function positionAt(layout: WordLayout, page: number, x: number, y: number, part?: TextArea['kind']): PlacedPosition | undefined {
+  const laid = layout.pageAt(page);
+  if (!laid) return undefined;
+  const all = [...areasOf(layout.context, laid)].filter((area) => !part || rootOf(area).kind === part);
+  const hit = all.findLast((area) => distance(area, x, y) === 0);
+  const roots = all.filter((area) => !area.parent && (part || area.kind === 'body'));
+  const area = hit ?? nearest(roots, x, y);
+  return area && positionIn(layout, area, ...toArea(area, x, y));
+}
+
+const toArea = (area: TextArea, x: number, y: number): [number, number] => transformPoint(invertMatrix(area.matrix), x, y);
+const outside = (value: number, from: number, length: number): number => Math.max(from - value, 0, value - from - length);
+
+function distance(area: TextArea, x: number, y: number): number {
+  const [left, top] = toArea(area, x, y), { box } = area;
+  return Math.hypot(outside(left, box.x, box.width), outside(top, box.y, box.height));
+}
+const nearest = (areas: readonly TextArea[], x: number, y: number): TextArea | undefined =>
+  areas.reduce<{ area?: TextArea; away: number }>((best, area) => {
+    const away = distance(area, x, y);
+    return away < best.away ? { area, away } : best;
+  }, { away: Infinity }).area;
+
+function rootOf(area: TextArea): TextArea {
+  while (area.parent) area = area.parent;
+  return area;
+}
+
+function positionIn(layout: WordLayout, area: TextArea, x: number, y: number): PlacedPosition | undefined {
+  const { fragment, path } = area, placed = fragment.blocks.map((block, i) => ({ block, i })).filter(({ block }) => block.type !== 'empty');
+  const { block, i } = placed.findLast((entry) => entry.block.y <= y) ?? placed[0] ?? {};
+  if (!block) return { path, offset: blockStarts(fragment.text)[Math.min(fragment.from.block, fragment.text.blocks.length - 1)]!, side: 1 };
+  if (block.type === 'table') {
+    const table = [...tablesOf(area)].find((entry) => entry.table === block)!, [pageX, pageY] = transformPoint(area.matrix, x, y);
+    const cell = nearest([...cellsOf(table, area)], pageX, pageY);
+    return cell && positionIn(layout, cell, ...toArea(cell, pageX, pageY));
+  }
+  const paragraph = block as ParagraphFragment, { lines } = paragraph.layout, first = lines[paragraph.first]!, last = lines[paragraph.last - 1]!;
+  const down = Math.min(Math.max(y - paragraph.y - paragraph.textTop + first.top, first.top), last.top + last.height - 0.01);
+  const { offset, side } = offsetAt(paragraph.layout, x - paragraph.x, down, layout.context.fonts);
+  return { path, offset: blockStarts(fragment.text)[fragment.from.block + i!]! + offset, side };
+}
+
+// ---- from positions to places ----
+
+interface Found {
+  readonly page: LaidPage;
+  readonly area: TextArea;
+  readonly paragraph: ParagraphFragment;
+  readonly start: number;                  // of the paragraph in the text
+  readonly line: Line;
+}
+
+export function caret(layout: WordLayout, position: TextPosition, side: -1 | 1 = 1, page?: number): CaretPlace | undefined {
+  const found = find(layout, position, side, page);
+  if (!found) return undefined;
+  const { area, paragraph, start } = found, { layout: lines } = paragraph;
+  const { x, y, height, rtl } = caretAt(lines, position.offset - start, layout.context.fonts, side);
+  const [left, top] = transformPoint(area.matrix, paragraph.x + x, topOf(paragraph) + y);
+  return { page: found.page.index, x: left, y: top, height, rtl, angle: (Math.atan2(area.matrix[1], area.matrix[0]) * 180) / Math.PI };
+}
+
+// Where the first line of a layout would be, if all of it were here.
+const topOf = (paragraph: ParagraphFragment): number => paragraph.y + paragraph.textTop - paragraph.layout.lines[paragraph.first]!.top;
+
+// `page`: which one to look at first, for a header is on many.
+function find(layout: WordLayout, { path, offset }: TextPosition, side: -1 | 1, preferred?: number): Found | undefined {
+  for (const page of pagesWith(layout, path, offset, preferred)) {
+    for (const area of areasOf(layout.context, page)) {
+      if (!samePath(area.path, path)) continue;
+      const paragraph = paragraphAt(area, offset, side);
+      if (paragraph) return { page, area, ...paragraph };
+    }
+  }
+  return undefined;
+}
+
+function paragraphAt({ fragment }: TextArea, offset: number, side: -1 | 1): Pick<Found, 'paragraph' | 'start' | 'line'> | undefined {
+  const starts = blockStarts(fragment.text), { from, blocks } = fragment;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const paragraph = blocks[i]!, start = starts[from.block + i]!;
+    if (paragraph.type !== 'paragraph' || start > offset) continue;
+    const { lines } = paragraph.layout, own = offset - start, index = lineAt(paragraph.layout, own, side);
+    if (index < paragraph.first || index >= paragraph.last || own > lines.at(-1)!.end) return undefined;
+    return { paragraph, start, line: lines[index]! };
+  }
+  return undefined;
+}
+
+// The pages a text, or a place in the body, may be on. Lays out as many as it takes to know.
+function* pagesWith(layout: WordLayout, path: Path, offset: number, preferred?: number): Generator<LaidPage> {
+  const wanted = preferred === undefined ? undefined : layout.pageAt(preferred);
+  if (wanted) yield wanted;
+  const { body } = layout.document, inNote = path[0] === 'body' && path.length > 1 ? noteIn(layout, path) : undefined;
+  if (path[0] !== 'body' || inNote) {
+    for (let i = 0, page; (page = layout.pageAt(i)); i++) {
+      if (inNote ? page.notes.some(({ note }) => note === inNote) : [page.header, page.footer].some((part) => part?.id === path[1])) yield page;
+    }
+    return;
+  }
+  const block = locate(body, path.length > 1 ? (path[1] as number) : offset).index;
+  while (!layout.complete && (layout.pages.at(-1)?.start.at.block ?? -1) <= block) layout.pageAt(layout.pages.length);
+  const { pages } = layout;
+  let low = 0, high = pages.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (pages[middle]!.start.at.block <= block) low = middle;
+    else high = middle - 1;
+  }
+  let first = low;
+  while (first > 0 && pages[first]!.start.at.block === block) first--;
+  yield* pages.slice(first, low + 1);
+}
+
+// The note whose text a path leads into.
+function noteIn({ document }: WordLayout, path: Path): Note | undefined {
+  let value: unknown = document;
+  for (const [i, key] of path.entries()) {
+    value = typeof key === 'number' && Array.isArray((value as { blocks?: unknown }).blocks) ? embedAt(value as never, key) : (value as Record<string | number, unknown> | undefined)?.[key];
+    if (!value) return undefined;
+    const { type } = value as { type?: string };
+    if (i > 0 && (type === 'footnote' || type === 'endnote')) return value as Note;
+  }
+  return undefined;
+}
+
+// What a selection from one offset of a text to another covers. Tables within it are covered whole.
+export function selectionRects(layout: WordLayout, path: Path, from: number, to: number, pages: Iterable<LaidPage> = pagesBetween(layout, path, from, to)): PlacedRects[] {
+  const found: PlacedRects[] = [];
+  for (const page of pages) {
+    for (const { path: own, fragment, matrix } of areasOf(layout.context, page)) {
+      if (!samePath(own, path)) continue;
+      const starts = blockStarts(fragment.text), rects: Rect[] = [];
+      for (const [i, block] of fragment.blocks.entries()) {
+        const start = starts[fragment.from.block + i]!;
+        if (start >= to) break;
+        if (block.type === 'table' && start >= from) rects.push({ x: block.x, y: block.y, width: block.width, height: block.height });
+        if (block.type !== 'paragraph') continue;
+        const { lines } = block.layout, first = lines[block.first]!, last = lines[block.last - 1]!, top = topOf(block);
+        const low = Math.max(from - start, first.start), high = Math.min(to - start, block.last === lines.length ? Infinity : last.end);
+        if (low >= high) continue;
+        for (const rect of rectsOf(block.layout, low, high, layout.context.fonts)) {
+          if (rect.y >= first.top - 0.01 && rect.y < last.top + last.height) rects.push({ ...rect, x: block.x + rect.x, y: top + rect.y });
+        }
+      }
+      if (rects.length) found.push({ page: page.index, matrix, rects });
+    }
+  }
+  return found;
+}
+
+function* pagesBetween(layout: WordLayout, path: Path, from: number, to: number): Generator<LaidPage> {
+  const first = pagesWith(layout, path, from).next().value as LaidPage | undefined;
+  let last = first;
+  for (const page of pagesWith(layout, path, to)) last = page;
+  if (first && last) for (let i = first.index; i <= last.index; i++) yield layout.pages[i]!;
+}
+
+// ---- moving about ----
+
+// Where the line of a position begins and ends.
+export function lineEdges(layout: WordLayout, position: TextPosition, side: -1 | 1 = 1, page?: number): { readonly start: PlacedPosition; readonly end: PlacedPosition } | undefined {
+  const found = find(layout, position, side, page);
+  if (!found) return undefined;
+  const { line, start } = found, { path } = position, broken = line.ends !== undefined && line.ends !== 'paragraph';
+  return { start: { path, offset: start + line.start, side: 1 }, end: { path, offset: start + line.end - (broken ? 1 : 0), side: -1 } };
+}
+
+const STEP = 4; // points: less than any line is high
+
+// A line up or down, to the place nearest `x`, which the caller keeps while the arrow is pressed again.
+export function moveLine(layout: WordLayout, position: TextPosition, direction: -1 | 1, side: -1 | 1 = 1, x?: number, page?: number): (PlacedPosition & { readonly x: number; readonly page: number }) | undefined {
+  const found = find(layout, position, side, page), from = found && caret(layout, position, side, found.page.index);
+  if (!found || !from) return undefined;
+  let area = found.area;
+  while (area.parent && area.kind === 'cell') area = area.parent; // cells are left for the row below; shapes and frames are not
+  const goal = toArea(area, x ?? from.x, from.y), [, top] = toArea(area, from.x, from.y), here = found;
+  let y = direction > 0 ? top + from.height + 1 : top - 1;
+  for (let current: { area: TextArea; page: LaidPage } | undefined = { area, page: found.page }; current;) {
+    const { height } = current.area.fragment;
+    for (; y > -STEP && y < height + STEP; y += direction * STEP) {
+      const next = positionIn(layout, current.area, goal[0], Math.min(Math.max(y, 0), height));
+      if (!next) break;
+      const at = find(layout, next, next.side, current.page.index);
+      const same = at && at.line === here.line && at.paragraph === here.paragraph, ahead = at && isAhead(here, at, direction);
+      if (at && !same && ahead) return { ...next, x: x ?? from.x, page: at.page.index };
+    }
+    current = beyond(layout, current, direction);
+    if (current) y = direction > 0 ? 0 : current.area.fragment.height;
+  }
+  return undefined;
+}
+
+// A line further up or down on the page, or on another page or column.
+function isAhead(from: Found, to: Found, direction: -1 | 1): boolean {
+  if (from.page !== to.page || rootOf(from.area).fragment !== rootOf(to.area).fragment) return true;
+  const place = ({ area, paragraph, line }: Found): number => transformPoint(area.matrix, 0, topOf(paragraph) + line.top + line.baseline)[1];
+  return (place(to) - place(from)) * direction > 0.5 || from.area.matrix[0] === 0;
+}
+
+// The column of the body that text goes on in.
+function beyond(layout: WordLayout, { area, page }: { area: TextArea; page: LaidPage }, direction: -1 | 1): { area: TextArea; page: LaidPage } | undefined {
+  if (area.kind !== 'body') return undefined;
+  const columns = (laid: LaidPage): TextArea[] => [...rootsOf(layout.context, laid)].filter(({ kind }) => kind === 'body');
+  const own = columns(page), next = own[own.findIndex(({ fragment }) => fragment === area.fragment) + direction];
+  if (next) return { area: next, page };
+  for (let i = page.index + direction, laid; i >= 0 && (laid = layout.pageAt(i)); i += direction) {
+    const first = columns(laid).at(direction > 0 ? 0 : -1);
+    if (first) return { area: first, page: laid };
+  }
+  return undefined;
+}
+
+// A page up or down, to the same place on it.
+export function movePage(layout: WordLayout, position: TextPosition, direction: -1 | 1, side: -1 | 1 = 1, x?: number): (PlacedPosition & { readonly x: number; readonly page: number }) | undefined {
+  const from = caret(layout, position, side), page = from && layout.pageAt(from.page + direction);
+  if (!from || from.page + direction < 0 || !page) return undefined;
+  const next = positionAt(layout, page.index, x ?? from.x, from.y + from.height / 2, 'body');
+  return next && { ...next, x: x ?? from.x, page: page.index };
+}

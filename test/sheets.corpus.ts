@@ -1,0 +1,114 @@
+// Reads every workbook of some formats in the corpus, writes it and reads it again:
+//
+//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--out <dir>] [--log]
+//
+// Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
+// for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. --log tells of each file and finding
+// as it goes, --below leaves out larger files.
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { DocumentError } from '../src/core/error.ts';
+import type { Format } from '../src/core/document/document.ts';
+import { equal } from '../src/core/equal.ts';
+import { Grid } from '../src/sheets/grid.ts';
+import type { Workbook } from '../src/sheets/model.ts';
+import { cellName } from '../src/sheets/refs.ts';
+import { corpus } from '../tools/documents.ts';
+import { LAB } from '../tools/corpus/source.ts';
+
+const { values, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true,
+  options: { out: { type: 'string' }, formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' }, read: { type: 'boolean' }, shard: { type: 'string', default: '1/1' }, every: { type: 'string', default: '1' }, below: { type: 'string', default: 'Infinity' }, log: { type: 'boolean' } },
+});
+const DIRECTORIES: Readonly<Record<string, string>> = { xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', tsv: 'csv', 'xml-excel2003': 'spreadsheetml' };
+const [shard = 1, shards = 1] = values.shard.split('/').map(Number), names = values.formats.split(',');
+const formats = new Map<string, Format<Workbook>>();
+for (const name of names) {
+  const module = await import(`../src/sheets/${DIRECTORIES[name] ?? name}/index.ts`) as Record<string, Format<Workbook>>;
+  formats.set(name, module[name.replace(/\W/g, '')] ?? Object.values(module).find((one) => typeof one.read === 'function')!);
+}
+const documents = (await corpus()).filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
+  .filter(({ path }, i) => i % (shards * Number(values.every)) === shard - 1 && (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6));
+if (values.out) mkdirSync(values.out, { recursive: true });
+
+const counts = { files: 0, same: 0, different: 0, refused: 0, crashed: 0, slow: 0, warnings: 0, megabytes: 0, seconds: 0 };
+const problems = new Map<string, { count: number; example: string }>();
+const note = (problem: string, example: string): void => {
+  if (values.log) console.error(`  ${problem}`);
+  const known = problems.get(problem);
+  if (known) known.count++;
+  else problems.set(problem, { count: 1, example });
+};
+
+// Also when it is stopped, as `timeout` does.
+const report = (): void => {
+  console.log({ ...counts, of: documents.length, megabytes: Math.round(counts.megabytes), seconds: Math.round(counts.seconds) });
+  for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example}`);
+};
+process.once('SIGTERM', () => { report(); process.exit(1); });
+
+for (const { path, format, sha256, password, flags } of documents) {
+  await setImmediate();                    // lets a signal in
+  counts.files++;
+  if (values.log) console.error(`${path} (${Math.round(process.memoryUsage().rss / 1e6)} MB)`); // the last line is what a crash was about
+  const file = formats.get(format)!, start = performance.now();
+  try {
+    const data = readFileSync(join(LAB, 'corpus', path));
+    counts.megabytes += data.length / 1e6;
+    const first = await file.read!(data, {
+      ...(password !== undefined && { password }), onWarning: ({ message, where }) => { counts.warnings++; note(`warning: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`); },
+    });
+    counts.seconds += (performance.now() - start) / 1000;
+    if (!values.read) {
+      const written = await file.write!(first);
+      if (values.out) writeFileSync(join(values.out, `${sha256.slice(0, 8)}-${basename(path).replace(/\.\w+$/, '')}.${file.extensions[0]}`), written);
+      const second = await file.read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
+      if (equal(first, second)) counts.same++;
+      else {
+        counts.different++;
+        note(`differs at ${difference(first, second)}`, path);
+      }
+    }
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      counts.refused++;
+      note(`refused: ${error.message}`, `${path} ${flags.join(' ')}`);
+    } else {
+      counts.crashed++;
+      note(String((error as Error).stack?.split('\n').slice(0, 5).join(' ')), path);
+    }
+  }
+  const time = performance.now() - start;
+  if (time > 3000) { counts.slow++; note('slow', `${path} ${Math.round(time)} ms`); }
+}
+
+report();
+
+function difference(a: unknown, b: unknown, path = ''): string {
+  if (a instanceof Grid && b instanceof Grid) return `${path.replace(/\/\d+/g, '/*')}${inGrids(a, b)}`;
+  if (typeof a === 'string' && typeof b === 'string' && Math.min(a.length, b.length) > 100) {
+    let at = 0;
+    while (a[at] === b[at]) at++;
+    return `${path.replace(/\/\d+/g, '/*')} (${at}): …${a.slice(Math.max(0, at - 40), at + 60)} → …${b.slice(Math.max(0, at - 40), at + 60)}`;
+  }
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path.replace(/\/\d+/g, '/*')}: ${JSON.stringify(a)?.slice(0, 160)} → ${JSON.stringify(b)?.slice(0, 160)}`;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const left = (a as Record<string, unknown>)[key], right = (b as Record<string, unknown>)[key];
+    if (!equal(left, right)) return difference(left, right, `${path}/${key}`);
+  }
+  return path;
+}
+
+function inGrids(a: Grid, b: Grid): string {
+  const [one, other] = [a.toJSON(), b.toJSON()].map(({ rows = [], columns = [] }) => ({ rows, columns }));
+  if (!equal(one, other)) return difference(one, other);
+  const theirs = b.cells();
+  for (const [row, column, cell] of a.cells()) {
+    const { value } = theirs.next(), [otherRow, otherColumn, otherCell] = value ?? [-1, -1, undefined];
+    if (row !== otherRow || column !== otherColumn) return `/cells: ${cellName(row, column)} ${JSON.stringify(cell).slice(0, 100)} → ${cellName(otherRow, otherColumn)} ${JSON.stringify(otherCell)?.slice(0, 100)}`;
+    if (!equal(cell, otherCell)) return `/cell${difference(cell, otherCell)}`;
+  }
+  return '/cells: more';
+}

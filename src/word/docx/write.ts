@@ -1,0 +1,74 @@
+// Writes a WordprocessingML file, the way Word itself would name and arrange its parts.
+import { writeKeptParts } from '../../core/document/kept.ts';
+import { writeProperties } from '../../core/document/ooxml-properties.ts';
+import { forPart } from '../../core/drawing/ooxml/context.ts';
+import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
+import { Package } from '../../core/package/opc.ts';
+import { xml } from '../../core/package/xml.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { Note, WordDocument } from '../model.ts';
+import { writeBackground } from './background.ts';
+import { writeContext, type WriteContext } from './context.ts';
+import { writeFonts } from './fonts.ts';
+import { commentNumbers, firstNote, writeComments, writeNotes } from './notes.ts';
+import { writeNumbering } from './numbering.ts';
+import { addPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
+import { writeSection } from './section.ts';
+import { writeSettings } from './settings.ts';
+import { writeStyles } from './styles.ts';
+import { TextWriter } from './write-text.ts';
+
+export interface Target {
+  readonly type: string;                   // of the main part
+  readonly macros: boolean;
+}
+
+export const write = (document: WordDocument, target: Target): Uint8Array<ArrayBuffer> => writePackage(document, target).write();
+
+const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
+
+export function writePackage(document: WordDocument, { type, macros }: Target): Package {
+  const file = new Package();
+  const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
+  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)));
+  file.relate('', 'officeDocument', MAIN);
+  writeKeptParts(parts, file, context.place);
+
+  // The text first, for that is what the other parts are about. Notes are taken in as they are met.
+  const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), bookmarks = new Set<string>(), { noteSeparators } = document;
+  const note = (found: Note): number => notes[found.type].push(found) - 1 + firstNote(noteSeparators?.[found.type]);
+  const writerFor = (part: string, inNotes = false) => (texts: readonly RichText[]): TextWriter => new TextWriter(texts, forPart(context, part), { comments, bookmarks, note: inNotes ? undefined : note });
+  const { body, section } = document;
+  const main = writerFor(MAIN)([body]), content = main.text(body);
+  const root = xml('w:document', null,
+    writeBackground(document, context),
+    xml('w:body', null, content, writeSection(section, 'w:sectPr', main.context)));
+  setPart(file, MAIN, type, root);
+
+  const add = (kind: PartKind, make: (own: WriteContext) => ReturnType<typeof xml> | undefined): void => {
+    const element = make(forPart(context, kind.name));
+    if (element) addPart(file, kind, element);
+  };
+  for (const [key, part] of context.stories) {
+    const [kind, id] = [key.slice(0, key.indexOf(':')) as 'header' | 'footer', key.slice(key.indexOf(':') + 1)], text = document.headers[id];
+    setPart(file, part, STORY_TYPES[kind], xml(kind === 'header' ? 'w:hdr' : 'w:ftr', null, text ? writerFor(part)([text]).text(text) : xml('w:p')));
+  }
+  const written = writeComments(document, comments, writerFor(PARTS.comments.name)(Object.values(document.comments).map((comment) => comment.content)));
+  if (written) for (const [key, element] of Object.entries(written)) if (element.children.length) add(PARTS[key as keyof typeof written], () => element);
+
+  const separators: Record<Note['type'], readonly number[]> = { footnote: [], endnote: [] };
+  for (const type of ['footnote', 'endnote'] as const) {
+    if (!notes[type].length && !noteSeparators?.[type]) continue;
+    const kind = PARTS[`${type}s`], all = writeNotes(type, notes[type], noteSeparators?.[type], writerFor(kind.name, true));
+    separators[type] = all.separators;
+    add(kind, () => all.root);
+  }
+  add(PARTS.styles, (own) => writeStyles(document, own));
+  add(PARTS.numbering, (own) => writeNumbering(document, own));
+  add(PARTS.settings, (own) => writeSettings(document, separators, own));
+  add(PARTS.fontTable, (own) => document.fonts && writeFonts(document.fonts, document.media, own));
+  file.set(PARTS.theme.name, PARTS.theme.type, writeTheme(document.theme, forPart(context, PARTS.theme.name)));
+  file.relate(MAIN, 'theme', PARTS.theme.name);
+  writeProperties(file, document.properties);
+  return file;
+}

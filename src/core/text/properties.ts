@@ -161,7 +161,7 @@ export interface ParagraphProps {
   readonly borderBetween?: BorderLine;
   readonly borderBar?: BorderLine;
   readonly shading?: Shading;
-  readonly list?: { readonly id: string; readonly level: number } | null; // Word lists: numbering definitions. null: none, though the style has one. An id of '': the style's list, at this level
+  readonly list?: { readonly id: string; readonly level: number } | null; // Word lists: numbering definitions. null: none, though the style has one; so does NO_LIST, for changes, where null takes the property away. An id of '': the style's list, at this level
   readonly bullet?: Bullet;              // slides: the bullet itself
   readonly level?: number;               // slides: the outline level, 0–8, which picks the list style
   readonly outlineLevel?: number;        // Word: 0–8 for headings, 9 for body text
@@ -181,6 +181,8 @@ export interface ParagraphProps {
   readonly formatChange?: Revision & { readonly before: ParagraphProps };
   readonly extra?: string;
 }
+
+export const NO_LIST = Object.freeze({ id: '0', level: 0 });
 
 // Space around paragraphs: in points, as a multiple of the line's height, or as HTML's automatic margin.
 export type Spacing = number | { readonly lines: number } | 'auto';

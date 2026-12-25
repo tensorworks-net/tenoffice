@@ -1,0 +1,49 @@
+import { expect, test } from 'vitest';
+import { type Cases, results } from '../testing.ts';
+
+const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
+
+const FRUIT = { A1: 'Fruit', B1: 'Count', C1: 'Price', A2: 'Apple', B2: 25, C2: 0.69, A3: 'Banana', B3: 38, C3: 0.34, A4: 'Cherry', B4: 40, C4: 0.55, A5: 'Orange', B5: 41, C5: 0.25, A6: 'Pear', B6: 41, C6: 0.59 };
+
+test('looking up', () => check({
+  'VLOOKUP("Banana",A2:C6,3,FALSE)': 0.34, 'VLOOKUP("b*",A2:C6,2,FALSE)': 38, 'VLOOKUP("Cat",A2:C6,1)': 'Banana', 'VLOOKUP("Aa",A2:C6,1)': '#N/A', 'VLOOKUP("Pear",A2:C6,4,FALSE)': '#REF!', 'VLOOKUP("Pear",A2:C6,0)': '#VALUE!',
+  'HLOOKUP("price",A1:C6,3,FALSE)': 0.34, 'HLOOKUP(3,{1,2,3;"a","b","c";"d","e","f"},2,TRUE)': 'c', 'LOOKUP(39,B2:B6,A2:A6)': 'Banana', 'LOOKUP(99,B2:B6,A2:A6)': 'Pear', 'LOOKUP(1,B2:B6)': '#N/A', 'LOOKUP("C",{"a","b","c","d";1,2,3,4})': 3,
+  'LOOKUP(2,1/(B2:B6>39),A2:A6)': 'Pear', 'MATCH(39,B2:B6,1)': 2, 'MATCH(41,B2:B6,0)': 4, 'MATCH(40,B2:B6,-1)': '#N/A', 'MATCH("?ear",A2:A6,0)': 5, 'MATCH(2.5,{3,2,1},-1)': 1,
+}, FRUIT));
+
+test('looking up in the ways of 365', () => check({
+  'XLOOKUP("Cherry",A2:A6,B2:B6)': 40, 'XLOOKUP("Cherry",A2:A6,B2:C6)': [[40, 0.55]], 'XLOOKUP("Fig",A2:A6,B2:B6,"none")': 'none', 'XLOOKUP("Fig",A2:A6,B2:B6)': '#N/A', 'XLOOKUP(39,B2:B6,A2:A6,,-1)': 'Banana', 'XLOOKUP(39,B2:B6,A2:A6,,1)': 'Cherry',
+  'XLOOKUP("*an*",A2:A6,B2:B6,,2,-1)': 41, 'XLOOKUP(41,B2:B6,A2:A6,,0,2)': 'Orange', 'XLOOKUP(41,B2:B6,A2:A6,,0,-1)': 'Pear', 'XMATCH(39,B2:B6,1)': 3, 'XMATCH("ch*",A2:A6,2)': 3, 'XMATCH("a",A2:B6)': '#VALUE!',
+  'SUM(XLOOKUP("Banana",A2:A6,B2:B6):XLOOKUP("Orange",A2:A6,B2:B6))': 119, 'XLOOKUP("^C.*y$",A2:A6,B2:B6,,3)': 40,
+}, FRUIT));
+
+test('places', () => check({
+  'INDEX(A2:C6,2,3)': 0.34, 'INDEX(A2:C6,0,2)': [[25], [38], [40], [41], [41]], 'INDEX(A2:C6,9,1)': '#REF!', 'INDEX((A1:A2,C1:C3),2,1,2)': 0.69, 'INDEX({1,2;3,4},2,2)': 4, 'SUM(A1:INDEX(B1:B6,3))': 63, 'INDEX(B2:B6,3)': 40,
+  'OFFSET(A1,2,1)': 38, 'SUM(OFFSET(B2,0,0,3,1))': 103, 'SUM(OFFSET(B4,0,0,-2,1))': 78, 'OFFSET(A1,-1,0)': '#REF!', 'INDIRECT("B"&3)': 38, 'INDIRECT("R3C2",FALSE)': 38, 'INDIRECT("nothing")': '#REF!', 'SUM(INDIRECT("B2:B4"))': 103,
+  'ROW(C7)': 7, 'COLUMN(C7)': 3, 'ROWS(A1:C6)': 6, 'COLUMNS({1,2,3})': 3, 'ROW(A2:A4)': [[2], [3], [4]], 'ROW()': 99, 'AREAS((A1:B2,C1))': 2,
+  'ADDRESS(2,3)': '$C$2', 'ADDRESS(2,3,2)': 'C$2', 'ADDRESS(2,3,2,FALSE)': 'R2C[3]', 'ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")': "'[Book1]Sheet1'!R2C3", 'ADDRESS(0,1)': '#VALUE!', 'FORMULATEXT(E1)': '=SUM(B2:B3)', 'FORMULATEXT(A1)': '#N/A',
+  'TRANSPOSE({1,2;3,4})': [[1, 3], [2, 4]], 'A2:C4 B1:B3': [[25], [38]], 'A1 B2': '#NULL!',
+}, { ...FRUIT, E1: '=SUM(B2:B3)' }));
+
+test('conditions', () => check({
+  'COUNTIF(B2:B6,">39")': 3, 'COUNTIF(A1:A6,"*an*")': 2, 'COUNTIF(A1:A9,"")': 3, 'COUNTIF(A1:A9,"<>")': 6, 'COUNTIF(A1:A6,"apple")': 1, 'COUNTIF(A2:A6,">b")': 4, 'SUMIF(B2:B6,">=40",C2:C6)': 1.39, 'SUMIF(B2:B6,41)': 82, 'SUMIF(A2:A6,"b*",B2)': 38,
+  'AVERAGEIF(B2:B6,"<40")': 31.5, 'AVERAGEIF(B2:B6,">99")': '#DIV/0!', 'COUNTIFS(B2:B6,">30",C2:C6,"<0.5")': 2, 'COUNTIFS(B2:B6,">30",C2:C5,"<0.5")': '#VALUE!', 'SUMIFS(B2:B6,A2:A6,"*r*",C2:C6,">0.3")': 81, 'MAXIFS(C2:C6,B2:B6,41)': 0.59,
+  'MINIFS(C2:C6,B2:B6,41)': 0.25, 'MINIFS(C2:C6,B2:B6,99)': 0, 'COUNTBLANK(A5:A9)': 3, 'COUNTIF(A1:A6,{"Apple","Fig"})': [[1, 0]],
+}, FRUIT));
+
+const TREES = {
+  A1: 'Tree', B1: 'Height', C1: 'Age', D1: 'Yield', E1: 'Profit', F1: 'Height', A2: '=="=Apple"', B2: '>10', F2: '<16', A3: '=="=Pear"', A5: 'Tree', B5: 'Height', C5: 'Age', D5: 'Yield', E5: 'Profit',
+  A6: 'Apple', B6: 18, C6: 20, D6: 14, E6: 105, A7: 'Pear', B7: 12, C7: 12, D7: 10, E7: 96, A8: 'Cherry', B8: 13, C8: 14, D8: 9, E8: 105, A9: 'Apple', B9: 14, C9: 15, D9: 10, E9: 75, A10: 'Pear', B10: 9, C10: 8, D10: 8, E10: 77, A11: 'Apple', B11: 8, C11: 9, D11: 6, E11: 45,
+};
+test('databases', () => check({
+  'DCOUNT(A5:E11,"Age",A1:F2)': 1, 'DCOUNTA(A5:E11,"Profit",A1:F2)': 1, 'DMAX(A5:E11,"Profit",A1:F3)': 96, 'DMIN(A5:E11,"Profit",A1:B2)': 75, 'DSUM(A5:E11,"Profit",A1:A2)': 225, 'DSUM(A5:E11,"Profit",A1:F2)': 75, 'DPRODUCT(A5:E11,"Yield",A1:F3)': 800,
+  'DAVERAGE(A5:E11,"Yield",A1:B2)': 12, 'DAVERAGE(A5:E11,3,A5:E11)': 13, 'DSTDEV(A5:E11,"Yield",A1:A3)': 2.96647939483827, 'DSTDEVP(A5:E11,"Yield",A1:A3)': 2.65329983228432, 'DVAR(A5:E11,"Yield",A1:A3)': 8.8, 'DVARP(A5:E11,"Yield",A1:A3)': 7.04, 'DGET(A5:E11,"Yield",A1:A3)': '#NUM!',
+}, TREES));
+
+const PIVOT = {
+  A1: 'Sum of Sales', B1: 'Quarter', A2: 'Region', B2: 'Q1', C2: 'Q2', D2: 'Grand Total', A3: 'North', B3: 1, C3: 2, D3: 3, A4: 'New York', B4: 4, C4: 5, D4: 9, A5: 'Grand Total', B5: 5, C5: 7, D5: 12, E5: '=GETPIVOTDATA("Sales",A1)',
+};
+test('pivot tables', () => check({
+  'GETPIVOTDATA("Sales",A3)': 12, 'GETPIVOTDATA("Sales",A3,"Region","north")': 3, 'GETPIVOTDATA("Sales",$A$3,"Region","New York","Quarter","Q2")': 5, 'GETPIVOTDATA("Sales",A3,"Region","South")': '#REF!', 'E5': 12,
+  'GETPIVOTDATA(A3,"North Q2")': 2, "GETPIVOTDATA(A3,\"'New York' Q1\")": 4, 'GETPIVOTDATA(A3,"Region[North]")': 3, 'GETPIVOTDATA("Sales",1)': '#REF!',
+}, PIVOT));

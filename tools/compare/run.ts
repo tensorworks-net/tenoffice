@@ -1,21 +1,25 @@
 // Renders documents of the corpus with tenoffice and measures how far that is from LibreOffice's rendering.
 //
-//   ./dev node tools/compare/run.ts word                      a sample of 100
+//   ./dev node tools/compare/run.ts word                      the same 100 each time, of all formats and sources
 //   ./dev node tools/compare/run.ts word --sample 500 --format docx
-//   ./dev node tools/compare/run.ts slides --all
+//   ./dev node tools/compare/run.ts slides --all              all that have been rendered by LibreOffice so far
 //   ./dev node tools/compare/run.ts word --only tdf12345      those whose path has this in it, or whose hash begins so
 //   ./dev node tools/compare/run.ts --show tdf12345 --page 2 --height 1000   one page: reference, ours and both, in one PNG to pull
 //
-// Runs of a sample are kept in ~/tenoffice/compare/<app>/, with a contact sheet of the worst, and compared with the one before.
+// More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
+// rendered yet of a sample is rendered first. Runs of a sample are kept in ~/tenoffice/compare/<app>/, with a contact sheet of the worst, and compared with the one before.
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { CorpusDocument } from '../corpus/index.ts';
 import { LAB } from '../corpus/source.ts';
 import { type App, APPS, corpus, findDocuments } from '../documents.ts';
+import { renderAll } from '../reference/render.ts';
 import type { Result } from './measure.ts';
 import { type PoolOptions, runTasks } from './pool.ts';
+import { ranInQueue } from './queue.ts';
 import { hasReference } from './reference.ts';
 import { contactSheet, details, keep, previous, summary, worstPage } from './report.ts';
+import { sample } from './sample.ts';
 
 export interface RunOptions extends PoolOptions {
   readonly pictures: number;               // of how many pages the looks are compared
@@ -35,18 +39,8 @@ export async function measureAll(documents: readonly CorpusDocument[], { picture
   return results.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path));
 }
 
-// The same documents each time, whatever else is added to the corpus: the order of their hashes is as good as random.
-export async function sample(app: App, size: number, formats?: readonly string[]): Promise<CorpusDocument[]> {
-  const documents = (await corpus())
-    .filter((document) => document.app === app && (!formats || formats.includes(document.format)) && !document.flags.some((flag) => ['corrupt', 'encrypted', 'expected-fail'].includes(flag)))
-    .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
-  const chosen: CorpusDocument[] = [];
-  for (const document of documents) {
-    if (chosen.length >= size) break;
-    if (hasReference(document.sha256)) chosen.push(document);
-  }
-  return chosen;
-}
+// A few documents are measured at once; more are a long job.
+const FEW = 5;
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -61,7 +55,7 @@ async function main(): Promise<void> {
       height: { type: 'string', default: '1000' },
       sheet: { type: 'string', default: '24' },
       pictures: { type: 'string', default: '3' },
-      jobs: { type: 'string', default: '4' },
+      jobs: { type: 'string', default: '3' },
       timeout: { type: 'string', default: '30' },
       against: { type: 'string' },
     },
@@ -83,14 +77,19 @@ async function main(): Promise<void> {
   if (values.only) {
     const wanted = new Set((await Promise.all(values.only.map(findDocuments))).flat().map(({ sha256 }) => sha256));
     const documents = (await corpus()).filter((document) => wanted.has(document.sha256) && (!app || document.app === app));
-    const rendered = documents.filter(({ sha256 }) => hasReference(sha256));
+    const rendered = documents.filter(({ sha256 }) => hasReference(sha256)).slice(0, 200);
+    if (rendered.length > FEW && await ranInQueue()) return;
     if (rendered.length < documents.length) console.log(`${documents.length - rendered.length} of ${documents.length} have no reference to compare with`);
-    for (const result of await measureAll(rendered.slice(0, 200), options)) console.log(details(result));
+    for (const result of await measureAll(rendered, options)) console.log(details(result));
     return;
   }
 
-  const documents = await sample(app, values.all ? Infinity : Number(values.sample), values.format);
-  if (!documents.length) throw new Error('There are no references for these yet: see tools/reference/README.md');
+  const chosen = await sample(app, values.all ? Infinity : Number(values.sample), values.format);
+  if (chosen.length > FEW && await ranInQueue()) return;
+  const missing = chosen.filter(({ sha256 }) => !hasReference(sha256));
+  if (missing.length && !values.all) await renderAll(missing, { corpus: join(LAB, 'corpus'), output: join(LAB, 'reference'), temporary: join(LAB, 'tmp'), jobs: 2, log: console.log });
+  const documents = chosen.filter(({ sha256 }) => hasReference(sha256));
+  if (documents.length < chosen.length) console.log(`${chosen.length - documents.length} of ${chosen.length} have no reference to compare with`);
   const results = await measureAll(documents, options);
   const directory = join(LAB, 'compare', app), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
   const before = await previous(directory, values.against);

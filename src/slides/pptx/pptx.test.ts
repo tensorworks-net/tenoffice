@@ -1,0 +1,172 @@
+import { expect, test } from 'vitest';
+import type { Shape } from '../../core/drawing/model.ts';
+import { Package } from '../../core/package/opc.ts';
+import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
+import { richText } from '../../core/text/text.ts';
+import { createPresentation } from '../create.ts';
+import type { Presentation, Slide, TimeNode } from '../model.ts';
+import { potx, pptm, pptx } from './index.ts';
+
+const blank = createPresentation();
+const box = (id: string): Shape => ({ type: 'shape', id, name: `Box ${id}`, frame: { x: 10, y: 20, width: 100, height: 50 }, geometry: { preset: 'rect' }, text: richText('Text'), body: {} });
+const withSlide = (changes: Partial<Slide>, others: Partial<Presentation> = {}): Presentation => ({ ...blank, ...others, slides: [{ ...blank.slides[0]!, ...changes }] });
+const back = async (presentation: Presentation): Promise<Presentation> => await pptx.read!(await pptx.write!(presentation));
+const parts = async (presentation: Presentation): Promise<Package> => Package.read(await pptx.write!(presentation));
+const xmlOf = (file: Package, part: string): string => serialize(file.xml(part)!);
+
+test('a new presentation comes back as it was', async () => {
+  expect(await back(blank)).toEqual(blank);
+});
+
+test('the parts and ids that PowerPoint expects', async () => {
+  const file = await parts(blank);
+  const root = file.xml('/ppt/presentation.xml')!;
+  expect(root.children.map((node) => (node as { name: string }).name)).toEqual(['p:sldMasterIdLst', 'p:sldIdLst', 'p:sldSz', 'p:notesSz', 'p:defaultTextStyle']);
+  expect(child(root, 'p:sldIdLst', 'p:sldId')?.attributes['id']).toBe('256');
+  expect(child(root, 'p:sldMasterIdLst', 'p:sldMasterId')?.attributes['id']).toBe('2147483648');
+  expect([...elements(child(file.xml('/ppt/slideMasters/slideMaster1.xml'), 'p:sldLayoutIdLst'))]).toHaveLength(11);
+  expect(file.related('/ppt/slides/slide1.xml', 'slideLayout')).toBe('/ppt/slideLayouts/slideLayout1.xml');
+  expect(file.type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml');
+  expect(Package.read(await potx.write!(blank)).type('/ppt/presentation.xml')).toBe('application/vnd.openxmlformats-officedocument.presentationml.template.main+xml');
+});
+
+test('what slides and the presentation say about themselves', async () => {
+  const second: Slide = { ...blank.slides[0]!, id: '300', name: 'Second', hidden: true, showMasterShapes: false, colorMap: { ...blank.masters[blank.masterOrder[0]!]!.colorMap, bg1: 'dk1', tx1: 'lt1' }, shapes: [box('7')] };
+  const presentation: Presentation = {
+    ...blank,
+    slides: [...blank.slides, second],
+    firstSlideNumber: 5, rtl: true, hideTitleFooters: true,
+    sections: [{ id: '{11111111-2222-3333-4444-555555555555}', name: 'A & B', slides: ['256', '300'] }],
+    customShows: [{ id: '0', name: 'Short', slides: ['300'] }],
+    guides: [{ direction: 'vertical', at: 480, color: { rgb: 'FF0000' } }, { direction: 'horizontal', at: 270, color: { rgb: 'A4A3A4' } }],
+    show: { type: 'kiosk', restartAfter: 300, loop: true, slides: { show: '0' }, penColor: { rgb: '00FF00' } },
+  };
+  expect(await back(presentation)).toEqual(presentation);
+});
+
+test('notes get a master when there is none', async () => {
+  const notes = { shapes: [{ ...box('2'), placeholder: { type: 'body', index: 1 } } as const] };
+  const read = await back(withSlide({ notes }));
+  expect(read.slides[0]!.notes).toEqual(notes);
+  expect(read.notesMaster?.shapes.map(({ placeholder }) => placeholder?.type)).toEqual(['header', 'date', 'slideImage', 'body', 'footer', 'slideNumber']);
+  expect(await back(read)).toEqual(read);
+});
+
+test('transitions: older kinds plainly, newer ones with a fade for those who do not know them', async () => {
+  const push = withSlide({ transition: { type: 'push', options: { dir: 'u' }, speed: 'slow', after: 2.5, onClick: false } });
+  expect(await back(push)).toEqual(push);
+  expect(xmlOf(await parts(push), '/ppt/slides/slide1.xml')).toContain('<p:transition spd="slow" advClick="0" advTm="2500"><p:push dir="u"/></p:transition>');
+
+  const morph = withSlide({ transition: { type: 'morph', options: { option: 'byObject' }, duration: 2, speed: 'slow' } });
+  expect(await back(morph)).toEqual(morph);
+  const written = xmlOf(await parts(morph), '/ppt/slides/slide1.xml');
+  expect(written).toContain('<mc:Choice Requires="p159"><p:transition spd="slow" p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice>');
+  expect(written).toContain('<mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback>');
+});
+
+const appear: TimeNode = {
+  type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot', children: [{
+    type: 'sequence', id: '2', duration: 'indefinite', concurrent: true, nodeType: 'mainSeq',
+    previous: [{ event: 'onPrev', delay: 0, target: { slide: true } }], next: [{ event: 'onNext', delay: 0, target: { slide: true } }],
+    children: [{
+      type: 'parallel', id: '3', fill: 'hold', start: [{ delay: 'indefinite' }], children: [{
+        type: 'parallel', id: '4', fill: 'hold', start: [{ delay: 0 }], preset: { class: 'entr', id: 10, subtype: 0 }, group: 0, nodeType: 'clickEffect', children: [
+          { type: 'set', id: '5', duration: 0.001, fill: 'hold', start: [{ delay: 0 }], target: { shape: '7', paragraphs: [0, 0] }, attribute: ['style.visibility'], to: 'visible' },
+          { type: 'effect', id: '6', duration: 0.5, transition: 'in', effect: 'fade', target: { shape: '7', paragraphs: [0, 0] } },
+          { type: 'animate', id: '7', duration: 0.5, attribute: ['ppt_x'], target: { shape: '7' }, steps: 'linear', valueType: 'number', keyframes: [{ at: 0, value: '#ppt_x-.5' }, { at: 1, value: '#ppt_x' }] },
+        ],
+      }],
+    }],
+  }],
+};
+
+test('animations with the shapes they move', async () => {
+  const presentation = withSlide({ shapes: [box('7')], timing: { root: appear, builds: [{ type: 'text', shape: '7', group: 0, by: 'p' }] } });
+  expect(await back(presentation)).toEqual(presentation);
+  const written = xmlOf(await parts(presentation), '/ppt/slides/slide1.xml');
+  expect(written).toContain('<p:spTgt spid="7"><p:txEl><p:pRg st="0" end="0"/></p:txEl></p:spTgt>');
+  expect(written).toContain('<p:bldP spid="7" grpId="0" build="p"/>');
+});
+
+test('comments, the older and the present kind', async () => {
+  const presentation = withSlide({
+    shapes: [box('7')],
+    comments: [
+      { id: '1.1', author: '1', date: '2025-01-02T03:04:05.000', x: 10, y: 20, text: richText('Old') },
+      { id: '{00000000-0000-0000-0000-000000000001}', author: '{A0000000-0000-0000-0000-000000000000}', date: '2025-01-02T03:04:05.000', shape: '7', text: richText('New') },
+      { id: '{00000000-0000-0000-0000-000000000002}', author: '{A0000000-0000-0000-0000-000000000000}', date: '2025-01-02T03:05:05.000', parent: '{00000000-0000-0000-0000-000000000001}', text: richText('Reply') },
+    ],
+  }, { commentAuthors: { 1: { name: 'Ann Old', initials: 'AO', color: 0 }, '{A0000000-0000-0000-0000-000000000000}': { name: 'Ann New', initials: 'AN', user: 'ann', provider: 'None' } } });
+  const file = await parts(presentation), read = await back(presentation);
+  expect(read.commentAuthors).toEqual(presentation.commentAuthors);
+  expect(read.slides[0]!.comments).toMatchObject(presentation.slides[0]!.comments!);
+  expect(file.names.filter((name) => /comment|author/i.test(name)).sort()).toEqual(
+    ['/ppt/authors.xml', '/ppt/commentAuthors.xml', '/ppt/comments/comment1.xml', '/ppt/comments/modernComment_100_0.xml']);
+  expect(await back(read)).toEqual(read);
+});
+
+test('macros stay in files that may have them and are left out of others', async () => {
+  const macros = { type: 'application/vnd.ms-office.vbaProject', data: new Uint8Array([1, 2]), from: { source: '/ppt/presentation.xml', id: 'rId9', type: 'vbaProject' } };
+  const presentation: Presentation = { ...blank, kept: { format: 'pptx', parts: { '/ppt/vbaProject.bin': macros } } };
+  expect((await pptm.read!(await pptm.write!(presentation))).kept).toEqual(presentation.kept);
+  expect((await back(presentation)).kept).toBeUndefined();
+});
+
+test('a slide keeps what the model does not know, in its place', async () => {
+  const file = Package.read(await pptx.write!(blank));
+  const slide = file.xml('/ppt/slides/slide1.xml')!, tags = '/ppt/tags/tag1.xml';
+  file.set(tags, 'application/vnd.openxmlformats-officedocument.presentationml.tags+xml', '<p:tagLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:tag name="A" val="B"/></p:tagLst>');
+  const id = file.relate('/ppt/slides/slide1.xml', 'tags', tags);
+  const content = child(slide, 'p:cSld')!;
+  file.set('/ppt/slides/slide1.xml', file.type('/ppt/slides/slide1.xml'), { ...slide, children: slide.children.map((node) => (node === content
+    ? { ...content, children: [...content.children, parseXml(`<p:custDataLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:tags r:id="${id}"/></p:custDataLst>`)] } : node)) });
+  const read = await pptx.read!(file.write());
+  expect(read.slides[0]!.extra).toBe(`<p:sld><p:cSld><p:custDataLst><p:tags r:id="tags|${tags}"/></p:custDataLst></p:cSld></p:sld>`);
+  const again = await parts(read), restored = again.xml('/ppt/slides/slide1.xml')!;
+  const target = child(restored, 'p:cSld', 'p:custDataLst', 'p:tags')!.attributes['r:id']!;
+  expect(again.relationship('/ppt/slides/slide1.xml', target)?.target).toBe(tags);
+});
+
+test('a damaged file gives what can be read, and says what cannot', async () => {
+  const file = Package.read(await pptx.write!({ ...blank, slides: [...blank.slides, { ...blank.slides[0]!, id: '257' }] }));
+  file.set('/ppt/slides/slide1.xml', file.type('/ppt/slides/slide1.xml'), '<p:sld');
+  const warnings: string[] = [];
+  const read = await pptx.read!(file.write(), { onWarning: ({ where }) => warnings.push(where ?? '') });
+  expect(read.slides.map(({ id }) => id)).toEqual(['257']);
+  expect(warnings).toContain('/ppt/slides/slide1.xml');
+});
+
+test('a diagram that is on two slides has files of its own on each', async () => {
+  const base = createPresentation(), slide = base.slides[0]!, encode = (text: string) => new TextEncoder().encode(text), dsp = 'http://schemas.microsoft.com/office/drawing/2008/diagram';
+  const media = {
+    'data1.xml': {
+      type: 'application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml', name: '/ppt/diagrams/data1.xml', data: encode('<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" '
+        + `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:extLst><a:ext uri="${dsp}"><dsp:dataModelExt xmlns:dsp="${dsp}" relId="rId6" minVer="12"/></a:ext></dgm:extLst></dgm:dataModel>`),
+    },
+    'drawing1.xml': {
+      type: 'application/vnd.ms-office.drawingml.diagramDrawing+xml', name: '/ppt/diagrams/drawing1.xml',
+      data: encode(`<dsp:drawing xmlns:dsp="${dsp}"><dsp:spTree><dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr/></dsp:sp></dsp:spTree></dsp:drawing>`),
+    },
+  };
+  const diagram = { type: 'diagram', id: '3', frame: { x: 0, y: 0, width: 100, height: 100 }, parts: { data: 'data1.xml', drawing: 'drawing1.xml' } } as const, notes = { shapes: [] };
+  const back = await pptx.read!(await pptx.write!({ ...base, media, slides: [{ ...slide, shapes: [diagram], notes }, { ...slide, id: '300', shapes: [{ ...diagram, id: '2' }, diagram] }] }));
+  const diagrams = back.slides.flatMap(({ shapes }) => shapes);
+  expect(diagrams).toMatchObject(Array(3).fill({ shapes: [{ type: 'shape' }] }));
+  expect(new Set(diagrams.map((drawing) => (drawing.type === 'diagram' ? drawing.parts.data : undefined))).size).toBe(3);
+});
+
+test('a link in a diagram leads to a slide, and does not take the slide for a picture', async () => {
+  const base = createPresentation(), slide = base.slides[0]!, encode = (text: string) => new TextEncoder().encode(text);
+  const type = 'application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml';
+  const media = { 'data1.xml': {
+    type, name: '/ppt/diagrams/data1.xml', data: encode('<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"/>'),
+    relationships: [{ id: 'rId5', type: 'slide', target: '300', anchor: true as const }, { id: 'rId6', type: 'slide', target: '999', anchor: true as const }],
+  } };
+  const diagram = { type: 'diagram', id: '2', frame: { x: 0, y: 0, width: 100, height: 100 }, parts: { data: 'data1.xml' } } as const;
+  const presentation: Presentation = { ...base, media, slides: [{ ...slide, shapes: [diagram] }, { ...slide, id: '300' }] };
+  const data = await pptx.write!(presentation), file = Package.read(data);
+  expect(file.relationships('/ppt/diagrams/data1.xml').map(({ id, target }) => [id, target])).toEqual([['rId5', '/ppt/slides/slide2.xml'], ['rId6', '/ppt/slides/NULL']]);
+  const back = await pptx.read!(data);
+  expect(Object.keys(back.media)).toEqual(['data1.xml']);
+  expect(back.media['data1.xml']!.relationships).toEqual([{ id: 'rId5', type: 'slide', target: '300', anchor: true }]);
+});

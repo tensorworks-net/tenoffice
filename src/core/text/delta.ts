@@ -2,7 +2,7 @@
 // to format what it keeps. It is the same form Quill and Yjs use, with a paragraph mark's own properties kept apart.
 import { equal } from '../equal.ts';
 import type { CharacterProps, ParagraphProps } from './properties.ts';
-import { blockLength, isEmpty, isParagraph, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from './text.ts';
+import { blockLength, blockStarts, isEmpty, isParagraph, knowStarts, locate, textLength, type Block, type Embed, type Inline, type Paragraph, type RichText } from './text.ts';
 
 // Properties to change: one that is null is taken away.
 export type Patch<P> = { readonly [K in keyof P]?: P[K] | null };
@@ -42,27 +42,35 @@ const pieceLength = (piece: Piece): number => ('text' in piece ? piece.text.leng
 // Reads a text from its start, a whole block or a part of a run at a time.
 class Reader {
   readonly #blocks: readonly Block[];
+  readonly #starts: Float64Array;
   #block = 0;
   #inline = 0;  // in the block; past the content is the mark
   #offset = 0;  // in the inline
 
   constructor(text: RichText) {
     this.#blocks = text.blocks;
+    this.#starts = blockStarts(text);
   }
 
   get done(): boolean {
     return this.#block >= this.#blocks.length;
   }
 
-  // The current block, if nothing of it has been read and it is no longer than `max`. Not an open paragraph: what is
-  // written next may belong to it.
-  wholeBlock(max: number): { readonly block: Block; readonly length: number } | undefined {
-    const block = this.#blocks[this.#block];
-    if (!block || this.#inline || this.#offset || (isParagraph(block) && block.open)) return undefined;
-    const length = blockLength(block);
-    if (length > max) return undefined;
-    this.#block++;
-    return { block, length };
+  // The blocks from here on that are whole and together no longer than `max`: from one index up to another. The last is
+  // not an open paragraph, for what is written next may belong to it.
+  wholeBlocks(max: number): { readonly from: number; readonly to: number; readonly length: number } | undefined {
+    if (this.#inline || this.#offset) return undefined;
+    const from = this.#block, start = this.#starts[from]!;
+    let low = from, high = this.#blocks.length;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (this.#starts[middle]! - start <= max) low = middle;
+      else high = middle - 1;
+    }
+    while (low > from && isOpen(this.#blocks[low - 1]!)) low--;
+    if (low === from) return undefined;
+    this.#block = low;
+    return { from, to: low, length: this.#starts[low]! - start };
   }
 
   next(length: number): Piece | undefined {
@@ -95,8 +103,11 @@ class Reader {
   }
 }
 
+const isOpen = (block: Block): boolean => isParagraph(block) && block.open === true;
+
 class Writer {
-  readonly blocks: Block[] = [];
+  readonly #blocks: Block[] = [];
+  readonly #kept: { readonly at: number; readonly from: number; readonly to: number }[] = []; // whole blocks of the old text
   #content: Inline[] = [];
 
   // Whether part of a paragraph has been written that a whole block cannot simply follow.
@@ -104,12 +115,17 @@ class Writer {
     return this.#content.length > 0;
   }
 
+  keep(blocks: readonly Block[], from: number, to: number): void {
+    this.#kept.push({ at: this.#blocks.length, from, to });
+    for (let i = from; i < to; i++) this.#blocks.push(blocks[i]!);
+  }
+
   add(piece: Piece): void {
     if ('mark' in piece) this.#end(piece.paragraph, piece.mark);
     else if ('embed' in piece) {
       if (piece.embed.block) {
         this.#open();
-        this.blocks.push(piece.embed as Block);
+        this.#blocks.push(piece.embed as Block);
       } else this.#content.push({ embed: piece.embed, props: piece.props });
     } else if (piece.text) {
       const last = this.#content.at(-1);
@@ -118,20 +134,33 @@ class Writer {
     }
   }
 
-  finish(): Block[] {
+  // What was written over a text, whose blocks it kept some of. Where they start is known without counting again.
+  finish(old: RichText): Block[] {
     this.#open();
-    return this.blocks;
+    const blocks = this.#blocks, before = blockStarts(old), starts = new Float64Array(blocks.length + 1);
+    let i = 0;
+    const count = (until: number): void => {
+      for (; i < until; i++) starts[i + 1] = starts[i]! + blockLength(blocks[i]!);
+    };
+    for (const { at, from, to } of this.#kept) {
+      count(at);
+      const shift = starts[at]! - before[from]!;
+      for (let k = from + 1; k <= to; k++) starts[++i] = before[k]! + shift;
+    }
+    count(blocks.length);
+    knowStarts(blocks, starts);
+    return blocks;
   }
 
   #end(props: ParagraphProps, mark: CharacterProps): void {
     const block: Paragraph = { type: 'paragraph', props, ...(!isEmpty(mark) && { mark }), content: this.#content };
-    this.blocks.push(block);
+    this.#blocks.push(block);
     this.#content = [];
   }
 
   #open(): void {
     if (!this.#content.length) return;
-    this.blocks.push({ type: 'paragraph', props: NONE, content: this.#content, open: true });
+    this.#blocks.push({ type: 'paragraph', props: NONE, content: this.#content, open: true });
     this.#content = [];
   }
 }
@@ -161,21 +190,21 @@ export function applyDelta(text: RichText, delta: Delta): RichText {
   for (const item of delta) {
     if ('insert' in item) insertPieces(item).forEach((piece) => writer.add(piece));
     else if ('delete' in item) advance(reader, item.delete);
-    else copy(reader, writer, item.retain, item.props || item.paragraph ? item : undefined);
+    else copy(text, reader, writer, item.retain, item.props || item.paragraph ? item : undefined);
   }
-  copy(reader, writer, Infinity);
-  return { ...text, blocks: writer.finish() };
+  copy(text, reader, writer, Infinity);
+  return { ...text, blocks: writer.finish(text) };
 }
 
 function advance(reader: Reader, length: number): void {
-  while (length > 0) length -= reader.wholeBlock(length)?.length ?? pieceLength(reader.next(length) ?? pastEnd());
+  while (length > 0) length -= reader.wholeBlocks(length)?.length ?? pieceLength(reader.next(length) ?? pastEnd());
 }
 
-function copy(reader: Reader, writer: Writer, length: number, formats?: Formats): void {
+function copy({ blocks }: RichText, reader: Reader, writer: Writer, length: number, formats?: Formats): void {
   while (length > 0 && !(reader.done && length === Infinity)) {
-    const whole = formats || writer.midway ? undefined : reader.wholeBlock(length);
+    const whole = formats || writer.midway ? undefined : reader.wholeBlocks(length);
     if (whole) {
-      writer.blocks.push(whole.block);
+      writer.keep(blocks, whole.from, whole.to);
       length -= whole.length;
       continue;
     }
@@ -197,7 +226,10 @@ const pastEnd = (): never => {
 
 // What is between two offsets, as a text of its own. Its last paragraph is open unless its mark is included.
 export function sliceText(text: RichText, from: number, to: number): RichText {
-  return { blocks: applyDelta({ blocks: text.blocks }, [{ delete: from }, { retain: to - from }, { delete: textLength(text) - to }]).blocks };
+  if (from < 0 || from > to || to > textLength(text)) pastEnd();
+  const first = locate(text, from), last = locate(text, Math.max(from, to - 1));
+  const blocks = text.blocks.slice(first.index, last.index + 1), start = from - first.offset;
+  return applyDelta({ blocks }, [{ delete: from - start }, { retain: to - from }, { delete: textLength({ blocks }) - (to - start) }]);
 }
 
 // A text as the edit that writes it, for putting one into another.

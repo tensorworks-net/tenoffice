@@ -3,6 +3,8 @@
 // the canvas is drawn, so a caller that scrolls can paint the whole page each time.
 import { contentBounds, effectSource, intersection, intersects, isNowhere, itemBounds, transformRect, union } from './bounds.ts';
 import { type GroupItem, type ImageItem, invertMatrix, type Item, type PathItem, type Rect, type Scene } from './scene.ts';
+import { fadesAsOne } from './fading.ts';
+import { crisp } from './canvas/crisp.ts';
 import { applyEffects } from './canvas/effects.ts';
 import { filteredImage } from './canvas/filters.ts';
 import { composite, createLayer } from './canvas/layer.ts';
@@ -13,14 +15,23 @@ import { drawText } from './canvas/text.ts';
 export type { Context, PaintOptions } from './canvas/painter.ts';
 
 export function paintScene(context: Context, scene: Scene, options: PaintOptions = {}): void {
+  paint(painterOf(context, options), scene);
+}
+
+// Only the shadows, glows and reflections of a group, for a backend that can draw the group itself but not those.
+export function paintBehind(context: Context, group: GroupItem, options: PaintOptions = {}): void {
+  drawGroup(painterOf(context, options), group, true);
+}
+
+function painterOf(context: Context, options: PaintOptions): Painter {
   const { width, height } = context.canvas;
   const visible = transformRect(invertMatrix(matrixOf(context)), { x: 0, y: 0, width, height });
-  paint({
+  return {
     ...options,
     context,
     visible: options.visible ? intersection(options.visible, visible) : visible,
     createCanvas: options.createCanvas ?? ((width, height) => new OffscreenCanvas(width, height)),
-  }, scene);
+  };
 }
 
 export function paint(painter: Painter, scene: Scene): void {
@@ -40,7 +51,7 @@ function paintItem(painter: Painter, item: Item): void {
 
 function drawPath(painter: Painter, item: PathItem): void {
   const { context } = painter;
-  const { path, fill, stroke, rule } = item;
+  const { path, fill, stroke, rule } = painter.crisp ? crisp(item, matrixOf(context)) : item;
   trace(context, path);
   if (fill) fillWith(painter, fill, rule);
   if (!stroke) return;
@@ -86,14 +97,16 @@ function drawImage(painter: Painter, item: ImageItem): void {
     context.beginPath();
     context.rect(at.x, at.y, at.width, at.height);
     context.clip();
-    drawGroup(painter, { type: 'group', items: image.scene, transform: [width / image.width, 0, 0, height / image.height, x, y] });
+    const { globalAlpha } = context;       // which is for the drawing as a whole, not for each of its parts
+    context.globalAlpha = 1;
+    drawGroup(painter, { type: 'group', items: image.scene, transform: [width / image.width, 0, 0, height / image.height, x, y], opacity: globalAlpha });
   }
   context.restore();
 }
 
 // ---- groups ----
 
-function drawGroup(painter: Painter, group: GroupItem): void {
+function drawGroup(painter: Painter, group: GroupItem, onlyBehind = false): void {
   const { context } = painter;
   const { items, transform, clip, clipRule, opacity = 1, effects = [] } = group;
   if (opacity <= 0) return;
@@ -112,8 +125,8 @@ function drawGroup(painter: Painter, group: GroupItem): void {
       if (clip) { trace(layer.context, clip); layer.context.clip(clipRule); }
       paint({ ...painter, context: layer.context, visible: seen }, items);
       context.globalAlpha *= opacity;
-      if (effects.length) applyEffects(painter, layer, content, effects);
-      else composite(context, layer);
+      const finished = applyEffects(painter, layer, content, effects);
+      if (!onlyBehind) composite(context, finished);
     }
   } else {
     if (clip) {
@@ -125,12 +138,4 @@ function drawGroup(painter: Painter, group: GroupItem): void {
     paint({ ...painter, visible }, items);
   }
   context.restore();
-}
-
-// Whether making each item transparent looks the same as doing so to all of them together: if there is but one.
-function fadesAsOne(items: Scene): boolean {
-  const [item] = items;
-  if (items.length !== 1 || !item) return items.length === 0;
-  if (item.type === 'group') return !item.effects?.length && fadesAsOne(item.items);
-  return item.type === 'image' || !item.stroke || !item.fill;
 }

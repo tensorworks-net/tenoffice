@@ -1,13 +1,15 @@
 // Lays tables out: first as if there were no pages (`measureTable`, which is remembered), then row by row into the room
 // there is (`layTable`). Rows are broken between lines of their cells unless they may not be; header rows come back at
 // the top of every page; a cell merged over several rows is broken wherever the rows are.
-import type { ParagraphLayout } from '../../core/text/layout.ts';
+import type { ContentWidth, ParagraphLayout } from '../../core/text/layout.ts';
+import { IDENTITY, type Matrix } from '../../core/paint/scene.ts';
+import { blockStarts } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
-import type { Context } from './context.ts';
+import type { Context, Vertical } from './context.ts';
 import { rowEdgeWidths } from './borders.ts';
-import { breaksBefore, firstLine, keepsWithNext, layStory, type Flowed, type Stop } from './flow.ts';
+import { breaksBefore, keepsWithNext, layStory, type Flowed, type Stop } from './flow.ts';
 import type { CellFormat, PageFacts, TableFormat } from './format.ts';
-import { columnEdges, gridCells, tableWidth, type ContentWidth, type GridCell, type TableGrid } from './grid.ts';
+import { columnEdges, gridCells, tableWidth, type GridCell, type TableGrid } from './grid.ts';
 import type { CellFragment, CellRest, Cursor, RowFragment, StoryFragment } from './types.ts';
 
 export interface MeasuredTable {
@@ -26,7 +28,7 @@ export function measureTable(context: Context, format: TableFormat, available: n
   if (format.props.layout !== 'fixed' && wordsAreBroken(context, format, grid, facts)) {
     grid = { edges: columnEdges(format, available, (row, cell) => contentWidth(context, format.rows[row]!.cells[cell]!, facts)), cells };
   }
-  const width = grid.edges.at(-1)!, edges = rowEdgeWidths(format, cells);
+  const width = grid.edges.at(-1)!, edges = rowEdgeWidths(format, context.source.formatter.sheet.colors);
   return { format, grid, x: tableLeft(context, format, available, width), width, edges, rows: rowHeights(context, format, grid, edges, facts), headerRows: countHeaders(format) };
 }
 
@@ -51,21 +53,26 @@ export const cellWidth = (grid: TableGrid, { column, span }: GridCell): number =
 const turnOf = ({ props: { direction } }: CellFormat): 90 | 270 | undefined =>
   direction === 'down' || direction === 'eastAsian' || direction === 'downRotated' ? 90 : direction === 'up' ? 270 : undefined;
 
+// Letters of East Asia stay upright, except in the directions whose names end in V ([MS-OI29500] 2.1.558).
+const verticalOf = ({ props: { direction } }: CellFormat): Vertical => (direction === 'down' ? 'eastAsian' : undefined);
+
 const inset = (format: TableFormat, row: number): number => format.rows[row]!.props.cellSpacing ?? format.props.cellSpacing ?? 0;
 
-// The width text has in a cell. Turned text runs along the height of the row, if that is known.
-function textWidth(context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts): number {
+// The width text has in a cell. Turned text runs along the height of the rows: `heights`, once they are known. It makes
+// them no higher itself, unless there is no other text in a row.
+function textWidth(context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts, heights?: readonly number[]): number {
   const { margins } = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!;
   const own = format.rows[row]!.cells[cell]!;
   if (!turnOf(own)) return Math.max(cellWidth(grid, place) - margins.left - margins.right - 2 * inset(format, row), 1);
-  const heights = format.rows.slice(row, row + place.rows).map(({ props }) => props.height?.points);
-  const known = heights.every((height) => height !== undefined) ? heights.reduce<number>((sum, height) => sum + height!, 0) : 0;
-  const along = known - margins.top - margins.bottom;
-  return along > 12 ? along : contentWidth(context, own, facts).max - margins.left - margins.right + 0.1;
+  if (heights) return Math.max(heights.slice(row, row + place.rows).reduce((sum, height) => sum + height, 0) - margins.top - margins.bottom, 1);
+  return storyWidth(context, own, facts).max + 0.1;
 }
 
-const contentOf = (context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts): Flowed =>
-  context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts), facts);
+const contentOf = (context: Context, format: TableFormat, grid: TableGrid, row: number, cell: number, facts: PageFacts, heights?: readonly number[]): Flowed =>
+  context.cell(format.rows[row]!.cells[cell]!.story, textWidth(context, format, grid, row, cell, facts, heights), facts, verticalOf(format.rows[row]!.cells[cell]!));
+
+// A height a row has "at least" leaves out the border above it, an exact one is all there is.
+const leastHeight = ({ height }: TableFormat['rows'][number]['props'], above: number): number => (height ? height.points + above : 0);
 
 function rowHeights(context: Context, format: TableFormat, grid: TableGrid, edges: readonly number[], facts: PageFacts): number[] {
   const heights: number[] = [];
@@ -74,14 +81,15 @@ function rowHeights(context: Context, format: TableFormat, grid: TableGrid, edge
     if (props.hidden) { heights.push(0); continue; }
     const last = r === format.rows.length - 1 ? edges[r + 1]! : 0, around = edges[r]! + last + 2 * inset(format, r);
     let height = 0;
+    const upright = cells.some((cell, c) => grid.cells[r]![c]!.rows === 1 && !turnOf(cell));
     for (const [c, cell] of cells.entries()) {
       const place = grid.cells[r]![c]!;
-      if (!place.rows || (props.height?.rule === 'exactly' && place.rows === 1)) continue;
+      if (!place.rows || (props.height?.rule === 'exactly' && place.rows === 1) || (turnOf(cell) && (upright || props.height || place.rows > 1))) continue;
       const need = neededHeight(cell, contentOf(context, format, grid, r, c, facts).fragment) + around;
       if (place.rows > 1) merged.push({ first: r, last: r + place.rows - 1, height: need });
       else height = Math.max(height, need);
     }
-    heights.push(props.height?.rule === 'exactly' ? props.height.points : Math.max(height, props.height?.points ?? 0));
+    heights.push(props.height?.rule === 'exactly' ? props.height.points : Math.max(height, leastHeight(props, edges[r]!)));
     // What a merged cell needs beyond its rows makes the last of them higher.
     for (const cell of merged) {
       if (cell.last !== r || props.height?.rule === 'exactly') continue;
@@ -114,17 +122,25 @@ function breaksWord({ lines }: ParagraphLayout): boolean {
     if (i === lines.length - 1 || line.ends) return false;
     const last = line.fragments.findLast((fragment) => fragment.end > fragment.start), next = lines[i + 1]!.fragments.find((fragment) => fragment.end > fragment.start);
     if (last?.kind !== 'text' || next?.kind !== 'text' || !last.text || !next.text) return false;
-    return !isWordSpace(last.rtl ? last.text.at(-1) : last.text.at(-1)) && !isWordSpace(next.text[0]);
+    return !isWordSpace(last.text.at(-1)) && !isWordSpace(next.text[0]);
   });
 }
 
 export function contentWidth(context: Context, cell: CellFormat, facts: PageFacts): ContentWidth {
-  const { story, margins, props } = cell, around = margins.left + margins.right;
+  const { margins, props } = cell, around = margins.left + margins.right, { min, max } = storyWidth(context, cell, facts);
+  if (turnOf(cell)) { // the lines stand side by side
+    const lines = context.cell(cell.story, max + 0.1, facts, verticalOf(cell)).fragment.height + around;
+    return { min: lines, max: lines };
+  }
+  return { min: (props.noWrap ? max : min) + around, max: max + around };
+}
+
+function storyWidth(context: Context, { story }: CellFormat, facts: PageFacts): ContentWidth {
   let min = 0, max = 0;
   for (let i = 0; i < story.text.blocks.length; i++) {
     const format = story.format(i);
     if (format.kind === 'paragraph') {
-      const widths = context.paragraphWidths(format.text(facts));
+      const widths = context.paragraphWidths(format.text(facts, 0));
       min = Math.max(min, widths.min);
       max = Math.max(max, widths.max);
     } else if (format.kind === 'table') {
@@ -134,7 +150,7 @@ export function contentWidth(context: Context, cell: CellFormat, facts: PageFact
       max = Math.max(max, own);
     }
   }
-  return { min: (props.noWrap ? max : min) + around, max: max + around };
+  return { min, max };
 }
 
 // ---- into pages ----
@@ -169,34 +185,35 @@ export function layTable(room: TableRoom): LaidTable | undefined {
   const cellAt = (row: number, cell: number, top: number, height: number, content: StoryFragment): CellFragment => {
     const own = format.rows[row]!.cells[cell]!, place = grid.cells[row]![cell]!, width = cellWidth(grid, place), space = inset(format, row);
     const left = format.props.rtl ? measured.width - grid.edges[place.column]! - width : grid.edges[place.column]!;
-    const { margins } = own, turn = turnOf(own), over = turn ? content.width : content.height;
-    const room = height - 2 * space - edges[row]! - margins.top - margins.bottom - over;
-    const align = own.props.verticalAlign, share = turn ? 0 : align === 'center' ? 0.5 : align === 'bottom' ? 1 : 0;
-    const down = edges[row]! + margins.top + Math.max(room, 0) * share;
-    return {
-      row, cell, x: left + space, y: top + space, width: width - 2 * space, height: height - 2 * space, ...(turn && { turn }),
-      content: { ...content, x: margins.left, y: down },
-    };
+    const turn = turnOf(own), box = { x: left + space, y: top + space, width: width - 2 * space, height: height - 2 * space };
+    // The margins as the text sees them: before its lines, above the first of them, and both of those across the lines.
+    const above = own.margins.top + edges[row]!, { left: before, right: after, bottom: below } = own.margins;
+    const [start, first, across] = turn === 90 ? [above, after, before + after] : turn === 270 ? [below, before, before + after] : [before, above, above + below];
+    const align = own.props.verticalAlign, share = align === 'center' ? 0.5 : align === 'bottom' ? 1 : 0;
+    const free = (turn ? box.width : box.height) - across - content.height;
+    return { row, cell, ...box, ...(turn && { turn }), content: { ...content, x: start, y: first + Math.max(free, 0) * share } };
   };
 
   // All of a row, or what is left of one that was begun on the page before.
   const whole = (row: number, continued: boolean): { height: number; cells: { cell: number; content: StoryFragment }[] } => {
     const cells: { cell: number; content: StoryFragment }[] = [];
+    if (format.rows[row]!.props.hidden) return { cells, height: 0 };
     let height = 0;
     for (const [c, place] of grid.cells[row]!.entries()) {
       if (place.rows !== 1) continue;
       const rest = continued ? rests.get(key(row, c)) : undefined;
       if (rest && !rest.from) { cells.push({ cell: c, content: nothing(format, row, c, textWidth(context, format, grid, row, c, facts)) }); continue; }
-      const content = rest?.from ? layCell(row, c, Infinity, rest.from).fragment : contentOf(context, format, grid, row, c, facts).fragment;
+      const content = rest?.from ? layCell(row, c, Infinity, rest.from).fragment : contentOf(context, format, grid, row, c, facts, measured.rows).fragment;
       cells.push({ cell: c, content });
-      height = Math.max(height, neededHeight(format.rows[row]!.cells[c]!, content) + 2 * inset(format, row));
+      if (!turnOf(format.rows[row]!.cells[c]!)) height = Math.max(height, neededHeight(format.rows[row]!.cells[c]!, content) + 2 * inset(format, row));
     }
     return { cells, height: continued ? height + edges[row]! + (row === count - 1 ? edges[count]! : 0) : measured.rows[row]! };
   };
 
-  const layCell = (row: number, cell: number, height: number, at: Cursor | undefined): Flowed => {
-    const { story } = format.rows[row]!.cells[cell]!;
-    return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, format, grid, row, cell, facts), height, spaceAbove: !at }, story, at);
+  // `strict`: rather nothing than lines that should not be alone.
+  const layCell = (row: number, cell: number, height: number, at: Cursor | undefined, strict = false): Flowed => {
+    const own = format.rows[row]!.cells[cell]!, vertical = verticalOf(own);
+    return layStory({ context, facts, x: 0, y: 0, width: textWidth(context, format, grid, row, cell, facts, measured.rows), height, spaceAbove: !at, ...(strict && { occupied: true }), ...(vertical && { vertical }) }, own.story, at);
   };
 
   const place = (row: number, height: number, cells: { cell: number; content: StoryFragment }[], extra: { repeated?: true; rests?: readonly CellRest[] } = {}): void => {
@@ -209,6 +226,7 @@ export function layTable(room: TableRoom): LaidTable | undefined {
     const { props, cells } = format.rows[row]!;
     if ((props.cantSplit || props.height?.rule === 'exactly' || !Number.isFinite(room)) && !forced) return false;
     if (props.height?.rule === 'exactly') return false;
+    if (!forced && !continued && leastHeight(props, edges[row]!) > room + 0.05) return false; // at least that much stays together
     const parts: { cell: number; content: StoryFragment }[] = [], left: CellRest[] = [];
     let height = 0;
     for (const [c, spot] of grid.cells[row]!.entries()) {
@@ -217,7 +235,7 @@ export function layTable(room: TableRoom): LaidTable | undefined {
       if (rest && !rest.from) { left.push(rest); parts.push({ cell: c, content: nothing(format, row, c, 1) }); continue; }
       if (turnOf(cells[c]!)) return false;
       const own = room - edges[row]! - margins.top - margins.bottom - 2 * inset(format, row);
-      const flowed = layCell(row, c, Math.max(own, 0), rest?.from);
+      const flowed = layCell(row, c, Math.max(own, 0), rest?.from, !forced);
       const lines = flowed.fragment.blocks.some((block) => block.type !== 'empty');
       if (!forced && (flowed.bottom > own + 0.05 || (!lines && flowed.next))) return false;
       parts.push({ cell: c, content: flowed.fragment });
@@ -225,7 +243,7 @@ export function layTable(room: TableRoom): LaidTable | undefined {
       height = Math.max(height, flowed.bottom + margins.top + margins.bottom + 2 * inset(format, row));
     }
     if (!left.some((rest) => rest.from)) return false;
-    height = Math.min(Math.max(height + edges[row]!, continued ? 0 : props.height?.points ?? 0), Math.max(room, height + edges[row]!));
+    height = Math.min(Math.max(height + edges[row]!, continued ? 0 : leastHeight(props, edges[row]!)), Math.max(room, height + edges[row]!));
     place(row, height, parts, { rests: left });
     return true;
   };
@@ -278,8 +296,8 @@ export function layTable(room: TableRoom): LaidTable | undefined {
       const top = own[0]!.y, bottom = own.at(-1)!.y + own.at(-1)!.height, rest = rests.get(key(r, c));
       const goesOn = next !== undefined && next.row! < r + rows, { margins } = format.rows[r]!.cells[c]!;
       const at = r < start ? rest?.from : undefined, done = r < start && rest && !rest.from;
-      const width = textWidth(context, format, grid, r, c, facts);
-      const flowed = done ? undefined : goesOn ? layCell(r, c, bottom - top - margins.top - margins.bottom - edges[r]!, at) : at ? layCell(r, c, Infinity, at) : contentOf(context, format, grid, r, c, facts);
+      const width = textWidth(context, format, grid, r, c, facts, measured.rows);
+      const flowed = done ? undefined : goesOn ? layCell(r, c, bottom - top - margins.top - margins.bottom - edges[r]!, at) : at ? layCell(r, c, Infinity, at) : contentOf(context, format, grid, r, c, facts, measured.rows);
       const fragment = flowed?.fragment ?? nothing(format, r, c, width);
       own[0]!.cells.push(cellAt(r, c, top, bottom - top, fragment));
       own[0]!.cells.sort((a, b) => a.x - b.x);
@@ -298,6 +316,9 @@ const nothing = (format: TableFormat, row: number, cell: number, width: number):
   return { text, from: { block: text.blocks.length }, x: 0, y: 0, width, height: 0, blocks: [], floats: [] };
 };
 
+// From the coordinates of a cell's text to those of the cell.
+export const cellMatrix = ({ turn, width, height }: CellFragment): Matrix => (turn === 90 ? [0, 1, -1, 0, width, 0] : turn === 270 ? [0, -1, 1, 0, 0, height] : IDENTITY);
+
 // ---- footnotes in tables ----
 
 export interface FoundNote {
@@ -312,7 +333,6 @@ export function* notesInRow(row: RowFragment, format: TableFormat): Generator<Fo
 }
 
 function* notesIn(fragment: StoryFragment, text: StoryFragment['text']): Generator<FoundNote> {
-  const { blockStarts } = positions;
   const starts = blockStarts(text);
   for (const [i, block] of fragment.blocks.entries()) {
     const at = starts[fragment.from.block + i]!;
@@ -324,4 +344,3 @@ function* notesIn(fragment: StoryFragment, text: StoryFragment['text']): Generat
     }
   }
 }
-export { firstLine };

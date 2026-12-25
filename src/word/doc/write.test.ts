@@ -1,0 +1,234 @@
+// What the writer puts into a file, the reader gets out of it again. Whether other programs do, test/doc-write.corpus.ts
+// is for.
+import { expect, it } from 'vitest';
+import type { Drawing } from '../../core/drawing/model.ts';
+import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
+import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
+import type { Block, Inline, RichText } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { Table, TableCell, WordDocument } from '../model.ts';
+import { MACROS, VBA } from './fib.ts';
+import { LONGEST_PARAGRAPH } from './pages.ts';
+import { read } from './read.ts';
+import { write } from './write.ts';
+
+const run = (text: string, props: CharacterProps = {}): Inline => ({ text, props }), embed = (made: object, props: CharacterProps = {}): Inline => ({ embed: made as never, props });
+const paragraph = (content: string | readonly Inline[], props: ParagraphProps = {}): Block => ({ type: 'paragraph', props, content: typeof content === 'string' ? (content ? [run(content)] : []) : content });
+const text = (...blocks: readonly (Block | string)[]): RichText => ({ blocks: blocks.map((block) => (typeof block === 'string' ? paragraph(block) : block)) });
+const trip = (blocks: readonly (Block | string)[], parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument =>
+  read(write(createDocument(text(...blocks), parts)), { onWarning: ({ message }) => { throw new Error(message); } });
+const inlines = (document: WordDocument, index = 0): readonly Inline[] => (document.body.blocks[index] as Extract<Block, { type: 'paragraph' }>).content;
+const words = ({ blocks }: RichText): string[] => blocks.map((block) => ('content' in block ? block.content.map(({ text: own }) => own ?? '·').join('') : 'table'));
+
+it('writes text of any language, with tabs and breaks', () => {
+  const lines = ['A\tb\vc', 'Ünïcödé — 日本語 😀', '', 'x'.repeat(3000)];
+  expect(words(trip(lines).body)).toEqual(lines);
+});
+it('writes the same document the same way', () => {
+  const document = createDocument(text('One', 'Two'));
+  expect(write(document)).toEqual(write(document));
+});
+it('writes formatting of characters and paragraphs', () => {
+  const look: CharacterProps = { bold: true, italic: false, size: 13.5, color: { rgb: '336699' }, underline: 'wave', font: { latin: 'Arial' }, script: 'super' };
+  const layout: ParagraphProps = { align: 'center', indentStart: 36, indentFirst: -18, spaceBefore: 6, spaceAfter: 12, keepWithNext: true, tabs: [{ at: 72, align: 'end' }] };
+  const { body } = trip([paragraph([run('a', look), run('b')], layout), 'c']);
+  expect(body.blocks[0]).toMatchObject({ props: layout, content: [{ text: 'a', props: look }, { text: 'b' }] });
+  expect(body.blocks[1]).toMatchObject({ props: {} });
+});
+const RED = { style: 'single', width: 1, color: { rgb: 'FF0000' } } as const;
+it('writes formatting that is too long for a page into the Data stream', () => {
+  const tabs = Array.from({ length: 60 }, (_, i) => ({ at: 10 + i * 10, align: 'start' as const })), layout: ParagraphProps = {
+    tabs, borderTop: RED, borderBottom: RED, borderStart: RED, borderEnd: RED, shading: { fill: { rgb: 'EEEEEE' } },
+  };
+  const file = write(createDocument(text(...Array.from({ length: 30 }, (_, i) => paragraph(`${i}`, { ...layout, indentStart: i })))));
+  expect(LONGEST_PARAGRAPH).toBeLessThan(512);
+  read(file).body.blocks.forEach((block) => expect((block as Extract<Block, { type: 'paragraph' }>).props.tabs).toHaveLength(60));
+});
+it('writes styles with what they are based on, and names Word knows by its numbers', () => {
+  const { styles, body } = trip([paragraph([run('T', { style: 'Mine' })], { style: 'Heading1' })], {
+    styles: {
+      Normal: { type: 'paragraph', name: 'Normal', default: true, character: { size: 11 } },
+      Heading1: { type: 'paragraph', name: 'heading 1', basedOn: 'Normal', next: 'Normal', priority: 9, quick: true, paragraph: { outlineLevel: 0 }, character: { bold: true } },
+      Mine: { type: 'character', name: 'Mine', custom: true, character: { italic: true } },
+    },
+  });
+  expect(styles).toMatchObject({
+    Normal: { default: true, character: { size: 11 } }, Heading1: { basedOn: 'Normal', next: 'Normal', priority: 9, quick: true, paragraph: { outlineLevel: 0 }, character: { bold: true } },
+    Mine: { custom: true, character: { italic: true } },
+  });
+  expect(body.blocks[0]).toMatchObject({ props: { style: 'Heading1' }, content: [{ props: { style: 'Mine' } }] });
+});
+it('puts what is said about all text into the styles that are based on nothing', () => {
+  const { styles, defaults } = trip(['a'], { defaults: { character: { font: { latin: 'Georgia' }, size: 12 }, paragraph: { spaceAfter: 8 } }, styles: { Normal: { type: 'paragraph', name: 'Normal', default: true } } });
+  expect(defaults.character.font?.latin).toBe('Georgia');
+  expect(styles['Normal']).toMatchObject({ character: { size: 12 }, paragraph: { spaceAfter: 8 } });
+});
+it('writes lists with their levels and what single ones change', () => {
+  const levels = [{ start: 3, format: 'upperRoman', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 } }, { start: 1, format: 'decimal', text: '%1-%2)', follow: 'space' as const, character: { bold: true } }];
+  const { listDefinitions, lists, body } = trip([paragraph('a', { list: { id: '2', level: 1 } })], {
+    listDefinitions: { a: { type: 'multi', levels } }, lists: { 1: { definition: 'a' }, 2: { definition: 'a', overrides: { 0: { start: 5 } } } },
+  });
+  const [definition] = Object.values(listDefinitions);
+  expect(definition!.type).toBe('multi');
+  expect(definition!.levels.slice(0, 2)).toMatchObject(levels);
+  expect(Object.values(lists)).toMatchObject([{}, { overrides: { 0: { start: 5 } } }]);
+  expect(body.blocks[0]).toMatchObject({ props: { list: { id: Object.keys(lists)[1], level: 1 } } });
+});
+
+const cell = (content: string | RichText, props = {}): TableCell => ({ props, content: typeof content === 'string' ? text(content) : content });
+const table = (rows: readonly (readonly TableCell[])[], more: Partial<Table> = {}): Block => ({ type: 'table', props: {}, columns: [100, 50, 200], rows: rows.map((cells) => ({ props: {}, cells })), ...more }) as never;
+const tableOf = (document: WordDocument, index = 0): Table => document.body.blocks[index] as never;
+
+it('writes tables with merged cells, borders, shading and padding', () => {
+  const line = { style: 'double', width: 1.5, color: { rgb: '0000FF' } } as const, source = table([
+    [cell('wide', { span: 2, shading: { fill: { rgb: 'FFFF00' } }, borders: { bottom: line } }), cell('c', { merge: 'start', verticalAlign: 'center' })],
+    [cell('d', { margins: { start: 10 } }), cell('e'), cell('', { merge: 'continue' })],
+  ], { props: { align: 'center', borders: { top: line } } });
+  const made = tableOf(trip([source, 'after']));
+  expect(made.columns).toEqual([100, 50, 200]);
+  expect(made.props).toMatchObject({ align: 'center', borders: { top: line } });
+  expect(made.rows.map(({ cells }) => cells.map(({ props, content }) => [words(content).join(), props.span ?? 1, props.merge]))).toEqual([
+    [['wide', 2, undefined], ['c', 1, 'start']], [['d', 1, undefined], ['e', 1, undefined], ['', 1, 'continue']],
+  ]);
+  expect(made.rows[0]!.cells[0]!.props).toMatchObject({ shading: { fill: { rgb: 'FFFF00' } }, borders: { bottom: line } });
+  expect(made.rows[0]!.cells[1]!.props).toMatchObject({ verticalAlign: 'center' });
+  expect(made.rows[1]!.cells[0]!.props).toMatchObject({ margins: { start: 10 } });
+});
+it('writes tables in cells', () => {
+  const inner = table([[cell('1'), cell('2'), cell('3')]]), made = tableOf(trip([table([[cell(text('before', inner, 'after')), cell('b'), cell('c')]]), '']));
+  const [first, second, third] = made.rows[0]!.cells[0]!.content.blocks as unknown as [Block, Table, Block];
+  expect([words({ blocks: [first, third] }), second.rows[0]!.cells.map(({ content }) => words(content).join())]).toEqual([['before', 'after'], ['1', '2', '3']]);
+});
+it('writes sections with their page, columns and headers', () => {
+  const { body, section, headers } = trip([paragraph('one', { section: { width: 400, height: 500, columns: { count: 2, gap: 20 }, headers: { default: 'h' } } as never }), 'two'], {
+    section: { width: 600, height: 800, footers: { first: 'f' }, titlePage: true } as never, headers: { h: text('Head'), f: text('Foot') },
+  });
+  const first = (body.blocks[0] as Extract<Block, { type: 'paragraph' }>).props.section as unknown as Record<string, never>;
+  expect(first).toMatchObject({ width: 400, height: 500 });
+  expect(section).toMatchObject({ width: 600, height: 800 });
+  expect(words(headers[first['headers']!['default']]!)).toEqual(['Head']);
+  expect(words(headers[(section as never as { footers: { first: string } }).footers.first]!)).toEqual(['Foot']);
+});
+it('writes notes, with numbers and with marks of their own', () => {
+  const note = (type: string, content: string, mark?: string): Inline => embed({ type, content: text(paragraph([...(mark === undefined ? [embed({ type: 'noteMark' })] : []), run(content)])), ...(mark !== undefined && { mark }) });
+  const content = inlines(trip([[run('a'), note('footnote', 'first'), run('b'), note('endnote', 'last'), note('footnote', 'star', '*')]].map((own) => paragraph(own))));
+  expect(content).toMatchObject([
+    { text: 'a' }, { embed: { type: 'footnote', content: { blocks: [{ content: [{ embed: { type: 'noteMark' } }, { text: 'first' }] }] } } }, { text: 'b' },
+    { embed: { type: 'endnote' } }, { embed: { type: 'footnote', mark: '*', content: { blocks: [{ content: [{ text: 'star' }] }] } } },
+  ]);
+});
+it('writes fields, in each other too, and links', () => {
+  const content = inlines(trip([paragraph([
+    embed({ type: 'fieldStart', instruction: 'PAGE', locked: true }), run('7'), embed({ type: 'fieldEnd' }), run('link', { link: { url: 'https://example.com/' } }),
+  ])]));
+  expect(content).toMatchObject([
+    { embed: { type: 'fieldStart', instruction: 'PAGE', locked: true } }, { text: '7' }, { embed: { type: 'fieldEnd' } },
+    { embed: { type: 'fieldStart', instruction: 'HYPERLINK "https://example.com/"' } }, { text: 'link' }, { embed: { type: 'fieldEnd' } },
+  ]);
+});
+it('writes bookmarks and comments around what they are about', () => {
+  const { body, comments } = trip([
+    paragraph([embed({ type: 'bookmarkStart', id: 'b', name: 'here' }), run('one'), embed({ type: 'commentStart', id: '1' }), run('two'), embed({ type: 'bookmarkEnd', id: 'b' })]),
+    paragraph([run('three'), embed({ type: 'commentEnd', id: '1' })]),
+  ], { comments: { 1: { author: 'A. Writer', initials: 'AW', date: '2026-01-02T03:04:00Z', content: text('Why?') } } });
+  const seen = body.blocks.flatMap((block) => (block as Extract<Block, { type: 'paragraph' }>).content.map(({ text: own, embed: made }) => own ?? made!.type));
+  expect(seen).toEqual(['bookmarkStart', 'one', 'commentStart', 'two', 'bookmarkEnd', 'three', 'commentEnd']);
+  const [comment] = Object.values(comments);
+  expect(comment).toMatchObject({ author: 'A. Writer', initials: 'AW', date: '2026-01-02T03:04:00Z' });
+  expect(words(comment!.content)).toEqual(['Why?']);
+});
+it('writes who inserted and deleted what', () => {
+  const change = { author: 'B', date: '2026-05-06T07:08:00Z' };
+  expect(inlines(trip([paragraph([run('in', { inserted: change }), run('out', { deleted: change }), run('stays')])]))).toMatchObject([{ props: { inserted: change } }, { props: { deleted: change } }, {}]);
+});
+
+const PIXEL = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (character) => character.charCodeAt(0));
+const picture = (id: string): Drawing => ({ type: 'picture', id, name: 'Pic', frame: { x: 0, y: 0, width: 40, height: 30 }, image: { media: 'p' } }) as never;
+const media = { p: { type: 'image/png', data: PIXEL } } as never;
+
+it('writes pictures in the line and beside the text', () => {
+  const document = trip([paragraph([
+    embed({ type: 'drawing', drawing: picture('1') }), embed({ type: 'drawing', drawing: picture('2'), anchor: { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' } }),
+  ])], { media });
+  const [inline, floating] = inlines(document).map((made) => made.embed as unknown as { drawing: { frame: object; image: { media: string } }; anchor?: object });
+  expect(inline).toMatchObject({ drawing: { type: 'picture', frame: { width: 40, height: 30 } } });
+  expect(inline!.anchor).toBeUndefined();
+  expect(floating).toMatchObject({ drawing: { type: 'picture', frame: { width: 40, height: 30 } }, anchor: { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' } });
+  for (const { drawing } of [inline!, floating!]) expect(document.media[drawing.image.media]!.data).toEqual(PIXEL);
+});
+it('writes shapes with text in them, in the text and in headers', () => {
+  const box = (id: string, inside: string): Inline => embed({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, text: text(inside) }, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } });
+  const document = trip([paragraph([run('a'), box('1', 'first'), box('2', 'second')])], { section: { ...createDocument().section, headers: { default: 'h' } }, headers: { h: text(paragraph([box('3', 'third')])) } });
+  const boxes = (content: readonly Inline[]): string[] => content.flatMap(({ embed: made }) => (made?.type === 'drawing' ? words((made as unknown as { drawing: { text: RichText } }).drawing.text) : []));
+  expect(boxes(inlines(document))).toEqual(['first', 'second']);
+  const [header] = Object.values(document.headers);
+  expect(boxes((header!.blocks[0] as Extract<Block, { type: 'paragraph' }>).content)).toEqual(['third']);
+});
+it('writes settings, variables and properties', () => {
+  const { settings, properties } = trip(['a'], {
+    settings: { ...createDocument().settings, defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' } }, properties: { title: 'Title', author: 'Someone' },
+  });
+  expect(settings).toMatchObject({ defaultTabSize: 30, evenAndOddHeaders: true, zoom: 1.5, variables: { v: '1' } });
+  expect(settings.mirrorMargins).toBeUndefined();
+  expect(properties).toMatchObject({ title: 'Title', author: 'Someone' });
+});
+it('has the streams of a Word document', () => {
+  expect([...readCfb(write(createDocument('a'))).entries.keys()].sort()).toEqual(['\x05DocumentSummaryInformation', '\x05SummaryInformation', '1Table', 'WordDocument'].sort());
+});
+it('writes shapes that share a text', () => {
+  const box = (id: string, part: number): Inline => embed({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(part === 0 && { text: text('shared') }) }, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } });
+  const made = inlines(trip([paragraph([box('2', 1), box('1', 0)])])).map((own) => (own.embed as unknown as { drawing: { textFlow: { id: string; part: number }; text?: RichText } }).drawing);
+  expect(made.map(({ textFlow, text: own }) => [textFlow.part, own && words(own)])).toEqual([[1, undefined], [0, ['shared']]]);
+  expect(made[0]!.textFlow.id).toBe(made[1]!.textFlow.id);
+});
+it('writes the drawings of a header once for each section that has it', () => {
+  const headers = { default: 'h' }, { headers: made } = trip([paragraph('one', { section: { width: 400, height: 500, headers } } as never), 'two'], {
+    section: { ...createDocument().section, headers }, headers: { h: text(paragraph([embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } })])) }, media,
+  });
+  expect(Object.values(made).map(({ blocks }) => (blocks[0] as Extract<Block, { type: 'paragraph' }>).content.length)).toEqual([1, 1]);
+});
+it('writes that a paragraph is in no list, whichever way it is said', () => {
+  const { body } = trip([paragraph('a', { list: null }), paragraph('b', { list: NO_LIST })]);
+  expect(body.blocks.map((block) => (block as Extract<Block, { type: 'paragraph' }>).props.list)).toEqual([null, null]);
+});
+it('writes the pictures of lists', () => {
+  const level = { format: 'bullet', text: '\u2022', picture: 'p', pictureSize: { width: 12, height: 10 } }, document = trip([paragraph('a', { list: { id: '1', level: 0 } })], { media, listDefinitions: { a: { type: 'single', levels: [level] } }, lists: { 1: { definition: 'a' } } });
+  const [made] = Object.values(document.listDefinitions)[0]!.levels;
+  expect(made).toMatchObject({ format: 'bullet', pictureSize: { width: 12, height: 10 } });
+  expect(document.media[made!.picture!]!.data).toEqual(PIXEL);
+  expect(inlines(document)).toMatchObject([{ text: 'a' }]);
+});
+it('writes embedded documents, old and new, with their picture', () => {
+  const old = writeCfb({ clsid: '00020820-0000-0000-C000-000000000046', entries: [['Workbook', new Uint8Array([1, 2, 3])]] });
+  const object = (id: string, data: string, program: string): Inline => embed({ type: 'drawing', drawing: { type: 'object', id, frame: { x: 0, y: 0, width: 40, height: 30 }, program, data, image: { type: 'image', media: 'p' } } });
+  const document = trip([paragraph([object('1', 'o', 'Excel.Sheet.8'), object('2', 'n', 'Excel.Sheet.12')])], {
+    media: { ...(media as object), o: { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: old }, n: { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', data: new Uint8Array([80, 75, 3, 4]) } } as never,
+  });
+  const made = inlines(document).map((own) => (own.embed as unknown as { drawing: { program: string; data: string; image: { media: string } } }).drawing);
+  expect(made.map(({ program }) => program)).toEqual(['Excel.Sheet.8', 'Excel.Sheet.12']);
+  expect(readStream(readCfb(document.media[made[0]!.data]!.data), 'Workbook')).toEqual(new Uint8Array([1, 2, 3]));
+  expect(document.media[made[1]!.data]!.data).toEqual(new Uint8Array([80, 75, 3, 4]));
+  expect(document.media[made[0]!.image.media]!.data).toEqual(PIXEL);
+});
+it('keeps macros, also those of .docm', () => {
+  const project = writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }), { kept } = trip(['a'], { kept: { format: 'docx', parts: { 'word/vbaProject.bin': { type: VBA, data: project } } } });
+  expect(readStream(readCfb(kept!.parts[MACROS]!.data), 'PROJECT')).toEqual(new Uint8Array([7]));
+});
+it('writes who may edit what, and the color of the pages', () => {
+  const document = trip([paragraph([embed({ type: 'permissionStart', id: '1', group: 'everyone' }), run('a'), embed({ type: 'permissionEnd', id: '1' }), embed({ type: 'permissionStart', id: '2', editor: 'x@example.com' }), run('b'), embed({ type: 'permissionEnd', id: '2' })])], {
+    background: { rgb: 'FFEECC' }, settings: { ...createDocument().settings, showBackground: true },
+  });
+  expect(inlines(document)).toMatchObject([
+    { embed: { type: 'permissionStart', group: 'everyone' } }, { text: 'a' }, { embed: { type: 'permissionEnd' } }, { embed: { type: 'permissionStart', editor: 'x@example.com' } }, { text: 'b' }, { embed: { type: 'permissionEnd' } },
+  ]);
+  expect(document.background).toEqual({ rgb: 'FFEECC' });
+});
+it('writes the fonts of the theme by the names they have there', () => {
+  const { defaults } = trip(['a'], { defaults: { character: { font: { latin: '+mn-lt' } }, paragraph: {} } });
+  expect(defaults.character.font?.latin).toBe('Aptos');
+});
+it('writes smart tags, in each other too', () => {
+  const start = (name: string, extra?: string): Inline => embed({ type: 'controlStart', kind: 'smartTag', element: { name, uri: 'urn:x' }, ...(extra && { extra }) }), end = embed({ type: 'controlEnd' });
+  const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; 2"/>'), run('Main St'), end, run(', '), start('City'), run('Rome'), end, end, run('.')];
+  expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
+});

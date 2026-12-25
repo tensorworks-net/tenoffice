@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.json", "compilerOptions": { "incremental": false }, "include": ["../../src/core/text", "../../src/core/fonts", "../../tools/unicode", "../unicode.corpus.ts", "../libreoffice.ts", "../text*.ts", "."] }

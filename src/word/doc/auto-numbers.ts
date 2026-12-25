@@ -1,0 +1,110 @@
+// Before Word 97 there were no lists: each paragraph said itself how it is numbered (ANLD, [MS-DOC] 2.9.6 has the later
+// form), and neighbors counted on. Out of these come lists, one for each row of numbered paragraphs.
+import type { CharacterProps } from '../../core/text/properties.ts';
+import { decodeBytes } from '../../core/image/charsets.ts';
+import type { List, ListDefinition, ListLevel } from '../model.ts';
+import type { Font } from './fonts.ts';
+import type { Mutable, Prl } from './sprm.ts';
+import { NUMBER_FORMATS, paletteColor } from './values.ts';
+
+const DESCRIPTION = 0xc63e, LEVEL = 0x2460;
+const BULLET = 11, MOST = 9; // 1 to 9 are levels of an outline, 10 is a number, and from 12 on there is none
+const HEAD = 20, INDENTS = 12, INCLUDES_ABOVE = 4, HANGS = 8, SETS_SMALL = 64, SETS_CAPS = 128;
+
+interface Description {
+  readonly key: string;
+  readonly includesAbove: boolean;
+  readonly before: string;
+  readonly after: string;
+  readonly level: Omit<ListLevel, 'text'>;
+}
+
+// Neighbors that count together. Those that look different from the first of their level have a list of their own, with the
+// same definition, so that the count goes on.
+interface Row {
+  readonly id: string;
+  readonly levels: (Description | undefined)[];
+  readonly others: Map<string, { readonly id: string; readonly level: number; readonly description: Description }>;
+}
+
+export class AutoNumbers {
+  readonly #fonts: readonly Font[];
+  readonly #ofStyles: ReadonlyMap<string, readonly Prl[]>;
+  readonly #rows: Row[] = [];
+  readonly #known = new Map<Uint8Array, Description | undefined>();
+  #count = 0;
+  #row: Row | undefined;
+
+  // `ofStyles`: what the styles say, with those that they are based on.
+  constructor(fonts: readonly Font[], ofStyles: ReadonlyMap<string, readonly Prl[]> = new Map()) {
+    this.#fonts = fonts;
+    this.#ofStyles = ofStyles;
+  }
+
+  // The list of the next paragraph of the text. One that has none ends the row.
+  next(own: readonly Prl[], style?: string): { readonly id: string; readonly level: number } | undefined {
+    const prls = [...(style === undefined ? [] : this.#ofStyles.get(style) ?? []), ...own];
+    const at = prls.findLast(({ code }) => code === LEVEL)?.value[0] ?? 0, value = prls.findLast(({ code }) => code === DESCRIPTION)?.value;
+    const description = value && at > 0 && at <= BULLET ? this.#describe(value, at === BULLET) : undefined;
+    if (!description) {
+      this.#row = undefined;
+      return undefined;
+    }
+    const level = at <= MOST ? at - 1 : 0, first = this.#row?.levels[level], { key } = description;
+    if (!this.#row || (level === 0 && first && first.key !== key)) this.#rows.push((this.#row = { id: String(++this.#count), levels: [], others: new Map() }));
+    const { id, levels, others } = this.#row;
+    if ((levels[level] ??= description).key === key) return { id, level };
+    const name = `${level} ${key}`;
+    if (!others.has(name)) others.set(name, { id: String(++this.#count), level, description });
+    return { id: others.get(name)!.id, level };
+  }
+
+  result(): { readonly listDefinitions: Record<string, ListDefinition>; readonly lists: Record<string, List> } {
+    const listDefinitions: Record<string, ListDefinition> = {}, lists: Record<string, List> = {};
+    this.#rows.forEach(({ id, levels, others }, i) => {
+      const definition = String(i), numbers: string[] = [];
+      const levelOf = ({ before, after, includesAbove, level }: Description, index: number): { readonly number: string; readonly level: ListLevel } => {
+        const number = `${includesAbove ? numbers[index - 1] ?? '' : ''}${before}%${index + 1}`;
+        return { number, level: { ...level, text: level.format === 'bullet' ? after : number + after } };
+      };
+      listDefinitions[definition] = {
+        type: levels.length > 1 ? 'multi' : 'single',
+        levels: Array.from(levels, (description, index): ListLevel => {
+          if (!description) return { format: 'none', text: '' };
+          const { number, level } = levelOf(description, index);
+          numbers[index] = number;
+          return level;
+        }),
+      };
+      lists[id] = { definition };
+      for (const other of others.values()) lists[other.id] = { definition, overrides: { [other.level]: { level: levelOf(other.description, other.level).level } } };
+    });
+    return { listDefinitions, lists };
+  }
+
+  #describe(value: Uint8Array, isBullet: boolean): Description | undefined {
+    if (!this.#known.has(value)) this.#known.set(value, value.length > HEAD ? this.#read(value, isBullet) : undefined);
+    return this.#known.get(value);
+  }
+
+  #read(value: Uint8Array, isBullet: boolean): Description {
+    const word = (at: number): number => value[at]! | (value[at + 1]! << 8);
+    const [format, before, after, bits, looks, color] = [value[0]!, value[1]!, value[2]!, value[3]!, value[4]!, value[5]!];
+    const font = word(6) === 0xffff ? undefined : this.#fonts[word(6)], size = word(8), charset = font?.charset ?? 0;
+    const text = (from: number, length: number): string => decodeBytes(value.subarray(HEAD + from, HEAD + from + length), charset).text;
+    const character: Mutable<CharacterProps> = {
+      ...(bits & 16 && { bold: (looks & 8) !== 0 }), ...(bits & 32 && { italic: (looks & 16) !== 0 }),
+      ...(bits & (SETS_SMALL | SETS_CAPS) && { caps: looks & 64 ? 'all' : looks & 32 ? 'small' : 'none' }), ...(size && { size: size / 2 }), ...(color >> 3 && { color: paletteColor(color >> 3) }),
+      ...(font?.name && (isBullet || word(6)) && { font: { latin: font.name, other: font.name } }),
+    };
+    const align = (['start', 'center', 'end'] as const)[bits & 3];
+    return {
+      // The indents, which the paragraph has as well, make no difference.
+      key: Array.from(value).filter((_, index) => index < INDENTS || index >= INDENTS + 4).join(), includesAbove: (bits & INCLUDES_ABOVE) !== 0, before: isBullet ? '' : text(0, before), after: isBullet ? text(0, Math.max(1, before)) : text(before, after),
+      level: {
+        start: word(10), format: isBullet ? 'bullet' : NUMBER_FORMATS.read(format) ?? 'decimal', ...(align && align !== 'start' && { align }), follow: bits & HANGS ? 'tab' : 'space',
+        ...(Object.keys(character).length && { character }),
+      },
+    };
+  }
+}

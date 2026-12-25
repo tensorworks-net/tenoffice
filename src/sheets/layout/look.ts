@@ -1,0 +1,123 @@
+// Formats of cells made ready to draw: colors are paint, fonts have a size, nothing is left to inherit. Many cells share a
+// format, so each is prepared once.
+import { type ColorContext, resolveColor } from '../../core/color.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
+import { type Font, type Paint, solid } from '../../core/paint/scene.ts';
+import type { TextStyle } from '../../core/text/layout.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
+import { pixels } from '../../core/units.ts';
+import type { Theme } from '../../core/drawing/theme.ts';
+import { formatOf, formatOver, internFormat, mergeFormat, NORMAL, styleFormat } from '../format.ts';
+import type { CellBorder, CellFont, CellFormat, Sheet, Workbook } from '../model.ts';
+import { type FillPaint, fillPaintOf } from './fills.ts';
+import { memoize } from './memo.ts';
+import { type Digit, digitOf, type LineSize, lineSize, normalFont, paddingPixels, fontOf } from './sizes.ts';
+import type { TextLine } from './line.ts';
+
+export interface Look {
+  readonly format: CellFormat;
+  readonly code: string;                   // the number format
+  readonly text: TextStyle;
+  readonly font: Font;
+  readonly line: LineSize;
+  readonly fill: FillPaint;
+  readonly borders: { readonly [K in Side]?: BorderPaint } & { readonly diagonalUp?: BorderPaint; readonly diagonalDown?: BorderPaint } | undefined;
+  readonly horizontal: 'general' | 'left' | 'center' | 'right' | 'fill' | 'justify' | 'centerContinuous' | 'distributed';
+  readonly vertical: 'top' | 'center' | 'bottom' | 'justify' | 'distributed';
+  readonly wrap: boolean;                  // lines are broken to the width, whatever asks for it
+  readonly shrink: boolean;
+  readonly rotation: number | 'stacked';
+  readonly indent: number;                 // points
+  readonly rtl: boolean | undefined;       // undefined: as the text is
+  readonly lines: Map<string, Map<number | string | boolean, TextLine>>; // of values that were shown with it, for line.ts
+}
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+export interface BorderPaint {
+  readonly style: CellBorder['style'];
+  readonly paint: Paint;
+}
+
+// What the cells of a workbook have in common.
+export interface Looks {
+  readonly colors: ColorContext;
+  readonly fonts: Fonts;
+  readonly digit: Digit;                   // of the default font
+  readonly padding: number;                // points on the left of text
+  readonly normal: LineSize;
+  of(format: CellFormat): Look;            // a resolved one: see `resolved`
+  resolved(format: CellFormat | undefined, under?: CellFormat): CellFormat; // `under` is what a table gives, which the cell's own format goes over
+  style(font: CellFont | CharacterProps, base?: TextStyle): TextStyle;
+}
+
+export const looksOf = (workbook: Workbook, fonts: Fonts): Looks => makeLooks(fonts, workbook.styles, workbook.theme, workbook.palette ?? NO_PALETTE);
+
+const NO_PALETTE: readonly string[] = [];
+const NOTHING: CellFormat = internFormat({});
+
+const makeLooks = memoize((fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[]): Looks => {
+  const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
+  const font = normalFont({ styles }), digit = digitOf(fonts, font), space = Math.round(fonts.width(' ', font) / pixels(1));
+  const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
+  const paints = new Map<string, Paint>();
+
+  const paintOf = (color: CellFont['color']): Paint => {
+    const rgba = resolveColor(color ?? { auto: true }, colors), key = rgba.join();
+    let paint = paints.get(key);
+    if (!paint) paints.set(key, (paint = solid(rgba)));
+    return paint;
+  };
+  const style = (props: CellFont | CharacterProps, base?: TextStyle): TextStyle => {
+    const size = props.size ?? base?.size ?? font.size;
+    const family = props.font?.latin ?? props.font?.eastAsian ?? base?.font.latin ?? font.family;
+    const underline = props.underline ?? base?.underline?.style, strike = props.strike ?? base?.strike, script = props.script;
+    return {
+      font: { ...(props.font ?? base?.font), latin: family }, size, fill: props.color || !base ? paintOf(props.color) : base.fill,
+      ...((props.bold ?? base?.bold) && { bold: true }), ...((props.italic ?? base?.italic) && { italic: true }),
+      ...(underline && underline !== 'none' && { underline: { style: underline } }), ...(strike && strike !== 'none' && { strike }),
+      ...(script === undefined ? base?.shift && { shift: base.shift } : script !== 'normal' && { shift: SHIFTS[script](size) }),
+    };
+  };
+  const borderOf = (border: CellBorder | undefined): BorderPaint | undefined =>
+    (border && border.style !== 'none' ? { style: border.style, paint: paintOf(border.color) } : undefined);
+
+  const make = (format: CellFormat): Look => {
+    const { font: cellFont = {}, align = {}, borders = {} } = format, { horizontal = 'general', vertical = 'bottom', rotation = 0 } = align;
+    const sides = Object.fromEntries((['left', 'right', 'top', 'bottom'] as const).map((side) => [side, borderOf(borders[side])]).filter(([, border]) => border));
+    const diagonal = borderOf(borders.diagonal);
+    const all = { ...sides, ...(diagonal && borders.diagonalUp && { diagonalUp: diagonal }), ...(diagonal && borders.diagonalDown && { diagonalDown: diagonal }) };
+    const own = fontOf(cellFont), text = style(cellFont);
+    const breaks = align.wrap === true || horizontal === 'justify' || horizontal === 'distributed' || vertical === 'justify' || vertical === 'distributed';
+    return {
+      format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, line: lineSize(fonts, own),
+      fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
+      horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
+      rotation, indent: pixels((align.indent ?? 0) * 3 * space),
+      rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,
+      lines: new Map(),
+    };
+  };
+
+  // What a format says of itself and through its style, but not through the usual style: that is what goes over a table's.
+  const owns = memoize((format: CellFormat): CellFormat =>
+    (format.style === undefined || format.style === NORMAL ? format : mergeFormat(formatOver(normal, styleFormat(styles, format.style)), format)));
+  const resolved = memoize((format: CellFormat, under: CellFormat): CellFormat =>
+    internFormat(mergeFormat(under === NOTHING ? normal : mergeFormat(normal, under), owns(format))));
+
+  return {
+    colors, fonts, digit, padding: pixels(paddingPixels(digit.pixels)), normal: lineSize(fonts, font), style,
+    resolved: (format = NOTHING, under = NOTHING) => resolved(format, under),
+    of(format) {
+      let look = looks.get(format);
+      if (!look) looks.set(format, (look = make(format)));
+      return look;
+    },
+  };
+});
+
+// Raised and lowered letters.
+const SHIFTS = {
+  super: (size: number) => ({ raise: size * 0.33, scale: 0.66 }),
+  sub: (size: number) => ({ raise: size * -0.14, scale: 0.66 }),
+} as const;
+
+export const cellFormat = (sheet: Pick<Sheet, 'grid'>, row: number, column: number): CellFormat | undefined => formatOf(sheet, row, column);

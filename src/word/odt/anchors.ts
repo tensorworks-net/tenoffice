@@ -1,0 +1,84 @@
+// Where a drawing stands in the text and how the text goes around it. OpenDocument has that in the style of the drawing
+// (style:horizontal-pos, style:wrap…, §20.297) and in its attributes, Word in an anchor.
+import { defined, integer, length, percent, round, toLength, toPercent, words, type Attributes } from '../../core/odf/values.ts';
+import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
+
+type Relation = AnchorPosition['relativeTo'];
+
+const ACROSS = words<Relation>({
+  'page-content': 'margin', page: 'page', paragraph: 'column', 'paragraph-content': 'column', frame: 'column', 'frame-content': 'column', char: 'character', 'page-start-margin': 'leftMargin', 'page-end-margin': 'rightMargin',
+  'paragraph-start-margin': 'leftMargin', 'paragraph-end-margin': 'rightMargin', 'frame-start-margin': 'leftMargin', 'frame-end-margin': 'rightMargin',
+});
+const DOWN = words<Relation>({
+  paragraph: 'paragraph', 'paragraph-content': 'paragraph', page: 'page', 'page-content': 'margin', line: 'line', char: 'line', text: 'line', baseline: 'line', frame: 'paragraph', 'frame-content': 'paragraph',
+  'page-content-top': 'topMargin', 'page-content-bottom': 'bottomMargin',
+});
+const SIDES: readonly string[] = ['left', 'center', 'right', 'inside', 'outside'], HEIGHTS = words<NonNullable<AnchorPosition['align']>>({ top: 'top', middle: 'center', bottom: 'bottom' });
+const WRAPS: Readonly<Record<string, Pick<Anchor, 'wrap' | 'wrapSide'>>> = {
+  none: { wrap: 'topAndBottom' }, left: { wrap: 'square', wrapSide: 'left' }, right: { wrap: 'square', wrapSide: 'right' }, parallel: { wrap: 'square' }, dynamic: { wrap: 'square', wrapSide: 'largest' }, biggest: { wrap: 'square', wrapSide: 'largest' },
+  'run-through': { wrap: 'none' },
+};
+
+export interface Place { readonly x: number; readonly y: number }
+
+// `style` are the graphic properties that hold for the drawing. A drawing without an anchor stands in the line.
+export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: Place, isShape: boolean): Pick<InlineDrawing, 'anchor' | 'margin'> {
+  const type = attributes['text:anchor-type'] ?? style['text:anchor-type'] ?? 'paragraph';
+  const side = (name: string): number => length(style[`fo:margin-${name}`] ?? style[`fo_:margin-${name}`] ?? style['fo:margin']) ?? 0;
+  const margin = { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') }, kept = Object.values(margin).some(Boolean) ? { margin } : {};
+  if (type === 'as-char') return kept;
+  const across = style['style:horizontal-pos'] ?? 'from-left', down = style['style:vertical-pos'] ?? 'from-top', onPage = type === 'page';
+  const horizontal: AnchorPosition = {
+    relativeTo: across.endsWith('-inside') ? 'insideMargin' : ACROSS.read(style['style:horizontal-rel']) ?? (onPage ? 'page' : 'column'),
+    ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
+  };
+  const align = HEIGHTS.read(down), vertical: AnchorPosition = { relativeTo: DOWN.read(style['style:vertical-rel']) ?? (onPage ? 'page' : 'paragraph'), ...(align ? { align } : { offset: y }) };
+  const { wrap, wrapSide } = WRAPS[style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')] ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
+  const wide = percent(attributes['style:rel-width'] ?? style['style:rel-width']), high = percent(attributes['style:rel-height'] ?? style['style:rel-height']);
+  return {
+    ...kept,
+    anchor: defined<Anchor>({
+      x: horizontal, y: vertical, wrap: close ? (style['style:wrap-contour-mode'] === 'outside' ? 'tight' : 'through') : wrap, wrapSide,
+      behind: style['style:run-through'] === 'background' || undefined, z: integer(attributes['draw:z-index']), overlap: style['loext:allow-overlap'] === 'false' ? false : undefined,
+      inCell: style['style:flow-with-text'] === 'false' ? false : undefined, width: wide ? { relativeTo: relative(style['loext:rel-width-rel']), percent: wide } : undefined, height: high ? { relativeTo: relative(style['loext:rel-height-rel']), percent: high } : undefined,
+    }),
+  };
+}
+const relative = (text: string | undefined): string => (text?.startsWith('page') ? 'page' : 'margin');
+
+// ---- writing ----
+
+const RELATIONS: Readonly<Partial<Record<Relation, string>>> = {
+  margin: 'page-content', page: 'page', column: 'paragraph', character: 'char', leftMargin: 'page-start-margin', rightMargin: 'page-end-margin', insideMargin: 'page-start-margin', outsideMargin: 'page-end-margin',
+};
+const HEIGHT_RELATIONS: Readonly<Partial<Record<Relation, string>>> = { margin: 'page-content', page: 'page', paragraph: 'paragraph', line: 'line', topMargin: 'page', bottomMargin: 'page', insideMargin: 'page', outsideMargin: 'page' };
+
+export interface WrittenAnchor {
+  readonly attributes: Readonly<Record<string, string | undefined>>; // of the drawing
+  readonly style: Readonly<Record<string, string | undefined>>;      // for its graphic properties
+  readonly place: Place;
+}
+
+export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined): WrittenAnchor {
+  const room = { 'fo:margin-top': margin?.top, 'fo:margin-right': margin?.right, 'fo:margin-bottom': margin?.bottom, 'fo:margin-left': margin?.left };
+  const margins = margin ? Object.fromEntries(Object.entries(room).map(([name, value]) => [name, toLength(value ?? 0)])) : {};
+  if (!anchor) return { attributes: { 'text:anchor-type': 'as-char' }, style: { ...margins, 'style:vertical-pos': 'top', 'style:vertical-rel': 'baseline' }, place: { x: 0, y: 0 } };
+  const { x, y, wrap, wrapSide, behind, overlap, inCell, width, height } = anchor, close = wrap === 'tight' || wrap === 'through';
+  const across = x.align === undefined ? (x.relativeTo === 'insideMargin' ? 'from-inside' : 'from-left') : SIDES.includes(x.align) ? x.align : 'left';
+  const down = y.align === undefined ? 'from-top' : HEIGHTS.write(y.align) ?? (y.align === 'outside' ? 'bottom' : 'top');
+  return {
+    attributes: {
+      'text:anchor-type': x.relativeTo === 'character' || y.relativeTo === 'line' ? 'char' : 'paragraph', 'draw:z-index': z === undefined ? undefined : String(Math.max(0, z)),
+      'style:rel-width': width && toPercent(width.percent), 'style:rel-height': height && toPercent(height.percent),
+    },
+    style: {
+      ...margins, 'style:horizontal-pos': across, 'style:horizontal-rel': RELATIONS[x.relativeTo] ?? 'paragraph', 'style:vertical-pos': down, 'style:vertical-rel': HEIGHT_RELATIONS[y.relativeTo] ?? 'paragraph',
+      'style:wrap': wrap === 'topAndBottom' ? 'none' : wrap === 'none' ? 'run-through' : wrapSide === 'left' || wrapSide === 'right' ? wrapSide : wrapSide === 'largest' ? 'biggest' : 'parallel',
+      'style:run-through': behind ? 'background' : 'foreground', 'style:number-wrapped-paragraphs': wrap === 'none' || wrap === 'topAndBottom' ? undefined : 'no-limit',
+      ...(close && { 'style:wrap-contour': 'true', 'style:wrap-contour-mode': wrap === 'tight' ? 'outside' : 'full' }),
+      'loext:allow-overlap': overlap === false ? 'false' : undefined, 'style:flow-with-text': inCell === false ? 'false' : inCell ? 'true' : undefined,
+      'loext:rel-width-rel': width && (width.relativeTo === 'page' ? 'page' : 'paragraph'), 'loext:rel-height-rel': height && (height.relativeTo === 'page' ? 'page' : 'paragraph'),
+    },
+    place: { x: round(x.offset ?? 0), y: round(y.offset ?? 0) },
+  };
+}

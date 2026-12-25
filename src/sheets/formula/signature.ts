@@ -9,7 +9,8 @@
 import type { CellError, Workbook } from '../model.ts';
 import type { SheetValues } from './cells.ts';
 import { toLogical, toNumber, toText } from './coerce.ts';
-import { type Area, isCell, isError, Lambda, Matrix, NUM, Reference, type Result, VALUE, type Value } from './values.ts';
+import { ascending } from './functions/series.ts';
+import { type Area, areaSize, isCell, isError, Lambda, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from './values.ts';
 
 // Where a formula is calculated.
 export interface At {
@@ -35,7 +36,8 @@ export interface Book {
   matrix(area: Area): Matrix;
   each(area: Area, visit: (value: Value, row: number, column: number) => boolean | void): void; // the cells that are not empty, column by column
   remember<T>(area: Area, what: string, make: () => T): T; // until a value in the area changes
-  evaluate(text: string, at: At): Result;  // a formula in a string, for INDIRECT and names
+  evaluate(text: string, at: At, base?: { readonly row: number; readonly column: number }): Result; // a formula in a string, seen from `base`
+  suppose(target: { readonly sheet: number; readonly row: number; readonly column: number }, inputs: readonly Area[], values: readonly Value[], at: At): Value; // what a cell would show with these values in others
   sheetIndex(name: string): number | undefined;
   formulaAt(sheet: number, row: number, column: number): string | undefined;
   hidden(sheet: number, row: number, filtered: boolean): boolean; // `filtered`: only count rows that a filter hides
@@ -50,8 +52,16 @@ export interface Param<T> {
   readonly emptyIsAbsent?: boolean;        // F(a,,b) is as if the second were not there, instead of being 0
   readonly errors?: boolean;               // it wants to see errors
   readonly whole?: boolean;                // takes one value, but does by itself what an array asks for
+  readonly place?: boolean;                // only where a cell is matters, not what is in it: ROW(A1) does not wait for A1
 }
 export type Lazy = () => Result;
+
+// What `make` finds out about a range, if it is asked about it more than once: not yet the first time.
+export function onceAgain<T>(at: At, area: Area, what: string, make: () => T): T | undefined {
+  const uses = at.book.remember(area, `${what}?`, () => ({ count: 0 }));
+  return ++uses.count < 2 ? undefined : at.book.remember(area, what, make);
+}
+const LARGE = 64;                          // cells from which on that is worth it
 
 // ---- the kinds of arguments ----
 
@@ -81,6 +91,8 @@ export const matrix: Param<Matrix> = { takes: 'array', convert: toMatrix };
 // The same, for functions that Excel does not do that for.
 export const range: Param<Matrix> = { takes: 'range', convert: toMatrix };
 export const raw: Param<Result> = { takes: 'range', convert: (result) => result as Exclude<Result, CellError>, errors: true };
+// The same, with operators inside of it working on arrays.
+export const rawArray: Param<Result> = { ...raw, takes: 'array' };
 export const reference: Param<Reference> = {
   takes: 'range',
   convert: (result) => (result instanceof Reference ? result : isError(result) ? result : VALUE),
@@ -99,7 +111,36 @@ export const numbers: Param<number[]> = {
     return eachNumber(result, at, (value) => void list.push(value)) ?? list;
   },
 };
-export const arrayNumbers: Param<number[]> = { ...numbers, takes: 'array' };
+// What functions find out about all numbers of an argument. Often a whole column of formulas asks for the same range.
+const known = <T>(what: string, find: (result: Result, at: At) => T | CellError): Param<T> => ({
+  takes: 'range',
+  convert: (result, at) => {
+    const area = result instanceof Reference && result.areas.length === 1 ? result.areas[0]! : undefined;
+    return (area && areaSize(area) > LARGE ? onceAgain(at, area, what, () => find(result, at)) : undefined) ?? find(result, at);
+  },
+});
+export const sortedNumbers: Param<readonly number[]> = known('sorted', (result, at) => {
+  const list = numbers.convert(result, at);
+  return isError(list) ? list : ascending(list);
+});
+export interface Totals { readonly count: number; readonly sum: number; readonly last: number; readonly least: number; readonly greatest: number }
+export const totals: Param<Totals> = known('totals', (result, at) => {
+  let count = 0, sum = 0, last = 0, least = Infinity, greatest = -Infinity;
+  const failure = eachNumber(result, at, (value) => {
+    count++;
+    sum += value;
+    last = value;
+    if (value < least) least = value;
+    if (value > greatest) greatest = value;
+  });
+  return failure ?? { count, sum, last, least, greatest };
+});
+// Those of a matrix row by row, for functions to which the order matters.
+export const arrayNumbers: Param<number[]> = {
+  takes: 'array',
+  convert: (result, at) => numbers.convert(result instanceof Reference && result.areas.some((area) => area.left < area.right)
+    ? Matrix.column(result.areas.flatMap((area) => at.book.matrix(area).values)) : result, at),
+};
 // As `numbers`, but in ranges text is 0 and TRUE is 1.
 export const numbersA: Param<number[]> = {
   takes: 'range',
@@ -117,6 +158,16 @@ export const numbersA: Param<number[]> = {
 
 export const optional = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true });
 export const omittable = <T>(param: Param<T>): Param<T | undefined> => ({ ...param, optional: true, emptyIsAbsent: true });
+
+// Only the first value of a range or an array, where others would be calculated for each.
+export const firstOf = <T>(param: Param<T>): Param<T> => ({ ...param, whole: true });
+
+// Functions that came with the Analysis ToolPak want numbers: a logical value is none, and leaving something out is #N/A.
+export const strict = <T>(param: Param<T>): Param<T> => (param.convert === logical.convert || param.emptyIsAbsent ? param : {
+  ...param, convert: (result, at) => (result === undefined ? NA : typeof single(result) === 'boolean' ? VALUE : param.convert(result, at)),
+});
+export const toolPak = (functions: Functions): Functions => Object.fromEntries(Object.entries(functions).map(([name, definition]) =>
+  [name, { ...definition, params: definition.params.map(strict), ...(definition.rest && { rest: definition.rest.map(strict) }) }]));
 
 export function toMatrix(result: Result, at: At): Matrix | CellError {
   if (result instanceof Matrix) return result;
@@ -144,7 +195,7 @@ export function eachValue(result: Result, at: At, visit: (value: Value) => void)
   } else if (!(result instanceof Lambda)) visit(result ?? null);
 }
 
-export function eachNumber(result: Result, at: At, visit: (value: number) => void): CellError | undefined {
+function eachNumber(result: Result, at: At, visit: (value: number) => void): CellError | undefined {
   if (result instanceof Reference) {
     let failure: CellError | undefined;
     for (const area of result.areas) {
@@ -180,9 +231,11 @@ export function eachNumber(result: Result, at: At, visit: (value: number) => voi
 
 // ---- declaring ----
 
+export const paramAt = ({ params, rest }: Definition, index: number): Param<unknown> => params[index] ?? rest![(index - params.length) % rest!.length]!;
+
 export interface Definition {
   readonly params: readonly Param<unknown>[];
-  readonly rest?: Param<unknown>;          // any number more of these
+  readonly rest?: readonly Param<unknown>[]; // any number more of these, taking turns; once at least, unless they are optional
   readonly run: (...args: never[]) => Result;
   readonly wantsAt?: boolean;              // `run` gets where it is as its first argument
   readonly volatile?: boolean;             // its result may change though nothing it was given did
@@ -202,12 +255,12 @@ export const fnAt = <const P extends AnyParams>(params: P, run: (at: At, ...args
   ({ params, run: run as unknown as Definition['run'], wantsAt: true, ...options });
 
 // One that takes any number of its last argument.
-export const variadic = <const P extends AnyParams, T>(params: P, rest: Param<T>, run: (...args: [...Values<P>, ...T[]]) => Result, options?: Options): Definition =>
-  ({ params, rest, run: run as unknown as Definition['run'], ...options });
-export const variadicAt = <const P extends AnyParams, T>(params: P, rest: Param<T>, run: (at: At, ...args: [...Values<P>, ...T[]]) => Result, options?: Options): Definition =>
-  ({ params, rest, run: run as unknown as Definition['run'], wantsAt: true, ...options });
+export const variadic = <const P extends AnyParams, T>(params: P, rest: Param<T> | readonly Param<T>[], run: (...args: [...Values<P>, ...T[]]) => Result, options?: Options): Definition =>
+  ({ params, rest: [rest].flat() as Param<T>[], run: run as unknown as Definition['run'], ...options });
+export const variadicAt = <const P extends AnyParams, T>(params: P, rest: Param<T> | readonly Param<T>[], run: (at: At, ...args: [...Values<P>, ...T[]]) => Result, options?: Options): Definition =>
+  ({ params, rest: [rest].flat() as Param<T>[], run: run as unknown as Definition['run'], wantsAt: true, ...options });
 
-export const fewestArguments = (definition: Definition): number => definition.params.filter((param) => !param.optional).length;
+export const fewestArguments = ({ params, rest = [] }: Definition): number => [...params, ...rest].filter((param) => !param.optional).length;
 export const mostArguments = (definition: Definition): number => (definition.rest ? 255 : definition.params.length);
 
 // Numbers that are none, or too large, are an error.

@@ -110,6 +110,15 @@ export const switchOf = <T extends object>() =>
 export const isOn = (element: XmlElement | undefined, context: ReadContext): boolean =>
   (element ? isYes(attribute(element, 'val')) ?? true : !isOffice2007(context.package));
 
+// What Office 2007 takes a missing element for, where that is not what the schema says and the model takes it for.
+export const missing2007 = <T extends object, K extends keyof T>(field: Field<T>, key: K, value: NonNullable<T[K]>): Field<T> => ({
+  ...field,
+  read(parent, into, context) {
+    if (child(parent, field.name) || !isOffice2007(context.package)) field.read(parent, into, context);
+    else into[key] = value;
+  },
+});
+
 const written2007 = new WeakMap<Package, boolean>();
 
 function isOffice2007(source: Package): boolean {

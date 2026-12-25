@@ -1,0 +1,38 @@
+// The stream of records that is a chart, with what stands around the chart itself: in a sheet or as a sheet of its own.
+import type { Chart } from '../../../core/chart/model.ts';
+import type { Frame } from '../../../core/drawing/model.ts';
+import type { Sheet } from '../../model.ts';
+import { writeChart } from '../chart/write.ts';
+import { CHART, RECORD, writeBof } from '../records.ts';
+import { writeLong } from '../text.ts';
+import { writeChartShapes, type DrawingTarget } from './drawings.ts';
+import { writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
+
+const PAGE_FULL = 3;                       // how large to print it
+const USUAL_SIZE = { width: 720, height: 450 };
+const EMPTY: Chart = { plots: [{ id: '1', type: 'bar' }], series: [], axes: [] };
+
+type Size = Pick<Frame, 'width' | 'height'>;
+
+export function writeChartStream(target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false): void {
+  const { records, palette } = target, page = sheet?.page ?? {};
+  writeBof(records, CHART);
+  writePage(records, page);
+  records.value(RECORD.PrintSize, PAGE_FULL);
+  if (sheet) writeProtection(records, sheet);
+  if (chart.shapes?.length) writeChartShapes(target, chart.shapes, size, index);
+  writeChart(target, chart, size, index);
+  if (sheet) {
+    writeView(records, sheet.view ?? {}, palette, isActive, true);
+    if (sheet.code) records.record(RECORD.CodeName, (out) => writeLong(out, sheet.code!));
+    writeTab(records, sheet, palette);
+    writeHeaderFooter(records, page);
+  }
+  records.record(RECORD.EOF);
+}
+
+export function writeChartSheet(target: DrawingTarget, sheet: Sheet, index: number, isActive: boolean): void {
+  const found = sheet.drawings?.find(({ drawing }) => drawing.type === 'chart'), { drawing, anchor } = found ?? {};
+  const size = anchor && 'width' in anchor && anchor.width && anchor.height ? anchor : drawing?.frame?.width ? drawing.frame : USUAL_SIZE;
+  writeChartStream(target, drawing?.type === 'chart' ? drawing.chart : EMPTY, size, index, sheet, isActive);
+}

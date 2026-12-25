@@ -1,5 +1,6 @@
 // What a JPEG file says about itself, without decoding it.
 import { Reader } from './reader.ts';
+import { readDirectory, resolutionOf } from './tiff-directory.ts';
 
 export interface Jpeg {
   readonly width: number;
@@ -62,27 +63,9 @@ export function* segments(data: Uint8Array): Generator<Segment> {
 }
 
 // EXIF is a TIFF file of nothing but tags. Its first directory has what concerns us.
-export function readExif(data: Uint8Array): { orientation?: number; dpi?: readonly [number, number] } {
+export function readExif(data: Uint8Array): ReturnType<typeof resolutionOf> {
   try {
-    const reader = new Reader(data, 0, data.length, data[0] !== 0x4d);
-    reader.seek(reader.seek(4).u32());
-    const tags = new Map<number, number>();
-    for (let left = reader.u16(); left && reader.left >= 12; left--) {
-      const tag = reader.u16(), type = reader.u16();
-      const value = reader.skip(4).u32();
-      const short = reader.littleEndian ? value & 0xffff : value >>> 16;
-      if (type === 3) tags.set(tag, short);
-      else if (type === 5 && value + 8 <= data.length) {
-        const fraction = new Reader(data, value, value + 8, reader.littleEndian);
-        tags.set(tag, fraction.u32() / fraction.u32());
-      }
-    }
-    const [x, y, unit, orientation] = [0x011a, 0x011b, 0x0128, 0x0112].map((tag) => tags.get(tag));
-    const scale = unit === 3 ? 2.54 : 1;
-    return {
-      orientation: orientation && orientation >= 1 && orientation <= 8 ? orientation : undefined,
-      dpi: x && y && Number.isFinite(x * y) ? [x * scale, y * scale] : undefined,
-    };
+    return resolutionOf(readDirectory(data));
   } catch {
     return {};
   }

@@ -1,13 +1,17 @@
 // From one kind of value to another, and which of two comes first, the way Excel sees it.
 import type { CellError } from '../model.ts';
-import { readNumber } from './input.ts';
+import { isDateFormat, readNumber } from './input.ts';
 import { isError, VALUE, type Value } from './values.ts';
 
 export function toNumber(value: Value, date1904 = false): number | CellError {
   switch (typeof value) {
     case 'number': return value;
     case 'boolean': return value ? 1 : 0;
-    case 'string': return readNumber(value, date1904)?.value ?? VALUE;
+    case 'string': {
+      const found = readNumber(value, date1904);
+      // ' 10 ' computes as 10, but ' 1/2/2024 ' does not as a date.
+      return !found || (isDateFormat(found.format) && value !== value.trim()) ? VALUE : found.value;
+    }
     default: return value ?? 0;
   }
 }
@@ -36,23 +40,27 @@ export function toLogical(value: Value): boolean | CellError {
 // A number with the 15 digits that Excel keeps of it.
 export const round15 = (value: number): number => Number(value.toPrecision(15));
 
-// As it is joined to text: up to 20 places are written out, beyond that it takes an exponent.
+// Where the last thing a formula does is to add or subtract, Excel takes a result that is next to nothing for 0. SUM does
+// so with the last number it adds.
+export const orNothing = (sum: number, last: number): number => (Math.abs(sum) < Math.abs(last) * 1e-15 ? 0 : sum);
+
+// As it is joined to text: up to 20 digits are written out, beyond that it takes an exponent.
 export function numberText(value: number): string {
   if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value === 0 ? 0 : value);
   const [digits, power] = value.toExponential(14).split('e') as [string, string];
   const mantissa = digits.includes('.') ? digits.replace(/\.?0+$/, '') : digits;
   const exponent = Number(power);
-  const count = mantissa.replace(/[-.]/g, '').length;
-  if (exponent > 20 || (exponent < -4 && count - exponent > 20)) {
+  const kept = mantissa.replace(/[-.]/g, ''), count = kept.length;
+  if (exponent > 19 || (exponent < -4 && count - exponent > 20)) {
     return `${mantissa}E${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
   }
-  return exponent >= 15 ? BigInt(round15(value)).toString() : round15(value).toFixed(Math.min(100, Math.max(0, count - 1 - exponent)));
+  return exponent >= 15 ? (value < 0 ? '-' : '') + kept.padEnd(exponent + 1, '0') : round15(value).toFixed(Math.min(100, Math.max(0, count - 1 - exponent)));
 }
 
 // ---- comparing ----
 
 // 0.1+0.2=0.3 is true: numbers are the same if their first 15 digits are.
-export function compareNumbers(a: number, b: number): number {
+function compareNumbers(a: number, b: number): number {
   if (a === b) return 0;
   if (Math.abs(a - b) < Math.abs(a) * 1e-14 && round15(a) === round15(b)) return 0;
   return a < b ? -1 : 1;
@@ -83,3 +91,7 @@ export function compare(a: Value, b: Value): number {
 
 export const same = (a: Value, b: Value): boolean =>
   typeof a === 'string' && typeof b === 'string' ? sameText(a, b) : !isError(a) && !isError(b) && compare(a, b) === 0;
+
+// The same text for values that count as the same.
+export const keyText = (value: Value): string =>
+  (typeof value === 'number' ? `n${round15(value)}` : typeof value === 'string' ? `t${value.toLowerCase()}` : isError(value) ? value.error : String(value));

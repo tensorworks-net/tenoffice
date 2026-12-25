@@ -1,0 +1,170 @@
+// Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
+import type { DiagramFrame, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
+import { transformRect } from '../../paint/bounds.ts';
+import { invertMatrix, multiply, rectPath, solid, translation, type GroupItem, type Item, type Paint, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
+import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
+import { frameInParent, frameMatrix } from '../geometry/transform.ts';
+import { cameraMatrix } from './camera.ts';
+import { bevelEffects, innerEffects, outerEffects } from './effects.ts';
+import type { DrawingEnvironment, SharedFill } from './environment.ts';
+import { fillItem, imageItem } from './fill.ts';
+import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
+import { lineItems } from './outline.ts';
+import { paintTable } from './table.ts';
+import { paintText, textBox, textLayout } from './text.ts';
+import { paintWarped } from './warp.ts';
+
+const present = (items: readonly (Item | undefined)[]): Item[] => items.filter((item) => item !== undefined);
+
+export const paintDrawings = (drawings: readonly Drawing[], environment: DrawingEnvironment): Scene => drawings.flatMap((drawing) => paintDrawing(drawing, environment));
+
+// Of a diagram, in its own coordinates.
+export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment): readonly Drawing[] => diagram.shapes ?? environment.diagram?.(diagram, environment) ?? [];
+
+// `frame` is given where it is not the drawing's own: in text, on a sheet, in a group.
+export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, frame = drawing.frame): Scene {
+  if (drawing.hidden || !frame) return [];
+  const items = contentOf(drawing, environment, frame);
+  if (!items.length) return [];
+  const { link, description, decorative } = drawing, bounds = transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });
+  const figure = drawing.type !== 'group' && drawing.type !== 'table' && (drawing.type !== 'shape' || (description !== undefined && !drawing.text));
+  return [{
+    type: 'group', items, source: drawing,
+    ...((link?.url ?? link?.anchor) !== undefined && { link: { ...(link!.url && { url: link!.url }), ...(link!.anchor && { anchor: link!.anchor }), bounds } }),
+    ...(decorative ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', ...(description && { alt: description }) } }),
+  } satisfies GroupItem];
+}
+
+function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Frame): Scene {
+  const { width, height } = frame;
+  const at = (items: Scene): Scene => (items.length ? [{ type: 'group', items, transform: frameMatrix(frame) }] : []);
+  const pictured = (image: ImageFill | undefined, look: ShapeLook = {}): Scene => (image ? paintLook(look, frame, environment, image) : []);
+  switch (drawing.type) {
+    case 'shape': return paintShape(drawing, frame, environment);
+    case 'picture': return pictured(drawing.image, drawing);
+    case 'group': return paintGroup(drawing, frame, environment);
+    case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
+    case 'table': return paintTable(drawing, environment, frame);
+    case 'object': return pictured(drawing.image, drawing.look);
+    case 'ink': return pictured(drawing.image);
+    case 'diagram': {
+      const { fill, line, effects } = drawing.background ?? {};
+      const behind = drawing.background ? paintLook({ ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }) }, frame, environment) : [];
+      const shapes = paintDrawings(shapesIn(drawing, environment), environment);
+      return [...behind, ...(shapes.length ? [{ type: 'group', items: shapes, transform: translation(frame.x, frame.y) } as const] : [])];
+    }
+  }
+}
+
+// ---- groups ----
+
+// Children are painted where they would be without the group: a mirrored group must not mirror their text.
+function paintGroup(group: Group, frame: Frame, environment: DrawingEnvironment): Scene {
+  const { fill, effects, inner, children } = group;
+  const own: DrawingEnvironment = fill?.type === 'group' ? environment : { ...environment, group: { fill: fill ?? { type: 'none' }, box: frame, rotation: frame.rotation ?? 0 } };
+  const items = children.flatMap((child) => paintDrawing(child, own, child.frame && frameInParent(child.frame, { frame, inner })));
+  const outer = effects && items.length ? [...innerEffects(effects, frame, environment), ...outerEffects(effects, frame, environment)] : [];
+  return outer.length ? [{ type: 'group', items, effects: outer }] : items;
+}
+
+// ---- shapes ----
+
+function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene {
+  const look: ShapeLook = shape.backgroundFill && environment.background ? { ...shape, fill: BACKGROUND } : shape;
+  return paintLook(look, frame, environment, undefined, () => {
+    const warped = shape.body?.warp && paintWarped(shape, frame, environment);
+    if (warped) return warped;
+    if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
+    return paintText(textLayout(shape, environment, frame), shape.body);
+  });
+}
+
+function shapeText(shape: Shape, frame: Frame, environment: DrawingEnvironment, paint: NonNullable<DrawingEnvironment['shapeText']>): Scene {
+  const { width, height, matrix } = textBox(shape, frame, environment), items = paint(shape, width, height);
+  return items.length ? [{ type: 'group', items, transform: matrix }] : [];
+}
+
+const BACKGROUND: Fill = { type: 'group' };  // found in `environment.background` instead of `group`
+
+// Fill, picture, line and effects, with whatever text there is on top.
+function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironment, image?: ImageFill, text?: () => Scene): Scene {
+  const box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }, matrix = frameMatrix(frame);
+  const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
+  const { effects, scene3d } = resolved, written = text?.() ?? [];
+  let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
+  const bevel = items.length ? bevelEffects(scene3d, frame) : [];
+  if (bevel.length) items = [{ type: 'group', items, effects: bevel }];
+  items.push(...outlines(resolved.line, geometry, box, frame));
+
+  // PowerPoint has no soft edges on what has beveled ones.
+  const inner = effects && items.length ? innerEffects(effects.value, box, effects.environment).filter(({ type }) => type !== 'softEdge' || !bevel.length) : [];
+  if (inner.length) items = [{ type: 'group', items, effects: inner }];
+  let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
+  if (!all.length) return all;
+  const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [], camera = cameraMatrix(scene3d, frame);
+  if (turning.length) all = [{ type: 'group', items: [{ type: 'group', items: all, transform: invertMatrix(matrix) }], transform: matrix, effects: turning }];
+  if (camera) all = [{ type: 'group', items: all, transform: camera }];
+  const upright = effects ? outerEffects(effects.value, transformRect(camera ? multiply(camera, matrix) : matrix, box), effects.environment, false) : [];
+  return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
+}
+
+function fillItems(look: ShapeLook, { paths }: ResolvedGeometry, { fill }: ResolvedLook, frame: Frame, box: Rect, environment: DrawingEnvironment): (Item | undefined)[] {
+  if (!fill || fill.value.type === 'none') return [];
+  const shared = fill.value.type === 'group' ? (look.fill === BACKGROUND ? environment.background : environment.group) : undefined;
+  if (fill.value.type === 'group' && !shared) return [];
+  return paths.filter((path) => path.fill !== 'none').map(({ path, fill: mode }) => {
+    const item = shared ? sharedFill(path, shared, frame, environment) : unturned(path, fill.value, frame, box, fill.environment);
+    return item && mode !== 'norm' ? shaded(item, path, mode) : item;
+  });
+}
+
+// A fill of something larger, as far as this shape shows it.
+function sharedFill(path: PathData, { fill, box, rotation = 0 }: SharedFill, frame: Frame, environment: DrawingEnvironment): Item | undefined {
+  const matrix = multiply(invertMatrix(frameMatrix(frame)), rotation ? frameMatrix({ ...box, rotation }) : translation(box.x, box.y));
+  const item = fillItem(rectPath({ x: 0, y: 0, width: box.width, height: box.height }), fill, { x: 0, y: 0, width: box.width, height: box.height }, environment);
+  if (item?.type === 'path' && item.fill?.type === 'solid') return { type: 'path', path, fill: item.fill };
+  return item && { type: 'group', clip: path, items: [{ type: 'group', items: [item], transform: matrix }] };
+}
+
+// Some fills stay upright while the shape is turned or mirrored, patterns always. They then fill the upright box around it.
+function unturned(path: PathData, fill: Fill, frame: Frame, box: Rect, environment: DrawingEnvironment): Item | undefined {
+  const turned = frame.rotation || frame.flipH || frame.flipV;
+  if (turned && fill.type === 'pattern') {
+    const item = fillItem(path, fill, box, environment);
+    return item?.type === 'path' && item.fill?.type === 'pattern' ? { ...item, fill: { ...item.fill, transform: invertMatrix(frameMatrix({ ...frame, x: 0, y: 0 })) } } : item;
+  }
+  if (!turned || (fill.type !== 'gradient' && fill.type !== 'image') || fill.rotateWithShape !== false) return fillItem(path, fill, box, environment);
+  const matrix = frameMatrix({ ...frame, x: 0, y: 0 }), around = transformRect(matrix, box);
+  if (fill.type === 'gradient' && !fill.path) {
+    const [dx, dy] = direction(fill), [a, b, c, d] = invertMatrix(matrix);
+    const { scaled: _, ...plain } = fill;
+    return fillItem(path, { ...plain, angle: (Math.atan2(b * dx + d * dy, a * dx + c * dy) * 180) / Math.PI }, box, environment);
+  }
+  const item = fillItem(rectPath(around), fill, around, environment);
+  return item && { type: 'group', clip: path, items: [{ type: 'group', items: [item], transform: invertMatrix(matrix) }] };
+}
+const direction = ({ angle = 0 }: GradientFill): readonly [number, number] => [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+
+function shaded(item: Item, path: PathData, mode: string): Item {
+  if (item.type !== 'path' || !item.fill || item.fill.type === 'pattern') {
+    const [red, green, blue] = shadeColor([128, 128, 128, 1], mode), light = red > 128;
+    return { type: 'group', items: [item, { type: 'path', path, fill: solid(light ? [255, 255, 255, (red - 128) / 127] : [0, 0, 0, 1 - (red + green + blue) / 384]) }] };
+  }
+  const { fill } = item;
+  const paint: Paint = fill.type === 'solid' ? solid(shadeColor(fill.color, mode)) : { ...fill, stops: fill.stops.map(({ at, color }) => ({ at, color: shadeColor(color, mode) })) };
+  return { ...item, fill: paint };
+}
+
+function outlines(line: ResolvedLook['line'], { paths }: ResolvedGeometry, box: Rect, frame: Frame): Item[] {
+  if (!line) return [];
+  const value: Line = line.value, fill = value.fill;
+  const upright = fill?.type === 'gradient' && fill.rotateWithShape === false ? { ...value, fill: { ...fill, rotateWithShape: true } } : value;
+  return lineItems(paths.filter(({ stroke }) => stroke).map(({ path }) => path), upright, line.environment, box, upright === value && fill?.type !== 'pattern' ? 0 : frame.rotation ?? 0);
+}
+
+function pictureItem(image: ImageFill, look: ShapeLook, { paths }: ResolvedGeometry, box: Rect, environment: DrawingEnvironment): Item | undefined {
+  const item = image.tile ? fillItem(rectPath(box), image, box, environment) : imageItem(image, box, environment);
+  const { geometry } = look, plain = !geometry || ('preset' in geometry && geometry.preset === 'rect');
+  if (!item || (plain && !image.stretch)) return item;
+  return { type: 'group', clip: paths.flatMap(({ path }) => path), items: [item] };
+}

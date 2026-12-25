@@ -1,0 +1,265 @@
+// `Fonts` that measures with font files. It needs no canvas, says which glyphs show a text, and gives the same answer
+// everywhere: for tests, for PDF, and for programs without a browser.
+import type { Font } from '../paint/scene.ts';
+import { graphemes } from '../text/layout/characters.ts';
+import { fallbackFamilies } from './fallbacks.ts';
+import type { FontFile } from './font-file.ts';
+import type { FontMetrics, Fonts, GlyphRun, TextOptions } from './fonts.ts';
+import type { LineMeasure } from './tables.ts';
+import { officeFont } from './office-fonts.ts';
+import { isIgnorable } from './shape.ts';
+import { candidates, canonicalName, kindByName, type SubstituteOptions } from './substitutes.ts';
+
+// A font that is read only when something is to be set in it.
+export interface FaceSource {
+  readonly families: readonly string[];    // all the names it goes by
+  readonly weight: number;                 // 100 to 900
+  readonly italic: boolean;
+  readonly stretch?: number;               // in percent of the normal width
+  load(): FontFile;
+}
+
+export interface FileFontsOptions extends SubstituteOptions {
+  // Whether to give a font that stands in for one of Office's the measures of that one, which is the default. Without,
+  // a text takes the room it takes in the fonts that there are.
+  readonly likeOffice?: boolean;
+  // Which of the measures in the files say how high lines are. 'windows' (default) is what Office goes by there; 'hhea' is
+  // what programs on other systems do, LibreOffice among them.
+  readonly lineMeasures?: 'windows' | 'hhea';
+  // Families to look for characters in that a font does not have, before those we would look in.
+  readonly fallbacks?: readonly string[];
+}
+
+export type FileFonts = Required<Fonts>;
+
+const sourceOf = (file: FontFile): FaceSource => {
+  const { weight, italic, stretch } = file.measures;
+  return { families: [...new Set([file.names.typographicFamily, ...file.families])], weight, italic,
+    stretch: [50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200][stretch - 1] ?? 100, load: () => file };
+};
+
+const MAX_WORDS = 50_000; // in the memory of one face
+const NO_OPTIONS: TextOptions = Object.freeze({});
+
+export function fileFonts(faces: Iterable<FontFile | FaceSource>, options: FileFontsOptions = {}): FileFonts {
+  const families = new Map<string, FaceSource[]>();
+  for (const face of faces) {
+    const source = 'load' in face ? face : sourceOf(face);
+    for (const name of source.families) {
+      const key = name.toLowerCase(), list = families.get(key);
+      if (list) list.push(source);
+      else families.set(key, [source]);
+    }
+  }
+  return new FontFiles(families, options);
+}
+
+// One face of a family as a document asks for it.
+interface Chosen {
+  readonly file: FontFile;
+  readonly bolder: boolean;
+  readonly slanted: boolean;
+  readonly office: ReturnType<typeof officeFont>; // whose measures it is to have
+  readonly ratio: number;                          // to the widths of that one, where a character's is not known
+  readonly words: Map<string, Map<string, number>>; // widths in parts of the size, by features
+}
+
+class FontFiles implements FileFonts {
+  private readonly families: ReadonlyMap<string, readonly FaceSource[]>;
+  private readonly options: FileFontsOptions;
+  private readonly resolved = new Map<string, string>();
+  private readonly chosen = new Map<string, Chosen | undefined>();
+  private readonly standIns = new Map<string, FontFile | undefined>();
+  private readonly files = new Map<FaceSource, FontFile>();
+
+  constructor(families: ReadonlyMap<string, readonly FaceSource[]>, options: FileFontsOptions) {
+    this.families = families;
+    this.options = options;
+  }
+
+  resolve(family: string): string {
+    let found = this.resolved.get(family);
+    if (found === undefined) {
+      found = candidates(family, this.options).find((name) => this.families.has(name.toLowerCase())) ?? this.anyFamily() ?? family;
+      this.resolved.set(family, found);
+    }
+    return found;
+  }
+
+  // Better some font than none.
+  private anyFamily(): string | undefined {
+    for (const [face] of this.families.values()) return face!.families[0];
+    return undefined;
+  }
+
+  width(text: string, font: Font, options: TextOptions = NO_OPTIONS): number {
+    const { last } = this;
+    const words = last.font === font && last.options === options ? last.words : this.wordsOf(font, options);
+    if (!text || !words) return 0;
+    let width = words.get(text);
+    if (width === undefined) {
+      if (words.size > MAX_WORDS) words.clear();
+      const { office, ratio } = this.choose(font)!;
+      width = (!options.features?.includes('smcp') ? office?.width(text) : undefined) ?? this.measure(text, font, options) * ratio;
+      words.set(text, width);
+    }
+    return width * font.size;
+  }
+
+  // The words that are known in a font. Mostly the one asked for is the one asked for before.
+  private last: { readonly font?: Font; readonly options?: TextOptions; readonly words?: Map<string, number> | undefined } = {};
+  private wordsOf(font: Font, options: TextOptions): Map<string, number> | undefined {
+    const chosen = this.choose(font), { features = [], rtl = false, language } = options,
+      key = `${rtl ? 1 : 0}${features.join()} ${language ?? ''}`;
+    let words = chosen?.words.get(key);
+    if (chosen && !words) chosen.words.set(key, (words = new Map()));
+    this.last = { font, options, words };
+    return words;
+  }
+
+  private measure(text: string, font: Font, options: TextOptions): number {
+    let width = 0;
+    for (const { face, glyphs } of this.shape(text, font, options)) {
+      let units = 0;
+      for (const { advance } of glyphs) units += advance;
+      width += units / face.measures.unitsPerEm;
+    }
+    return width;
+  }
+
+  metrics(font: Font, text?: string): FontMetrics {
+    const chosen = this.choose(font), { size } = font;
+    if (!chosen) return scaled([0.8, 0.2, 0, 0.1, 0.05, 0.25, 0.5, 0.7], size);
+    const { file, office } = chosen, own = office ? office.heights : this.heightsOf(file),
+      gap = !(office ?? file.measures).eastAsian ? 0 : this.options.lineMeasures === 'hhea' ? 0.27 : EAST_ASIAN_GAP;
+    if (!text) return scaled(own, size, gap);
+    let [ascent = 0, descent = 0] = own;
+    for (const { face, from, to } of this.split(text, font, chosen)) {
+      if (face === file || !text.slice(from, to).trim()) continue;
+      const [up = 0, down = 0] = this.heightsOf(face);
+      ascent = Math.max(ascent, up);
+      descent = Math.max(descent, down);
+    }
+    return scaled([ascent, descent, ...own.slice(2)], size, gap);
+  }
+
+  private heightsOf(file: FontFile): number[] {
+    return heightsOf(file, this.options.lineMeasures === 'hhea' ? file.measures.across : file.measures);
+  }
+
+  shape(text: string, font: Font, options: TextOptions = {}): GlyphRun[] {
+    const chosen = this.choose(font);
+    if (!chosen) return [];
+    const runs = this.split(text, font, chosen).map(({ face, from, to }): GlyphRun => {
+      const glyphs = face.shape(text.slice(from, to), options);
+      return {
+        face, glyphs: from ? glyphs.map((glyph) => ({ ...glyph, cluster: glyph.cluster + from })) : glyphs,
+        ...(chosen.bolder && !face.measures.bold && { bolder: true }),
+        ...(chosen.slanted && !face.measures.italic && { slanted: true }),
+      };
+    });
+    return options.rtl ? runs.reverse() : runs;
+  }
+
+  // ---- choosing ----
+
+  private choose(font: Font): Chosen | undefined {
+    const { family, bold = false, italic = false } = font, key = `${bold ? 1 : 0}${italic ? 1 : 0}${family}`;
+    if (this.chosen.has(key)) return this.chosen.get(key);
+    const resolved = this.resolve(family), source = this.faceOf(resolved, bold, italic);
+    let chosen: Chosen | undefined;
+    if (source) {
+      const file = this.load(source), isOther = resolved.toLowerCase() !== canonicalName(family);
+      const office = isOther && this.options.likeOffice !== false ? officeFont({ family: canonicalName(family), bold, italic })
+        : undefined;
+      chosen = { file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
+        slanted: italic && !source.italic, words: new Map() };
+    }
+    this.chosen.set(key, chosen);
+    return chosen;
+  }
+
+  private faceOf(family: string, bold: boolean, italic: boolean): FaceSource | undefined {
+    const distance = ({ weight, italic: isItalic, stretch = 100 }: FaceSource): number => Math.abs(weight - (bold ? 700 : 400))
+      + 1000 * Math.abs(stretch - 100) + (isItalic === italic ? 0 : 500);
+    let best: FaceSource | undefined;
+    for (const face of this.families.get(family.toLowerCase()) ?? []) if (!best || distance(face) < distance(best)) best = face;
+    return best;
+  }
+
+  private load(source: FaceSource): FontFile {
+    let file = this.files.get(source);
+    if (!file) this.files.set(source, (file = source.load()));
+    return file;
+  }
+
+  // The parts of a text that one font can show: the chosen one wherever it has the characters.
+  private split(text: string, font: Font, { file }: Chosen): { readonly face: FontFile; readonly from: number; to: number }[] {
+    let whole = true;
+    for (let i = 0; whole && i < text.length; i++) { const code = text.charCodeAt(i); whole = code < 0x300
+      && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code)); }
+    if (whole) return [{ face: file, from: 0, to: text.length }];
+    const parts: { face: FontFile; from: number; to: number }[] = [];
+    let from = 0;
+    for (const char of graphemes(text)) {
+      const last = parts.at(-1), to = from + char.length;
+      const face = !char.trim() && last ? last.face : hasAll(file, char) && !wantsPicture(char) ? file : this.standIn(char, font)
+        ?? file;
+      if (last?.face === face) last.to = to;
+      else parts.push({ face, from, to });
+      from = to;
+    }
+    return parts;
+  }
+
+  // The font for characters that the chosen one lacks.
+  private standIn(char: string, { family, bold = false, italic = false }: Font): FontFile | undefined {
+    const kind = kindByName(family), key = `${kind}${bold ? 1 : 0}${italic ? 1 : 0}${char}`;
+    if (this.standIns.has(key)) return this.standIns.get(key);
+    let found: FontFile | undefined;
+    for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, kind, family)]) {
+      const source = this.faceOf(name, bold, italic), file = source && this.load(source);
+      if (file && hasAll(file, char)) { found = file; break; }
+    }
+    this.standIns.set(key, found);
+    return found;
+  }
+}
+
+const wantsPicture = (char: string): boolean => char.includes('\ufe0f') && char.length > 1 && !/^[\d#*]/.test(char);
+
+function hasAll(file: FontFile, char: string): boolean {
+  let all = true;
+  for (const one of char) { const code = one.codePointAt(0)!; if (!file.glyph(code) && !isIgnorable(code)) { all = false; break; } }
+  if (all || char.length === 1) return all;
+  const whole = char.normalize('NFC');                       // it may have the letter with its accent in one
+  return whole.length < char.length && hasAll(file, whole);
+}
+
+const averages = new WeakMap<FontFile, number>();
+function averageOf(file: FontFile): number {
+  let average = averages.get(file);
+  if (average === undefined) {
+    let sum = 0;
+    for (let code = 0x61; code <= 0x7a; code++) sum += file.advance(file.glyph(code));
+    averages.set(file, (average = sum / 26 / file.measures.unitsPerEm || 0.5));
+  }
+  return average;
+}
+
+export const heightsOf = ({ measures: m }: Pick<FontFile, 'measures'>, { ascent, descent, lineGap }: LineMeasure = m): number[] =>
+  [ascent, descent, lineGap, m.underlinePosition, m.underlineThickness, m.strikePosition, m.xHeight,
+    m.capHeight].map((value) => value / m.unitsPerEm);
+
+// Word makes lines in fonts for East Asia higher by this part of their height. That it is so much shows in Yu Gothic: a
+// line of it fits into 18 points up to size 10.5 and not at 11. (LibreOffice has 0.27.)
+export const EAST_ASIAN_GAP = 0.3;
+
+// From parts of the size to points.
+export function scaled(heights: readonly number[], size: number, eastAsianGap = 0): FontMetrics {
+  const [ascent, descent, lineGap, underlinePosition, underlineThickness, strikePosition, xHeight,
+    capHeight] = heights.map((value) => value * size);
+  return { ascent: ascent!, descent: descent!, lineGap: lineGap!, underlinePosition: underlinePosition!,
+    underlineThickness: underlineThickness!, strikePosition: strikePosition!, xHeight: xHeight!, capHeight: capHeight!, size,
+    ...(eastAsianGap && { wordGap: eastAsianGap * (ascent! + descent!) }) };
+}

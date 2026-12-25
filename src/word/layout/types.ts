@@ -4,12 +4,11 @@
 // Fragments know nothing of where they are: their coordinates are those of the story fragment around them, and
 // blocks are numbered from the first one in it. So those of a page, a cell or a note can be used again when something
 // before them changes, and only the page has to learn where it begins now.
-import type { Rgba } from '../../core/color.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import type { ParagraphLayout } from '../../core/text/layout.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Note } from '../model.ts';
-import type { PageNumber, ParagraphFormat, TableFormat } from './format.ts';
+import type { PageFacts, PageNumber, ParagraphFormat, TableFormat } from './format.ts';
 import type { TableGrid } from './grid.ts';
 import type { Section } from './sections.ts';
 
@@ -68,8 +67,8 @@ export interface RowFragment {
 export interface CellFragment extends Rect { // in the table's coordinates
   readonly row: number;                    // the row it is in, of which the cell is
   readonly cell: number;
-  readonly content: StoryFragment;         // in the cell's coordinates, before turning
-  readonly turn?: 90 | 270;                // the text runs down or up: the content is turned about the cell's top left corner to fit it
+  readonly content: StoryFragment;         // in the cell's coordinates. Those of turned text are its own: see `cellMatrix`
+  readonly turn?: 90 | 270;                // the text runs down or up
 }
 
 // Takes up no room: a marker, a hidden paragraph, or one that is shown elsewhere, in a frame or with the one before.
@@ -102,12 +101,23 @@ export interface LaidPage {
   readonly header?: HeaderFragment;
   readonly footer?: HeaderFragment;
   readonly notes: readonly NoteFragment[];
-  readonly rules: readonly Rule[];         // the lines above notes
+  readonly facts: PageFacts;               // for what is laid out only when it is seen: the text in shapes
+  readonly separators: readonly StoryFragment[]; // the lines above notes
   readonly lineNumbers: readonly LineNumber[];
   readonly start: PageStart;
   readonly next?: PageStart;               // absent on the last page
   readonly reach: number;                  // what came of it depends on no block of the body from this one on
+  readonly stuck?: boolean;                // nothing more would go on the pages after it: a mistake of ours, but no reason to go on forever
   readonly usesTotals?: boolean;           // something on it says how many pages there are
+  readonly quoted?: readonly Quoted[];     // what its headers repeat of the text
+}
+
+// The text of a paragraph of some style, the first (or last) on the page or else the last before it.
+export interface Quoted {
+  readonly style: string;
+  readonly last: boolean;
+  readonly number: boolean;
+  readonly text: string | undefined;
 }
 
 // The part of a section on a page: its columns side by side.
@@ -139,10 +149,6 @@ export interface NoteRest {
   readonly from: Cursor;
 }
 
-export interface Rule extends Rect {
-  readonly color?: Rgba;
-}
-
 export interface LineNumber {
   readonly x: number;                      // of its right edge
   readonly y: number;                      // of the baseline
@@ -155,6 +161,7 @@ export interface PageStart {
   readonly at: Cursor;                     // in the body
   readonly fresh?: boolean;                // the section begins on this page
   readonly hard?: boolean;                 // after a break someone put there: the space above the first paragraph stays
+  readonly spaceTaken?: number;            // so much of that is there already, below the text before the break
   readonly number: number;
   readonly lineNumber: number;             // the last one given
   readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before

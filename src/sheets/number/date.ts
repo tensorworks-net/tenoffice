@@ -1,0 +1,85 @@
+// Dates and times in number formats. A date is days since the start of 1900 or 1904, as formula/dates.ts has it.
+import { fromSerial, weekday } from '../formula/dates.ts';
+import type { Part, Section } from './code.ts';
+import { dayName, halfName, islamicDate, japaneseEra, languageTag, monthName } from './locale.ts';
+
+const LAST_DAY = 2_958_466, DAYS_1904 = 1462;
+const ISLAMIC = new Set([0x06, 0x17]), THAI = 0x07, JAPANESE = 0x03, TAIWANESE = 0x04;
+
+// What each part of a section shows, by its index, or undefined for a number that is no date.
+export function formatDate(value: number, section: Section, locale: string, date1904: boolean): { readonly sign: string; readonly parts: readonly (string | undefined)[] } | undefined {
+  const { parts } = section;
+  const isElapsed = parts.some(({ type }) => type === 'elapsed');
+  // Negative times are something only in the 1904 system.
+  if (value >= LAST_DAY || (value < 0 && !date1904)) return undefined;
+  const size = Math.abs(value);
+
+  // Time is rounded to what is shown of it, before it is cut into parts.
+  const places = Math.max(0, ...parts.map(({ type, text }) => (type === 'subseconds' ? text.length : 0)));
+  const showsTime = isElapsed || places > 0 || parts.some(({ type, text }) => type === 'half' || (type === 'date' && 'hns'.includes(text[0]!)));
+  const unit = 10 ** Math.min(places, 9);
+  const ticks = showsTime ? Math.round(Number((size * 86_400 * unit).toPrecision(15))) : Math.floor(size + 1e-9) * 86_400 * unit;
+  const seconds = Math.floor(ticks / unit), subseconds = String(ticks - seconds * unit).padStart(places, '0');
+  const days = Math.floor(seconds / 86_400), clock = seconds - days * 86_400;
+  const hour = Math.floor(clock / 3600), minute = Math.floor(clock / 60) % 60, second = clock % 60;
+
+  const serial = days + (date1904 ? DAYS_1904 : 0), date = fromSerial(serial);
+  const asDate = (): Date => new Date(Date.UTC(date.year, date.month - 1, date.day));
+  const calendar = section.calendar === undefined && section.language === undefined ? undefined : calendarOf(section);
+  const { year, month, day } = calendar === 'islamic' ? islamicDate(asDate()) : date;
+  const hasHalf = parts.some(({ type }) => type === 'half');
+  const hasDay = parts.some(({ type, text }) => type === 'date' && text[0] === 'd' && text.length < 3);
+
+  // All hours there are, if they are shown so anywhere, and so for minutes and seconds
+  const totals = new Set(parts.map(({ type, text }) => (type === 'elapsed' ? text[0] : '')));
+  const total = (unit: string | undefined): number => (unit === 'h' ? Math.floor(seconds / 3600) : unit === 'm' ? Math.floor(seconds / 60) : seconds);
+
+  const show = ({ type, text }: Part): string | undefined => {
+    const two = (number: number): string => String(number).padStart(Math.min(text.length, 2), '0');
+    switch (type) {
+      case 'elapsed': return String(total(text[0])).padStart(text.length, '0');
+      case 'subseconds': return `.${subseconds.slice(0, text.length)}`;
+      case 'half': return halfText(text, hour, section, locale);
+      case 'date': break;
+      default: return undefined;
+    }
+    switch (text[0]) {
+      case 'y': {
+        const shown = calendar === 'thai' ? year + 543 : year;
+        return text.length < 3 ? String(shown % 100).padStart(2, '0') : String(shown).padStart(4, '0');
+      }
+      case 'e': {
+        const shown = calendar === 'japanese' ? japaneseEra(asDate()).year : calendar === 'taiwanese' ? year - 1911 : year;
+        return String(shown).padStart(Math.min(text.length, 2), '0');
+      }
+      case 'g': return calendar === 'japanese' ? japaneseEra(asDate()).names[Math.min(text.length, 3) - 1] : calendar === 'taiwanese' ? (text.length > 2 ? '中華民國' : '民國') : '';
+      case 'b': return text.length < 3 ? String((date.year + 543) % 100).padStart(2, '0') : String(date.year + 543);
+      case 'm': {
+        if (text.length < 3) return two(month);
+        const name = monthName(month, text.length === 3 ? 'short' : 'long', locale, hasDay);
+        return text.length === 5 ? name.slice(0, 1) : name;
+      }
+      case 'd': return text.length < 3 ? two(day) : dayName(weekday(serial), text.length === 3 ? 'short' : 'long', locale);
+      case 'a': return dayName(weekday(serial), text.length === 3 ? 'short' : 'long', locale);
+      case 'h': return two(totals.has('h') ? total('h') : hasHalf ? hour % 12 || 12 : hour);
+      case 'n': return two(totals.has('m') ? total('m') : minute);
+      case 's': return two(totals.has('s') ? total('s') : second);
+      default: return undefined;
+    }
+  };
+  return { sign: value < 0 ? '-' : '', parts: parts.map(show) };
+}
+
+function calendarOf({ calendar, language }: Section): 'islamic' | 'thai' | 'japanese' | 'taiwanese' | undefined {
+  if (calendar !== undefined && ISLAMIC.has(calendar)) return 'islamic';
+  if (calendar === THAI) return 'thai';
+  if (calendar === JAPANESE || language === 0x411) return 'japanese';
+  return calendar === TAIWANESE || language === 0x404 ? 'taiwanese' : undefined;
+}
+
+function halfText(text: string, hour: number, { language }: Section, locale: string): string {
+  const [morning, afternoon] = text.split('/') as [string, string];
+  const own = language !== undefined && languageTag(language) && text.length === 5 ? halfName(hour, locale) : undefined;
+  const half = hour < 12 ? morning : afternoon;
+  return own ?? (half.length === 1 ? half : half.toUpperCase()); // Excel writes am/pm large, a/p as it is
+}

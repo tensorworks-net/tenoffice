@@ -1,0 +1,358 @@
+// Shapes, pictures and what else is drawn (§10) → `Drawing`. Places are on the page; for text documents and sheets the
+// reader there takes them into the anchor.
+import { flatten } from '../drawing/geometry/path.ts';
+import type { Connector, Drawing, Frame, Geometry, Group, ImageChange, ImageFill, MediaPlayback, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import type { PathData } from '../paint/scene.ts';
+import { child, elements, serialize, textContent, type XmlElement } from '../package/xml.ts';
+import type { Hyperlink } from '../text/properties.ts';
+import { readBorders, readPadding, toLine } from './borders.ts';
+import { readChart } from './charts.ts';
+import type { OdfInput } from './context.ts';
+import { readEnhanced } from './enhanced.ts';
+import { pictureSize } from './fills.ts';
+import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
+import { fillOf, graphicOf, lineOf, readEffects, type Graphic } from './look.ts';
+import { pack } from './output.ts';
+import { MIME, type OdfFile } from './package.ts';
+import { keepElement } from './kept.ts';
+import { geometryOf, parsePath, parsePoints } from './paths.ts';
+import type { OdfStyle } from './styles.ts';
+import { readDrawingTable } from './tables.ts';
+import { hasText } from './text.ts';
+import { angle, color, defined, integer, length, percent, round, withOpacity, type Attributes, type Mutable } from './values.ts';
+
+export const DRAWINGS: ReadonlySet<string> = new Set([
+  'draw:frame', 'draw:custom-shape', 'draw:rect', 'draw:ellipse', 'draw:circle', 'draw:line', 'draw:connector', 'draw:polyline', 'draw:polygon', 'draw:path', 'draw:regular-polygon', 'draw:g', 'draw:caption',
+  'draw:measure', 'draw:control', 'dr3d:scene', 'draw:page-thumbnail', 'draw:a',
+]);
+
+export function readDrawing(element: XmlElement, input: OdfInput): Drawing | undefined {
+  if (element.name === 'draw:a') {
+    for (const inner of elements(element)) {
+      const drawing = DRAWINGS.has(inner.name) ? readDrawing(inner, input) : undefined;
+      const href = element.attributes['xlink:href'];
+      if (drawing) return href ? { ...drawing, link: linkTo(href, element.attributes['office:name']) } : drawing;
+    }
+    return undefined;
+  }
+  if (element.name === 'draw:g') return readGroup(element, input);
+  if (element.name === 'draw:frame') return readFrameContent(element, input);
+  if (element.name === 'draw:control' || element.name === 'dr3d:scene') return { type: 'object', ...baseOf(element, input), frame: readFrame(element.attributes), extra: keepDrawing(element, input) };
+  if (element.name === 'draw:page-thumbnail') return { type: 'shape', ...baseOf(element, input), frame: readFrame(element.attributes), geometry: { preset: 'rect' }, placeholder: { type: 'slideImage' } };
+  const outline = OUTLINES[element.name]?.(element);
+  return outline && readShape(element, outline, input);
+}
+
+// Without what a drawing says by itself: its name, its place and its anchor.
+const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
+  keepElement({ ...element, attributes: Object.fromEntries(Object.entries(element.attributes).filter(([name]) => !/^(svg:(x|y|width|height)|draw:(name|id|z-index|transform|display)|xml:id|text:anchor-.*)$/.test(name))) }, styles);
+
+export const linkTo = (href: string, title?: string): Hyperlink => ({ ...(href.startsWith('#') ? { anchor: decode(href.slice(1)) } : { url: href }), ...(title && { tooltip: title }) });
+const decode = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+export const styleOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined =>
+  styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
+
+const ACTIONS: Readonly<Record<string, string>> = {
+  'next-page': 'nextslide', 'previous-page': 'previousslide', 'first-page': 'firstslide', 'last-page': 'lastslide', stop: 'endshow',
+};
+
+function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name' | 'title' | 'description' | 'hidden' | 'decorative' | 'link' | 'locks'> {
+  const { attributes } = element, style = styleOf(element, input), graphic = input.styles.attributes(style, 'style:graphic-properties');
+  const about = (name: string): string | undefined => textContent(child(element, name)) || undefined;
+  let link: Hyperlink | undefined;
+  for (const { attributes: event } of elements(child(element, 'office:event-listeners'), 'presentation:event-listener')) {
+    const action = event['presentation:action'] ?? '', href = event['xlink:href'];
+    if (ACTIONS[action]) link = { action: ACTIONS[action] };
+    else if (href && (action === 'show' || action === 'execute')) link = linkTo(href);
+  }
+  const locks = (graphic['style:protect'] ?? '').split(/\s+/).flatMap((word) => (word === 'position' ? ['move'] : word === 'size' ? ['resize'] : word === 'content' ? ['text'] : []));
+  return defined({
+    id: input.id(element), name: attributes['draw:name'] || undefined, title: about('svg:title'), description: about('svg:desc'),
+    hidden: attributes['draw:display'] === 'none' ? true : undefined, decorative: graphic['loext:decorative'] === 'true' ? true : undefined, link, locks: locks.length ? locks : undefined,
+  });
+}
+
+// ---- outlines ----
+
+interface Outline { readonly geometry: Geometry; readonly frame: Frame; readonly connector?: Connector; readonly body?: TextBody; readonly wordArt?: boolean; readonly isLine?: boolean }
+
+const line = (attributes: Attributes): { readonly frame: Frame; readonly geometry: Geometry } => {
+  const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((name) => length(attributes[`svg:${name}`]) ?? 0) as [number, number, number, number];
+  const frame = { x: Math.min(x1, x2), y: Math.min(y1, y2), width: round(Math.abs(x2 - x1)), height: round(Math.abs(y2 - y1)), ...(x2 < x1 && { flipH: true }), ...(y2 < y1 && { flipV: true }) };
+  const { 'draw:transform': transform } = attributes;
+  return { frame: transform ? transformed(frame, parseTransform(transform)) : frame, geometry: { preset: 'line' } };
+};
+
+// Counterclockwise there, clockwise here.
+const turned = (text: string | undefined, otherwise: number): number => Math.round((angle(text) ?? otherwise) * 60_000) % 21_600_000;
+const PARTS: Readonly<Record<string, string>> = { section: 'pie', cut: 'chord', arc: 'arc' };
+
+function ellipse({ attributes }: XmlElement): Outline {
+  const [rx, ry] = [length(attributes['svg:rx'] ?? attributes['svg:r']), length(attributes['svg:ry'] ?? attributes['svg:r'])];
+  let frame = readFrame(attributes, { ...(rx && !attributes['svg:width'] && { width: rx * 2 }), ...(ry && !attributes['svg:height'] && { height: ry * 2 }) });
+  if (attributes['svg:cx'] !== undefined && !attributes['draw:transform']) {
+    frame = { ...frame, x: round((length(attributes['svg:cx']) ?? 0) - frame.width / 2), y: round((length(attributes['svg:cy']) ?? 0) - frame.height / 2) };
+  }
+  const part = PARTS[attributes['draw:kind'] ?? ''];
+  if (!part) return { frame, geometry: { preset: 'ellipse' } };
+  return { frame, geometry: { preset: part, adjust: { adj1: turned(attributes['draw:end-angle'], 0), adj2: turned(attributes['draw:start-angle'], 0) } } };
+}
+
+const HUNDREDTH = 72 / 2540; // of a millimeter, in points
+
+// A connector's path has the places on the page, in hundredths of a millimeter.
+function connector(element: XmlElement): Outline {
+  const { attributes } = element, type = attributes['draw:type'] ?? 'standard';
+  const ends = defined<Connector>({ start: glue(attributes, 'start'), end: glue(attributes, 'end') });
+  const path = type === 'line' ? [] : parsePath(attributes['svg:d']);
+  if (path.length < 3) return { ...line(attributes), geometry: { preset: 'straightConnector1' }, connector: ends, isLine: true };
+  const scaled = path.map(([letter, ...at]) => [letter, ...at.map((of) => of * HUNDREDTH)]) as unknown as PathData;
+  const points = flatten(scaled).flatMap((part) => part.points), [x, y] = [Math.min(...points.map((at) => at[0])), Math.min(...points.map((at) => at[1]))];
+  const frame = { x: round(x), y: round(y), width: round(Math.max(...points.map((at) => at[0])) - x), height: round(Math.max(...points.map((at) => at[1])) - y) };
+  return { ...known(path, frame, type), connector: ends, isLine: true };
+}
+
+// Connectors with one or two bends are presets.
+function known(path: PathData, frame: Frame, type: string): Pick<Outline, 'geometry' | 'frame'> {
+  const at = path.map((command) => command.slice(-2) as unknown as readonly [number, number]), [first, last] = [at[0]!, at.at(-1)!];
+  const flips = { ...(last[0] < first[0] && { flipH: true }), ...(last[1] < first[1] && { flipV: true }) }, across = last[0] - first[0];
+  const straight = path.every(([letter], i) => letter === (i ? 'L' : 'M')), level = (i: number): boolean => Math.abs(at[i]![1] - at[i - 1]![1]) < 2, upright = (i: number): boolean => Math.abs(at[i]![0] - at[i - 1]![0]) < 2;
+  if (type === 'standard' && straight && at.length === 4 && level(1) && upright(2) && level(3) && Math.abs(across) > 2) {
+    const share = Math.round(((at[1]![0] - first[0]) / across) * 100_000);
+    if (share >= 0 && share <= 100_000) return { frame: { ...frame, ...flips }, geometry: { preset: 'bentConnector3', adjust: { adj1: share } } };
+  }
+  if (type === 'standard' && straight && at.length === 3 && level(1) && upright(2)) return { frame: { ...frame, ...flips }, geometry: { preset: 'bentConnector2' } };
+  const box = `${frame.x / HUNDREDTH} ${frame.y / HUNDREDTH} ${frame.width / HUNDREDTH || 1} ${frame.height / HUNDREDTH || 1}`;
+  return { frame, geometry: { custom: geometryOf(path, box, true) } };
+}
+
+// Of the four places every shape has, ours count the other way around. Its own come after them.
+const glue = (attributes: Attributes, end: 'start' | 'end'): Connector['start'] => {
+  const shape = attributes[`draw:${end}-shape`], site = integer(attributes[`draw:${end}-glue-point`]) ?? 0;
+  return shape ? { shape, site: site > 3 ? site - 4 : [0, 3, 2, 1][site]! } : undefined;
+};
+
+function polygon({ attributes }: XmlElement): Outline {
+  const corners = Math.max(3, Math.min(integer(attributes['draw:corners']) ?? 3, 500)), concave = attributes['draw:concave'] === 'true', sharp = 1 - (percent(attributes['draw:sharpness']) ?? 0);
+  const count = concave ? corners * 2 : corners;
+  const path = Array.from({ length: count }, (_, i): PathData[number] => {
+    const turn = (2 * Math.PI * i) / count - Math.PI / 2, radius = 10_000 * (concave && i % 2 ? sharp : 1);
+    return [i ? 'L' : 'M', 10_000 + radius * Math.cos(turn), 10_000 + radius * Math.sin(turn)];
+  });
+  return { frame: readFrame(attributes), geometry: { custom: geometryOf([...path, ['Z']], '0 0 20000 20000') } };
+}
+
+const CORNER = 100_000;
+const rounded = (attributes: Attributes, { width, height }: Frame): Geometry => {
+  const radius = length(attributes['draw:corner-radius'] ?? attributes['svg:rx']) ?? 0, shorter = Math.min(width, height);
+  return radius && shorter ? { preset: 'roundRect', adjust: { adj: Math.min(50_000, Math.round((radius / shorter) * CORNER)) } } : { preset: 'rect' };
+};
+
+const OUTLINES: Readonly<Record<string, (element: XmlElement) => Outline>> = {
+  'draw:rect': ({ attributes }) => {
+    const frame = readFrame(attributes);
+    return { frame, geometry: rounded(attributes, frame) };
+  },
+  'draw:ellipse': ellipse,
+  'draw:circle': ellipse,
+  'draw:line': ({ attributes }) => ({ ...line(attributes), isLine: true }),
+  'draw:measure': ({ attributes }) => ({ ...line(attributes), isLine: true }),
+  'draw:connector': connector,
+  'draw:polyline': ({ attributes }) => ({ frame: readFrame(attributes), geometry: { custom: geometryOf(parsePoints(attributes['draw:points'], false), attributes['svg:viewBox']) }, isLine: true }),
+  'draw:polygon': ({ attributes }) => ({ frame: readFrame(attributes), geometry: { custom: geometryOf(parsePoints(attributes['draw:points'], true), attributes['svg:viewBox']) } }),
+  'draw:path': ({ attributes }) => {
+    const path = parsePath(attributes['svg:d']);
+    return { frame: readFrame(attributes), geometry: { custom: geometryOf(path, attributes['svg:viewBox']) }, isLine: !path.some(([letter]) => letter === 'Z') };
+  },
+  'draw:regular-polygon': polygon,
+  'draw:caption': ({ attributes }) => {
+    const frame = readFrame(attributes), [x, y] = [length(attributes['draw:caption-point-x']) ?? 0, length(attributes['draw:caption-point-y']) ?? 0];
+    const share = (at: number, of: number): number => Math.round((at / (of || 1)) * CORNER);
+    const left = x < frame.width / 2;
+    return { frame, geometry: { preset: 'borderCallout1', adjust: { adj1: share(Math.max(0, Math.min(y, frame.height)), frame.height), adj2: left ? 0 : CORNER, adj3: share(y, frame.height), adj4: share(x, frame.width) } } };
+  },
+  'draw:custom-shape': (element) => {
+    const frame = readFrame(element.attributes), enhanced = child(element, 'draw:enhanced-geometry');
+    if (!enhanced) return { frame, geometry: { preset: 'rect' } };
+    const { geometry, flipH, flipV, warp } = readEnhanced(enhanced, frame);
+    return { geometry, frame: { ...frame, ...(flipH && { flipH }), ...(flipV && { flipV }) }, ...(warp && { body: { warp }, wordArt: true }) };
+  },
+};
+
+// ---- shapes ----
+
+// What a text body has if it says nothing: nothing of that needs to be said, but the room inside, which is none here.
+// Placeholders have the rest from their master.
+const INSETS = [['insetLeft', 7.2], ['insetTop', 3.6], ['insetRight', 7.2], ['insetBottom', 3.6]] as const;
+function bodyOf({ attributes }: XmlElement, body: TextBody): TextBody {
+  if (attributes['presentation:class'] !== undefined) return body;
+  const { anchor, wrap, fit, ...rest } = body, own: Mutable<TextBody> = rest;
+  for (const [key, usual] of INSETS) {
+    if (own[key] === undefined) own[key] = 0;
+    else if (Math.abs(own[key] - usual) < 0.02) delete own[key];
+  }
+  return { ...own, ...(anchor && anchor !== 'top' && { anchor }), ...(wrap === false && { wrap }), ...(fit && fit.type !== 'none' && { fit }) };
+}
+
+function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
+  const style = styleOf(element, input), graphic = graphicOf(style, input);
+  const shown = hasText(element) || more ? input.text(element, style, input) : undefined;
+  const look = defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({
+    fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
+  });
+  const shape: Mutable<Shape> = {
+    type: 'shape', ...baseOf(element, input), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
+    ...(shown && { text: shown.text, body: bodyOf(element, { ...shown.body, ...more }), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
+  };
+  if (!wordArt) return shape;
+  // The letters of WordArt have the look of the shape.
+  const { fill, line: outline, ...rest } = shape;
+  const letters = { ...(fill && { fill }), ...(outline && outline.fill?.type !== 'none' && { outline }) };
+  return { ...rest, fill: { type: 'none' }, line: { fill: { type: 'none' } }, ...(rest.text && { text: { blocks: rest.text.blocks.map((block) => ('content' in block ? { ...block, content: block.content.map((inline) => ({ ...inline, props: { ...inline.props, ...letters } })) } : block)) } }) };
+}
+
+function readGroup(element: XmlElement, input: OdfInput): Group {
+  const children = [...elements(element)].filter(({ name }) => DRAWINGS.has(name)).map((inner) => readDrawing(inner, input)).filter((inner) => inner !== undefined);
+  const inner = unionOf(children.flatMap(({ frame }) => (frame ? [frame] : [])));
+  return { type: 'group', ...baseOf(element, input), frame: inner, inner, children };
+}
+
+// ---- frames ----
+
+const NONE = { type: 'none' } as const;
+
+function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undefined {
+  const { attributes } = element, style = styleOf(element, input), graphic = graphicOf(style, input);
+  const contents = [...elements(element)], box = contents.find(({ name }) => name === 'draw:text-box');
+  const minimum = { ...(!attributes['svg:height'] && { height: length(box?.attributes['fo:min-height'] ?? graphic.attributes['fo:min-height']) ?? 0 }), ...(!attributes['svg:width'] && { width: length(box?.attributes['fo:min-width'] ?? attributes['fo:min-width'] ?? graphic.attributes['fo:min-width']) ?? 0 }) };
+  const frame = readFrame(attributes, minimum), base = { ...baseOf(element, input), frame }, look = frameLook(graphic, input);
+  const table = contents.find(({ name }) => name === 'table:table');
+  if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
+  if (box) {
+    const shown = input.text(box, style, input), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
+    return {
+      type: 'shape', ...base, textBox: true, geometry: rounded(box.attributes, frame), ...look, text: shown.text,
+      body: bodyOf(element, { ...(grows && { fit: { type: 'shape' } as const }), ...shown.body }), ...(shown.listStyle && { listStyle: shown.listStyle }),
+    };
+  }
+  const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');
+  if (object) return readObject(object, base, look, () => readImage(images, frame, graphic, input), input) ?? undefined;
+  const image = readImage(images, frame, graphic, input);
+  if (plugin) {
+    const playback = readPlayback(plugin, input);
+    if (playback) return { type: 'picture', ...base, image: image ?? { type: 'image' }, media: playback };
+  }
+  if (!images.length) return contents.some(({ name }) => /^draw:(applet|floating-frame|plugin)$/.test(name)) ? { type: 'object', ...base, extra: keepDrawing(element, input) } : { type: 'shape', ...base, textBox: true, geometry: { preset: 'rect' }, ...look };
+  const mirror = graphic.attributes['style:mirror'] ?? '';
+  const flips = { ...(mirror.includes('horizontal') && { flipH: true }), ...(mirror.includes('vertical') && { flipV: true }) };
+  const written = images.find((inner) => hasText(inner));
+  const picture: Picture = { type: 'picture', ...base, frame: { ...frame, ...flips }, image: image ?? { type: 'image' }, ...look };
+  if (!written) return picture;
+  // A picture with text on it: LibreOffice's shape filled with one.
+  const shown = input.text(written, style, input);
+  return { type: 'shape', ...base, geometry: { preset: 'rect' }, fill: picture.image, ...(look.line && { line: look.line }), text: shown.text, body: bodyOf(element, shown.body), ...(shown.listStyle && { listStyle: shown.listStyle }) };
+}
+
+// Frames in text have borders, padding and a background where shapes have an outline and a fill.
+function frameLook(graphic: Graphic, input: OdfInput): Pick<Shape, 'fill' | 'line' | 'effects'> {
+  const { attributes } = graphic, sides = Object.values(readBorders(attributes)), border = sides.find(({ style }) => style !== 'none');
+  const drawn = lineOf(graphic, input) ?? NONE_LINE, background = attributes['fo:background-color'], behind = color(background);
+  const line = sides.length && (attributes['draw:stroke'] === undefined || border)
+    ? border ? toLine(border) : NONE_LINE
+    : drawn;
+  const clear = percent(attributes['style:background-transparency']) ?? 0;
+  const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input) : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
+  return defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({ fill, line, effects: readEffects(graphic) });
+}
+const NONE_LINE = { fill: NONE } as const;
+
+export const framePadding = ({ attributes }: Graphic): number | undefined => readPadding(attributes, 'left');
+
+function readImage(images: readonly XmlElement[], frame: Frame, { attributes }: Graphic, input: OdfInput): ImageFill | undefined {
+  let media: string | undefined, svg: string | undefined, url: string | undefined;
+  for (const image of images) {
+    const href = image.attributes['xlink:href'], id = input.media.add(input.file, href, image);
+    if (id === undefined) {
+      if (href && !input.file.isFlat && !/^(\.\/|ObjectReplacements\/|Pictures\/)/.test(href)) url ??= href;
+    } else if (input.media.media[id]!.type === 'image/svg+xml') svg ??= id;
+    else media ??= id;
+  }
+  if (!media && !svg && !url) return undefined;
+  const shown = media ?? svg, natural = shown ? pictureSize(input.media.media[shown]!.data) : undefined, crop = readCrop(attributes['fo:clip'], natural);
+  const changes = readChanges(attributes), opacity = percent(attributes['draw:image-opacity'] ?? attributes['draw:opacity']);
+  return defined<ImageFill>({
+    type: 'image', media: media ?? svg, svg: media ? svg : undefined, url: shown ? undefined : url, crop, opacity: opacity === undefined || opacity >= 1 ? undefined : opacity, changes: changes.length ? changes : undefined,
+  });
+}
+
+// 'rect(top, right, bottom, left)', in lengths of the picture as large as it says it is
+function readCrop(text: string | undefined, size: { readonly width: number; readonly height: number } | undefined): ImageFill['crop'] {
+  const values = /^\s*rect\s*\(([^)]*)\)/.exec(text ?? '')?.[1]?.trim().split(/[\s,]+/).map((value) => length(value) ?? 0);
+  if (!values || values.length < 4 || !size || values.every((value) => Math.abs(value) < 0.01)) return undefined;
+  const [top, right, bottom, left] = values as [number, number, number, number], share = (value: number, of: number): number => round(value / of, 5);
+  return { left: share(left, size.width), top: share(top, size.height), right: share(right, size.width), bottom: share(bottom, size.height) };
+}
+
+function readChanges(attributes: Attributes): ImageChange[] {
+  const changes: ImageChange[] = [], mode = attributes['draw:color-mode'];
+  if (mode === 'greyscale') changes.push({ type: 'grayscale' });
+  if (mode === 'mono') changes.push({ type: 'threshold', at: 0.5 });
+  if (mode === 'watermark') changes.push({ type: 'luminance', brightness: 0.7, contrast: -0.7 });
+  const brightness = percent(attributes['draw:luminance']) ?? 0, contrast = percent(attributes['draw:contrast']) ?? 0;
+  if (brightness || contrast) changes.push({ type: 'luminance', brightness, contrast });
+  return changes;
+}
+
+function readPlayback(plugin: XmlElement, input: OdfInput): MediaPlayback | undefined {
+  const href = plugin.attributes['xlink:href'], id = input.media.add(input.file, href), name = id ? input.media.media[id]!.type : href ?? '';
+  if (!href) return undefined;
+  return { kind: /^audio|\.(mp3|wav|ogg|m4a|aac|flac|wma|aiff?|mid)$/i.test(name) ? 'audio' : 'video', ...(id ? { media: id } : { url: href }) };
+}
+
+// ---- documents in documents ----
+
+type Base = ReturnType<typeof baseOf> & { readonly frame: Frame };
+
+// The picture of an object is only for those who cannot draw it.
+function readObject(element: XmlElement, base: Base, look: Pick<Shape, 'fill' | 'line' | 'effects'>, imageOf: () => ImageFill | undefined, input: OdfInput): Drawing | undefined {
+  const href = element.attributes['xlink:href'], file = element.name === 'draw:object' ? input.file.object(href, element) : undefined;
+  if (file) {
+    const own = input.embedded?.(file, element, input);
+    if (own) return { ...own, ...base };
+    if (file.kind.startsWith('chart') || file.section('content.xml', 'office:body')?.children.some((node) => typeof node === 'object' && 'name' in node && node.name === 'office:chart')) {
+      return { type: 'chart', ...base, chart: readChart(file, input) };
+    }
+  }
+  const image = imageOf(), picture = { ...(image && { image }), ...((look.fill?.type !== 'none' || look.line?.fill?.type !== 'none') && { look }) };
+  if (file) {
+    const data = file.isFlat ? undefined : repack(file), kind = file.kind || 'document';
+    return defined<ObjectFrame>({ type: 'object', ...base, program: `opendocument.${kind}`, data: data && keep(input, `${kind}.${EXTENSIONS[kind] ?? 'odf'}`, MIME + kind, data), ...picture, extra: file.isFlat ? serialize(element) : undefined });
+  }
+  const data = input.media.add(input.file, href, element);
+  return defined<ObjectFrame>({ type: 'object', ...base, data, url: data === undefined && href && !href.startsWith('./') ? href : undefined, ...picture });
+}
+const EXTENSIONS: Readonly<Record<string, string>> = { text: 'odt', spreadsheet: 'ods', presentation: 'odp', graphics: 'odg', formula: 'odf' };
+
+function keep(input: OdfInput, name: string, type: string, data: Uint8Array): string {
+  const { media } = input.media, dot = name.lastIndexOf('.');
+  let id = name;
+  for (let i = 2; id in media; i++) id = `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
+  media[id] = { type, data };
+  return id;
+}
+
+// A document out of the package of another, in one of its own.
+export function repack(file: OdfFile): Uint8Array {
+  const files = file.names.filter((name) => name && !name.endsWith('/') && !/^(Object|Thumbnails|META-INF|mimetype)/.test(name)).flatMap((name) => {
+    const data = file.data(name);
+    return data ? [{ name, type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data }] : [];
+  });
+  return pack(MIME + (file.kind || 'text'), files);
+}

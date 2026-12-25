@@ -35,6 +35,17 @@ test('a control still leads to its part when its sheet is written under another 
   expect(to.data(BINARY)).toEqual(new Uint8Array([1, 2, 3]));
 });
 
+test('the relationship that led to a part keeps its id where that is free', () => {
+  const keeper = new Keeper(file()), from = { source: SHEET, id: 'rId7', type: 'control' };
+  keeper.part(CONTROL, from);
+  const free = new Package(), taken = new Package();
+  writeKeptParts(keeper.parts, free, same);
+  expect(free.relationship(SHEET, 'rId7')?.target).toBe(CONTROL);
+  taken.relate(SHEET, 'drawing', '/xl/drawings/drawing1.xml', { id: 'rId7' });
+  writeKeptParts(keeper.parts, taken, same);
+  expect(taken.relationships(SHEET).map(({ id, target }) => [id, target])).toEqual([['rId7', '/xl/drawings/drawing1.xml'], ['rId2', CONTROL]]);
+});
+
 test('parts the model has a place for are not kept twice', () => {
   const keeper = new Keeper(file(), (part) => part === BINARY);
   read(keeper);
@@ -43,4 +54,12 @@ test('parts the model has a place for are not kept twice', () => {
 
 test('XML that needs a part that is gone is not written', () => {
   expect(restore(read(new Keeper(file())), new Package(), SHEET, () => undefined)).toBeUndefined();
+});
+
+test('what refers to a part that gets another name is kept with that name', () => {
+  const from = file(), sheet = '/xl/worksheets/sheet7.xml';
+  from.relate(BINARY, 'sheet', SHEET);
+  const keeper = new Keeper(from, (part) => part === SHEET, (part) => (part === SHEET ? sheet : undefined));
+  read(keeper);
+  expect(keeper.parts[BINARY]?.relationships?.[0]?.target).toBe(sheet);
 });

@@ -1,0 +1,341 @@
+// The blocks of a text → paragraphs, headings, lists, tables, sections and indexes (§5). A few things that are paragraphs
+// or marks in Word are something else there: drop caps are a property of the paragraph after them, paragraphs in frames
+// and tables that text runs around are in text boxes, and what was deleted is not in the text.
+import { equal } from '../../core/equal.ts';
+import { restoreElement, parseKept } from '../../core/odf/kept.ts';
+import { writeGraphicStyle } from '../../core/odf/look.ts';
+import { round, toLength } from '../../core/odf/values.ts';
+import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import type { ParagraphProps, TabStop } from '../../core/text/properties.ts';
+import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { frameOf, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
+import { resolveParagraph, type Place } from '../resolve/index.ts';
+import { writeAnchor } from './anchors.ts';
+import { dropCapOf } from './drop-caps.ts';
+import { deletionOf, sameRevision } from './write-changes.ts';
+import type { OdtTarget } from './write-context.ts';
+import { findIndex, writeIndex } from './write-indexes.ts';
+import { InlineWriter, without } from './write-inline.ts';
+import { ListNest, type ListPlace } from './write-lists.ts';
+import type { ParagraphExtras, WrittenParagraph } from './write-styles.ts';
+import { writeTable } from './write-table.ts';
+
+export type FirstBlock = Pick<ParagraphExtras, 'attributes' | 'paragraph'>; // what begins with it: a page, a number for it
+
+export const writeStory = (text: RichText, target: OdtTarget, place?: Place): XmlElement[] => new TextWriter(target, place).write(text.blocks);
+
+export class TextWriter {
+  readonly #target: OdtTarget;
+  readonly #place: Place | undefined;
+  readonly #nest: ListNest;
+  #out: XmlElement[] = [];
+  #first: FirstBlock | undefined;
+  #waiting: XmlNode[] = [];                // what stands at the start of the next paragraph: frames, marks
+
+  constructor(target: OdtTarget, place?: Place) {
+    this.#target = target;
+    this.#place = place;
+    this.#nest = new ListNest(target.numbering, this.#listId);
+  }
+
+  #listId = (): string => `list${this.#target.shared.count('list')}`;
+
+  write(blocks: readonly Block[], first?: FirstBlock): XmlElement[] {
+    this.#out = [];
+    this.#first = first;
+    this.#blocks(splitBreaks(blocks));
+    if (this.#waiting.length) this.#paragraph([paragraph('', { spaceBefore: 0, spaceAfter: 0 })]);
+    this.#between();
+    return this.#out;
+  }
+
+  // Before something that is no paragraph: lists and changes end.
+  #between(): void {
+    const list = this.#nest.end();
+    if (list) this.#out.push(list);
+    this.#out.push(...this.#target.changes.enter({}));
+  }
+  #takeFirst(): FirstBlock {
+    const first = this.#first;
+    this.#first = undefined;
+    return first ?? {};
+  }
+
+  #blocks(blocks: readonly Block[]): void {
+    for (let i = 0; i < blocks.length;) {
+      const block = blocks[i]!;
+      if (isParagraph(block)) i = this.#paragraphs(blocks, i);
+      else if (block.type === 'table') {
+        this.#table(block as unknown as Table);
+        i++;
+      } else if (block.type === 'controlStart') i = this.#control(block as unknown as ControlStart, blocks, i);
+      else {
+        if (/^(bookmark|comment)/.test(block.type)) this.#waiting.push(...this.#inline([{ embed: block, props: {} }], this.#target.look.paragraph(paragraph())));
+        i++;
+      }
+    }
+  }
+
+  // The blocks within some element
+  #within(blocks: readonly Block[]): XmlElement[] {
+    const outer = this.#out;
+    this.#between();
+    this.#out = [];
+    this.#blocks(blocks);
+    this.#between();
+    const inner = this.#out;
+    this.#out = outer;
+    return inner;
+  }
+
+  // ---- paragraphs ----
+
+  // One, or several that are one thing there. Returns where to go on.
+  #paragraphs(blocks: readonly Block[], at: number): number {
+    const block = blocks[at] as Paragraph, index = findIndex(blocks, at);
+    if (index) return this.#index(blocks, at, index);
+    const frame = frameOf(block.props), next = blocks[at + 1];
+    if (frame && !frame.dropCap) {
+      let end = at + 1;
+      for (let other = blocks[end]; isParagraph(other) && equal(other.props.frame, frame); other = blocks[++end]);
+      this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => {
+        const { frame: _, ...props } = (one as Paragraph).props;
+        return { ...(one as Paragraph), props };
+      })));
+      return end;
+    }
+    const cap = dropCapOf(block);
+    if (cap && isParagraph(next) && !frameOf(next.props)) {
+      const { pageBreakBefore } = block.props, letters = block.content.map((inline): Inline => ({ ...inline, props: without(without(inline.props, 'size'), 'raise') }));
+      this.#paragraph([{ ...next, props: { ...next.props, ...(pageBreakBefore && { pageBreakBefore }) }, content: [...letters, ...next.content] }], { dropCap: cap });
+      return at + 2;
+    }
+    // Where the ends of paragraphs were deleted, the rest is one.
+    let end = at;
+    while (deletionOf((blocks[end] as Paragraph).mark ?? {}) && isParagraph(blocks[end + 1]) && !frameOf((blocks[end + 1] as Paragraph).props)) end++;
+    this.#paragraph(blocks.slice(at, end + 1) as Paragraph[]);
+    return end + 1;
+  }
+
+  #paragraph(chain: readonly Paragraph[], extras: ParagraphExtras = {}): void {
+    const { look, changes } = this.#target, block = chain.at(-1)!, first = this.#takeFirst(), { pageBreakBefore } = block.props, column = startsColumn(block);
+    const breaks = first.attributes ? {} : { 'fo:break-before': column ? 'column' : pageBreakBefore || chain[0]!.props.pageBreakBefore ? 'page' : pageBreakBefore === false ? 'auto' : undefined };
+    const written = look.paragraph(block, { ...extras, ...first, place: this.#place, tabs: this.#positioned(chain), paragraph: { ...breaks, ...first.paragraph } }), { mark = {} } = block;
+    const waiting = this.#waiting;
+    this.#waiting = [];
+    const nodes = [...waiting];
+    const { name, attributes, list } = this.#kindOf(block, written);
+    this.#content(chain, written, nodes);
+    nodes.push(...changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
+    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, written) }, nodes);
+    const done = list ? this.#nest.add(list, element) : this.#nest.end();
+    if (done) this.#out.push(done);
+    if (!list) this.#out.push(element);
+  }
+
+  // Whether it is a heading, and the list it has to be in: numbers of headings need none.
+  #kindOf(block: Paragraph, { resolved }: WrittenParagraph): { readonly name: string; readonly attributes: Record<string, string | number | undefined>; readonly list: ListPlace | undefined } {
+    const { shared: { lists, document }, numbering } = this.#target, level = block.props.outlineLevel ?? resolved.props.outlineLevel, list = numbering.place(resolved.props.list), heading = level !== undefined && level < 9, attributes: Record<string, string | number | undefined> = {};
+    let listed = list !== undefined;
+    if (heading) {
+      attributes['text:outline-level'] = level + 1;
+      if (list?.look.outline && list.level === level) {
+        // The outline numbers its styles without a list around them.
+        const usual = resolveParagraph(document, resolved.style === undefined ? {} : { style: resolved.style }).props.list;
+        listed = !(usual?.level === level && lists.look(usual.id) === list.look);
+        if (!listed && list.start !== undefined) Object.assign(attributes, { 'text:restart-numbering': 'true', 'text:start-value': list.start });
+      } else if (!list && (lists.numbersHeadings(level) || block.props.list === null)) attributes['text:is-list-header'] = 'true';
+    }
+    return { name: heading ? 'text:h' : 'text:p', attributes, list: listed ? list : undefined };
+  }
+
+  // Tabs that find their place by themselves become usual ones, with stops where they would go.
+  #positioned(chain: readonly Paragraph[]): readonly TabStop[] | undefined {
+    const tabs = chain.flatMap(({ content }) => content.flatMap(({ embed }) => (embed?.type === 'positionedTab' ? [embed as PositionedTab] : []))), { room } = this.#target;
+    const places = { left: 0, center: room / 2, right: room } as const, found = new Map(tabs.map(({ align, leader }): [number, TabStop] => {
+      const at = round(places[align], 2);
+      return [at, { at, align: ({ left: 'start', center: 'center', right: 'end' } as const)[align], ...(leader && leader !== 'none' && { leader: leader as NonNullable<TabStop['leader']> }) }];
+    }));
+    return found.size ? [...found.values()].sort((a, b) => a.at - b.at) : undefined;
+  }
+
+  #inline = (content: readonly Inline[], look: WrittenParagraph, after: readonly XmlNode[] = []): XmlNode[] => new InlineWriter(this.#target, look, writeStory).write(content, after);
+
+  // The text of one paragraph, or of all that is left of several, with marks where some was deleted.
+  #content(chain: readonly Paragraph[], look: WrittenParagraph, nodes: XmlNode[]): void {
+    const { changes } = this.#target;
+    let kept: Inline[] = [], gone: { readonly like: Inline['props']; readonly paragraphs: { readonly block: Paragraph; readonly content: Inline[] }[] } | undefined;
+    const flushKept = (): void => {
+      if (kept.length) nodes.push(...this.#inline(kept, look, nodes));
+      kept = [];
+    };
+    const flushGone = (): void => {
+      if (!gone) return;
+      const { like, paragraphs } = gone;
+      gone = undefined;
+      nodes.push(...changes.enter(like), changes.deletion(deletionOf(like)!, changes.aside(() => this.#deleted(paragraphs))));
+    };
+    const remove = (props: Inline['props'], block: Paragraph, inlines: readonly Inline[]): void => {
+      flushKept();
+      if (gone && !(sameRevision(deletionOf(gone.like), deletionOf(props)) && sameRevision(gone.like.inserted, props.inserted))) flushGone();
+      gone ??= { like: props, paragraphs: [{ block, content: [] }] };
+      gone.paragraphs.at(-1)!.content.push(...inlines);
+    };
+    for (const [i, block] of chain.entries()) {
+      const { content, mark = {} } = block;
+      for (let j = 0; j < content.length;) {
+        const inline = content[j]!, end = endOf(content, j), part = content.slice(j, end);
+        if (part.every(({ props }) => deletionOf(props))) remove(inline.props, block, part);
+        else {
+          if (inline.text !== undefined || !isMark(inline)) flushGone();
+          kept.push(...(part.length > 1 ? part.filter(({ props }) => !deletionOf(props)) : part));
+        }
+        j = end;
+      }
+      if (i === chain.length - 1) break;
+      remove(mark, block, []);
+      gone!.paragraphs.push({ block: chain[i + 1]!, content: [] });
+    }
+    flushGone();
+    flushKept();
+  }
+  #deleted(paragraphs: readonly { readonly block: Paragraph; readonly content: readonly Inline[] }[]): XmlElement[] {
+    const nest = new ListNest(this.#target.numbering, this.#listId), out: (XmlElement | undefined)[] = [];
+    for (const { block, content } of paragraphs) {
+      const plain = { ...block, content: content.map((inline) => ({ ...inline, props: unmarked(inline.props) })), mark: unmarked(block.mark ?? {}) }, written = this.#target.look.paragraph(plain, { place: this.#place });
+      const { name, attributes, list } = this.#kindOf(plain, written), element = xml(name, { 'text:style-name': written.style, ...attributes }, this.#inline(plain.content, written));
+      out.push(...(list ? [nest.add(list, element)] : [nest.end(), element]));
+    }
+    return [...out, nest.end()].filter((element) => element !== undefined);
+  }
+
+  // ---- what stands apart ----
+
+  #table(table: Table): void {
+    const { floating } = table.props, deleted = table.rows.length ? table.rows[0]!.props.deleted : undefined, write = (text: RichText, target: OdtTarget, place: Place): XmlElement[] => writeStory(text, target, place);
+    const target = { ...this.#target, marks: { open: 0 } };
+    if (floating) {
+      const { floating: _, ...props } = table.props, element = this.#target.changes.aside(() => writeTable({ ...table, props }, target, this.#place ?? NOWHERE, write));
+      if (element) this.#waiting.push(this.#box({ x: floating.x ?? { relativeTo: 'column', offset: 0 }, y: floating.y ?? { relativeTo: 'paragraph', offset: 0 } }, floating.margin, [element], { width: widthOf(table) }));
+      return;
+    }
+    this.#between();
+    const element = this.#target.changes.aside(() => writeTable(table, target, this.#place ?? NOWHERE, write, this.#takeFirst()));
+    if (!element) return;
+    this.#out.push(deleted && table.rows.every(({ props }) => sameRevision(props.deleted, deleted)) ? this.#target.changes.deletion(deleted, [element]) : element);
+  }
+
+  #frame({ width, height, x, y, marginX = 0, marginY = 0, wrap }: FrameProps, blocks: readonly Paragraph[]): XmlElement {
+    const inner = this.#target.changes.aside(() => new TextWriter({ ...this.#target, room: width ?? this.#target.room, marks: { open: 0 } }, this.#place).write(blocks));
+    return this.#box({ x: x ?? { relativeTo: 'column', offset: 0 }, y: y ?? { relativeTo: 'paragraph', offset: 0 } }, { top: marginY, bottom: marginY, start: marginX, end: marginX }, inner, { width, height }, wrap === 'notBeside' || wrap === 'none');
+  }
+
+  // A text box without a look of its own
+  #box({ x, y }: Required<Pick<FrameProps, 'x' | 'y'>>, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height }: Pick<FrameProps, 'width' | 'height'>, alone = false): XmlElement {
+    const { out, book, shared } = this.#target, room = margin && { top: margin.top ?? 0, bottom: margin.bottom ?? 0, left: margin.start ?? 0, right: margin.end ?? 0 };
+    const { attributes, style, place } = writeAnchor({ anchor: { x, y, wrap: alone ? 'topAndBottom' : 'square' }, ...(room && { margin: room }) }, shared.count('z')), exactly = height?.rule === 'exactly';
+    const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt' });
+    return xml('draw:frame', {
+      ...attributes, 'draw:style-name': book.style('graphic', [graphic]), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),
+      'svg:height': exactly ? toLength(height.points) : undefined,
+    }, xml('draw:text-box', { 'fo:min-height': exactly ? undefined : toLength(height?.points ?? 0), 'fo:min-width': width === undefined ? '0pt' : undefined }, content));
+  }
+
+  // ---- sections and indexes ----
+
+  // Controls around paragraphs are sections there, if they have a name or are not to be changed. That around a table of
+  // contents is the index itself, with a title before the field.
+  #control(control: ControlStart, blocks: readonly Block[], at: number): number {
+    const end = endOfControl(blocks, at), inner = blocks.slice(at + 1, end), index = control.kind === 'gallery' ? inner.findIndex((block, i) => isParagraph(block) && findIndex(inner, i)) : -1;
+    if (index >= 0 && inner.slice(0, index).every(isParagraph)) {
+      const found = findIndex(inner, index)!, next = this.#index(inner, index, found, { title: inner.slice(0, index), name: control.alias });
+      this.#blocks(inner.slice(next));
+      return end + 1;
+    }
+    const shell = parseKept(control.extra ?? ''), kept = shell[0]?.name === 'text:section';
+    if (!kept && !control.alias && !control.lock) {
+      this.#blocks(inner);
+      return end + 1;
+    }
+    const { attributes, children } = kept ? restoreElement(control.extra, this.#target.book)! : xml('text:section'), content = this.#within(inner), locked = control.lock === 'content' || control.lock === 'both';
+    this.#out.push(xml('text:section', { ...attributes, 'text:name': this.#target.shared.uniqueName('section', control.alias ?? 'Section'), 'text:protected': locked ? 'true' : undefined }, children, content.length ? content : xml('text:p')));
+    return end + 1;
+  }
+
+  #index(blocks: readonly Block[], at: number, index: NonNullable<ReturnType<typeof findIndex>>, { title = [], name }: { readonly title?: readonly Block[]; readonly name?: string | undefined } = {}): number {
+    const field = index.field, { after, body } = index.cut(blocks);
+    const heading = title.length ? this.#within(title) : [], content = this.#within(body);
+    this.#out.push(writeIndex(field, this.#target, name, heading, content));
+    if (after) this.#blocks([after]);
+    return Math.max(index.end + 1, at + 1);
+  }
+}
+
+const NOWHERE: Place = Object.freeze({});
+
+const unmarked = <T extends Inline['props']>({ inserted: _, deleted: __, movedFrom: ___, movedTo: ____, formatChange: _____, ...props }: T): Inline['props'] => props;
+const isMark = ({ embed }: Inline): boolean => /^(bookmark|comment|permission)/.test(embed?.type ?? '');
+const widthOf = ({ columns }: Table): number | undefined => columns.reduce((sum, width) => sum + width, 0) || undefined;
+
+// Behind the inline here, or behind the end of the field that begins with it
+function endOf(content: readonly Inline[], at: number): number {
+  if (content[at]!.embed?.type !== 'fieldStart') return at + 1;
+  let depth = 0;
+  for (let i = at; i < content.length; i++) {
+    const type = content[i]!.embed?.type;
+    if (type === 'fieldStart') depth++;
+    else if (type === 'fieldEnd' && --depth === 0) return i + 1;
+  }
+  return at + 1;
+}
+
+export function endOfControl(blocks: readonly Block[], at: number): number {
+  let depth = 0;
+  for (let i = at; i < blocks.length; i++) {
+    if (blocks[i]!.type === 'controlStart') depth++;
+    else if (blocks[i]!.type === 'controlEnd' && --depth === 0) return i;
+  }
+  return blocks.length;
+}
+
+// ---- breaks ----
+
+const startsColumn = ({ content }: Paragraph): boolean => content.find(({ text }) => text !== undefined)?.text?.startsWith(COLUMN_BREAK) ?? false;
+
+// Breaks within a paragraph divide it, for there they are a property of the one after. One at the end is before the next.
+export function splitBreaks(blocks: readonly Block[]): readonly Block[] {
+  if (!blocks.some((block) => isParagraph(block) && block.content.some(({ text }) => text !== undefined && /[\f\x0e]/.test(text)))) return blocks;
+  const result: Block[] = [];
+  let waiting: 'page' | 'column' | undefined;
+  for (const block of blocks) {
+    if (!isParagraph(block)) {
+      result.push(block);
+      continue;
+    }
+    const parts: { readonly before: 'page' | 'column' | undefined; readonly content: Inline[] }[] = [{ before: waiting, content: [] }];
+    waiting = undefined;
+    for (const inline of block.content) {
+      if (inline.text === undefined || !/[\f\x0e]/.test(inline.text)) {
+        parts.at(-1)!.content.push(inline);
+        continue;
+      }
+      inline.text.split(/([\f\x0e])/).forEach((text) => {
+        if (text === PAGE_BREAK || text === COLUMN_BREAK) {
+          const before = text === PAGE_BREAK ? 'page' : 'column', last = parts.at(-1)!;
+          // Nothing is before it, or only another break of the same place.
+          if (parts.length === 1 && !last.before && last.content.every(({ text: own, embed }) => own === undefined && embed && /(Start|End)$/.test(embed.type))) parts[0] = { before, content: last.content };
+          else parts.push({ before, content: [] });
+        } else if (text) parts.at(-1)!.content.push({ text, props: inline.props });
+      });
+    }
+    const last = parts.at(-1)!;
+    if (parts.length > 1 && !last.content.length && !block.props.section) waiting = parts.pop()!.before;
+    parts.forEach(({ before, content }, i) => {
+      const { section, pageBreakBefore, ...props } = block.props, own: ParagraphProps = i ? { ...props, spaceBefore: 0, indentFirst: 0, list: null } : { ...props, ...(pageBreakBefore !== undefined && { pageBreakBefore }) };
+      result.push({
+        ...block, props: { ...own, ...(before === 'page' && { pageBreakBefore: true }), ...(i < parts.length - 1 && { spaceAfter: 0 }), ...(section !== undefined && i === parts.length - 1 && { section }) }, content: before === 'column' ? [{ text: COLUMN_BREAK, props: {} }, ...content] : content,
+      });
+    });
+  }
+  return result;
+}

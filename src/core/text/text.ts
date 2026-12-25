@@ -12,7 +12,8 @@ export interface RichText {
 }
 
 // An object in the text: a picture, a table, a field's beginning, a bookmark… What it is and holds is up to the
-// application. One that is `block` stands between paragraphs, as a table does.
+// application. One that is `block` stands between paragraphs, as a table does. Those whose type ends in `Start` or `End` are
+// markers around the text between them, which take up no room (edit/markers.ts).
 export interface Embed {
   readonly type: string;
   readonly block?: true;
@@ -89,6 +90,9 @@ export function blockStarts(text: RichText): Float64Array {
   }
   return result;
 }
+
+// For who makes blocks from those of another text, and so knows without counting.
+export const knowStarts = (blocks: readonly Block[], from: Float64Array): void => void starts.set(blocks, from);
 
 export const textLength = (text: RichText): number => blockStarts(text).at(-1)!;
 

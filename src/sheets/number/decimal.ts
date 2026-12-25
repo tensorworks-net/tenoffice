@@ -14,9 +14,9 @@ export function toDecimal(value: number, power: number, places: number): Decimal
   if (value === 0 || keep < 0) return { whole: '', fraction: '0'.repeat(places) };
   let kept = digits.slice(0, keep);
   if (keep < digits.length && digits[keep]! >= '5') kept = String(Number(kept) + 1).padStart(keep, '0');
-  kept = kept.padEnd(keep, '0');
-  const whole = kept.slice(0, kept.length - places).replace(/^0+/, '');
-  return { whole, fraction: places ? kept.slice(-places).padStart(places, '0') : '' };
+  kept = kept.padEnd(keep, '0').padStart(places, '0');
+  const split = kept.length - places;
+  return { whole: kept.slice(0, split).replace(/^0+/, ''), fraction: kept.slice(split) };
 }
 
 // The power of ten of a number's first digit.
@@ -27,36 +27,30 @@ export const magnitude = (value: number): number => (value === 0 ? 0 : Number(va
 export function generalText(value: number, width = 11): string | undefined {
   if (value === 0) return '0';
   const power = magnitude(value), sign = value < 0 ? '-' : '';
-  if (power < width && (power >= -4 || shortest(value).length <= width - 2 - (-power - 1))) {
-    const places = Math.max(0, Math.min(width - Math.max(power + 1, 1) - 1, 14 - power));
-    const { whole, fraction } = toDecimal(value, 0, places);
+  // Very small numbers are written out only if that shows all their digits.
+  if (power < width && (power >= -4 || shortest(value).length - power <= width - 1)) {
+    const { whole, fraction } = toDecimal(value, 0, Math.max(0, Math.min(width - Math.max(power, 0) - 2, 14 - power)));
     const text = (whole || '0') + (/[1-9]/.test(fraction) ? `.${fraction.replace(/0+$/, '')}` : '');
-    if (text.length <= width && (text !== '0' || width < 7)) return sign + text;
+    if (text !== '0' && text.length <= width) return sign + text;
   }
-  const size = Math.abs(power) > 99 ? 5 : 4;   // of 'E+05'
-  for (let places = Math.min(5, width - size - 2); places >= 0 || width - size >= 1; places = 0) {
-    const [mantissa, exponent] = Math.abs(value).toExponential(Math.max(0, places)).split('e') as [string, string];
-    const text = `${mantissa.replace(/\.?0+$/, '')}E${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
-    if (text.length <= width) return sign + text;
-    if (places <= 0) break;
-  }
-  return undefined;
+  const places = Math.max(0, Math.min(5, width - (Math.abs(power) > 99 ? 7 : 6)));
+  const [mantissa, exponent] = Math.abs(value).toExponential(places).split('e') as [string, string];
+  const text = `${mantissa.replace(/\.0*$|(\.\d*?)0+$/, '$1')}E${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
+  return text.length <= width ? sign + text : power < 0 ? '0' : undefined;
 }
 
 // The digits a number has.
 const shortest = (value: number): string => Math.abs(value).toExponential().split('e')[0]!.replace('.', '');
 
-// The fraction nearest to a number whose denominator is not above `most`.
-export function nearestFraction(value: number, most: number): readonly [numerator: number, denominator: number] {
+// A fraction near to a number, with a denominator not above `most`. Not always the nearest: Excel takes the last convergent
+// of the continued fraction that is small enough, so 0.3 in one digit is 1/3 and not 2/7.
+export function nearFraction(value: number, most: number): readonly [numerator: number, denominator: number] {
   let [n0, d0, n1, d1] = [0, 1, 1, 0], rest = value;
   for (;;) {
-    const next = Math.floor(rest);
-    if (next * d1 + d0 > most) {
-      const step = Math.floor((most - d0) / d1), n = step * n1 + n0, d = step * d1 + d0;
-      return Math.abs(value - n / d) < Math.abs(value - n1 / d1) ? [n, d] : [n1, d1];
-    }
-    [n0, d0, n1, d1] = [n1, d1, next * n1 + n0, next * d1 + d0];
-    if (Math.abs(value - n1 / d1) < 1e-14 * Math.max(1, value) || rest === next) return [n1, d1];
+    const next = Math.floor(rest + 1e-9), n = next * n1 + n0, d = next * d1 + d0;
+    if (d > most) return [n1, d1];
+    if (rest <= next || Math.abs(value - n / d) < 1e-14 * Math.max(1, value)) return [n, d];
+    [n0, d0, n1, d1] = [n1, d1, n, d];
     rest = 1 / (rest - next);
   }
 }

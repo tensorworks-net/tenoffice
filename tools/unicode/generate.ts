@@ -12,8 +12,10 @@ import { letterOf } from '../../src/core/text/unicode/table.ts';
 const directory = process.argv[2] ?? join(homedir(), 'tenoffice/specs/unicode');
 const version = process.argv[3] ?? '17.0.0';
 const FILES = [
-  'extracted/DerivedBidiClass.txt', 'extracted/DerivedJoiningType.txt', 'BidiBrackets.txt', 'BidiMirroring.txt', 'LineBreak.txt', 'EastAsianWidth.txt',
-  'IndicSyllabicCategory.txt', 'IndicPositionalCategory.txt', 'BidiTest.txt', 'BidiCharacterTest.txt', 'auxiliary/LineBreakTest.txt',
+  'extracted/DerivedBidiClass.txt', 'extracted/DerivedJoiningType.txt', 'BidiBrackets.txt', 'BidiMirroring.txt', 'LineBreak.txt',
+  'EastAsianWidth.txt',
+  'IndicSyllabicCategory.txt', 'IndicPositionalCategory.txt', 'BidiTest.txt', 'BidiCharacterTest.txt',
+  'auxiliary/LineBreakTest.txt',
 ];
 
 async function fetchMissing(): Promise<void> {
@@ -72,14 +74,18 @@ function table(name: string, comment: string, values: readonly string[], all: Ui
 
 await fetchMissing();
 
-const BIDI = ['L', 'R', 'AL', 'EN', 'ES', 'ET', 'AN', 'CS', 'NSM', 'BN', 'B', 'S', 'WS', 'ON', 'LRE', 'LRO', 'RLE', 'RLO', 'PDF', 'LRI', 'RLI', 'FSI', 'PDI'];
-const bidi = property('DerivedBidiClass.txt', BIDI, { Left_To_Right: 'L', Right_To_Left: 'R', Arabic_Letter: 'AL', European_Terminator: 'ET', Boundary_Neutral: 'BN' });
+const BIDI = ['L', 'R', 'AL', 'EN', 'ES', 'ET', 'AN', 'CS', 'NSM', 'BN', 'B', 'S', 'WS', 'ON', 'LRE', 'LRO', 'RLE', 'RLO', 'PDF',
+  'LRI', 'RLI', 'FSI', 'PDI'];
+const bidi = property('DerivedBidiClass.txt', BIDI,
+  { Left_To_Right: 'L', Right_To_Left: 'R', Arabic_Letter: 'AL', European_Terminator: 'ET', Boundary_Neutral: 'BN' });
 
 // The classes as they are resolved by rule LB1, but for SA, whose words are looked up. Quotation marks are told apart
 // by which side they stand on, which rules LB15 and LB19 ask for.
 const LINE_BREAK = [
-  'AL', 'HL', 'NU', 'SP', 'CM', 'ZWJ', 'ID', 'EB', 'EM', 'NS', 'CJ', 'OP', 'CL', 'CP', 'EX', 'IS', 'SY', 'QU', 'QI', 'QF', 'BA', 'HY', 'HH', 'BB', 'B2', 'GL', 'WJ', 'ZW',
-  'IN', 'PR', 'PO', 'SA', 'JL', 'JV', 'JT', 'H2', 'H3', 'RI', 'CB', 'BK', 'CR', 'LF', 'NL', 'AK', 'AP', 'AS', 'VF', 'VI', 'DC', 'XP', 'XA',
+  'AL', 'HL', 'NU', 'SP', 'CM', 'ZWJ', 'ID', 'EB', 'EM', 'NS', 'CJ', 'OP', 'CL', 'CP', 'EX', 'IS', 'SY', 'QU', 'QI', 'QF', 'BA',
+  'HY', 'HH', 'BB', 'B2', 'GL', 'WJ', 'ZW',
+  'IN', 'PR', 'PO', 'SA', 'JL', 'JV', 'JT', 'H2', 'H3', 'RI', 'CB', 'BK', 'CR', 'LF', 'NL', 'AK', 'AP', 'AS', 'VF', 'VI', 'DC',
+  'XP', 'XA',
 ];
 const lineBreak = property('LineBreak.txt', LINE_BREAK, { Unknown: 'AL' });
 for (let c = 0; c <= LAST; c++) {
@@ -89,8 +95,11 @@ for (let c = 0; c <= LAST; c++) {
   if (name === 'SA' && /[\p{Mn}\p{Mc}]/u.test(char)) resolved = 'CM';
   else if (name === 'QU' && /\p{Pi}/u.test(char)) resolved = 'QI';
   else if (name === 'QU' && /\p{Pf}/u.test(char)) resolved = 'QF';
-  else if (c === 0x25cc) resolved = 'DC';                                            // the dotted circle, an AL that takes part in LB28a
-  else if ((name === 'ID' || name === 'AL') && /\p{Cn}/u.test(char) && /\p{Extended_Pictographic}/u.test(char)) resolved = name === 'ID' ? 'XP' : 'XA'; // LB30b
+  // the dotted circle, an AL that takes part in LB28a
+  else if (c === 0x25cc) resolved = 'DC';
+  // LB30b
+  else if ((name === 'ID' || name === 'AL') && /\p{Cn}/u.test(char) && /\p{Extended_Pictographic}/u.test(char))
+    resolved = name === 'ID' ? 'XP' : 'XA';
   if (resolved !== name) lineBreak[c] = LINE_BREAK.indexOf(resolved!);
 }
 
@@ -103,7 +112,8 @@ const joining = property('DerivedJoiningType.txt', JOINING, { Non_Joining: 'U' }
 // Pairs as one string: a character and the one it is exchanged with.
 const pairs = (file: string, keep: (fields: string[]) => boolean): string => {
   let text = '';
-  for (const [first, , ...fields] of entries(file)) if (/^[0-9A-F]+$/.test(fields[0] ?? '') && keep(fields)) text += String.fromCodePoint(first, parseInt(fields[0]!, 16));
+  for (const [first, , ...fields] of entries(file)) if (/^[0-9A-F]+$/.test(fields[0] ?? '') && keep(fields))
+    text += String.fromCodePoint(first, parseInt(fields[0]!, 16));
   return text;
 };
 const quoted = (text: string): string => `'${[...text].map((char) => (/['\\]/.test(char) ? `\\${char}` : char)).join('')}'`;

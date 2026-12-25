@@ -2,7 +2,7 @@
 import { child, xml, type XmlElement } from '../../package/xml.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import type { Axis, BuiltInUnit, DisplayUnits } from '../model.ts';
-import { choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, switchOf, whole, within, writeFields, type Codec, type Field } from './codec.ts';
+import { choice, extensions, fieldsOf, flag, missing2007, number, parseNumber, readFields, string, switchOf, whole, within, writeFields, type Codec, type Field } from './codec.ts';
 import { looked, look, textLook } from './looks.ts';
 import { numberFormat, title, unitsLabel } from './titles.ts';
 
@@ -54,7 +54,7 @@ const COMMON: readonly Field<Axis>[] = [
   f('c:minorGridlines', 'minorGridlines', looked()),
   f('c:title', 'title', title),
   numberFormat(),
-  f('c:majorTickMark', 'majorTicks', TICKS),
+  missing2007(f('c:majorTickMark', 'majorTicks', TICKS), 'majorTicks', 'outside'),
   f('c:minorTickMark', 'minorTicks', TICKS),
   f('c:tickLblPos', 'labels', choice({ nextTo: 'nextTo', low: 'low', high: 'high', none: 'none' }, 'nextTo')),
   look(), textLook(),

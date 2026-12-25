@@ -1,0 +1,249 @@
+// The pictures of a file with binary drawings. All are listed once for the document (the BLIP store, MS-ODRAW 2.2.20),
+// and shapes refer to them by their number in that list, counted from 1. The bytes themselves are in the list, or
+// somewhere else in the file, or behind a property of the one shape that shows them.
+import type { Media, Warning } from '../../document/document.ts';
+import { decodeGif } from '../../image/gif.ts';
+import { isBmp, readBmp, readDib } from '../../image/dib.ts';
+import { sniff } from '../../image/sniff.ts';
+import { md5 } from '../../package/crypto/hash.ts';
+import { zlib } from '../../package/deflate.ts';
+import { unzlib } from '../../package/inflate.ts';
+import { fromEmu } from '../../units.ts';
+import { bytes, concat, findRecord, recordAt, records, writeContainer, writeRecord, type OleRecord } from '../records.ts';
+
+const STORE = 0xf001, ENTRY = 0xf007, ENTRY_HEAD = 36, METAFILE_HEAD = 34, UID = 16;
+
+interface Kind {
+  readonly type: string;                   // MIME
+  readonly extension: string;
+  readonly number: number;                 // MSOBLIPTYPE
+  readonly instance: number;               // of the record; 1 more if it has two identifiers
+  readonly wrap?: (data: Uint8Array, bounds: DataView) => Uint8Array; // what the file format has in front of the data
+  readonly unwrap?: (data: Uint8Array) => Uint8Array;
+  readonly metafile?: true;
+}
+
+const KINDS: Readonly<Record<number, Kind>> = {
+  0xf01a: { type: 'image/x-emf', extension: 'emf', number: 2, instance: 0x3d4, metafile: true },
+  0xf01b: { type: 'image/x-wmf', extension: 'wmf', number: 3, instance: 0x216, metafile: true, wrap: withPlaceable, unwrap: withoutPlaceable },
+  0xf01c: { type: 'image/x-pict', extension: 'pict', number: 4, instance: 0x542, metafile: true, wrap: (data) => concat([new Uint8Array(512), data]), unwrap: (data) => (isZero(data, 512) ? data.subarray(512) : data) },
+  0xf01d: { type: 'image/jpeg', extension: 'jpeg', number: 5, instance: 0x46a },
+  0xf01e: { type: 'image/png', extension: 'png', number: 6, instance: 0x6e0 },
+  0xf01f: { type: 'image/bmp', extension: 'bmp', number: 7, instance: 0x7a8, wrap: withFileHeader, unwrap: (data) => (isBmp(data) ? data.subarray(14) : data) },
+  0xf029: { type: 'image/tiff', extension: 'tiff', number: 17, instance: 0x6e4 },
+  0xf02a: { type: 'image/jpeg', extension: 'jpeg', number: 18, instance: 0x46a },
+};
+const SECOND_UID: ReadonlySet<number> = new Set([0x3d5, 0x217, 0x543, 0x46b, 0x6e3, 0x6e1, 0x7a9, 0x6e5]);
+
+const isZero = (data: Uint8Array, length: number): boolean => data.length > length && data.subarray(0, length).every((byte) => byte === 0);
+
+// ---- reading ----
+
+// Collects the pictures that something refers to. What nothing shows is not kept, as in OOXML.
+export class ArtPictures {
+  readonly media: Record<string, Media> = {};
+  readonly #store: readonly OleRecord[];
+  readonly #elsewhere: Uint8Array | undefined;
+  readonly #warn: ((warning: Warning) => void) | undefined;
+  readonly #ids = new Map<number | string, string | undefined>();
+  #count = 0;
+
+  // `group` is the content of the drawing group (the Dgg container); `elsewhere` the stream that offsets in it lead into.
+  constructor(group?: OleRecord, elsewhere?: Uint8Array, warn?: (warning: Warning) => void) {
+    const store = group && (group.type === STORE ? group : findRecord(records(group), STORE));
+    this.#store = store ? records(store) : [];
+    this.#elsewhere = elsewhere;
+    this.#warn = warn;
+  }
+
+  // The id in the document's media of what a property (pib, fillBlip…) refers to: by its number, or with its data.
+  id(picture: number | Uint8Array | undefined): string | undefined {
+    if (picture === undefined || picture === 0) return undefined;
+    if (typeof picture !== 'number') {
+      const record = recordAt(picture, 0);
+      return record && this.add(record);
+    }
+    if (!this.#ids.has(picture)) {
+      const entry = this.#store[picture - 1], blip = entry && blipOf(entry, this.#elsewhere), id = blip && this.add(blip);
+      if (id === undefined && entry) this.#warn?.({ message: `Picture ${picture} could not be read` });
+      this.#ids.set(picture, id);
+    }
+    return this.#ids.get(picture);
+  }
+
+  // A picture's own record, or an entry of the store with the picture in it.
+  add(record: OleRecord): string | undefined {
+    const blip = record.type === ENTRY ? blipOf(record, this.#elsewhere) : record;
+    const medium = blip && readBlip(blip);
+    if (!blip || !medium) return undefined;
+    const uid = Array.from(blip.data.subarray(0, UID), (byte) => byte.toString(16).padStart(2, '0')).join('') + blip.data.length;
+    const known = this.#ids.get(uid);
+    if (known !== undefined) return known;
+    const id = this.put(medium);
+    this.#ids.set(uid, id);
+    return id;
+  }
+
+  // Any other medium that is part of the document.
+  put(medium: Media, name = 'image'): string {
+    const extension = EXTENSIONS.get(medium.type) ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
+    const id = `${name}${++this.#count}.${extension}`;
+    this.media[id] = medium;
+    return id;
+  }
+}
+
+const EXTENSIONS: ReadonlyMap<string, string> = new Map(Object.values(KINDS).map(({ type, extension }) => [type, extension]));
+
+function blipOf(entry: OleRecord, elsewhere: Uint8Array | undefined): OleRecord | undefined {
+  if (entry.type !== ENTRY) return KINDS[entry.type] && entry; // some writers leave the entry out
+  if (entry.data.length < ENTRY_HEAD) return undefined;
+  const inside = recordAt(entry.data, ENTRY_HEAD + entry.data[33]!);
+  if (inside && KINDS[inside.type]) return inside;
+  const offset = new DataView(entry.data.buffer, entry.data.byteOffset).getUint32(28, true);
+  const found = elsewhere && recordAt(elsewhere, offset);
+  return found && KINDS[found.type] ? found : undefined;
+}
+
+function readBlip({ type, instance, data }: OleRecord): Media | undefined {
+  const kind = KINDS[type];
+  if (!kind) return undefined;
+  const start = SECOND_UID.has(instance) ? 2 * UID : UID;
+  let content: Uint8Array;
+  if (kind.metafile) {
+    if (data.length < start + METAFILE_HEAD) return undefined;
+    const head = new DataView(data.buffer, data.byteOffset + start, METAFILE_HEAD);
+    content = data.subarray(start + METAFILE_HEAD, start + METAFILE_HEAD + (head.getUint32(28, true) || data.length));
+    try {
+      if (data[start + 32] === 0) content = unzlib(content, Math.min(head.getUint32(0, true), 1 << 28));
+      content = kind.wrap?.(content, head) ?? content;
+    } catch {
+      return undefined;
+    }
+  } else {
+    content = data.subarray(start + 1);
+    // The record says what the picture was meant to be; now and then it is something else.
+    const found = sniff(content);
+    if (found && found.type !== kind.type) return { type: found.type, data: content.slice() };
+    try {
+      content = kind.wrap?.(content, new DataView(content.buffer, content.byteOffset, content.length)) ?? content;
+    } catch {
+      return undefined;
+    }
+  }
+  return content.length ? { type: kind.type, data: content.slice() } : undefined;
+}
+
+// The header that tells how large a WMF file is meant to be, which documents have in their own way.
+const PLACEABLE = 0x9ac6cdd7;
+function withPlaceable(data: Uint8Array, head: DataView): Uint8Array {
+  if (data.length > 4 && new DataView(data.buffer, data.byteOffset).getUint32(0, true) === PLACEABLE) return data;
+  const [left, top, right, bottom, width] = [4, 8, 12, 16, 20].map((at) => head.getInt32(at, true)) as [number, number, number, number, number];
+  const inches = Math.abs(width) / 914400;
+  if (!inches || right === left || bottom === top) return data;
+  const most = Math.max(Math.abs(left), Math.abs(top), Math.abs(right), Math.abs(bottom)), shrink = Math.max(1, most / 32767);
+  const perInch = Math.max(1, Math.min(65535, Math.round(Math.abs(right - left) / shrink / inches)));
+  const header = bytes('u4 u2 i2 i2 i2 i2 u2 u4', PLACEABLE, 0, left / shrink, top / shrink, right / shrink, bottom / shrink, perInch, 0);
+  let checksum = 0;
+  for (let i = 0; i < 20; i += 2) checksum ^= header[i]! | (header[i + 1]! << 8);
+  return concat([header, bytes('u2', checksum), data]);
+}
+
+function withoutPlaceable(data: Uint8Array): Uint8Array {
+  return data.length > 22 && new DataView(data.buffer, data.byteOffset).getUint32(0, true) === PLACEABLE ? data.subarray(22) : data;
+}
+
+// A bitmap in memory is a .bmp file without its first 14 bytes, which say where the pixels are.
+function withFileHeader(data: Uint8Array): Uint8Array {
+  if (isBmp(data)) return data;
+  return concat([bytes('u2 u4 u4 u4', 0x4d42, data.length + 14, 0, Math.min(data.length, readDib(data).end) + 14), data]);
+}
+
+// The bits of a pattern fill, a picture of 8 × 8 in two colors: 'ff00ff00…', its white pixels, which take the foreground color, as ones.
+export function patternBits(medium: Media | undefined): string | undefined {
+  if (medium?.type !== 'image/bmp' && medium?.type !== 'image/gif') return undefined; // the latter in VML
+  try {
+    const picture = medium.type === 'image/gif' ? decodeGif(medium.data) : readBmp(medium.data);
+    if (picture.width !== 8 || picture.height !== 8) return undefined;
+    const raster = 'decode' in picture ? picture.decode() : picture;
+    if (raster instanceof Uint8Array) return undefined;
+    const { data } = raster;
+    let bits = '';
+    for (let y = 0; y < 8; y++) {
+      let row = 0;
+      for (let x = 0; x < 8; x++) row = row * 2 + (data[(y * 8 + x) * 4]! < 128 ? 0 : 1);
+      bits += row.toString(16).padStart(2, '0');
+    }
+    return bits;
+  } catch {
+    return undefined;
+  }
+}
+
+// ---- writing ----
+
+// Numbers the pictures that are written and makes the store of them.
+export class ArtPictureStore {
+  readonly media: Readonly<Record<string, Media>>; // the document's
+  readonly #numbers = new Map<string, number>();
+  readonly #entries: { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number; uses: number }[] = [];
+
+  constructor(media: Readonly<Record<string, Media>>) {
+    this.media = media;
+  }
+
+  // The number of a medium, for a property; undefined if the format has no such pictures.
+  add(id: string | undefined): number | undefined {
+    if (id === undefined) return undefined;
+    const known = this.#numbers.get(id);
+    if (known !== undefined) {
+      this.#entries[known - 1]!.uses++;
+      return known;
+    }
+    const medium = this.media[id];
+    return medium && this.addMedium(medium, id);
+  }
+
+  addMedium(medium: Media, id?: string): number | undefined {
+    const written = writeBlip(medium);
+    if (!written) return undefined;
+    this.#entries.push({ ...written, uses: 1 });
+    if (id !== undefined) this.#numbers.set(id, this.#entries.length);
+    return this.#entries.length;
+  }
+
+  get size(): number { return this.#entries.length; }
+
+  // The store's entries with the pictures in them, or, if these go into another stream, with their places from `at` on.
+  entries(at?: number): Uint8Array[] {
+    let offset = at ?? 0;
+    return this.#entries.map(({ blip, uid, number, uses }) => {
+      const head = concat([bytes('u1', number, number), uid, bytes('u2 u4 u4 u4 u4', 0xff, blip.length, uses, at === undefined ? 0 : offset, 0)]);
+      offset += blip.length;
+      return writeRecord(ENTRY, at === undefined ? [head, blip] : head, { instance: number, version: 2 });
+    });
+  }
+
+  write(at?: number): { readonly store: Uint8Array | undefined; readonly pictures: Uint8Array } {
+    const entries = this.entries(at);
+    return {
+      store: entries.length ? writeContainer(STORE, entries, entries.length) : undefined,
+      pictures: at === undefined ? new Uint8Array() : concat(this.#entries.map(({ blip }) => blip)),
+    };
+  }
+}
+
+const TYPES: ReadonlyMap<string, readonly [record: number, Kind]> = new Map(Object.entries(KINDS).map(([record, kind]) => [kind.type, [Number(record), kind] as const]).reverse() as [string, [number, Kind]][]);
+const SAME: Readonly<Record<string, string>> = { 'image/emf': 'image/x-emf', 'image/wmf': 'image/x-wmf', 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg', 'image/x-bmp': 'image/bmp', 'image/pict': 'image/x-pict' };
+
+function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number } | undefined {
+  const found = sniff(data), actual = found && TYPES.has(SAME[found.type] ?? found.type) ? found.type : type;
+  const known = TYPES.get(SAME[actual] ?? actual);
+  if (!known) return undefined;
+  const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = md5(content);
+  if (!kind.metafile) return { blip: writeRecord(record, [uid, bytes('u1', 0xff), content], { instance: kind.instance }), uid, number: kind.number };
+  // Its size, in EMU, and the same as its bounds
+  const width = Math.round(((found?.width || 96) / 96) * 72), height = Math.round(((found?.height || 96) / 96) * 72), packed = zlib(content);
+  const head = bytes('u4 i4 i4 i4 i4 i4 i4 u4 u1 u1', content.length, 0, 0, width, height, fromEmu(width), fromEmu(height), packed.length, 0, 0xfe);
+  return { blip: writeRecord(record, [uid, head, packed], { instance: kind.instance }), uid, number: kind.number };
+}

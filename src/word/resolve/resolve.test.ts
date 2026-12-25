@@ -1,0 +1,120 @@
+import { expect, test } from 'vitest';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { paragraph, richText, type Block } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { CellProps, Style, Table, TableProps, WordDocument } from '../model.ts';
+import { resolveNumber, resolveParagraph, resolveRun, resolveTable } from './index.ts';
+
+const style = (type: Style['type'], more: Partial<Style> = {}): Style => ({ type, name: 'x', ...more });
+const documentWith = (styles: WordDocument['styles'], more: Partial<WordDocument> = {}): WordDocument =>
+  createDocument('', { styles, defaults: { character: { size: 10 }, paragraph: {} }, ...more });
+
+// What a run looks like in a paragraph of a document.
+const look = (document: WordDocument, props: CharacterProps, around: ParagraphProps = {}) => resolveRun(document, props, resolveParagraph(document, around));
+
+test('what is nearer to the text wins', () => {
+  const document = documentWith({
+    Normal: style('paragraph', { default: true, character: { size: 11, italic: true }, paragraph: { spaceAfter: 8, align: 'center' } }),
+    Quote: style('paragraph', { basedOn: 'Normal', character: { size: 12 }, paragraph: { align: 'end' } }),
+    Strong: style('character', { character: { bold: true, size: 13 } }),
+  });
+  expect(resolveParagraph(document, {}).props).toMatchObject({ spaceAfter: 8, align: 'center' });
+  expect(resolveParagraph(document, { style: 'Quote', spaceAfter: 2 }).props).toMatchObject({ spaceAfter: 2, align: 'end' });
+  expect(look(document, {}).style).toMatchObject({ size: 11, italic: true });
+  expect(look(document, {}, { style: 'Quote' }).style).toMatchObject({ size: 12, italic: true });
+  expect(look(document, { style: 'Strong' }, { style: 'Quote' }).style).toMatchObject({ size: 13, bold: true, italic: true });
+  expect(look(document, { style: 'Strong', size: 20, bold: false }).style).toMatchObject({ size: 20 });
+  expect(look(document, { style: 'Strong', bold: false }).props.bold).toBe(false);
+});
+
+test('toggles that styles turn on twice are off again', () => {
+  const document = documentWith({
+    Heading: style('paragraph', { character: { bold: true, italic: true } }),
+    Strong: style('character', { character: { bold: true } }),
+  });
+  expect(look(document, { style: 'Strong' }, { style: 'Heading' }).props).toMatchObject({ bold: false, italic: true });
+  expect(look(document, { style: 'Strong', bold: true }, { style: 'Heading' }).props.bold).toBe(true);
+});
+
+test('styles that are based on each other come to an end', () => {
+  const document = documentWith({ A: style('paragraph', { basedOn: 'B', character: { size: 9 } }), B: style('paragraph', { basedOn: 'A', character: { bold: true } }) });
+  expect(look(document, {}, { style: 'A' }).style).toMatchObject({ size: 9, bold: true });
+});
+
+test('the same question gets the same answer', () => {
+  const document = documentWith({}), props = { align: 'center' } as const, own = { bold: true };
+  const resolved = resolveParagraph(document, props);
+  expect(resolveParagraph({ ...document, body: richText('new') }, props)).toBe(resolved);
+  expect(resolveRun(document, own, resolved)).toBe(resolveRun(document, own, resolved));
+});
+
+test('fonts of the theme, and which of them by language', () => {
+  const theme = { ...createDocument().theme, minor: { latin: 'Aptos', eastAsian: '', complex: '', scripts: { Jpan: 'Yu Mincho' } } };
+  const document = documentWith({}, { theme, settings: { ...createDocument().settings, themeLanguages: { eastAsian: 'ja-JP' } } });
+  expect(look(document, { font: { latin: '+mn-lt', eastAsian: '+mn-ea' } }).style.font).toMatchObject({ latin: 'Aptos', eastAsian: 'Yu Mincho' });
+});
+
+test('text without a color of its own is white on black', () => {
+  const document = documentWith({}), dark = { fill: { rgb: '000000' } } as const;
+  expect(look(document, {}).style.fill).not.toEqual(look(document, { shading: dark }).style.fill);
+  expect(look(document, {}, { shading: dark }).style.fill).toEqual(look(document, { shading: dark }).style.fill);
+});
+
+// ---- lists ----
+
+const LISTS: Partial<WordDocument> = {
+  listDefinitions: { d: { levels: [{ format: 'decimal', text: '%1.', paragraph: { indentStart: 36, indentFirst: -18 }, character: { bold: true } }] } }, lists: { a: { definition: 'd' } },
+};
+
+test('the indents of a list come between the style and the paragraph', () => {
+  const document = documentWith({ Item: style('paragraph', { paragraph: { indentStart: 10 } }), Listed: style('paragraph', { paragraph: { list: { id: 'a', level: 0 }, indentStart: 20 } }) }, LISTS);
+  const list = { id: 'a', level: 0 };
+  expect(resolveParagraph(document, { style: 'Item', list }).props).toMatchObject({ indentStart: 36, indentFirst: -18 });
+  expect(resolveParagraph(document, { style: 'Item', list, indentStart: 50 }).props).toMatchObject({ indentStart: 50, indentFirst: -18 });
+  expect(resolveParagraph(document, { style: 'Listed' }).props).toMatchObject({ indentStart: 20, indentFirst: -18 });
+});
+
+test('a number looks like the paragraph mark, with what the level says', () => {
+  const document = documentWith({}, LISTS), resolved = resolveParagraph(document, { list: { id: 'a', level: 0 } });
+  expect(resolveNumber(document, { size: 20, underline: 'single' }, resolved).style).toMatchObject({ size: 20, bold: true });
+});
+
+// ---- tables ----
+
+const cell = (props: CellProps = {}, blocks: Block[] = [paragraph('x')]) => ({ props, content: richText(blocks) });
+const table = (props: TableProps, rows = 3, columns = 3): Table => ({
+  type: 'table', block: true, props, columns: Array.from({ length: columns }, () => 50),
+  rows: Array.from({ length: rows }, () => ({ props: {}, cells: Array.from({ length: columns }, () => cell()) })),
+});
+const line = { style: 'single', width: 1 }, thick = { style: 'thick', width: 2 };
+
+const GRID = style('table', {
+  table: { borders: { top: line, insideHorizontal: line }, rowBandSize: 1, cellMargins: { start: 5 } }, paragraph: { spaceAfter: 0 }, character: { size: 8 },
+  conditions: { firstRow: { character: { bold: true }, cell: { shading: { fill: { rgb: '000000' } } } }, oddRows: { cell: { shading: { fill: { rgb: 'EEEEEE' } } } }, firstColumn: { character: { italic: true } } },
+});
+
+test('a table style with its conditions, where the look of the table asks for them', () => {
+  const document = documentWith({ Grid: GRID });
+  const { rows } = resolveTable(document, table({ style: 'Grid', look: { firstRow: true, firstColumn: true, bandedRows: true } }));
+  const fills = rows.map((row) => row.cells.map((each) => each.props.shading?.fill));
+  expect(fills).toEqual([Array(3).fill({ rgb: '000000' }), Array(3).fill({ rgb: 'EEEEEE' }), Array(3).fill(undefined)]);
+  const first = resolveParagraph(document, {}, rows[0]!.cells[0]!.place), other = resolveParagraph(document, {}, rows[1]!.cells[1]!.place);
+  expect(resolveRun(document, {}, first).style).toMatchObject({ size: 8, bold: true, italic: true });
+  expect(resolveRun(document, {}, other).props).not.toHaveProperty('bold', true);
+  expect(first.props.spaceAfter).toBe(0);
+  // White on the black of the first row.
+  expect(resolveRun(document, {}, first).style.fill).not.toEqual(resolveRun(document, {}, other).style.fill);
+});
+
+test('lines between cells and around the table, and those of a cell over both', () => {
+  const document = documentWith({ Grid: GRID }), plain = table({ style: 'Grid' }, 2, 1);
+  const own: Table = { ...plain, rows: [plain.rows[0]!, { props: {}, cells: [cell({ borders: { bottom: thick } })] }] };
+  const [first, second] = resolveTable(document, own).rows.map((row) => row.cells[0]!.props.borders);
+  expect(first).toMatchObject({ top: line, bottom: line });
+  expect(second).toMatchObject({ top: line, bottom: thick });
+});
+
+test('margins of the table count for cells that have none', () => {
+  const document = documentWith({ Grid: GRID }), own = table({ style: 'Grid', cellMargins: { end: 7 } }, 1, 1);
+  expect(resolveTable(document, own).rows[0]!.cells[0]!.props.margins).toMatchObject({ start: 5, end: 7 });
+});

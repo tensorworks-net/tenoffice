@@ -1,0 +1,67 @@
+// Reads documents, writes them as .doc and reads that again: `./dev node test/doc-write.corpus.ts [part of a path]
+// [--format docx] [--out <dir>] [--every <n>] [--show]`. Says how many came back the same and where the others first differ.
+// With --out the written files are kept, for LibreOffice to look at.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { DocumentError } from '../src/core/error.ts';
+import { doc } from '../src/word/doc/index.ts';
+import { docx } from '../src/word/docx/index.ts';
+import type { WordDocument } from '../src/word/model.ts';
+import { corpus } from '../tools/documents.ts';
+import { LAB } from '../tools/corpus/source.ts';
+import { outline } from './word-outline.ts';
+
+const { values: { out, every = '1', format: wantedFormat = 'doc', show }, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' }, format: { type: 'string' }, show: { type: 'boolean' } },
+});
+const documents = (await corpus()).filter(({ format, path, copies = [] }) => (format === wantedFormat || (wantedFormat === 'doc' && format === 'dot')) && [path, ...copies].some((name) => name.includes(wanted)))
+  .filter((_, index) => index % Number(every) === 0);
+if (out) mkdirSync(out, { recursive: true });
+
+const counts = { files: 0, same: 0, sameText: 0, different: 0, refused: 0, crashed: 0 };
+const problems = new Map<string, { count: number; example: string }>();
+const note = (problem: string, example: string): void => {
+  const known = problems.get(problem);
+  if (known) { known.count++; if (known.count <= 4) known.example += `\n    ${example}`; }
+  else problems.set(problem, { count: 1, example });
+};
+// The first lines that differ.
+const difference = (a: string, b: string): string => {
+  const left = a.split('\n'), right = b.split('\n'), at = left.findIndex((line, i) => line !== right[i]);
+  const from = [...(left[at] ?? '')].findIndex((character, i) => character !== (right[at] ?? '')[i]), begin = Math.max(0, from - 40);
+  return `${(left[at] ?? '').slice(begin, begin + 130)}\n      → ${(right[at] ?? '').slice(begin, begin + 130)}`;
+};
+const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":');
+// Every file has the default styles and a list of Word's own, whether the document says something about them or not.
+const withoutNew = (after: string, before: string): string => {
+  const had = new Set(before.split('\n').flatMap((line) => /^-- style \S+/.exec(line)?.[0] ?? []));
+  return (before.includes('"latentStyles"') ? after : after.replace(/,"latentStyles":"(?:[^"\\]|\\.)*"/, '')).split('\n').filter((line) => { const style = /^-- style \S+/.exec(line)?.[0]; return !style || had.has(style) || !line.includes('"default":true'); }).join('\n');
+};
+
+for (const { path, sha256, password } of documents) {
+  counts.files++;
+  try {
+    const first: WordDocument = await (wantedFormat === 'docx' ? docx : doc).read!(readFileSync(join(LAB, 'corpus', path)), password === undefined ? {} : { password });
+    const written = await doc.write!(first);
+    if (out) writeFileSync(join(out, `${sha256.slice(0, 12)}.doc`), written);
+    const second = await doc.read!(written, { onWarning: ({ message }) => note(`written: ${message.replace(/\d+/g, '#')}`, path) });
+    const before = numbered(outline(first)), after = withoutNew(numbered(outline(second)), before), sameText = outline(first, { props: false }) === outline(second, { props: false });
+    if (show) console.log(`==== ${path}\n---- before\n${before}\n---- after\n${after}`);
+    if (sameText) counts.sameText++;
+    if (before === after) counts.same++;
+    else {
+      counts.different++;
+      if (sameText) note(`differs: ${difference(before, after).replace(/\d+(\.\d+)?/g, '#').slice(0, 90)}`, `${path}\n      ${difference(before, after)}`);
+      else note('differs in the text', `${path}\n      ${difference(outline(first, { props: false }), outline(second, { props: false }))}`);
+    }
+  } catch (error) {
+    if (error instanceof DocumentError) counts.refused++;
+    else {
+      counts.crashed++;
+      note(String((error as Error).stack?.split('\n').slice(0, 4).map((line) => line.trim().replace(/file:.*repo\//, '')).join(' ')), path);
+    }
+  }
+}
+console.log(counts);
+for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 40)) console.log(`${count} × ${problem}\n    ${example}`);

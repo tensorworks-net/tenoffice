@@ -1,0 +1,298 @@
+// What a slide's animations have made of its shapes at a moment, as data: where each has been moved to, how much of it
+// can be seen, in which colors. scene.ts paints it.
+import type { Color } from '../../core/color.ts';
+import type { PathData } from '../../core/paint/scene.ts';
+import type { Presentation, Slide, TimeNode, TimeTarget, TimeValue } from '../model.ts';
+import { MASKS, wheel, without, type Mask } from './masks.ts';
+import { parseFormula } from './formula.ts';
+import { alongMotion } from './motion.ts';
+import { actsAt, behaviorsOf, type Act, type Moment, type Pieces } from './timeline.ts';
+
+export interface Look {
+  readonly visible: boolean;
+  readonly opacity: number;
+  readonly x: number;                      // moved by, in points
+  readonly y: number;
+  readonly scaleX: number;                 // about its middle, along its own sides; negative: turned over
+  readonly scaleY: number;
+  readonly rotation: number;               // degrees clockwise, on top of its own
+  readonly masks: readonly PathData[];     // what can be seen of it, in a unit square that stands for the box of what is painted
+  readonly slide?: readonly [x: number, y: number]; // moved inside its box by shares of it: what leaves it is cut off
+  readonly fill?: ColorShift;
+  readonly line?: ColorShift;
+  readonly text?: ColorShift;
+  readonly font?: FontShift;
+}
+// A color on the way from what it was.
+export interface ColorShift {
+  readonly from?: Color;                   // absent: the thing's own
+  readonly to?: Color;
+  readonly by?: readonly [number, number, number]; // instead of `to`: added to red, green and blue, or hue, saturation and lightness
+  readonly space?: 'rgb' | 'hsl';
+  readonly direction?: 'clockwise' | 'counterclockwise';
+  readonly share: number;
+}
+export interface FontShift {
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly underline?: boolean;
+  readonly family?: string;
+}
+
+export interface ShapeState extends Look {
+  readonly background?: Look;              // the shape without its text
+  readonly paragraphs?: Readonly<Record<number, Look>>;
+  readonly letters?: readonly { readonly from: number; readonly to: number; readonly look: Look }[]; // by offsets in the shape's text
+  readonly parts?: Readonly<Record<string, Look>>; // of diagrams by the point, of charts by 'series', 'category' or 'series,category', each a number
+}
+export interface SlideState {
+  readonly shapes: Readonly<Record<string, ShapeState>>; // those that are not as they lie on the slide
+  readonly media: Readonly<Record<string, { readonly playing: boolean; readonly at: number }>>; // seconds into the film or sound
+}
+
+// Middle and size of a thing in points: what formulas such as '#ppt_h/2' ask for.
+export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface StateOptions {
+  readonly boxOf: (target: TimeTarget) => Box | undefined;
+  readonly pieces?: Pieces;
+}
+
+export const AT_REST: Look = { visible: true, opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, masks: [] };
+
+type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
+
+export function stateAt(presentation: Presentation, slide: Slide, moment: Moment, { boxOf, pieces }: StateOptions): SlideState {
+  const drafts = new Map<string, { readonly target: TimeTarget; readonly look: Draft }>(), media: Record<string, { playing: boolean; at: number }> = {};
+  const draftOf = (target: TimeTarget): Draft => {
+    const key = keyOf(target);
+    let found = drafts.get(key);
+    if (!found) drafts.set(key, found = { target, look: { ...AT_REST } });
+    return found.look;
+  };
+  for (const target of enteringOf(slide)) for (const one of eachOf(target)) draftOf(one).visible = false;
+  for (const act of actsAt(slide.timing, moment, pieces)) {
+    const { target, node } = act;
+    if (target?.shape === undefined) continue;
+    if (node.type === 'command') { const { shape } = target; media[shape] = played(media[shape], node.command?.text ?? '', act.since); continue; }
+    for (const one of eachOf(target)) {
+      const box = boxOf(one) ?? { x: 0, y: 0, width: 0, height: 0 };
+      apply(act, draftOf(one), box, presentation);
+    }
+  }
+  const shapes: Record<string, ShapeState> = {};
+  for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
+    const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;
+    shapes[target.shape!] = placed(shapes[target.shape!] ?? AT_REST, target, done);
+  }
+  return { shapes, media };
+}
+
+// ---- targets ----
+
+export const partKey = ({ part }: TimeTarget): string | undefined =>
+  (part && ('diagram' in part ? part.diagram : 'shape' in part ? part.shape : [part.series ?? '', part.category ?? ''].filter((of) => of !== '').join(',') || part.step || 'all'));
+const keyOf = (target: TimeTarget): string => [target.shape, target.background && 'background', target.paragraphs, target.characters?.join('–'), partKey(target)].join('|');
+
+// Paragraphs are looked at one by one.
+function eachOf(target: TimeTarget): readonly TimeTarget[] {
+  if (!target.paragraphs || target.characters) return [target];
+  const [first, last] = target.paragraphs, count = Math.min(1000, Math.max(0, last - first) + 1);
+  return Array.from({ length: count }, (_, i) => ({ ...target, paragraphs: [first + i, first + i] as const }));
+}
+
+function placed(state: ShapeState, target: TimeTarget, look: Look): ShapeState {
+  const part = partKey(target);
+  if (part !== undefined) return { ...state, parts: { ...state.parts, [part]: look } };
+  if (target.characters) return { ...state, letters: [...state.letters ?? [], { from: target.characters[0], to: target.characters[1], look }] };
+  if (target.paragraphs) return { ...state, paragraphs: { ...state.paragraphs, [target.paragraphs[0]]: look } };
+  return target.background ? { ...state, background: look } : { ...state, ...look };
+}
+
+// What is not there until it is shown: whatever is made visible before anything hides it.
+const entering = new WeakMap<object, readonly TimeTarget[]>();
+function enteringOf({ timing }: Slide): readonly TimeTarget[] {
+  if (!timing) return [];
+  let known = entering.get(timing);
+  if (!known) {
+    const first = new Map<string, TimeTarget | undefined>();
+    for (const { type, attribute, target, to } of behaviorsOf(timing)) {
+      if (type !== 'set' || !target || !attribute?.includes('style.visibility')) continue;
+      const key = keyOf(target);
+      if (!first.has(key)) first.set(key, to === 'visible' ? target : undefined);
+    }
+    entering.set(timing, known = [...first.values()].filter((target) => target !== undefined));
+  }
+  return known;
+}
+
+// ---- what behaviors do ----
+
+function apply(act: Act, look: Draft, box: Box, presentation: Presentation): void {
+  const { node, share } = act;
+  switch (node.type) {
+    case 'set': return node.to === undefined ? undefined : setAll(node, node.to, look, box, presentation);
+    case 'animate': {
+      const value = keyframed(node, share, look, box, presentation);
+      return value === undefined ? undefined : setAll(node, value, look, box, presentation);
+    }
+    case 'motion': {
+      const { path, from, to, by } = node, along = path === undefined ? undefined : alongMotion(path, share);
+      const [x, y] = along ?? between(pointOf(from) ?? [0, 0], pointOf(to) ?? pointOf(by) ?? [0, 0], share);
+      look.path = [x * presentation.width, y * presentation.height];
+      return;
+    }
+    case 'rotate': {
+      const { from, to, by } = node;
+      if (typeof by === 'number') look.rotation += (typeof from === 'number' ? from : 0) + by * share;
+      else if (typeof to === 'number') look.rotation = (typeof from === 'number' ? from : 0) * (1 - share) + to * share;
+      return;
+    }
+    case 'scale': {
+      const { from, to, by } = node, end = pointOf(to) ?? pointOf(by) ?? [1, 1], [x, y] = between(pointOf(from) ?? [1, 1], end, share);
+      look.scaleX *= x;
+      look.scaleY *= y;
+      return;
+    }
+    case 'color': {
+      const { from, to, by, colorSpace, direction } = node, start = colorOf(from), end = colorOf(to);
+      if (!end && !(typeof by === 'object' && 'channels' in by)) return;
+      shiftColor(node.attribute, look, {
+        share, ...(start && { from: start }), ...(end && { to: end }), ...(typeof by === 'object' && 'channels' in by && { by: by.channels }),
+        ...(colorSpace && { space: colorSpace }), ...(direction && { direction }),
+      });
+      return;
+    }
+    case 'effect': return filterBy(node, share, look);
+    default:
+  }
+}
+
+const between = (from: readonly [number, number], to: readonly [number, number], share: number): [number, number] => [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+const pointOf = (value: TimeValue | undefined): readonly [number, number] | undefined => (typeof value === 'object' && 'x' in value ? [value.x, value.y] : undefined);
+const colorOf = (value: TimeValue | undefined): Color | undefined => (typeof value === 'object' && 'color' in value ? value.color
+  : typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? { rgb: value.slice(1).toUpperCase() } : undefined);
+
+const COLORED: Readonly<Record<string, readonly ('fill' | 'line' | 'text')[]>> = {
+  fillcolor: ['fill'], 'fill.color': ['fill'], 'stroke.color': ['line'], 'style.color': ['text'], ppt_c: ['text', 'fill', 'line'],
+};
+function shiftColor(attributes: readonly string[] | undefined, look: Draft, shift: ColorShift): void {
+  for (const attribute of attributes ?? []) for (const kind of COLORED[attribute.toLowerCase()] ?? []) look[kind] = shift;
+}
+
+// ---- values of attributes ----
+
+// The attributes that are numbers: the thing as it is now, and what is made of a new one. Places and sizes are shares of the slide.
+type Base = Readonly<Record<'x' | 'y' | 'width' | 'height', number>>;
+const NUMBERS: Readonly<Record<string, { readonly get: (look: Draft, base: Base) => number; readonly set: (look: Draft, value: number, base: Base, slide: Presentation) => void }>> = {
+  ppt_x: { get: (look, base) => look.center?.x ?? base.x, set: (look, value, base, { width }) => { look.center = { ...look.center, x: value }; look.x = (value - base.x) * width; } },
+  ppt_y: { get: (look, base) => look.center?.y ?? base.y, set: (look, value, base, { height }) => { look.center = { ...look.center, y: value }; look.y = (value - base.y) * height; } },
+  ppt_w: { get: ({ scaleX }, base) => scaleX * base.width, set: (look, value, base) => { look.scaleX = base.width ? value / base.width : 1; } },
+  ppt_h: { get: ({ scaleY }, base) => scaleY * base.height, set: (look, value, base) => { look.scaleY = base.height ? value / base.height : 1; } },
+  ppt_r: { get: ({ rotation }) => rotation, set: (look, value) => { look.rotation = value; } },
+  scalex: { get: ({ scaleX }) => scaleX, set: (look, value) => { look.scaleX = value; } },
+  scaley: { get: ({ scaleY }) => scaleY, set: (look, value) => { look.scaleY = value; } },
+  'style.opacity': { get: ({ opacity }) => opacity, set: (look, value) => { look.opacity = Math.min(1, Math.max(0, value)); } },
+  'style.fontsize': { get: ({ scaleY }) => scaleY, set: (look, value) => { look.scaleX = look.scaleY = value; } }, // a share of its own
+};
+const ALIASES: Readonly<Record<string, string>> = { r: 'ppt_r', 'style.rotation': 'ppt_r' };
+const numberFor = (attribute: string) => NUMBERS[ALIASES[attribute.toLowerCase()] ?? attribute.toLowerCase()];
+
+const WORDS: Readonly<Record<string, (look: Draft, value: string) => void>> = {
+  'style.visibility': (look, value) => { look.visible = value !== 'hidden'; },
+  'style.fontweight': (look, value) => { look.font = { ...look.font, bold: value === 'bold' }; },
+  'style.fontstyle': (look, value) => { look.font = { ...look.font, italic: value === 'italic' }; },
+  'style.textdecorationunderline': (look, value) => { look.font = { ...look.font, underline: value === 'true' || value === '1' }; },
+  'style.fontfamily': (look, value) => { look.font = { ...look.font, family: value }; },
+};
+
+function setAll(node: TimeNode, value: TimeValue, look: Draft, box: Box, presentation: Presentation): void {
+  const color = colorOf(value);
+  if (color) return shiftColor(node.attribute, look, { to: color, share: 1 });
+  for (const attribute of node.attribute ?? []) {
+    const word = WORDS[attribute.toLowerCase()], number = numberFor(attribute);
+    if (word) word(look, String(value));
+    if (!number || typeof value === 'object') continue;
+    const amount = typeof value === 'string' ? evaluate(value, look, box, presentation) : Number(value);
+    if (amount !== undefined && Number.isFinite(amount)) number.set(look, amount, baseOf(box, presentation), presentation);
+  }
+}
+
+const baseOf = ({ x, y, width, height }: Box, slide: Presentation): Base => ({ x: (x + width / 2) / slide.width, y: (y + height / 2) / slide.height, width: width / slide.width, height: height / slide.height });
+
+function evaluate(text: string, look: Draft, box: Box, presentation: Presentation, $ = 0): number | undefined {
+  const base = baseOf(box, presentation), rest: Draft = { ...AT_REST };
+  let known = true;
+  const value = parseFormula(text)?.((name) => {
+    if (name === '$') return $;
+    const own = name.startsWith('#'), number = numberFor(own ? name.slice(1) : name);
+    if (!number) known = false;
+    return number?.get(own ? rest : look, base) ?? 0;
+  });
+  return known ? value : undefined;
+}
+
+// The value of an `animate` on its way.
+function keyframed(node: TimeNode, share: number, look: Draft, box: Box, presentation: Presentation): TimeValue | undefined {
+  const { from, to, by, steps = 'linear' } = node, attribute = node.attribute?.[0] ?? '';
+  const now = (): number => numberFor(attribute)?.get(look, baseOf(box, presentation)) ?? 0;
+  const amount = (value: TimeValue | undefined): number | undefined => (typeof value === 'number' ? value : typeof value === 'string' ? evaluate(value, look, box, presentation) : undefined);
+  let frames = node.keyframes ?? [];
+  if (!frames.length) {
+    const start = from ?? now(), offset = amount(by);
+    const end = to ?? (offset === undefined ? undefined : (amount(start) ?? 0) + offset);
+    if (end === undefined) return undefined;
+    frames = [{ at: 0, value: start }, { at: 1, value: end }];
+  }
+  let index = frames.findLastIndex(({ at }) => at !== 'indefinite' && at <= share + 1e-9);
+  if (index < 0) return undefined;
+  if (index === frames.length - 1 && index > 0 && frames[index - 1]!.formula && !frames[index]!.formula) index--; // the formula holds up to the end
+  const { at, value, formula } = frames[index]!, next = frames[index + 1], a = amount(value), b = next && amount(next.value);
+  const until = next && next.at !== 'indefinite' ? next.at : 1, start = at === 'indefinite' ? 0 : at;
+  const smooth = steps !== 'discrete' && a !== undefined && b !== undefined && until > start;
+  const own = smooth ? a + ((b - a) * (share - start)) / (until - start) : a;
+  if (formula !== undefined) return evaluate(formula, look, box, presentation, own ?? 0) ?? own ?? value;
+  return own ?? value;
+}
+
+// ---- filters ----
+
+const FILTERS: Readonly<Record<string, Mask>> = {
+  'blinds(horizontal)': MASKS.blindsHorizontal, 'blinds(vertical)': MASKS.blindsVertical, 'box(in)': MASKS.boxIn, 'box(out)': MASKS.boxOut,
+  'checkerboard(across)': MASKS.checkerAcross, 'checkerboard(down)': MASKS.checkerDown, 'circle(in)': MASKS.circleIn, 'circle(out)': MASKS.circleOut,
+  'diamond(in)': MASKS.diamondIn, 'diamond(out)': MASKS.diamondOut, 'plus(in)': MASKS.plusIn, 'plus(out)': MASKS.plusOut, dissolve: MASKS.dissolve, wedge: MASKS.wedge,
+  'barn(inVertical)': MASKS.barnInVertical, 'barn(inHorizontal)': MASKS.barnInHorizontal, 'barn(outVertical)': MASKS.barnOutVertical, 'barn(outHorizontal)': MASKS.barnOutHorizontal,
+  'randombar(horizontal)': MASKS.barsHorizontal, 'randombar(vertical)': MASKS.barsVertical,
+  'strips(downLeft)': MASKS.stripsLeftDown, 'strips(upLeft)': MASKS.stripsLeftUp, 'strips(downRight)': MASKS.stripsRightDown, 'strips(upRight)': MASKS.stripsRightUp,
+  'wipe(left)': MASKS.fromLeft, 'wipe(right)': MASKS.fromRight, 'wipe(up)': MASKS.fromTop, 'wipe(down)': MASKS.fromBottom,
+};
+const BY_NAME = new Map(Object.entries(FILTERS).flatMap(([name, mask]) => [[name.toLowerCase(), mask], [name.toLowerCase().replace(/\(.*/, ''), mask]] as const).reverse());
+const SLIDES: Readonly<Record<string, readonly [number, number]>> = { fromtop: [0, -1], frombottom: [0, 1], fromleft: [-1, 0], fromright: [1, 0] };
+
+// 'wipe(left);fade': the first one known.
+function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share: number, look: Draft): void {
+  const there = transition === 'out' ? 1 - share : share;
+  for (const name of effect.toLowerCase().replaceAll('randombars', 'randombar').split(';').map((part) => part.trim())) {
+    const [, kind = name, option = ''] = /^(\w+)\s*\(\s*([^)]*?)\s*\)$/.exec(name) ?? [];
+    if (kind === 'fade') { look.opacity *= there; return; }
+    if (kind === 'image') { look.opacity *= Number(/opacity:\s*([\d.]+)/.exec(settings ?? '')?.[1] ?? 1) || 0; return; }
+    if (kind === 'slide') { const [x, y] = SLIDES[option] ?? [0, 1]; look.slide = [x * (1 - there), y * (1 - there)]; return; }
+    const mask = kind === 'wheel' ? wheel(Math.min(32, Math.max(1, Number(option) || 1))) : BY_NAME.get(name.replaceAll(' ', '')) ?? BY_NAME.get(kind);
+    if (!mask) continue;
+    look.masks = [...look.masks, transition === 'out' ? without(mask(share)) : mask(share)];
+    return;
+  }
+}
+
+// ---- films and sounds ----
+
+function played(now: { playing: boolean; at: number } | undefined, command: string, since: number): { playing: boolean; at: number } {
+  const [, name = command, from = ''] = /^(\w+)\(?([\d.]*)/.exec(command) ?? [], before = now ?? { playing: false, at: 0 };
+  switch (name) {
+    case 'playFrom': return { playing: true, at: (Number(from) || 0) + since };
+    case 'play': case 'resume': return { playing: true, at: before.at + since };
+    case 'pause': return { playing: false, at: Math.max(0, before.at - since) }; // it stood still from then on
+    case 'togglePause': return before.playing ? { playing: false, at: Math.max(0, before.at - since) } : { playing: true, at: before.at + since };
+    case 'stop': return { playing: false, at: 0 };
+    default: return before;
+  }
+}

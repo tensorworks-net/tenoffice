@@ -26,11 +26,15 @@ export interface Filled {
   readonly end: number;                   // where the last piece ends, spaces at the end of the line not counted
   readonly next: Cursor;
   readonly ends?: 'paragraph' | 'line' | 'page' | 'column';
+  readonly squeezed?: true;               // its spaces have to give way for the last word
 }
 
-// A twentieth of a point is as fine as Word measures.
-export const TOLERANCE = 0.05;
+// For what is lost in adding up.
+export const TOLERANCE = 0.02;
 const DEFAULT_TAB = 36;
+// Justified lines take in one more word if their spaces become no more than a quarter narrower for it, and without the word
+// they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word.
+const MOST_SQUEEZED = 0.25, PREFER_SQUEEZED = 1.9;
 const HANGS = /^[、。，．､｡,.]$/;         // punctuation that may stand in the margin
 
 export interface FillOptions {
@@ -40,6 +44,9 @@ export interface FillOptions {
   readonly first: boolean;                // of the paragraph's lines
   readonly mayFail: boolean;              // there are other places to try before a word is divided
 }
+
+// Where a tab leads: the stop, and where the text after it has to end if that is not where the line does.
+interface NextTab { readonly x: number; readonly stop: TabStop; readonly end?: number }
 
 export class Filler {
   private readonly paragraph: LayoutParagraph;
@@ -63,24 +70,28 @@ export class Filler {
   }
 
   fill(from: Cursor, options: FillOptions): Filled {
-    const { pieces, shown } = this.analysis, { start, limit, mayFail } = options;
+    const { pieces, shown } = this.analysis, { start, mayFail } = options;
     const placed: Placed[] = [];
-    let x = start;
+    let x = start, { limit } = options, squeezed = false;
     for (let index = from.index; index < pieces.length; index++) {
       const piece = index === from.index && from.rest ? from.rest : pieces[index]!, { item } = piece;
       if (item.kind === 'break') {
         placed.push({ piece, index, x, width: 0 });
-        return { placed, end: endOf(placed, start), next: { index: index + 1 }, ends: breakKind(this.analysis.text[piece.start]!)! };
+        return { placed, end: endOf(placed, start), next: { index: index + 1 },
+          ends: breakKind(this.analysis.text[piece.start]!)! };
       }
       if (item.kind === 'tab') {
-        const tab = this.nextTab(x, index, options);
+        // One that leads past the end goes on the next line, but for the first of a line, which has to go somewhere.
+        const tab = this.nextTab(x, index, options) ?? (placed.length ? undefined : { x: Math.max(x, limit), stop: { at: limit } });
         if (!tab) return { placed, end: endOf(placed, start), next: { index } };
         placed.push({ piece, index, x, width: tab.x - x, tab: tab.stop });
         x = tab.x;
+        limit = Math.max(options.limit, tab.end ?? 0);        // what ends or is centered at a stop may go beyond the indent
         continue;
       }
       const previous = placed.at(-1)?.piece;
       const width = piece.width + (previous?.item === item ? piece.join : 0);
+      if (previous) x += piece.gap;
       if (piece.space || item.kind === 'mark' || x + width <= limit + TOLERANCE) {
         placed.push({ piece, index, x, width });
         x += width;
@@ -90,35 +101,79 @@ export class Filler {
         placed.push({ piece, index, x, width });
         return { placed, end: x, next: { index: index + 1 }, ...(index + 1 === pieces.length && { ends: 'paragraph' as const }) };
       }
-      return this.breakLine(placed, piece, index, x, limit, start, mayFail);
+      const taken = squeezed ? undefined : this.squeeze(placed, index, x, limit, start);
+      if (taken !== undefined) {
+        squeezed = true;
+        limit = taken;
+        index--;
+        if (previous) x -= piece.gap;
+        continue;
+      }
+      return { ...this.breakLine(placed, piece, index, x, limit, start, mayFail), ...(squeezed && { squeezed }) };
     }
     return { placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' };
   }
 
+  // Where the text ends if a justified line takes in the word that does not fit, or undefined if it had better not.
+  private squeeze(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
+    const { compatibility, align } = this.paragraph, { pieces, text } = this.analysis;
+    if (!compatibility?.shrinkSpaces || (align !== 'justify' && align !== 'justifyLow')) return undefined;
+    let end = x, after = index;
+    do {
+      end += pieces[after]!.width + (after > index ? pieces[after]!.gap + pieces[after]!.join
+        : pieces[after - 1]?.item === pieces[after]!.item ? pieces[after]!.join : 0);
+      after++;
+    } while (after < pieces.length && !pieces[after]!.breakBefore && !pieces[after]!.space && pieces[after]!.item.kind !== 'break'
+      && pieces[after]!.item.kind !== 'tab');
+    if (text[pieces[after - 1]!.end - 1] === '\u00ad') return undefined;
+    while (after < pieces.length && (pieces[after]!.space || pieces[after]!.item.kind === 'mark')) after++;
+    if (after === pieces.length || pieces[after]!.item.kind === 'break') return undefined;     // such a line is not justified
+
+    let word = pieces[index]!.breakBefore ? placed.length : placed.length - 1;
+    while (word > 0 && word < placed.length && !placed[word]!.piece.breakBefore) word--;
+    if (word <= 0) return undefined;
+    let spaces = 0, last = 0;
+    for (const { piece, width } of placed.slice(0, word)) {
+      if (piece.item.eastAsian || piece.item.kind === 'tab') return undefined;
+      last = piece.space ? width : 0;
+      spaces += last;
+    }
+    const without = limit - endOf(placed.slice(0, word), start), narrower = (end - limit) / spaces,
+      wider = without / (spaces - last);
+    return narrower <= MOST_SQUEEZED && wider >= PREFER_SQUEEZED * narrower ? end : undefined;
+  }
+
   // The piece does not fit after what is placed. Where the line ends instead.
-  private breakLine(placed: Placed[], piece: Piece, index: number, x: number, limit: number, start: number, mayFail: boolean): Filled {
-    const done = (count: number, next: Cursor): Filled => ({ placed: placed.slice(0, count), end: endOf(placed.slice(0, count), start), next });
+  private breakLine(placed: Placed[], piece: Piece, index: number, x: number, limit: number, start: number,
+    mayFail: boolean): Filled {
+    const done = (count: number, next: Cursor): Filled =>
+      ({ placed: placed.slice(0, count), end: endOf(placed.slice(0, count), start), next });
     const hyphenated = this.hyphenate(piece, x, limit);
     if (hyphenated) {
       const width = hyphenated.width + this.hyphenWidth(piece.item);
-      return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width, next: { index, rest: this.part(piece, hyphenated.end, piece.end) } };
+      return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width,
+        next: { index, rest: this.part(piece, hyphenated.end, piece.end) } };
     }
-    if (piece.breakBefore && placed.length && !this.softHyphenPasses(placed, placed.length, limit)) return this.endWithHyphen(done(placed.length, { index }));
+    if (piece.breakBefore && placed.length && !this.softHyphenPasses(placed, placed.length, limit))
+      return this.endWithHyphen(done(placed.length, { index }));
     for (let i = placed.length - 1; i > 0; i--) {
-      if (placed[i]!.piece.breakBefore && !this.softHyphenPasses(placed, i, limit)) return this.endWithHyphen(done(i, { index: placed[i]!.index }));
+      if (placed[i]!.piece.breakBefore && !this.softHyphenPasses(placed, i, limit))
+        return this.endWithHyphen(done(i, { index: placed[i]!.index }));
     }
     if (mayFail) return { placed: [], end: start, next: { index: placed[0]?.index ?? index } };
     // No place to break: as many letters as there is room for, and at least one.
-    const split = piece.item.kind === 'text' && piece.item.shows === undefined ? this.divide(piece, limit - x, !placed.some((p) => p.width > 0)) : undefined;
+    const after = { next: { index: index + 1 }, ...(index + 1 === this.analysis.pieces.length && { ends: 'paragraph' as const }) };
+    const split = piece.item.kind === 'text' && piece.item.shows === undefined
+      ? this.divide(piece, limit - x, !placed.some((p) => p.width > 0)) : undefined;
     if (split) {
       const width = split.width;
       placed.push({ piece: split, index, x, width });
-      return { placed, end: x + width, next: split.end < piece.end ? { index, rest: this.part(piece, split.end, piece.end) } : { index: index + 1 } };
+      if (split.end < piece.end) return { placed, end: x + width, next: { index, rest: this.part(piece, split.end, piece.end) } };
+      return { placed, end: x + width, ...after };
     }
     if (placed.some((p) => p.width > 0)) return done(placed.length, { index });
     placed.push({ piece, index, x, width: piece.width });
-    const last = index + 1 === this.analysis.pieces.length;
-    return { placed, end: x + piece.width, next: { index: index + 1 }, ...(last && { ends: 'paragraph' as const }) };
+    return { placed, end: x + piece.width, ...after };
   }
 
   // ---- hyphens ----
@@ -129,7 +184,8 @@ export class Filler {
     return width;
   }
 
-  private endsWithSoftHyphen = ({ piece }: Placed): boolean => piece.item.kind === 'text' && this.analysis.text[piece.end - 1] === '\u00ad';
+  private endsWithSoftHyphen = ({ piece }: Placed): boolean =>
+    piece.item.kind === 'text' && this.analysis.text[piece.end - 1] === '\u00ad';
 
   // Whether ending the line after an optional hyphen would make it too long, for then the hyphen shows.
   private softHyphenPasses(placed: readonly Placed[], count: number, limit: number): boolean {
@@ -161,7 +217,8 @@ export class Filler {
   // ---- parts of words ----
 
   private part(piece: Piece, start: number, end: number): Piece {
-    return { ...piece, start, end, join: 0, breakBefore: start === piece.start && piece.breakBefore, width: this.analysis.measure(piece.item, start, end) };
+    return { ...piece, start, end, join: 0, breakBefore: start === piece.start && piece.breakBefore,
+      width: this.analysis.measure(piece.item, start, end) };
   }
 
   // The longest beginning of a piece that fits into a width. `force`: one letter, though it does not.
@@ -182,14 +239,18 @@ export class Filler {
   // ---- tabs ----
 
   // Where the text after a tab at `x` goes, or undefined if that is on the next line.
-  private nextTab(x: number, index: number, { limit, edge, first }: FillOptions): { readonly x: number; readonly stop: TabStop } | undefined {
+  private nextTab(x: number, index: number, { limit, edge, first }: FillOptions): NextTab | undefined {
     const { inline } = this.analysis.pieces[index]!.item;
     const stop = 'tab' in inline ? inline.tab : this.stopAfter(x, first);
     const align = stop.align ?? 'start';
-    if (align === 'start') return stop.at > Math.max(limit, edge) + TOLERANCE ? undefined : { x: Math.max(x, stop.at), stop };
+    const { compatibility, tabs } = this.paragraph;
+    if (align === 'start' && stop.at > edge && compatibility?.tabsPastMargin && tabs?.includes(stop))
+      return { x: stop.at, stop, end: stop.at + this.widthAfter(index + 1, false) };
+    if (align === 'start') return stop.at > Math.max(limit, edge) + TOLERANCE ? undefined
+      : { x: Math.max(x, stop.at), stop, ...(stop.at > limit && { end: edge }) };
     const before = this.widthAfter(index + 1, align === 'decimal');
-    const place = align === 'center' ? Math.min(stop.at - before / 2, Math.max(limit, edge) - before) : stop.at - before;
-    return { x: Math.max(x, place), stop };
+    const place = align === 'center' ? Math.min(stop.at - before / 2, Math.max(limit, edge, stop.at) - before) : stop.at - before;
+    return { x: Math.max(x, place), stop, ...(place >= x - TOLERANCE && align !== 'decimal' && { end: place + before }) };
   }
 
   // The next stop of the paragraph: one that is set, the indent of a hanging paragraph, or one of the regular ones, which
@@ -212,10 +273,10 @@ export class Filler {
       const piece = pieces[index]!;
       if (piece.item.kind === 'tab' || piece.item.kind === 'break') return width + (piece.item.kind === 'tab' ? spaces : 0);
       if (decimal && piece.item.kind === 'text') {
-        const point = decimalPoint(shown.slice(piece.start, piece.end));
+        const point = decimalPoint(shown.slice(piece.start, piece.end), piece.item.style.language);
         if (point >= 0) return width + spaces + this.analysis.measure(piece.item, piece.start, piece.start + point);
       }
-      const own = piece.width + (index > from && pieces[index - 1]!.item === piece.item ? piece.join : 0);
+      const own = piece.width + (index > from ? piece.gap + (pieces[index - 1]!.item === piece.item ? piece.join : 0) : 0);
       if (piece.space) spaces += own;
       else { width += spaces + own; spaces = 0; }
     }
@@ -223,12 +284,25 @@ export class Filler {
   }
 }
 
-// Where the number in a text has its decimal point: the last point or comma after a digit.
-function decimalPoint(text: string): number {
-  const match = /\d[\d.,\u00a0'’]*/.exec(text) ?? /[.,]\d+/.exec(text);
-  if (!match) return -1;
-  const at = Math.max(match[0].lastIndexOf('.'), match[0].lastIndexOf(','));
-  return at < 0 ? match.index + match[0].length : match.index + at;
+// Where the number in a text has its decimal point, or where it ends if it has none.
+function decimalPoint(text: string, language = 'en'): number {
+  const point = decimalSign(language), match = /\d[\d.,\u00a0\u202f'’]*/.exec(text), first = text.indexOf(point);
+  if (!match) return first >= 0 && /\d/.test(text[first + 1] ?? '') ? first : -1;
+  if (first >= 0 && first < match.index && first === match.index - 1) return first;   // .5
+  const at = match[0].lastIndexOf(point);
+  return match.index + (at < 0 ? match[0].replace(/\D+$/, '').length : at);
+}
+
+const signs = new Map<string, string>();
+function decimalSign(language: string): string {
+  let sign = signs.get(language);
+  if (!sign) {
+    try {
+      sign = new Intl.NumberFormat(language).formatToParts(0.5).find(({ type }) => type === 'decimal')?.value;
+    } catch { /* not the name of a language */ }
+    signs.set(language, (sign ??= '.'));
+  }
+  return sign;
 }
 
 function endOf(placed: readonly Placed[], start: number): number {

@@ -153,6 +153,12 @@ export function fromHsl([hue, s, l]: Triple): Triple {
   return [channel(0), channel(8), channel(4)];
 }
 
+// The color a part of the way from one to another when lights are mixed rather than numbers.
+export const mixLight = (from: Rgba, to: Rgba, part: number): Rgba => {
+  const mix = (i: 0 | 1 | 2): number => byte(gamma(linear(from[i] / 255) * (1 - part) + linear(to[i] / 255) * part) * 255);
+  return [mix(0), mix(1), mix(2), from[3] + (to[3] - from[3]) * part];
+};
+
 // scRGB, amounts of light from 0 to 1, as DrawingML's a:scrgbClr has them.
 export const fromLight = (light: Triple): Rgba => {
   const [r, g, b] = light.map((channel) => byte(gamma(unit(channel)) * 255));

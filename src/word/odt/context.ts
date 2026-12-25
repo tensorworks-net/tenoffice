@@ -1,0 +1,31 @@
+// What the reader of a text needs to know of the file around it.
+import type { OdfInput } from '../../core/odf/context.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
+import type { Embed } from '../../core/text/text.ts';
+import type { Comment } from '../model.ts';
+import type { Change } from './changes.ts';
+import type { FieldSource } from './fields.ts';
+import type { ListBook } from './lists.ts';
+import type { StyleReader } from './styles.ts';
+
+// Of the whole file
+export interface OdtShared {
+  readonly lists: ListBook;
+  readonly changes: ReadonlyMap<string, Change>;
+  readonly comments: Record<string, Comment>;
+  readonly fields: FieldSource;
+  readonly referred: ReadonlyMap<string, ReadonlySet<string>>; // what text:sequence-ref asks of each sequence: 'category-and-value'…
+  readonly notes: ReadonlySet<string>;     // ids of the notes that text:note-ref names
+  readonly noteStyles: Readonly<Record<'footnote' | 'endnote', { readonly anchor?: string; readonly symbol?: string }>>;
+  readonly onPages: { readonly page: number; readonly embed: Embed }[]; // drawings that are anchored to a page
+  readonly count: (what: string) => number; // for ids: 1, 2, 3…
+  readonly room: () => number;             // how wide the text is on the first page
+}
+
+// Of one of its parts, for content.xml and styles.xml have automatic styles of their own
+export interface OdtInput extends OdfInput {
+  readonly look: StyleReader;
+  readonly shared: OdtShared;
+}
+
+export const NO_PROPS: CharacterProps = Object.freeze({});

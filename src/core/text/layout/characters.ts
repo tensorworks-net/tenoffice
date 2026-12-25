@@ -7,10 +7,14 @@ export type FontRole = 'latin' | 'other' | 'eastAsian' | 'complex';
 // contiguous, each from its start to the next. In those with a `hint`, a run may ask for the East Asian font.
 const RANGES: readonly (readonly [start: number, role: FontRole, hint?: true])[] = [
   [0x0000, 'latin'], [0x0080, 'other'], [0x02b0, 'other', true], [0x0500, 'other'], [0x0590, 'complex'],   // Hebrew to Myanmar
-  [0x10a0, 'other'], [0x1100, 'eastAsian'], [0x1200, 'other'], [0x1780, 'complex'], [0x1800, 'other'], [0x1950, 'complex'], [0x1c80, 'other'],
-  [0x2000, 'other', true], [0x2c00, 'other'], [0x2e80, 'eastAsian'], [0xa4d0, 'other'], [0xa840, 'complex'], [0xa960, 'eastAsian'], [0xa980, 'complex'],
-  [0xab30, 'other'], [0xac00, 'eastAsian'], [0xe000, 'other', true], [0xf900, 'eastAsian'], [0xfb00, 'other', true], [0xfb1d, 'complex'],
-  [0xfe00, 'other'], [0xfe30, 'eastAsian'], [0xfe70, 'complex'], [0xff00, 'eastAsian'], [0xfff0, 'other'], [0x10000, 'other'], [0x10800, 'complex'],
+  [0x10a0, 'other'], [0x1100, 'eastAsian'], [0x1200, 'other'], [0x1780, 'complex'], [0x1800, 'other'], [0x1950, 'complex'],
+  [0x1c80, 'other'],
+  [0x2000, 'other', true], [0x2c00, 'other'], [0x2e80, 'eastAsian'], [0xa4d0, 'other'], [0xa840, 'complex'], [0xa960, 'eastAsian'],
+  [0xa980, 'complex'],
+  [0xab30, 'other'], [0xac00, 'eastAsian'], [0xe000, 'other', true], [0xf900, 'eastAsian'], [0xfb00, 'other', true],
+  [0xfb1d, 'complex'],
+  [0xfe00, 'other'], [0xfe30, 'eastAsian'], [0xfe70, 'complex'], [0xff00, 'eastAsian'], [0xfff0, 'other'], [0x10000, 'other'],
+  [0x10800, 'complex'],
   [0x16fe0, 'eastAsian'], [0x1bca0, 'other'], [0x1e800, 'complex'], [0x1f000, 'eastAsian'],
 ];
 // Letters of the Latin-1 range that Chinese and Japanese character sets have too.
@@ -54,12 +58,14 @@ export function capitals(text: string, language?: string): string {
 
 export const SMALL_CAPITALS = 0.8; // the size of small capitals
 
-// How many letters there are for letter spacing to follow: marks belong to the letter they stand on.
-const PLAIN = /^[\x20-\u02ff\u0370-\u0482\u3000-\u3029\u3030-\u3098\u4e00-\u9fff\uac00-\ud7a3]*$/;
+// How many letters there are for letter spacing to follow: marks belong to the letter they stand on, and what is not seen,
+// like an optional hyphen, has none.
+const UNSEEN = /^[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+$/;
+const PLAIN = /^[\x20-\xac\xae-\u02ff\u0370-\u0482\u3000-\u3029\u3030-\u3098\u4e00-\u9fff\uac00-\ud7a3]*$/;
 export function letterCount(text: string): number {
   if (PLAIN.test(text)) return text.length;
   let count = 0;
-  for (const _ of graphemes(text)) count++;
+  for (const letter of graphemes(text)) if (!UNSEEN.test(letter)) count++;
   return count;
 }
 

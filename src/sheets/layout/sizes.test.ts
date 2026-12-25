@@ -1,0 +1,39 @@
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
+import { columnPixels, columnWidth, digitOf, lineSize, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
+
+// Calibri as it is, for the numbers everybody knows from Excel.
+const calibri: Fonts = {
+  ...fixedFonts(),
+  width: (text, { size }) => text.length * size * 0.5068,
+  metrics: (font) => ({ ...fixedFonts().metrics(font), ascent: 0.952 * font.size, descent: 0.269 * font.size, lineGap: 0 }),
+};
+
+test('a column of the usual width is 64 pixels', () => {
+  const { pixels: digit } = digitOf(calibri, { family: 'Calibri', size: 11 });
+  expect(digit).toBe(7);
+  expect(usualColumnPixels(digit)).toBe(64);
+  expect(columnPixels(9.140625, digit)).toBe(64);
+});
+
+test('widths in files are pixels', () => {
+  for (const digit of [5, 7, 8, 9]) for (let pixels = 0; pixels < 400; pixels++) expect(columnPixels(columnWidth(pixels, digit), digit)).toBe(pixels);
+});
+
+test('rows are as high as Excel makes them for Calibri', () => {
+  const heights = [10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28].map((size) => lineSize(calibri, { family: 'Calibri', size }).height);
+  expect(heights).toEqual([12.75, 15, 15.75, 18.75, 21, 23.25, 26.25, 28.5, 31.5, 33.75, 36]);
+});
+
+test('on paper that column is 0.71 inches wide, as Excel says in its page layout view', () => {
+  const digit = digitOf(calibri, { family: 'Calibri', size: 11 });
+  expect((widthToPoints(9.140625, digit) / 72).toFixed(2)).toBe('0.71');
+  expect(pointsToWidth(widthToPoints(9.140625, digit), digit)).toBe(9.140625);
+});
+
+test('the same baseline whether a font has its room as a gap or in its ascent', () => {
+  const across: Fonts = { ...calibri, metrics: (font) => ({ ...calibri.metrics(font), ascent: 0.75 * font.size, descent: 0.25 * font.size, lineGap: 0.221 * font.size }) };
+  const font = { family: 'Calibri', size: 11 };
+  expect(lineSize(across, font)).toEqual(lineSize(calibri, font));
+});

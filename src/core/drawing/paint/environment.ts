@@ -1,18 +1,55 @@
 // What painting a drawing needs from the document and the application around it.
 import type { Rgba, ColorContext } from '../../color.ts';
-import type { Paint, Rect } from '../../paint/scene.ts';
+import type { Chart } from '../../chart/model.ts';
+import type { Fonts } from '../../fonts/fonts.ts';
+import type { Rect, Scene } from '../../paint/scene.ts';
+import type { BlockParagraph } from '../../text/layout.ts';
+import type { CharacterProps } from '../../text/properties.ts';
+import type { RichText } from '../../text/text.ts';
+import type { Presets } from '../geometry/presets.ts';
+import type { DiagramFrame, DrawingTableStyle, Fill, Shape, TableFrame } from '../model.ts';
+import type { Theme } from '../theme.ts';
 
+// For fills and lines alone.
 export interface PaintEnvironment {
   readonly colors?: ColorContext;
   // A picture's own size in points: its pixels at its resolution. Undefined while unknown.
   readonly images?: (media: string) => { readonly width: number; readonly height: number } | undefined;
 }
 
+export interface DrawingEnvironment extends PaintEnvironment {
+  readonly fonts: Fonts;
+  readonly theme?: Theme;                  // for the looks that styles point into; `colors` has its colors, with the map
+  readonly presets?: Presets;              // see loadPresets(): until it is there, shapes are rectangles
+  // The paragraphs of a text with all formatting resolved. Not called for a text that `shapeText` paints.
+  readonly paragraphs?: (text: RichText, owner: TextOwner) => readonly BlockParagraph[];
+  // For applications that lay out the text of their shapes themselves, as Word does: the scene of a shape's text in the
+  // room of this size that its outline leaves, from 0, 0. The insets are still to be taken off.
+  readonly shapeText?: (shape: Shape, width: number, height: number) => Scene;
+  readonly tableStyle?: (id: string) => DrawingTableStyle | undefined; // the document's own; those every PowerPoint knows are known here
+  readonly chart?: (chart: Chart, width: number, height: number, environment: DrawingEnvironment) => Scene;
+  readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
+  readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
+  readonly group?: SharedFill;             // that of the group being painted: set on the way
+}
+
+// Whose text it is, and what that means for its formatting. `defaults` come from the style of the shape or table: they
+// win over the defaults of the document, and lose to list styles of the shape and of its placeholder.
+export interface TextOwner {
+  readonly drawing: Shape | TableFrame;
+  readonly cell?: { readonly row: number; readonly column: number };
+  readonly defaults: CharacterProps;
+  readonly colors?: ColorContext;
+  readonly box: Rect;                      // where the text goes, in the shape: gradients in letters span it
+}
+
 export const withPlaceholder = <E extends PaintEnvironment>(environment: E, placeholder: Rgba | undefined): E =>
   (placeholder ? { ...environment, colors: { ...environment.colors, placeholder } } : environment);
 
-// A fill that spans more than the shape it is seen in: a group's, or a slide's background.
+// A fill that spans more than the shape it is seen in: a group's, or a slide's background. The box is in the
+// coordinates of what is being painted, turned by `rotation` about its middle.
 export interface SharedFill {
-  readonly paint: Paint;
-  readonly bounds: Rect;
+  readonly fill: Fill;
+  readonly box: Rect;
+  readonly rotation?: number;
 }

@@ -1,0 +1,167 @@
+// Where a drawing stands in the text: wp:inline, as a letter does, or wp:anchor, at a place of its own with the text going
+// around it (§20.4.2). What the drawing is comes from core/drawing/ooxml.
+import { readGraphic, writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
+import { requiredBy } from '../../core/drawing/ooxml/frame.ts';
+import { bool, defined, fraction, length, toFraction, toLength } from '../../core/drawing/ooxml/values.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
+import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
+import { digest } from './unchanged.ts';
+import { keepRaw, type ReadContext, type WriteContext } from './context.ts';
+
+type Sides = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+
+const readSides = ({ attributes }: XmlElement, top: string, right: string, bottom: string, left: string): Sides | undefined => {
+  const sides = { top: length(attributes[top]) ?? 0, right: length(attributes[right]) ?? 0, bottom: length(attributes[bottom]) ?? 0, left: length(attributes[left]) ?? 0 };
+  return Object.values(sides).some(Boolean) ? sides : undefined;
+};
+
+// ---- reading ----
+
+export function readWordDrawing(element: XmlElement, context: ReadContext): InlineDrawing | undefined {
+  const holder = [...elements(element)].findLast(({ name }) => name === 'wp:inline' || name === 'wp:anchor'); // Word goes by the last
+  const graphic = child(holder, 'a:graphic');
+  if (!holder || !graphic) return undefined;
+  const extent = child(holder, 'wp:extent'), effects = child(holder, 'wp:effectExtent');
+  const properties = child(holder, 'wp:docPr'), frameProperties = child(holder, 'wp:cNvGraphicFramePr');
+  const drawing = readGraphic(graphic, context, {
+    ...(properties && { properties }), ...(frameProperties && { frameProperties }),
+    width: length(attribute(extent, 'cx')) ?? 0, height: length(attribute(extent, 'cy')) ?? 0,
+  });
+  return drawing && defined<InlineDrawing>({
+    type: 'drawing',
+    drawing,
+    anchor: holder.name === 'wp:anchor' ? readAnchor(holder) : undefined,
+    margin: readSides(holder, 'distT', 'distR', 'distB', 'distL'),
+    overhang: effects && readSides(effects, 't', 'r', 'b', 'l'),
+  });
+}
+
+const WRAPS: Readonly<Record<string, Anchor['wrap']>> = {
+  'wp:wrapNone': 'none', 'wp:wrapSquare': 'square', 'wp:wrapTight': 'tight', 'wp:wrapThrough': 'through', 'wp:wrapTopAndBottom': 'topAndBottom',
+};
+const SIDES: Readonly<Record<string, NonNullable<Anchor['wrapSide']>>> = { bothSides: 'both', left: 'left', right: 'right', largest: 'largest' };
+
+function readAnchor(element: XmlElement): Anchor {
+  // Positions in percent come with one in points for older versions.
+  const placed = new Map<string, XmlElement>(), older = new Map<string, XmlElement>();
+  for (const inner of elements(element)) {
+    if (inner.name !== 'mc:AlternateContent') placed.set(inner.name, inner);
+    else {
+      const [choice, fallback] = [child(inner, 'mc:Choice'), child(inner, 'mc:Fallback')];
+      for (const position of elements(choice ?? fallback)) placed.set(position.name, position);
+      for (const position of elements(choice && fallback)) older.set(position.name, position);
+    }
+  }
+  const wrap = Object.keys(WRAPS).find((name) => placed.has(name)), around = wrap === undefined ? undefined : placed.get(wrap);
+  const simple = bool(attribute(element, 'simplePos')) ? placed.get('wp:simplePos') : undefined;
+  const at = (name: string, axis: 'x' | 'y'): AnchorPosition => (simple
+    ? { relativeTo: 'page', offset: length(attribute(simple, axis)) ?? 0 }
+    : { ...(older.has(name) && { offset: readPosition(older.get(name), 'page').offset ?? 0 }), ...readPosition(placed.get(name), axis === 'x' ? 'column' : 'paragraph') });
+  const relative = (name: string, percent: string): Anchor['width'] => {
+    const size = placed.get(name), part = fraction(textContent(child(size, percent)).trim());
+    return part ? { relativeTo: attribute(size, 'relativeFrom') ?? 'page', percent: part } : undefined;
+  };
+  return defined<Anchor>({
+    x: at('wp:positionH', 'x'),
+    y: at('wp:positionV', 'y'),
+    wrap: wrap === undefined ? 'none' : WRAPS[wrap]!,
+    wrapSide: SIDES[attribute(around, 'wrapText') ?? ''],
+    wrapPolygon: readPolygon(child(around, 'wp:wrapPolygon')),
+    behind: bool(attribute(element, 'behindDoc')) || undefined,
+    z: Number(attribute(element, 'relativeHeight')) || 0,
+    overlap: bool(attribute(element, 'allowOverlap')) === false ? false : undefined,
+    locked: bool(attribute(element, 'locked')) || undefined,
+    inCell: bool(attribute(element, 'layoutInCell')) === false ? false : undefined,
+    width: relative('wp14:sizeRelH', 'wp14:pctWidth'),
+    height: relative('wp14:sizeRelV', 'wp14:pctHeight'),
+  });
+}
+
+function readPosition(element: XmlElement | undefined, otherwise: AnchorPosition['relativeTo']): AnchorPosition {
+  const relativeTo = (attribute(element, 'relativeFrom') ?? otherwise) as AnchorPosition['relativeTo'];
+  for (const inner of elements(element)) {
+    const text = textContent(inner).trim();
+    if (inner.name === 'wp:align') return { relativeTo, align: text as NonNullable<AnchorPosition['align']> };
+    if (inner.name === 'wp:posOffset') return { relativeTo, offset: length(text) ?? 0 };
+    if (inner.name.startsWith('wp14:pctPos')) return { relativeTo, percent: fraction(text) ?? 0 };
+  }
+  return { relativeTo, offset: 0 };
+}
+
+const POLYGON = 21600; // the box of the drawing, in the units of its polygon
+function readPolygon(element: XmlElement | undefined): Anchor['wrapPolygon'] {
+  const points = [...elements(element)].map(({ attributes }) => [Number(attributes['x']) / POLYGON || 0, Number(attributes['y']) / POLYGON || 0] as const);
+  return points.length > 2 ? points : undefined;
+}
+
+// What is in mc:AlternateContent of a run, if it is a drawing. Ink has its picture in the fallback, and what comes from
+// a program that is newer than this library is kept beside the picture that stands in for it.
+export function readAlternative(chosen: XmlElement | undefined, fallback: XmlElement | undefined, unknown: XmlElement | undefined, context: ReadContext, read: (element: XmlElement) => InlineDrawing | undefined): InlineDrawing | undefined {
+  const of = (choice: XmlElement | undefined): InlineDrawing | undefined => {
+    const element = [...elements(choice)][0];
+    return element && read(element);
+  };
+  const found = of(chosen);
+  if (found && found.drawing.type !== 'ink') return found;
+  const instead = of(fallback);
+  if (found?.drawing.type === 'ink') return instead?.drawing.type === 'picture' ? { ...found, drawing: { ...found.drawing, image: instead.drawing.image } } : found;
+  return instead && unknown ? { ...instead, alternative: { xml: keepRaw(unknown, context), of: digest(instead) } } : instead;
+}
+
+// ---- writing ----
+
+export function writeWordDrawing(embed: InlineDrawing, context: WriteContext): XmlElement {
+  const { drawing, anchor, margin, overhang } = embed;
+  const { properties, frameProperties, graphic } = writeGraphic(drawing, context);
+  const { width = 0, height = 0 } = drawing.frame ?? {};
+  const distances = { distT: toLength(margin?.top ?? 0), distB: toLength(margin?.bottom ?? 0), distL: toLength(margin?.left ?? 0), distR: toLength(margin?.right ?? 0) };
+  const extent = [
+    xml('wp:extent', { cx: toLength(Math.max(0, width)), cy: toLength(Math.max(0, height)) }),
+    overhang && xml('wp:effectExtent', { l: toLength(overhang.left), t: toLength(overhang.top), r: toLength(overhang.right), b: toLength(overhang.bottom) }),
+  ];
+  const holder = !anchor
+    ? xml('wp:inline', distances, extent, properties, frameProperties, graphic)
+    : xml('wp:anchor', {
+      ...distances, simplePos: 0, relativeHeight: Math.max(0, Math.round(anchor.z ?? 0)), behindDoc: anchor.behind ? 1 : 0, locked: anchor.locked ? 1 : 0,
+      layoutInCell: anchor.inCell === false ? 0 : 1, allowOverlap: anchor.overlap === false ? 0 : 1,
+    },
+      xml('wp:simplePos', { x: 0, y: 0 }),
+      writePosition(anchor.x, 'wp:positionH', 'wp14:pctPosHOffset'), writePosition(anchor.y, 'wp:positionV', 'wp14:pctPosVOffset'),
+      extent, writeWrap(anchor), properties, frameProperties, graphic,
+      anchor.width && xml('wp14:sizeRelH', { relativeFrom: anchor.width.relativeTo }, xml('wp14:pctWidth', null, String(toFraction(anchor.width.percent)))),
+      anchor.height && xml('wp14:sizeRelV', { relativeFrom: anchor.height.relativeTo }, xml('wp14:pctHeight', null, String(toFraction(anchor.height.percent)))));
+  return withAlternatives(xml('w:drawing', null, holder), drawing, context);
+}
+
+// Shapes and groups came with Word 2010, which reads them only as one of two versions. Ink has a picture for the others.
+function withAlternatives(written: XmlElement, drawing: Drawing, context: WriteContext): XmlElement {
+  const content = child(written.children.find(isElement), 'a:graphic', 'a:graphicData')?.children.find(isElement);
+  const prefix = content?.name.slice(0, content.name.indexOf(':'));
+  const needs = content?.name === 'wpc:wpc' || prefix === 'wps' || prefix === 'wpg' ? prefix
+    : prefix === 'w14' ? 'wpi' : requiredBy(xml('graphicFrame', null, child(written.children.find(isElement), 'a:graphic')));
+  if (!needs) return written;
+  const image = drawing.type === 'ink' || drawing.type === 'object' ? drawing.image : undefined;
+  const instead = image && writeWordDrawing({ type: 'drawing', drawing: { type: 'picture', id: drawing.id, name: drawing.name ?? '', ...(drawing.frame && { frame: drawing.frame }), image } }, context);
+  return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), instead && xml('mc:Fallback', null, instead));
+}
+
+function writePosition({ relativeTo, align, offset, percent }: AnchorPosition, name: string, inPercent: string): XmlElement {
+  const position = (content: XmlElement): XmlElement => xml(name, { relativeFrom: relativeTo }, content);
+  if (percent !== undefined) {
+    return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: 'wp14' }, position(xml(inPercent, null, String(toFraction(percent))))),
+      xml('mc:Fallback', null, position(xml('wp:posOffset', null, String(toLength(offset ?? 0))))));
+  }
+  return position(align ? xml('wp:align', null, align) : xml('wp:posOffset', null, String(toLength(offset ?? 0))));
+}
+
+const BOX = [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]] as const;
+function writeWrap({ wrap, wrapSide = 'both', wrapPolygon }: Anchor): XmlElement {
+  const name = Object.keys(WRAPS).find((element) => WRAPS[element] === wrap)!;
+  const wrapText = Object.keys(SIDES).find((word) => SIDES[word] === wrapSide);
+  if (wrap === 'none' || wrap === 'topAndBottom') return xml(name);
+  if (wrap === 'square') return xml(name, { wrapText });
+  const points = (wrapPolygon ?? BOX).map(([x, y]) => ({ x: Math.round(x * POLYGON), y: Math.round(y * POLYGON) }));
+  return xml(name, { wrapText }, xml('wp:wrapPolygon', { edited: 0 }, points.map((point, i) => xml(i ? 'wp:lineTo' : 'wp:start', point))));
+}
+

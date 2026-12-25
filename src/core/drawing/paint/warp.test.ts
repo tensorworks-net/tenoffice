@@ -1,0 +1,83 @@
+// WordArt. How text follows a line was measured in the thumbnails that PowerPoint saves in its files.
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import type { FontFace, Fonts } from '../../fonts/fonts.ts';
+import { pathBounds, union, NOWHERE } from '../../paint/bounds.ts';
+import type { Item, Rect, Scene } from '../../paint/scene.ts';
+import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
+import { paragraph, richText, run } from '../../text/text.ts';
+import { loadPresets } from '../geometry/presets.ts';
+import type { Shape, TextBody } from '../model.ts';
+import { OFFICE_THEME } from '../office-theme.ts';
+import { paintDrawing } from './drawing.ts';
+import type { DrawingEnvironment } from './environment.ts';
+import { asListStyle, shapeParagraphs } from './paragraphs.ts';
+
+// Every letter is a square, half as wide as the text is high, that stands on the baseline.
+const face = { measures: { unitsPerEm: 1000 }, outline: () => [['M', 0, 0], ['L', 500, 0], ['L', 500, 500], ['L', 0, 500], ['Z']] } as unknown as FontFace;
+const fonts: Fonts = { ...fixedFonts(), shape: (text) => [{ face, glyphs: [...text].map((letter, i) => ({ glyph: 1, advance: 500, x: 0, y: 0, cluster: i, code: letter.codePointAt(0)! })) }] as never };
+const environment: DrawingEnvironment = {
+  fonts, theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
+  paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle({ size: 10 }), asListStyle(defaults)], box }, environment),
+};
+
+function wordArt(lines: readonly string[], body: TextBody, { props = {}, align }: { props?: CharacterProps; align?: ParagraphProps['align'] } = {}): Item[] {
+  const shape: Shape = {
+    type: 'shape', id: '1', frame: { x: 0, y: 0, width: 200, height: 100 }, text: richText(lines.map((line) => paragraph([run(line, props)], { ...(align && { align }) }))),
+    body: { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...body },
+  };
+  const flat = (scene: Scene): Item[] => scene.flatMap((item) => (item.type === 'group' ? [item, ...flat(item.items)] : [item]));
+  return flat(paintDrawing(shape, environment));
+}
+const boxes = (items: readonly Item[]): Rect[] => items.flatMap((item) => (item.type === 'path' ? [pathBounds(item.path)] : []));
+const middle = ({ x, y, width, height }: Rect): number[] => [Math.round(x + width / 2), Math.round(y + height / 2)];
+
+test('text between two lines fills the form', () => {
+  const box = boxes(wordArt(['ab', 'cd'], { warp: { preset: 'textPlain' } })).reduce(union, NOWHERE);
+  expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([0, 0, 200, 100]);
+});
+
+test('of two lines with a form each, the shorter stays shorter', () => { // as PowerPoint draws "Happy Birthday" in tdf139618
+  const lines = boxes(wordArt(['ab', 'abcd'], { warp: { preset: 'textDeflateInflate' } }, { align: 'center' }));
+  expect(lines.map(({ x, width }) => [Math.round(x), Math.round(width)])).toEqual([[49, 101], [0, 200]]);
+});
+
+test('text along a line starts where its paragraph is aligned to', () => {
+  const at = (align: ParagraphProps['align']): number[] => middle(boxes(wordArt(['a'], { warp: { preset: 'textArchUp' } }, { align }))[0]!);
+  expect([at('left'), at('center'), at('right')]).toEqual([[-2, 47], [100, -2], [202, 47]]);
+});
+
+test('an angle on an ellipse is its parameter, not what one sees', () => {
+  const [x, y] = middle(boxes(wordArt(['a'], { warp: { preset: 'textArchUp', adjust: { adj: 225 * 60_000 } } }, { align: 'left' }))[0]!);
+  expect(Math.abs(x! - 29)).toBeLessThan(4);
+  expect(Math.abs(y! - 13)).toBeLessThan(4);
+});
+
+test('lines lie outside of each other, the last on the circle, and below an arch the first', () => {
+  const [first, last] = boxes(wordArt(['a', 'b'], { warp: { preset: 'textArchUp' } }, { align: 'center' })).map(middle);
+  expect([first![1]! - last![1]!, last![1]]).toEqual([-12, -2]);
+  const [above, below] = boxes(wordArt(['a', 'b'], { warp: { preset: 'textArchDown' } }, { align: 'center' })).map(middle);
+  expect([above![1], below![1]! - above![1]!]).toEqual([101, 12]);
+});
+
+test('too long a text is made smaller, and that of old WordArt fills its line', () => {
+  const width = (text: string, body: TextBody): number => boxes(wordArt([text], body)).reduce(union, NOWHERE).width;
+  const warp = { preset: 'textArchUp' };
+  expect(width('x'.repeat(100), { warp })).toBeLessThan(215);
+  expect(width('xxxx', { warp })).toBeLessThan(25);
+  expect(width('xxxx', { warp, fromWordArt: true })).toBeGreaterThan(195);
+});
+
+test('the shadow of bent text is that of its letters where they are', () => {
+  const outerShadow = { color: { rgb: '000000' }, blur: 2, distance: 5, direction: 0, scaleY: 0.5, align: 'b' } as const;
+  const shadow = wordArt(['ab'], { warp: { preset: 'textPlain' } }, { props: { effects: { outerShadow } } }).flatMap((item) => (item.type === 'group' ? item.effects ?? [] : []));
+  expect(shadow).toMatchObject([{ type: 'shadow', dx: 5, transform: [1, 0, 0, 0.5, 0, 50] }]);
+});
+
+test('a gradient goes over all of a bent text, and begins anew with each line of others', () => {
+  const fill = { type: 'gradient', angle: 90, stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { rgb: '0000FF' } }] } as const;
+  const ranges = (body: TextBody): number[][] => wordArt(['a', 'b'], body, { props: { fill } }).flatMap((item) =>
+    ((item.type === 'path' || item.type === 'text') && item.fill?.type === 'linear' ? [[item.fill.from[1], item.fill.to[1]].map((value) => Math.round(value) + 0)] : []));
+  expect(ranges({ warp: { preset: 'textPlain' } })).toEqual([[0, 100], [0, 100]]);
+  expect(ranges({})).toEqual([[0, 12], [12, 24]]);
+});

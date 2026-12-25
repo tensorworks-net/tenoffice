@@ -169,7 +169,7 @@ export function writeBorder(line: BorderLine | undefined, name: string, context:
     'w:val': line.style,
     'w:sz': toFraction(partsOf(line.style))(line.width),
     'w:space': Math.round(line.space ?? 0),
-    ...lineColor(line.color ?? { auto: true }, context),
+    ...lineColor(line.color, context),
     'w:shadow': line.shadow,
     'w:frame': line.frame,
   });
@@ -199,8 +199,10 @@ export function writeWidth(width: TableWidth, name: string): XmlElement {
 // Their ids are only there to be different from each other, and are given anew when writing.
 export function readRevision({ attributes }: XmlElement): Revision {
   const { 'w:author': author, 'w:date': date, 'w16du:dateUtc': utc } = attributes;
-  return { ...(author !== undefined && { author }), ...(date && { date }), ...(utc && { utc }) };
+  return { ...(author !== undefined && { author }), ...(isDate(date) && { date }), ...(isDate(utc) && { utc }) };
 }
+// Word refuses a file for a day that never was.
+export const isDate = (text: string | undefined): text is string => text !== undefined && /^\d{4}-\d\d-\d\dT/.test(text) && !Number.isNaN(Date.parse(text));
 
 export const revisionAttributes = (revision: Revision, context: WriteContext): Record<string, string | number | undefined> => ({
   'w:id': context.nextId(),

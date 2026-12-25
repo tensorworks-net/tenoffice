@@ -1,0 +1,144 @@
+// The texts on a page and where each is: columns of the body, cells, headers, notes, frames, text in shapes. With them
+// go paths, which say where in the document a text is. Everything that finds its way between points on a page and
+// positions in the document (positions.ts, hits.ts) starts from these.
+import type { Path } from '../../core/document/op.ts';
+import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
+import type { Drawing, Frame } from '../../core/drawing/model.ts';
+import { textBox } from '../../core/drawing/paint/text.ts';
+import { multiply, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { blockStarts } from '../../core/text/text.ts';
+import type { InlineDrawing } from '../model.ts';
+import type { Context } from './context.ts';
+import { drawingInLine } from './objects.ts';
+import { framed, shapeText, type Size } from './shapes.ts';
+import { cellMatrix } from './tables.ts';
+import type { FloatFragment, LaidPage, StoryFragment, TableFragment } from './types.ts';
+
+export interface TextArea {
+  readonly kind: 'body' | 'header' | 'footer' | 'note' | 'cell' | 'frame' | 'shape';
+  readonly path: Path;                     // of the text
+  readonly fragment: StoryFragment;        // the part of it that is here
+  readonly matrix: Matrix;                 // from the fragment's top left to the page
+  readonly box: Rect;                      // what belongs to it when it is clicked, seen from there
+  readonly parent?: TextArea;
+}
+
+export interface DrawingArea {
+  readonly path: Path;                     // of the drawing itself: [… 'drawing'], or a child of it in a group
+  readonly drawing: Drawing;
+  readonly frame: Frame;                   // in the text it is anchored in, whatever groups it is in
+  readonly matrix: Matrix;                 // from its own box, 0, 0 to its size, to the page
+  readonly area: TextArea;                 // the text it is anchored in
+  readonly offset: number;                 // where in that
+  readonly inline: boolean;
+}
+
+export interface TableArea {
+  readonly path: Path;
+  readonly table: TableFragment;
+  readonly matrix: Matrix;
+}
+
+// All texts on a page, those further back first, each before the ones inside it.
+export function* areasOf(context: Context, page: LaidPage): Generator<TextArea> {
+  for (const area of rootsOf(context, page)) yield* inside(context, page, area);
+}
+
+function* inside(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
+  yield area;
+  for (const child of childrenOf(context, page, area)) yield* inside(context, page, child);
+}
+
+// Those that are in no other.
+export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> {
+  const { header, footer, body, bands, notes } = page, own = ({ width, height }: Size): Rect => ({ x: 0, y: 0, width, height });
+  for (const [kind, part] of [['header', header], ['footer', footer]] as const) {
+    if (part) yield { kind, path: ['headers', part.id], fragment: part.content, matrix: translation(part.content.x, part.content.y), box: own(part.content) };
+  }
+  for (const [i, { columns }] of bands.entries()) {
+    const last = i === bands.length - 1;
+    for (const column of columns) {
+      const height = last ? Math.max(body.y + body.height - column.y, column.height) : column.height;
+      yield { kind: 'body', path: ['body'], fragment: column, matrix: translation(column.x, column.y), box: { x: 0, y: 0, width: column.width, height } };
+    }
+  }
+  const starts = notes.length ? blockStarts(context.document.body) : undefined;
+  for (const { place: { block, path }, content } of notes) {
+    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content, matrix: translation(content.x, content.y), box: own(content) };
+  }
+}
+
+// The texts right inside another: its cells, frames, and those of its shapes.
+export function* childrenOf(context: Context, page: LaidPage, area: TextArea): Generator<TextArea> {
+  for (const table of tablesOf(area)) yield* cellsOf(table, area);
+  for (const float of area.fragment.floats) {
+    if (!float.content) continue;
+    const { content, x, y, width, height } = float;
+    yield { kind: 'frame', path: area.path, fragment: content, matrix: multiply(area.matrix, translation(x + content.x, y + content.y)), box: { x: 0, y: 0, width, height }, parent: area };
+  }
+  for (const { drawing, path, frame } of drawingsOf(context, page, area)) {
+    if (drawing.type !== 'shape') continue;
+    const room = textBox(drawing, frame, context.environment), text = shapeText(context, drawing, room, page.facts);
+    if (!text) continue;
+    const { content } = text, turned = text.matrix[0] === 0, matrix = multiply(area.matrix, multiply(room.matrix, text.matrix));
+    yield {
+      kind: 'shape', path: [...path, 'text'], fragment: content, parent: area, matrix: multiply(matrix, translation(content.x, content.y)),
+      box: { x: -content.x, y: -content.y, width: turned ? room.height : room.width, height: turned ? room.width : room.height },
+    };
+  }
+}
+
+export function* tablesOf({ fragment, path, matrix }: TextArea): Generator<TableArea> {
+  const starts = blockStarts(fragment.text);
+  for (const [i, block] of fragment.blocks.entries()) {
+    if (block.type === 'table') yield { path: [...path, starts[fragment.from.block + i]!], table: block, matrix: multiply(matrix, translation(block.x, block.y)) };
+  }
+}
+
+export function* cellsOf({ table, path, matrix }: TableArea, parent: TextArea): Generator<TextArea> {
+  for (const row of table.rows) {
+    for (const cell of row.cells) {
+      const { content, turn, width, height } = cell;
+      yield {
+        kind: 'cell', path: [...path, 'rows', cell.row, 'cells', cell.cell, 'content'], fragment: content, parent,
+        matrix: multiply(matrix, multiply(translation(cell.x, cell.y), multiply(cellMatrix(cell), translation(content.x, content.y)))),
+        box: { x: -content.x, y: -content.y, width: turn ? height : width, height: turn ? width : height },
+      };
+    }
+  }
+}
+
+// The drawings of a text, those in groups after their group.
+export function* drawingsOf(context: Context, page: LaidPage, area: TextArea): Generator<DrawingArea> {
+  const { fragment, path } = area, starts = blockStarts(fragment.text);
+  const all = ({ drawing }: InlineDrawing, offset: number, box: Rect, inline: boolean): Generator<DrawingArea> =>
+    nested({ path: [...path, offset, 'drawing'], drawing, frame: framed(drawing, box), area, offset, inline });
+  const floating = function* (behind: boolean): Generator<DrawingArea> {
+    const wanted = (float: FloatFragment): boolean => float.drawing !== undefined && (float.behind === true) === behind;
+    for (const float of fragment.floats.filter(wanted).toSorted((a, b) => a.z - b.z)) {
+      yield* all(float.drawing!, starts[fragment.from.block + float.block]! + float.offset, float, false);
+    }
+  };
+  yield* floating(true);
+  for (const [i, block] of fragment.blocks.entries()) {
+    if (block.type !== 'paragraph') continue;
+    const { lines } = block.layout, top = block.y + block.textTop - lines[block.first]!.top;
+    for (const line of lines.slice(block.first, block.last)) {
+      for (const { kind, embed, start, x, y, width, height } of line.fragments) {
+        if (kind !== 'object' || embed?.type !== 'drawing') continue;
+        const box = drawingInLine(context, embed as InlineDrawing, { x: block.x + x, y: top + line.top + y, width, height }, page.facts);
+        yield* all(embed as InlineDrawing, starts[fragment.from.block + i]! + start, box, true);
+      }
+    }
+  }
+  yield* floating(false);
+}
+
+function* nested(place: Omit<DrawingArea, 'matrix'>): Generator<DrawingArea> {
+  const { drawing, frame, path, area } = place;
+  yield { ...place, matrix: multiply(area.matrix, frameMatrix(frame)) };
+  if (drawing.type !== 'group') return;
+  for (const [i, child] of drawing.children.entries()) {
+    if (child.frame) yield* nested({ ...place, path: [...path, 'children', i], drawing: child, frame: frameInParent(child.frame, { frame, inner: drawing.inner }) });
+  }
+}

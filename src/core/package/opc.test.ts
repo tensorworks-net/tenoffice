@@ -29,10 +29,30 @@ test('a package survives writing and reading', () => {
   expect(pack.data('/word/media/image1.png')).toEqual(new Uint8Array([1, 2]));
 });
 
+test('a package in one XML file', () => {
+  const pack = sample(), flat = pack.writeFlat('Word.Document'), again = Package.read(flat);
+  const parts = (from: Package) => Object.fromEntries(from.names.sort().map((name) => [name, [from.type(name), name.endsWith('.png') ? from.data(name) : serialize(from.xml(name)!)]]));
+  expect(new TextDecoder().decode(flat)).toContain('<pkg:part pkg:name="/word/document.xml" pkg:contentType="application/main+xml"><pkg:xmlData><w:document ');
+  expect(parts(again)).toEqual(parts(Package.read(pack.write())));
+});
+
 test('targets are written relative to their source', () => {
   const rels = readZip(sample().write()).get('word/_rels/document.xml.rels')!.read();
   expect(new TextDecoder().decode(rels)).toContain('Target="../docProps/core.xml"');
   expect(new TextDecoder().decode(rels)).toContain('Target="media/image1.png"');
+});
+
+test('names with spaces, signs and other letters are encoded in the file, and only there', () => {
+  const pack = new Package(), name = '/word/media/Bild ü #1 100%.png';
+  pack.set('/word/document.xml', 'application/main+xml', '<x/>');
+  pack.set(name, 'image/x', new Uint8Array([1]));
+  pack.relate('/word/document.xml', 'image', name);
+  const file = pack.write(), again = Package.read(file), encoded = 'media/Bild%20%C3%BC%20%231%20100%25.png';
+  expect([...readZip(file).keys()]).toContain(`word/${encoded}`);
+  expect(new TextDecoder().decode(readZip(file).get('word/_rels/document.xml.rels')!.read())).toContain(`Target="${encoded}"`);
+  expect(again.related('/word/document.xml', 'image')).toBe(name);
+  expect(again.type(name)).toBe('image/x');
+  expect(Package.read(pack.writeFlat('x')).has(name)).toBe(true);
 });
 
 test('relating twice gives the same id', () => {
@@ -58,4 +78,12 @@ test('a link to a place in the document itself keeps its target', () => {
   const pack = sample();
   const id = pack.relate('/word/document.xml', 'hyperlink', '#Sheet2!A1');
   expect(Package.read(pack.write()).relationship('/word/document.xml', id)?.target).toBe('#Sheet2!A1');
+});
+
+test('a part without an extension has a type of its own', () => {
+  const pkg = new Package();
+  pkg.set('/ppt/metadata', 'application/binary', new Uint8Array([1]));
+  const data = pkg.write();
+  expect(new TextDecoder().decode(readZip(data).get('[Content_Types].xml')!.read())).toContain('<Override PartName="/ppt/metadata" ContentType="application/binary"/>');
+  expect(Package.read(data).type('/ppt/metadata')).toBe('application/binary');
 });

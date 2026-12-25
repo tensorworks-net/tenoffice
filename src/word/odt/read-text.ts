@@ -1,0 +1,315 @@
+// The text of an OpenDocument file: paragraphs, headings, lists around them, tables, sections and indexes (§5).
+import { framePadding, DRAWINGS } from '../../core/odf/shapes.ts';
+import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
+import { InlineReader } from '../../core/odf/inline.ts';
+import { keepElement } from '../../core/odf/kept.ts';
+import { graphicOf, readBody } from '../../core/odf/look.ts';
+import type { OdfStyle } from '../../core/odf/styles.ts';
+import { characterReader } from '../../core/odf/text.ts';
+import { boolean, defined, integer, length, round, type Mutable } from '../../core/odf/values.ts';
+import { readCharacter } from '../../core/odf/character.ts';
+import { child, elements, type XmlElement } from '../../core/package/xml.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
+import type { ControlStart, FieldStart } from '../model.ts';
+import { ChangeReader } from './changes.ts';
+import { withDropCap } from './drop-caps.ts';
+import { readInline } from './read-inline.ts';
+import type { OdtInput } from './context.ts';
+import { readColumns, type PageFlow } from './pages.ts';
+import { OUTLINE, type ListRun } from './lists.ts';
+import { readTable } from './read-table.ts';
+import type { ParagraphLook } from './styles.ts';
+
+// The list a paragraph is in. All levels of a list share the `run`, for a number set by hand changes it for what follows.
+interface ListPlace { readonly style: XmlElement; readonly run: ListRun; readonly level: number; numbered: boolean }
+
+const END: Embed = { type: 'fieldEnd' }, CONTROL_END = { type: 'controlEnd', block: true } as const;
+const COLUMNS: ReadonlySet<string> = new Set(['style:columns']);
+const MOST_NESTED = 100;
+
+export class TextReader {
+  readonly blocks: Block[] = [];
+  readonly input: OdtInput;
+  readonly closing: Inline[] = [];         // marks for the end of the paragraph that is being read
+  readonly #flow: PageFlow | undefined;
+  readonly #base: CharacterProps | undefined;
+  readonly #room: number | undefined;      // how wide the text is, if that is not the page's
+  readonly #inline: InlineReader;
+  readonly #changes: ChangeReader;
+  #prefix: Inline[] = [];                  // marks for the start of the next paragraph
+  #look: ParagraphLook | undefined;        // of the paragraph that is being read
+  #hidden = 0;
+  #depth = 0;
+
+  // `base` is formatting that all of the text has from around it: that of a shape.
+  constructor(input: OdtInput, options: { readonly flow?: (blocks: Block[]) => PageFlow; readonly base?: CharacterProps; readonly room?: number } = {}) {
+    this.input = input;
+    this.#flow = options.flow?.(this.blocks);
+    this.#base = options.base;
+    this.#room = options.room;
+    this.#changes = new ChangeReader(input.shared.changes, (content) => new TextReader(input).read(content));
+    this.#inline = new InlineReader({
+      span: (name, props) => input.look.span(name, props, this.#look?.below ?? {}),
+      eastAsian: (props) => input.look.eastAsian(props),
+      element: (element, props, reader) => readInline(element, props, reader, this),
+    });
+  }
+
+  read(parent: XmlElement): RichText {
+    this.#blocks(parent, undefined);
+    return this.finish();
+  }
+
+  // A text ends with a paragraph, behind which only controls may end.
+  finish(): RichText {
+    const last = this.blocks.findLastIndex(({ type }) => type !== 'controlEnd');
+    if (this.#prefix.length || !isParagraph(this.blocks[last])) this.blocks.splice(last + 1, 0, paragraph(this.#prefix, {}, this.#hidden ? { hidden: true } : undefined));
+    this.#prefix = [];
+    return { blocks: this.blocks };
+  }
+
+  // ---- blocks ----
+
+  #blocks(parent: XmlElement, list: ListPlace | undefined): void {
+    if (this.#depth > MOST_NESTED) return;
+    this.#depth++;
+    for (const element of elements(parent)) this.#block(element, list);
+    this.#depth--;
+  }
+
+  #block(element: XmlElement, list: ListPlace | undefined): void {
+    const { name, attributes } = element;
+    if (name === 'text:p' || name === 'text:h') this.#paragraph(element, list);
+    else if (name === 'text:list') this.#list(element, list);
+    else if (name === 'table:table') this.#table(element);
+    else if (name === 'text:section') this.#section(element, list);
+    else if (name in INDEXES) this.#index(element);
+    else if (name === 'text:index-title') this.#blocks(element, list);
+    else if (name === 'text:numbered-paragraph') this.#numbered(element);
+    else if (name === 'text:change') this.blocks.push(...this.#changes.between(attributes['text:change-id'] ?? ''));
+    else if (name === 'text:change-start' || name === 'text:change-end') this.#changes.mark(name === 'text:change-start' ? 'start' : 'end', attributes['text:change-id'] ?? '');
+    else if (DRAWINGS.has(name)) this.#onPage(element);
+  }
+
+  #paragraph(element: XmlElement, list: ListPlace | undefined): void {
+    const { attributes } = element, { look: styles } = this.input, look = styles.look(attributes['text:style-name'] ?? attributes['text:cond-style-name']);
+    const props: Mutable<ParagraphProps> = { ...(look.style !== undefined && { style: look.style }), ...look.props }, before = this.#flow?.enter(look), outer = this.#look;
+    if (before === 'page') props.pageBreakBefore = true;
+    this.#number(element, look, list, props);
+    let character: CharacterProps = { ...this.#base, ...look.character };
+    if (this.#hidden) character = { ...character, hidden: true };
+    this.#look = look;
+    styles.begin(character, look);
+    const prefix = this.#prefix;
+    this.#prefix = [];
+    this.#inline.take();
+    this.#inline.read(element, character);
+    let content = this.#inline.take();
+    if (this.closing.length) content.push(...this.closing.splice(0));
+    if (before === 'column') content.unshift({ text: COLUMN_BREAK, props: {} });
+    if (prefix.length) content = [...prefix, ...content];
+    const marker = attributes['loext:marker-style-name'], spans = content.length || marker ? [] : [...elements(element, 'text:span')];
+    const mark = marker ? styles.span(marker, character, look.below) : spans[0] ? styles.span(spans[0].attributes['text:style-name'], character, look.below) : character;
+    this.#look = outer;
+    const blocks = this.#changes.apply(paragraph(content, props, mark));
+    this.blocks.push(...(look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks));
+  }
+
+  // Where it stands in lists, and what is different from what its style says about that.
+  #number(element: XmlElement, look: ParagraphLook, list: ListPlace | undefined, props: Mutable<ParagraphProps>): void {
+    const { attributes } = element, { look: styles, shared: { lists } } = this.input, isHeading = element.name === 'text:h', said = styles.listOf(look.style);
+    const level = Math.min(Math.max((integer(attributes['text:outline-level']) ?? 1) - 1, 0), 9), isTitled = isHeading && attributes['text:is-list-header'] !== 'true';
+    if (isHeading && level < 9 && look.outline !== level) props.outlineLevel = level;
+    else if (!isHeading && look.outline !== undefined) props.outlineLevel = 9; // it looks like a heading and is none
+    if (list?.numbered) {
+      list.numbered = false;
+      const { run, level: at } = list, id = lists.use(run, at);
+      if (said?.id !== id || said.level !== at) props.list = { id, level: at };
+      if (lists.isAdded(id)) this.#indents(id, at, look, props);
+      return;
+    }
+    if (list) {
+      // The other paragraphs of an item stand below its text.
+      if (said) props.list = null;
+      const { paragraph: own } = lists.level(list.run.definition, list.level) ?? {}, added = lists.isAdded(list.run.definition) ? length(look.paragraph['fo:margin-left']) ?? 0 : 0;
+      if (look.hard['fo:margin-left'] === undefined || added) props.indentStart = round((own?.indentStart ?? 0) + added);
+      if (look.hard['fo:text-indent'] === undefined) props.indentFirst = 0;
+      return;
+    }
+    if (!isTitled) {
+      if (said) props.list = null;
+      return;
+    }
+    if (attributes['text:restart-numbering'] === 'true' && lists.level(OUTLINE, level)) props.list = { id: lists.startAt({ definition: OUTLINE }, level, integer(attributes['text:start-value']) ?? 1), level };
+    else if (said?.id === OUTLINE ? said.level !== level : said === undefined && look.listStyle === undefined && lists.level(OUTLINE, level)?.text) props.list = { id: OUTLINE, level };
+    const at = props.list ?? said;
+    if (at && lists.isAdded(at.id)) this.#indents(at.id, at.level, look, props);
+  }
+
+  // Lists of older files add their indents to those of the paragraph.
+  #indents(id: string, level: number, { paragraph: own }: ParagraphLook, props: Mutable<ParagraphProps>): void {
+    const margin = length(own['fo:margin-left']) ?? 0, first = length(own['fo:text-indent']) ?? 0, { paragraph: ours } = this.input.shared.lists.level(id, level) ?? {};
+    delete props.indentStart;
+    delete props.indentFirst;
+    if (margin) props.indentStart = round((ours?.indentStart ?? 0) + margin);
+    if (first) props.indentFirst = round((ours?.indentFirst ?? 0) + first);
+  }
+
+  // ---- lists ----
+
+  #list(element: XmlElement, outer: ListPlace | undefined): void {
+    const { styles, shared: { lists } } = this.input, name = element.attributes['text:style-name'], level = Math.min(outer ? outer.level + 1 : 0, 9);
+    const style = (name === OUTLINE ? styles.default('text:outline-style') : styles.named('text:list-style', name)) ?? outer?.style ?? this.#styleWithin(element), definition = lists.define(style);
+    if (!style || definition === undefined) return this.#items(element, undefined);
+    this.#items(element, { style, level, numbered: false, run: outer?.run.definition === definition ? outer.run : name === OUTLINE ? { definition, list: OUTLINE } : lists.open(definition, element) });
+  }
+
+  #items(list: XmlElement, place: ListPlace | undefined): void {
+    const { styles, shared: { lists } } = this.input;
+    for (const item of elements(list)) {
+      if (item.name !== 'text:list-item' && item.name !== 'text:list-header') continue;
+      if (!place) {
+        this.#blocks(item, undefined);
+        continue;
+      }
+      const start = integer(item.attributes['text:start-value']), own = lists.define(styles.named('text:list-style', item.attributes['text:style-override']));
+      const run = own === undefined ? place.run : lists.continue(own);
+      if (start !== undefined) lists.startAt(run, place.level, start);
+      this.#blocks(item, { ...place, run, numbered: item.name === 'text:list-item' });
+    }
+  }
+
+  // The list style of a list that names none is that of the first paragraph in it.
+  #styleWithin(element: XmlElement, depth = 0): XmlElement | undefined {
+    for (const inner of elements(element)) {
+      if (inner.name === 'text:p' || inner.name === 'text:h') return this.input.styles.named('text:list-style', this.input.styles.chain(this.input.styles.find('paragraph', inner.attributes['text:style-name'])).map(({ element: own }) => own.attributes['style:list-style-name']).findLast(Boolean));
+      const found = depth < 20 ? this.#styleWithin(inner, depth + 1) : undefined;
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  #numbered(element: XmlElement): void {
+    const { attributes } = element, { styles, shared: { lists } } = this.input, style = styles.named('text:list-style', attributes['text:style-name']), definition = lists.define(style), start = integer(attributes['text:start-value']);
+    const level = Math.min(Math.max((integer(attributes['text:level']) ?? 1) - 1, 0), 9);
+    if (!style || definition === undefined) return this.#blocks(element, undefined);
+    const run = lists.continue(definition);
+    if (start !== undefined) lists.startAt(run, level, start);
+    this.#blocks(element, { style, level, numbered: true, run });
+  }
+
+  // ---- tables ----
+
+  #table(element: XmlElement): void {
+    const { styles } = this.input, style = styles.find('table', element.attributes['table:style-name']), attributes = styles.attributes(style, 'style:table-properties'), masterPage = style?.element.attributes['style:master-page-name'];
+    const number = integer(attributes['style:page-number']);
+    const before = this.#flow?.enter(defined({ masterPage: masterPage || undefined, pageNumber: number, breakBefore: attributes['fo:break-before'], breakAfter: attributes['fo:break-after'] }));
+    this.blocks.push(...this.#prefix.flatMap(({ embed }) => (embed ? [{ ...embed, block: true } as const] : [])));
+    this.#prefix = [];
+    const table = readTable(element, this.input, (cell, width) => this.nested(undefined, width).read(cell), before === 'page', this.#flow?.room ?? this.#room ?? this.input.shared.room());
+    if (table.rows.length) this.blocks.push(table);
+  }
+
+  nested(base = this.#base, room?: number): TextReader {
+    const reader = new TextReader(this.input, { ...(base && { base }), ...(room && { room }) });
+    reader.#hidden = this.#hidden;
+    reader.#depth = this.#depth + 1;
+    return reader;
+  }
+
+  // ---- sections ----
+
+  // One with columns is a section in Word too. Others are a content control around their paragraphs.
+  #section(element: XmlElement, list: ListPlace | undefined): void {
+    const { styles } = this.input, { attributes } = element, style = styles.find('section', attributes['text:style-name']), columns = readColumns(child(child(style?.element, 'style:section-properties'), 'style:columns'));
+    const hidden = attributes['text:display'] === 'none' || attributes['text:is-hidden'] === 'true', shell = keepElement({ ...element, children: [...elements(element, 'text:section-source')] }, styles, COLUMNS);
+    if (hidden) this.#hidden++;
+    if (columns && this.#flow && !list) {
+      const outer = this.#flow.current;
+      this.#flow.columns(columns, shell);
+      this.#blocks(element, list);
+      this.#flow.columns(outer);
+    } else {
+      this.blocks.push(defined<ControlStart>({
+        type: 'controlStart', block: true, kind: 'richText', alias: attributes['text:name'], lock: attributes['text:protected'] === 'true' ? 'content' : undefined, extra: shell,
+      }) as ControlStart & { readonly block: true });
+      this.#blocks(element, list);
+      if (this.blocks.at(-1)?.type === 'controlStart') this.blocks.push(paragraph());
+      this.blocks.push(CONTROL_END);
+    }
+    if (hidden) this.#hidden--;
+  }
+
+  // An index is a field that goes over its paragraphs, below a title that is not part of it.
+  #index(element: XmlElement): void {
+    const source = [...elements(element)].find(({ name }) => name.endsWith('-source')), body = child(element, 'text:index-body');
+    this.blocks.push({ type: 'controlStart', block: true, kind: 'gallery', ...(element.attributes['text:name'] && { alias: element.attributes['text:name'] }) } as ControlStart & { readonly block: true });
+    const start: FieldStart = { type: 'fieldStart', instruction: ` ${INDEXES[element.name]!(source)} `, extra: keepElement({ ...element, children: source ? [source] : [] }, this.input.styles) };
+    let begun = false;
+    for (const inner of elements(body)) {
+      if (!begun && inner.name !== 'text:index-title') {
+        begun = true;
+        this.#prefix.push({ embed: start, props: {} });
+      }
+      this.#block(inner, undefined);
+    }
+    if (!begun) this.blocks.push(paragraph([{ embed: start, props: {} }, { embed: END, props: {} }]));
+    else if (!this.append(END)) this.blocks.push(paragraph([...this.#takePrefix(), { embed: END, props: {} }]));
+    this.blocks.push(CONTROL_END);
+  }
+  #takePrefix(): Inline[] {
+    const prefix = this.#prefix;
+    this.#prefix = [];
+    return prefix;
+  }
+
+  // Puts a mark at the end of the last paragraph, if that is the last thing there is.
+  append(embed: Embed): boolean {
+    const last = this.blocks.at(-1);
+    if (!isParagraph(last) || this.#prefix.length) return false;
+    this.blocks[this.blocks.length - 1] = { ...last, content: [...last.content, { embed, props: {} }] };
+    return true;
+  }
+
+  // ---- drawings ----
+
+  // What is anchored to a page stands before the text. It goes with the first paragraph, or the first after a break.
+  #onPage(element: XmlElement): void {
+    const content: Inline[] = [], reader = new InlineReader({ span: (_, props) => props, element: () => true });
+    readInline(element, {}, reader, this);
+    content.push(...reader.take());
+    const page = integer(element.attributes['text:anchor-page-number'] ?? child(element, 'draw:frame')?.attributes['text:anchor-page-number']) ?? 1;
+    if (this.#flow) for (const { embed } of content) if (embed) this.input.shared.onPages.push({ page, embed });
+    if (!this.#flow) this.#prefix.push(...content);
+  }
+
+  // The text in a shape or a frame, for core/odf.
+  shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText => {
+    const graphic = graphicOf(style, input), isFrame = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
+    const { extra: _, ...own } = isFrame ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
+    const base = isFrame || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
+    const inset = isFrame && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
+    return { text: new TextReader(this.input, base ? { base } : {}).read(element), body: { ...inset, ...body } };
+  };
+}
+
+// ---- indexes ----
+
+const switches = (source: XmlElement | undefined): string => {
+  const { attributes = {} } = source ?? {}, depth = Math.min(integer(attributes['text:outline-level']) ?? 9, 9), own: string[] = [];
+  if (boolean(attributes['text:use-outline-level']) ?? true) own.push(`\\o "1-${depth}"`);
+  if (attributes['text:use-index-source-styles'] === 'true') {
+    const styles = [...elements(source, 'text:index-source-styles')].flatMap((level) => [...elements(level, 'text:index-source-style')].map(({ attributes: style }) => `${style['text:style-name'] ?? ''},${level.attributes['text:outline-level'] ?? 1}`));
+    if (styles.length) own.push(`\\t "${styles.join(',')}"`);
+  }
+  if (boolean(attributes['text:use-index-marks']) ?? true) own.push('\\f');
+  for (const template of elements(source, 'text:table-of-content-entry-template')) if (child(template, 'text:index-entry-link-start')) return [...own, '\\h'].join(' ');
+  return own.join(' ');
+};
+const caption = (source: XmlElement | undefined): string => `TOC \\h \\c "${source?.attributes['text:caption-sequence-name'] ?? 'Figure'}"`;
+const INDEXES: Readonly<Record<string, (source: XmlElement | undefined) => string>> = {
+  'text:table-of-content': (source) => `TOC ${switches(source)}`, 'text:illustration-index': caption, 'text:table-index': caption, 'text:object-index': () => 'TOC \\h \\f O', 'text:user-index': () => 'TOC \\h \\f U',
+  'text:alphabetical-index': () => 'INDEX', 'text:bibliography': () => 'BIBLIOGRAPHY',
+};
+

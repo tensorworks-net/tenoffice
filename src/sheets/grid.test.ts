@@ -97,10 +97,10 @@ test('any sequence of edits does what it does to a map of cells', () => {
 
 test('filling a sheet from the bottom up does not leave a chunk for every row', () => {
   let grid = EMPTY_GRID;
-  const start = performance.now();
+  const start = process.cpuUsage();
   for (let row = 20_000; row >= 0; row--) grid = grid.edited({ cells: [[row, 0, cell(row)]] });
   expect(grid.used).toEqual({ top: 0, left: 0, bottom: 20_000, right: 0 });
-  expect(performance.now() - start).toBeLessThan(2000);
+  expect(process.cpuUsage(start).user / 1000).toBeLessThan(2000); // not the time that passes, for others may be at work
 });
 
 test('the builder takes a cell again and keeps the last', () => {
@@ -112,4 +112,28 @@ test('the builder takes a cell again and keeps the last', () => {
 test('equal() looks into grids', () => {
   expect(equal({ grid: square(3) }, { grid: square(3) })).toBe(true);
   expect(equal({ grid: square(3) }, { grid: square(3).edited({ cells: [[0, 0, cell(9)]] }) })).toBe(false);
+});
+
+test('the next cell in a row is found in both directions', () => {
+  const grid = gridOf({ cells: [[7, 2, cell(1)], [7, 9, cell(2)]] });
+  expect([5, 2, 9].map((column) => [grid.nearest(7, column, -1), grid.nearest(7, column, 1)])).toEqual([[2, 9], [undefined, 9], [2, undefined]]);
+  expect(grid.nearest(8, 5, -1)).toBeUndefined();
+});
+
+test('the lists of properties stay when only cells change', () => {
+  const grid = gridOf({ rows: [[3, 2, { height: 20 }]] }), edited = grid.edited({ cells: [[0, 0, cell(1)]] });
+  expect(edited.rowInfos).toBe(grid.rowInfos);
+  expect(edited.edited({ rows: { hidden: true }, at: 3, count: 1 }).rowInfos).not.toBe(grid.rowInfos);
+});
+
+test('goes through the cells with formulas, where they are after an edit too', () => {
+  const formula = (text: string) => ({ formula: text }), seen = (grid: Grid): unknown[] => {
+    const all: unknown[] = [];
+    grid.eachFormula((row, column, { formula: text }) => all.push([row, column, text]));
+    return all;
+  };
+  const grid = gridOf({ cells: [[0, 0, cell(1)], [0, 3, formula('a')], [900, 1, formula('b')], [901, 1, cell(2)]] });
+  expect(seen(grid)).toEqual([[0, 3, 'a'], [900, 1, 'b']]);
+  expect(seen(grid.edited({ insert: 'rows', at: 5, count: 2 }).edited({ delete: 'columns', at: 0, count: 1 }))).toEqual([[0, 2, 'a'], [902, 0, 'b']]);
+  expect(seen(grid.edited({ cells: [[0, 3, cell(1)], [901, 1, formula('c')]] }))).toEqual([[900, 1, 'b'], [901, 1, 'c']]);
 });

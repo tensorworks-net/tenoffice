@@ -6,7 +6,7 @@ import type { ThemeColorName } from '../../color.ts';
 import type { Axis, Chart, Plot, PlotArea, Series, View3D, Wall } from '../model.ts';
 import { axisNumbers, readAxis, writeAxis } from './axes.ts';
 import {
-  choice, extensions, fieldsOf, flag, kept, number, parseNumber, readFields, string, struct, switchOf, whole, within, writeFields, type Codec, type Field,
+  choice, extensions, fieldsOf, flag, kept, missing2007, number, parseNumber, readFields, string, struct, switchOf, whole, within, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { looked, look, textLook } from './looks.ts';
 import { isPlot, readPlot, writePlot } from './plots.ts';
@@ -113,7 +113,7 @@ const CHART: readonly Field<Chart>[] = [
   plotArea,
   f('c:legend', 'legend', legend),
   f('c:plotVisOnly', 'visibleOnly', flag),
-  f('c:dispBlanksAs', 'blanks', choice({ gap: 'gap', zero: 'zero', span: 'span' }, 'zero')),
+  missing2007(f('c:dispBlanksAs', 'blanks', choice({ gap: 'gap', zero: 'zero', span: 'span' }, 'zero')), 'blanks', 'gap'),
   f('c:showDLblsOverMax', 'labelsOverMax', flag),
   extensions({ [NOT_AVAILABLE]: [errorsAsBlanks] }, 'c:extLst', 'c:chart'),
 ];

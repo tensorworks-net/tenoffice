@@ -49,7 +49,7 @@ const pageMargins: Codec<SectionProps> = {
 
 const columns = property<SectionProps, 'columns'>('columns', (element) => {
   const { 'w:num': number, 'w:space': space, 'w:sep': separator, 'w:equalWidth': equal } = element.attributes;
-  const widths = [...elements(element, 'w:col')].map(({ attributes }) => ({ width: measure(attributes['w:w']) ?? 0, gap: measure(attributes['w:space']) ?? 0 }));
+  const widths = [...elements(element, 'w:col')].map(({ attributes }) => ({ width: Math.max(0, measure(attributes['w:w']) ?? 0), gap: Math.max(0, measure(attributes['w:space']) ?? 0) }));
   const differ = widths.length > 0 && equal !== undefined && !isOn(equal);
   return {
     count: Math.min(45, Math.max(1, differ ? widths.length : integer(number) ?? 1)),

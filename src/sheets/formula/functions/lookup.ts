@@ -1,0 +1,188 @@
+// Finding things in tables, and places themselves: ROW, OFFSET, INDIRECT.
+import { MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
+import { areaName, columnName, prefixName, scanR1C1 } from '../../refs.ts';
+import type { CellError } from '../../model.ts';
+import {
+  any, type At, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
+} from '../signature.ts';
+import { type Area, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value } from '../values.ts';
+import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
+import { regex } from './regex.ts';
+
+const look: Param<Table> = { takes: 'range', convert: tableOf };
+// One value is no table.
+const wide: Param<Table> = { ...look, convert: (result, at) => (result instanceof Reference || result instanceof Matrix || isError(result) ? tableOf(result, at) : VALUE) };
+
+function inTable(at: At, value: Value, table: Table, index: number, sorted: Value, down: boolean): Value {
+  if (isError(value)) return value;
+  if (isError(sorted)) return sorted;
+  if (index < 1) return VALUE;
+  if (index > (down ? table.columns : table.rows)) return REF;
+  const line = lineOf(table, down);
+  const place = sorted === false || sorted === 0 || sorted === null ? findExact(line, value, at) : findSorted(line, value);
+  return place < 0 ? NA : down ? table.at(place, index - 1) : table.at(index - 1, place);
+}
+
+// The row or column that a table with only one of them is; undefined for others.
+const onlyLine = (table: Table): Line | undefined => (table.columns === 1 ? lineOf(table, true) : table.rows === 1 ? lineOf(table, false) : undefined);
+
+// For XLOOKUP and XMATCH an empty cell is a value like others, and the greatest of all.
+function placeOfNothing(line: Line, last: boolean): number {
+  if (last && line.filled < line.length) return line.length - 1;
+  const place = scan(line, (other) => other === null, last);
+  return place < 0 && line.filled < line.length ? line.filled : place;
+}
+
+function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): number | CellError {
+  if (isError(value)) return value;
+  if (![-1, 0, 1, 2, 3].includes(match) || ![-2, -1, 1, 2].includes(search)) return VALUE;
+  const last = search === -1;
+  const halving = Math.abs(search) === 2;
+  if (match >= 2 && halving) return VALUE;
+  const empty = value === null ? placeOfNothing(line, last) : -1;
+  if (empty >= 0) return empty;
+  if (match === 2) return value === null ? -1 : findExact(line, value, at, { last });
+  if (match === 3) {
+    const pattern = regex(String(value ?? ''));
+    return isError(pattern) ? pattern : scan(line, (other) => typeof other === 'string' && pattern.test(other), last);
+  }
+  if (halving) {
+    const place = findSorted(line, value, search === -2, compareAll);
+    const isIt = (index: number): boolean => index >= 0 && compareAll(line.at(index), value) === 0;
+    if (isIt(place)) {
+      let first = place;                   // of several the same, the first; the last if they descend
+      while (search === 2 && isIt(first - 1)) first--;
+      return first;
+    }
+    if (match === 0) return -1;
+    const next = place + 1 < line.filled ? place + 1 : -1;
+    return (match === -1) === (search === 2) ? place : next;
+  }
+  const exact = value === null ? -1 : findExact(line, value, at, { wild: false, last });
+  return exact >= 0 || match === 0 ? exact : findNearest(line, value, match === -1 ? -1 : 1, last);
+}
+
+// Part of a range stays a reference, part of an array is an array.
+function part(at: At, source: Result, row: number, column: number, rows: number, columns: number): Result {
+  if (source instanceof Reference) {
+    const { sheet, top, left } = source.areas[0]!;
+    return new Reference([{ sheet, top: top + row, left: left + column, bottom: top + row + rows - 1, right: left + column + columns - 1 }]);
+  }
+  const values = toMatrix(source, at);
+  if (isError(values)) return values;
+  return rows === 1 && columns === 1 ? values.at(row, column) : Matrix.build(rows, columns, (r, c) => values.at(row + r, column + c));
+}
+
+function index(at: At, source: Result, row = 0, column?: number, area = 1): Result {
+  if (isError(source)) return source;
+  const areas = source instanceof Reference ? source.areas : [];
+  if (area < 1 || area > Math.max(1, areas.length)) return REF;
+  const from = source instanceof Reference ? new Reference([areas[area - 1]!]) : source;
+  const table = tableOf(from, at);
+  if (isError(table)) return table;
+  if (column === undefined && table.rows === 1 && table.columns > 1) [row, column] = [1, row]; // in a single row the number is that of the column
+  column ??= table.columns === 1 ? 1 : 0;
+  if (row < 0 || column < 0) return VALUE;
+  if (row > table.rows || column > table.columns) return REF;
+  return part(at, from, Math.max(0, row - 1), Math.max(0, column - 1), row ? 1 : table.rows, column ? 1 : table.columns);
+}
+
+const place = <T>(param: Param<T>): Param<T> => ({ ...param, place: true });
+const firstArea = (at: At, where: Reference | undefined): Area =>
+  where?.areas[0] ?? { sheet: at.sheet, top: at.row, left: at.column, bottom: at.row, right: at.column };
+
+function indirect(at: At, source: string, a1 = true): Result {
+  const name = source.trim();
+  if (name === '') return REF;
+  let formula = name;
+  if (!a1) {
+    const split = name.lastIndexOf('!') + 1;
+    if ([...name.slice(split).matchAll(/[RC]\[(-?\d+)\]/gi)].some(([part, by]) => Math.abs(Number(by)) >= (/^r/i.test(part) ? MAX_ROWS : MAX_COLUMNS))) return REF;
+    const found = scanR1C1(name, split, at);
+    if (found?.end !== name.length) return REF;
+    formula = name.slice(0, split) + areaName(found.area);
+  }
+  const result = at.book.evaluate(formula, at);
+  return result instanceof Reference ? result : REF;
+}
+
+export const functions: Functions = {
+  VLOOKUP: fnAt([any, wide, integer, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
+  HLOOKUP: fnAt([any, wide, integer, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
+  MATCH: fnAt([any, look, optional(integer)], (at, value, table, type = 1) => {
+    if (isError(value)) return value;
+    const line = onlyLine(table);
+    if (!line) return NA;
+    const place = type === 0 ? findExact(line, value, at) : type < 0 ? findDescending(line, value) : findSorted(line, value);
+    return place < 0 ? NA : place + 1;
+  }),
+  LOOKUP: fnAt([any, { ...look, takes: 'array' }, optional({ ...look, takes: 'array' })], (at, value, table, results) => {
+    if (isError(value)) return value;
+    const down = table.rows >= table.columns;
+    const place = findSorted(lineOf(table, down), value);
+    if (place < 0) return NA;
+    if (!results) return down ? table.at(place, table.columns - 1) : table.at(table.rows - 1, place);
+    return results.rows === 1 && results.columns > 1 ? results.at(0, place) : results.at(place, 0);
+  }),
+  XMATCH: fnAt([any, look, omittable(integer), omittable(integer)], (at, value, table, match, search) => {
+    const line = onlyLine(table);
+    const place = line ? placeOf(at, value, line, match, search) : VALUE;
+    return typeof place !== 'number' ? place : place < 0 ? NA : place + 1;
+  }),
+  XLOOKUP: fnAt([any, look, raw, omittable(raw), omittable(integer), omittable(integer)], (at, value, table, results, otherwise, match, search) => {
+    const line = onlyLine(table), found = tableOf(results, at);
+    if (!line || isError(found)) return VALUE;
+    const down = table.columns === 1 && (table.rows > 1 || found.rows === 1);
+    if ((down ? found.rows : found.columns) !== line.length) return VALUE;
+    const place = placeOf(at, value, line, match, search);
+    if (typeof place !== 'number') return place;
+    if (place < 0) return otherwise === undefined ? NA : otherwise;
+    return down ? part(at, results, place, 0, 1, found.columns) : part(at, results, 0, place, found.rows, 1);
+  }),
+  INDEX: fnAt([rawArray, optional(integer), optional(integer), optional(integer)], index),
+
+  ROW: fnAt([optional(place(reference))], (at, where) => {
+    const { top, bottom } = firstArea(at, where);
+    return top === bottom ? top + 1 : Matrix.build(bottom - top + 1, 1, (row) => top + row + 1);
+  }, { position: true }),
+  COLUMN: fnAt([optional(place(reference))], (at, where) => {
+    const { left, right } = firstArea(at, where);
+    return left === right ? left + 1 : Matrix.build(1, right - left + 1, (_, column) => left + column + 1);
+  }, { position: true }),
+  ROWS: fnAt([place({ ...look, takes: 'array' })], (_, table) => table.rows, { position: true }),
+  COLUMNS: fnAt([place({ ...look, takes: 'array' })], (_, table) => table.columns, { position: true }),
+  AREAS: fn([place(reference)], ({ areas }) => areas.length, { position: true }),
+  TRANSPOSE: fn([matrix], (values) => values.transposed()),
+
+  ADDRESS: fn([integer, integer, omittable(integer), omittable(logical), optional(text)], (row, column, kind = 1, a1 = true, sheet) => {
+    if (row < 1 || column < 1 || row > MAX_ROWS || column > MAX_COLUMNS || kind < 1 || kind > 4) return VALUE;
+    const fixedRow = kind === 1 || kind === 2, fixedColumn = kind === 1 || kind === 3;
+    const cell = a1
+      ? `${fixedColumn ? '$' : ''}${columnName(column - 1)}${fixedRow ? '$' : ''}${row}`
+      : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;
+    return sheet === undefined ? cell : (/[^\p{L}\p{N}_.]/u.test(sheet) ? prefixName({ sheet }) : `${sheet}!`) + cell;
+  }),
+  OFFSET: fnAt([place(reference), integer, integer, omittable(integer), omittable(integer)], (_, where, down, across, height, width) => {
+    const [area] = where.areas;
+    if (!area || where.areas.length > 1) return VALUE;
+    const rows = height ?? area.bottom - area.top + 1, columns = width ?? area.right - area.left + 1;
+    if (!rows || !columns) return REF;
+    // A negative size goes up or to the left.
+    const top = area.top + down + (rows < 0 ? rows + 1 : 0), left = area.left + across + (columns < 0 ? columns + 1 : 0);
+    const bottom = top + Math.abs(rows) - 1, right = left + Math.abs(columns) - 1;
+    return top < 0 || left < 0 || bottom >= MAX_ROWS || right >= MAX_COLUMNS ? REF : new Reference([{ sheet: area.sheet, top, left, bottom, right }]);
+  }, { volatile: true }),
+  INDIRECT: fnAt([text, optional(logical)], indirect, { volatile: true }),
+  // What the first cell would show if the cells after it had the values that follow each.
+  'MULTIPLE.OPERATIONS': variadicAt([reference], [reference, any] as readonly Param<Reference | Value>[], (at, target, ...pairs) => {
+    const inputs = pairs.filter((_, i) => i % 2 === 0).map((one) => (one instanceof Reference ? one.areas[0] : undefined)).filter((area) => area !== undefined);
+    const values = pairs.filter((one, i): one is Value => i % 2 === 1 && !(one instanceof Reference));
+    const [cell] = target.areas;
+    return cell && inputs.length === values.length ? at.book.suppose({ ...cell, row: cell.top, column: cell.left }, inputs, values, at) : VALUE;
+  }),
+  FORMULATEXT: fnAt([reference], (at, { areas: [area] }) => {
+    const formula = area && at.book.formulaAt(area.sheet, area.top, area.left);
+    return formula === undefined ? NA : `=${formula}`;
+  }, { position: true }),
+};
+

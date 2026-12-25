@@ -56,7 +56,7 @@ In each application:
 | `<format>/index.ts` | exports one `Format`: `read` and `write` (`docx`, `doc`, `rtf`, `odt`…) |
 | `resolve/` | the styles cascade: what a paragraph, cell or shape finally looks like |
 | `layout/` | document to pages and scenes; hit testing, carets, selections |
-| `edit/` | commands: `(document, selection, …) => Op[]` |
+| `edit/` | commands: `(document, selection, …) => Edit` |
 
 ## The model
 
@@ -82,7 +82,7 @@ In each application:
 - A `Page` is a size and a scene. The scene starts with what is behind everything, the page's color or a slide's
   background; paper that is simply white is left to whoever draws it.
 - Pictures are named by their id in `document.media`. Whoever draws loads them first:
-  `loadImages(document.media, imagesIn(page.scene))`, then `paintScene(context, page.scene, { images, fonts })`,
+  `loadImages(document.media, imagesIn(page.scene), { fonts })`, then `paintScene(context, page.scene, { images, fonts })`,
   `toSvg(page, { images })` or `toPdf(pages, { images, fonts })`.
 - Text says how wide layout found it to be, and every backend draws it that wide, so what is drawn never disagrees with
   where the caret is, whichever font a machine has.
@@ -97,7 +97,46 @@ In each application:
   lead to: `r:id="tags|/ppt/tags/tag1.xml"` (`core/package/references.ts` has the notation, and turns it both ways).
 - The test of a format is the round trip: `read(write(read(file)))` equals `read(file)`.
 
-## Editing and collaboration
+## Editing
+
+**A command is a function `(document, selection, …options) => Edit`**, and an `Edit` (`core/document/op.ts`) is
+`{ ops, selection }`: what to do, and what is selected afterwards. It changes nothing itself.
+
+```ts
+const { ops, selection } = toggleText(editor.document, editor.selection, 'bold');
+editor.apply(ops, { selection });
+```
+
+- **No operations** means that there is nothing to do, or that only the selection moves. A command that does not apply
+  where the selection is gives back the selection it got, so a button is enabled if its command has operations.
+- **Several commands at once**: `chain(document, selection, …steps)` runs each on what the ones before leave.
+- **Say what was meant, and no more**, for that is what merges with what others do at the same time. Making a paragraph
+  centered retains all of the paragraph, not only its mark, so that it holds for both halves if someone splits it. One
+  property of an object is one `set` on that property (`setProps` in `core/document/patch.ts`), never the whole object.
+  Text is never written again to change how it looks, and a row that goes elsewhere is moved (`{ move, count, to }`).
+- **Questions** take a document and a selection as well, and give plain data: `formattingOf`, `rangesOf`, `linkAt`…
+- **Selections** are plain data of the application's own choosing. Places in them are objects with a `path` and perhaps an
+  `offset`, which the editor keeps pointing at the same things.
+
+**Text** is edited alike everywhere, by `core/text/edit`. Its selection is `{ anchor, focus, pending? }`: two places, and the
+formatting chosen at a caret for what is typed next. The paths can lead to any rich text, the body, a cell, a shape. For an editor
+of one text alone, such as that of a spreadsheet's cell, the document is the text and the path is empty.
+
+- Commands on one stretch of text (typing, deleting, Enter, inserting) take a document and a selection and need no more.
+- Commands on formatting take a `TextContext` as well: what a selection covers, which may be cells or shapes, and what is in
+  force once styles are applied. Each application has one, and exports the commands bound to it.
+- An application wraps a command where it knows more: Backspace at the start of a list item is Word's own, then the common one.
+- Objects whose type ends in `Start` or `End` are markers: they take up no room and come in pairs, by `id` if they have one, else
+  nested. Deleting never leaves half of a pair.
+
+**Tracked changes** (Word) are not the commands' concern. `tracked(document, selection, edit, revision)` turns what any
+command came to into the same with deletions marked and insertions signed.
+
+**What people's combined edits leave behind** can be odd: a row that lacks a cell, a field without its end. Layouts and writers
+take it as it is, and `repair(document)` gives operations that put it right. They depend on the document alone, so everyone would do the
+same, and nearly all of them delete or set something, which does no harm if two people do it at once.
+
+## Collaboration
 
 `Editor` (`core/edit`) holds a document and applies operations. Underneath is a CRDT of our own that follows the
 operation language: properties are last-writer-wins registers, lists, text and rows and columns are sequences of

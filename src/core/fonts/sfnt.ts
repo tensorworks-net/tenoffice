@@ -1,0 +1,77 @@
+// Font files as containers of tables: TrueType and OpenType, collections of them (.ttc), and the wrappings of the web
+// (WOFF) and of PowerPoint (EOT). WOFF2 is not read: it needs a Brotli decoder with its dictionary, larger than all of
+// the rest, and documents do not embed it.
+import { unzlib } from '../package/inflate.ts';
+
+export class FontError extends Error {
+  override name = 'FontError';
+}
+
+// The tables of one font by their tags. A table is unpacked when it is first asked for.
+export interface Sfnt {
+  readonly flavor: 'truetype' | 'cff';
+  has(tag: string): boolean;
+  table(tag: string): Uint8Array | undefined;
+}
+
+export const viewOf = (data: Uint8Array): DataView => new DataView(data.buffer, data.byteOffset, data.byteLength);
+export const tagAt = (view: DataView, at: number): string =>
+  String.fromCharCode(view.getUint8(at), view.getUint8(at + 1), view.getUint8(at + 2), view.getUint8(at + 3));
+
+const TRUETYPE = 0x00010000, APPLE = 0x74727565, OPENTYPE = 0x4f54544f, COLLECTION = 0x74746366, WOFF = 0x774f4646,
+  WOFF2 = 0x774f4632;
+const EOT_MAGIC = 0x504c;
+
+// The fonts in a file: one, but for collections.
+export function openFonts(data: Uint8Array): Sfnt[] {
+  if (data.length < 12) throw new FontError('Not a font: too short');
+  const view = viewOf(data), signature = view.getUint32(0);
+  if (signature === COLLECTION) {
+    return Array.from({ length: Math.min(view.getUint32(8), 256) }, (_, i) => openTables(data, view, view.getUint32(12 + 4 * i)));
+  }
+  if (signature === TRUETYPE || signature === APPLE || signature === OPENTYPE) return [openTables(data, view, 0)];
+  if (signature === WOFF) return [openWoff(data, view)];
+  if (signature === WOFF2) throw new FontError('WOFF2 fonts are not supported');
+  if (data.length > 82 && view.getUint16(34, true) === EOT_MAGIC) return openFonts(unwrapEot(data, view));
+  throw new FontError('Not a font');
+}
+
+function openTables(data: Uint8Array, view: DataView, start: number): Sfnt {
+  const places = new Map<string, readonly [start: number, length: number]>();
+  for (let i = 0, at = start + 12; i < view.getUint16(start + 4) && at + 16 <= data.length; i++, at += 16)
+    places.set(tagAt(view, at), [view.getUint32(at + 8), view.getUint32(at + 12)]);
+  return tables(places.has('CFF ') || places.has('CFF2'), places, ([from, length]) => data.subarray(from, from + length));
+}
+
+function openWoff(data: Uint8Array, view: DataView): Sfnt {
+  const places = new Map<string, readonly [start: number, packed: number, length: number]>();
+  for (let i = 0, at = 44; i < view.getUint16(12) && at + 20 <= data.length; i++, at += 20)
+    places.set(tagAt(view, at), [view.getUint32(at + 4), view.getUint32(at + 8), view.getUint32(at + 12)]);
+  return tables(places.has('CFF '), places, ([from, packed, length]) => {
+    const part = data.subarray(from, from + packed);
+    return packed < length ? unzlib(part, length) : part;
+  });
+}
+
+function tables<P>(isCff: boolean, places: ReadonlyMap<string, P>, read: (place: P) => Uint8Array): Sfnt {
+  const known = new Map<string, Uint8Array>();
+  return {
+    flavor: isCff ? 'cff' : 'truetype',
+    has: (tag) => places.has(tag),
+    table(tag) {
+      const place = places.get(tag);
+      let found = known.get(tag);
+      if (!found && place) known.set(tag, (found = read(place)));
+      return found;
+    },
+  };
+}
+
+// Embedded OpenType, which PowerPoint calls .fntdata. That it may be compressed (MicroType Express) is not supported.
+function unwrapEot(data: Uint8Array, view: DataView): Uint8Array {
+  const size = view.getUint32(4, true), flags = view.getUint32(12, true), start = data.length - size;
+  if (flags & 0x4) throw new FontError('The embedded font is compressed in a way that is not supported');
+  const font = data.slice(Math.max(0, start), start + size);
+  if (flags & 0x10000000) for (let i = 0; i < font.length; i++) font[i]! ^= 0x50;
+  return font;
+}

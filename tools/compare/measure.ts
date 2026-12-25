@@ -1,14 +1,11 @@
 // One document of the corpus: opened, laid out and painted with tenoffice, and measured against LibreOffice's
 // rendering of it.
-import { paintScene } from '../../src/core/paint/canvas.ts';
-import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
-import type { Page } from '../../src/core/paint/scene.ts';
-import { NotThere, type OpenedDocument, pagesOf, readDocument } from '../documents.ts';
-import { canvas, decodeImage, fonts, paintOptions } from '../environment.ts';
-import { likeness, type Pixels } from './pictures.ts';
+import { NotThere, readDocument } from '../documents.ts';
+import { layOut, painted, pdfOf, picturesOf, rasterized, wordsOfPdf } from './ours.ts';
+import { likeness } from './pictures.ts';
 import type { Task } from './pool.ts';
 import { MOST_PAGES, readReference, referencePicture } from './reference.ts';
-import { compareWords, type TextResult, wordsOf } from './words.ts';
+import { compareWords, type TextResult } from './words.ts';
 
 export interface Result {
   readonly sha256: string;
@@ -22,49 +19,34 @@ export interface Result {
   readonly size?: boolean;                 // whether all pages have the right one
   readonly text?: TextResult;
   readonly looks?: readonly number[];      // of the first pages: `likeness`
-  readonly time?: { readonly open: number; readonly layout: number; readonly paint: number }; // milliseconds
+  readonly time?: { readonly open: number; readonly layout: number; readonly paint: number }; // milliseconds of computing
   readonly warnings?: readonly string[];
 }
 
-export async function ourPicture({ document }: OpenedDocument, page: Page, dpi: number): Promise<Pixels> {
-  const scale = dpi / 72;
-  const { canvas: sheet, context } = canvas(Math.round(page.width * scale), Math.round(page.height * scale));
-  const images = await loadImages(document.media, imagesIn(page.scene), decodeImage);
-  context.scale(scale, scale);
-  paintScene(context, page.scene, { ...paintOptions, images });
-  return context.getImageData(0, 0, sheet.width, sheet.height);
-}
-
-export async function layOut(opened: OpenedDocument, most = MOST_PAGES): Promise<Page[]> {
-  const pages: Page[] = [];
-  for (const page of await pagesOf(opened, { fonts })) {
-    pages.push(page);
-    if (pages.length >= most) break;
-  }
-  return pages;
-}
-
-const measuring = { fonts, context: canvas(1, 1).context };
+// Milliseconds of computing so far. The clock would say more about what else the machine is doing.
+const computed = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
 
 export async function measure({ file, path, format, pictures }: Task & { type: 'measure' }): Promise<Result> {
   const { sha256 } = file;
   const about = { sha256, path, format };
   try {
     const { meta, pages: expected, words } = await readReference(sha256);
-    const times = [performance.now()];
+    const times = [computed()];
     const opened = await readDocument(file);
-    times.push(performance.now());
-    const pages = await layOut(opened);
-    times.push(performance.now());
+    times.push(computed());
+    const pages = await layOut(opened, MOST_PAGES);
+    times.push(computed());
+    const images = await picturesOf(opened, pages), compared = Math.min(pictures, expected.length), start = computed();
+    for (const page of pages.slice(0, compared)) painted(page, images, 96);
+    const painting = computed() - start;
+    const pdf = pages.length ? pdfOf(pages, images) : undefined;
+    const ours = pdf && compared ? await rasterized(pdf, meta.dpi ?? 96, compared) : [];
     const looks: number[] = [];
-    let painting = 0;
-    for (let i = 0; i < Math.min(pictures, expected.length); i++) {
+    for (let i = 0; i < compared; i++) {
       const theirs = await referencePicture(sha256, i);
       if (!theirs) break;
-      const start = performance.now(), page = pages[i];
-      const ours = page && await ourPicture(opened, page, meta.dpi ?? 96);
-      painting += performance.now() - start;
-      looks.push(ours ? round(likeness(ours, theirs), 3) : 0);
+      const our = ours[i];
+      looks.push(our ? round(likeness(our, theirs), 3) : 0);
     }
     const expectedPages = Math.min(meta.pages ?? expected.length, MOST_PAGES);
     const result = {
@@ -73,7 +55,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       pages: pages.length,
       expectedPages,
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
-      text: rounded(compareWords(wordsOf(pages, measuring), words)),
+      text: rounded(compareWords(pdf ? await wordsOfPdf(pdf) : [], words)),
       looks,
       time: { open: Math.round(times[1]! - times[0]!), layout: Math.round(times[2]! - times[1]!), paint: Math.round(painting) },
       warnings: opened.warnings.length ? [...new Set(opened.warnings.map(({ message }) => message))].slice(0, 20) : undefined,

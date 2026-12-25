@@ -1,7 +1,7 @@
 // "Precision as displayed": a workbook can ask to compute with numbers as they are shown, not as they are.
 
 // How many decimals a number format shows; undefined for General, dates, fractions and exponents.
-export function decimalsOf(format: string | undefined): number | undefined {
+function decimalsOf(format: string | undefined): number | undefined {
   const section = format?.split(';')[0]!.replace(/"[^"]*"|\\.|\[[^\]]*\]|_.|\*./g, '');
   if (!section || !/[0#?]/.test(section) || /[ymdhse/]|general/i.test(section)) return undefined;
   const digits = section.match(/\.([0#?]*)/)?.[1]?.length ?? 0;

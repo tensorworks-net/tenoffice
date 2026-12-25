@@ -1,0 +1,129 @@
+// One sheet: its part, and the parts that belong to it (comments, drawings, tables, pivot tables).
+import type { Keeper } from '../../core/document/kept.ts';
+import { forPart, readTarget, type ReadContext } from '../../core/drawing/ooxml/context.ts';
+import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
+import type { Hyperlink } from '../../core/text/properties.ts';
+import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
+import { EMPTY_GRID, GridBuilder } from '../grid.ts';
+import type { CellComment, CellFormat, PivotTable, Sheet, SheetTable } from '../model.ts';
+import type { CellSink } from './cells.ts';
+import { parseVml, readBoxes, readNotes, readThreads, withoutNotes, writeVml } from './comments.ts';
+import { CONDITIONS, readConditions } from './conditions.ts';
+import { readControls, readSheetDrawings } from './drawings.ts';
+import { extension, leftover, type Known } from './extra.ts';
+import { flagOn, readColor, readFields, unescape, type Fields } from './fields.ts';
+import { readFilter, readSort } from './filters.ts';
+import { sheetPart, tablePart } from './names.ts';
+import { knownOfPage, readPage } from './page.ts';
+import { readPivotTable } from './pivots.ts';
+import type { PartSource } from './read.ts';
+import { readSparklines, SPARKLINES } from './sparklines.ts';
+import { readTable } from './tables.ts';
+import { readValidations, VALIDATIONS } from './validations.ts';
+import { KNOWN_OF_VIEW, readColumns, readDefaults, readIgnoredErrors, readProtectedRanges, readProtection, readView } from './view.ts';
+
+// What sheets need to know of the workbook they are in.
+export interface SheetContext {
+  readonly source: PartSource;
+  readonly drawing: ReadContext;
+  readonly keeper: Keeper;
+  readonly sink: Omit<CellSink, 'grid'>;
+  readonly differentials: readonly CellFormat[];
+  readonly code: (id: number) => string | undefined;           // of a number format
+  readonly cacheOf: (part: string) => string | undefined;      // the pivot cache that is in a part
+  readonly tableId: (wanted: string | undefined) => string;    // gives each table a number of its own
+  // Reads something that may be damaged, which is then told and left out.
+  readonly attempt: <T>(what: string, part: string, read: () => T) => T | undefined;
+}
+
+type Basics = Pick<Sheet, 'id' | 'name' | 'type' | 'state'>;
+const OUTLINE: Fields<NonNullable<Sheet['outline']>> = { summaryBelow: ['summaryBelow', flagOn], summaryRight: ['summaryRight', flagOn] };
+
+const KNOWN: Known = {
+  attributes: ['mc:Ignorable'],
+  extensions: [CONDITIONS, VALIDATIONS, SPARKLINES],
+  children: {
+    ...KNOWN_OF_VIEW,
+    'x:sheetPr': { attributes: ['codeName', 'filterMode'], children: { 'x:tabColor': true, 'x:outlinePr': { attributes: ['summaryBelow', 'summaryRight'] }, 'x:pageSetUpPr': { attributes: ['fitToPage'] } } },
+    'x:dimension': true, 'x:mergeCells': true, 'x:conditionalFormatting': true, 'x:dataValidations': true, 'x:autoFilter': true, 'x:sortState': true, 'x:hyperlinks': true,
+    'x:drawing': true, 'x:picture': true, 'x:tableParts': true, 'x:sheetData': true, 'x:row': true, 'x:c': true, // the last two have no place here, but there are files
+  },
+};
+// Relationships of a sheet that lead to what the model has, or to what is stale once anything changes.
+const MODELED: ReadonlySet<string> = new Set(['comments', 'threadedComment', 'vmlDrawing', 'drawing', 'table', 'pivotTable', 'hyperlink', 'image', 'wsSortMap']);
+
+export function readSheet(basics: Basics, part: string, context: SheetContext): Sheet {
+  const { source, keeper, differentials, attempt } = context, { package: file } = context.drawing, drawing = forPart(context.drawing, part), grid = new GridBuilder();
+  const root = attempt('sheet', part, () => source.sheet(file, part, { ...context.sink, grid }));
+  if (!root) return { ...basics, grid: EMPTY_GRID };
+
+  const properties = child(root, 'x:sheetPr'), tabColor = readColor(child(properties, 'x:tabColor')), code = attribute(properties, 'codeName');
+  const outline = readFields(child(properties, 'x:outlinePr'), OUTLINE), defaults = readDefaults(root), protection = readProtection(root), protectedRanges = readProtectedRanges(root);
+  const merges = [...elements(child(root, 'x:mergeCells'), 'x:mergeCell')].flatMap(({ attributes: { ref } }) => (ref ? [ref] : []));
+  const conditions = readConditions(root, extension(root, CONDITIONS), differentials), validations = readValidations(root, extension(root, VALIDATIONS));
+  const filter = readFilter(root, differentials), sort = readSort(root, differentials), sparklines = readSparklines(extension(root, SPARKLINES));
+  const links = readLinks(root, drawing), ignoredErrors = readIgnoredErrors(root), page = readPage(root);
+  readColumns(root, grid, context.sink.formats);
+
+  const related = (type: string): string[] => file.relationships(part).filter((one) => one.type === type && !one.external).map(({ target }) => target);
+  const ofReference = (element: XmlElement | undefined): string | undefined => file.relationship(part, attribute(element, 'r:id'))?.target;
+  const load = (what: string, name: string | undefined): XmlElement | undefined => (name === undefined ? undefined : attempt(what, name, () => source.xml(file, name)));
+
+  const tables = [...elements(child(root, 'x:tableParts'), 'x:tablePart')].flatMap((entry): SheetTable[] => {
+    const name = ofReference(entry), table = load('table', name);
+    if (!name || !table) return [];
+    const id = context.tableId(attribute(table, 'id'));
+    for (const { id: relationship, type, target, external, uri } of file.relationships(name)) {
+      if (!external) keeper.part(target, { source: tablePart(id), id: relationship, type, ...(uri && { uri }) }); // the query it is filled by
+    }
+    return [readTable(table, id, differentials)];
+  });
+  const pivots = related('pivotTable').flatMap((name): PivotTable[] => {
+    const pivot = load('pivot table', name), cache = file.related(name, 'pivotCacheDefinition');
+    return pivot ? [readPivotTable(pivot, cache && context.cacheOf(cache), (element) => keeper.keep(element, name), context.code)] : [];
+  });
+
+  const vmlPart = ofReference(child(root, 'x:legacyDrawing')), vml = vmlPart === undefined ? undefined : attempt('boxes of the notes', vmlPart, () => { const data = file.data(vmlPart); return data && parseVml(decodeXml(data)); });
+  const threads = related('threadedComment').flatMap((name) => { const list = load('comments', name); return list ? readThreads(list) : []; });
+  const notes = related('comments').flatMap((name): CellComment[] => { const list = load('notes', name); return list ? readNotes(list, readBoxes(vml), threads) : []; });
+  const comments = [...notes, ...threads];
+  const drawings = [...elements(root, 'x:drawing')].flatMap((entry) => {
+    const name = ofReference(entry), list = load('drawings', name);
+    return !name || !list ? [] : attempt('drawings', name, () => readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, readControls(root, drawing))) ?? [];
+  });
+  const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
+
+  // Of the VML stays what is there beside notes, which are written anew
+  const otherVml = vml && withoutNotes(vml), keepsVml = vmlPart !== undefined && (!vml || otherVml !== undefined);
+  const rest = leftover(firstViewOnly(root), {
+    ...KNOWN, children: { ...KNOWN.children, ...knownOfPage(root), ...(protection && { 'x:sheetProtection': true }), ...(!keepsVml && { 'x:legacyDrawing': true }) },
+  });
+  const extra = rest && keeper.keep(rest, part), keptVml = vmlPart === undefined ? undefined : keeper.parts[vmlPart];
+  if (keptVml && otherVml) keeper.parts[vmlPart!] = { ...keptVml, data: new TextEncoder().encode(writeVml(otherVml)) };
+  for (const { id, type, target, external, uri } of file.relationships(part)) {
+    if (!external && !MODELED.has(type) && !keeper.parts[target]) keeper.part(target, { source: sheetPart(basics.type ?? 'worksheet', basics.id), id, type, ...(uri && { uri }) });
+  }
+
+  return {
+    ...basics, ...(tabColor && { tabColor }), grid: grid.build(), ...(defaults && { defaults }), ...readView(root),
+    ...(merges.length && { merges }), ...(conditions.length && { conditions }), ...(validations.length && { validations }), ...(filter && { filter }), ...(sort && { sort }),
+    ...(tables.length && { tables }), ...(links.length && { links }), ...(comments.length && { comments }), ...(drawings.length && { drawings }), ...(sparklines.length && { sparklines }),
+    ...(pivots.length && { pivots }), ...(Object.keys(outline).length && { outline }), ...(protection && { protection }), ...(protectedRanges && { protectedRanges }), ...(ignoredErrors && { ignoredErrors }),
+    ...(page && { page }), ...(background !== undefined && { background }), ...(code && { code }), ...(extra && { extra }),
+  };
+}
+
+// The view of the first window is in the model, and those of others are kept whole.
+function firstViewOnly(root: XmlElement): XmlElement {
+  const views = child(root, 'x:sheetViews'), [first] = elements(views, 'x:sheetView');
+  return { ...root, children: root.children.flatMap((node) => (node !== views ? [node] : first ? [{ ...views, children: [first] } as XmlElement] : [])) };
+}
+
+function readLinks(root: XmlElement, { package: file, source }: ReadContext): NonNullable<Sheet['links']>[number][] {
+  return [...elements(child(root, 'x:hyperlinks'), 'x:hyperlink')].flatMap(({ attributes }) => {
+    const { ref: range, location, tooltip, display, 'r:id': id } = attributes, target = file.relationship(source, id)?.target;
+    const link: Hyperlink = { ...(target && { url: target }), ...(location && { anchor: unescape(location) }), ...(tooltip && { tooltip: unescape(tooltip) }) };
+    return range && (target || location) ? [{ range, link, ...(display && { text: unescape(display) }) }] : [];
+  });
+}
+

@@ -1,0 +1,170 @@
+// An OpenDocument file: a zip of XML parts with a manifest, or all of them in one flat XML file. Either way a document
+// has content, styles, settings and metadata, pictures by their path, and other documents inside it (charts, formulas).
+import { fromBase64 } from '../base64.ts';
+import type { ReadOptions } from '../document/document.ts';
+import { DocumentError } from '../error.ts';
+import { unlockOdf } from '../package/unlock.ts';
+import { decodeXml, elements, isElement, parseXml, type XmlElement } from '../package/xml.ts';
+import { isZip, readZip, type ZipEntry } from '../package/zip.ts';
+
+export type OdfPart = 'content.xml' | 'styles.xml' | 'settings.xml' | 'meta.xml';
+
+export const MIME = 'application/vnd.oasis.opendocument.';
+
+export class OdfFile {
+  readonly #entries: ReadonlyMap<string, ZipEntry>;
+  readonly #types: ReadonlyMap<string, string>;
+  readonly #base: string;                  // of a document inside another: 'Object 1/'
+  readonly #parts = new Map<string, XmlElement | undefined>();
+  readonly #flat: XmlElement | undefined;
+  readonly #warn: NonNullable<ReadOptions['onWarning']>;
+
+  private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>) {
+    this.#entries = entries;
+    this.#types = types;
+    this.#base = base;
+    this.#flat = flat;
+    this.#warn = warn;
+  }
+
+  // With a password, if it has one. The encryption is only loaded for files that are encrypted.
+  static async open(data: Uint8Array, options: ReadOptions = {}): Promise<OdfFile> {
+    if (!isZip(data)) return OdfFile.flat(parseXml(data), options.onWarning);
+    return OdfFile.#of(await unlockOdf(readZip(data), options.password), options);
+  }
+
+  static read(data: Uint8Array, options: ReadOptions = {}): OdfFile {
+    return isZip(data) ? OdfFile.#of(readZip(data), options) : OdfFile.flat(parseXml(data), options.onWarning);
+  }
+
+  static #of(entries: ReadonlyMap<string, ZipEntry>, { onWarning = () => {} }: ReadOptions): OdfFile {
+    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), onWarning), '', undefined, onWarning);
+    if (!entries.has('content.xml') && !entries.has('styles.xml')) throw new DocumentError('unsupported', 'There is no OpenDocument content in the archive');
+    return file;
+  }
+
+  // A document that is one element: office:document.
+  static flat(root: XmlElement, warn: NonNullable<ReadOptions['onWarning']> = () => {}): OdfFile {
+    if (root.name !== 'office:document') throw new DocumentError('unsupported', `<${root.name}> is not an OpenDocument file`);
+    return new OdfFile(new Map(), new Map(), '', root, warn);
+  }
+
+  get isFlat(): boolean {
+    return this.#flat !== undefined;
+  }
+
+  // Its kind: 'text', 'spreadsheet', 'presentation', 'chart'…, with '-template' if it is one.
+  get kind(): string {
+    const type = this.#flat?.attributes['office:mimetype'] ?? this.#types.get(this.#base || '/') ?? this.text('mimetype' as OdfPart)?.trim() ?? '';
+    return type.startsWith(MIME) ? type.slice(MIME.length) : '';
+  }
+
+  get names(): readonly string[] {
+    return [...this.#entries.keys()].filter((name) => name.startsWith(this.#base)).map((name) => name.slice(this.#base.length));
+  }
+
+  // The root element of a part. In a flat file it is the same for all of them.
+  xml(name: OdfPart): XmlElement | undefined {
+    if (this.#flat) return this.#flat;
+    if (!this.#parts.has(name)) {
+      let root: XmlElement | undefined;
+      try {
+        const data = this.data(name);
+        root = data?.length ? parseXml(data) : undefined;
+      } catch (error) {
+        if (!(error instanceof DocumentError) || name === 'content.xml') throw error;
+        this.#warn({ message: `The part could not be read: ${error.message}`, where: this.#base + name });
+      }
+      this.#parts.set(name, root);
+    }
+    return this.#parts.get(name);
+  }
+
+  // An element that is right below the root of a part: 'office:body', 'office:settings'.
+  section(part: OdfPart, name: string): XmlElement | undefined {
+    for (const element of elements(this.xml(part), name)) return element;
+    return undefined;
+  }
+
+  text(name: OdfPart): string | undefined {
+    const data = this.data(name);
+    return data && decodeXml(data);
+  }
+
+  data(path: string): Uint8Array | undefined {
+    const entry = this.#entries.get(this.#base + path) ?? this.#entries.get(path);
+    try {
+      return entry?.read();
+    } catch (error) {
+      if (!(error instanceof DocumentError) || path === 'content.xml') throw error;
+      this.#warn({ message: error.message, where: path });
+      return undefined;
+    }
+  }
+
+  type(path: string): string {
+    return this.#types.get(this.#base + path) ?? '';
+  }
+
+  // The document an href of draw:object leads to, './Object 1', or the one that is inside the element of a flat file.
+  object(href: string | undefined, element?: XmlElement): OdfFile | undefined {
+    const inner = element?.children.find((node): node is XmlElement => isElement(node) && node.name === 'office:document');
+    if (inner) return OdfFile.flat(inner, this.#warn);
+    if (!href) return undefined;
+    const base = `${resolve(this.#base, href)}/`;
+    return this.#entries.has(`${base}content.xml`) ? new OdfFile(this.#entries, this.#types, base, undefined, this.#warn) : undefined;
+  }
+
+  // The path in the package that an href means, if it is one: not an address of something outside.
+  path(href: string): string | undefined {
+    const path = resolve(this.#base, href);
+    return this.#entries.has(path) ? path : undefined;
+  }
+
+  // By a path from `path` or `names`.
+  at(path: string): Uint8Array | undefined {
+    try {
+      return this.#entries.get(path)?.read();
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      this.#warn({ message: error.message, where: path });
+      return undefined;
+    }
+  }
+  typeAt(path: string): string {
+    return this.#types.get(path) ?? '';
+  }
+}
+
+function resolve(base: string, href: string): string {
+  let path = href;
+  try {
+    path = decodeURIComponent(href.replace(/^vnd\.sun\.star\.Package:/i, ''));
+  } catch { /* a stray % is only that */ }
+  const parts: string[] = base.split('/').filter(Boolean);
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+function readManifest(entry: ZipEntry | undefined, warn: NonNullable<ReadOptions['onWarning']>): Map<string, string> {
+  const types = new Map<string, string>();
+  if (!entry) return types;
+  try {
+    for (const { attributes } of elements(parseXml(entry.read()), 'manifest:file-entry')) {
+      types.set(attributes['manifest:full-path'] ?? '', attributes['manifest:media-type'] ?? '');
+    }
+  } catch (error) {
+    if (!(error instanceof DocumentError)) throw error;
+    warn({ message: `The manifest could not be read: ${error.message}` });
+  }
+  return types;
+}
+
+// The bytes in an element of a flat file: <office:binary-data>.
+export function binaryData(element: XmlElement | undefined): Uint8Array | undefined {
+  for (const { children } of elements(element, 'office:binary-data')) return fromBase64(children.filter((node) => typeof node === 'string').join(''));
+  return undefined;
+}

@@ -5,14 +5,21 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Format, OfficeDocument, Warning } from '../src/core/document/document.ts';
-import type { PageEnvironment, Pages } from '../src/core/paint/pages.ts';
+import type { PageEnvironment } from '../src/core/paint/pages.ts';
 import type { Page } from '../src/core/paint/scene.ts';
 import { type CorpusDocument, readIndex } from './corpus/index.ts';
 import { sniff } from './corpus/sniff.ts';
 import { LAB } from './corpus/source.ts';
+import { layOutWith } from './lay-out.ts';
 
 export type App = 'word' | 'sheets' | 'slides';
 export const APPS: readonly App[] = ['word', 'sheets', 'slides'];
+
+const FORMATS: Readonly<Record<App, readonly string[]>> = {
+  word: ['docx', 'docm', 'dotx', 'dotm', 'doc', 'dot', 'odt', 'ott', 'fodt', 'rtf'],
+  sheets: ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'xls', 'xlt', 'ods', 'ots', 'fods', 'csv', 'tsv', 'slk', 'dif'],
+  slides: ['pptx', 'pptm', 'potx', 'potm', 'ppsx', 'ppsm', 'ppt', 'pot', 'pps', 'odp', 'otp', 'fodp'],
+};
 
 // Which directory of the application reads a format. Those not listed are read by the one of their own name.
 const READERS: Readonly<Record<string, string>> = {
@@ -34,11 +41,21 @@ export interface OpenedDocument {
 
 const source = join(import.meta.dirname, '../src');
 
+// Where a part of an application begins, if it has been written.
+export const moduleFile = (...path: string[]): string | undefined => [join(source, ...path, 'index.ts'), `${join(source, ...path)}.ts`].find(existsSync);
+
 async function load(...path: string[]): Promise<Record<string, unknown>> {
-  const file = [join(source, ...path, 'index.ts'), `${join(source, ...path)}.ts`].find(existsSync);
+  const file = moduleFile(...path);
   if (!file) throw new NotThere(`${path.join('/')} is not written yet`);
   return import(pathToFileURL(file).href);
 }
+
+// The readers there are, by the extensions of the files they read.
+export const readerDirectories = (): { extension: string; app: App; file: string }[] =>
+  Object.entries(FORMATS).flatMap(([app, formats]) => formats.flatMap((format) => {
+    const file = moduleFile(app, READERS[format] ?? format);
+    return file ? [{ extension: format, app: app as App, file }] : [];
+  }));
 
 const isFormat = (value: unknown): value is Format<OfficeDocument> => typeof (value as Format<OfficeDocument> | undefined)?.read === 'function';
 
@@ -56,9 +73,9 @@ export async function openDocument(data: Uint8Array, name: string, password?: st
 }
 
 export async function pagesOf({ app, document }: OpenedDocument, environment: PageEnvironment): Promise<Iterable<Page>> {
-  const { pages } = await load(app, 'layout');
-  if (typeof pages !== 'function') throw new NotThere(`${app}/layout exports no pages()`);
-  return (pages as Pages<OfficeDocument>)(document, environment);
+  const pages = await layOutWith(await load(app, 'layout'), document, environment);
+  if (!pages) throw new NotThere(`${app}/layout exports no pages()`);
+  return pages;
 }
 
 // ---- finding them ----

@@ -27,6 +27,7 @@ export class Obstacles {
   }
 
   get count(): number { return this.#found.length; }
+  get found(): readonly Obstacle[] { return this.#found; }
   back(count: number): void { this.#found.length = count; }
   settle(area: Rect): void { this.#text.push(area); }
 
@@ -70,14 +71,27 @@ export class Obstacles {
     return this.#inForce.some(({ box }) => overlaps(box, { x, y: top, width, height }));
   }
 
-  free(x: number, width: number, top: number, height: number): ReturnType<typeof freeSpans> {
-    return freeSpans(this.#inForce, x, width, top, height);
+  free(x: number, width: number, top: number, height: number, empty = false): ReturnType<typeof freeSpans> {
+    return freeSpans(this.#inForce, x, width, top, height, empty ? NARROWEST_EMPTY : NARROWEST);
   }
 
-  // A place for a box where it covers nothing: further down, if it has to be.
-  clearOf(box: Rect): Rect {
+  // Where a line has to begin that is to have nothing beside it on one side or both.
+  below(side: 'left' | 'right' | 'all', x: number, width: number, top: number): number {
+    const middle = x + width / 2;
+    return this.#inForce.map(({ box }) => box).filter((box) => overlaps(box, { x, y: top, width, height: 1 }) && (side === 'all' || (side === 'left') === (box.x + box.width / 2 < middle)))
+      .reduce((lowest, box) => Math.max(lowest, bottomOf(box)), top);
+  }
+
+  // Where the next of them ends, for something that did not fit beside them.
+  nextBelow(x: number, width: number, top: number): number | undefined {
+    const bottoms = this.#inForce.filter(({ box }) => overlaps(box, { x, y: top, width, height: 1 })).map(({ box }) => bottomOf(box));
+    return bottoms.length ? Math.min(...bottoms) : undefined;
+  }
+
+  // A place for a box where it covers nothing of others: further down, if it has to be.
+  clearOf(box: Rect, owner: object): Rect {
     let clear = box;
-    for (const { box: other } of this.#inForce.toSorted((a, b) => a.box.y - b.box.y)) if (overlaps(clear, other)) clear = { ...clear, y: bottomOf(other) };
+    for (const other of this.#inForce.toSorted((a, b) => a.box.y - b.box.y)) if (other.owner !== owner && overlaps(clear, other.box)) clear = { ...clear, y: bottomOf(other.box) };
     return clear;
   }
 }
@@ -87,12 +101,14 @@ const MOST_ATTEMPTS = 6;
 const sameBox = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1 && Math.abs(a.width - b.width) < 0.1 && Math.abs(a.height - b.height) < 0.1;
 const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01 && a.x + a.width > b.x + 0.01;
 
-const NARROWEST = 18; // text does not go into a gap thinner than this
+// Text does not go into a gap thinner than this. Word's own number is not known: it uses gaps of 58 points, not of 48.
+// Paragraphs with nothing in them make do with less: with 25 at least.
+const NARROWEST = 54, NARROWEST_EMPTY = 18;
 
 const bottomOf = (box: Rect): number => box.y + box.height;
 
 // The stretches between `x` and `x + width` that are free from `top` to `top + height`; if there is none, where to look next.
-export function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number): { spans: readonly Span[]; next?: number } {
+export function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number, narrowest: number): { spans: readonly Span[]; next?: number } {
   let spans: Span[] = [{ x, width }];
   let next = Infinity;
   for (const obstacle of obstacles) {
@@ -102,7 +118,7 @@ export function freeSpans(obstacles: readonly Obstacle[], x: number, width: numb
     next = Math.min(next, bottomOf(obstacle.box));
     spans = spans.flatMap((span) => without(span, taken));
   }
-  const wide = spans.filter((span) => span.width >= Math.min(NARROWEST, width));
+  const wide = spans.filter((span) => span.width >= Math.min(narrowest, width));
   return wide.length || next === Infinity ? { spans: wide.length ? wide : [{ x, width }] } : { spans: [], next };
 }
 

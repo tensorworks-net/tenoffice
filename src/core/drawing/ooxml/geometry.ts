@@ -5,7 +5,8 @@ import { angle, bool, defined, length, localName, number, toAngle, toLength } fr
 
 // ---- the box ----
 
-export const readFrame = (element: XmlElement | undefined): Frame | undefined => element && child(element, 'a:ext') && defined<Frame>({
+// Some programs leave out the size of a table, which has that of its columns and rows.
+export const readFrame = (element: XmlElement | undefined): Frame | undefined => element && (child(element, 'a:ext') ?? child(element, 'a:off')) && defined<Frame>({
   ...readBox(element, 'a:off', 'a:ext'),
   rotation: angle(attribute(element, 'rot')) || undefined,
   flipH: bool(attribute(element, 'flipH')) || undefined,

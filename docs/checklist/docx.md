@@ -1,0 +1,112 @@
+# Word files, styles and fields (`word/docx`, `word/wordml`, `word/resolve`, `word/fields`)
+
+ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it according to [MS-OI29500]. Read, written and read again by
+`test/docx.corpus.ts`; checked against the schemas by `test/docx.validate.py`; looked at through LibreOffice, before and after, by
+`test/docx-looks.corpus.ts`; fields against their saved results by `test/fields.corpus.ts`.
+
+## Files
+
+- [x] docx, docm, dotx, dotm: read and written. Macros are kept in docm and dotm, and left out of the others
+- [x] Strict files (ISO 29500) are read. They are written as transitional ones
+- [x] Flat OPC (one XML file with all parts), read and written
+- [x] Word 2003 XML (`w:wordDocument`), read. `[-]` written: Word itself offers it only for old programs
+- [x] Files with a password are opened with it. `[-]` saved with one: the package layer can, but `write` has no option for it yet
+- [x] Parts nothing here knows of are kept with everything they lead to: custom XML, glossary, macros, key maps, web extensions, people
+- [x] Damaged parts beside the text are passed over with a warning; without the text itself there is an error
+- [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
+- [x] Core, application and custom properties (shared: `core/document/ooxml-properties.ts`)
+- [-] Digital signatures: any change breaks them, so they are left out
+- [-] Numbers of editing sessions (`w:rsid…`), paragraph ids and the document id: Word makes new ones
+
+## Text (§17.3)
+
+- [x] Paragraphs with all of `w:pPr`: indents (also in characters), spacing (also in lines), tabs, borders, shading, frames and drop caps, outline level…
+- [x] Runs with all of `w:rPr`: fonts by script, hint, sizes, colors with theme and tint, underlines, highlight, borders, East Asian layout, languages…
+- [x] Word 2010's effects (`w14`): glow, shadow, reflection, outline, fill, 3-D, ligatures, number forms and spacing, stylistic sets
+- [x] Breaks of all kinds, tabs, positioned tabs, soft and hard hyphens, symbols with their font
+- [x] Text with its direction set by hand (`w:dir`, `w:bdo`), as the characters that mean the same
+- [x] Phonetic guides, math (kept as OMML), content parts (ink) with their picture
+- [x] Links to addresses and places, around several runs or paragraphs of a field
+- [x] Bookmarks (also of columns), permissions, smart tags and custom XML
+- [x] `w:altChunk` and sub-documents are kept. `[-]` not read into the text: Word does so, and then saves it as text
+- [x] What is not known stays where it was, as `raw`
+
+## Annotations (§17.13)
+
+- [x] Tracked insertions, deletions and moves, of runs, paragraph marks, rows and cells, one within the other
+- [x] Tracked changes of the properties of runs, paragraphs, sections, tables, rows and cells, and of numbering
+- [x] Comments with initials, answers, resolved state, UTC dates and lasting ids; comments without a range
+- [x] Footnotes and endnotes with marks of their own, and the separators where they are not the usual ones
+
+## Tables (§17.4)
+
+- [x] Properties of tables, rows and cells, grid, exceptions by row, merges (also the old `w:hMerge`), floating tables, titles
+- [x] Content controls around rows and cells
+- [x] Tables in tables; every cell ends with a paragraph, as Word demands
+
+## Content controls and forms (§17.5, §17.16)
+
+- [x] Controls around blocks, runs, rows and cells, of all kinds, with binding, lock, placeholder, list, date, checkbox, repeating sections
+- [~] Data binding is kept, but a change of the text is not carried over into the custom XML part, nor the other way
+- [x] Old form fields: text, checkbox, list, with all of their properties
+- [x] Fields, simple and complex, nested, with paragraphs in their code, locked, dirty, with data
+- [~] The data of a simple field (`w:fldSimple/w:fldData`) is left out, with a warning. No program is known to write any
+
+## Sections and settings (§17.6, §17.15)
+
+- [x] All of `w:sectPr`; headers and footers, those that are the same as before stay so
+- [x] Settings that change how a document looks or behaves; all others are kept as they are
+- [x] Compatibility settings and flags, protection (with its password, kept), document variables
+- [x] Theme, color map, font table, embedded fonts, which are scrambled in the file and plain in the document
+
+## Styles and lists (§17.7, §17.9)
+
+- [x] Paragraph, character, table (with all conditions) and list styles, latent styles, defaults
+- [x] Lists with all properties of levels, overrides, picture bullets, custom formats, links to list styles
+
+## Drawings (§20, VML)
+
+- [x] Pictures, shapes, groups, canvases, charts, diagrams, objects and ink, in the line and anchored, with wrapping and percent sizes
+- [x] VML (`w:pict`, `w:object`): shapes, text boxes, groups, WordArt, lines across the column, and their place. Compared with the DrawingML twins that
+  many files have beside them
+- [x] VML that has not been changed is written as it was; changed shapes become DrawingML, and changed objects new VML
+- [x] ActiveX controls and movies are kept with their picture
+- [x] Page backgrounds: colors, gradients, patterns, pictures
+- [~] A few details of drawings that nothing here has a name for (3-D scenes in groups…) are kept as XML, not modeled
+
+## The cascade (`resolve`, §17.7.2)
+
+- [x] Defaults, table style with conditions and bands, list level, paragraph style chain, character style chain, own properties, in Word's order
+- [x] Toggle properties: styles on two levels cancel each other out, own properties do not
+- [x] Table styles against the defaults of the document: Word's rule for size and alignment (`overrideTableStyleFontSizeAndJustification`)
+- [x] Theme fonts by script and language, theme colors through the color map, tints and shades
+- [x] The font for each character: by script, hint and language; complex scripts with their own size and weight
+- [x] Automatic color: white on dark shading, also that of cells
+- [x] Indents of lists between those of the style and the paragraph
+- [x] Results are remembered by identity, so what has not changed is not worked out again
+
+## Numbers of lists
+
+- [x] All 60 values of ST_NumberFormat, and custom formats
+- [x] Levels, restarts, starts and overrides, legal numbering, lists by style, lists that share a definition
+- [x] Lists that begin again in each section (`w15:restartNumberingAfterBreak`)
+- [x] Paragraphs whose mark is deleted do not count; the numbers go through tables and content controls
+- [x] After an edit that changes nothing about the lists the numbers are carried over (10,000 paragraphs: 1 ms); otherwise the text is counted again (50 ms)
+- [ ] `LISTNUM` and the `AUTONUM` fields, which are lists of their own within the text. They keep their last result, if the file has one
+
+## Fields (`fields`, §17.16)
+
+- [x] Instructions: arguments, quotes, switches, fields within fields, comparisons, formulas
+- [x] General formats (`\*`), number pictures (`\#`), date pictures (`\@`) in the language of the text
+- [x] Document: AUTHOR, TITLE, SUBJECT, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, TEMPLATE, FILENAME, FILESIZE, DOCPROPERTY, DOCVARIABLE, NUMWORDS, NUMCHARS
+- [x] Dates: DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE, also in the Hijri, Saka and Umm-al-Qura calendars (`\h`, `\s`, `\u`)
+- [x] Pages: PAGE, NUMPAGES, SECTION, SECTIONPAGES, PAGEREF, from the layout
+- [x] REF with paragraph numbers (`\n`, `\r`, `\w`, `\d`, `\t`) and above/below (`\p`), checked against some 700 references that Word 365 computed
+- [x] NOTEREF, STYLEREF, SEQ, QUOTE, SET, IF, COMPARE, FILLIN, ASK, MERGEFIELD, MERGEREC, MERGESEQ
+- [x] Formulas: operators, functions, cells and ranges of tables, bookmarks, ABOVE, BELOW, LEFT, RIGHT; number formats of the result
+- [x] TOC and tables of figures: from headings, styles, outline levels, TC entries, bookmarks; with pages and links
+- [~] INDEX: entries, sub-entries, ranges, cross references, headings by letter. `[ ]` the section breaks for its columns
+- [~] SYMBOL is computed, where Word shows the character without storing it
+- [ ] TOA (tables of authorities), CITATION and BIBLIOGRAPHY, NEXT, NEXTIF and SKIPIF of mail merges: the last result stays
+- [-] INCLUDETEXT, INCLUDEPICTURE, LINK, DDE, DATABASE: they would load other files. The last result stays
+- [-] MACROBUTTON, GOTOBUTTON, PRINT, ADVANCE, BARCODE…: nothing to compute

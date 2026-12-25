@@ -28,7 +28,7 @@ export function styleOf(painter: Painter, paint: Paint): Style | undefined {
 }
 
 const radial = (context: Context, paint: GradientPaint & { type: 'radial' }): CanvasGradient =>
-  withStops(context.createRadialGradient(...paint.center, 0, ...paint.center, paint.radius), paint);
+  withStops(context.createRadialGradient(...paint.focus ?? paint.center, 0, ...paint.center, paint.radius), paint);
 
 function withStops(gradient: CanvasGradient, { stops }: GradientPaint): CanvasGradient {
   for (const { at, color } of stops) gradient.addColorStop(at, cssColor(color));
@@ -100,17 +100,17 @@ function tilePattern(painter: Painter, paint: PatternPaint): CanvasPattern | str
 
 // Drawn small and stretched to its bounds, which shows only where its corners are sharp. Repeating it keeps the edges
 // from fading, for they are all of one color.
-const BOX_PIXELS = 256;
+const BOX_PIXELS = 256, COLORS = 1024;
 
 function boxPattern({ createCanvas }: Painter, { bounds, focus, stops }: GradientPaint & { type: 'box' }): CanvasPattern {
   const canvas = createCanvas(BOX_PIXELS, BOX_PIXELS), context = contextOf(canvas);
   const image = context.createImageData(BOX_PIXELS, BOX_PIXELS);
   const across = bounds.width / BOX_PIXELS, down = bounds.height / BOX_PIXELS;
+  const colors = new Uint8ClampedArray(Array.from({ length: COLORS + 1 }, (_, i) => colorAt(stops, i / COLORS)).flatMap(([red, green, blue, alpha]) => [red, green, blue, alpha * 255]));
+  const from = new Uint32Array(colors.buffer), to = new Uint32Array(image.data.buffer);
   for (let row = 0, at = 0; row < BOX_PIXELS; row++) {
-    for (let column = 0; column < BOX_PIXELS; column++, at += 4) {
-      const [red, green, blue, alpha] = colorAt(stops, boxFraction(bounds, focus, bounds.x + (column + 0.5) * across, bounds.y + (row + 0.5) * down));
-      image.data.set([red, green, blue, alpha * 255], at);
-    }
+    const y = bounds.y + (row + 0.5) * down;
+    for (let column = 0; column < BOX_PIXELS; column++) to[at++] = from[Math.round(boxFraction(bounds, focus, bounds.x + (column + 0.5) * across, y) * COLORS)]!;
   }
   context.putImageData(image, 0, 0);
   return repeating(context, canvas, [across, 0, 0, down, bounds.x, bounds.y]);

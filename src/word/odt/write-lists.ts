@@ -1,0 +1,183 @@
+// Paragraphs that say which list they are in → the lists around them that OpenDocument has. A definition is a list style;
+// the headings' is text:outline-style, whose numbers need no list. In Word all lists of a definition count together,
+// and one that is to start anew says so for each of its levels.
+import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
+import { encodeName, isName } from '../../core/odf/values.ts';
+import { NO_LIST } from '../../core/text/properties.ts';
+import type { ListDefinition, ListLevel, Style, WordDocument } from '../model.ts';
+import { definitionOf, styleSheet } from '../resolve/index.ts';
+import { OUTLINE, writeListStyle } from './lists.ts';
+
+type Attributes = Readonly<Record<string, string | undefined>>;
+interface ListRef { readonly id: string; readonly level: number }
+
+// A definition as one or more lists have it: a list may replace levels of it.
+interface Look { readonly name: string; readonly definition: ListDefinition; readonly outline: boolean }
+
+export class ListWriter {
+  readonly #document: WordDocument;
+  readonly #looks = new Map<string, Look>();            // by definition, or by the list that changes it
+  readonly #ids: ReadonlyMap<ListDefinition, string>;
+  readonly #names = new Set<string>([OUTLINE]);
+  readonly #common = new Set<Look>();                   // used by styles, or on master pages
+  readonly #inText = new Set<Look>();
+  readonly #outline: string | undefined;                // the id of the definition for headings
+
+  constructor(document: WordDocument, fromOdf: boolean) {
+    this.#document = document;
+    this.#ids = new Map(Object.entries(document.listDefinitions).map(([id, definition]) => [definition, id]));
+    this.#outline = fromOdf ? (OUTLINE in document.listDefinitions ? OUTLINE : undefined) : this.#findOutline();
+    for (const [id, definition] of Object.entries(document.listDefinitions)) {
+      if (definition.numberingStyle && !definition.levels.length) continue;
+      const outline = id === this.#outline;
+      this.#looks.set(id, { name: outline ? OUTLINE : this.#nameOf(definition.name ?? `WWNum${id}`, fromOdf ? id : undefined), definition, outline });
+    }
+  }
+
+  #findOutline(): string | undefined {
+    const { styles } = this.#document, sheet = styleSheet(this.#document);
+    for (let level = 0; level < 9; level++) {
+      const id = Object.keys(styles).find((one) => styles[one]!.type === 'paragraph' && styles[one]!.name.toLowerCase() === `heading ${level + 1}`), list = id === undefined ? undefined : sheet.chain(id).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list;
+      const definition = list?.id ? definitionOf(this.#document, list.id) : undefined;
+      if (definition && list!.level === level) return this.#ids.get(definition);
+    }
+    return undefined;
+  }
+  #nameOf(wanted: string, own?: string): string {
+    const name = own !== undefined && isName(own) ? own : encodeName(wanted);
+    let free = name;
+    for (let i = 2; this.#names.has(free); i++) free = `${name}_${i}`;
+    this.#names.add(free);
+    return free;
+  }
+
+  look(list: string | undefined): Look | undefined {
+    if (!list || list === NO_LIST.id && !(list in this.#document.lists)) return undefined;
+    const definition = definitionOf(this.#document, list), id = definition && this.#ids.get(definition), look = id === undefined ? undefined : this.#looks.get(id);
+    const { overrides = {} } = this.#document.lists[list] ?? {};
+    if (!look || !Object.values(overrides).some(({ level }) => level)) return look;
+    const key = `${id} ${list}`;
+    let own = this.#looks.get(key);
+    if (!own) {
+      const levels = look.definition.levels.map((level, i): ListLevel => {
+        const above = overrides[i]?.level;
+        return above ? { ...above, ...(level.start !== undefined && { start: level.start }) } : level;
+      });
+      this.#looks.set(key, (own = { name: this.#nameOf(`${look.name}_${list}`), definition: { ...look.definition, levels }, outline: false }));
+    }
+    return own;
+  }
+  use(look: Look, inText: boolean): void {
+    (inText ? this.#inText : this.#common).add(look);
+  }
+  startOf = (list: string, level: number): number | undefined => this.#document.lists[list]?.overrides?.[level]?.start;
+
+  // Whether headings of this level have numbers by themselves.
+  numbersHeadings = (level: number): boolean => Boolean(this.#outline !== undefined && this.#looks.get(this.#outline)?.definition.levels[level]?.text);
+
+  // What a paragraph style says of its list.
+  ofStyle(style: Style, outline: number | undefined): Attributes {
+    const list = style.paragraph?.list;
+    if (list === undefined) return outline !== undefined && outline < 9 && this.numbersHeadings(outline) && !this.#inherits(style) ? { 'style:list-style-name': '' } : {};
+    const look = this.look(list?.id || this.#inherits(style));
+    if (!list || !look) return list === null || list.id === NO_LIST.id ? { 'style:list-style-name': '' } : {};
+    this.#common.add(look);
+    if (look.outline && (outline === undefined || outline === list.level)) return { 'style:default-outline-level': String(list.level + 1) };
+    return { 'style:list-style-name': look.name, 'style:list-level': list.level ? String(list.level + 1) : undefined };
+  }
+  // The list of the styles below it
+  #inherits({ basedOn }: Style): string | undefined {
+    return styleSheet(this.#document).chain(basedOn).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list?.id;
+  }
+
+  // The list styles: those of the document, and what goes with its other automatic styles.
+  styles(out: OdfOutput, book: StyleBook, characterStyle: (id: string | undefined) => string | undefined): XmlElement[] {
+    const common: XmlElement[] = [];
+    for (const look of this.#looks.values()) {
+      const { name, definition, outline } = look, element = writeListStyle(definition, outline ? undefined : name, out, characterStyle);
+      if (!outline && this.#inText.has(look) && !this.#common.has(look) && definition.name === undefined) book.elements.push(element);
+      else common.push(element);
+    }
+    return common;
+  }
+}
+
+// ---- the lists in a text ----
+
+export interface ListPlace { readonly look: Look; readonly level: number; readonly start?: number; readonly fresh: boolean }
+
+// Where the lists of one part of the file are with their counting.
+export class Numbering {
+  readonly #lists: ListWriter;
+  readonly #inText: boolean;
+  readonly #used = new Set<string>();
+  readonly #open = new Map<Look, string>(); // the last list of each
+
+  constructor(lists: ListWriter, inText: boolean) {
+    this.#lists = lists;
+    this.#inText = inText;
+  }
+
+  // Undefined if it is in no list that there is.
+  place(list: ListRef | null | undefined): ListPlace | undefined {
+    const look = this.#lists.look(list?.id);
+    if (!list || !look?.definition.levels[list.level]) return undefined;
+    this.#lists.use(look, this.#inText);
+    const { id, level } = list, start = this.#lists.startOf(id, level), isNew = !this.#open.has(look), key = (at: number): string => `${id} ${at}`, first = start !== undefined && !this.#used.has(key(level));
+    const whole = first && start === (look.definition.levels[level]?.start ?? 0) && Array.from({ length: level }, (_, i) => i).every((below) => this.#lists.startOf(id, below) !== undefined && !this.#used.has(key(below)));
+    this.#used.add(key(level));
+    const fresh = isNew || (whole && !look.outline);
+    if (isNew && look.outline) this.#open.set(look, OUTLINE);
+    return { look, level, fresh, ...(first && !(fresh && start === (look.definition.levels[level]?.start ?? 0)) && { start }) };
+  }
+
+  last = (look: Look): string | undefined => this.#open.get(look);
+  opened(look: Look, id: string): void {
+    this.#open.set(look, id);
+  }
+}
+
+interface Item { readonly attributes: Attributes; readonly children: XmlNode[]; inner?: Level | undefined }
+interface Level { readonly attributes: Attributes; readonly items: Item[] }
+
+// Puts paragraphs one after the other into lists within lists.
+export class ListNest {
+  readonly #numbering: Numbering;
+  readonly #id: () => string;
+  #look: Look | undefined;
+  #top: Level | undefined;
+
+  constructor(numbering: Numbering, id: () => string) {
+    this.#numbering = numbering;
+    this.#id = id;
+  }
+
+  // The finished list before it, if it cannot go on with this paragraph.
+  add({ look, level, start, fresh }: ListPlace, element: XmlElement): XmlElement | undefined {
+    const done = look !== this.#look || fresh ? this.end() : undefined;
+    if (!this.#top) {
+      const id = this.#id(), last = this.#numbering.last(look);
+      this.#top = { attributes: { 'xml:id': id, 'text:style-name': look.name, 'text:continue-list': fresh || look.outline ? undefined : last }, items: [] };
+      this.#look = look;
+      this.#numbering.opened(look, id);
+    }
+    let list = this.#top;
+    for (let i = 0; i < level; i++) {
+      if (!list.items.length) list.items.push({ attributes: {}, children: [] });
+      const item = list.items.at(-1)!;
+      list = item.inner ??= { attributes: {}, items: [] };
+    }
+    list.items.push({ attributes: { 'text:start-value': start === undefined ? undefined : String(start) }, children: [element] });
+    return done;
+  }
+
+  end(): XmlElement | undefined {
+    const top = this.#top;
+    this.#top = this.#look = undefined;
+    return top && build(top);
+  }
+}
+
+const build = ({ attributes, items }: Level): XmlElement =>
+  xml('text:list', attributes, items.map((item) => xml('text:list-item', item.attributes, item.children, item.inner && build(item.inner))));

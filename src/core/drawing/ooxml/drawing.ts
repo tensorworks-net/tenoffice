@@ -1,6 +1,6 @@
 // Drawings in slides (p:sp), sheets (xdr:sp), charts (cdr:sp), diagrams (dsp:sp) and Word documents (wps:wsp). They are read
 // by the local names of their elements, which are the same everywhere; for writing one says whose words to use.
-import type { Connector, Drawing, Group, InkDrawing, Picture, Shape } from '../model.ts';
+import type { Connector, Drawing, Geometry, Group, InkDrawing, Picture, Shape } from '../model.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import { EMPTY_TEXT, isParagraph, type RichText } from '../../text/text.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from './context.ts';
@@ -20,7 +20,7 @@ export type Vocabulary = 'p' | 'xdr' | 'cdr' | 'wps';
 
 // Namespaces that a choice of mc:AlternateContent may require and be read all the same.
 const UNDERSTOOD: ReadonlySet<string> = new Set(
-  'a14 a15 a16 asvg adec c14 c15 c16 c16r2 c16r3 cx cx1 cx2 cx3 cx4 cx5 cx6 cx7 cx8 p14 p15 p16 w14 w15 wp14 wpg wps wpc wpi xdr14 x14 x15 dsp aink ask ahyp'.split(' '));
+  'a14 a15 a16 asvg adec c14 c15 c16 c16r2 c16r3 cx cx1 cx2 cx3 cx4 cx5 cx6 cx7 cx8 p14 p15 w14 w15 wp14 wpg wps wpc wpi xdr14 x14 x15 dsp aink ask a18hc ahyp'.split(' '));
 
 type Reader = (element: XmlElement, context: ReadContext, outer?: XmlElement) => Drawing | undefined;
 const READERS: Readonly<Record<string, Reader>> = {
@@ -31,7 +31,11 @@ const READERS: Readonly<Record<string, Reader>> = {
   contentPart: readInk,
 };
 
-export const readDrawing: Reader = (element, context, outer) => READERS[localName(element)]?.(element, context, outer);
+// Not every namespace with such names is the one that is meant: betas of Office had their own.
+const PREFIXES: ReadonlySet<string> = new Set(['p', 'xdr', 'cdr', 'dsp', 'a', 'lc', 'pic', 'wps', 'wpg', 'wpc', 'w14']);
+
+export const readDrawing: Reader = (element, context, outer) =>
+  (PREFIXES.has(element.name.slice(0, element.name.indexOf(':'))) ? READERS[localName(element)]?.(element, context, outer) : undefined);
 
 // All drawings that are children of an element, from the back to the front.
 export function readDrawings(parent: XmlElement | undefined, context: ReadContext): Drawing[] {
@@ -46,10 +50,10 @@ export function readAlternates(element: XmlElement, context: ReadContext): Drawi
   const requires = (choice: XmlElement): string[] => (attribute(choice, 'Requires') ?? '').split(/\s+/).filter(Boolean);
   const understood = choices.find((choice) => requires(choice).every((prefix) => UNDERSTOOD.has(prefix)));
   const chosen = readDrawings(understood, context);
-  if (understood && chosen.every((drawing) => drawing.type !== 'ink')) return chosen;
+  if (chosen.length && chosen.every((drawing) => drawing.type !== 'ink')) return chosen;
   const instead = readDrawings(fallback, context);
   const image = instead[0]?.type === 'picture' ? instead[0].image : undefined;
-  if (understood) return chosen.map((drawing) => (drawing.type === 'ink' && image ? { ...drawing, image } : drawing));
+  if (chosen.length) return chosen.map((drawing) => (drawing.type === 'ink' && image ? { ...drawing, image } : drawing));
 
   // An object of an unknown kind is kept with its picture; but a frame that only wants VML has all it needs in the fallback.
   const unknown = choices.find((choice) => !requires(choice).includes('v'));
@@ -61,7 +65,7 @@ export function readAlternates(element: XmlElement, context: ReadContext): Drawi
 function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement): Shape {
   const { specific } = propertiesOf(element);
   const connector = specific && /^cNvCx?nS?p?Pr$/.test(localName(specific)) ? readConnector(specific, context) : undefined;
-  const look = inner(element, 'spPr'), body = inner(element, 'txBody'), box = child(element, 'wps:txbx'), linked = child(element, 'wps:linkedTxbx');
+  const look = inner(element, 'spPr'), body = inner(element, 'txBody') ?? child(element, 'a:txSp', 'a:txBody'), box = child(element, 'wps:txbx'), linked = child(element, 'wps:linkedTxbx');
   const word = element.name === 'wps:wsp';
   const contents = child(box, 'w:txbxContent');
   const flow = attribute(linked ?? box, 'id');
@@ -98,18 +102,23 @@ function readConnector(element: XmlElement, context: ReadContext): Connector {
 }
 
 function readPicture(element: XmlElement, context: ReadContext, outer?: XmlElement): Picture {
-  const look = inner(element, 'spPr'), fill = inner(element, 'blipFill');
+  const fill = inner(element, 'blipFill'), own = inner(element, 'spPr');
+  const properties = readProperties(element, context, outer), look = readLook(own, context);
   return defined<Picture>({
     type: 'picture',
-    ...readProperties(element, context, outer),
-    frame: readFrame(child(look, 'a:xfrm')),
+    ...properties,
+    frame: readFrame(child(own, 'a:xfrm')),
     image: fill ? readImageFill(fill, context) : { type: 'image' },
     media: readPlayback(element, context),
-    ...readLook(look, context),
+    ...look,
+    geometry: isRectangle(look.geometry) && !properties.placeholder ? undefined : look.geometry,
     style: readStyle(inner(element, 'style')),
     extra: leftover(element, context),
   });
 }
+
+// A picture is a rectangle unless it says otherwise. One in a placeholder has the placeholder's shape.
+const isRectangle = (geometry: Geometry | undefined): boolean => geometry !== undefined && 'preset' in geometry && geometry.preset === 'rect' && !geometry.adjust;
 
 function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement): Group {
   const look = inner(element, 'grpSpPr'), transform = child(look, 'a:xfrm');
@@ -128,11 +137,11 @@ function readGroup(element: XmlElement, context: ReadContext, outer?: XmlElement
   });
 }
 
-function readInk(element: XmlElement, context: ReadContext): InkDrawing | undefined {
+function readInk(element: XmlElement, context: ReadContext, outer?: XmlElement): InkDrawing | undefined {
   const { media } = readTarget(attribute(element, 'r:id'), context);
   return media === undefined ? undefined : defined<InkDrawing>({
     type: 'ink',
-    ...readProperties(element, context),
+    ...readProperties(element, context, outer),
     frame: readFrame(inner(element, 'xfrm')),
     data: media,
     extra: leftover(element, context),
@@ -172,7 +181,9 @@ const KINDS = {
   frame: ['graphicFrame', 'nvGraphicFramePr', 'cNvGraphicFramePr', 'a:graphicFrameLocks'],
 } as const;
 
-export function writeProperties(kind: keyof typeof KINDS, drawing: Drawing, words: Vocabulary | 'pic', context: WriteContext, attributes?: Record<string, boolean | undefined>, ...ends: (XmlElement | undefined)[]): XmlElement {
+export function writeProperties(
+  kind: keyof typeof KINDS, drawing: Drawing, words: Vocabulary | 'pic', context: WriteContext, attributes?: Record<string, boolean | undefined>, ...ends: (XmlElement | undefined)[]
+): XmlElement {
   const [, container, specific, locks] = KINDS[kind];
   return xml(`${words}:${container}`, null,
     writeCommon(`${words}:cNvPr`, drawing, context),
@@ -237,7 +248,7 @@ function writePicture(picture: Picture, words: 'p' | 'xdr' | 'cdr' | 'pic', cont
   return xml(`${words}:pic`, null,
     writeProperties('picture', picture, words, context),
     writeImageFill(picture.image, `${words}:blipFill`, context),
-    writeLook({ ...picture, geometry: picture.geometry ?? { preset: 'rect' } }, `${words}:spPr`, context, picture.frame),
+    writeLook(picture.geometry || picture.placeholder ? picture : { ...picture, geometry: { preset: 'rect' } }, `${words}:spPr`, context, picture.frame),
     picture.style && words !== 'pic' && writeStyle(picture.style, `${words}:style`));
 }
 
@@ -291,7 +302,8 @@ export function writeGraphic(drawing: Drawing, context: WriteContext): { readonl
     : drawing.type === 'group' ? (canvas
       ? [xml('wpc:wpc', null, writeDrawings(drawing.children, 'wps', context)), 'http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas']
       : [writeWordGroup(drawing, context, 'wpg:wgp'), 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup'])
-    : drawing.type === 'picture' ? [writePicture(drawing, 'pic', context), 'http://schemas.openxmlformats.org/drawingml/2006/picture'] : [];
+    : drawing.type === 'picture' ? [writePicture(drawing, 'pic', context), 'http://schemas.openxmlformats.org/drawingml/2006/picture']
+    : drawing.type === 'ink' ? [{ ...writeInk(drawing, 'wps', context), name: 'w14:contentPart' }, 'http://schemas.microsoft.com/office/word/2010/wordprocessingInk'] : [];
   return {
     properties: withExtra(writeCommon('wp:docPr', drawing, context), drawing.extra, context),
     frameProperties: xml('wp:cNvGraphicFramePr', null, writeLocks('a:graphicFrameLocks', drawing.locks)),

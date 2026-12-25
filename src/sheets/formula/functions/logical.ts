@@ -4,7 +4,7 @@ import { compare, toLogical } from '../coerce.ts';
 import { type At, eachValue, type Functions, fn, fnAt, integer, type Lazy, lazy, logical, optional, raw, toMatrix, values, variadicAt } from '../signature.ts';
 import { isError, Lambda, Matrix, NA, Reference, type Result, VALUE, type Value, zip } from '../values.ts';
 
-// Text in ranges is not looked at; given on its own it has to say TRUE or FALSE.
+// Text is not looked at, unless it is given on its own and says TRUE or FALSE.
 function truths(args: readonly Result[], at: At): boolean[] | CellError {
   const list: boolean[] = [];
   for (const arg of args) {
@@ -14,7 +14,7 @@ function truths(args: readonly Result[], at: At): boolean[] | CellError {
       if (failure || (several && (typeof value === 'string' || value === null))) return;
       const truth = toLogical(value);
       if (typeof truth === 'boolean') list.push(truth);
-      else failure = truth;
+      else if (isError(value)) failure = truth;
     });
     if (failure) return failure;
   }

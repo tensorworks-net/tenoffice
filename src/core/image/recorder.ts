@@ -4,11 +4,11 @@ import { crc32 } from '../package/checksum.ts';
 import type { Rgba } from '../color.ts';
 import type { Media } from '../document/document.ts';
 import { equal } from '../equal.ts';
-import { rectPath, solid, type Item, type ImageItem, type Matrix, type PathCommand, type PathItem, type Scene } from '../paint/scene.ts';
-import { isNothing, transformPath, type Clip, type ClipPath } from './clip.ts';
+import { rectPath, solid, type Item, type ImageItem, type Matrix, type PathCommand, type Paint, type PathItem, type Rect, type Scene } from '../paint/scene.ts';
+import { append, EVERYTHING, intersectAll, isNothing, transformPath, type Clip, type ClipPath } from './clip.ts';
 import { encodePng } from './png.ts';
 import type { Raster } from './raster.ts';
-import { compose, COPY, isIdle, operationRaster, rasterOperation, type RasterOperation } from './rop.ts';
+import { cleaned, compose, COPY, isIdle, operationRaster, rasterOperation, type RasterOperation } from './rop.ts';
 
 // A drawing that stands for a picture: what a metafile turns into.
 export interface Picture {
@@ -21,17 +21,43 @@ export interface Picture {
 type ImageLook = Pick<ImageItem, 'crop' | 'opacity' | 'smooth'>;
 
 const MOST_PIXELS = 1 << 28;
-const UNIT = { x: 0, y: 0, width: 1, height: 1 };
+type Filled = PathItem & { readonly fill: Paint & { readonly type: 'solid' } };
+const isBlack = (item: Item): item is Filled => item.type === 'path' && item.fill?.type === 'solid' && !item.fill.color.some((value, i) => i < 3 && value);
+export const UNIT: Rect = { x: 0, y: 0, width: 1, height: 1 };
+
+const filled = (color: Rgba, place: Matrix): PathItem => ({ type: 'path', path: transformPath(rectPath(UNIT), place), fill: solid(color) });
+const colorOf = ({ data: [red = 0, green = 0, blue = 0, alpha = 0] }: Raster): Rgba => [red, green, blue, alpha / 255];
+const shownColor = (operation: RasterOperation): Rgba => colorOf(operationRaster(operation));
+
+// The color that an operation inverts everything with, if that is what it does.
+function invertedColor(what: RasterOperation | Raster): Rgba | undefined {
+  if (!('keep' in what) || what.keep.length > 1 || what.keep[0] !== 0xffffff) return undefined;
+  const color = what.flip[0]!;
+  return color ? [color & 255, (color >> 8) & 255, color >> 16, 1] : undefined;
+}
 
 export class Recorder {
   readonly #scene: Item[] = [];
   readonly #media: Record<string, Media> = {};
+  readonly #ids = new WeakMap<Raster | Media, string>();
   readonly #groups: { readonly clip: ClipPath; readonly items: Item[] }[] = []; // the open ones, each inside the one before
   #pixels = 0;
-  #blit?: { what: RasterOperation | Raster; readonly place: Matrix; readonly clip: Clip };
+  #blit?: { what: RasterOperation | Raster; composed?: boolean; readonly place: Matrix; readonly clip: Clip };
+  #stencil?: { readonly clip: Clip; readonly items: PathItem[]; readonly shown: PathItem[]; hole?: Filled; holeClip: Clip; again: number };
   #line?: { readonly look: unknown; readonly clip: Clip; readonly path: PathCommand[] };
 
   add(item: Item, clip: Clip): void {
+    const blit = this.#blit, color = blit && invertedColor(blit.what);
+    if (color && isBlack(item)) {
+      this.#blit = undefined;              // see `invert`
+      this.invert(filled(color, blit.place), filled(shownColor(blit.what as RasterOperation), blit.place), blit.clip);
+    }
+    const stencil = this.#stencil;
+    if (stencil && !stencil.hole && isBlack(item)) {
+      stencil.hole = item;
+      stencil.holeClip = clip;
+      return;
+    }
     this.#flush();
     if (isNothing(clip)) return;
     let depth = 0;
@@ -45,12 +71,32 @@ export class Recorder {
     this.#items().push(item);
   }
 
+  // Before there were clipping paths and transparency, one drew something inverting, filled the shape it was to have with
+  // black, and drew the same again: what is outside of the shape is as before, and inside is the drawing, or a part of it
+  // if the shape was only gray. `shown` is what an item looks like without the rest.
+  invert(item: PathItem, shown: PathItem, clip: Clip): void {
+    let stencil = this.#stencil;
+    if (stencil && (!equal(stencil.clip, clip) || (stencil.hole && !equal(stencil.items[stencil.again], item)))) stencil = undefined;
+    if (!stencil) {
+      this.#flush();
+      this.#stencil = { clip, items: [item], shown: [shown], holeClip: EVERYTHING, again: 0 };
+    } else if (!stencil.hole) {
+      stencil.items.push(item);
+      stencil.shown.push(shown);
+    } else if (++stencil.again === stencil.items.length) {
+      const { items, hole, holeClip } = stencil;
+      this.#stencil = undefined;
+      const opacity = hole.fill.color[3];
+      this.add({ type: 'group', clip: hole.path, clipRule: hole.rule, items, ...(opacity < 1 && { opacity }) }, intersectAll(clip, holeClip));
+    }
+  }
+
   // Paths that come in pieces with the same look, as lines and pixels do, become one item.
   extend(path: readonly PathCommand[], look: Omit<PathItem, 'type' | 'path'>, clip: Clip): void {
     const line = this.#line;
     if (line && line.look === look && line.clip === clip) {
       const [first, ...rest] = path, end = line.path.at(-1)!;
-      line.path.push(...(first && equal(first.slice(1), end.slice(-2)) && first[0] === 'M' ? rest : path));
+      append(line.path, first && equal(first.slice(1), end.slice(-2)) && first[0] === 'M' ? rest : path);
       return;
     }
     const pieces = [...path];
@@ -66,11 +112,21 @@ export class Recorder {
     else this.add({ type: 'group', transform: place, items: [{ ...item, bounds: UNIT }] }, clip);
   }
 
+  // `place` takes the other picture's points to ours. `part` of it is shown, in fractions.
+  include(picture: Picture, place: Matrix, clip: Clip, part = UNIT): void {
+    Object.assign(this.#media, picture.media);
+    const { width, height, scene } = picture;
+    this.add({ type: 'group', transform: place, clip: rectPath({ x: part.x * width, y: part.y * height, width: part.width * width, height: part.height * height }), items: scene }, clip);
+  }
+
   // Puts a picture into the media, and gives its id.
   keep(image: Raster | Media): string {
+    let id = this.#ids.get(image);
+    if (id) return id;
     const media = 'type' in image ? image : { type: 'image/png', data: encodePng(image) };
-    const id = `${crc32(media.data).toString(36)}-${media.data.length.toString(36)}`;
+    id = `${crc32(media.data).toString(36)}-${media.data.length.toString(36)}`;
     this.#media[id] ??= media;
+    this.#ids.set(image, id);
     return id;
   }
 
@@ -82,11 +138,16 @@ export class Recorder {
   }
 
   blit(operation: RasterOperation, place: Matrix, clip: Clip): void {
+    const color = this.#stencil?.hole && invertedColor(operation);
+    if (color) return this.invert(filled(color, place), filled(shownColor(operation), place), clip);
     const before = this.#blit;
     if (!before || !equal(before.place, place) || !equal(before.clip, clip)) {
       this.#flush();
       this.#blit = { what: operation, place, clip };
-    } else before.what = compose('keep' in before.what ? before.what : rasterOperation(COPY, 0, before.what), operation);
+    } else {
+      before.what = compose('keep' in before.what ? before.what : rasterOperation(COPY, 0, before.what), operation);
+      before.composed = true;
+    }
   }
 
   // To be told before a bitmap is decoded: a small file can ask for the same huge one a thousand times.
@@ -106,13 +167,21 @@ export class Recorder {
 
   #flush(): void {
     this.#line = undefined;
+    const stencil = this.#stencil;
+    if (stencil) {
+      this.#stencil = undefined;           // it was something else
+      const { shown, hole, holeClip, clip, again } = stencil;
+      for (const item of shown) this.add(item, clip);
+      if (hole) this.add(hole, holeClip);
+      for (const item of shown.slice(0, again)) this.add(item, clip);
+    }
     const blit = this.#blit;
     if (!blit) return;
     this.#blit = undefined;
-    if ('keep' in blit.what && isIdle(blit.what)) return;
-    const raster = 'keep' in blit.what ? operationRaster(blit.what) : blit.what;
+    const what = 'keep' in blit.what && blit.composed ? cleaned(blit.what) : blit.what;
+    if ('keep' in what && isIdle(what)) return;
+    const raster = 'keep' in what ? operationRaster(what) : what;
     if (raster.data.length > 4) return this.image(raster, blit.place, blit.clip);
-    const [red, green, blue, alpha] = raster.data as unknown as Rgba;
-    this.add({ type: 'path', path: transformPath(rectPath(UNIT), blit.place), fill: solid([red, green, blue, alpha / 255]) }, blit.clip);
+    this.add(filled(colorOf(raster), blit.place), blit.clip);
   }
 }

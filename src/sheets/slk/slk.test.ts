@@ -1,0 +1,33 @@
+import { expect, test } from 'vitest';
+import { createWorkbook } from '../create.ts';
+import { gridOf } from '../grid.ts';
+import { readSlk, writeSlk } from './index.ts';
+
+const cellsOf = (lines: string[]) => [...readSlk(['ID;PWXL;N;E', ...lines, 'E'].join('\r\n')).sheets[0]!.grid.cells()];
+
+test('a cell stays in the row and column of the one before, where it says nothing', () => {
+  expect(cellsOf(['C;Y2;X1;K"a"', 'C;X2;K5', 'C;Y3;KTRUE'])).toEqual([[1, 0, { value: 'a' }], [1, 1, { value: 5 }], [2, 1, { value: true }]]);
+});
+
+test('formulas are in R1C1', () => {
+  expect(cellsOf(['C;Y3;X1;K3;ESUM(R[-2]C:R[-1]C)'])).toEqual([[2, 0, { value: 3, formula: 'SUM(A1:A2)' }]]);
+});
+
+test('a doubled semicolon is one, and an escape a letter or a line break', () => {
+  expect(cellsOf(['C;Y1;X1;K"a;;b"', 'C;X2;K"caf\x1bNBe"', 'C;X3;K"x\x1b :y"']).map(([, , { value }]) => value)).toEqual(['a;b', 'café', 'x\ny']);
+});
+
+test('formats come from the list of codes and from letters', () => {
+  const [[, , cell]] = cellsOf(['P;PGeneral', 'P;P0.00%', 'F;P1;FG0C;SDI;Y1;X1', 'C;K0.5']) as [[number, number, { format?: object }]];
+  expect(cell).toEqual({ value: 0.5, format: { number: '0.00%', align: { horizontal: 'center' }, font: { bold: true, italic: true } } });
+});
+
+test('what is written is read again', () => {
+  const grid = gridOf({ cells: [[0, 0, { value: 'a;b\nc' }], [0, 2, { value: 1.5, format: { number: '0.00', font: { bold: true } } }], [4, 0, { value: 3, formula: 'A1+$C$1' }], [4, 1, { value: { error: '#DIV/0!' } }]], columns: [[1, 2, { width: 20, custom: true }]] });
+  const again = readSlk(writeSlk(createWorkbook({ sheets: [{ name: 'S', grid }] }))).sheets[0]!.grid;
+  expect(again.toJSON()).toEqual(grid.toJSON());
+});
+
+test('what is no SYLK is refused', () => {
+  expect(() => readSlk('hello')).toThrow('not a SYLK');
+});

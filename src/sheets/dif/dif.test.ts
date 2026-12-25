@@ -1,0 +1,17 @@
+import { expect, test } from 'vitest';
+import { createWorkbook } from '../create.ts';
+import { gridOf } from '../grid.ts';
+import { readDif, writeDif } from './index.ts';
+
+const HEAD = 'TABLE\n0,1\n"Name"\nVECTORS\n0,2\n""\nTUPLES\n0,2\n""\nDATA\n0,0\n""\n';
+
+test('values are pairs of lines, rows begin with BOT', () => {
+  const [sheet] = readDif(`${HEAD}-1,0\nBOT\n1,0\n"a ""b"""\n0,12.5\nV\n-1,0\nBOT\n0,1\nTRUE\n0,0\nNA\n-1,0\nEOD\n`).sheets;
+  expect(sheet!.name).toBe('Name');
+  expect([...sheet!.grid.cells()]).toEqual([[0, 0, { value: 'a "b"' }], [0, 1, { value: 12.5 }], [1, 0, { value: true }], [1, 1, { value: { error: '#N/A' } }]]);
+});
+
+test('what is written is read again', () => {
+  const grid = gridOf({ cells: [[0, 1, { value: 'two\nlines, "quoted"' }], [2, 0, { value: -1e-7 }], [2, 2, { value: false }]] });
+  expect(readDif(writeDif(createWorkbook({ sheets: [{ name: 'S', grid }] }))).sheets[0]!.grid.toJSON()).toEqual(grid.toJSON());
+});

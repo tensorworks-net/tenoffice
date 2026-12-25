@@ -44,6 +44,7 @@ export interface TextItem extends Source {
   readonly wordSpacing?: number; // extra after each space, for justified text
   readonly scale?: number;     // horizontal, of the glyphs, not of the spacing
   readonly features?: readonly string[]; // OpenType: 'smcp', '-liga'…
+  readonly language?: string;  // BCP 47: picks between the shapes that Chinese, Japanese and Korean give the same characters
 }
 
 // ---- shapes ----
@@ -76,7 +77,8 @@ export interface GradientStop {
 
 export type GradientPaint =
   | { readonly type: 'linear'; readonly from: readonly [number, number]; readonly to: readonly [number, number]; readonly stops: readonly GradientStop[] }
-  | { readonly type: 'radial'; readonly center: readonly [number, number]; readonly radius: number; readonly transform?: Matrix; readonly stops: readonly GradientStop[] }
+  // `focus` is where the first color is, if not in the center: a point in the circle.
+  | { readonly type: 'radial'; readonly center: readonly [number, number]; readonly radius: number; readonly focus?: readonly [number, number]; readonly transform?: Matrix; readonly stops: readonly GradientStop[] }
   // Rectangles growing from `focus` to `bounds`, as DrawingML's "rect" and "shape" gradients.
   | { readonly type: 'box'; readonly bounds: Rect; readonly focus: Rect; readonly stops: readonly GradientStop[] };
 

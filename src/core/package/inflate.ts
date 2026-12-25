@@ -34,6 +34,7 @@ export const inflate = (source: Uint8Array, size?: number): Uint8Array<ArrayBuff
 export class Inflater {
   at: number; // when it has run: where the compressed data ends
   readonly #source: Uint8Array;
+  readonly #size: number | undefined;
   #out: Uint8Array<ArrayBuffer>;
   #written = 0;
   #hold = 0;
@@ -44,12 +45,13 @@ export class Inflater {
   constructor(source: Uint8Array, at: number, size?: number) {
     const rest = Math.max(0, source.length - at);
     this.#source = source;
+    this.#size = size;
     this.at = at;
     this.#out = new Uint8Array(Math.min(size ?? rest * 4, rest * BEST_RATIO, MOST / 4));
   }
 
   run(): Uint8Array<ArrayBuffer> {
-    for (let last = 0; !last; ) {
+    for (let last = 0; !last && !this.#isAll(); ) {
       last = this.#take(1);
       const type = this.#take(2);
       if (type === 0) this.#copyStored();
@@ -61,6 +63,12 @@ export class Inflater {
     this.at -= this.#bits >> 3;
     if (this.at > this.#source.length) throw new InflateError('The compressed data ends too early');
     return this.#written === this.#out.length ? this.#out : this.#out.slice(0, this.#written);
+  }
+
+  // A writer that only flushes leaves out the last block, as PowerPoint does. That is no damage if the data ends there and
+  // everything that was announced has come.
+  #isAll(): boolean {
+    return this.#written === this.#size && this.at - (this.#bits >> 3) >= this.#source.length;
   }
 
   #take(count: number): number {

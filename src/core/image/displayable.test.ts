@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../fonts/fixed-fonts.ts';
+import { toDisplayable } from './displayable.ts';
+import { decodePng, encodePng } from './png.ts';
+import { dib, emf, little, u16, u32, u8, wmf } from './testing.ts';
+
+const media = (data: Uint8Array, type = '') => ({ type, data });
+const pixels = async (data: Uint8Array): Promise<number[]> => [...decodePng((await toDisplayable(media(data)) as { data: Uint8Array }).data).data];
+const RED = [255, 0, 0, 255];
+
+test('what browsers show stays as it is, under the type it really has', async () => {
+  const png = media(encodePng({ width: 1, height: 1, data: Uint8Array.from(RED) }), 'image/png');
+  expect(await toDisplayable(png)).toBe(png);
+  expect(await toDisplayable({ ...png, type: 'image/x-wmf' })).toEqual(png);
+});
+
+test('pixels of other kinds become a PNG', async () => {
+  const tiff = little('II', u16(42), u32(8), u16(6), u16(256, 3), u32(1, 1), u16(257, 3), u32(1, 1), u16(258, 3), u32(1, 8), u16(262, 3), u32(1, 1), u16(273, 4), u32(1, 86), u16(279, 4), u32(1, 1), u32(0), u8(9));
+  expect(await pixels(tiff)).toEqual([9, 9, 9, 255]);
+  expect(await pixels(dib(1, 1, 24, [], [0, 0, 255, 0]))).toEqual(RED);
+});
+
+test('metafiles become drawings, for which there have to be fonts', async () => {
+  for (const data of [emf(), wmf()]) {
+    expect(await toDisplayable(media(data), fixedFonts())).toMatchObject({ scene: [] });
+    expect(await toDisplayable(media(data))).toBeUndefined();
+  }
+});
+
+test('EPS is shown by its preview, if it has one', async () => {
+  const preview = wmf(), postscript = '%!PS-Adobe-3.0 EPSF-3.0';
+  const withPreview = little(u32(0xc6d3d0c5, 30, postscript.length, 30 + postscript.length, preview.length, 0, 0), u16(0xffff), postscript, preview);
+  expect(await toDisplayable(media(withPreview), fixedFonts())).toHaveProperty('scene');
+  expect(await toDisplayable(media(little(postscript)), fixedFonts())).toBeUndefined();
+  expect(await pixels(little(`${postscript}\n%%BeginPreview: 4 1 1 1\n% 50\n%%EndPreview`))).toEqual([255, 0, 255, 0].flatMap((v) => [v, v, v, 255]));
+});
+
+test('what is too damaged to show is nothing', async () => {
+  expect(await toDisplayable(media(little('II', u16(42), u32(9999))))).toBeUndefined();
+});

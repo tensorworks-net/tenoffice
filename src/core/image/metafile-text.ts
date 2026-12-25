@@ -1,7 +1,8 @@
 // Text in metafiles. It comes with the place of every character, measured in a font we may not have, so the text is kept
 // in pieces as long as possible, and cut where our font would get out of step with the original.
-import type { Font, Item, Paint, Stroke, TextItem } from '../paint/scene.ts';
+import type { Font, Item, Matrix, Paint, Stroke, TextItem } from '../paint/scene.ts';
 import type { Fonts } from '../fonts/fonts.ts';
+import { isSymbolFont, symbolFor } from '../fonts/symbols.ts';
 import { rectPath } from '../paint/scene.ts';
 
 export interface TextLine {
@@ -11,9 +12,22 @@ export interface TextLine {
   readonly stroke?: Stroke;
   readonly underline?: boolean;
   readonly strike?: boolean;
+  readonly rtl?: boolean;                  // it is in such a text; whether that matters depends on its characters
   readonly advances?: readonly number[];   // of every UTF-16 unit
   readonly scale?: number;                 // of the glyphs, sideways
   readonly spacing?: number;               // after every character, when there are no advances
+}
+
+// The distances from character to character as records give them: for each byte, or in pairs of across and up.
+// `from` says at which byte a character begins.
+export function characterSteps(given: readonly number[], inPairs: boolean, length: number, from?: readonly number[]): { advances: number[]; rises?: number[] } {
+  const total = (first: number) => Array.from({ length }, (_, i) => {
+    let sum = 0;
+    for (let at = from ? from[i]! : i, end = from ? from[i + 1]! : i + 1; at < end; at++) sum += given[inPairs ? at * 2 + first : at] ?? 0;
+    return sum;
+  });
+  const rises = inPairs ? total(1) : [];
+  return { advances: total(0), ...(rises.some((rise) => rise) && { rises }) };
 }
 
 const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
@@ -21,26 +35,69 @@ const LEFT_TO_RIGHT = /[\p{L}--[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syri
 // Letters that join or change with their neighbors, or stand on top of them: only words of these may be cut apart.
 const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}\p{M}\u200d]/u;
 
+const MOST_STRETCH = 0.25;                 // of letters, to make up for a font that is not the right one
 const OUT_OF_STEP = 0.12;                  // of the font's size: how far a character may be from its place
 
 export const isRightToLeft = (text: string): boolean => RIGHT_TO_LEFT.test(text) && !LEFT_TO_RIGHT.test(text);
 
+// Symbol fonts that are missing are replaced by the characters that show the same.
+export function shownText(fonts: Fonts, line: TextLine): TextLine {
+  const { text, font: { family }, advances } = line;
+  if (!isSymbolFont(family) || fonts.resolve(family) === family) return line;
+  const shown = Array.from(text, (character) => symbolFor(family, character));
+  // Some of them take two UTF-16 units, where the font's own took one.
+  return { ...line, text: shown.join(''), advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])) };
+}
+
+const median = (values: readonly number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 
 export function lineWidth(fonts: Fonts, { text, font, advances, scale = 1, spacing = 0 }: TextLine): number {
   return advances ? sum(advances) : fonts.width(text, font) * scale + spacing * text.length;
 }
 
-// The line as items, from its left edge on along its baseline.
-export function textItems(fonts: Fonts, line: TextLine, left = 0, y = 0): Item[] {
-  const { text, font, fill, stroke, scale, spacing, underline, strike } = line;
-  const width = lineWidth(fonts, line), rtl = isRightToLeft(text);
+// Its parts that are at the same height, if characters rise above the ones before them.
+export function* levels(line: TextLine, rises: readonly number[] | undefined): Generator<{ readonly line: TextLine; readonly x: number; readonly up: number }> {
+  const { text, advances } = line;
+  if (!rises || !advances) return yield { line, x: 0, up: 0 };
+  for (let start = 0, x = 0, up = 0; start < text.length;) {
+    let end = start + 1;
+    while (end < text.length && !rises[end - 1]) end++;
+    const part = advances.slice(start, end);
+    yield { line: { ...line, text: text.slice(start, end), advances: part }, x, up };
+    x += sum(part);
+    up += rises[end - 1] ?? 0;
+    start = end;
+  }
+}
+
+// The line as items, from a place in its own units on, along the baseline. `frame` takes those units to points, and says
+// how the text is turned and stretched.
+export function placeText(fonts: Fonts, line: TextLine, frame: Matrix, x: number, y: number): Item[] {
+  const [a, b, c, d, e, f] = frame, across = Math.hypot(a, b), down = Math.hypot(c, d);
+  if (!across || !down) return [];
+  const scaled: TextLine = {
+    ...line,
+    font: { ...line.font, size: line.font.size * down },
+    scale: ((line.scale ?? 1) * across) / down,
+    advances: line.advances?.map((advance) => advance * across),
+    spacing: line.spacing && line.spacing * across,
+  };
+  const turned = Math.abs(b) > 1e-6 * across || Math.abs(c) > 1e-6 * down || a < 0 || d < 0;
+  if (!turned) return textItems(fonts, scaled, e + x * across, f + y * down);
+  const items = textItems(fonts, scaled, x * across, y * down);
+  return items.length ? [{ type: 'group', transform: [a / across, b / across, c / down, d / down, e, f], items }] : [];
+}
+
+function textItems(fonts: Fonts, line: TextLine, left: number, y: number): Item[] {
+  const { text, font, fill, stroke, scale = 1, spacing, underline, strike } = line;
+  const width = lineWidth(fonts, line), rtl = line.rtl ? !LEFT_TO_RIGHT.test(text) : isRightToLeft(text);
   const items: Item[] = [];
-  const look = { type: 'text', y, font, fill, ...(stroke && { stroke }), ...(rtl && { rtl }), ...(scale !== undefined && scale !== 1 && { scale }) } as const;
+  const look = { type: 'text', y, font, fill, ...(stroke && { stroke }), ...(rtl && { rtl }), ...(Math.abs(scale - 1) > 0.01 && { scale }) } as const;
   const add = (item: Pick<TextItem, 'x' | 'text' | 'width' | 'spacing'>): void => {
     if (item.text.trim()) items.push({ ...look, ...item, x: left + item.x });
   };
-  if (line.advances) for (const piece of pieces(fonts, line, line.advances)) add(rtl ? { ...piece, x: width - piece.x - piece.width } : piece);
+  if (line.advances) for (const piece of pieces(fonts, line, line.advances, rtl)) add(rtl ? { ...piece, x: width - piece.x - piece.width } : piece);
   else add({ x: 0, text, width, ...(spacing && { spacing }) });
 
   if ((underline || strike) && width > 0) {
@@ -52,7 +109,7 @@ export function textItems(fonts: Fonts, line: TextLine, left = 0, y = 0): Item[]
   return items;
 }
 
-function* pieces(fonts: Fonts, { text, font, scale = 1 }: TextLine, advances: readonly number[]): Generator<Pick<TextItem, 'x' | 'text' | 'width' | 'spacing'>> {
+function* pieces(fonts: Fonts, { text, font, scale = 1 }: TextLine, advances: readonly number[], rtl: boolean): Generator<Pick<TextItem, 'x' | 'text' | 'width' | 'spacing'>> {
   const widths = new Map<string, number>();
   const characters = [...text], own: number[] = [], given: number[] = [];
   for (let i = 0, at = 0; i < characters.length; at += characters[i++]!.length) {
@@ -62,19 +119,24 @@ function* pieces(fonts: Fonts, { text, font, scale = 1 }: TextLine, advances: re
     own.push(width);
     given.push(sum(advances.slice(at, at + character.length)));
   }
+  if (!characters.length) return;
+  given[given.length - 1] = own.at(-1)!;   // nothing follows it, and some writers put anything there
 
-  // Our widths come to the given ones by stretching the letters, or by space between them: whichever explains it better.
-  const ownWidth = sum(own), ratio = ownWidth ? sum(given) / ownWidth : 1, space = (sum(given) - ownWidth) / (characters.length || 1);
-  const error = (expected: (i: number) => number): number => sum(given.map((width, i) => Math.abs(width - expected(i))));
+  // Our widths come to the given ones by stretching the letters, if our font is a little different, or by space between
+  // them. It is what most of them have in common that counts: a single wide one is a gap in the text.
+  const others = characters.slice(1).map((_, i) => i);
+  const ratio = median(others.flatMap((i) => (own[i] ? [given[i]! / own[i]] : []))) || 1, space = median(others.map((i) => given[i]! - own[i]!));
+  const error = (expected: (i: number) => number): number => sum(others.map((i) => Math.abs(given[i]! - expected(i))));
   const stretched = (i: number): number => own[i]! * ratio, spaced = (i: number): number => own[i]! + space;
-  const spread = Math.abs(ratio - 1) > 0.02 && error(spaced) < error(stretched);
+  const spread = Math.abs(ratio - 1) > 0.02 && (Math.abs(ratio - 1) > MOST_STRETCH || error(spaced) < error(stretched));
   const expected = spread ? spaced : stretched;
 
-  const joined = JOINED.test(text), limit = font.size * OUT_OF_STEP;
+  const joined = rtl || JOINED.test(text), limit = font.size * OUT_OF_STEP;
   let start = 0, x = 0;                    // of the piece
   let word = 0, wordX = 0, drift = 0, wordDrift = 0; // where the last word began, and how far off we were there
   let at = 0;
-  const piece = (end: number, endX: number) => ({ x, text: characters.slice(start, end).join(''), width: endX - x, ...(spread && { spacing: space }) });
+  // A gap after its last character is not a part of it.
+  const piece = (end: number, endX: number) => ({ x, text: characters.slice(start, end).join(''), width: endX - given[end - 1]! + expected(end - 1) - x, ...(spread && { spacing: space }) });
   for (let i = 0; i < characters.length; i++) {
     if (i > start && Math.abs(drift) > limit && (!joined || word > start)) {
       const back = word > start;
@@ -87,5 +149,5 @@ function* pieces(fonts: Fonts, { text, font, scale = 1 }: TextLine, advances: re
     drift += given[i]! - expected(i);
     if (characters[i] === ' ') { word = i + 1; wordX = at; wordDrift = drift; }
   }
-  if (start < characters.length) yield piece(characters.length, at);
+  yield piece(characters.length, at);
 }

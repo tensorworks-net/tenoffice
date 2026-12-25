@@ -1,0 +1,206 @@
+// Writes drawings: pictures in the lines go into the Data stream one by one, all others into a drawing for the main text
+// and one for the headers, with their places beside them ([MS-DOC] 2.9.190 PICF, 2.9.253 Spa, 2.9.104 FTXBXS).
+import type { ColorContext } from '../../core/color.ts';
+import type { Media } from '../../core/document/document.ts';
+import { isCfb, readCfb, type CfbSource } from '../../core/package/cfb.ts';
+import type { Drawing, Fill, Shape } from '../../core/drawing/model.ts';
+import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
+import { bytes, writeRecord } from '../../core/ole/records.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { InlineDrawing, WordDocument } from '../model.ts';
+import { Bytes } from './bytes.ts';
+import { ACROSS, AT_X, AT_Y, DOWN, polygonOf, SIDES, TO_X, TO_Y, WRAPS } from './drawings.ts';
+import { writePlc } from './plc.ts';
+import type { DrawingsWriter, Place, TextWriter } from './write-text.ts';
+
+const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff;
+
+interface Placed {
+  readonly at: number;
+  readonly drawing: InlineDrawing;
+}
+interface Part {
+  readonly name: 'main' | 'headers';
+  readonly boxes: 'textBoxes' | 'headerTextBoxes';
+  readonly placed: Placed[];
+  readonly texts: { readonly start: number; readonly of: Shape }[];
+}
+
+export interface WrittenDrawings {
+  readonly group?: Uint8Array;             // the drawings themselves
+  readonly pictures: Uint8Array;           // for where `picturesAt` said
+  readonly places: readonly (Uint8Array | undefined)[];      // of the main text and of the headers
+  readonly boxes: readonly (Uint8Array | undefined)[];       // the texts in shapes
+  readonly breaks: readonly (Uint8Array | undefined)[];
+}
+
+export class DrawingWriter implements DrawingsWriter {
+  readonly objects = new Map<string, CfbSource>();
+  writer: TextWriter | undefined;          // of the text in shapes; the two need each other
+  readonly #media: WordDocument['media'];
+  readonly #colors: ColorContext;
+  readonly #pictures: ArtPictureStore;
+  readonly #parts: readonly Part[] = [
+    { name: 'main', boxes: 'textBoxes', placed: [], texts: [] }, { name: 'headers', boxes: 'headerTextBoxes', placed: [], texts: [] },
+  ];
+  readonly #texts = new Map<Drawing, number>(); // the number of the text in a shape
+  readonly #flows = new Map<string, Shape[]>(); // shapes that share a text, by what part of it is in them
+  readonly #ids = new Set<string>();
+  #inline = 0;
+
+  constructor(media: WordDocument['media'], colors: ColorContext) {
+    this.#media = media;
+    this.#colors = colors;
+    this.#pictures = new ArtPictureStore(media);
+  }
+
+  // Where in the Data stream a picture is. Other drawings are not possible in a line.
+  inline({ drawing }: InlineDrawing): number | undefined {
+    const picture = asPicture(drawing), { frame } = drawing;
+    if (picture?.type !== 'picture' || !picture.image.media || !frame) return undefined;
+    const host: ArtWriteHost = { pictures: new ArtPictureStore(this.#media), numbers: new ArtNumbers(), colors: this.#colors, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))] };
+    const shape = writeSingle(picture, host, 1025 + this.#inline++), to = this.writer!.data, at = to.length;
+    const size = [frame.width, frame.height].map((length) => Math.min(LARGEST, Math.round(length * TWIPS))) as [number, number];
+    to.u32(HEADER + shape.length).u16(HEADER, DRAWN, 0, 0, 0).zeros(14).u16(...size, WHOLE, WHOLE).zeros(HEADER - 36).bytes(shape).align(4);
+    return at;
+  }
+
+  object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined {
+    if (drawing.type !== 'object' || !drawing.data || !drawing.frame) return undefined;
+    const storage = storageOf(this.#media[drawing.data]), { program = 'Package', icon } = drawing;
+    if (!storage) return undefined;
+    const number = FIRST_OBJECT + this.objects.size, entries = new Map(storage.entries);
+    if (!entries.has(OBJECT_INFO)) entries.set(OBJECT_INFO, new Bytes().u16(icon ? ICON : 0, METAFILE, 0).take());
+    this.objects.set(`_${number}`, { ...storage, entries });
+    return { number, program };
+  }
+
+  // Whether it can be there: only the main text and headers can have some.
+  floating(inline: InlineDrawing, { story, at }: Place): boolean {
+    const part = this.#parts.find(({ name }) => name === story), { id, frame } = inline.drawing;
+    if (!part || !frame) return false;
+    // A header may be that of several sections, and is written for each of them.
+    const drawing = this.#ids.has(id) ? { ...structuredClone(inline.drawing), id: `${id} ${this.#ids.size}` } : inline.drawing;
+    this.#ids.add(drawing.id);
+    part.placed.push({ at, drawing: { ...inline, drawing } });
+    this.#write(part, drawing);
+    return true;
+  }
+  #write(part: Part, drawing: Drawing): void {
+    if (drawing.type === 'group') for (const child of drawing.children) this.#write(part, child);
+    if (drawing.type !== 'shape') return;
+    const { textFlow: flow } = drawing;
+    if (flow) this.#flows.set(flow.id, Object.assign(this.#flows.get(flow.id) ?? [], { [flow.part]: drawing }));
+    if (!drawing.text || flow?.part) return;
+    const story = this.writer!.stories[part.boxes];
+    part.texts.push({ start: story.length, of: drawing });
+    this.#texts.set(drawing, part.texts.length);
+    this.writer!.write(part.boxes, drawing.text as RichText);
+  }
+
+  // The text of a shape and which part of it, as one number.
+  #textOf(drawing: Drawing): number | undefined {
+    const flow = drawing.type === 'shape' ? drawing.textFlow : undefined, first = flow && this.#flows.get(flow.id)?.[0], text = this.#texts.get(first ?? drawing);
+    return text === undefined ? undefined : text * 0x10000 + (flow?.part ?? 0);
+  }
+
+  finish(picturesAt: number, background?: Fill): WrittenDrawings {
+    if (!background && this.#parts.every(({ placed }) => !placed.length)) return { pictures: new Uint8Array(), places: [], boxes: [], breaks: [] };
+    const drawn = new Bytes(), places: (Uint8Array | undefined)[] = [], boxes: (Uint8Array | undefined)[] = [], breaks: (Uint8Array | undefined)[] = [];
+    const following = this.#following(), numbers = new ArtNumbers();
+    this.#parts.forEach((part, index) => {
+      const { placed, texts, name } = part, { container, ids } = this.#draw(part, { pictures: this.#pictures, numbers, following }, index === 0 ? background : undefined);
+      drawn.u8(index).bytes(container);
+      const idOf = ({ id }: Drawing): number => ids.get(id) ?? 0, story = this.writer!.stories[name];
+      if (placed.length) places[index] = writePlc([...placed.map(({ at }) => at), story.length], placed.map(({ drawing }) => spa(drawing, idOf(drawing.drawing), index === 1)));
+      if (!texts.length) return;
+      const { length } = this.writer!.stories[part.boxes], positions = [...texts.map(({ start }) => start), length - 1, length];
+      boxes[index] = writePlc(positions, [
+        ...texts.map(({ of }) => new Bytes().u32((of.textFlow && this.#flows.get(of.textFlow.id)?.length) || 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
+      ]);
+      breaks[index] = writePlc(positions, [...texts.map((_, i) => new Bytes().u16(i, 0, 0).take()), new Bytes().u16(0xffff, 0, 0).take()]);
+    });
+    const { container, pictures } = writeGroupContainer({ numbers, pictures: this.#pictures }, { picturesAt });
+    return { group: new Bytes().bytes(container).bytes(drawn.take()).take(), pictures: pictures ?? new Uint8Array(), places, boxes, breaks };
+  }
+
+  #draw({ placed }: Part, { following, ...shared }: Pick<ArtWriteHost, 'pictures' | 'numbers'> & { readonly following: ReadonlyMap<Drawing, number> }, background?: Fill): WrittenDrawing {
+    const anchors = new Map(placed.map(({ drawing }, index) => [drawing.drawing, { drawing, index }])), host: ArtWriteHost = {
+      ...shared, colors: this.#colors, replace: asPicture,
+      records: (drawing, _, isChild) => {
+        const text = this.#textOf(drawing);
+        return [
+          ...(isChild ? [] : [writeRecord(CLIENT_ANCHOR, bytes('u4', anchors.get(drawing)?.index ?? 0))]), writeRecord(CLIENT_DATA, bytes('u4', 1)),
+          ...(text === undefined ? [] : [writeRecord(CLIENT_TEXT, bytes('u4', text))]),
+        ];
+      },
+      props: (drawing) => {
+        const text = this.#textOf(drawing), own = anchors.get(drawing)?.drawing, next = following.get(drawing);
+        return { ...(text !== undefined && { lTxid: text }), ...(next && { hspNext: next }), ...(own && anchorProps(own)) };
+      },
+    };
+    return writeDrawings(placed.map(({ drawing }) => drawing.drawing), host, background && fillOf(background, host));
+  }
+
+  // The number of the shape that the text goes on in. Numbers are given while drawing, so that is done once for them alone.
+  #following(): ReadonlyMap<Drawing, number> {
+    const chains = [...this.#flows.values()].filter(({ length }) => length > 1), following = new Map<Drawing, number>();
+    if (!chains.length) return following;
+    const shared = { pictures: new ArtPictureStore(this.#media), numbers: new ArtNumbers(), following };
+    const ids = this.#parts.flatMap((part) => [...this.#draw(part, shared).ids]), numbers = new Map(ids);
+    for (const chain of chains) chain.forEach((shape, part) => { const next = chain[part + 1]; if (next) following.set(shape, numbers.get(next.id) ?? 0); });
+    return following;
+  }
+}
+
+// ---- embedded documents ----
+
+const FIRST_OBJECT = 1000000001, OBJECT_INFO = '\x03ObjInfo', ICON = 0x40, METAFILE = 3;
+// Those of Office since 2007 are packages, which are in a stream of a storage with the class of the program.
+const CLASSES: readonly (readonly [type: RegExp, clsid: string])[] = [
+  [/spreadsheetml/, '00020830-0000-0000-C000-000000000046'], [/wordprocessingml/, 'F4754C9B-64F5-4B40-8AF4-679732AC0607'], [/presentationml/, 'CF4F55F4-8F87-4D47-80BB-5808164BB3F8'],
+];
+function storageOf(media: Media | undefined): CfbSource | undefined {
+  if (!media) return undefined;
+  if (isCfb(media.data)) {
+    try {
+      return readCfb(media.data);
+    } catch {
+      return undefined; // damaged: the picture is what remains
+    }
+  }
+  const clsid = CLASSES.find(([type]) => type.test(media.type))?.[1];
+  return clsid === undefined ? undefined : { clsid, entries: [['Package', media.data]] };
+}
+
+// Objects, charts and the like show their picture.
+function asPicture(drawing: Drawing): Drawing | undefined {
+  if (drawing.type === 'picture' || drawing.type === 'shape' || drawing.type === 'group') return drawing;
+  const image = 'image' in drawing ? drawing.image : undefined;
+  return image && { type: 'picture', id: drawing.id, ...(drawing.name !== undefined && { name: drawing.name }), ...(drawing.frame && { frame: drawing.frame }), image };
+}
+
+// ---- where they are ----
+
+const numberOf = (list: readonly (string | undefined)[], word: string | undefined): number => Math.max(0, list.indexOf(word));
+
+function spa({ drawing, anchor }: InlineDrawing, id: number, isHeader: boolean): Uint8Array {
+  const { width = 0, height = 0 } = drawing.frame ?? {}, left = anchor?.x.offset ?? 0, top = anchor?.y.offset ?? 0;
+  const across = ACROSS.indexOf(anchor?.x.relativeTo as never), down = DOWN.indexOf(anchor?.y.relativeTo as never);
+  const bits = (isHeader ? 1 : 0) | ((across < 0 ? 2 : across) << 1) | ((down < 0 ? 2 : down) << 3) | ((anchor ? WRAPS.lastIndexOf(anchor.wrap) : 3) << 5)
+    | (numberOf(SIDES, anchor?.wrapSide ?? 'both') << 9) | (anchor?.behind ? 0x4000 : 0) | (anchor?.locked ? 0x8000 : 0);
+  return new Bytes().u32(id, ...[left, top, left + width, top + height].map((length) => Math.round(length * TWIPS))).u16(bits).u32(0).take();
+}
+
+function anchorProps({ anchor, margin }: InlineDrawing): ArtProps {
+  if (!anchor) return { fPseudoInline: true, fAllowOverlap: true };
+  const { x, y, wrapPolygon, overlap, inCell, behind, width, height } = anchor;
+  const sides = margin && { dxWrapDistLeft: margin.left, dyWrapDistTop: margin.top, dxWrapDistRight: margin.right, dyWrapDistBottom: margin.bottom };
+  return {
+    posh: numberOf(AT_X, x.align), posrelh: numberOf(TO_X, x.relativeTo), posv: numberOf(AT_Y, y.align), posrelv: numberOf(TO_Y, y.relativeTo),
+    ...(x.percent !== undefined && { pctHorizPos: Math.round(x.percent * WHOLE) }), ...(y.percent !== undefined && { pctVertPos: Math.round(y.percent * WHOLE) }),
+    ...(width && { pctHoriz: Math.round(width.percent * WHOLE) }), ...(height && { pctVert: Math.round(height.percent * WHOLE) }),
+    ...(sides && Object.fromEntries(Object.entries(sides).map(([name, length]) => [name, Math.round(length * EMU)]))),
+    ...(wrapPolygon && { pWrapPolygonVertices: polygonOf(wrapPolygon) }), fBehindDocument: behind ?? false, fAllowOverlap: overlap ?? true, fLayoutInCell: inCell ?? true,
+  };
+}

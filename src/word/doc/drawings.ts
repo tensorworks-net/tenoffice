@@ -1,0 +1,273 @@
+// Pictures, shapes and embedded documents. Those in a line of text are in the Data stream, one by one; those with a place
+// of their own are in two drawings, one of the text and one of the headers, and where each is, is in a table beside them
+// ([MS-DOC] 2.4.3 PlcfSpa, 2.9.192 PICFAndOfficeArtData, 2.9.253 Spa).
+import { sniff } from '../../core/image/sniff.ts';
+import { Reader } from '../../core/image/reader.ts';
+import type { Drawing, ImageFill, Line, ObjectFrame } from '../../core/drawing/model.ts';
+import {
+  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDefaults, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
+} from '../../core/ole/art/index.ts';
+import { Bytes } from './bytes.ts';
+import { recordAt, records, type OleRecord } from '../../core/ole/records.ts';
+import { findStorage, hasStream, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
+import type { BorderLine } from '../../core/text/properties.ts';
+import type { RichText } from '../../core/text/text.ts';
+import { emu } from '../../core/units.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
+import { lastBefore, type Plc } from './plc.ts';
+import { readBorder80 } from './values.ts';
+
+export interface DrawingSources {
+  readonly main: Uint8Array;               // pictures of floating shapes may be there
+  readonly data: Uint8Array;
+  readonly group: Uint8Array | undefined;
+  readonly shapes: readonly [text: Plc, headers: Plc];
+  readonly headersFrom: number;            // the characters that are headers
+  readonly headersTo: number;
+  readonly file: CfbStorage | undefined;
+  readonly text: (isHeader: boolean, index: number) => RichText | undefined; // of a text box
+  readonly warn: (message: string) => void;
+}
+
+const DRAWN = 0x64, DRAWN_FROM_FILE = 0x66;
+const BLIPS: ReadonlySet<number> = new Set([0xf007, 0xf01a, 0xf01b, 0xf01c, 0xf01d, 0xf01e, 0xf01f, 0xf029, 0xf02a]);
+const LARGEST = 1584; // points: no page is larger
+
+export class Drawings {
+  readonly pictures: ArtPictures;
+  readonly #sources: DrawingSources;
+  readonly #defaults: ArtProps;
+  readonly #ids = new Set<string>();
+  readonly #inline = new Map<number, InlineDrawing | undefined>();
+  readonly #floating: (ReadonlyMap<number, Placed> | undefined)[] = [];
+  readonly #parts: ReadonlyMap<number, OleRecord>;
+
+  constructor(sources: DrawingSources) {
+    this.#sources = sources;
+    const { group } = sources, first = group && recordAt(group, 0);
+    this.pictures = new ArtPictures(first, sources.main, ({ message }) => sources.warn(message));
+    this.#defaults = readDefaults(first);
+    // After what holds for all come the drawings, each behind a byte that says whose it is.
+    const parts = new Map<number, OleRecord>();
+    for (let at = first ? 8 + first.data.length : Infinity; at + 9 <= (group?.length ?? 0);) {
+      const drawing = recordAt(group!, at + 1);
+      if (!drawing || drawing.type !== DG_CONTAINER) break;
+      if (!parts.has(group![at]!)) parts.set(group![at]!, drawing);
+      at += 9 + drawing.data.length;
+    }
+    this.#parts = parts;
+  }
+
+  // ---- in a line of text ----
+
+  inline(at: number): InlineDrawing | undefined {
+    if (!this.#inline.has(at)) this.#inline.set(at, this.#readInline(at));
+    const known = this.#inline.get(at);
+    return known && { ...known, drawing: { ...known.drawing, id: this.#newId() } };
+  }
+
+  #readInline(at: number): InlineDrawing | undefined {
+    const { data, warn } = this.#sources;
+    try {
+      const head = new Reader(data, at), length = head.u32(), header = head.u16(), kind = head.u16(), extent = [head.u16(), head.u16()] as const;
+      const size = head.seek(28), [goalX, goalY, scaleX, scaleY] = size.list(4, 2, (reader) => reader.u16()) as [number, number, number, number];
+      const isDrawn = kind === DRAWN || kind === DRAWN_FROM_FILE, crops = size.list(4, 2, (reader) => (isDrawn ? (reader.i16(), 0) : reader.i16())) as [number, number, number, number];
+      const points = (goal: number, scale: number, less: number): number => Math.min(LARGEST, Math.max(0, goal - less) * (scale || 1000) / 20000);
+      const box = { x: 0, y: 0, width: points(goalX, scaleX, crops[0] + crops[2]), height: points(goalY, scaleY, crops[1] + crops[3]) };
+      const content = data.subarray(at + header, at + Math.max(header, length));
+      const drawing = isDrawn ? this.#drawn(content, kind === DRAWN_FROM_FILE, box) : this.#old(content, extent, [goalX, goalY], crops, box);
+      if (!drawing) return undefined;
+      const border = header >= 0x44 ? readBorder80(head.seek(46)) : undefined, isBare = drawing.type === 'picture' && (!drawing.line || drawing.line.fill?.type === 'none');
+      return { type: 'drawing', drawing: border && border.style !== 'none' && isBare ? { ...drawing, line: lineOf(border) } : drawing };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      warn('A picture is damaged');
+      return undefined;
+    }
+  }
+
+  // A shape, and after it the pictures that it refers to by their number.
+  #drawn(content: Uint8Array, hasName: boolean, box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Drawing | undefined {
+    const inside = hasName ? content.subarray(1 + (content[0] ?? 0)) : content, container = recordAt(inside, 0);
+    if (!container) return undefined;
+    const shape = readShape(container), after = 8 + container.data.length;
+    const blips = records(inside.subarray(after)).filter(({ type }) => BLIPS.has(type)).map(({ at, data }) => inside.subarray(after + at, after + at + 8 + data.length));
+    const { pib, fillBlip, lineFillBlip } = shape.props;
+    // They still have the numbers of the document's store, but only their own pictures are here, in the order they are used.
+    const numbers = [...new Set([pib, fillBlip, lineFillBlip].filter((blip) => typeof blip === 'number'))], isCounted = numbers.every((number) => number <= blips.length);
+    const own = (blip: number | Uint8Array | undefined): number | Uint8Array | undefined => (typeof blip === 'number' ? blips[isCounted ? blip - 1 : numbers.indexOf(blip)] ?? blip : blip);
+    const props = { ...shape.props, ...(pib !== undefined && { pib: own(pib) }), ...(fillBlip !== undefined && { fillBlip: own(fillBlip) }), ...(lineFillBlip !== undefined && { lineFillBlip: own(lineFillBlip) }) };
+    return readSingle({ ...shape, props: props as ArtProps }, this.#host(false, () => box));
+  }
+
+  // Before Word 97: a metafile, or the bytes of another picture file.
+  #old(content: Uint8Array, [width, height]: readonly [number, number], [goalX, goalY]: readonly [number, number], [left, top, right, bottom]: readonly [number, number, number, number],
+    frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): Drawing | undefined {
+    const known = sniff(content), media = known ? this.pictures.put({ type: known.type, data: content.slice() }) : this.pictures.add(metafile(content, goalX || width, goalY || height));
+    if (media === undefined) return undefined;
+    const crop = { left: left / goalX || 0, top: top / goalY || 0, right: right / goalX || 0, bottom: bottom / goalY || 0 };
+    const image: ImageFill = { type: 'image', media, ...(Object.values(crop).some(Boolean) && { crop }) };
+    return { type: 'picture', id: '', frame, image };
+  }
+
+  // The pages' own look, a shape that is nowhere.
+  background(): Pick<WordDocument, 'background' | 'backgroundFill'> {
+    const part = this.#parts.get(0), shape = part && readShapes(part).background, fill = shape && readLook(shape, this.#host(false, () => undefined)).fill;
+    if (!fill || fill.type === 'none') return {};
+    return fill.type === 'solid' ? { background: fill.color } : { backgroundFill: fill };
+  }
+
+  // ---- with a place of their own ----
+
+  floating(position: number): InlineDrawing | undefined {
+    const { shapes, headersFrom, headersTo } = this.#sources, isHeader = position >= headersFrom && position < headersTo;
+    const { positions, entries } = shapes[isHeader ? 1 : 0], own = isHeader ? position - headersFrom : position;
+    const index = lastBefore(entries.length, own, (i) => positions[i]!), entry = positions[index] === own ? entries[index] : undefined;
+    if (!entry) return undefined;
+    const spa = new Reader(entry), id = spa.u32(), [left, top] = spa.list(4, 4, (reader) => reader.i32()) as [number, number, number, number], bits = spa.u16();
+    const placed = this.#placed(isHeader).get(id);
+    if (!placed) return undefined;
+    const { drawing, shape, z } = placed, frame = drawing.frame ?? { x: 0, y: 0, width: 0, height: 0 };
+    const [dx, dy] = [frame.x - left / 20, frame.y - top / 20];
+    return {
+      type: 'drawing', drawing: { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing,
+      anchor: anchorOf(shape.props, bits, left / 20 + dx, top / 20 + dy, z), ...marginOf(shape.props, (bits >> 5) & 15),
+    };
+  }
+
+  #placed(isHeader: boolean): ReadonlyMap<number, Placed> {
+    const which = isHeader ? 1 : 0, part = this.#parts.get(which);
+    const known = this.#floating[which];
+    if (known || !part) return known ?? new Map();
+    const placed = new Map<number, Placed>(), { positions: _, entries } = this.#sources.shapes[which];
+    this.#floating[which] = placed;
+    const boxes = new Map(entries.map((entry) => {
+      const spa = new Reader(entry), id = spa.u32(), [left, top, right, bottom] = spa.list(4, 4, (reader) => reader.i32() / 20) as [number, number, number, number];
+      return [id, { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }] as const;
+    }));
+    const { shapes, connections } = readShapes(part, ({ message }) => this.#sources.warn(message)), order = new Map(shapes.map((shape, i) => [shape, i + 1]));
+    const host = this.#host(isHeader, (shape) => boxes.get(shape.id));
+    readDrawings({ shapes: shapes.filter(({ id }) => boxes.has(id)), connections }, {
+      ...host,
+      finish: (drawing, shape) => {
+        const finished = host.finish!(drawing, shape);
+        if (finished && order.has(shape)) placed.set(shape.id, { drawing: finished, shape, z: order.get(shape)! });
+        return finished;
+      },
+    });
+    return placed;
+  }
+
+  #host(isHeader: boolean, box: ArtHost['box']): ArtHost {
+    return {
+      pictures: this.pictures, scheme: () => undefined, defaults: this.#defaults, box,
+      id: () => this.#newId(),
+      finish: (drawing, shape) => {
+        if (drawing.type !== 'shape') return drawing;
+        const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : -1, part = (chained ?? 0) & 0xffff;
+        if (story < 0) return drawing;
+        const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, isChain = part > 0 || (shape.props.hspNext ?? 0) > 0;
+        return { ...drawing, ...(text && { text }), ...(isChain && { textFlow: { id: `${isHeader ? 'header' : 'text'}${story}`, part } }) };
+      },
+    };
+  }
+
+  #newId(): string {
+    let id = this.#ids.size + 1;
+    while (this.#ids.has(String(id))) id++;
+    this.#ids.add(String(id));
+    return String(id);
+  }
+
+  // ---- embedded documents ----
+
+  // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text.
+  object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
+    const { file } = this.#sources, storage = file && findStorage(file, `ObjectPool/_${number}`);
+    if (!storage || !picture) return undefined;
+    const program = /^\w+\s+(\S+)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
+    const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
+    const data = this.pictures.put(embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
+      : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) }, 'object');
+    const { drawing } = picture, image = drawing.type === 'picture' ? drawing.image : undefined;
+    const object: ObjectFrame = {
+      type: 'object', id: drawing.id, ...(drawing.frame && { frame: drawing.frame }), ...(program && { program }), data,
+      ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }),
+    };
+    return { ...picture, drawing: object };
+  }
+}
+
+interface Placed {
+  readonly drawing: Drawing;
+  readonly shape: ArtShape;
+  readonly z: number;
+}
+
+const PACKAGES = {
+  'Excel.Sheet': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Word.Document': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'PowerPoint.Show': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+// The text box of a shape is said in its properties, or in a record of Word's.
+function idOf({ host }: ArtShape): number | undefined {
+  const text = host.find(({ type }) => type === CLIENT_TEXT);
+  return text && text.data.length >= 4 ? new Reader(text.data).u32() : undefined;
+}
+
+function lineOf({ width, color }: BorderLine): Line {
+  return { ...(width && { width }), ...(color && { fill: { type: 'solid', color } }) };
+}
+
+// A metafile as Office Art has it, which knows what to put in front of it.
+function metafile(content: Uint8Array, width: number, height: number): OleRecord {
+  const data = new Uint8Array(50 + content.length), view = new DataView(data.buffer);
+  [content.length, 0, 0, width, height, width * 635, height * 635, content.length].forEach((value, i) => view.setInt32(16 + i * 4, value, true));
+  data[48] = 0xfe; // not compressed
+  data[49] = 0xfe;
+  data.set(content, 50);
+  return { type: 0xf01b, instance: 0x216, version: 0, data, at: 0 };
+}
+
+// ---- places ----
+
+export const ACROSS = ['margin', 'page', 'column'] as const, DOWN = ['margin', 'page', 'paragraph'] as const;
+export const TO_X = [undefined, 'margin', 'page', 'column', 'character'] as const, TO_Y = [undefined, 'margin', 'page', 'paragraph', 'line'] as const;
+export const AT_X = [undefined, 'left', 'center', 'right', 'inside', 'outside'] as const, AT_Y = [undefined, 'top', 'center', 'bottom', 'inside', 'outside'] as const;
+const SIZES_X = ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'], SIZES_Y = ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'];
+export const WRAPS = ['square', 'topAndBottom', 'square', 'none', 'tight', 'through'] as const, SIDES = ['both', 'left', 'right', 'largest'] as const;
+const NOT_IN_PERCENT = -10001, POLYGON = 21600;
+
+export function anchorOf(props: ArtProps, bits: number, left: number, top: number, z: number): Anchor {
+  const { posh, posv, posrelh, posrelv, pctHorizPos = NOT_IN_PERCENT, pctVertPos = NOT_IN_PERCENT, pctHoriz, pctVert, sizerelh = 1, sizerelv = 1, pWrapPolygonVertices: polygon } = props;
+  // Which part of the page, the newer properties know better; the number itself is relative to what the older ones say.
+  const place = (aligned: AnchorPosition['align'], percent: number, to: AnchorPosition['relativeTo'], offset: number): AnchorPosition =>
+    ({ relativeTo: to, ...(aligned ? { align: aligned } : percent !== NOT_IN_PERCENT ? { percent: percent / 1000 } : offset && { offset }) });
+  const wrap = WRAPS[(bits >> 5) & 15] ?? 'square', side = SIDES[(bits >> 9) & 15] ?? 'both', points = polygon && wrapPolygon(polygon);
+  return {
+    x: place(AT_X[posh ?? 0], pctHorizPos, TO_X[posrelh ?? 0] ?? ACROSS[(bits >> 1) & 3] ?? 'column', left),
+    y: place(AT_Y[posv ?? 0], pctVertPos, TO_Y[posrelv ?? 0] ?? DOWN[(bits >> 3) & 3] ?? 'paragraph', top),
+    wrap, ...(side !== 'both' && wrap !== 'none' && wrap !== 'topAndBottom' && { wrapSide: side }),
+    ...(points && (wrap === 'tight' || wrap === 'through') && { wrapPolygon: points }),
+    ...(wrap === 'none' && (bits & 0x4000 || props.fBehindDocument) && { behind: true }), z,
+    ...(bits & 0x8000 && { locked: true }), ...(props.fAllowOverlap === false && { overlap: false }), ...(props.fLayoutInCell === false && { inCell: false }),
+    ...(pctHoriz && { width: { relativeTo: SIZES_X[sizerelh] ?? 'page', percent: pctHoriz / 1000 } }),
+    ...(pctVert && { height: { relativeTo: SIZES_Y[sizerelv] ?? 'page', percent: pctVert / 1000 } }),
+  };
+}
+
+function wrapPolygon({ size, count, data }: { readonly size: number; readonly count: number; readonly data: Uint8Array }): readonly (readonly [number, number])[] | undefined {
+  const view = new DataView(data.buffer, data.byteOffset, data.length), number = (at: number): number => (size === 8 ? view.getInt32(at, true) : view.getInt16(at, true));
+  if ((size !== 8 && size !== 4) || count < 3 || count * size > data.length) return undefined;
+  return Array.from({ length: count }, (_, i) => [number(i * size) / POLYGON, number(i * size + size / 2) / POLYGON] as const);
+}
+
+export const polygonOf = (points: readonly (readonly [number, number])[]): ArtArray =>
+  artArray(8, points.map((point) => new Bytes().u32(...point.map((place) => Math.round(place * POLYGON))).take()));
+
+// Kept free around it, unless otherwise said an eighth of an inch at the sides.
+const USUAL_SIDE = 114300, NO_WRAP = 3;
+export function marginOf({ dxWrapDistLeft = USUAL_SIDE, dyWrapDistTop = 0, dxWrapDistRight = USUAL_SIDE, dyWrapDistBottom = 0 }: ArtProps, wrap: number): Pick<InlineDrawing, 'margin'> {
+  if (wrap === NO_WRAP) return {};
+  return { margin: { top: emu(dyWrapDistTop), right: emu(dxWrapDistRight), bottom: emu(dyWrapDistBottom), left: emu(dxWrapDistLeft) } };
+}

@@ -1,0 +1,99 @@
+# Charts (`core/chart`)
+
+ECMA-376 part 1 §21.2 (ChartML) with Microsoft's additions ([MS-ODRAWXML]: `c14`, `c15`, `c16`, `cx`, `cs`). One model for all
+applications and formats; `chartml/` reads and writes it, `paint/` draws it, `create.ts` makes new charts.
+
+Checked by the tests beside the code; by `test/charts.corpus.ts`, which reads, writes, reads again and paints every chart of the corpus
+at three sizes; and by eye with `tools/charts/show.ts`: beside Excel's own pictures (39 charts of XlsxWriter's documentation), beside
+the pictures Word and PowerPoint saved with the newer kinds, and beside LibreOffice (a sample of the corpus over all types, and the
+workbooks of `tools/charts/make.py`).
+
+Where LibreOffice and Excel differ, Excel is followed. The differences that show most:
+
+- What a file leaves out: Office 2007 means "off" by a missing boolean, later versions "on"; its axes have ticks outside, and gaps for
+  missing values. Lines without `c:smooth` are straight, and there are no minor ticks unless a file asks for them
+- Scales: Excel's rules for the ends of an axis (zero is left out if values are closer than 5/6), 5% of room, units of 1, 2 or 5
+- Bars that cross the axis stand on it, wherever it crosses; bars in a reversed group are reversed too
+- The colors of the 48 styles, and their shades beyond the sixth series; the order of legends of stacked and lying bars
+- Fonts of 10 points (18 for titles) in plain charts, and distances measured from Excel's pictures
+
+## Model
+
+- [x] Plots and series apart: a series names its plot, so that changing its type is one property, and several people can change it at once
+- [x] Data as a reference and the values it had: numbers, texts, errors, empty cells, categories in levels, formats by value
+- [x] Absent means automatic, everywhere
+- [x] `createChart` makes any of 60 kinds (all of Excel's gallery) from a table of cells or from ready series, `sourceFromCells` finds out
+  which row or column has the names
+- [x] `hitTest` and `boundsOfElement`: which part of a chart is at a point, and where a part is
+
+## ChartML: read and written
+
+- [x] Transitional and strict. Strict charts are written as transitional ones
+- [x] All sixteen types of plots, several of them in one chart, each on its own axes
+- [x] Series: name, categories, values, bubble sizes, points, markers, labels, trendlines, error bars, shape, picture options
+- [x] References with their caches, literal values, categories in several levels, dates in the 1904 system
+- [x] Axes: category, date, value and series axes with everything they have
+- [x] Titles, legend and its entries, data table, manual layouts, walls and floor, 3-D view, up and down bars, all kinds of lines
+- [x] `c14`: styles 101–148, the color of inverted bars. `c15`: ranges of labels, series that were filtered out, leader lines, sizes of
+  labels, text from cells. `c16r3`: errors as empty cells
+- [x] Extension lists that are not known here, with the parts they refer to
+- [x] The embedded workbook or the link to one, shapes on the chart (`cdr`), a theme and a color map of its own, style and color parts
+- [x] Pivot charts: the name of the table; `c:pivotFmts` is kept, not used
+- [-] `c:printSettings` and `c:protection` are kept as they are. `c:clrMapOvr` is modeled
+- [-] Files of Office 2007's beta, with other namespaces (17 charts in the corpus)
+
+## `cx` charts: read and written
+
+- [x] Waterfall, treemap, sunburst, histogram, Pareto, box and whisker, funnel, map
+- [x] Data, formats, subtotals, bins, quartiles, parent labels, labels by point, axes, titles, legend, extensions
+- [x] Their style and color parts are read for how they look, for only these say it. They are written as they were
+- [x] The shapes of places on maps that Office saved in the file, which are drawn; they are written as they were
+- [x] `mc:AlternateContent` around them belongs to whoever has the drawing
+
+## Drawing: plots
+
+- [x] Columns and bars: clustered, stacked, 100%; gap, overlap, inverted colors, lines between stacks, pictures (stretched, stacked, scaled)
+- [x] Lines and areas: plain, stacked, 100%; markers of all kinds, smooth lines, drop and high-low lines, up and down bars
+- [x] Missing values as gaps, zeros, or passed over
+- [x] Pies, exploded or not; doughnuts with several rings; pie of pie and bar of pie, split in all five ways
+- [x] Scatter in its five kinds, bubbles by area or width, negative ones, `[~]` 3-D bubbles are shaded, not lit
+- [x] Radar: lines, markers, filled
+- [x] Stock charts, also with volume
+- [x] Surfaces: contour, wireframe, 3-D, with a legend of the bands
+- [x] Combinations, with second axes
+- [x] Waterfall, histogram, Pareto, box and whisker, funnel, sunburst: as Office's pictures
+- [~] Treemaps: Office sometimes puts the leaves of a branch in other rows than here; sizes, colors and labels are the same
+- [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names
+- [x] Three dimensions: box, cylinder, cone, pyramid, also cut off; lines, areas, pies, surfaces; turned, in perspective or oblique; walls,
+  floor and their gridlines. Faces are drawn from back to front, shaded by where they face
+- [~] In three dimensions: the thickness of walls and pictures piled up on bars are not drawn, nor bevels and materials
+
+## Drawing: axes
+
+- [x] Linear and logarithmic scales, set or automatic ends and units; reversed; crossing at a value, a category or an end
+- [x] Dates: base unit found from the data, units of days, months and years, points in the order of time
+- [x] Labels: near, low, high; number formats through the environment, those of the cells where linked; every so many, or as many as fit
+- [x] Long labels are broken over lines, else turned by 45°, else by 90°, else left out here and there, as Excel does it
+- [x] Categories in levels, with lines between groups; the outer ones not shown if so asked
+- [x] Major and minor gridlines and ticks, display units with their label, titles turned or upright
+- [x] Automatic titles of axes and of the chart, moved ones, and those that lie over the plot
+
+## Drawing: the rest
+
+- [x] Data labels: value, x, y, category, series, share, size, cells, key, own text with fields; all positions; moved, with lines leading to them
+- [x] Labels around pies move apart. `[~]` Others may overlap, as they do in Excel
+- [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
+- [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
+- [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots
+- [~] A legend at the top right begins below the title. LibreOffice puts it beside; Excel's rule is not known
+- [x] Data table, with keys and borders
+- [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers
+- [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies
+- [x] Shapes on the chart, by the shared `paintDrawing`
+- [x] Automatic layout, measured from Excel's pictures, which it meets within a few points. `[~]` For 3-D charts there were few pictures to measure
+
+## Not here
+
+- [-] New values from the cells: `sheets/layout/chart-data.ts` puts them in before painting, and leaves out hidden rows
+- [-] Pivot charts' field buttons, and the filter buttons of newer versions: they belong to the application, not to the chart
+- [-] Charts of the binary formats and of OpenDocument are read and written by their own parts, into this model

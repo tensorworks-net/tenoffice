@@ -1,0 +1,487 @@
+// The text of a document: what is in w:body, a cell, a header, a note, a comment or a text box, as a rich text. A table of
+// readers by the names of elements for each of the places they are in: between paragraphs, in a paragraph, in a run.
+import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
+import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
+import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
+import { attribute, child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
+import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
+import { childProps, revisionKind } from './character.ts';
+import { isOn } from './codec.ts';
+import { keepRaw, type ReadContext } from './context.ts';
+import { isControl, readControl } from './controls.ts';
+import { readAlternative, readWordDrawing } from './drawings.ts';
+import { Flow, NONE } from './flow.ts';
+import { readForm } from './forms.ts';
+import { outlineOf, type Outline } from './outline.ts';
+import { readMarkOf, readParagraphProps } from './paragraph.ts';
+import { readTable } from './read-table.ts';
+import { halfPoints, integer, readRevision } from './values.ts';
+import { PictReader } from './vml.ts';
+
+// What the text of one part shares with that of the others.
+export interface Shared {
+  readonly comments: ReadonlySet<string>;                          // the ids there are
+  readonly note: (type: Note['type'], id: string) => RichText | undefined;
+  readonly count: { next: number };                                // for the ids of bookmarks and the like
+  readonly bookmarks: Set<string>;                                 // names that are taken
+}
+
+// A field whose end has not been met.
+interface OpenField {
+  readonly start: FieldStart;
+  readonly props: CharacterProps;
+  readonly code: Flow | undefined;                                 // until its result begins
+  readonly outer: Flow;
+}
+
+type Handler = (reader: TextReader, element: XmlElement, props: CharacterProps) => void;
+type Handlers = Readonly<Record<string, Handler>>;
+
+export class TextReader {
+  readonly context: ReadContext;
+  readonly shared: Shared;
+  readonly outline: Outline;
+  readonly #picts: PictReader;
+  flow = new Flow();
+  around: CharacterProps = NONE;           // of the link and the tracked change that one is in
+  #fields: OpenField[] = [];
+  readonly #ids = new Map<string, string>();
+  readonly #preserve: boolean;
+  markOf: { readonly note: Note; text: string; props?: CharacterProps } | undefined; // the note whose own mark is being read
+
+  constructor(root: XmlElement, context: ReadContext, shared: Shared, scope = '') {
+    this.context = { ...context, ids: new ShapeIds(root, scope), textBox: (content) => this.text(content) };
+    this.shared = shared;
+    this.outline = outlineOf(root);
+    this.#picts = new PictReader(this.context, this.outline.shapeTypes);
+    this.#preserve = root.attributes['xml:space'] === 'preserve';
+  }
+
+  // A whole text. Markers that stood before it, outside of any, go to its start.
+  text(container: XmlElement | undefined, waiting: readonly Inline[] = []): RichText {
+    return this.#within(new Flow(waiting), () => {
+      this.blocks(container);
+      return this.flow.finish();
+    });
+  }
+
+  piece(container: XmlElement | undefined): RichText {
+    return this.#within(new Flow(), () => {
+      this.inlines(container);
+      return this.flow.piece();
+    });
+  }
+
+  #within<T>(flow: Flow, read: () => T): T {
+    const { flow: outer, around } = this, fields = this.#fields;
+    [this.flow, this.around, this.#fields] = [flow, NONE, []];
+    const result = read();
+    [this.flow, this.around, this.#fields] = [outer, around, fields];
+    return result;
+  }
+
+  // ---- by place ----
+
+  blocks(container: XmlElement | undefined): void {
+    for (const element of elements(container)) this.#handle(BLOCKS, element, NONE);
+  }
+
+  inlines(container: XmlElement | undefined): void {
+    for (const element of elements(container)) this.#handle(INLINES, element, this.around);
+  }
+
+  run(element: XmlElement): void {
+    const own = childProps(element, this.context);
+    const props = this.around === NONE ? own : this.context.shared({ ...own, ...this.around });
+    for (const inner of elements(element)) this.#handle(CONTENTS, inner, props);
+    if (this.markOf) this.#endMark(props);
+  }
+
+  #handle(handlers: Handlers, element: XmlElement, props: CharacterProps): void {
+    const { name } = element, handler = handlers[name] ?? MARKERS[name];
+    if (handler) handler(this, element, props);
+    else if (!name.startsWith('w:') && handlers !== CONTENTS) keep(this, element, NONE);
+    else if (!IGNORED.has(name)) this.context.warn?.({ message: `<${name}> is not known here`, where: this.context.source });
+  }
+
+  // One that stands where there is no text, between the rows or cells of a table.
+  marker(element: XmlElement): void {
+    MARKERS[element.name]?.(this, element, NONE);
+  }
+
+  // Everything inside, with something more said about it.
+  inside(more: CharacterProps, read: () => void): void {
+    const { around } = this;
+    this.around = { ...around, ...more };
+    read();
+    this.around = around;
+  }
+
+  // ---- what stands in the text ----
+
+  characters(text: string, props: CharacterProps): void {
+    if (this.markOf) this.markOf = { ...this.markOf, text: this.markOf.text + text, props };
+    else this.flow.text(text, props);
+  }
+
+  written(element: XmlElement, props: CharacterProps): void {
+    let text = textContent(element);
+    const space = element.attributes['xml:space'];
+    if (space === undefined ? !this.#preserve : space !== 'preserve') text = text.replace(/^[ \n\t]+|[ \n\t]+$/g, '');
+    this.characters(text.replace(/[\n\v\f\x0e\r]/g, ' '), props);
+  }
+
+  embed(embed: WordEmbed, props: CharacterProps): void {
+    this.flow.embed(embed, props);
+  }
+
+  raw(element: XmlElement, props: CharacterProps): void {
+    this.flow.embed({ type: 'raw', xml: keepRaw(element, this.context) } as WordEmbed, props);
+  }
+
+  // w:drawing, or VML, in which there may be several.
+  drawings(element: XmlElement): InlineDrawing[] {
+    if (element.name !== 'w:drawing') return this.#picts.read(element);
+    const drawing = readWordDrawing(element, this.context);
+    return drawing ? [drawing] : [];
+  }
+
+  note(type: Note['type'], element: XmlElement, props: CharacterProps): void {
+    const id = element.attributes['w:id'] ?? '', content = this.shared.note(type, id);
+    if (!content) return;
+    const own = element.attributes['w:customMarkFollows'], note: Note = { type, content };
+    if (own === undefined || !isOn(own)) this.flow.embed(note, props);
+    else this.markOf = { note, text: '' };
+  }
+
+  #endMark(own: CharacterProps): void {
+    const { note, text, props = own } = this.markOf!;
+    this.markOf = undefined;
+    this.flow.embed({ ...note, mark: text } as Note, props);
+  }
+
+  // The start of a range that has an id, and its end. One that is never ended ends where it starts; an end without a
+  // start is nothing.
+  start(end: string, element: XmlElement, make: (id: string) => readonly [start: WordEmbed, end: WordEmbed]): void {
+    const own = element.attributes['w:id'] ?? '', key = `${end} ${own}`;
+    if (this.#ids.has(key)) return;
+    const id = String(this.shared.count.next++), [first, last] = make(id);
+    this.flow.marker(first);
+    if (this.outline.ends.has(key)) this.#ids.set(key, id);
+    else this.flow.marker(last);
+  }
+  end(element: XmlElement, make: (id: string) => WordEmbed): void {
+    const key = `${element.name} ${element.attributes['w:id']}`, id = this.#ids.get(key);
+    if (id === undefined) return;
+    this.#ids.set(key, '');
+    if (id) this.flow.marker(make(id));
+  }
+
+  // ---- comments ----
+
+  commentStart(element: XmlElement): void {
+    const id = element.attributes['w:id'] ?? '';
+    if (this.shared.comments.has(id) && this.outline.ends.has(`w:commentRangeEnd ${id}`)) this.flow.marker({ type: 'commentStart', id } as WordEmbed);
+  }
+  // The mark that refers to the comment is right after its end, or stands alone.
+  commentEnd(element: XmlElement, props?: CharacterProps): void {
+    const id = element.attributes['w:id'] ?? '', reference = this.outline.references.get(id);
+    if (!this.shared.comments.has(id) || (props && this.outline.ends.has(`w:commentRangeEnd ${id}`))) return;
+    this.flow.marker({ type: 'commentEnd', id } as WordEmbed, props ?? (reference ? childProps(reference, this.context) : NONE));
+  }
+
+  // ---- fields ----
+
+  fieldCharacter(element: XmlElement, props: CharacterProps): void {
+    if (!this.outline.fields.has(element)) return;
+    const { attributes } = element;
+    switch (attributes['w:fldCharType']) {
+      case 'begin': {
+        const form = readForm(child(element, 'w:ffData'), this.context), data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
+        this.#fields.push({
+          start: {
+            type: 'fieldStart', instruction: '',
+            ...(attributes['w:fldLock'] !== undefined && isOn(attributes['w:fldLock']) && { locked: true }),
+            ...(attributes['w:dirty'] !== undefined && isOn(attributes['w:dirty']) && { dirty: true }),
+            ...(form && { form }), ...(data && { data }),
+          },
+          props, outer: this.flow, code: (this.flow = new Flow()),
+        });
+        break;
+      }
+      case 'separate':
+        this.#endCode();
+        break;
+      case 'end':
+        this.#endCode();
+        this.#fields.pop();
+        this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
+    }
+  }
+
+  #endCode(): void {
+    const field = this.#fields.at(-1);
+    if (!field?.code) return;
+    this.flow = field.outer;
+    this.flow.embed({ ...field.start, ...instructionOf(field.code.piece()) } as FieldStart, field.props);
+    this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
+  }
+
+  field(instruction: string, props: CharacterProps, attributes: XmlElement['attributes'] = {}, result?: () => void): void {
+    const on = (name: string): boolean => attributes[name] !== undefined && isOn(attributes[name]);
+    this.flow.embed({ type: 'fieldStart', instruction: instruction.trim(), ...(on('w:fldLock') && { locked: true }), ...(on('w:dirty') && { dirty: true }) } as FieldStart, props);
+    result?.();
+    this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
+  }
+
+  // In the code of a field, or in the result of one that is in the code of another.
+  get inCode(): boolean { return this.#fields.some(({ code }) => code !== undefined); }
+}
+
+// The code of a field as text, and as it stood there if there is more to it than that.
+function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'> {
+  let instruction = '', more = code.blocks.length > 1;
+  for (const block of code.blocks) {
+    if (!isParagraph(block)) continue;
+    if (instruction) instruction += ' ';
+    for (const { text, embed } of block.content) {
+      if (text !== undefined) instruction += text;
+      else if (embed?.type === 'fieldStart') {
+        instruction += `\x13 ${(embed as FieldStart).instruction} \x14`;
+        more ||= (embed as FieldStart).code !== undefined;
+      } else if (embed?.type === 'fieldEnd') instruction += '\x15';
+      else more = true;
+    }
+  }
+  return { instruction: instruction.trim(), ...(more && { code }) };
+}
+
+// ---- between paragraphs ----
+
+const BLOCKS: Handlers = {
+  'w:p': (reader, element) => {
+    const props = child(element, 'w:pPr');
+    reader.flow.begin();
+    reader.inlines(element);
+    reader.flow.end(readParagraphProps(props, reader.context), readMarkOf(props, reader.context));
+  },
+  'w:tbl': (reader, element) => {
+    const { table, waiting } = readTable(element, reader);
+    if (table) reader.flow.block(table);
+    for (const { embed, props } of waiting) reader.flow.marker(embed!, props);
+  },
+  'w:sdt': (reader, element) => blockControl(reader, element, child(element, 'w:sdtContent')),
+  'w:customXml': (reader, element) => blockControl(reader, element, element),
+  'w:altChunk': (reader, element) => reader.flow.block({ type: 'raw', xml: keepRaw(element, reader.context) } as WordEmbed),
+  'mc:AlternateContent': (reader, element) => reader.blocks(chooseContent(element).content),
+  'm:oMathPara': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMathPara']!(reader, element, NONE)); },
+  'm:oMath': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMath']!(reader, element, NONE)); },
+  'w:r': (reader, element) => { paragraphOf(reader, () => reader.run(element)); },
+  'w:ins': tracked((reader, element) => reader.blocks(element)),
+  'w:del': tracked((reader, element) => reader.blocks(element)),
+  'w:moveFrom': tracked((reader, element) => reader.blocks(element)),
+  'w:moveTo': tracked((reader, element) => reader.blocks(element)),
+};
+
+function paragraphOf(reader: TextReader, read: () => void): void {
+  reader.flow.begin();
+  read();
+  reader.flow.end(NONE as ParagraphProps);
+}
+
+function blockControl(reader: TextReader, element: XmlElement, content: XmlElement | undefined): void {
+  reader.flow.block(readControl(element, reader.context));
+  // There is always a paragraph to write in.
+  if (elements(content).next().done) reader.flow.end(NONE);
+  else reader.blocks(content);
+  reader.flow.block({ type: 'controlEnd' } as WordEmbed);
+}
+
+// ---- in a paragraph ----
+
+const INLINES: Handlers = {
+  'w:r': (reader, element) => reader.run(element),
+  'w:hyperlink': (reader, element) => {
+    const link = readHyperlink(element, reader.context);
+    reader.inside(link ? { link } : NONE, () => reader.inlines(element));
+  },
+  'w:fldSimple': (reader, element, props) => {
+    const data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
+    if (data) reader.context.warn?.({ message: 'The data of a simple field is left out', where: reader.context.source });
+    reader.field(element.attributes['w:instr'] ?? '', props, element.attributes, () => reader.inlines(element));
+  },
+  'w:sdt': (reader, element) => inlineControl(reader, element, child(element, 'w:sdtContent')),
+  'w:customXml': (reader, element) => inlineControl(reader, element, element),
+  'w:smartTag': (reader, element) => inlineControl(reader, element, element),
+  'w:ins': tracked((reader, element) => reader.inlines(element)),
+  'w:del': tracked((reader, element) => reader.inlines(element)),
+  'w:moveFrom': tracked((reader, element) => reader.inlines(element)),
+  'w:moveTo': tracked((reader, element) => reader.inlines(element)),
+  // Direction set by hand, for which there are characters.
+  'w:dir': (reader, element, props) => directed(reader, element, props, '\u202a', '\u202b'),
+  'w:bdo': (reader, element, props) => directed(reader, element, props, '\u202d', '\u202e'),
+  'm:oMath': (reader, element, props) => reader.embed({ type: 'math', omml: keepRaw(element, reader.context) }, props),
+  'm:oMathPara': (reader, element, props) => {
+    const align = attribute(child(element, 'm:oMathParaPr', 'm:jc'), 'm:val');
+    const display = (['left', 'right', 'center'] as const).find((word) => word === align) ?? 'centerGroup';
+    for (const inner of elements(element)) {
+      if (inner.name === 'm:oMath') reader.embed({ type: 'math', omml: keepRaw(inner, reader.context), display } as MathEmbed, props);
+      else if (inner.name !== 'm:oMathParaPr') INLINES[inner.name]?.(reader, inner, props); // tracked changes, line breaks
+    }
+  },
+  'mc:AlternateContent': (reader, element) => reader.inlines(chooseContent(element).content),
+  'w:subDoc': (reader, element, props) => reader.raw(element, props),
+};
+
+function tracked(read: (reader: TextReader, element: XmlElement) => void): Handler {
+  return (reader, element) => reader.inside({ [revisionKind(element.name)!]: readRevision(element) }, () => read(reader, element));
+}
+
+function inlineControl(reader: TextReader, element: XmlElement, content: XmlElement | undefined): void {
+  reader.flow.marker(readControl(element, reader.context));
+  reader.inlines(content);
+  reader.flow.marker({ type: 'controlEnd' } as WordEmbed);
+}
+
+function directed(reader: TextReader, element: XmlElement, props: CharacterProps, ltr: string, rtl: string): void {
+  reader.characters(element.attributes['w:val'] === 'rtl' ? rtl : ltr, props);
+  reader.inlines(element);
+  // Word writes the character that ends it into the text itself, others do not.
+  if (openAt(element) >= 0) reader.characters('\u202c', props);
+}
+
+// How many more such characters begin something in an element than end it: below zero if the element itself is ended.
+function openAt(element: XmlElement): number {
+  if (element.name === 'w:t') return [...textContent(element).matchAll(/[\u202a-\u202e]/g)].reduce((open, [character]) => open + (character === '\u202c' ? -1 : 1), 0);
+  let open = 0;
+  for (const inner of elements(element)) {
+    const own = openAt(inner);
+    open += own < 0 && (inner.name === 'w:dir' || inner.name === 'w:bdo') ? own + 1 : own;
+  }
+  return open;
+}
+
+function readHyperlink({ attributes }: XmlElement, context: ReadContext): Hyperlink | undefined {
+  const found = context.package.relationship(context.source, attributes['r:id']);
+  const place = attributes['w:anchor'] ?? attributes['w:docLocation'];
+  const [url, inside] = !found ? [] : found.target.startsWith('#') ? [undefined, found.target.slice(1)] : [found.external ? found.target : undefined];
+  const anchor = place || inside, tooltip = attributes['w:tooltip'], target = attributes['w:tgtFrame'];
+  return url || anchor ? { ...(url && { url }), ...(anchor && { anchor }), ...(tooltip && { tooltip }), ...(target && { target }) } : undefined;
+}
+
+// ---- in a run ----
+
+const FIELD_OF: Readonly<Record<string, string>> = {
+  'w:pgNum': 'PAGE', 'w:dayShort': 'DATE \\@ "dd"', 'w:dayLong': 'DATE \\@ "dddd"', 'w:monthShort': 'DATE \\@ "MM"', 'w:monthLong': 'DATE \\@ "MMMM"', 'w:yearShort': 'DATE \\@ "yy"', 'w:yearLong': 'DATE \\@ "yyyy"',
+};
+
+const DRAWINGS: ReadonlySet<string> = new Set(['w:drawing', 'w:pict', 'w:object']);
+const drawing: Handler = (reader, element, props) => {
+  const read = reader.drawings(element);
+  for (const one of read) reader.embed(one, props);
+  if (!read.length) reader.raw(element, props);
+};
+
+const CONTENTS: Handlers = {
+  'w:t': (reader, element, props) => reader.written(element, props),
+  'w:delText': (reader, element, props) => reader.written(element, props),
+  'w:instrText': (reader, element, props) => { if (reader.inCode) reader.flow.text(textContent(element).replace(/[\n\r]/g, ' '), props); },
+  'w:delInstrText': (reader, element, props) => { if (reader.inCode) reader.flow.text(textContent(element).replace(/[\n\r]/g, ' '), props); },
+  'w:tab': (reader, _, props) => reader.characters('\t', props),
+  'w:cr': (reader, _, props) => reader.characters('\v', props),
+  'w:noBreakHyphen': (reader, _, props) => reader.characters('\u2011', props),
+  'w:softHyphen': (reader, _, props) => reader.characters('\u00ad', props),
+  'w:br': (reader, { attributes: { 'w:type': type, 'w:clear': side } }, props) => {
+    if (type === 'page') reader.characters('\f', props);
+    else if (type === 'column') reader.characters('\x0e', props);
+    else if (side === 'left' || side === 'right' || side === 'all') reader.embed({ type: 'clearingBreak', side }, props);
+    else reader.characters('\v', props);
+  },
+  'w:sym': (reader, { attributes: { 'w:font': symbol, 'w:char': code = '' } }, props) => {
+    const value = Number.parseInt(code, 16);
+    if (!(value > 0 && value <= 0xffff)) return;
+    const font: FontNames = { ...props.font, ...(symbol && { symbol }) };
+    reader.characters(String.fromCharCode(value < 0x100 ? value + 0xf000 : value), reader.context.shared({ ...props, font }));
+  },
+  'w:ptab': (reader, { attributes: { 'w:alignment': align = 'left', 'w:relativeTo': to, 'w:leader': leader } }, props) =>
+    reader.embed({ type: 'positionedTab', align, relativeTo: to === 'indent' ? 'indent' : 'margin', ...(leader && leader !== 'none' && { leader }) } as PositionedTab, props),
+  'w:fldChar': (reader, element, props) => reader.fieldCharacter(element, props),
+  'w:footnoteReference': (reader, element, props) => reader.note('footnote', element, props),
+  'w:endnoteReference': (reader, element, props) => reader.note('endnote', element, props),
+  'w:footnoteRef': (reader, _, props) => reader.embed({ type: 'noteMark' }, props),
+  'w:endnoteRef': (reader, _, props) => reader.embed({ type: 'noteMark' }, props),
+  'w:separator': (reader, _, props) => reader.embed({ type: 'separator' }, props),
+  'w:continuationSeparator': (reader, _, props) => reader.embed({ type: 'separator', continued: true }, props),
+  'w:commentReference': (reader, element, props) => reader.commentEnd(element, props),
+  'w:drawing': drawing,
+  'w:pict': drawing,
+  'w:object': drawing,
+  'w:contentPart': (reader, element, props) => reader.raw(element, props),
+  'w:ruby': (reader, element, props) => {
+    const own = child(element, 'w:rubyPr'), at = (name: string): string | undefined => child(own, name)?.attributes['w:val'];
+    const align = at('w:rubyAlign'), raise = halfPoints(at('w:hpsRaise')), size = halfPoints(at('w:hps')), baseSize = halfPoints(at('w:hpsBaseText')), language = at('w:lid');
+    reader.embed({
+      type: 'ruby', base: reader.piece(child(element, 'w:rubyBase')), text: reader.piece(child(element, 'w:rt')),
+      ...(align && { align }), ...(raise !== undefined && { raise }), ...(size !== undefined && { size }),
+      ...(baseSize !== undefined && { baseSize }), ...(language && { language }),
+    } as Ruby, props);
+  },
+  'mc:AlternateContent': (reader, element, props) => {
+    const { content, understood, fallback, unknown } = chooseContent(element);
+    const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
+    if (found) reader.embed(found, props);
+    else for (const inner of elements(content)) CONTENTS[inner.name]?.(reader, inner, props);
+  },
+  ...Object.fromEntries(Object.entries(FIELD_OF).map(([name, instruction]): [string, Handler] => [name, (reader, _, props) => reader.field(instruction, props)])),
+};
+
+// ---- anywhere ----
+
+const columns = ({ attributes }: XmlElement): { columns?: readonly [number, number] } => {
+  const first = integer(attributes['w:colFirst']), last = integer(attributes['w:colLast']);
+  return first === undefined || last === undefined ? {} : { columns: [first, last] };
+};
+const move = (from: 'moveFrom' | 'moveTo'): Handler => (reader, element) => reader.start(`w:${from}RangeEnd`, element, (id) => {
+  const name = element.attributes['w:name'];
+  return [{ type: `${from}Start`, id, ...(name && { name }), revision: readRevision(element) }, { type: `${from}End`, id }];
+});
+const keep: Handler = (reader, element) => reader.flow.marker({ type: 'raw', xml: keepRaw(element, reader.context) } as WordEmbed);
+
+const MARKERS: Handlers = {
+  'w:bookmarkStart': (reader, element) => {
+    const name = element.attributes['w:name'] ?? '', key = name.toLowerCase(), { bookmarks } = reader.shared;
+    if (!name || bookmarks.has(key)) return; // the first of a name is the one
+    bookmarks.add(key);
+    reader.start('w:bookmarkEnd', element, (id) => [{ type: 'bookmarkStart', id, name, ...columns(element) }, { type: 'bookmarkEnd', id }]);
+  },
+  'w:bookmarkEnd': (reader, element) => reader.end(element, (id) => ({ type: 'bookmarkEnd', id })),
+  'w:permStart': (reader, element) => reader.start('w:permEnd', element, (id) => {
+    const { 'w:ed': editor, 'w:edGrp': group } = element.attributes;
+    return [{ type: 'permissionStart', id, ...(editor && { editor }), ...(group && { group }), ...columns(element) }, { type: 'permissionEnd', id }];
+  }),
+  'w:permEnd': (reader, element) => reader.end(element, (id) => ({ type: 'permissionEnd', id })),
+  'w:moveFromRangeStart': move('moveFrom'),
+  'w:moveFromRangeEnd': (reader, element) => reader.end(element, (id) => ({ type: 'moveFromEnd', id })),
+  'w:moveToRangeStart': move('moveTo'),
+  'w:moveToRangeEnd': (reader, element) => reader.end(element, (id) => ({ type: 'moveToEnd', id })),
+  'w:commentRangeStart': (reader, element) => reader.commentStart(element),
+  'w:commentRangeEnd': (reader, element) => reader.commentEnd(element),
+  ...Object.fromEntries(['Ins', 'Del', 'MoveFrom', 'MoveTo'].flatMap((what) => ['Start', 'End'].map((end): [string, Handler] => [`w:customXml${what}Range${end}`, keep]))),
+};
+
+// Properties, which are read elsewhere, and what is only of use to the program that wrote it.
+const IGNORED: ReadonlySet<string> = new Set([
+  'w:pPr', 'w:rPr', 'w:sectPr', 'w:tcPr', 'w:trPr', 'w:tblPr', 'w:tblPrEx', 'w:tblGrid', 'w:sdtPr', 'w:sdtEndPr', 'w:sdtContent', 'w:customXmlPr', 'w:smartTagPr', 'w:fldData',
+  'w:proofErr', 'w:lastRenderedPageBreak', 'w:annotationRef',
+]);
+
+// ---- mc:AlternateContent ----
+
+const UNDERSTOOD: ReadonlySet<string> = new Set(
+  'w14 w15 w16 w16cex w16cid w16du w16sdtdh w16se wp14 wps wpg wpc wpi a14 a15 a16 asvg adec c14 c15 c16 c16r2 c16r3 cx cx1 cx2 cx3 cx4 cx5 cx6 cx7 cx8 aink'.split(' '));
+
+function chooseContent(element: XmlElement): { readonly content: XmlElement | undefined; readonly understood: XmlElement | undefined; readonly fallback: XmlElement | undefined; readonly unknown: XmlElement | undefined } {
+  const choices = [...elements(element, 'mc:Choice')], fallback = child(element, 'mc:Fallback');
+  const understood = choices.find((choice) => (attribute(choice, 'Requires') ?? '').split(/\s+/).every((prefix) => !prefix || UNDERSTOOD.has(prefix)));
+  return { content: understood ?? fallback, understood, fallback, unknown: understood ? undefined : choices[0] };
+}

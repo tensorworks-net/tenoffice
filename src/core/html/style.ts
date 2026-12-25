@@ -1,0 +1,229 @@
+// Which style an element of a page has: what the style sheets, its attributes and its `style` say, in the order of CSS's
+// cascade, and what it takes over from around it. Nothing is made up: what nobody said is not there.
+import { type XmlElement, elements, isElement, textContent } from '../package/xml.ts';
+import { parseDeclarations, parseSheet, type AtRule, type Declaration, type Rule, type Selector, type SelectorTest, type Sheet } from './css.ts';
+import { cssFontSize, expand } from './values.ts';
+
+export type Style = Readonly<Record<string, string>>; // by property; short forms are taken apart, lengths in em are in pt
+
+export interface Styled {
+  readonly element: XmlElement;
+  readonly parent?: Styled;
+  readonly own: Style;                     // what was said about this very element
+  readonly style: Style;                   // with what it inherits
+  readonly size: number;                   // of its font, in points
+}
+
+const INHERITED = new Set([
+  'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'font-variant', 'font-variant-caps', 'text-align', 'text-indent', 'text-transform', 'line-height',
+  'letter-spacing', 'word-spacing', 'white-space', 'white-space-collapse', 'tab-size', 'direction', 'visibility', 'hyphens', 'overflow-wrap', 'word-break', 'widows', 'orphans',
+  'list-style-type', 'list-style-position', 'list-style-image', 'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'ruby-align', 'ruby-position', 'writing-mode',
+]);
+const isInherited = (name: string): boolean => INHERITED.has(name) || name.startsWith('--');
+
+export class Styles {
+  readonly at: readonly AtRule[];
+  readonly #byKey = new Map<string, { readonly rule: Rule; readonly order: number }[]>(); // by what the last part of the selector asks for
+  readonly #inline = new Map<string, readonly Declaration[]>();
+
+  // `defaults` is a style sheet for what elements mean without one.
+  constructor(root: XmlElement, defaults = '') {
+    const sheets: Sheet[] = [parseSheet(defaults), ...[...sheetsIn(root)].map(parseSheet)];
+    let order = -sheets[0]!.rules.length;    // the defaults are weaker than anything
+    for (const { rules } of sheets) for (const rule of rules) {
+      const { id, classes: [name], tag } = rule.selector;
+      const key = id ? `#${id}` : name !== undefined ? `.${name}` : tag ?? '*', list = this.#byKey.get(key);
+      if (list) list.push({ rule, order });
+      else this.#byKey.set(key, [{ rule, order }]);
+      order++;
+    }
+    this.at = sheets.flatMap(({ at }) => at);
+  }
+
+  of(element: XmlElement, parent?: Styled): Styled {
+    const own: Record<string, string> = {};
+    const style: Record<string, string> = {};
+    if (parent) for (const name in parent.style) if (isInherited(name)) style[name] = parent.style[name]!;
+
+    const declarations = this.#declarations(element, parent);
+    for (const { name, value } of declarations) if (name.startsWith('--')) own[name] = style[name] = value;
+    for (const { name, value } of declarations) {
+      if (name.startsWith('--')) continue;
+      const known = value.includes('var(') ? substitute(value, style) : value;
+      if (known !== undefined) for (const [part, said] of expand(name, known)) own[part] = said;
+    }
+
+    const around = parent?.size ?? 12;
+    const size = (own['font-size'] === undefined ? undefined : cssFontSize(own['font-size'], around)) ?? around;
+    for (const name in own) {
+      let value = own[name]!;
+      const keyword = value.toLowerCase();
+      if (keyword === 'inherit' || (keyword === 'unset' && isInherited(name))) {
+        if (parent?.style[name] === undefined) { delete own[name]; continue; }
+        value = parent.style[name]!;
+      } else if (name === 'font-size') value = `${size}pt`;
+      else if (value.includes('em') && !name.startsWith('--') && name !== 'font-family') value = absolute(value, size);
+      own[name] = style[name] = value;
+    }
+    return { element, ...(parent && { parent }), own, style, size };
+  }
+
+  #declarations(element: XmlElement, parent: Styled | undefined): Declaration[] {
+    const { id, class: names, style } = element.attributes;
+    const found: { readonly rule: Rule; readonly order: number }[] = [];
+    const look = (key: string): void => {
+      for (const entry of this.#byKey.get(key) ?? []) if (matches(entry.rule.selector, element, parent) && !found.includes(entry)) found.push(entry);
+    };
+    look('*');
+    look(element.name);
+    if (names) for (const name of names.split(/\s+/)) if (name) look(`.${name}`);
+    if (id) look(`#${id}`);
+    found.sort((a, b) => Number(a.order >= 0) - Number(b.order >= 0) || a.rule.selector.weight - b.rule.selector.weight || a.order - b.order);
+
+    const hints = hintsOf(element, parent?.element);
+    const inline = style ? this.#parse(style) : [];
+    const first = found.findIndex(({ order }) => order >= 0);
+    const all = [
+      ...found.slice(0, first < 0 ? found.length : first).flatMap(({ rule }) => rule.declarations),
+      ...hints,
+      ...(first < 0 ? [] : found.slice(first).flatMap(({ rule }) => rule.declarations)),
+      ...inline,
+    ];
+    return all.some(({ important }) => important) ? [...all.filter(({ important }) => !important), ...all.filter(({ important }) => important)] : all;
+  }
+
+  // The same few styles stand on thousands of elements.
+  #parse(text: string): readonly Declaration[] {
+    let declarations = this.#inline.get(text);
+    if (!declarations) this.#inline.set(text, (declarations = parseDeclarations(text)));
+    return declarations;
+  }
+}
+
+function* sheetsIn(element: XmlElement): Generator<string> {
+  for (const inner of elements(element)) {
+    if (inner.name !== 'style') yield* sheetsIn(inner);
+    else if (!/print/i.test(inner.attributes.media ?? '')) yield textContent(inner);
+  }
+}
+
+const absolute = (value: string, size: number): string =>
+  value.replace(/(^|[\s,(])([+-]?[\d.]+)(r?em)\b/gi, (_, before: string, number: string, unit: string) => `${before}${Math.round(Number(number) * (unit.length === 3 ? 12 : size) * 1e4) / 1e4}pt`);
+
+function substitute(value: string, style: Style, depth = 0): string | undefined {
+  let known = true;
+  const result = value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (_, name: string, fallback: string | undefined) => {
+    const found = style[name] ?? fallback;
+    if (found === undefined) known = false;
+    return found ?? '';
+  });
+  if (!known) return undefined;
+  return result.includes('var(') ? (depth < 8 ? substitute(result, style, depth + 1) : undefined) : result;
+}
+
+// ---- selectors ----
+
+function matches(selector: Selector, element: XmlElement, parent: Styled | undefined): boolean {
+  const { tag, id, classes, tests, before } = selector;
+  if (tag && element.name !== tag) return false;
+  if (id && element.attributes.id !== id) return false;
+  if (classes.length) {
+    const names = (element.attributes.class ?? '').split(/\s+/);
+    if (!classes.every((name) => names.includes(name))) return false;
+  }
+  if (!tests.every((test) => passes(test, element, parent))) return false;
+  if (!before) return true;
+  if (before.relation === '>') return parent !== undefined && matches(before.selector, parent.element, parent.parent);
+  if (before.relation === ' ') {
+    for (let around = parent; around; around = around.parent) if (matches(before.selector, around.element, around.parent)) return true;
+    return false;
+  }
+  const siblings = parent ? [...elements(parent.element)] : [], place = siblings.indexOf(element);
+  if (before.relation === '+') return place > 0 && matches(before.selector, siblings[place - 1]!, parent);
+  return siblings.slice(0, Math.max(0, place)).some((sibling) => matches(before.selector, sibling, parent));
+}
+
+function passes(test: SelectorTest, element: XmlElement, parent: Styled | undefined): boolean {
+  switch (test.type) {
+    case 'attribute': return attributePasses(element.attributes[test.name], test.operator, test.value ?? '');
+    case 'not': return !test.selectors.some((selector) => matches(selector, element, parent));
+    case 'is': return test.selectors.some((selector) => matches(selector, element, parent));
+    case 'link': return element.name === 'a' && element.attributes.href !== undefined;
+    case 'root': return element.name === 'html';
+    case 'empty': return !element.children.length;
+    case 'nth': {
+      if (!parent) return false;
+      const place = placeOf(element, parent.element, test.ofType ?? false, test.fromEnd ?? false) - test.offset;
+      return test.step === 0 ? place === 0 : place % test.step === 0 && place / test.step >= 0;
+    }
+  }
+}
+
+function attributePasses(actual: string | undefined, operator: string | undefined, value: string): boolean {
+  if (actual === undefined) return false;
+  switch (operator) {
+    case undefined: return true;
+    case '=': return actual === value;
+    case '~=': return actual.split(/\s+/).includes(value);
+    case '|=': return actual === value || actual.startsWith(`${value}-`);
+    case '^=': return value !== '' && actual.startsWith(value);
+    case '$=': return value !== '' && actual.endsWith(value);
+    default: return value !== '' && actual.includes(value);
+  }
+}
+
+// Places among siblings, worked out for all of them at once: tables have thousands.
+const places = new WeakMap<XmlElement, Map<XmlElement, readonly [number, number, number, number]>>();
+
+function placeOf(element: XmlElement, parent: XmlElement, ofType: boolean, fromEnd: boolean): number {
+  let known = places.get(parent);
+  if (!known) {
+    known = new Map();
+    const children = parent.children.filter(isElement), counts = new Map<string, number>();
+    const before = children.map(({ name }) => { const count = (counts.get(name) ?? 0) + 1; counts.set(name, count); return count; });
+    children.forEach((child, i) => known!.set(child, [i + 1, children.length - i, before[i]!, counts.get(child.name)! - before[i]! + 1]));
+    places.set(parent, known);
+  }
+  return known.get(element)?.[(ofType ? 2 : 0) + (fromEnd ? 1 : 0)] ?? 0;
+}
+
+// ---- attributes that say what CSS says now ----
+
+const say = (name: string) => (value: string): Declaration[] => (value.trim() ? [{ name, value: value.trim() }] : []);
+const size = (name: string) => (value: string): Declaration[] => (/^\s*\d+(?:\.\d+)?%?\s*$/.test(value) ? [{ name, value: value.includes('%') ? value.trim() : `${value.trim()}px` }] : []);
+const FONT_SIZES = ['7.5pt', '10pt', '12pt', '13.5pt', '18pt', '24pt', '36pt'];
+const LIST_TYPES: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman' };
+
+type Hints = Readonly<Record<string, (value: string) => Declaration[]>>;
+const COMMON: Hints = { bgcolor: say('background-color'), dir: say('direction') };
+const CELL: Hints = { align: say('text-align'), valign: say('vertical-align'), width: size('width'), height: size('height'), nowrap: () => [{ name: 'white-space', value: 'nowrap' }] };
+const LIST: Hints = { type: (value) => [{ name: 'list-style-type', value: LIST_TYPES[value] ?? value.toLowerCase() }] };
+const ALIGNED: Hints = { align: say('text-align') };
+
+const HINTS: Readonly<Record<string, Hints>> = {
+  font: {
+    color: say('color'),
+    face: say('font-family'),
+    size(value) {
+      const number = Number.parseInt(value, 10), level = /^\s*[+-]/.test(value) ? 3 + number : number;
+      return Number.isNaN(level) ? [] : [{ name: 'font-size', value: FONT_SIZES[Math.min(7, Math.max(1, level)) - 1]! }];
+    },
+  },
+  body: { text: say('color') },
+  table: { width: size('width'), height: size('height'), bordercolor: say('border-color') },
+  td: CELL, th: CELL, tr: CELL, tbody: CELL, thead: CELL, tfoot: CELL, col: { width: size('width') }, colgroup: { width: size('width') },
+  img: { width: size('width'), height: size('height'), hspace: (value) => [...size('margin-left')(value), ...size('margin-right')(value)], vspace: (value) => [...size('margin-top')(value), ...size('margin-bottom')(value)] },
+  p: ALIGNED, div: ALIGNED, h1: ALIGNED, h2: ALIGNED, h3: ALIGNED, h4: ALIGNED, h5: ALIGNED, h6: ALIGNED,
+  ul: LIST, ol: LIST, li: LIST,
+};
+
+function hintsOf(element: XmlElement, parent: XmlElement | undefined): Declaration[] {
+  const { name, attributes } = element, own = HINTS[name], hints: Declaration[] = [];
+  for (const attribute in attributes) {
+    const hint = own?.[attribute] ?? COMMON[attribute];
+    if (hint) hints.push(...hint(attributes[attribute]!));
+  }
+  if (name === 'center') hints.push({ name: 'text-align', value: 'center' });
+  if (parent && name === 'img' && /^(?:left|right)$/i.test(attributes.align ?? '')) hints.push({ name: 'float', value: attributes.align!.toLowerCase() });
+  return hints;
+}

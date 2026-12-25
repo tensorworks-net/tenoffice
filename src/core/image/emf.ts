@@ -3,52 +3,22 @@
 import type { Rgba } from '../color.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { multiply, type Matrix } from '../paint/scene.ts';
-import { bitBlt, alphaBlend, dibsToDevice, gradientFill, maskBlt, patternBrush, plgBlt, stretchBlt, stretchDibs, transparentBlt } from './emf-bitmaps.ts';
+import { bitBlt, alphaBlend, createPatternBrush, dibsToDevice, gradientFill, maskBlt, plgBlt, stretchBlt, stretchDibs, transparentBlt } from './emf-bitmaps.ts';
 import { PlusPlayer } from './emfplus.ts';
-import { symbolCharacters, decodeBytes } from './charsets.ts';
+import { decodeBytes, glyphText, symbolCharacters } from './charsets.ts';
 import { createBrush, createPen, STOCK, type LogFont, type Tool } from './gdi-tools.ts';
-import { Gdi, type Pair } from './gdi.ts';
+import { pair, readEmfHeader, rect, type Bounds } from './emf-header.ts';
+import { Gdi, ISOTROPIC, type Pair } from './gdi.ts';
+import { characterSteps } from './metafile-text.ts';
 import { Reader } from './reader.ts';
 import { Recorder, type Picture } from './recorder.ts';
 
-export const isEmf = (data: Uint8Array): boolean => data.length > 88 && data[0] === 1 && data[40] === 0x20 && data[41] === 0x45 && data[42] === 0x4d && data[43] === 0x46;
-
-export interface EmfHeader {
-  readonly width: number;                  // points
-  readonly height: number;
-  readonly device: Matrix;                 // device units to points
-  readonly perMillimeter: Pair;
-}
-
-export function readEmfHeader(data: Uint8Array): EmfHeader {
-  const reader = new Reader(data);
-  const size = reader.skip(4).u32();
-  const bounds = rect(reader), frame = rect(reader);
-  const pixels = pair(reader.seek(72)), millimeters = pair(reader);
-  // Later versions repeat the size of the device in micrometers, which is more exact.
-  const [microX, microY] = size >= 108 && data.length >= 108 ? pair(reader.seek(100)) : [0, 0];
-  const across = microX > 0 ? microX / 1000 : millimeters[0], down = microY > 0 ? microY / 1000 : millimeters[1];
-  const perMillimeter: Pair = across > 0 && down > 0 && pixels[0] > 0 && pixels[1] > 0 ? [pixels[0] / across, pixels[1] / down] : [96 / 25.4, 96 / 25.4];
-  // The frame is the picture's edge, in hundredths of a millimeter. Without one the bounds of what is drawn are.
-  const framed = frame[2] > frame[0] && frame[3] > frame[1];
-  const [left, top, right, bottom] = framed
-    ? [(frame[0] / 100) * perMillimeter[0], (frame[1] / 100) * perMillimeter[1], (frame[2] / 100) * perMillimeter[0], (frame[3] / 100) * perMillimeter[1]]
-    : [bounds[0], bounds[1], Math.max(bounds[2], bounds[0]) + 1, Math.max(bounds[3], bounds[1]) + 1];
-  const scaleX = 72 / 25.4 / perMillimeter[0], scaleY = 72 / 25.4 / perMillimeter[1];
-  return {
-    width: (right - left) * scaleX,
-    height: (bottom - top) * scaleY,
-    device: [scaleX, 0, 0, scaleY, -left * scaleX, -top * scaleY],
-    perMillimeter,
-  };
-}
-
 const EOF = 14, COMMENT = 70, PLUS = 0x2b464d45, FIRST_STOCK = 0x80000000;
 
-export function playEmf(data: Uint8Array, fonts: Fonts): Picture {
-  const { width, height, device, perMillimeter } = readEmfHeader(data);
+export function playEmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
+  const header = readEmfHeader(data), { width, height } = header;
   const recorder = new Recorder();
-  const player: Player = { gdi: new Gdi({ recorder, fonts, device, perMillimeter }), tools: new Map() };
+  const player: Player = { gdi: new Gdi({ ...header, recorder, fonts, depth }), tools: new Map() };
   let plus: PlusPlayer | undefined;
   for (const { type, reader } of records(data)) {
     if (type === EOF) break;
@@ -88,11 +58,7 @@ type Play = (gdi: Gdi, reader: Reader, player: Player) => void;
 
 // ---- what records are made of ----
 
-export type Bounds = readonly [left: number, top: number, right: number, bottom: number];
-
-export const pair = (reader: Reader): Pair => [reader.i32(), reader.i32()];
 const shortPair = (reader: Reader): Pair => [reader.i16(), reader.i16()];
-export const rect = (reader: Reader): Bounds => [reader.i32(), reader.i32(), reader.i32(), reader.i32()];
 const matrix = (reader: Reader): Matrix => [reader.f32(), reader.f32(), reader.f32(), reader.f32(), reader.f32(), reader.f32()];
 
 const BY_INDEX = 1;
@@ -131,7 +97,7 @@ function readFont(reader: Reader): LogFont {
 
 // ---- text ----
 
-const CLIPPED = 4, OPAQUE = 2, GLYPHS = 0x10, NO_RECT = 0x100, SMALL = 0x200, WITH_Y = 0x2000;
+const CLIPPED = 4, OPAQUE = 2, GLYPHS = 0x10, RIGHT_TO_LEFT = 0x80, NO_RECT = 0x100, SMALL = 0x200, WITH_Y = 0x2000;
 const SYMBOL_CHARSET = 2, ADVANCED = 2;
 
 // The strings of a record, whose characters, rectangles and distances lie anywhere in it.
@@ -142,10 +108,9 @@ function text(gdi: Gdi, reader: Reader, isWide: boolean, count = 1): void {
   for (const [x, y, length, offset, options, bounds, distances] of reader.list(count, 40, () =>
     [reader.i32(), reader.i32(), reader.u32(), reader.u32(), reader.u32(), rect(reader), reader.u32()] as const)) {
     const bytes = length ? reader.seek(offset).bytes(isWide ? length * 2 : length) : new Uint8Array(0);
-    const step = options & WITH_Y ? 2 : 1;
-    const spaced = distances > 0 && reader.start + distances + length * step * 4 <= reader.end;
-    const given = spaced ? reader.seek(distances).list(length * step, 4, () => reader.i32()).filter((_, i) => i % step === 0) : undefined;
-    show(gdi, x, y, bytes, isWide, options, { advances: given, rect: bounds, advanced });
+    const steps = options & WITH_Y ? length * 2 : length, spaced = distances > 0 && reader.start + distances + steps * 4 <= reader.end;
+    const given = spaced ? reader.seek(distances).list(steps, 4, () => reader.i32()) : undefined;
+    show(gdi, x, y, bytes, isWide, options, { given, rect: options & NO_RECT ? undefined : bounds, advanced });
   }
 }
 
@@ -156,27 +121,19 @@ function smallText(gdi: Gdi, reader: Reader): void {
   show(gdi, x, y, reader.bytes(isWide ? length * 2 : length), isWide, options, { rect: bounds, advanced });
 }
 
-function show(gdi: Gdi, x: number, y: number, bytes: Uint8Array, isWide: boolean, options: number, rest: { advances?: readonly number[]; rect?: Bounds; advanced: boolean }): void {
+function show(gdi: Gdi, x: number, y: number, bytes: Uint8Array, isWide: boolean, options: number, { given, ...rest }: { given?: readonly number[]; rect?: Bounds; advanced: boolean }): void {
   const { charset } = gdi.state.font;
-  let string: string, { advances } = rest;
+  let string: string, starts: readonly number[] | undefined;
   if (isWide) {
     string = wide(bytes);
-    if (options & GLYPHS) string = fromGlyphs(string);
+    if (options & GLYPHS) string = glyphText(string);
     if (charset === SYMBOL_CHARSET) string = symbolCharacters(string);
   } else {
-    const { text, from } = decodeBytes(bytes, charset);
-    string = text;
-    advances &&= Array.from(text, (_, i) => advances!.slice(from[i], from[i + 1]).reduce((sum, advance) => sum + advance, 0));
+    ({ text: string, from: starts } = decodeBytes(bytes, charset));
   }
-  gdi.text(x, y, string, { ...rest, advances, opaque: (options & OPAQUE) !== 0, clipped: (options & CLIPPED) !== 0 });
+  const steps = given && characterSteps(given, (options & WITH_Y) !== 0, string.length, starts);
+  gdi.text(x, y, string, { ...rest, ...steps, opaque: (options & OPAQUE) !== 0, clipped: (options & CLIPPED) !== 0, rtl: (options & RIGHT_TO_LEFT) !== 0 });
 }
-
-// Numbers of glyphs in a font that we may not have. In nearly all fonts that come with Windows, and those made to replace
-// them, the first ones are the characters of ASCII in order.
-const fromGlyphs = (glyphs: string): string => glyphs.replace(/[^]/g, (glyph) => {
-  const code = glyph.charCodeAt(0) + 29;
-  return code >= 32 && code < 127 ? String.fromCharCode(code) : '\ufffd';
-});
 
 // ---- the records ----
 
@@ -207,13 +164,13 @@ const RECORDS: Readonly<Record<number, Play>> = {
   6: polyline(pair, false, true),
   7: (gdi, reader) => gdi.polylines(figures(reader, pair)),
   8: (gdi, reader) => gdi.polygons(figures(reader, pair)),
-  9: ({ state }, reader) => { state.windowExtent = pair(reader); },
+  9: ({ state }, reader) => { if (state.mapMode >= ISOTROPIC) state.windowExtent = pair(reader); },
   10: ({ state }, reader) => { state.windowOrigin = pair(reader); },
-  11: ({ state }, reader) => { state.viewportExtent = pair(reader); },
+  11: ({ state }, reader) => { if (state.mapMode >= ISOTROPIC) state.viewportExtent = pair(reader); },
   12: ({ state }, reader) => { state.viewportOrigin = pair(reader); },
   13: ({ state }, reader) => { state.brushOrigin = pair(reader); },
   15: (gdi, reader) => gdi.pixel(...pair(reader), color(gdi, reader)),
-  17: ({ state }, reader) => { state.mapMode = reader.u32(); },
+  17: (gdi, reader) => gdi.setMapMode(reader.u32()),
   18: ({ state }, reader) => { state.opaque = reader.u32() === 2; },
   19: ({ state }, reader) => { state.rule = reader.u32() === 2 ? 'nonzero' : 'evenodd'; },
   20: ({ state }, reader) => { state.mixMode = reader.u32(); },
@@ -309,8 +266,8 @@ const RECORDS: Readonly<Record<number, Play>> = {
   90: (gdi, reader) => gdi.polylines(figures(reader, shortPair)),
   91: (gdi, reader) => gdi.polygons(figures(reader, shortPair)),
   92: polyDraw(shortPair),
-  93: patternBrush,
-  94: patternBrush,
+  93: createPatternBrush(true),
+  94: createPatternBrush(false),
   95: (gdi, reader, { tools }) => {
     const handle = reader.u32(), style = reader.skip(16).u32(), width = reader.u32();
     const brushStyle = reader.u32(), brushColor = color(gdi, reader), hatch = reader.u32();

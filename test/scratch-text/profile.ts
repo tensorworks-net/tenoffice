@@ -1,0 +1,21 @@
+import { Session } from 'node:inspector/promises';
+import { labFonts } from '../../tools/lab-fonts.ts';
+import { layoutParagraph, type LayoutParagraph, type TextStyle } from '../../src/core/text/layout.ts';
+const WORDS = 'the of and layout page section when lines are broken between two columns a paragraph has more words than its width allows for reading'.split(' ');
+let seed = 1; const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+const plain: TextStyle = { font: { latin: 'Carlito' }, size: 11, fill: { type: 'solid', color: [0, 0, 0, 1] } }, bold = { ...plain, bold: true };
+const words = (n: number) => Array.from({ length: n }, () => WORDS[random(WORDS.length)]).join(' ');
+const make = (): LayoutParagraph => ({ inlines: [{ text: `${words(30)} `, style: plain }, { text: words(5), style: bold }, { text: ` ${words(50)}`, style: plain }], mark: plain, align: 'justify' });
+const fonts = labFonts();
+const list = Array.from({ length: 6000 }, make);
+for (const p of list.slice(0, 1000)) layoutParagraph(p, { fonts, width: 450 });
+const session = new Session(); session.connect();
+await session.post('Profiler.enable'); await session.post('Profiler.start');
+const start = process.cpuUsage().user;
+for (const p of list.slice(1000)) layoutParagraph(p, { fonts, width: 450 });
+console.log(((process.cpuUsage().user - start) / 5000).toFixed(0), 'µs each');
+const { profile } = await session.post('Profiler.stop');
+const self = new Map<string, number>(), byId = new Map(profile.nodes.map((n) => [n.id, n]));
+for (const [i, id] of profile.samples!.entries()) { const { functionName, url, lineNumber } = byId.get(id)!.callFrame, key = `${functionName || '(anon)'} ${url.split('/').at(-1)}:${lineNumber + 1}`; self.set(key, (self.get(key) ?? 0) + profile.timeDeltas![i]!); }
+const total = [...self.values()].reduce((a, b) => a + b, 0);
+for (const [key, time] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 28)) console.log(`${((100 * time) / total).toFixed(1).padStart(5)}%  ${key}`);

@@ -1,0 +1,34 @@
+import { expect, test } from 'vitest';
+import { type Cases, results } from '../testing.ts';
+
+const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
+
+test('parts of text', () => check({
+  'LEFT("Sale Price",4)': 'Sale', 'LEFT("abc")': 'a', 'LEFT("abc",-1)': '#VALUE!', 'RIGHT("Sale Price",5)': 'Price', 'MID("Fluid Flow",7,20)': 'Flow', 'MID("abc",0,1)': '#VALUE!', 'MID("abc",9,1)': '',
+  'LEN("One  ")': 5, 'LENB("a日本")': 5, 'FIND("M","Miriam McGovern",3)': 8, 'FIND("x","abc")': '#VALUE!', 'SEARCH("e","Statements",6)': 7, 'SEARCH("a?c","xxabc")': 3, 'SEARCH("~*","a*b")': 2,
+  'REPLACE("abcdefghijk",6,5,"*")': 'abcde*k', 'SUBSTITUTE("Quarter 1, 2011","1","2",3)': 'Quarter 1, 2012', 'SUBSTITUTE("aaa","a","b")': 'bbb', 'TRIM("  a   b ")': 'a b', 'CLEAN("a"&CHAR(7)&"b")': 'ab',
+  'EXACT("Word","word")': false, 'REPT("ab",3)': 'ababab', 'REPT("a",32768)': '#VALUE!',
+}));
+
+test('letters', () => check({
+  'UPPER("total")': 'TOTAL', 'PROPER("2-cent\'s worth, 76BudGet")': "2-Cent'S Worth, 76Budget", 'CHAR(65)': 'A', 'CHAR(0)': '#VALUE!', 'CHAR(128)': '€', 'CODE("€")': 128, 'UNICHAR(128512)': '😀', 'UNICODE("😀")': 128512,
+  'UNICHAR(0)': '#VALUE!', 'ASC("ＡＢＣ")': 'ABC', 'DBCS("abc")': 'ａｂｃ', 'ROT13("Hello")': 'Uryyb', 'ENCODEURL("a b/ü")': 'a%20b%2F%C3%BC', 'BAHTTEXT(1234)': 'หนึ่งพันสองร้อยสามสิบสี่บาทถ้วน',
+}));
+
+test('numbers as text and back', () => check({
+  'TEXT(1234.567,"$#,##0.00")': '$1,234.57', 'TEXT(0.285,"0.0%")': '28.5%', 'TEXT(4.34,"# ?/?")': '4 1/3', 'TEXT(45000,"yyyy-mm-dd")': '2023-03-15', 'TEXT(-5,"0;(0)")': '(5)', 'TEXT("abc","0")': 'abc',
+  'FIXED(1234.567,1)': '1,234.6', 'FIXED(1234.567,-1,TRUE)': '1230', 'DOLLAR(-1234.567,2)': '($1,234.57)', 'VALUE("$1,000")': 1000, 'VALUE("12%")': 0.12, 'VALUE("x")': '#VALUE!', 'VALUE("1/2/2024")': 45293,
+  'NUMBERVALUE("2.500,27",",",".")': 2500.27, 'NUMBERVALUE("3.5%")': 0.035, 'NUMBERVALUE("9%%")': 0.0009, '1E+21&""': '1E+21', '0.1+0.2&""': '0.3', '1/3&""': '0.333333333333333',
+  'VALUETOTEXT("a",1)': '"a"', 'ARRAYTOTEXT({1,"b";TRUE,2},1)': '{1,"b";TRUE,2}', 'ARRAYTOTEXT({1,"b"})': '1, b',
+}));
+
+test('joining and splitting', () => check({
+  'CONCAT(A1:B2,"!")': 'abc!', 'TEXTJOIN(", ",TRUE,A1:B2)': 'a, b, c', 'TEXTJOIN(", ",FALSE,A1:B2)': 'a, b, c, ', 'TEXTJOIN({"-","/"},TRUE,"a","b","c")': 'a-b/c',
+  'TEXTSPLIT("a,b;c",",",";")': [['a', 'b'], ['c', '#N/A']], 'TEXTSPLIT("a,b;c",",",";",,,"")': [['a', 'b'], ['c', '']], 'TEXTSPLIT("a,,b",",",,TRUE)': [['a', 'b']], 'TEXTSPLIT("aXbxc","x",,,1)': [['a', 'b', 'c']],
+  'TEXTBEFORE("Red riding hood\'s, red hood","hood",-1)': "Red riding hood's, red ", 'TEXTAFTER("a-b-c","-",2)': 'c', 'TEXTAFTER("a-b","x")': '#N/A', 'TEXTBEFORE("a-b","x",,,1)': 'a-b', 'TEXTAFTER("abc","x",,,,"none")': 'none',
+}, { A1: 'a', B1: 'b', A2: 'c' }));
+
+test('regular expressions', () => check({
+  'REGEXTEST("alfalfa","a.f")': true, 'REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+")': 'Dylan', 'REGEXEXTRACT("DylanWilliams","[A-Z][a-z]+",1)': [['Dylan', 'Williams']], 'REGEXEXTRACT("ab12","([a-z]+)(\\d+)",2)': [['ab', '12']],
+  'REGEXREPLACE("555-1234","(\\d{3})-","***-")': '***-1234', 'REGEXREPLACE("aaa","a","b",2)': 'aba', 'REGEXREPLACE("ab","(a)(b)","$2$1")': 'ba', 'REGEXTEST("a","[")': '#VALUE!', 'REGEXEXTRACT("a","b")': '#N/A',
+}));

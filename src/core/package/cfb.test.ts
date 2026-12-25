@@ -27,6 +27,11 @@ test('the same content gives the same bytes, also when it was read', () => {
   expect(writeCfb(readCfb(sorted))).toEqual(sorted);
 });
 
+test('the start of a stream', () => {
+  const root = readCfb(writeCfb(sample));
+  for (const length of [0, 10, 512, 600, 99_999]) for (const name of ['WordDocument', 'small']) expect(readStream(root, name, length)).toEqual(readStream(root, name)!.slice(0, length));
+});
+
 test('names are matched without case', () => {
   const root = readCfb(writeCfb(sample));
   expect(hasStream(root, 'WORDDOCUMENT')).toBe(true);
@@ -72,6 +77,14 @@ test('a stream the damaged tree has lost is found', () => {
   const directory = (view.getUint32(48, true) + 1) * 512;
   for (let i = 1; i < 4; i++) for (const field of [68, 72]) view.setUint32(directory + i * 128 + field, 999, true);
   expect([...readCfb(data).entries.keys()].sort()).toEqual(['a', 'bb', 'ccc']);
+});
+
+test('what a damaged directory has no name for is left out, so that what was read can be written', () => {
+  const data = writeCfb({ entries: [['a', fill(10)], ['bb', fill(20)]] }), view = new DataView(data.buffer);
+  view.setUint16((view.getUint32(48, true) + 1) * 512 + 128 + 64, 2, true);
+  const root = readCfb(data);
+  expect([...root.entries.keys()]).toEqual(['bb']);
+  expect(readCfb(writeCfb(root)).entries.size).toBe(1);
 });
 
 test('anything else is refused', () => {

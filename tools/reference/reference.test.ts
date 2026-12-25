@@ -14,22 +14,19 @@ test('words with their boxes are read page by page', () => {
   ]);
 });
 
-test('the subset has every format, and damaged documents come last', () => {
-  const document = (format: string, size: number, flags: string[] = []) =>
-    ({ sha256: `${format}${size}`, format, size, flags, app: 'word' }) as CorpusDocument;
+test('formats take turns, then sources, and damaged documents come last', () => {
+  const document = (format: string, source: string, sha256: string, flags: string[] = []) =>
+    ({ sha256, format, source, flags }) as CorpusDocument;
   const documents = [
-    ...[900, 800, 700, 600].map((size) => document('docx', size)),
-    document('rtf', 5000),
-    document('odt', 300, ['corrupt']),
+    document('docx', 'poi', '1'),
+    document('docx', 'poi', '2'),
+    document('docx', 'enron', '3'),
+    document('rtf', 'poi', '4'),
+    document('odt', 'poi', '0', ['corrupt']),
   ];
-  const { subset, rest } = schedule(documents, 3);
   assert.deepEqual(
-    subset.map(({ sha256 }) => sha256),
-    ['docx600', 'docx700', 'rtf5000'],
-  );
-  assert.deepEqual(
-    rest.map(({ sha256 }) => sha256),
-    ['docx800', 'docx900', 'odt300'],
+    schedule(documents.toReversed()).map(({ sha256 }) => sha256),
+    ['1', '4', '3', '2', '0'],
   );
 });
 

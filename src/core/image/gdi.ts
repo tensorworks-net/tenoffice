@@ -11,11 +11,12 @@ import {
   IDENTITY, multiply, rectPath, rotation, solid, transformPoint, translation,
   type Item, type Matrix, type Paint, type PathCommand, type PathData, type PathItem, type Stroke,
 } from '../paint/scene.ts';
+import { pathBounds } from '../paint/bounds.ts';
 import { angleTo, arcPath, ellipseIn, ellipsePath, lineFirst, roundRectPath } from './arcs.ts';
-import { EVERYTHING, exclude, intersect, intersectAll, NOTHING, remainder, symmetricDifference, transformClip, transformPath, union, type Clip, type ClipPath } from './clip.ts';
+import { append, covers, EVERYTHING, exclude, intersect, intersectAll, NOTHING, remainder, symmetricDifference, transformClip, transformPath, union, type Clip, type ClipPath } from './clip.ts';
 import { BLACK_PEN, brushPaint, fontScale, fontSize, PIXEL, SYSTEM_FONT, WHITE_BRUSH, type Brush, type LogFont, type Palette, type Pen, type Tool } from './gdi-tools.ts';
-import { lineWidth, textItems, type TextLine } from './metafile-text.ts';
-import type { Raster } from './raster.ts';
+import { levels, lineWidth, placeText, shownText, type TextLine } from './metafile-text.ts';
+import { createRaster, type Raster } from './raster.ts';
 import type { Recorder } from './recorder.ts';
 import { COPY, mixedColor, PATTERN_COPY, rasterOperation } from './rop.ts';
 
@@ -28,8 +29,8 @@ const MILLIMETERS: Readonly<Record<number, number>> = { 2: 0.1, 3: 0.01, 4: 0.25
 // Ways to combine a clip with a new one (RGN_…).
 const AND = 1, OR = 2, XOR = 3, DIFFERENCE = 4;
 
-const COPY_PEN = 13;                       // R2_COPYPEN: the pen's or brush's own color
-const UPDATE_POSITION = 1, RIGHT = 2, CENTER = 6, BOTTOM = 8, BASELINE = 24; // TA_…
+const XOR_PEN = 7, MASK_PEN = 9, NO_PEN = 11, COPY_PEN = 13; // R2_…: how colors mix with what is there. The last one covers it
+const UPDATE_POSITION = 1, RIGHT = 2, CENTER = 6, BOTTOM = 8, BASELINE = 24, RTL_READING = 256; // TA_…
 
 // Everything SaveDC saves.
 interface State {
@@ -64,13 +65,19 @@ export interface Target {
   readonly fonts: Fonts;
   readonly device: Matrix;                 // device units to points
   readonly perMillimeter: Pair;            // device units in a millimeter
+  readonly screen: Pair;                   // the size of the device
+  readonly width: number;                  // of the picture, in points
+  readonly height: number;
+  readonly depth: number;                  // how many pictures this one is inside of
 }
 
 export interface GdiText {
   readonly advances?: readonly number[];   // logical, for every UTF-16 unit
+  readonly rises?: readonly number[];      // how much higher the next one is
   readonly rect?: readonly [number, number, number, number];
   readonly opaque?: boolean;               // fill the rectangle
   readonly clipped?: boolean;              // and stay in it
+  readonly rtl?: boolean;                  // read from right to left
   readonly advanced?: boolean;             // GM_ADVANCED: the text turns with the world
 }
 
@@ -86,7 +93,8 @@ export class Gdi {
   // The path between BeginPath and what is done with it. Text in it is drawn when the path is, for want of its outlines.
   #path?: { recording: boolean; commands: PathCommand[]; readonly texts: ((look: Pick<PathItem, 'fill' | 'stroke'>) => void)[]; widened?: Stroke };
   #joined = false;                         // whether a line to somewhere goes on with the path's last figure
-  #look?: { readonly pen: Pen; readonly mixMode: number; readonly scale: number; readonly look: { readonly stroke: Stroke } };
+  #tint?: { readonly from: Raster; readonly textColor: Rgba; readonly backColor: Rgba; readonly to: Raster };
+  #look?: { readonly pen: Pen; readonly scale: number; readonly miterLimit: number; readonly look: { readonly stroke: Stroke } };
 
   constructor(target: Target) {
     this.target = target;
@@ -114,22 +122,30 @@ export class Gdi {
     else this.state.palette = tool;
   }
 
+  // What the extents are until the file says something else.
+  setMapMode(mode: number): void {
+    const { state, target: { screen, perMillimeter: [across, down] } } = this, millimeters = MILLIMETERS[mode];
+    if (mode === state.mapMode) return;
+    state.mapMode = mode;
+    if (mode === TEXT) state.viewportExtent = state.windowExtent = [1, 1];
+    else if (millimeters) {
+      state.windowExtent = [1, 1];
+      state.viewportExtent = [millimeters * across, -millimeters * down];
+    } else if (mode === ISOTROPIC) {
+      state.windowExtent = [(10 * screen[0]) / across, (10 * screen[1]) / down];
+      state.viewportExtent = [screen[0], -screen[1]];
+    }
+  }
+
   // Logical units to points.
   get matrix(): Matrix {
-    const { device, perMillimeter } = this.target;
+    const { device } = this.target;
     const { mapMode, windowOrigin, windowExtent, viewportOrigin, viewportExtent, world } = this.state;
-    let across = 1, down = 1;
-    if (MILLIMETERS[mapMode]) {
-      across = MILLIMETERS[mapMode] * perMillimeter[0];
-      down = -MILLIMETERS[mapMode] * perMillimeter[1];
-    } else if (mapMode !== TEXT) {
-      across = viewportExtent[0] / (windowExtent[0] || 1);
-      down = viewportExtent[1] / (windowExtent[1] || 1);
-      if (mapMode === ISOTROPIC) {
-        const scale = Math.min(Math.abs(across), Math.abs(down));
-        across = scale * Math.sign(across);
-        down = scale * Math.sign(down);
-      }
+    let across = viewportExtent[0] / (windowExtent[0] || 1), down = viewportExtent[1] / (windowExtent[1] || 1);
+    if (mapMode === ISOTROPIC) {
+      const scale = Math.min(Math.abs(across), Math.abs(down));
+      across = scale * Math.sign(across);
+      down = scale * Math.sign(down);
     }
     const page: Matrix = [across, 0, 0, down, viewportOrigin[0] - windowOrigin[0] * across, viewportOrigin[1] - windowOrigin[1] * down];
     return multiply(device, multiply(page, world));
@@ -272,23 +288,31 @@ export class Gdi {
   draw(path: PathData, filled: boolean, outlined: boolean): void {
     const commands = transformPath(path, this.matrix);
     if (this.#path?.recording) {
-      this.#path.commands.push(...commands);
+      append(this.#path.commands, commands);
       this.#joined = false;
     } else this.#paint(commands, filled ? this.fill() : undefined, outlined ? this.#stroke()?.stroke : undefined);
   }
 
   #paint(path: PathData, fill?: Paint, stroke?: Stroke): void {
-    if (path.length && (fill || stroke)) this.target.recorder.add({ type: 'path', path, ...(fill && { fill, rule: this.state.rule }), ...(stroke && { stroke }) }, this.clip);
+    if (!path.length || !(fill || stroke)) return;
+    const { recorder } = this.target, { rule, mixMode } = this.state;
+    const item: PathItem = { type: 'path', path, ...(fill && { fill, rule }), ...(stroke && { stroke }) };
+    if (mixMode === COPY_PEN) return recorder.add(item, this.clip);
+    const shown = { ...item, ...(fill && { fill: mixed(fill, mixMode) }), ...(stroke && { stroke: { ...stroke, paint: mixed(stroke.paint, mixMode) } }) };
+    if (mixMode === XOR_PEN) recorder.invert(item, shown, this.clip);
+    else if (mixMode !== NO_PEN) recorder.add(shown, this.clip);
   }
 
   // Adds to the path what goes on from the position.
   #goOn(commands: readonly PathCommand[], from: Pair, matrix: Matrix): void {
-    this.#path!.commands.push(...transformPath(this.#joined ? commands : [['M', ...from], ...commands], matrix));
+    append(this.#path!.commands, transformPath(this.#joined ? commands : [['M', ...from], ...commands], matrix));
     this.#joined = true;
   }
 
   #extend(path: PathData, matrix: Matrix): void {
-    this.target.recorder.extend(transformPath(path, matrix), this.#stroke()!, this.clip);
+    const commands = transformPath(path, matrix), look = this.#stroke();
+    if (this.state.mixMode !== COPY_PEN) this.#paint(commands, undefined, look?.stroke);
+    else if (look) this.target.recorder.extend(commands, look, this.clip);
   }
 
   // ---- paths ----
@@ -330,86 +354,94 @@ export class Gdi {
   // ---- how things are painted ----
 
   fill(brush: Brush = this.state.brush): Paint | undefined {
-    const { mixMode, opaque, backColor, brushOrigin } = this.state;
-    const paint = brushPaint(brush, opaque ? backColor : undefined, transformPoint(this.target.device, ...brushOrigin), (picture) => this.target.recorder.keep(picture));
-    return this.#mixed(paint, mixMode);
+    const { opaque, backColor, brushOrigin, mixMode } = this.state;
+    // A pattern of black dots that leaves the rest alone is how shapes were made transparent.
+    if ('pattern' in brush && brush.mono && 'width' in brush.pattern) brush = { ...brush, pattern: this.tinted(brush.pattern) };
+    if (mixMode === MASK_PEN && 'pattern' in brush && 'width' in brush.pattern) return solid([0, 0, 0, darkness(brush.pattern)]);
+    return brushPaint(brush, opaque ? backColor : undefined, transformPoint(this.target.device, ...brushOrigin), (picture) => this.target.recorder.keep(picture));
   }
 
-  #mixed(paint: Paint | undefined, mixMode: number): Paint | undefined {
-    if (mixMode === COPY_PEN || paint?.type !== 'solid') return paint;
-    const color = mixedColor(mixMode, paint.color);
-    return color[3] ? solid(color) : undefined;
+  // With the text's color instead of black, and the background's instead of white.
+  tinted(raster: Raster): Raster {
+    const { textColor, backColor } = this.state, last = this.#tint;
+    if (last && last.from === raster && last.textColor === textColor && last.backColor === backColor) return last.to;
+    const to = createRaster(raster.width, raster.height);
+    for (let at = 0; at < raster.data.length; at += 4) to.data.set([...(raster.data[at] ? backColor : textColor).slice(0, 3), 255], at);
+    this.#tint = { from: raster, textColor, backColor, to };
+    return to;
   }
 
   // The same object as long as nothing changes, by which the recorder knows lines that belong together.
   #stroke(): { readonly stroke: Stroke } | undefined {
-    const { pen, mixMode, miterLimit } = this.state;
+    const { pen, miterLimit } = this.state;
     const [a, b, c, d] = this.matrix, scale = Math.sqrt(Math.abs(a * d - b * c));
     const known = this.#look;
-    if (known && known.pen === pen && known.mixMode === mixMode && known.scale === scale) return known.look;
-    const paint = pen.brush && this.#mixed(this.fill(pen.brush), mixMode);
+    if (known && known.pen === pen && known.scale === scale && known.miterLimit === miterLimit) return known.look;
+    const paint = pen.brush && this.fill(pen.brush);
     if (!paint) return undefined;
-    const width = pen.width * scale, unit = width || PIXEL;
+    // What is thinner than a pixel is one wide, whatever the size it is shown at.
+    const [across, , , down] = this.target.device, thin = pen.width * scale < 0.99 * Math.sqrt(Math.abs(across * down));
+    const width = thin ? 0 : pen.width * scale, unit = width || PIXEL;
     const look = { stroke: { paint, width, cap: pen.cap, join: pen.join, miterLimit, ...(pen.dash && { dash: pen.dash.map((length) => length * unit) }) } };
-    this.#look = { pen, mixMode, scale, look };
+    this.#look = { pen, scale, miterLimit, look };
     return look;
   }
 
   // ---- text ----
 
-  text(x: number, y: number, text: string, { advances, rect, opaque, clipped, advanced }: GdiText = {}): void {
+  text(x: number, y: number, text: string, { advances, rises, rect, opaque, clipped, rtl, advanced }: GdiText = {}): void {
     const { state, matrix } = this, { recorder, fonts } = this.target;
     const { font, textAlign } = state;
-    if (rect && opaque) this.#paint(transformPath(box(...rect), matrix), solid(state.backColor));
+    const behind = rect && opaque && rect[0] !== rect[2] && rect[1] !== rect[3] ? transformPath(box(...rect), matrix) : undefined;
+    if (behind) recorder.add({ type: 'path', path: behind, fill: solid(state.backColor) }, this.clip);
     if (!text) return;
     if (textAlign & UPDATE_POSITION) [x, y] = state.position;
 
-    // Along the line and up from it, in points for a logical unit.
-    const upright = multiply(unmirrored(matrix, !advanced), rotation(-font.angle));
-    const across = Math.hypot(upright[0], upright[1]) || 1, down = Math.hypot(upright[2], upright[3]) || 1;
-    const size = fontSize(fonts, font), scale = (fontScale(fonts, font, size) * across) / down;
-    const line: TextLine = {
+    // All in logical units along the line and down from it; the frame takes them to points.
+    const pixel = font.pixels ? PIXEL / (Math.hypot(matrix[2], matrix[3]) || 1) : 1;
+    const size = fontSize(fonts, font) * pixel, scale = fontScale(fonts, font, size);
+    const line = shownText(fonts, {
       text,
-      font: { family: font.family, size: size * down, ...(font.bold && { bold: true }), ...(font.italic && { italic: true }) },
+      font: { family: font.family, size, ...(font.bold && { bold: true }), ...(font.italic && { italic: true }) },
       fill: solid(state.textColor),
       underline: font.underline,
       strike: font.strike,
-      advances: advances?.map((advance) => advance * across) ?? (state.wordSpacing ? this.#justified(text, size, scale * down, across) : undefined),
-      scale: Math.abs(scale - 1) < 0.01 ? 1 : scale,
-      spacing: state.letterSpacing * across,
-    };
+      rtl: rtl || (textAlign & RTL_READING) !== 0,
+      advances: advances ?? (state.wordSpacing ? this.#justified(text, size, scale) : undefined),
+      scale,
+      spacing: state.letterSpacing,
+    });
     const width = lineWidth(fonts, line), { ascent, descent } = fonts.metrics(line.font);
     const horizontal = textAlign & CENTER, vertical = textAlign & BASELINE;
     const left = horizontal === CENTER ? -width / 2 : horizontal === RIGHT ? -width : 0;
     const base = vertical === BASELINE ? 0 : vertical === BOTTOM ? -descent : ascent;
     if (textAlign & UPDATE_POSITION && horizontal !== CENTER) {
-      const [cos, sin] = rotation(-font.angle), moved = (horizontal === RIGHT ? -width : width) / across;
-      state.position = [x + moved * cos, y + moved * sin];
+      const moved = horizontal === RIGHT ? -width : width, risen = (rises ?? []).reduce((sum, rise) => sum + rise, 0);
+      const [across, down] = transformPoint(rotation(-font.angle), moved, matrix[3] < 0 ? risen : -risen);
+      state.position = [x + across, y + down];
     }
 
     const clip = rect && clipped ? intersect(this.clip, this.regionPath([rect], matrix)) : this.clip;
-    const at = transformPoint(matrix, x, y);
-    const frame: Matrix = [upright[0] / across, upright[1] / across, upright[2] / down, upright[3] / down, ...at];
-    const straight = Math.abs(frame[1]) < 1e-6 && frame[0] > 0 && Math.abs(frame[2]) < 1e-6;
-    const draw = (look: Partial<TextLine> & Pick<PathItem, 'stroke'>): void => {
-      const items = textItems(fonts, { ...line, ...look }, straight ? at[0] + left : left, straight ? at[1] + base : base);
-      if (straight) for (const item of items) recorder.add(item, clip);
-      else if (items.length) recorder.add({ type: 'group', transform: frame, items }, clip);
+    const frame = multiply(translation(...transformPoint(matrix, x, y)), multiply(unmirrored(matrix, !advanced), rotation(-font.angle)));
+    const draw = (look: Partial<TextLine>): void => {
+      for (const { line: part, x, up } of levels({ ...line, ...look }, rises)) {
+        for (const item of placeText(fonts, part, frame, left + x, base - up)) recorder.add(item, clip);
+      }
     };
     if (this.#path?.recording) return void this.#path.texts.push(draw);
-    if (state.opaque && !(rect && opaque)) {
-      const behind = rectPath({ x: left, y: base - ascent, width, height: ascent + descent });
-      recorder.add({ type: 'path', path: transformPath(behind, frame), fill: solid(state.backColor) }, clip);
+    if (state.opaque) {
+      const cell = transformPath(box(left, base - ascent, left + width, base + descent), frame);
+      if (!behind || !covers(pathBounds(behind), pathBounds(cell))) recorder.add({ type: 'path', path: cell, fill: solid(state.backColor) }, clip);
     }
     draw({});
   }
 
   // Advances for text whose spaces are widened, as SetTextJustification asks for.
-  #justified(text: string, size: number, scale: number, across: number): number[] {
+  #justified(text: string, size: number, scale: number): number[] {
     const { font, letterSpacing, wordSpacing } = this.state, { family, bold, italic } = font;
     return Array.from(text).flatMap((character) => {
       const extra = letterSpacing + (character === ' ' ? wordSpacing : 0);
-      const advance = this.target.fonts.width(character, { family, size, bold, italic }) * scale + extra * across;
+      const advance = this.target.fonts.width(character, { family, size, bold, italic }) * scale + extra;
       return character.length > 1 ? [advance, 0] : [advance];
     });
   }
@@ -453,6 +485,9 @@ export class Gdi {
 }
 
 // ---- helpers ----
+
+const darkness = ({ data }: Raster): number => data.reduce((sum, value, i) => sum + (i % 4 < 3 ? 255 - value : 0), 0) / ((data.length / 4) * 3 * 255);
+const mixed = (paint: Paint, mode: number): Paint => (paint.type === 'solid' ? solid(mixedColor(mode, paint.color)) : paint);
 
 export const box = (left: number, top: number, right: number, bottom: number): PathData =>
   [['M', left, top], ['L', right, top], ['L', right, bottom], ['L', left, bottom], ['Z']];

@@ -1,0 +1,59 @@
+import { expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
+import { embedded, paragraph, run, type Paragraph } from '../../core/text/text.ts';
+import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
+import { get } from '../../core/document/op.ts';
+import { chooseItem, controlsAt, insertControl, removeControl, setControlDate, setFormField, toggleCheckbox } from './controls.ts';
+import { at, document, done, shown } from './testing.ts';
+import { typeText } from './text.ts';
+
+const controlled = (control: Partial<ControlStart> & Pick<ControlStart, 'kind'>, text = 'x') =>
+  document([paragraph([run('a'), embedded({ type: 'controlStart', ...control } as ControlStart), run(text, { bold: true }), embedded({ type: 'controlEnd' }), run('b')])]);
+const path = ['body', 1], startOf = (value: WordDocument) => get(value, path) as ControlStart;
+
+test('a new one has a prompt, which goes when something is typed', () => {
+  const start = document('ab'), made = done(start, insertControl(start, at(start, 'a|b'), { kind: 'text' }));
+  expect(made.text).toBe('a<controlStart>Click or tap here to enter text.<controlEnd>b');
+  expect(startOf(made.document)).toMatchObject({ placeholder: true, kind: 'text' });
+  const typed = done(made.document, typeText(made.document, made.selection, 'x')).document;
+  expect(shown(typed)).toBe('a<controlStart>x<controlEnd>b');
+  expect([startOf(typed).placeholder, (typed.body.blocks[0] as Paragraph).content[2]!.props]).toEqual([undefined, {}]);
+});
+
+test('around text and around paragraphs', () => {
+  const start = document('ab\ncd\nef');
+  expect(done(start, insertControl(start, at(start, 'a[b]'), { kind: 'richText' })).text).toBe('a<controlStart>b<controlEnd>\ncd\nef');
+  expect(done(start, insertControl(start, at(start, 'a[b\nc]d'), { kind: 'richText' })).text).toBe('<controlStart>\nab\ncd\n<controlEnd>\nef');
+});
+
+test('ticking a box', () => {
+  const start = document('ab'), box = done(start, insertControl(start, at(start, 'a|b'), { kind: 'checkbox' })).document;
+  expect(shown(box)).toBe('a<controlStart>\u2610<controlEnd>b');
+  const ticked = applyAll(box, toggleCheckbox(box, path));
+  expect([shown(ticked), startOf(ticked).checked]).toEqual(['a<controlStart>\u2612<controlEnd>b', true]);
+  expect(shown(applyAll(ticked, toggleCheckbox(ticked, path)))).toBe(shown(box));
+});
+
+test('choosing an item and a date', () => {
+  const list = controlled({ kind: 'dropdown', items: [{ text: 'One', value: '1' }], placeholder: true });
+  const chosen = applyAll(list, chooseItem(list, path, '1'));
+  expect([shown(chosen), startOf(chosen).placeholder]).toEqual(['a<controlStart>One<controlEnd>b', undefined]);
+  expect(chooseItem(list, path, '2')).toEqual([]);
+  const date = controlled({ kind: 'date', date: { format: 'd.M.yyyy' } }), set = applyAll(date, setControlDate(date, path, '2024-05-06', '6.5.2024'));
+  expect([shown(set), startOf(set).date]).toEqual(['a<controlStart>6.5.2024<controlEnd>b', { format: 'd.M.yyyy', value: '2024-05-06' }]);
+  expect((set.body.blocks[0] as Paragraph).content[2]!.props).toEqual({ bold: true });
+});
+
+test('taken away, with what is in it or without', () => {
+  const start = controlled({ kind: 'text' });
+  expect(controlsAt(start, at(start, 'x|')).map(({ path }) => path)).toEqual([path]);
+  expect(shown(applyAll(start, removeControl(start, path)))).toBe('axb');
+  expect(shown(applyAll(start, removeControl(start, path, true)))).toBe('ab');
+});
+
+test('the fields of old forms', () => {
+  const field = (form: FieldStart['form']) => document([paragraph([run('a'), embedded({ type: 'fieldStart', instruction: 'FORM', form } as FieldStart), run('x', { bold: true }), embedded({ type: 'fieldEnd' })])]);
+  const box = field({ type: 'checkbox' }), text = field({ type: 'text', maxLength: 3 });
+  expect(get(applyAll(box, setFormField(box, path, true)), path)).toMatchObject({ form: { checked: true } });
+  expect(shown(applyAll(text, setFormField(text, path, 'abcd')))).toBe('a<fieldStart>abc<fieldEnd>');
+});

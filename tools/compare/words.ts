@@ -1,10 +1,4 @@
-// The words of our pages, the words of the reference's, which of them are the same word, and how far apart they are.
-import type { Context } from '../../src/core/paint/canvas.ts';
-import { cssFont } from '../../src/core/paint/canvas/text.ts';
-import { transformRect } from '../../src/core/paint/bounds.ts';
-import type { Fonts } from '../../src/core/fonts/fonts.ts';
-import { IDENTITY, type Matrix, multiply, type Page, type Scene, type TextItem } from '../../src/core/paint/scene.ts';
-
+// Which words of two renderings of a document are the same word, and how far apart they are.
 export interface Word {
   readonly text: string;
   readonly page: number;                   // from 0
@@ -14,76 +8,13 @@ export interface Word {
   readonly bottom: number;                 // the baseline is above it by the font's descent
 }
 
-// ---- ours ----
-
-// Measures as `pdftotext` does, from which the reference's words are: a box is as high as the font says it is.
-export interface Measure {
-  readonly fonts: Fonts;
-  readonly context: Context;               // of any canvas
-}
-
-export function wordsOf(pages: readonly Page[], measure: Measure): Word[] {
-  return pages.flatMap(({ scene }, page) => joined(pieces(scene, IDENTITY, measure)).map((word) => ({ ...word, page })));
-}
-
-// A stretch of text without a space in it, which may be only a part of a word.
-interface Piece extends Omit<Word, 'page'> {
-  readonly size: number;
-  readonly upright: boolean;
-}
-
-function* pieces(scene: Scene, matrix: Matrix, measure: Measure): Generator<Piece> {
-  for (const item of scene) {
-    if (item.type === 'group') yield* pieces(item.items, item.transform ? multiply(matrix, item.transform) : matrix, measure);
-    else if (item.type === 'text') yield* piecesOf(item, matrix, measure);
-  }
-}
-
-function* piecesOf(item: TextItem, matrix: Matrix, { fonts, context }: Measure): Generator<Piece> {
-  const { text, x, y, width, font, rtl, scale = 1, spacing = 0, wordSpacing = 0 } = item;
-  const { ascent, descent } = fonts.metrics(font);
-  context.font = cssFont(font, fonts);
-  context.direction = rtl ? 'rtl' : 'ltr';
-  const advance = (length: number) => {
-    const start = text.slice(0, length);
-    return length && context.measureText(start).width * scale + spacing * length + wordSpacing * (start.split(' ').length - 1);
-  };
-  const natural = advance(text.length) || 1;
-  for (const { 0: word, index } of text.matchAll(/[^\s\u00a0\u200b]+/g)) {
-    let from = (advance(index) / natural) * width, to = (advance(index + word.length) / natural) * width;
-    if (rtl) [from, to] = [width - to, width - from];
-    const box = transformRect(matrix, { x: x + from, y: y - ascent, width: to - from, height: ascent + descent });
-    yield { text: word, x: box.x, y: box.y, right: box.x + box.width, bottom: box.y + box.height, size: ascent + descent, upright: matrix[1] === 0 };
-  }
-}
-
-// A word whose letters differ in formatting comes in several pieces.
-function joined(pieces: Iterable<Piece>): Omit<Word, 'page'>[] {
-  const words: Omit<Word, 'page'>[] = [];
-  let last: Piece | undefined;
-  for (const piece of pieces) {
-    if (last && last.upright && piece.upright && Math.abs(last.bottom - piece.bottom) < 0.3 * last.size) {
-      const near = 0.08 * last.size;
-      const after = Math.abs(piece.x - last.right) < near, before = Math.abs(last.x - piece.right) < near;
-      if (after || before) {
-        last = { ...last, text: last.text + piece.text, x: Math.min(last.x, piece.x), right: Math.max(last.right, piece.right), y: Math.min(last.y, piece.y), bottom: Math.max(last.bottom, piece.bottom) };
-        words[words.length - 1] = last;
-        continue;
-      }
-    }
-    words.push(piece);
-    last = piece;
-  }
-  return words;
-}
-
 // ---- which is which ----
 
 export type Pair = readonly [ours: number, theirs: number];
 
 // The two lists have their words in different orders, for one is in the order of the document and the other in the
-// order that someone reads the page. So words are recognized by the words around them; first those that only occur
-// once in their surroundings, and then their neighbors.
+// order that someone reads the page. A word that is where it should be needs no search. The others are recognized by the
+// words around them; first those that only occur once in their surroundings, and then their neighbors.
 export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair[] {
   const pairOf = new Int32Array(ours.length).fill(-1), taken = new Uint8Array(theirs.length);
   const left = ours.map(({ text }) => normal(text)), right = theirs.map(({ text }) => normal(text));
@@ -92,8 +23,16 @@ export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair
     for (i += step, j += step; left[i] !== undefined && left[i] === right[j] && pairOf[i]! < 0 && !taken[j]; i += step, j += step) pair(i, j);
   };
 
+  const place = (word: Word, text: string) => `${word.page} ${Math.round(word.x)} ${Math.round(word.bottom)} ${text}`;
+  const places = new Map(theirs.map((word, j) => [place(word, right[j]!), j]));
+  for (const [i, word] of ours.entries()) {
+    const j = places.get(place(word, left[i]!));
+    if (j !== undefined && !taken[j]) pair(i, j);
+  }
+
   for (const around of [2, 1, 0]) {
-    const context = (words: readonly string[], i: number) => words.slice(Math.max(0, i - around), i + around + 1).join(' ');
+    // The word itself comes first, for where the list begins or ends its neighbors have the same surroundings.
+    const context = (words: readonly string[], i: number) => [words[i], ...words.slice(Math.max(0, i - around), i + around + 1)].join(' ');
     const here = groups(left, (i) => pairOf[i]! < 0, context), there = groups(right, (j) => !taken[j], context);
     const found: Pair[] = [];
     for (const [key, places] of here) {
@@ -137,8 +76,12 @@ function groups(words: readonly string[], free: (i: number) => boolean, key: (wo
   return result;
 }
 
-// Ligatures and full-width forms come out of a PDF as other characters than went in.
-const normal = (text: string): string => text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+// Ligatures and full-width forms come out of a PDF as other characters than went in, and the letters of Hebrew and
+// Arabic in the order they stand in on the page. So the order of those does not count.
+function normal(text: string): string {
+  const plain = text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+  return /[\u0590-\u08ff]/.test(plain) ? [...plain].sort().join('') : plain;
+}
 
 const distance = (a: Word, b: Word): number => Math.hypot(a.x - b.x, a.bottom - b.bottom);
 
@@ -210,7 +153,7 @@ function lineStarts(words: readonly Word[]): Set<Word> {
     const rows = [...page].sort((a, b) => a.bottom - b.bottom);
     for (let from = 0, to = 0; from < rows.length; from = to) {
       const { y, bottom } = rows[from]!, tolerance = Math.max(1, (bottom - y) * 0.4);
-      while (to < rows.length && rows[to]!.bottom - bottom < tolerance) to++;
+      do to++; while (to < rows.length && rows[to]!.bottom - bottom < tolerance);
       const row = rows.slice(from, to).sort((a, b) => a.x - b.x);
       for (const [i, word] of row.entries()) if (!i || word.x - row[i - 1]!.right > (word.bottom - word.y) * 2) starts.add(word);
     }

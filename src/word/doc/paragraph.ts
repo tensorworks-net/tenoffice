@@ -1,0 +1,355 @@
+// Paragraph properties ([MS-DOC] 2.6.2). Frames are spread over many of them, and so is where a paragraph is in a table.
+import type { Reader } from '../../core/image/reader.ts';
+import { NO_LIST, type Alignment, type BorderLine, type ParagraphProps, type Spacing, type TabStop } from '../../core/text/properties.ts';
+import type { AnchorPosition, FrameProps } from '../model.ts';
+import type { Bytes } from './bytes.ts';
+import type { ReadContext, WriteContext } from './context.ts';
+import { extra, extraFlag } from './extra.ts';
+import {
+  applyPrls, changesOf, choice, codecs, flag, i16, measure, oneOf, property, reset, u16, writePrl, writeProps, type Codec, type Codecs, type Mutable, type Prl,
+} from './sprm.ts';
+import {
+  readBorder, readBorder80, readChange, readShading, readShading80, writeBorder, writeBorder80, writeChange, writeShading, writeShading80,
+} from './values.ts';
+
+export interface RawParagraph extends ParagraphProps {
+  readonly listId?: number;                // LFO, from 1. 0: none
+  readonly listLevel?: number;
+  readonly linesBefore?: number;           // hundredths of a line
+  readonly linesAfter?: number;
+  readonly autoBefore?: boolean;
+  readonly autoAfter?: boolean;
+  // Frames. Below zero and zero x and y are words, others are one more than the distance.
+  readonly frameX?: number;
+  readonly frameY?: number;
+  readonly frameWidth?: number;
+  readonly frameHeight?: number;           // the highest bit: at least
+  readonly frameAnchors?: number;
+  readonly frameWrap?: FrameProps['wrap'];
+  readonly frameMarginX?: number;
+  readonly frameMarginY?: number;
+  readonly frameLocked?: boolean;
+  readonly dropCap?: number;
+  // Tables.
+  readonly inTable?: boolean;
+  readonly isRowEnd?: boolean;
+  readonly depth?: number;
+  readonly isInnerCell?: boolean;
+  readonly isInnerRowEnd?: boolean;
+}
+
+// ---- tabs ----
+
+const TAB_ALIGNMENTS = choice<NonNullable<TabStop['align']>>({ 0: 'start', 1: 'center', 2: 'end', 3: 'decimal', 4: 'bar', 6: 'start' });
+const TAB_LEADERS = choice<NonNullable<TabStop['leader']>>({ 0: 'none', 1: 'dot', 2: 'hyphen', 3: 'underscore', 4: 'heavy', 5: 'middleDot', 7: 'none' });
+
+// Stops taken away, then stops added. `close`: how near to a stop one has to be to be taken away with it.
+const tabs = (close: boolean): Codec<RawParagraph> => ({
+  read(value, props) {
+    const cleared = value.list(value.u8(), 2, (reader) => reader.i16());
+    if (close) value.skip(cleared.length * 2);
+    const added = value.list(value.u8(), 2, (reader) => reader.i16());
+    const stops = new Map((props.tabs ?? []).map((stop) => [stop.at, stop]));
+    for (const at of cleared) stops.set(at / 20, { at: at / 20, align: 'clear' });
+    for (const at of added) {
+      const bits = value.u8(), align = TAB_ALIGNMENTS.read(bits & 7) ?? 'start', leader = TAB_LEADERS.read((bits >> 3) & 7) ?? 'none';
+      stops.set(at / 20, { at: at / 20, ...(align !== 'start' && { align }), ...(leader !== 'none' && { leader }) });
+    }
+    props.tabs = [...stops.values()].sort((a, b) => a.at - b.at);
+  },
+  ...(!close && {
+    write({ tabs: stops }: RawParagraph) {
+      if (!stops?.length) return undefined;
+      const cleared = stops.filter(({ align }) => align === 'clear').slice(0, 64), added = stops.filter(({ align }) => align !== 'clear').slice(0, 64);
+      return [
+        cleared.length, ...cleared.flatMap(({ at }) => i16(at * 20)), added.length, ...added.flatMap(({ at }) => i16(at * 20)),
+        ...added.map(({ align, leader }) => (TAB_ALIGNMENTS.write(align ?? 'start') ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
+      ];
+    },
+  }),
+});
+
+// ---- the values of some ----
+
+const ALIGNMENTS = choice<Alignment>({
+  0: 'start', 1: 'center', 2: 'end', 3: 'justify', 4: 'distribute', 5: 'justifyMedium', 7: 'justifyHigh', 8: 'justifyLow', 9: 'thaiDistribute',
+});
+// The left and right of old versions are those of the page, in newer ones the side where the text starts and the other.
+const turned = (align: Alignment | undefined, rtl: boolean | undefined): Alignment | undefined =>
+  (!rtl ? align : align === 'start' ? 'end' : align === 'end' ? 'start' : align);
+const alignment80: Codec<RawParagraph> = {
+  read(value, props) {
+    const align = turned(ALIGNMENTS.read(value.u8()), props.rtl);
+    if (align) props.align = align;
+  },
+  write({ align, rtl }) {
+    if (align === undefined) return undefined;
+    if (align === 'left' || align === 'right') return [align === 'left' ? 0 : 2];
+    const code = ALIGNMENTS.write(turned(align, rtl)) ?? 0;
+    return [code > 5 ? 3 : code];
+  },
+};
+const alignment: Codec<RawParagraph> = property('align', (value) => ALIGNMENTS.read(value.u8()), (align) =>
+  align === 'left' || align === 'right' ? undefined : [ALIGNMENTS.write(align) ?? 0]);
+
+const indent80 = (side: 'left' | 'right'): Codec<RawParagraph> => {
+  const key = (rtl: boolean | undefined) => ((side === 'left') === !rtl ? 'indentStart' : 'indentEnd');
+  return {
+    read(value, props) { props[key(props.rtl)] = value.i16() / 20; },
+    write(props) {
+      const indent = props[key(props.rtl)];
+      return indent === undefined ? undefined : i16(indent * 20);
+    },
+  };
+};
+
+const lineSpacing: Codec<RawParagraph> = property('lineSpacing', (value) => {
+  const line = value.i16(), multiple = value.u16() === 1;
+  return multiple ? (line ? { multiple: line / 240 } : undefined) : line < 0 ? { exactly: -line / 20 } : line ? { atLeast: line / 20 } : { multiple: 1 };
+}, (spacing) => ('multiple' in spacing ? [...i16(spacing.multiple * 240), 1, 0]
+  : [...i16('exactly' in spacing ? -spacing.exactly * 20 : spacing.atLeast * 20), 0, 0]));
+
+const number = <K extends 'listId' | 'linesBefore' | 'linesAfter' | 'frameX' | 'frameY' | 'frameWidth' | 'frameHeight' | 'frameAnchors' | 'dropCap' | 'depth'>(
+  key: K, size: 1 | 2 | 4, signed = true,
+): Codec<RawParagraph> => property<RawParagraph, K>(key, (value) => (size === 1 ? value.u8() : size === 4 ? value.i32() : signed ? value.i16() : value.u16()) as RawParagraph[K],
+  (value) => { const bits = value as number; return size === 1 ? [bits] : size === 2 ? u16(bits) : [...u16(bits), ...u16(bits >> 16)]; });
+
+type BorderKey = 'borderTop' | 'borderStart' | 'borderBottom' | 'borderEnd' | 'borderBetween' | 'borderBar';
+const border80 = (key: BorderKey): Codec<RawParagraph> => property<RawParagraph, BorderKey>(key, readBorder80, (line, context) => writeBorder80(line as BorderLine, context));
+const border = (key: BorderKey): Codec<RawParagraph> => property<RawParagraph, BorderKey>(key, readBorder, (line, context) => writeBorder(line as BorderLine, context));
+
+// What a paragraph style does not take away: where the paragraph is in tables.
+const LASTING: ReadonlySet<string> = new Set<keyof RawParagraph>(['inTable', 'isRowEnd', 'depth', 'isInnerCell', 'isInnerRowEnd', 'rtl']);
+
+export const PARAGRAPH: Codecs<RawParagraph> = codecs<RawParagraph>(
+  [0x4600, {
+    read(value, props, context) {
+      const id = context.styles[value.u16()];
+      reset(props, LASTING);
+      if (id !== undefined) props.style = id;
+    },
+  }],
+  [0x2416, flag('inTable')],
+  [0x2417, flag('isRowEnd')],
+  [0x6649, number('depth', 4)],
+  [0x664a, { read(value, props) { props.depth = Math.max(0, (props.depth ?? (props.inTable ? 1 : 0)) + value.i32()); } }],
+  [0x244b, flag('isInnerCell')],
+  [0x244c, flag('isInnerRowEnd')],
+  [0x2441, flag('rtl')],
+  [0x2405, flag('keepLines')],
+  [0x2406, flag('keepWithNext')],
+  [0x2407, flag('pageBreakBefore')],
+  [0x260a, property('listLevel', (value) => Math.min(8, value.u8()), (level) => [level])],
+  [0x460b, number('listId', 2)],
+  [0x240c, flag('suppressLineNumbers')],
+  [0xc60d, tabs(false)],
+  [0xc615, tabs(true)],
+  [0x2403, alignment80],
+  [0x2461, alignment],
+  [0x840e, indent80('right')],
+  [0x840f, indent80('left')],
+  [0x4610, { read(value, props) { props.indentStart = Math.max(0, (props.indentStart ?? 0) + value.i16() / 20); } }],
+  [0x8411, measure('indentFirst')],
+  [0x845d, measure('indentEnd')],
+  [0x845e, measure('indentStart')],
+  [0x465f, { read(value, props) { props.indentStart = Math.max(0, (props.indentStart ?? 0) + value.i16() / 20); } }],
+  [0x8460, measure('indentFirst')],
+  [0x4455, measure('indentEndChars', 100)],
+  [0x4456, measure('indentStartChars', 100)],
+  [0x4457, measure('indentFirstChars', 100)],
+  [0x6412, lineSpacing],
+  [0xa413, property('spaceBefore', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
+  [0xa414, property('spaceAfter', (value) => value.u16() / 20, (space) => (typeof space === 'number' ? u16(Math.round(Math.max(0, space) * 20)) : undefined))],
+  [0x4458, number('linesBefore', 2)],
+  [0x4459, number('linesAfter', 2)],
+  [0x245b, flag('autoBefore')],
+  [0x245c, flag('autoAfter')],
+  [0x8418, number('frameX', 2)],
+  [0x8419, number('frameY', 2)],
+  [0x841a, number('frameWidth', 2, false)],
+  [0x261b, number('frameAnchors', 1)],
+  [0x2423, oneOf('frameWrap', choice({ 0: 'auto', 1: 'notBeside', 2: 'around', 3: 'none', 4: 'tight', 5: 'through' }))],
+  [0x442b, number('frameHeight', 2, false)],
+  [0x442c, number('dropCap', 2, false)],
+  [0x842e, measure('frameMarginY')],
+  [0x842f, measure('frameMarginX')],
+  [0x2430, flag('frameLocked')],
+  [0x6424, border80('borderTop')],
+  [0x6425, border80('borderStart')],
+  [0x6426, border80('borderBottom')],
+  [0x6427, border80('borderEnd')],
+  [0x6428, border80('borderBetween')],
+  [0x6629, border80('borderBar')],
+  [0xc64e, border('borderTop')],
+  [0xc64f, border('borderStart')],
+  [0xc650, border('borderBottom')],
+  [0xc651, border('borderEnd')],
+  [0xc652, border('borderBetween')],
+  [0xc653, border('borderBar')],
+  [0x442d, property('shading', readShading80, writeShading80)],
+  [0xc64d, property('shading', readShading, writeShading)],
+  [0x242a, flag('suppressHyphens')],
+  [0x2431, flag('widowControl')],
+  [0x2433, flag('eastAsianLineBreak')],
+  [0x2434, flag('wordWrap')],
+  [0x2435, flag('hangingPunctuation')],
+  [0x2436, extraFlag('w:topLinePunct')],
+  [0x2437, flag('autoSpaceLatin')],
+  [0x2438, flag('autoSpaceNumbers')],
+  [0x4439, oneOf('verticalAlign', choice({ 0: 'top', 1: 'center', 2: 'baseline', 3: 'bottom', 4: 'auto' }), 2)],
+  [0x443a, extra('w:textDirection', (value) => FRAME_FLOWS[value.u16() & 7], (word) => (FRAME_FLOWS.includes(word) ? u16(FRAME_FLOWS.indexOf(word)) : undefined))],
+  [0x2640, property('outlineLevel', (value) => Math.min(9, value.u8()), (level) => [level])],
+  [0x2447, flag('snapToGrid')],
+  [0x2448, flag('adjustRightIndent')],
+  [0x2462, extraFlag('w:suppressOverlap')],
+  [0x246d, flag('contextualSpacing')],
+  [0x2470, flag('mirrorIndents')],
+  [0x2471, extra('w:textboxTightWrap', (value) => TIGHT_WRAPS[value.u8()], (word) => [Math.max(0, TIGHT_WRAPS.indexOf(word))])],
+);
+const FRAME_FLOWS = ['lrTb', 'tbRl', 'lrTb', 'btLr', 'lrTbV', 'tbRlV'];
+const TIGHT_WRAPS = ['none', 'allLines', 'firstAndLastLine', 'firstLineOnly', 'lastLineOnly'];
+
+// ---- frames ----
+
+const ACROSS = choice<AnchorPosition['relativeTo']>({ 0: 'column', 1: 'margin', 2: 'page' });
+const DOWN = choice<AnchorPosition['relativeTo']>({ 0: 'margin', 1: 'page', 2: 'paragraph' });
+type Place = NonNullable<AnchorPosition['align']>;
+const PLACES_X = choice<Place>({ 0: 'left', [-4]: 'center', [-8]: 'right', [-12]: 'inside', [-16]: 'outside' });
+const PLACES_Y = choice<Place>({ [-4]: 'top', [-8]: 'center', [-12]: 'bottom', [-16]: 'inside', [-20]: 'outside' });
+
+// Where frames and tables are: a word, or a distance that is one twip more than it should be, for 0 is a word.
+const positionOf = (relativeTo: AnchorPosition['relativeTo'], place: Place | undefined, twips: number): AnchorPosition =>
+  ({ relativeTo, ...(place ? { align: place } : twips && { offset: (twips - (twips > 0 ? 1 : 0)) / 20 }) });
+export function framePosition(anchors: number, x: number, y: number): readonly [x: AnchorPosition, y: AnchorPosition] {
+  return [
+    positionOf(ACROSS.read((anchors >> 6) & 3) ?? 'column', PLACES_X.read(x), x),
+    positionOf(DOWN.read((anchors >> 4) & 3) ?? 'margin', PLACES_Y.read(y), y),
+  ];
+}
+export function frameNumbers(x: AnchorPosition | undefined, y: AnchorPosition | undefined): { readonly anchors: number; readonly x: number; readonly y: number } {
+  const distance = (offset: number): number => { const twips = Math.round(offset * 20); return twips >= 0 ? twips + 1 : twips; };
+  return {
+    anchors: ((ACROSS.write(x?.relativeTo) ?? 0) << 6) | ((DOWN.write(y?.relativeTo) ?? 0) << 4),
+    x: PLACES_X.write(x?.align) ?? (x?.offset === undefined ? 0 : distance(x.offset)),
+    y: PLACES_Y.write(y?.align) ?? (y?.offset === undefined ? 0 : distance(y.offset)),
+  };
+}
+
+const FRAME_KEYS = [
+  'frameX', 'frameY', 'frameWidth', 'frameHeight', 'frameAnchors', 'frameWrap', 'frameMarginX', 'frameMarginY', 'frameLocked', 'dropCap',
+] as const satisfies readonly (keyof RawParagraph)[];
+
+function frameOf(raw: RawParagraph): FrameProps | undefined {
+  const { frameX = 0, frameY = 0, frameWidth = 0, frameHeight = 0, frameAnchors = 0, frameWrap = 'auto', dropCap = 0 } = raw;
+  if (!frameX && !frameY && !frameWidth && !frameHeight && !(frameAnchors >> 4) && frameWrap === 'auto' && !(dropCap & 7)) return undefined;
+  const [x, y] = framePosition(frameAnchors, frameX, frameY), kind = (['drop', 'margin'] as const)[(dropCap & 7) - 1];
+  return {
+    ...(kind && { dropCap: kind, lines: (dropCap >> 3) & 31 }),
+    ...(frameWidth && { width: frameWidth / 20 }),
+    ...(frameHeight && { height: { points: (frameHeight & 0x7fff) / 20, rule: frameHeight & 0x8000 ? 'atLeast' : 'exactly' } as const }),
+    x, y,
+    ...(raw.frameMarginX && { marginX: raw.frameMarginX }),
+    ...(raw.frameMarginY && { marginY: raw.frameMarginY }),
+    ...(frameWrap !== 'auto' && { wrap: frameWrap }),
+    ...(raw.frameLocked && { locked: true }),
+  };
+}
+
+function rawFrame({ dropCap, lines = 3, width, height, x, y, marginX, marginY, wrap, locked }: FrameProps): Partial<RawParagraph> {
+  const at = frameNumbers(x, y);
+  return {
+    frameX: at.x, frameY: at.y, frameAnchors: at.anchors,
+    ...(width !== undefined && { frameWidth: Math.round(width * 20) }),
+    ...(height && { frameHeight: Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) }),
+    ...(dropCap && { dropCap: (dropCap === 'margin' ? 2 : 1) | (lines << 3) }),
+    ...(marginX !== undefined && { frameMarginX: marginX }), ...(marginY !== undefined && { frameMarginY: marginY }),
+    ...(wrap && { frameWrap: wrap }), ...(locked && { frameLocked: true }),
+  };
+}
+
+// ---- all of them together ----
+
+const RTL = 0x2441, WALL = 0x2664, CHANGE = 0xc66f, STYLE = 0x4600;
+const NOT_IN_LIST = 0xf801 - 0x10000;
+
+// What the styles say that the meaning of a paragraph's own formatting depends on.
+export interface Below {
+  readonly rtl?: boolean;
+  readonly frame?: Partial<RawParagraph>;
+}
+
+export interface ReadParagraph {
+  readonly props: ParagraphProps;
+  readonly raw: RawParagraph;              // where it is in tables, and its frame as the file has it
+}
+
+export function readParagraph(prls: readonly Prl[], context: ReadContext, below: Below = {}, style?: string): ReadParagraph {
+  const { before, change } = changesOf(prls, WALL, [CHANGE]);
+  const raw = apply(prls, context, below, style), formatChange = change && readChange(change, context);
+  const props = paragraphProps(raw, context, below);
+  return { raw, props: formatChange ? { ...props, formatChange: { ...formatChange, before: paragraphProps(apply(before, context, below, style), context, below) } } : props };
+}
+
+function apply(prls: readonly Prl[], context: ReadContext, below: Below, style: string | undefined): RawParagraph {
+  // The direction comes first, for it says what left and right mean.
+  const own = prls.findLast(({ code }) => code === RTL), rtl = own ? own.value[0] !== 0 : below.rtl;
+  const props: Mutable<RawParagraph> = { ...(style !== undefined && { style }), ...(rtl !== undefined && { rtl }) };
+  applyPrls(prls, PARAGRAPH, props, context);
+  if (!own) delete props.rtl;
+  return props;
+}
+
+function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): ParagraphProps {
+  const {
+    listId, listLevel, linesBefore, linesAfter, autoBefore, autoAfter, frameX: _0, frameY: _1, frameWidth: _2, frameHeight: _3, frameAnchors: _4,
+    frameWrap: _5, frameMarginX: _6, frameMarginY: _7, frameLocked: _8, dropCap: _9, inTable: _10, isRowEnd: _11, depth: _12, isInnerCell: _13,
+    isInnerRowEnd: _14, spaceBefore, spaceAfter, ...props
+  } = raw;
+  const space = (points: Spacing | undefined, lines: number | undefined, automatic: boolean | undefined): Spacing | undefined =>
+    (automatic ? 'auto' : lines ? { lines: lines / 100 } : points);
+  const before = space(spaceBefore, linesBefore, autoBefore), after = space(spaceAfter, linesAfter, autoAfter);
+  const frame = FRAME_KEYS.some((key) => raw[key] !== undefined) ? frameOf({ ...below.frame, ...raw }) : undefined;
+  const list = listId === undefined ? (listLevel === undefined ? undefined : { id: '', level: listLevel })
+    : listId === 0 || listId === NOT_IN_LIST ? null : context.lists[Math.abs(listId)];
+  return {
+    ...props,
+    ...(before !== undefined && { spaceBefore: before }),
+    ...(after !== undefined && { spaceAfter: after }),
+    ...(list !== undefined && { list: typeof list === 'string' ? { id: list, level: listLevel ?? 0 } : list }),
+    // One with a negative number keeps the indents that it has without the list.
+    ...(listId !== undefined && listId < 0 && listId !== NOT_IN_LIST && { indentStart: props.indentStart ?? 0, indentFirst: props.indentFirst ?? 0 }),
+    ...(frame && { frame }),
+  };
+}
+
+export const frameNumbersOf = (raw: RawParagraph): Partial<RawParagraph> =>
+  Object.fromEntries(FRAME_KEYS.flatMap((key) => (raw[key] === undefined ? [] : [[key, raw[key]]])));
+
+function rawParagraph(props: ParagraphProps, context: WriteContext): RawParagraph {
+  const { list, spaceBefore, spaceAfter, frame } = props;
+  const space = (side: 'Before' | 'After', spacing: Spacing | undefined): Partial<RawParagraph> => (spacing === undefined ? {}
+    : spacing === 'auto' ? { [`auto${side}`]: true, [`space${side}`]: 5 }
+      : typeof spacing === 'object' ? { [`lines${side}`]: Math.round(spacing.lines * 100), [`space${side}`]: spacing.lines * 12 } : {});
+  const listId = list === null || list?.id === NO_LIST.id ? 0 : list?.id ? context.list(list.id) : undefined;
+  return {
+    ...props, ...space('Before', spaceBefore), ...space('After', spaceAfter),
+    ...(list && { listLevel: list.level }), ...(listId !== undefined && { listId }),
+    ...(frame !== undefined && rawFrame(frame as FrameProps)),
+  };
+}
+
+// All but the style, which stands before the others in a paragraph and is not repeated in a style. `more` is where it is
+// in tables.
+export function writeParagraph(to: Bytes, props: ParagraphProps, context: WriteContext, more: Partial<RawParagraph> = {}): void {
+  const { formatChange, ...now } = props;
+  if (formatChange) {
+    writeProps(to, rawParagraph(formatChange.before, context), PARAGRAPH, context);
+    writePrl(to, WALL, [1]);
+    const istd = context.style(now.style ?? '');
+    writePrl(to, STYLE, u16(istd ?? 0));
+  }
+  writeProps(to, { ...rawParagraph(now, context), ...more }, PARAGRAPH, context);
+  if (formatChange) writePrl(to, CHANGE, writeChange(formatChange, context));
+}
+// The style a paragraph is said to have where it begins: the one it had before a tracked change.
+export const firstStyle = ({ style, formatChange }: ParagraphProps): string | undefined => (formatChange ? formatChange.before.style : style);

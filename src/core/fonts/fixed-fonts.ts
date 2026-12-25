@@ -13,8 +13,9 @@ export const fixedFonts = (lineGap = 0): Fonts => ({
     return width;
   },
   metrics: ({ size }): FontMetrics => ({
-    ascent: 0.8 * size, descent: 0.2 * size, lineGap: lineGap * size, underlinePosition: 0.1 * size, underlineThickness: 0.05 * size,
-    strikePosition: 0.25 * size, xHeight: 0.5 * size, capHeight: 0.7 * size,
+    ascent: 0.8 * size, descent: 0.2 * size, lineGap: lineGap * size, underlinePosition: 0.1 * size,
+    underlineThickness: 0.05 * size,
+    strikePosition: 0.25 * size, xHeight: 0.5 * size, capHeight: 0.7 * size, size,
   }),
   resolve: (family) => family,
 });

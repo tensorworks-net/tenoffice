@@ -5,9 +5,9 @@
 // series names its plot, so making a line of one column is setting one property, and two people can change a series'
 // color and its type at once. Plots and axes are found by id for the same reason. What is absent is automatic: its look
 // comes from the chart's `style` and the theme, its place from the layout.
-import type { Color } from '../color.ts';
+import type { Color, ColorChange } from '../color.ts';
 import type { Drawing, ShapeLook, TextBody } from '../drawing/model.ts';
-import type { ColorMap } from '../drawing/theme.ts';
+import type { ColorMap, Theme } from '../drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
 import type { RichText } from '../text/text.ts';
 
@@ -36,7 +36,9 @@ export interface Chart extends TextLook {           // the text's look here is t
   readonly colorMap?: ColorMap;                     // instead of the document's
   readonly workbook?: { readonly media?: string; readonly url?: string; readonly autoUpdate?: boolean }; // where the data is, outside sheets
   readonly shapes?: readonly ChartShape[];          // drawn on top
-  readonly parts?: { readonly style?: string; readonly colors?: string; readonly theme?: string }; // ids of the media that hold them
+  readonly theme?: Partial<Theme>;                  // what it has instead of the document's theme
+  readonly parts?: { readonly style?: string; readonly colors?: string }; // ids of the media that hold them (cs:chartStyle, cs:colorStyle)
+  readonly styleSheet?: StyleSheet;                 // what these say. Only read, and only for the newer kinds: the others repeat it in their own looks
   readonly pivot?: { readonly name: string; readonly format: number; readonly extra?: string };
   readonly extra?: Extra;
 }
@@ -46,8 +48,8 @@ export type Extra = Readonly<Record<string, string>>;
 
 // ---- data ----
 
-// Cells, and what they held when the chart was last saved. In a workbook the application reads them again
-// (`withData`), elsewhere the values are all there is.
+// Cells, and what they held when the chart was last saved. A workbook puts in what they hold now, elsewhere the values
+// are all there is.
 export interface ChartData {
   readonly formula?: string;                        // 'Sheet1!$B$2:$B$9'; absent: the values were typed in
   readonly values: readonly DataValue[];
@@ -69,6 +71,15 @@ export interface TextLook {
   readonly font?: CharacterProps;
   readonly paragraph?: ParagraphProps;
   readonly body?: TextBody;                         // `rotation` turns labels. -1000 stands for automatic
+}
+
+// The looks of the parts of a chart by their names in the file ('chartArea', 'title', 'dataPoint'…). The color 'phClr' in
+// them is that of the series or point.
+export interface StyleSheet {
+  readonly looks: Readonly<Record<string, ChartLook & TextLook & Pick<ShapeLook, 'style'>>>;
+  readonly colors: readonly Color[];
+  readonly variations: readonly (readonly ColorChange[])[]; // for when the colors come again
+  readonly method?: 'withinLinear' | 'acrossLinear' | 'withinLinearReversed' | 'acrossLinearReversed'; // shades of the colors, not one after the other
 }
 
 // A place, as fractions of the chart's width and height.
@@ -176,7 +187,7 @@ export interface Series extends ChartLook {
   readonly values?: ChartData;
   readonly sizes?: ChartData;                       // of bubbles
   readonly hidden?: boolean;                        // filtered out of the chart
-  readonly points?: Readonly<Record<number, DataPoint>>; // points that look different
+  readonly points?: Readonly<Record<number, DataPoint>>; // points that look different. In treemaps and sunbursts, branches and leaves are counted as they come
   readonly labels?: DataLabels;
   readonly marker?: Marker;
   readonly trendlines?: readonly Trendline[];

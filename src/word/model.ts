@@ -70,9 +70,12 @@ export interface InlineDrawing extends Embed {
   readonly anchor?: Anchor;                // absent: it stands in the line like a letter
   readonly margin?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // kept free around it
   readonly overhang?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // how far its outline, shadow or rotation reach beyond its box: counts in the line
-  readonly vml?: boolean;                  // it was VML (w:pict, w:object)
-  readonly alternative?: { readonly requires: string; readonly xml: string }; // the same in markup that is not understood here, of which this is the fallback
+  readonly rule?: { readonly percent?: number; readonly align: 'left' | 'center' | 'right' }; // a line across the column (<hr>), all of it if it has no width
+  readonly vml?: DrawingSource;            // the w:pict or w:object that it was read from, with its texts left out
+  readonly alternative?: DrawingSource;    // the mc:Choice with the same in markup that is not understood here, of which this is the fallback
 }
+// XML that is written again for as long as the drawing is what it was when it was read, which `of` tells.
+export interface DrawingSource { readonly xml: string; readonly of: string }
 
 export interface Anchor {
   readonly x: AnchorPosition;
@@ -92,7 +95,7 @@ export interface AnchorPosition {
   readonly relativeTo: 'margin' | 'page' | 'column' | 'character' | 'paragraph' | 'line' | 'leftMargin' | 'rightMargin' | 'insideMargin' | 'outsideMargin' | 'topMargin' | 'bottomMargin';
   readonly offset?: number;
   readonly align?: 'left' | 'center' | 'right' | 'top' | 'bottom' | 'inside' | 'outside';
-  readonly percent?: number;
+  readonly percent?: number;               // counts before `offset`, which is then for programs that do not know it
 }
 
 // The result, as it was last computed, is the text between start and end.
@@ -104,6 +107,7 @@ export interface FieldStart extends Embed {
   readonly dirty?: boolean;
   readonly form?: FormField;
   readonly data?: string;                  // what an add-in keeps with it, base64
+  readonly extra?: string;                 // the field in the words of its file, where these say more than the instruction: an element of OpenDocument
 }
 export interface FieldEnd extends Embed { readonly type: 'fieldEnd' }
 
@@ -114,22 +118,25 @@ export interface FormField {
   readonly checked?: boolean;
   readonly default?: string | boolean | number;
   readonly entries?: readonly string[];
+  readonly selected?: number;              // of the entries, counted from 0. The text does not have it
+  readonly input?: 'number' | 'date' | 'currentTime' | 'currentDate' | 'calculated'; // of a text field, if not any text
   readonly maxLength?: number;
   readonly format?: string;
+  readonly size?: number;                  // of a checkbox, if not that of the text
   readonly extra?: string;
 }
 
 export interface Note extends Embed {
   readonly type: 'footnote' | 'endnote';
   readonly content: RichText;
-  readonly mark?: string;                  // a mark of its own instead of a number
+  readonly mark?: string;                  // a mark of its own instead of a number. Empty: the text after it is
 }
 export interface NoteMark extends Embed { readonly type: 'noteMark' } // the number, in the note itself
 
 export interface BookmarkStart extends Embed { readonly type: 'bookmarkStart'; readonly id: string; readonly name: string; readonly columns?: readonly [number, number] }
 export interface BookmarkEnd extends Embed { readonly type: 'bookmarkEnd'; readonly id: string }
 export interface CommentStart extends Embed { readonly type: 'commentStart'; readonly id: string }
-export interface CommentEnd extends Embed { readonly type: 'commentEnd'; readonly id: string } // where its balloon points
+export interface CommentEnd extends Embed { readonly type: 'commentEnd'; readonly id: string } // where its balloon points. May be without a start
 
 // Content controls, and the custom XML and smart tags that surround text in the same way. Around whole paragraphs or
 // tables the markers are `block`; around rows and cells they are in the table (`Controls`).
@@ -150,7 +157,7 @@ export interface ControlStart extends Embed {
   readonly color?: Color;
   readonly binding?: { readonly path: string; readonly store?: string; readonly prefixes?: string; readonly version?: 15 }; // what it shows is in a custom XML part
   readonly character?: CharacterProps;     // for what is typed into it
-  readonly date?: { readonly value?: string; readonly format?: string; readonly language?: string; readonly calendar?: string };
+  readonly date?: { readonly value?: string; readonly format?: string; readonly language?: string; readonly calendar?: string; readonly stored?: string };
   readonly extra?: string;
 }
 export interface ControlEnd extends Embed { readonly type: 'controlEnd' }
@@ -175,6 +182,8 @@ export interface Ruby extends Embed {
   readonly align?: string;
   readonly raise?: number;
   readonly size?: number;
+  readonly baseSize?: number;              // of the text below it
+  readonly language?: string;
 }
 
 export interface PositionedTab extends Embed {
@@ -464,6 +473,7 @@ export interface Settings {
   readonly listSeparator?: string;
   readonly lineBreakRules?: { readonly language?: string; readonly notAtStart?: string; readonly notAtEnd?: string }; // characters, instead of the language's own
   readonly bookFold?: boolean;
+  readonly showBackground?: boolean;       // of the pages: without it Word has it in its web view only
   readonly updateFields?: boolean;         // compute all fields when the document is opened
   readonly characterSpacing?: 'none' | 'punctuation' | 'punctuationAndKana';
   readonly math?: string;

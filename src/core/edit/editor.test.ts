@@ -105,3 +105,23 @@ test('someone who comes later catches up from the changes', () => {
   ann.undo();
   expect(new Editor(start, { changes: ann.changes() }).document).toEqual(ann.document);
 });
+
+test('an edit without operations still moves the selection', () => {
+  const editor = open();
+  editor.selection = caret(5);
+  editor.apply([], { selection: caret(2) });
+  expect(editor.selection).toEqual(caret(2));
+  expect(editor.canUndo).toBe(false);
+});
+
+test('undoing the insertion of a picture leaves its file, which others may have come to use', () => {
+  const book = { media: {} as Record<string, unknown>, slides: [] as unknown[] };
+  const ann = new Editor(book, { client: 1 }), bob = new Editor(book, { client: 2 });
+  ann.apply([{ path: ['media', 'x.png'], set: { data: 'x' } }, { path: ['slides'], at: 0, remove: 0, insert: ['x.png'] }]);
+  bob.merge(ann.changes());
+  bob.apply({ path: ['slides'], at: 1, remove: 0, insert: ['x.png'] });
+  ann.undo();
+  ann.merge(bob.changes());
+  expect(ann.document).toEqual({ media: { 'x.png': { data: 'x' } }, slides: ['x.png'] });
+  expect(ann.canUndo).toBe(false);
+});

@@ -1,0 +1,66 @@
+// The measures of fonts that Office documents name and that we may not have, so that lines are as high and words as
+// wide as they would be with them. Whatever stands in for them is stretched to fit when it is drawn.
+import type { Font } from '../paint/scene.ts';
+import { OFFICE_DATA } from './office-data.ts';
+
+// All in parts of the font's size, as in `FontMetrics`.
+export interface OfficeFont {
+  // ascent, descent, line gap, underline position and thickness, strike position, x-height, capital height
+  readonly heights: readonly number[];
+  readonly eastAsian: boolean;
+  // undefined: not known, for fonts that have a replacement with the same widths, or for other scripts
+  width(text: string): number | undefined;
+  readonly average: number | undefined;    // of the small letters
+}
+
+// The characters of which widths are kept. Letters with accents are as wide as those without.
+export const WIDTH_CHARACTERS = `${Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')}\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u00a3\u00a7\u00a9\u00ab\u00ae\u00b0\u00b7\u00bb\u00d7\u00df\u00e6\u00f8\u0131\u2122`;
+const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
+const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
+
+// Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
+// alike in this. The Chinese ones also have letters half as wide as they are high, as that has.
+const SAME_SQUARE: Readonly<Record<string, string>> = {
+  simhei: 'simsun', fangsong: 'simsun', kaiti: 'simsun', 'ms pmincho': 'ms mincho', batang: 'simsun', gulim: 'simsun',
+  dotum: 'simsun', gungsuh: 'simsun',
+};
+const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh']);
+
+const known = new Map<string, OfficeFont | undefined>();
+
+type OfficeStyle = Pick<Font, 'family' | 'bold' | 'italic'>;
+export function officeFont({ family, bold = false, italic = false }: OfficeStyle): OfficeFont | undefined {
+  const name = family.toLowerCase(), style = (bold ? 1 : 0) + (italic ? 2 : 0), key = `${style}${name}`;
+  if (!known.has(key)) known.set(key, read(name, style));
+  return known.get(key);
+}
+
+function read(name: string, style: number): OfficeFont | undefined {
+  if (Object.hasOwn(SAME_SQUARE, name)) {
+    const like = read(SAME_SQUARE[name]!, 0);
+    return like && OWN_WIDTHS.has(name) ? { ...like, width: () => undefined, average: undefined } : like;
+  }
+  if (!Object.hasOwn(OFFICE_DATA, name)) return undefined;
+  const styles = OFFICE_DATA[name]!.split('/');
+  // A style the font does not have is made of the nearest one, without changing its widths.
+  const part = [style, style & 1, style & 2, 0].map((i) => styles[i]).find(Boolean)!;
+  const [heights, widths = ''] = part.split('|'), codes = new Map<string, number>();
+  const at = (i: number): number => ((DIGITS.indexOf(widths[2 * i]!) << 6) | DIGITS.indexOf(widths[2 * i + 1]!)) / 2048;
+  if (widths) for (const [i, char] of [...WIDTH_CHARACTERS].entries()) codes.set(char, at(widths.length === 2 ? 0 : i));
+  const width = (text: string): number | undefined => {
+    if (!codes.size) return undefined;
+    let sum = 0;
+    for (const char of PLAIN.test(text) ? text
+      : text.normalize('NFD').replace(ACCENTS, '').replaceAll('\u00a0', ' ').replaceAll('\u00ad', '')) {
+      const one = codes.get(char);
+      if (!one) return undefined;
+      sum += one;
+    }
+    return sum;
+  };
+  const sample = width(SAMPLE);
+  const values = (heights || styles[0]!.split('|')[0]!).split(' ');
+  return { heights: values.slice(0, 8).map((value) => Number(value) / 10000), eastAsian: values[8] === 'E', width, average: sample
+    && sample / SAMPLE.length };
+}

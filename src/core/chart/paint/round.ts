@@ -1,0 +1,222 @@
+// Pies, doughnuts, and pies with a second plot beside them.
+import type { Point } from '../../drawing/geometry/path.ts';
+import type { Item, PathCommand, PathData, Rect } from '../../paint/scene.ts';
+import { rectPath } from '../../paint/scene.ts';
+import type { Plot } from '../model.ts';
+import { rangeOf } from '../scale.ts';
+import type { PlotView, PointView, SeriesView } from './data.ts';
+import { labelsOf, leaderLine, paintLabel, pointLabel, type PointLabel } from './labels.ts';
+import { combine, draw, segment, together, type Kit } from './look.ts';
+import { drawPie3 } from './pie3.ts';
+import { fillLook } from './series-look.ts';
+
+export interface Slice {
+  readonly view: SeriesView;
+  readonly point: PointView;
+  readonly center: Point;
+  readonly inner: number;
+  readonly outer: number;
+  readonly from: number;                   // degrees clockwise from the top
+  readonly to: number;
+  readonly share: number;
+  readonly squash?: number;                // of a pie that is seen at an angle: its height, of its width
+}
+
+const radians = (degrees: number): number => (degrees * Math.PI) / 180;
+export const onCircle = ([x, y]: Point, radius: number, degrees: number): Point => [x + radius * Math.sin(radians(degrees)), y - radius * Math.cos(radians(degrees))];
+
+const onSlice = ({ center, squash = 1 }: Slice, radius: number, degrees: number): Point => {
+  const [x, y] = onCircle(center, radius, degrees);
+  return [x, center[1] + (y - center[1]) * squash];
+};
+
+// An arc from one angle to another, as curves that go on from the current point.
+export function arc(center: Point, radius: number, from: number, to: number): PathCommand[] {
+  const count = Math.max(1, Math.ceil(Math.abs(to - from) / 90)), step = (to - from) / count, handle = (4 / 3) * Math.tan(radians(step) / 4) * radius;
+  return Array.from({ length: count }, (_, i): PathCommand => {
+    const a = from + i * step, b = a + step, [x1, y1] = onCircle(center, radius, a), [x2, y2] = onCircle(center, radius, b);
+    return ['C', x1 + handle * Math.cos(radians(a)), y1 + handle * Math.sin(radians(a)), x2 - handle * Math.cos(radians(b)), y2 - handle * Math.sin(radians(b)), x2, y2];
+  });
+}
+
+export function ringPath(center: Point, inner: number, outer: number, from: number, to: number): PathData {
+  const whole = Math.abs(to - from) > 359.99;
+  if (inner <= 0) {
+    return whole ? [['M', ...onCircle(center, outer, from)], ...arc(center, outer, from, to), ['Z']]
+      : [['M', ...center], ['L', ...onCircle(center, outer, from)], ...arc(center, outer, from, to), ['Z']];
+  }
+  const back: PathCommand[] = [[whole ? 'M' : 'L', ...onCircle(center, inner, to)], ...arc(center, inner, to, from), ['Z']];
+  return [['M', ...onCircle(center, outer, from)], ...arc(center, outer, from, to), ...(whole ? [['Z'] as const] : []), ...back];
+}
+
+export const totalOf = (points: readonly PointView[]): number => points.reduce((sum, { value }) => sum + Math.abs(value), 0);
+export const explosionOf = ({ series }: SeriesView, { index }: PointView): number => Math.max(series.points?.[index]?.explosion ?? series.explosion ?? 0, 0) / 100;
+
+export function slicesOf(view: SeriesView, points: readonly PointView[], start: number, center: Point, inner: number, outer: number, exploded: boolean): Slice[] {
+  const total = totalOf(points);
+  let at = start;
+  return points.map((point): Slice => {
+    const share = total ? Math.abs(point.value) / total : 0, from = at, to = at += share * 360;
+    const out = exploded ? explosionOf(view, point) * outer : 0;
+    return { view, point, center: out ? onCircle(center, out, (from + to) / 2) : center, inner, outer, from, to, share };
+  }).filter(({ share }) => share > 0);
+}
+
+const drawSlice = ({ view, point, center, inner, outer, from, to }: Slice, kit: Kit): Item[] => draw(kit, ringPath(center, inner, outer, from, to), fillLook(view, point.index, kit), {
+  box: { x: center[0] - outer, y: center[1] - outer, width: 2 * outer, height: 2 * outer }, source: { element: 'series', series: view.index, point: point.index },
+});
+
+export function drawRound(plot: PlotView, area: Rect, kit: Kit): Item[] {
+  const { type, firstAngle = 0, holeSize = 50 } = plot.plot, middle: Point = [area.x + area.width / 2, area.y + area.height / 2];
+  if (type === 'ofPie') return drawOfPie(plot, area, kit);
+  if (plot.plot.threeD) return drawPie3(plot, area, kit);
+  const shown = type === 'pie' ? plot.series.slice(0, 1) : plot.series; // a pie has room for one series
+  const farthest = rangeOf(shown.slice(-1).flatMap((view) => view.points.map((point) => explosionOf(view, point))))?.max ?? 0;
+  const room = Math.min(area.width, area.height) / 2, outside = roomForLabels(shown, room, kit);
+  const outer = Math.max((room - outside) / (1 + farthest), room * 0.2);
+  const hole = type === 'doughnut' ? (outer * Math.min(Math.max(holeSize, 1), 90)) / 100 : 0, ring = (outer - hole) / Math.max(shown.length, 1);
+  const slices = shown.flatMap((view, i) => slicesOf(view, view.points, firstAngle, middle, hole + i * ring, hole + (i + 1) * ring, i === shown.length - 1));
+  return [...slices.flatMap((slice) => drawSlice(slice, kit)), ...sliceLabels(slices, kit)];
+}
+
+// Labels outside make the pie smaller.
+export function roomForLabels(shown: readonly SeriesView[], room: number, kit: Kit): number {
+  const [view] = shown;
+  if (!view || view.plot.plot.type === 'doughnut') return 0;
+  const total = totalOf(view.points);
+  let most = 0;
+  for (const point of view.points) {
+    const found = pointLabel(view, point, kit, total ? Math.abs(point.value) / total : 0);
+    if (found?.look.position === 'outsideEnd') most = Math.max(most, Math.min(found.label.height + 2, room * 0.4));
+  }
+  return most;
+}
+
+// ---- labels ----
+
+interface PlacedLabel {
+  readonly slice: Slice;
+  readonly found: PointLabel;
+  x: number;
+  y: number;
+  readonly outside: boolean;
+}
+
+export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
+  const placed: PlacedLabel[] = [];
+  for (const slice of slices) {
+    const found = pointLabel(slice.view, slice.point, kit, slice.share);
+    if (!found) continue;
+    const { label, look } = found, angle = (slice.from + slice.to) / 2, ring = slice.inner > 0;
+    const fits = isInside(slice, label.width * 0.8, label.height * 0.7);
+    const wanted = ring ? 'center' : (look.position ?? 'bestFit') === 'bestFit' ? (fits ? 'insideEnd' : 'outsideEnd') : look.position;
+    if (wanted === 'outsideEnd') {
+      const [x, y] = onSlice(slice, slice.outer + 1, angle), [dx, dy] = onCircle([0, 0], 1, angle);
+      placed.push({ slice, found, x: x + ((dx - 1) * label.width) / 2, y: y + ((dy - 1) * label.height) / 2, outside: true });
+      continue;
+    }
+    const middle = ring ? (slice.inner + slice.outer) / 2 : wanted === 'center' ? slice.outer / 2 : slice.outer - reachOf(label, angle);
+    const [x, y] = onSlice(slice, Math.max(middle, slice.outer * 0.3), angle);
+    placed.push({ slice, found, x: x - label.width / 2, y: y - label.height / 2, outside: false });
+  }
+  spread(placed.filter(({ outside, found }) => outside && !found.look.layout), kit);
+  return placed.flatMap(({ slice, found, x, y, outside }) => {
+    const edge = onSlice(slice, slice.outer, (slice.from + slice.to) / 2), leader = labelsOf(slice.view)?.leaderLines;
+    const usual = found.look.layout || !outside || leader === false ? [] : leaderLine({ x, y, width: found.label.width, height: found.label.height }, edge, leader ?? {}, kit);
+    return [...usual, ...paintLabel(found, [x, y], slice, (box) => (isOver(slice, box) ? undefined : edge), kit)];
+  });
+}
+
+// Whether the middle of a label is on the pie.
+const isOver = ({ center, outer, squash = 1 }: Slice, { x, y, width, height }: Rect): boolean =>
+  Math.hypot(x + width / 2 - center[0], (y + height / 2 - center[1]) / squash) < outer;
+
+// From the middle of a label to its edge in a direction.
+const reachOf = ({ width, height }: { readonly width: number; readonly height: number }, angle: number): number => {
+  const sin = Math.abs(Math.sin(radians(angle))), cos = Math.abs(Math.cos(radians(angle)));
+  return Math.min(sin ? width / 2 / sin : Infinity, cos ? height / 2 / cos : Infinity) + 1;
+};
+
+// Whether a box fits into a slice near its rim.
+function isInside({ outer, from, to }: Slice, width: number, height: number): boolean {
+  if (to - from > 180) return true;
+  const middle = outer - reachOf({ width, height }, (from + to) / 2), half = radians((to - from) / 2);
+  return middle > 0 && 2 * middle * Math.tan(Math.min(half, 1.5)) >= Math.min(Math.hypot(width, height), Math.max(width, height) * 1.1);
+}
+
+// Labels outside that lie over one another move apart, up and down, on each side of the pie for itself.
+function spread(labels: readonly PlacedLabel[], kit: Kit): void {
+  for (const side of [labels.filter((one) => isRight(one)), labels.filter((one) => !isRight(one))]) {
+    const sorted = side.toSorted((a, b) => a.y - b.y);
+    for (let round = 0; round < 20; round++) {
+      let moved = false;
+      for (let i = 1; i < sorted.length; i++) {
+        const a = sorted[i - 1]!, b = sorted[i]!, over = a.y + a.found.label.height * 0.8 - b.y;
+        if (over <= 0.01 || a.x + a.found.label.width < b.x || b.x + b.found.label.width < a.x) continue;
+        a.y = Math.max(a.y - over / 2, 0);
+        b.y = Math.min(b.y + over / 2, kit.height - b.found.label.height);
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+}
+const isRight = ({ slice }: PlacedLabel): boolean => Math.sin(radians((slice.from + slice.to) / 2)) >= 0;
+
+// ---- a pie with some of its slices taken apart ----
+
+// The positions of the points that go to the second plot.
+export function secondPoints({ splitBy = 'auto', splitAt, splitPoints = [] }: Plot, points: readonly PointView[]): PointView[] {
+  const total = totalOf(points);
+  switch (splitBy) {
+    case 'value': return points.filter(({ value }) => value < (splitAt ?? 0));
+    case 'percent': return points.filter(({ value }) => (total ? (100 * value) / total : 0) < (splitAt ?? 10));
+    case 'custom': return points.filter(({ index }) => splitPoints.includes(index));
+    default: { // the last third, or as many as were asked for
+      const count = splitBy === 'position' && splitAt !== undefined ? Math.round(splitAt) : Math.ceil(points.length / 3);
+      return count > 0 ? points.slice(-count) : [];
+    }
+  }
+}
+
+function drawOfPie(plot: PlotView, area: Rect, kit: Kit): Item[] {
+  const [view] = plot.series;
+  if (!view) return [];
+  const { gapWidth = 100, secondSize = 75, second: kind = 'pie', seriesLines } = plot.plot;
+  const taken = secondPoints(plot.plot, view.points), first = view.points.filter((point) => !taken.includes(point));
+  const scale = Math.min(Math.max(secondSize, 5), 200) / 100;
+  // First pie, gap, second plot: their widths in radii of the first.
+  const gap = (gapWidth / 100) * scale * 0.8, wide = kind === 'pie' ? 2 * scale : scale, units = 2 + gap + wide;
+  const radius = Math.min(area.width / units, area.height / 2 / Math.max(scale, 1)), left = area.x + (area.width - units * radius) / 2, y = area.y + area.height / 2;
+  const center: Point = [left + radius, y], small = radius * scale, x = left + radius * (2 + gap);
+
+  const sum = totalOf(taken), other: PointView = { index: view.points.length, at: 0, value: sum, from: 0, to: sum, joined: false };
+  const whole = totalOf(view.points), half = whole ? (sum / whole) * 180 : 0; // what was taken out faces the second plot
+  const slices = slicesOf(view, taken.length ? [...first, other] : first, 90 + half, center, 0, radius, true);
+  const items = slices.flatMap((slice) => drawSlice(slice, kit)), labels: Item[] = [];
+  labels.push(...sliceLabels(slices.filter(({ point }) => point !== other || labelsOf(view)?.showValue), kit));
+  if (!taken.length || !sum) return [...items, ...labels];
+
+  if (kind === 'pie') {
+    const parts = slicesOf(view, taken, 0, [x + small, y], 0, small, true).map((slice) => ({ ...slice, share: whole ? Math.abs(slice.point.value) / whole : 0 }));
+    items.push(...parts.flatMap((slice) => drawSlice(slice, kit)));
+    labels.push(...sliceLabels(parts, kit));
+  } else {
+    let top = y - small;
+    for (const point of taken) {
+      const box = { x, y: top, width: small, height: (Math.abs(point.value) / sum) * 2 * small }, share = whole ? Math.abs(point.value) / whole : 0;
+      top += box.height;
+      items.push(...draw(kit, rectPath(box), fillLook(view, point.index, kit), { box, source: { element: 'series', series: view.index, point: point.index } }));
+      const found = pointLabel(view, point, kit, share);
+      if (found) {
+        const outside = found.look.position === 'outsideEnd';
+        labels.push(...paintLabel(found, [outside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2], { view, point }, () => [x + small, box.y + box.height / 2], kit));
+      }
+    }
+  }
+  if (seriesLines) {
+    const look = combine(kit.auto.lines, seriesLines), up = onCircle(center, radius, 90 - half), down = onCircle(center, radius, 90 + half), ends = kind === 'pie' ? x + small : x;
+    items.push(together([...draw(kit, segment(...up, ends, y - small), look, { fill: false }), ...draw(kit, segment(...down, ends, y + small), look, { fill: false })], { element: 'seriesLines', plot: plot.plot.id }));
+  }
+  return [...items, ...labels];
+}

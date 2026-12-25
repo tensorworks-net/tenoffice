@@ -1,0 +1,69 @@
+// Our pages as pictures and words: on a canvas as an application shows them, or, to compare them with LibreOffice's, by
+// way of our own PDF through the programs that read its PDFs. No two programs draw the edges of letters alike or agree
+// on where a word ends, and so what is left of a difference is in the page.
+import { spawn } from 'node:child_process';
+import { buffer } from 'node:stream/consumers';
+import { type Images, imagesIn, loadImages } from '../../src/core/paint/images.ts';
+import { paintScene } from '../../src/core/paint/canvas.ts';
+import { toPdf } from '../../src/core/paint/pdf.ts';
+import type { Page } from '../../src/core/paint/scene.ts';
+import { type OpenedDocument, pagesOf } from '../documents.ts';
+import { canvas, decodeImage, fonts, newCanvas, paintOptions } from '../environment.ts';
+import { parseBoxes } from '../reference/render.ts';
+import type { Pixels } from './pictures.ts';
+import { wordsIn } from './reference.ts';
+import type { Word } from './words.ts';
+
+// Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
+export async function layOut(opened: OpenedDocument, most: number, fileName = `doc.${opened.format}`): Promise<Page[]> {
+  const pages: Page[] = [];
+  for (const page of await pagesOf(opened, { fonts, fileName })) {
+    pages.push(page);
+    if (pages.length >= most) break;
+  }
+  return pages;
+}
+
+export const picturesOf = ({ document }: OpenedDocument, pages: readonly Page[]): Promise<Images> =>
+  loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { decode: decodeImage, fonts });
+
+export function painted({ width, height, scene }: Page, images: Images, dpi: number): Pixels {
+  const scale = dpi / 72, { canvas: sheet, context } = canvas(Math.round(width * scale), Math.round(height * scale));
+  context.scale(scale, scale);
+  paintScene(context, scene, { ...paintOptions, images });
+  return context.getImageData(0, 0, sheet.width, sheet.height);
+}
+
+export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { ...more, images, fonts, createCanvas: newCanvas });
+
+// The first pages of it, or all.
+export const rasterized = async (pdf: Uint8Array, dpi: number, count?: number): Promise<Pixels[]> =>
+  pictures(await poppler('pdftoppm', ['-r', String(dpi), ...count ? ['-l', String(count)] : [], '-'], pdf));
+
+export const wordsOfPdf = async (pdf: Uint8Array): Promise<Word[]> =>
+  wordsIn(parseBoxes((await poppler('pdftotext', ['-bbox-layout', '-', '-'], pdf)).toString()).pages);
+
+function poppler(program: string, options: readonly string[], pdf: Uint8Array): Promise<Buffer> {
+  const { stdin, stdout } = spawn(program, options, { stdio: ['pipe', 'pipe', 'ignore'] });
+  stdin.on('error', () => {});             // it may have given up before it has read everything
+  stdin.end(pdf);
+  return buffer(stdout);
+}
+
+// PPM files, one after the other: a line with the size, one with the largest value, and red, green, blue.
+function pictures(data: Buffer): Pixels[] {
+  const found: Pixels[] = [];
+  for (let at = 0; at < data.length; ) {
+    const [header, width = 0, height = 0] = /^P6\s(\d+)\s(\d+)\s255\s/.exec(data.toString('latin1', at, at + 40))?.map((text, i) => (i ? Number(text) : text.length)) as number[] ?? [];
+    if (!header) break;
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+    at += header;
+    for (let to = 0; to < pixels.length; to += 4, at += 3) {
+      pixels[to] = data[at]!;
+      pixels[to + 1] = data[at + 1]!;
+      pixels[to + 2] = data[at + 2]!;
+    }
+    found.push({ width, height, data: pixels });
+  }
+  return found;
+}

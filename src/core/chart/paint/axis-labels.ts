@@ -1,0 +1,216 @@
+// The labels along an axis: which there are, whether they lie flat, break into lines or are turned, and how much room
+// they take beside the axis.
+import type { CharacterProps } from '../../text/properties.ts';
+import type { Scene } from '../../paint/scene.ts';
+import type { Axis, BuiltInUnit } from '../model.ts';
+import type { Scale } from '../scale.ts';
+import { categoryText, type Categories } from './data.ts';
+import type { Kit } from './look.ts';
+import { numberText } from './number.ts';
+import { angleOf, isStacked, layoutLabel, lineHeight, paintTurned, textWidth, turnedSize, type Label } from './text.ts';
+
+export interface AxisLabels {
+  readonly room: number;                   // across the axis, without the gap to it
+  readonly before: number;                 // how far they stick out at the axis' start and at its end
+  readonly after: number;
+  readonly every: number;                  // of the categories, one in so many has a label
+  readonly angle: number;
+  readonly placed: readonly PlacedLabel[]; // for those who put them elsewhere: the axes of 3-D charts
+  // `edge` is where labels end that face the axis, `outwards` the direction from it: 1 is right or down. `start` and
+  // `length` are the axis' own on the page.
+  paint(edge: number, outwards: 1 | -1, start: number, length: number): Scene;
+  readonly groups?: GroupedLabels;
+}
+
+// The outer levels of categories in groups, nearest to the axis first.
+export interface GroupedLabels {
+  readonly levels: readonly { readonly offset: number; readonly room: number; readonly spans: readonly { readonly from: number; readonly to: number; readonly label: Label }[] }[];
+}
+
+export const NO_LABELS: AxisLabels = { room: 0, before: 0, after: 0, every: 1, angle: 0, placed: [], paint: () => [] };
+
+const FACTORS: Readonly<Record<BuiltInUnit, number>> = {
+  hundreds: 1e2, thousands: 1e3, tenThousands: 1e4, hundredThousands: 1e5, millions: 1e6, tenMillions: 1e7, hundredMillions: 1e8, billions: 1e9, trillions: 1e12, percentage: 0.01,
+};
+export const unitFactor = ({ displayUnits }: Axis): number => (!displayUnits ? 1 : typeof displayUnits.unit === 'number' ? displayUnits.unit || 1 : FACTORS[displayUnits.unit]);
+
+// A little more than one space, which keeps neighbors apart.
+const APART = 0.4;
+const TURNED = [-45, -90] as const;
+const LONGEST = 0.35;                      // of the chart, that turned labels or those beside a vertical axis take up
+const MOST_LINES = 5;
+
+export interface PlacedLabel {
+  readonly at: number;                     // 0–1 along the axis as it is drawn, from the left or the bottom
+  readonly label: Label;
+}
+
+export interface Placement {
+  readonly vertical: boolean;
+  readonly length: number;
+  readonly font: CharacterProps;
+}
+
+// ---- values ----
+
+export function valueLabels(axis: Axis, { ticks, at }: Scale, format: string | undefined, placement: Placement, kit: Kit): AxisLabels {
+  const { font, vertical } = placement, factor = unitFactor(axis), angle = angleOf(axis) ?? 0;
+  const step = Math.max(1, Math.ceil(ticks.length / 200));
+  const placed = ticks.filter((_, i) => i % step === 0).map((tick): PlacedLabel => ({
+    at: at(tick), label: layoutLabel(numberText(tick / factor, format, kit.environment, kit.chart.date1904), font, kit.environment, { stacked: isStacked(axis) }),
+  }));
+  return arranged(placed, angle, vertical, 1, placement.length);
+}
+
+export function valueTextWidth(axis: Axis, ticks: readonly number[], format: string | undefined, font: CharacterProps, kit: Kit): number {
+  const factor = unitFactor(axis);
+  let widest = 0;
+  for (const tick of [ticks[0], ticks[1], ticks.at(-2), ticks.at(-1)]) {
+    if (tick !== undefined) widest = Math.max(widest, textWidth(numberText(tick / factor, format, kit.environment, kit.chart.date1904), font, kit.environment));
+  }
+  return widest;
+}
+
+// ---- categories ----
+
+export function categoryLabels(axis: Axis, scale: Scale, categories: Categories, placement: Placement, kit: Kit): AxisLabels {
+  const { font, vertical, length } = placement, { environment } = kit;
+  const text = (index: number): string => categoryText(categories, index, axis, environment, kit.chart.date1904);
+  const texts = scale.timeUnit
+    ? scale.ticks.map((tick) => numberText(tick, dateFormat(axis, categories), environment, kit.chart.date1904))
+    : Array.from({ length: Math.max(categories.count, 1) }, (_, i) => (categories.count ? text(i) : '1'));
+  const places = scale.timeUnit ? scale.ticks : texts.map((_, i) => i);
+  const spacing = scale.timeUnit ? (texts.length > 1 ? Math.abs(scale.at(scale.ticks[1]!) - scale.at(scale.ticks[0]!)) * length : length) : scale.band * length;
+  const height = lineHeight(font, environment), gap = APART * height;
+  const widest = Math.max(0, ...sampled(texts).map((line) => textWidth(line, font, environment)));
+  const { angle, every, width } = vertical
+    ? flatBeside(axis, spacing, height, Math.max(kit.width * LONGEST, 20))
+    : along(axis, texts, { spacing, height, gap, widest, longest: kit.height * LONGEST, words: () => longestWord(texts, font, kit) }, scale.timeUnit !== undefined);
+
+  const placed: PlacedLabel[] = [];
+  for (let i = 0; i < texts.length; i += every) {
+    if (texts[i] === '') continue;
+    const align = vertical ? 'right' : axis.labelAlign ?? 'center';
+    const label = angle === 0 || vertical
+      ? layoutLabel(texts[i]!, font, environment, { align, width, stacked: isStacked(axis) })
+      : layoutLabel(shortened(texts[i]!, width, font, kit), font, environment);
+    placed.push({ at: scale.at(places[i]!), label: angle === 0 && label.height > MOST_LINES * height ? layoutLabel(shortened(texts[i]!, width * MOST_LINES * 0.8, font, kit), font, environment, { align, width }) : label });
+  }
+  const labels = arranged(placed, angle, vertical, every, length);
+  const groups = axis.singleLevel || scale.timeUnit ? undefined : groupsOf(categories, scale, labels.room, placement, kit);
+  return groups ? { ...labels, groups, room: labels.room + groups.levels.reduce((sum, { room }) => sum + room, 0) } : labels;
+}
+
+const dateFormat = (axis: Axis, { data }: Categories): string => (axis.formatLinked || !axis.format ? data?.format ?? axis.format ?? 'm/d/yyyy' : axis.format);
+
+const sampled = (texts: readonly string[]): readonly string[] => {
+  if (texts.length <= 300) return texts;
+  return texts.toSorted((a, b) => b.length - a.length).slice(0, 50); // the widest is among the longest
+};
+
+const longestWord = (texts: readonly string[], font: CharacterProps, kit: Kit): number =>
+  Math.max(0, ...sampled(texts).flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, kit.environment)));
+
+const flatBeside = ({ labelEvery, ...axis }: Axis, spacing: number, height: number, width: number): Way =>
+  ({ angle: angleOf(axis) ?? 0, every: labelEvery ?? skip(height, spacing), width });
+
+interface Way {
+  readonly angle: number;
+  readonly every: number;
+  readonly width: number;                  // that a label may take
+}
+const skip = (needed: number, spacing: number): number => (spacing > 0 ? Math.max(1, Math.ceil(needed / spacing - 0.02)) : 1);
+
+interface Sizes {
+  readonly spacing: number;
+  readonly height: number;
+  readonly gap: number;
+  readonly widest: number;
+  readonly longest: number;
+  words(): number;
+}
+
+// Flat if they fit, on several lines if that helps; then slanted, then upright, and only then some are left out.
+function along(axis: Axis, texts: readonly string[], { spacing, height, gap, widest, longest, words }: Sizes, dates: boolean): Way {
+  const given = angleOf(axis), set = axis.labelEvery;
+  const flat = (every: number): Way => ({ angle: 0, every, width: Math.max(spacing * every - gap / 2, 1) });
+  const slanted = (angle: number, every: number): Way => ({ angle, every, width: longest / Math.max(Math.abs(Math.sin((angle * Math.PI) / 180)), 0.2) });
+  if (given !== undefined && given !== 0) return slanted(given, set ?? (dates ? 1 : skip(needs(given, height, widest), spacing)));
+  if (isStacked(axis)) return { angle: 0, every: set ?? skip(height + gap, spacing), width: Infinity };
+  if (set !== undefined && (given === 0 || words() <= spacing * set)) return flat(set);
+  if (widest + gap <= spacing || texts.length === 1) return flat(1);
+  if (!dates && words() + gap / 2 <= spacing) return flat(1);
+  if (given === 0) return flat(skip(widest + gap, spacing));
+  for (const angle of TURNED) if (needs(angle, height, widest) <= spacing * (set ?? 1)) return slanted(angle, set ?? 1);
+  if (set !== undefined) return slanted(-90, set);
+  const lying = skip(widest + gap, spacing), upright = skip(height, spacing);
+  return lying <= upright * 1.5 ? flat(lying) : slanted(-90, upright);
+}
+
+// How far apart labels at an angle have to be for their lines not to touch.
+const needs = (angle: number, height: number, widest: number): number => {
+  const radians = (Math.abs(angle) * Math.PI) / 180;
+  return Math.min(height / Math.max(Math.sin(radians), 0.01), widest * Math.cos(radians) + height * Math.sin(radians));
+};
+
+export function shortened(text: string, width: number, font: CharacterProps, { environment }: Kit): string {
+  if (width === Infinity || textWidth(text, font, environment) <= width) return text;
+  let low = 0, high = text.length;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (textWidth(`${text.slice(0, middle).trimEnd()}…`, font, environment) <= width) low = middle;
+    else high = middle - 1;
+  }
+  return `${text.slice(0, low).trimEnd()}…`;
+}
+
+// ---- where they go ----
+
+function arranged(placed: readonly PlacedLabel[], angle: number, vertical: boolean, every: number, length: number): AxisLabels {
+  let room = 0, before = 0, after = 0;
+  for (const { at, label } of placed) {
+    const size = turnedSize(label, angle), slanted = !vertical && angle !== 0 && Math.abs(angle) < 89;
+    const [across, along] = vertical ? [size.width, size.height] : [size.height, size.width];
+    room = Math.max(room, across);
+    // Slanted labels hang to one side of their place.
+    const back = slanted ? (angle < 0 ? along : 0) : along / 2, forth = slanted ? (angle < 0 ? 0 : along) : along / 2;
+    before = Math.max(before, back - at * length);
+    after = Math.max(after, forth - (1 - at) * length);
+  }
+  return {
+    room, before, after, every, angle, placed,
+    paint: (edge, outwards, start, size) => placed.flatMap(({ at, label }) => {
+      if (at < -0.001 || at > 1.001) return [];
+      const place = vertical ? start + (1 - at) * size : start + at * size;
+      if (vertical) {
+        const { width } = turnedSize(label, angle);
+        return angle ? paintTurned(label, angle, [0.5, 0.5], edge + (outwards * width) / 2, place) : label.paint(outwards < 0 ? edge - width : edge, place - label.height / 2);
+      }
+      if (!angle) return label.paint(place - label.width / 2, outwards > 0 ? edge : edge - label.height);
+      const near = (label.height / 2) * Math.abs(Math.cos((angle * Math.PI) / 180));
+      return paintTurned(label, angle, [(angle < 0) === (outwards > 0) ? 1 : 0, 0.5], place, edge + outwards * near);
+    }),
+  };
+}
+
+// ---- groups ----
+
+function groupsOf({ data, count }: Categories, scale: Scale, inner: number, { length, font }: Placement, kit: Kit): GroupedLabels | undefined {
+  if (!data?.levels?.length) return undefined;
+  const height = lineHeight(font, kit.environment), half = scale.band / 2;
+  let offset = inner;
+  const levels = data.levels.map((level) => {
+    const starts = [...level.entries()].filter(([, value]) => value !== null && value !== undefined).map(([i]) => i);
+    if (starts[0] !== 0) starts.unshift(0);
+    const spans = starts.map((first, i) => {
+      const last = (starts[i + 1] ?? count) - 1, a = scale.at(first), b = scale.at(last);
+      const from = Math.min(a, b) - half, to = Math.max(a, b) + half, value = level[first];
+      const label = layoutLabel(shortened(value === null || value === undefined ? '' : String(value), Math.max((to - from) * length - 2, 1), font, kit), font, kit.environment);
+      return { from, to, label };
+    });
+    const room = height * 1.35, at = offset;
+    offset += room;
+    return { offset: at, room, spans };
+  });
+  return { levels };
+}

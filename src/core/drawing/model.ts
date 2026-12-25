@@ -18,7 +18,7 @@ export interface Frame {
 }
 
 interface DrawingBase {
-  readonly id: string;             // unique in the document
+  readonly id: string;             // unique in the document; in presentations, on its slide, layout or master
   readonly name?: string;
   readonly title?: string;
   readonly description?: string;   // alternative text
@@ -113,6 +113,7 @@ export interface ObjectFrame extends DrawingBase {
   readonly icon?: boolean;
   readonly image?: ImageFill;
   readonly look?: ShapeLook;               // around the picture
+  readonly chart?: Chart;                  // what the data shows, when it is a chart of Microsoft Graph
 }
 
 export interface InkDrawing extends DrawingBase {
@@ -307,6 +308,7 @@ export interface TextBody {
   readonly horizontalOverflow?: 'overflow' | 'clip';
   readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';
   readonly warp?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> }; // WordArt
+  readonly fromWordArt?: boolean;          // of the older kind: a line that it follows is filled from end to end
   readonly scene3d?: string;
   readonly extra?: string;
 }
@@ -338,6 +340,7 @@ export interface TextLevel {
 
 export interface DrawingTable {
   readonly style?: string;                 // id in the document's table styles
+  readonly ownStyle?: DrawingTableStyle & { readonly id: string }; // where there is no `style`: one that only this table has
   readonly parts?: { readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean; readonly bandedRows?: boolean; readonly bandedColumns?: boolean };
   readonly rtl?: boolean;
   readonly fill?: Fill;

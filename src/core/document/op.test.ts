@@ -50,6 +50,36 @@ test('paths move with what they point at', () => {
   expect(mapPath(CELL, { path: ['body'], delta: [{ retain: 2 }, { delete: 2 }] })).toBeUndefined();
 });
 
+test('a list is put in another order, with the same objects in it', () => {
+  const [a, b] = document.slides;
+  const c = { name: 'c' }, d = { name: 'd' };
+  const list = { slides: [a, b, c, d] };
+  const moved = (move: number, count: number, to: number) => apply(list, { path: ['slides'], move, count, to }).slides;
+  expect(moved(0, 1, 3)).toEqual([b, c, d, a]);
+  expect(moved(2, 2, 0)).toEqual([c, d, a, b]);
+  expect(moved(0, 2, 1)).toEqual([c, a, b, d]);
+  expect(moved(2, 2, 0)[0]).toBe(c);
+  expect(moved(1, 2, 1)).toBe(list.slides);
+  for (const [move, count, to] of [[4, 1, 0], [0, 1, 4], [-1, 1, 0], [0, 1, -1], [3, 2, 0]] as const) expect(() => moved(move, count, to)).toThrow(RangeError);
+});
+
+test('after a move every path leads to the same thing as before', () => {
+  const list = { slides: ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name })) };
+  for (let move = 0; move < 5; move++) {
+    for (let count = 0; move + count <= 5; count++) {
+      for (let to = 0; to + count <= 5; to++) {
+        const op: Op = { path: ['slides'], move, count, to };
+        const after = apply(list, op);
+        for (const [i, slide] of list.slides.entries()) expect(get(after, mapPath(['slides', i], op)!), JSON.stringify({ ...op, i })).toBe(slide);
+      }
+    }
+  }
+  const op: Op = { path: ['slides'], move: 0, count: 1, to: 2 };
+  expect(mapPath(['slides', 0, 'name'], op)).toEqual(['slides', 2, 'name']);
+  expect(mapPath(['slides'], op)).toEqual(['slides']);
+  expect(mapPosition({ path: ['slides', 1, 'text'], offset: 3 }, op)).toEqual({ path: ['slides', 0, 'text'], offset: 3 });
+});
+
 test('positions move with their text', () => {
   const at = { path: CELL, offset: 2 };
   expect(mapPosition(at, { path: CELL, delta: [{ insert: 'xx' }] })).toEqual({ path: CELL, offset: 4 });

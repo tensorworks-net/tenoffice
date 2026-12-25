@@ -1,0 +1,195 @@
+// Lists. OpenDocument nests lists around their paragraphs, each with a list style that says how its levels look
+// (§5.3, §16.30); Word has the paragraphs side by side, each saying its list and level. A list style is a definition here,
+// and each list that does not go on with one before it is a `List` of it that starts anew.
+import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
+import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
+import { characterReader } from '../../core/odf/text.ts';
+import { keptElement } from '../../core/odf/codec.ts';
+import { readCharacter, writeCharacter, type CharacterWriter } from '../../core/odf/character.ts';
+import type { OdfMediaReader } from '../../core/odf/media.ts';
+import type { OdfFile } from '../../core/odf/package.ts';
+import type { OdfStyles } from '../../core/odf/styles.ts';
+import type { OdfOutput } from '../../core/odf/output.ts';
+import { defined, integer, length, round, toLength, words } from '../../core/odf/values.ts';
+import { isEmpty } from '../../core/text/text.ts';
+import type { List, ListDefinition, ListLevel } from '../model.ts';
+import { readNumberFormat, writeNumberFormat } from './numbers.ts';
+
+export const OUTLINE = 'Outline';          // the definition of the numbers of headings, text:outline-style
+
+const FOLLOW = words<NonNullable<ListLevel['follow']>>({ listtab: 'tab', space: 'space', nothing: 'nothing', newline: 'nothing' });
+const usual = (follow: ListLevel['follow']): ListLevel['follow'] => (follow === 'tab' ? undefined : follow);
+const ALIGN = words<NonNullable<ListLevel['align']>>({ start: 'start', left: 'start', center: 'center', end: 'end', right: 'end' });
+
+export interface ListSource {
+  readonly file: OdfFile;
+  readonly styles: OdfStyles;
+  readonly media: OdfMediaReader;
+  readonly characterStyle: (name: string | undefined) => string | undefined; // its id in the document
+}
+
+// ---- definitions ----
+
+const KNOWN = new Set(['text:level', 'text:style-name', 'style:num-format', 'style:num-prefix', 'style:num-suffix', 'text:display-levels', 'text:start-value', 'loext:num-list-format', 'text:bullet-char', 'xlink:href', 'xlink:type', 'xlink:show', 'xlink:actuate']);
+
+export interface LevelPlace { readonly level: ListLevel; readonly added: boolean } // `added`: its indents come on top of the paragraph's
+
+function readLevel(element: XmlElement, source: ListSource): LevelPlace {
+  const { attributes } = element, place = child(element, 'style:list-level-properties'), aligned = child(place, 'style:list-level-label-alignment')?.attributes, level = (integer(attributes['text:level']) ?? 1) - 1;
+  const width = length(place?.attributes['text:min-label-width']) ?? 0, before = length(place?.attributes['text:space-before']) ?? 0;
+  const start = aligned ? length(aligned['fo:margin-left']) : before + width, first = aligned ? length(aligned['fo:text-indent']) : -width, tab = length(aligned?.['text:list-tab-stop-position']);
+  const paragraph = defined<ParagraphProps>({ indentStart: start === undefined ? undefined : round(start), indentFirst: first === undefined ? undefined : round(first), tabs: tab === undefined ? undefined : [{ at: tab }] satisfies TabStop[] });
+  const look = child(element, 'style:text-properties'), { extra: _, ...own } = readCharacter(look, characterReader(source, undefined, false)), style = source.characterStyle(attributes['text:style-name']);
+  const character: CharacterProps = { ...(style && { style }), ...own };
+  const rest = Object.fromEntries(Object.entries(attributes).filter(([name]) => !KNOWN.has(name)));
+  const common = defined<Omit<ListLevel, 'format' | 'text'>>({
+    align: ALIGN.read(place?.attributes['fo:text-align']) === 'start' ? undefined : ALIGN.read(place?.attributes['fo:text-align']), follow: aligned ? usual(FOLLOW.read(aligned['text:label-followed-by'])) : width ? undefined : 'nothing',
+    paragraph: isEmpty(paragraph) ? undefined : paragraph, character: isEmpty(character) ? undefined : character, extra: Object.keys(rest).length ? serialize(xml(element.name, rest)) : undefined,
+  });
+  const added = !aligned;
+  if (element.name === 'text:list-level-style-bullet') return { added, level: { ...common, format: 'bullet', text: attributes['text:bullet-char'] || ' ' } };
+  if (element.name === 'text:list-level-style-image') {
+    const picture = source.media.add(source.file, attributes['xlink:href'], element), [wide, high] = [length(place?.attributes['fo:width']), length(place?.attributes['fo:height'])];
+    const { character: __, ...look } = common; // for letters
+    return { added, level: { ...look, format: 'bullet', text: ' ', ...(picture && { picture }), ...(picture && wide && high && { pictureSize: { width: wide, height: high } }) } };
+  }
+  const format = readNumberFormat(attributes['style:num-format']) ?? 'none', shown = Math.max(1, Math.min(integer(attributes['text:display-levels']) ?? 1, level + 1)), begin = integer(attributes['text:start-value']);
+  const numbers = format === 'none' ? '' : Array.from({ length: shown }, (__, i) => `%${level - shown + 2 + i}`).join('.');
+  const text = attributes['loext:num-list-format']?.replace(/%(\d+)%/g, '%$1') ?? `${attributes['style:num-prefix'] ?? ''}${numbers}${attributes['style:num-suffix'] ?? ''}`;
+  return { added, level: { ...common, format, text, start: begin ?? 1 } };
+}
+
+// A list of the file, which may go on in several elements. It becomes a list of the document with its first number, and
+// another one where a number is set by hand.
+export interface ListRun { readonly definition: string; list?: string }
+
+// Lists as they are met in the text.
+export class ListBook {
+  readonly definitions: Record<string, ListDefinition> = {};
+  readonly lists: Record<string, { definition: string; overrides?: Record<number, { start: number }> }> = {};
+  readonly #source: ListSource;
+  readonly #ids = new Map<XmlElement, string>();        // definitions by their list style
+  readonly #needed = new Set<string>();                 // definitions with a paragraph in them, and those of the styles
+  readonly #added = new Set<string>();                  // definitions whose indents come on top of the paragraph's
+  readonly #used = new Set<string>();                   // definitions that some list has been made of already
+  readonly #byId = new Map<string, ListRun>();          // by xml:id
+  readonly #counts = new Map<string, number>();
+  readonly #last = new Map<string, ListRun>();          // the last one of a definition
+
+  constructor(source: ListSource) {
+    this.#source = source;
+  }
+
+  // The definition of a list style, or of the outline.
+  define(style: XmlElement | undefined, isCommon = false): string | undefined {
+    if (!style) return undefined;
+    let id = this.#ids.get(style);
+    if (isCommon && id !== undefined) this.#needed.add(id);
+    if (id !== undefined) return id;
+    const outline = style.name === 'text:outline-style', name = outline ? OUTLINE : style.attributes['style:name'] ?? 'List';
+    id = name;
+    for (let i = 2; id in this.definitions; i++) id = `${name}_${i}`;
+    this.#ids.set(style, id);
+    if (isCommon) this.#needed.add(id);
+    const levels: ListLevel[] = [];
+    for (const element of elements(style)) {
+      const at = (integer(element.attributes['text:level']) ?? 0) - 1;
+      if (at < 0 || at > 9 || !element.name.includes('level-style')) continue;
+      const { level, added } = readLevel(outline ? { ...element, name: 'text:list-level-style-number' } : element, this.#source);
+      levels[at] = level;
+      if (added) this.#added.add(id);
+    }
+    const shown = style.attributes['style:display-name'];
+    this.definitions[id] = { type: 'multi', levels: Array.from(levels, (level) => level ?? { format: 'none', text: '', start: 1 }), ...(shown && shown !== name && { name: shown }) };
+    this.lists[id] = { definition: id };
+    return id;
+  }
+
+  isAdded = (list: string): boolean => this.#added.has(this.lists[list]?.definition ?? '');
+  level = (list: string, level: number): ListLevel | undefined => this.definitions[this.lists[list]?.definition ?? '']?.levels[level];
+
+  // The list that an element begins or goes on with.
+  open(definition: string, { attributes }: XmlElement): ListRun {
+    const goesOn = attributes['text:continue-list'], id = attributes['xml:id'] ?? attributes['text:id'];
+    const known = goesOn === undefined ? attributes['text:continue-numbering'] === 'true' ? this.#last.get(definition) : undefined : this.#byId.get(goesOn);
+    const run = known?.definition === definition ? known : { definition };
+    if (id) this.#byId.set(id, run);
+    this.#last.set(definition, run);
+    return run;
+  }
+
+  // The last list of this definition, or a first one.
+  continue(definition: string): ListRun {
+    const run = this.#last.get(definition) ?? { definition };
+    this.#last.set(definition, run);
+    return run;
+  }
+
+  // One that starts from the beginning. The first of a definition does so by itself.
+  fresh(definition: string): string {
+    if (!this.#used.has(definition)) {
+      this.#used.add(definition);
+      return definition;
+    }
+    let i = this.#counts.get(definition) ?? 2;
+    while (`${definition}-${i}` in this.lists) i++;
+    this.#counts.set(definition, i + 1);
+    const id = `${definition}-${i}`;
+    this.lists[id] = { definition, overrides: {} };
+    return id;
+  }
+
+  // A paragraph is in the list at this level: if the list starts anew, so does the level. Returns the id of the list.
+  use(run: ListRun, level: number): string {
+    const list = (run.list ??= this.fresh(run.definition)), { overrides, definition } = this.lists[list]!;
+    this.#needed.add(definition);
+    if (!overrides || level in overrides || Object.keys(overrides).some((one) => Number(one) < level)) return list;
+    const { format, start } = this.definitions[definition]?.levels[level] ?? {};
+    if (format && format !== 'bullet') overrides[level] = { start: start ?? 1 };
+    return list;
+  }
+
+  // From here on the level counts from another number.
+  startAt(run: ListRun, level: number, start: number): string {
+    this.#used.add(run.definition);
+    run.list = this.fresh(run.definition);
+    this.lists[run.list]!.overrides = { [level]: { start } };
+    return run.list;
+  }
+
+  result(): { readonly listDefinitions: Record<string, ListDefinition>; readonly lists: Record<string, List> } {
+    const isNeeded = ([, { definition }]: readonly [string, { readonly definition: string }]): boolean => this.#needed.has(definition);
+    const lists = Object.fromEntries(Object.entries(this.lists).filter(isNeeded).map(([id, { definition, overrides }]) => [id, { definition, ...(overrides && Object.keys(overrides).length && { overrides }) }]));
+    return { listDefinitions: Object.fromEntries(Object.entries(this.definitions).filter(([id]) => this.#needed.has(id))), lists };
+  }
+}
+
+// ---- writing ----
+
+export function writeListStyle(definition: ListDefinition, name: string | undefined, out: OdfOutput, characterStyle: (id: string | undefined) => string | undefined): XmlElement {
+  const outline = name === undefined, writer: CharacterWriter = { font: (family) => out.font(family), rgb: out.rgb.bind(out) };
+  const levels = definition.levels.slice(0, 10).map((level, i) => writeLevel(level, i, outline, out, writer, characterStyle(level.character?.style)));
+  if (outline) return xml('text:outline-style', { 'style:name': OUTLINE }, levels);
+  return xml('text:list-style', { 'style:name': name, 'style:display-name': definition.name }, levels);
+}
+
+function writeLevel(level: ListLevel, index: number, outline: boolean, out: OdfOutput, writer: CharacterWriter, style: string | undefined): XmlElement {
+  const { paragraph = {}, character = {}, picture, pictureSize } = level, { style: _, ...look } = character, tab = paragraph.tabs?.find(({ align }) => align !== 'clear')?.at;
+  const kind = outline ? 'text:outline-level-style' : picture ? 'text:list-level-style-image' : level.format === 'bullet' ? 'text:list-level-style-bullet' : 'text:list-level-style-number';
+  const place = xml('style:list-level-properties', {
+    'text:list-level-position-and-space-mode': 'label-alignment', 'fo:text-align': level.align && level.align !== 'start' ? level.align : undefined, ...(picture && { 'fo:width': toLength(pictureSize?.width ?? 9), 'fo:height': toLength(pictureSize?.height ?? 9), 'style:vertical-pos': 'middle', 'style:vertical-rel': 'line' }),
+  }, xml('style:list-level-label-alignment', {
+    'text:label-followed-by': FOLLOW.write(level.follow ?? 'tab'), 'text:list-tab-stop-position': tab === undefined || (level.follow ?? 'tab') !== 'tab' ? undefined : toLength(tab),
+    'fo:text-indent': paragraph.indentFirst === undefined ? undefined : toLength(paragraph.indentFirst), 'fo:margin-left': paragraph.indentStart === undefined ? undefined : toLength(paragraph.indentStart),
+  }));
+  const common = { ...keptElement(level.extra, kind)?.attributes, 'text:level': index + 1, 'text:style-name': style };
+  const link = picture ? out.media.link(picture) : undefined;
+  if (link) return xml(kind, { ...common, 'text:style-name': undefined, ...link.attributes }, link.children, place);
+  if (level.format === 'bullet' && !outline) return xml('text:list-level-style-bullet', { ...common, 'text:bullet-char': [...level.text][0] ?? ' ' }, place, writeCharacter(look, writer));
+  // The parts before and after the numbers, for programs that do not know the pattern.
+  const [, before = '', numbers = '', after = ''] = /^([^%]*)((?:%\d.*%\d|%\d)?)(.*)$/s.exec(level.text) ?? [], shown = (numbers.match(/%\d/g) ?? []).length;
+  return xml(kind, {
+    ...common, 'loext:num-list-format': level.text.replace(/%(\d+)/g, '%$1%'), 'style:num-prefix': before || undefined, 'style:num-suffix': after || undefined, 'style:num-format': shown ? writeNumberFormat(level.format) : '',
+    'text:start-value': (level.start ?? 0) !== 1 ? level.start ?? 0 : undefined, 'text:display-levels': shown > 1 ? Math.min(shown, index + 1) : undefined,
+  }, place, writeCharacter(look, writer));
+}

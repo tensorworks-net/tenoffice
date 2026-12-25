@@ -1,30 +1,33 @@
 // Fills to paint. Everything is computed for a box, that of the shape before it is turned.
-import { resolveColor, type Rgba } from '../../color.ts';
+import { mixLight, resolveColor, type Rgba } from '../../color.ts';
 import type { Fill, GradientFill, ImageFill, Insets } from '../model.ts';
-import { solid, type GradientStop, type ImageFilter, type ImageItem, type Item, type Matrix, type Paint, type PathData, type Rect, rectPath } from '../../paint/scene.ts';
+import { rectPath, rotation, solid, type GradientStop, type ImageFilter, type ImageItem, type Item, type Matrix, type Paint, type PathData, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
 import { patternPaint } from './patterns.ts';
 
-// The paint of a fill in a box, or undefined if nothing is painted. `rotation` is that of the shape, which a fill that
+// The paint of a fill in a box, or undefined if nothing is painted. `turned` is the shape's rotation, which a fill that
 // does not turn with it has to undo.
-export function fillPaint(fill: Fill | undefined, box: Rect, environment: PaintEnvironment, rotation = 0): Paint | undefined {
+export function fillPaint(fill: Fill | undefined, box: Rect, environment: PaintEnvironment, turned = 0): Paint | undefined {
   const { colors } = environment;
   switch (fill?.type) {
     case 'solid': return solid(resolveColor(fill.color, colors));
-    case 'gradient': return gradientPaint(fill, box, environment, fill.rotateWithShape === false ? rotation : 0);
-    case 'pattern': return patternPaint(fill.preset, resolveColor(fill.foreground, colors), resolveColor(fill.background, colors));
+    case 'gradient': return gradientPaint(fill, box, environment, fill.rotateWithShape === false ? turned : 0);
+    case 'pattern': {
+      const paint = patternPaint(fill.preset, resolveColor(fill.foreground, colors), resolveColor(fill.background, colors));
+      return turned ? { ...paint, transform: rotation(-turned) } : paint; // never turns with the shape
+    }
     case 'image': return imagePaint(fill, box, environment);
     default: return undefined;
   }
 }
 
 // A path filled. Pictures that are not tiled are cut out rather than made a pattern, which keeps them sharp.
-export function fillItem(path: PathData, fill: Fill | undefined, box: Rect, environment: PaintEnvironment, rotation = 0): Item | undefined {
+export function fillItem(path: PathData, fill: Fill | undefined, box: Rect, environment: PaintEnvironment, turned = 0): Item | undefined {
   if (fill?.type === 'image' && !fill.tile) {
     const image = imageItem(fill, box, environment);
     return image && { type: 'group', clip: path, items: [image] };
   }
-  const paint = fillPaint(fill, box, environment, rotation);
+  const paint = fillPaint(fill, box, environment, turned);
   return paint && { type: 'path', path, fill: paint };
 }
 
@@ -39,19 +42,38 @@ export const inset = ({ x, y, width, height }: Rect, by: Insets | undefined): Re
 
 const RADIANS = Math.PI / 180;
 
-function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironment, rotation: number): Paint | undefined {
-  const stops = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
-  if (stops.length < 2) return stops[0] && solid(stops[0].color);
+function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironment, turned: number): Paint | undefined {
+  const own = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
+  if (own.length < 2) return own[0] && solid(own[0].color);
+  const stops = inLight(own);
   const all = inset(box, fill.tile);
-  if (!fill.path) return { type: 'linear', ...linearEnds(all, (fill.angle ?? 0) - rotation, fill.scaled), stops };
-  const focus = inset(box, fill.focus);
+  if (!fill.path) return { type: 'linear', ...linearEnds(all, (fill.angle ?? 0) - turned, fill.scaled), stops };
+  const focus = inset(box, fill.focus ?? MIDDLE);
   if (fill.path !== 'circle') return { type: 'box', bounds: all, focus, stops };
 
-  // Circles about the middle of the focus that just take in the farthest corner, and begin at the focus' own.
-  const x = focus.x + focus.width / 2, y = focus.y + focus.height / 2;
-  const radius = Math.hypot(Math.max(x - all.x, all.x + all.width - x), Math.max(y - all.y, all.y + all.height - y));
-  const inner = radius ? Math.min(1, Math.hypot(focus.width, focus.height) / 2 / radius) : 0;
-  return { type: 'radial', center: [x, y], radius, stops: inner ? stops.map((stop) => ({ ...stop, at: inner + stop.at * (1 - inner) })) : stops };
+  // Circles growing from the middle of the focus to the one around the box.
+  const center = [all.x + all.width / 2, all.y + all.height / 2] as const, radius = Math.hypot(all.width, all.height) / 2;
+  const dx = focus.x + focus.width / 2 - center[0], dy = focus.y + focus.height / 2 - center[1], away = Math.hypot(dx, dy);
+  if (away < radius * 1e-4) return { type: 'radial', center, radius, stops };
+  const within = Math.min(1, (radius * 0.999) / away);
+  return { type: 'radial', center, radius, focus: [center[0] + dx * within, center[1] + dy * within], stops };
+}
+
+const MIDDLE: Insets = { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 };
+
+// Between two colors Office mixes light, and leaves the one and reaches the other gently (measured in PowerPoint's
+// pictures of slides). The backends mix numbers evenly, so they get stops in between.
+function inLight(stops: readonly GradientStop[]): GradientStop[] {
+  return stops.flatMap((stop, i): GradientStop[] => {
+    const next = stops[i + 1];
+    if (!next || next.at === stop.at) return [stop];
+    const change = Math.max(...stop.color.map((channel, k) => Math.abs(next.color[k]! - channel) * (k === 3 ? 255 : 1)));
+    const pieces = Math.min(12, Math.max(1, Math.ceil(change / 12)));
+    return Array.from({ length: pieces }, (_, k) => {
+      const part = k / pieces;
+      return { at: stop.at + (next.at - stop.at) * part, color: k ? mixLight(stop.color, next.color, part * part * (3 - 2 * part)) : stop.color };
+    });
+  });
 }
 
 // Where a gradient at this angle starts and ends, so that it reaches the corners of the box. A scaled one goes at its

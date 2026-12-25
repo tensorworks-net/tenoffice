@@ -1,0 +1,139 @@
+// The places that a formula refers to, without the rest of it. When a row comes in, a hundred thousand formulas have to be
+// looked through at once, so this does not cut them into tokens, except for the few with something unusual in them.
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { parseArea, scanPrefix, type Area, type Place, type SheetPrefix } from '../refs.ts';
+import { tokenize } from './tokens.ts';
+
+// An area, or anything else with a sheet's name before it: 'A1:B2', 'Sheet1!A1', 'Sheet1!Total', 'Sheet1!#REF!'.
+export interface Reference {
+  readonly at: number;
+  readonly end: number;
+  readonly prefix?: SheetPrefix;
+  readonly behind: number;                 // where what is behind the prefix begins
+  readonly area?: Area;                    // which does not have the prefix
+}
+
+export function referencesIn(formula: string): readonly Reference[] {
+  return scan(formula) ?? carefully(formula);
+}
+
+// The formula with its references written differently. `change` returns the same area or text if it stays.
+export function withReferences(formula: string, change: (reference: Reference) => string | undefined): string {
+  const parts: string[] = []; // which are joined, for a string made by adding keeps all its parts in memory
+  let from = 0;
+  for (const reference of referencesIn(formula)) {
+    const now = change(reference);
+    if (now === undefined) continue;
+    parts.push(formula.slice(from, reference.at), now);
+    from = reference.end;
+  }
+  if (!from) return formula;
+  parts.push(formula.slice(from));
+  return parts.join('');
+}
+
+export function carefully(formula: string): readonly Reference[] {
+  const found: Reference[] = [], hasSheets = formula.includes('!');
+  for (const { type, text, at } of tokenize(formula)) {
+    const prefix = hasSheets && type !== 'text' ? scanPrefix(text, 0) : undefined;
+    const area = type === 'area' ? parseArea(prefix ? text.slice(prefix.end) : text) : undefined;
+    if (area || prefix) found.push({ at, end: at + text.length, behind: at + (prefix?.end ?? 0), ...(prefix && { prefix: prefix.sheet }), ...(area && { area }) });
+  }
+  return found;
+}
+
+// ---- the usual formulas ----
+
+// What a character can be in a formula that is read here. Anything else is for the tokenizer.
+const OTHER = 0, PLAIN = 1, LETTER = 2, DIGIT = 3, NAME = 4, DOLLAR = 5;
+const CLASSES = new Uint8Array(128);
+for (const [type, characters] of [
+  [PLAIN, ' \t\r\n+-*/^&=<>%@(){},;:'], [LETTER, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'], [DIGIT, '0123456789'], [NAME, '_.'], [DOLLAR, '$'],
+] as const) for (const character of characters) CLASSES[character.charCodeAt(0)] = type;
+const QUOTE = 34, APOSTROPHE = 39, COLON = 58, EXCLAMATION = 33;
+
+function scan(formula: string): readonly Reference[] | undefined {
+  const found: Reference[] = [], { length } = formula, hasSheets = formula.includes('!');
+  for (let at = 0; at < length; ) {
+    const code = formula.charCodeAt(at), type = code < 128 ? CLASSES[code]! : OTHER;
+    if (type === PLAIN) {
+      at++;
+      continue;
+    }
+    if (code === QUOTE) {
+      const end = formula.indexOf('"', at + 1); // a doubled one begins the next text
+      if (end < 0) return undefined;
+      at = end + 1;
+      continue;
+    }
+    if (type === OTHER && code !== APOSTROPHE) return undefined;
+    // A word, perhaps with the name of a sheet before it.
+    let end = wordEnd(formula, at), behind = at, prefix: SheetPrefix | undefined;
+    if (hasSheets && (code === APOSTROPHE || formula.charCodeAt(end) === EXCLAMATION || formula.charCodeAt(end) === COLON)) {
+      const sheet = scanPrefix(formula, at);
+      if (sheet) {
+        prefix = sheet.sheet;
+        behind = sheet.end;
+        end = wordEnd(formula, behind);
+      }
+    }
+    if (end === behind) return undefined;
+    const from = placeIn(formula, behind, end);
+    if (from === UNUSUAL || (prefix && !from && !/[A-Za-z_]/.test(formula[behind]!))) return undefined;
+    let to: Place | undefined;
+    if (formula.charCodeAt(end) === COLON) {
+      if (!from) return undefined;
+      const start = end + 1;
+      end = wordEnd(formula, start);
+      const second = placeIn(formula, start, end);
+      if (!second || second === UNUSUAL || formula.charCodeAt(end) === COLON) return undefined;
+      to = second;
+    }
+    if (from || prefix) {
+      const area = from && (to ? { from, to } : { from });
+      found.push(prefix ? { at, end, prefix, behind, ...(area && { area }) } : { at, end, behind, area: area! });
+    }
+    at = end;
+  }
+  return found;
+}
+
+function wordEnd(formula: string, at: number): number {
+  for (; at < formula.length; at++) {
+    const code = formula.charCodeAt(at);
+    if (code > 127 || CLASSES[code]! < LETTER) break;
+  }
+  return at;
+}
+
+const classAt = (formula: string, at: number, end: number): number => (at < end ? CLASSES[formula.charCodeAt(at)]! : OTHER);
+
+const UNUSUAL = 'unusual';
+
+// The cell that a word names, if it is no other name, number or function.
+function placeIn(formula: string, start: number, end: number): Place | typeof UNUSUAL | undefined {
+  let at = start, column = 0, row = 0;
+  const fixedColumn = classAt(formula, at, end) === DOLLAR;
+  if (fixedColumn) at++;
+  const letters = at;
+  for (; classAt(formula, at, end) === LETTER; at++) column = column * 26 + (formula.charCodeAt(at) & 31);
+  const fixedRow = at > letters && classAt(formula, at, end) === DOLLAR;
+  if (fixedRow) at++;
+  const digits = at;
+  for (; classAt(formula, at, end) === DIGIT; at++) row = row * 10 + formula.charCodeAt(at) - 48;
+  const next = end < formula.length ? formula.charCodeAt(end) : 0, isWhole = at === end;
+  if (isWhole && digits > letters && at > digits && digits - letters - (fixedRow ? 1 : 0) <= 3 && at - digits <= 7 && next !== 40 && row > 0 && row <= MAX_ROWS && column <= MAX_COLUMNS) {
+    return fixedRow || fixedColumn
+      ? { row: row - 1, column: column - 1, ...(fixedRow && { fixedRow }), ...(fixedColumn && { fixedColumn }) }
+      : { row: row - 1, column: column - 1 };
+  }
+  // A number, which is not to have a name stuck to it, or a name, which has no $.
+  const first = CLASSES[formula.charCodeAt(start)]!;
+  if (fixedColumn || fixedRow) return UNUSUAL;
+  if (first === DIGIT || first === NAME) {
+    let others = 0;
+    for (let i = start; i < end; i++) if (CLASSES[formula.charCodeAt(i)] === LETTER || formula.charCodeAt(i) === 95) others++;
+    return others > 1 || (others === 1 && !/^[\d.]+[eE]\d*$/.test(formula.slice(start, end))) ? UNUSUAL : undefined;
+  }
+  return formula.slice(start, end).includes('$') ? UNUSUAL : undefined;
+}

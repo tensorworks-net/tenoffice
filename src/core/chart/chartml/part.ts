@@ -1,11 +1,13 @@
 // A chart as a part of a package, with the parts that belong to it: its workbook, its styles, the shapes drawn on it.
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
+import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Chart, ExtendedPlotType, PlotType } from '../model.ts';
 import { isYes } from './codec.ts';
 import { readChartSpace, writeChartSpace } from './chart.ts';
 import { readExtendedChart, writeExtendedChart } from './extended.ts';
 import { readShapes, writeShapes } from './shapes.ts';
+import { readStyleSheet } from './style.ts';
 
 const MICROSOFT = 'http://schemas.microsoft.com/office/';
 
@@ -13,11 +15,11 @@ const MICROSOFT = 'http://schemas.microsoft.com/office/';
 const PARTS = [
   { key: 'style', type: 'chartStyle', uri: `${MICROSOFT}2011/relationships/chartStyle` },
   { key: 'colors', type: 'chartColorStyle', uri: `${MICROSOFT}2011/relationships/chartColorStyle` },
-  { key: 'theme', type: 'themeOverride', uri: undefined },
 ] as const;
 
 const CHART = { type: 'chart', uri: undefined, content: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', name: 'chart' };
 const EXTENDED = { type: 'chartEx', uri: `${MICROSOFT}2014/relationships/chartEx`, content: 'application/vnd.ms-office.chartex+xml', name: 'chartEx' };
+const THEME = 'application/vnd.openxmlformats-officedocument.themeOverride+xml';
 const SHAPES = 'application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml';
 
 const EXTENDED_TYPES: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
@@ -33,12 +35,16 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
   const chart = root?.name === 'c:chartSpace' ? readChartSpace(root, context) : root?.name === 'cx:chartSpace' ? readExtendedChart(root, context) : undefined;
   if (!root || !chart) return undefined;
 
-  const parts: Record<string, string> = {};
+  const parts: Record<string, string> = {}, styles: (XmlElement | undefined)[] = [];
   for (const { key, type } of PARTS) {
     const target = context.package.related(part, type);
     const media = target && context.media.add(target);
     if (media) parts[key] = media;
+    styles.push(target && root.name === 'cx:chartSpace' ? context.package.xml(target) : undefined);
   }
+  const styleSheet = readStyleSheet(styles[0], styles[1], context);
+  const override = context.package.related(part, 'themeOverride'), themed = override && context.package.xml(override);
+  const theme = themed && readSchemes(themed, forPart(context, override));
   const external = child(root, 'c:externalData') ?? child(root, 'cx:chartData', 'cx:externalData');
   const workbook = external && readTarget(attribute(external, 'r:id'), context);
   const autoUpdate = isYes(attribute(child(external, 'c:autoUpdate'), 'val') ?? attribute(external, 'cx:autoUpdate')) === true;
@@ -47,6 +53,8 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
   return {
     ...chart,
     ...(Object.keys(parts).length && { parts }),
+    ...(styleSheet && { styleSheet }),
+    ...(theme && { theme }),
     ...(workbook && Object.keys(workbook).length && { workbook: { ...workbook, ...(autoUpdate && { autoUpdate }) } }),
     ...(shapes.length && { shapes }),
   };
@@ -56,23 +64,29 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
 // the context's part.
 export function writeChart(chart: Chart, directory: string, from: WriteContext): string {
   const kind = isExtended(chart) ? EXTENDED : CHART;
-  const free = (name: string): string => {
+  const free = (name: string, place = directory): string => {
     let i = 1;
-    while (from.package.has(`${directory}/${name}${i}.xml`)) i++;
-    return `${directory}/${name}${i}.xml`;
+    while (from.package.has(`${place}/${name}${i}.xml`)) i++;
+    return `${place}/${name}${i}.xml`;
   };
+  const beside = (name: string): string => directory.replace(/[^/]*$/, name);
   const part = free(kind.name);
   const context = forPart(from, part);
   from.package.set(part, kind.content, ''); // takes the name: the chart's own parts are written first
   const workbook = writeWorkbook(chart, context, kind === EXTENDED ? 'cx' : 'c');
   if (kind === EXTENDED) from.package.set(part, kind.content, writeExtendedChart(chart, context, workbook));
   else {
-    const shapes = chart.shapes?.length ? free('drawing').replace(/^.*\//, `${directory.replace(/[^/]*$/, '')}drawings/`) : undefined;
+    const shapes = chart.shapes?.length ? free('drawing', beside('drawings')) : undefined;
     if (shapes) from.package.set(shapes, SHAPES, writeShapes(chart.shapes!, forPart(context, shapes)));
     const drawn = shapes && xml('c:userShapes', { 'r:id': from.package.relate(part, 'chartUserShapes', shapes) });
     from.package.set(part, kind.content, writeChartSpace(chart, context, { ...(workbook && { workbook }), ...(drawn && { shapes: drawn }) }));
   }
   for (const { key, type, uri } of PARTS) relateMedia(chart.parts?.[key], context, type, uri);
+  if (chart.theme) {
+    const theme = free('themeOverride', beside('theme'));
+    from.package.set(theme, THEME, writeThemeOverride(chart.theme, forPart(context, theme)));
+    from.package.relate(part, 'themeOverride', theme);
+  }
   return from.package.relate(from.source, kind.type, part, kind.uri ? { uri: kind.uri } : {});
 }
 

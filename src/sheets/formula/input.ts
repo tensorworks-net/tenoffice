@@ -7,6 +7,8 @@ export interface NumberInput {
   readonly format?: string;                // the number format that what was typed suggests
 }
 
+export const isDateFormat = (format: string | undefined): boolean => format !== undefined && /^\[?[mdh]/.test(format);
+
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const monthNumber = (name: string): number | undefined => {
   const lower = name.toLowerCase();
@@ -18,7 +20,7 @@ const monthNumber = (name: string): number | undefined => {
 const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
 
 export function readNumber(text: string, date1904 = false): NumberInput | undefined {
-  const trimmed = text.trim();
+  const trimmed = text.replace(/^[ \u3000]+|[ \u3000]+$/g, '');
   if (trimmed === '') return undefined;
   const plain = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
   if (plain) {
@@ -26,7 +28,7 @@ export function readNumber(text: string, date1904 = false): NumberInput | undefi
     return Number.isFinite(value) ? (/e/i.test(trimmed) ? { value, format: '0.00E+00' } : { value }) : undefined;
   }
   if (!/\d/.test(trimmed)) return undefined;
-  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed, date1904);
+  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed.replace(/ *([-/:]) */g, '$1'), date1904);
 }
 
 const FORMATTED = /^(?<sign>[+-]?)\s*(?<open>\()?\s*(?<currency>[$€£¥])?\s*(?<inner>[+-]?)\s*(?<number>(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*(?<after>[€])?\s*(?<percent>%)?\s*(?<close>\))?$/i;
@@ -54,7 +56,7 @@ function readFraction(text: string): NumberInput | undefined {
   return { value: parts[1] === '-' ? -value : value, format: parts[4]!.length > 1 ? '# ??/??' : '# ?/?' };
 }
 
-const TIME = /(?:^|[\sT])(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?\s*([ap]m?)?$/i;
+const TIME = /(?:^|[\sT])(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?(?: +([ap]m?))?$/i;
 
 function readDateTime(text: string, date1904: boolean): NumberInput | undefined {
   const time = text.match(TIME);
@@ -65,7 +67,7 @@ function readDateTime(text: string, date1904: boolean): NumberInput | undefined 
     const rest = text.slice(0, time.index).trim();
     if (rest === '') return { value: fraction, format: fraction >= 1 ? '[h]:mm:ss' : format };
     const date = readDate(rest, date1904);
-    return date && fraction < 1 ? { value: date.value + fraction, format: 'm/d/yyyy h:mm' } : undefined;
+    return date ? { value: date.value + fraction, format: 'm/d/yyyy h:mm' } : undefined;
   }
   return readDate(text, date1904);
 }
@@ -76,7 +78,7 @@ function readTime([, hours, minutes = '0', seconds = '0', fraction = '', half]: 
     if (hour > 12 || hour === 0 && !half) return undefined;
     hour = (hour % 12) + (/^p/i.test(half) ? 12 : 0);
   }
-  if (Number(minutes) > 59 || Number(seconds) > 59) return undefined;
+  if (Number(minutes) > 59 || Number(seconds) > 60) return undefined;
   return (hour * 3600 + Number(minutes) * 60 + Number(`${seconds}.${fraction || 0}`)) / 86_400;
 }
 
@@ -84,7 +86,7 @@ type DateReader = (parts: RegExpMatchArray) => readonly [year: number, month: nu
 const thisYear = (): number => new Date().getFullYear();
 
 const DATES: readonly (readonly [RegExp, DateReader])[] = [
-  [/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})T?$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
+  [/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})T?$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
   [/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})$/, (p) => [fullYear(p[3]!), Number(p[1]), Number(p[2]), 'm/d/yyyy']],
   // 'month/day' of this year or, where that is no day, 'month/year'
   [/^(\d{1,2})[-/](\d{1,2})$/, (p) => (Number(p[2]) <= daysInMonth(thisYear(), Number(p[1])) ? [thisYear(), Number(p[1]), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), Number(p[1]), 1, 'mmm-yy'])],

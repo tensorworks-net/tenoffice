@@ -1,0 +1,289 @@
+// `Drawing` → shapes, frames and groups (§10).
+import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
+import { transformPath } from '../drawing/geometry/path.ts';
+import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import { pathBounds } from '../paint/bounds.ts';
+import { transformPoint } from '../paint/scene.ts';
+import { readZip } from '../package/zip.ts';
+import { xml, type XmlElement } from '../package/xml.ts';
+import type { CharacterProps, Hyperlink } from '../text/properties.ts';
+import { isParagraph, type RichText } from '../text/text.ts';
+import { fromLine } from './borders.ts';
+import { formatBorder } from './borders.ts';
+import { writeChart } from './charts-write.ts';
+import { writeCharacter } from './character.ts';
+import type { OdfTarget } from './context.ts';
+import { shapePresets, writeEnhanced, writeWarp } from './enhanced.ts';
+import { pictureSize } from './fills.ts';
+import { unionOf, writeFrame } from './frames.ts';
+import { restoreElement } from './kept.ts';
+import { writeGraphicStyle } from './look.ts';
+import { MIME } from './package.ts';
+import { writeParagraph } from './paragraph.ts';
+import { formatPath } from './paths.ts';
+import { plainLook, type PlainLook } from './resolve.ts';
+import { writeDrawingTable } from './tables.ts';
+import { round, toLength, toPercent } from './values.ts';
+
+type Attributes = Readonly<Record<string, string | undefined>>;
+
+export interface Place {
+  readonly attributes?: Attributes;        // of the element: its anchor, its layer, what it is a placeholder for
+  readonly style?: Attributes;             // more graphic properties: how text runs around it
+  readonly family?: 'graphic' | 'presentation';
+  readonly parent?: string | undefined;    // the style it is based on
+  readonly box?: Attributes;               // of the text box in a frame: the next one in its chain
+}
+
+const HUNDREDTHS = 2540 / 72; // of a millimeter, to the point
+const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
+
+export function writeDrawing(drawing: Drawing, target: OdfTarget, place: Place = {}): XmlElement | undefined {
+  const element = write(drawing, target, place), { link } = drawing;
+  if (!element || !link || !target.inText) return element;
+  const href = link.url ?? (link.anchor === undefined ? undefined : `#${link.anchor}`);
+  return href === undefined ? element : xml('draw:a', { 'xlink:href': href, 'xlink:type': 'simple', 'office:target-frame-name': link.target, 'office:name': link.tooltip }, element);
+}
+
+function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | undefined {
+  switch (drawing.type) {
+    case 'shape': return writeShape(drawing, target, place);
+    case 'picture': return writePicture(drawing, target, place);
+    case 'group': return writeGroup(drawing, target, place);
+    case 'table': return frameOf(drawing, target, place, {}, [writeDrawingTable(drawing, target)]);
+    case 'chart': {
+      const { width, height } = drawing.frame ?? EMPTY;
+      return frameOf(drawing, target, place, {}, [target.out.object('chart', writeChart(drawing.chart, { width, height }, target))]);
+    }
+    case 'object': return writeObject(drawing, target, place);
+    case 'ink': return drawing.image && frameOf(drawing, target, place, {}, writeImages(drawing.image, target));
+    case 'diagram': {
+      if (!drawing.shapes?.length) return undefined;
+      const { shapes, parts: _, background: __, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
+      return writeGroup({ ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: shapes }, target, place);
+    }
+  }
+}
+
+// ---- what all of them have ----
+
+const EVENTS: Readonly<Record<string, string>> = { nextslide: 'next-page', previousslide: 'previous-page', firstslide: 'first-page', lastslide: 'last-page', endshow: 'stop', lastslideviewed: 'last-visited-page' };
+
+function eventsOf(link: Hyperlink | undefined, { inText }: OdfTarget): XmlElement | undefined {
+  if (!link || inText) return undefined;
+  const { url, anchor, action } = link, known = action && EVENTS[action], href = url ?? (anchor === undefined ? undefined : `#${anchor}`);
+  if (!known && href === undefined) return undefined;
+  return xml('office:event-listeners', null, xml('presentation:event-listener', {
+    'script:event-name': 'dom:click', 'presentation:action': known || 'show', ...(!known && { 'xlink:href': href, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onRequest' }),
+  }));
+}
+
+const about = ({ title, description }: Drawing): (XmlElement | undefined)[] => [title ? xml('svg:title', null, title) : undefined, description ? xml('svg:desc', null, description) : undefined];
+const PROTECTED: Readonly<Record<string, string>> = { move: 'position', resize: 'size', text: 'content' };
+
+function commonAttributes({ id, name, hidden }: Drawing, target: OdfTarget, place: Place): Attributes {
+  const own = target.idOf(id);
+  return { ...place.attributes, 'draw:name': name, 'xml:id': own, 'draw:id': own, 'draw:display': hidden ? 'none' : undefined };
+}
+
+interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly base?: Shape['listStyle']; readonly more?: Attributes }
+
+function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {}, body, base, more }: Styled): Attributes {
+  const { out, book } = target, { family = 'graphic', parent } = place;
+  const words = drawing.locks?.flatMap((lock) => PROTECTED[lock] ?? []);
+  const { graphic, paragraph } = writeGraphicStyle({ ...look, ...(body && { body }) }, out, {
+    ...more, ...place.style, 'style:protect': words?.length ? words.join(' ') : undefined, 'loext:decorative': drawing.decorative ? 'true' : undefined,
+  });
+  // The defaults for its text, which its paragraphs take from the style of the shape.
+  const props = !target.inText && base?.base?.paragraph ? writeParagraph(base.base.paragraph, { rgb: out.rgb.bind(out) }) : undefined;
+  const character = !target.inText && base?.base?.character ? writeCharacter(base.base.character, { font: (name) => out.font(name), rgb: out.rgb.bind(out) }) : undefined;
+  const both = props && paragraph ? { ...props, attributes: { ...props.attributes, ...paragraph.attributes } } : props ?? paragraph;
+  return { [family === 'presentation' ? 'presentation:style-name' : 'draw:style-name']: book.style(family, [graphic, both, character], { parent }) };
+}
+
+// A frame, whose descriptions come last.
+function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styled, content: readonly (XmlElement | undefined)[], frame = drawing.frame ?? EMPTY, omit: readonly string[] = []): XmlElement {
+  const box = Object.fromEntries(Object.entries(writeFrame(frame)).filter(([name]) => !omit.includes(name)));
+  return xml('draw:frame', { ...styleOf(drawing, target, place, styled), ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
+}
+
+// ---- shapes ----
+
+const NOTHING = { type: 'none' } as const;
+
+export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlElement | undefined {
+  const { geometry, text, connector, placeholder } = shape, frame = shape.frame ?? EMPTY, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
+  const { text: defaults, ...theme } = plainLook(shape, target.theme);
+  if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
+  // What says nothing has nothing: but in OpenDocument it would have the default's.
+  const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, line: { fill: NOTHING }, ...theme, ...(theme.line && !theme.line.fill && { line: { ...theme.line, fill: NOTHING } }) };
+  const body = bodyOf(shape), styled: Styled = { look, body, base: shape.listStyle, more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
+  const paragraphs = (): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults }) : []);
+  const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
+    xml(name, { ...styleOf(shape, target, place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target), paragraphs(), last);
+
+  if (connector || preset === 'line' || preset === 'straightConnector1' || /^(bent|curved)Connector\d$/.test(preset ?? '')) {
+    if (preset && !shown(text)) return around(connector ? 'draw:connector' : 'draw:line', lineOf(shape, frame, preset, target));
+  }
+  if (body?.warp && text) {
+    const warped = writeWarp(body.warp, frame);
+    if (warped) return wordArt(shape, warped, target, place, defaults);
+  }
+  const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
+  if ((shape.textBox || placeholder) && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(), target, place);
+  const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
+  if (outline && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
+  const { flipH, flipV } = frame;
+  return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }));
+}
+
+const shown = (text: RichText | undefined): boolean => Boolean(text?.blocks.some((block) => !isParagraph(block) || block.content.length));
+
+// Absent room inside is DrawingML's, not the application's.
+const bodyOf = ({ body, text, placeholder }: Shape): TextBody | undefined => (body || text ? { ...(!placeholder && { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', wrap: true, fit: { type: 'none' } } as const), ...body } : undefined);
+
+function textBox(shape: Shape, frame: Frame, styled: Styled, paragraphs: readonly XmlElement[], target: OdfTarget, place: Place): XmlElement {
+  const { geometry, body } = shape, grows = target.inText && body?.fit?.type === 'shape', adjust = geometry && 'preset' in geometry && geometry.preset === 'roundRect' ? geometry.adjust?.['adj'] ?? 16_667 : undefined;
+  const radius = adjust === undefined ? undefined : toLength((adjust / 100_000) * Math.min(frame.width, frame.height));
+  const box = xml('draw:text-box', { ...place.box, 'draw:corner-radius': radius, 'fo:min-height': grows ? toLength(frame.height) : undefined, 'fo:min-width': grows && body?.wrap === false ? toLength(frame.width) : undefined }, paragraphs);
+  if (!target.inText) return frameOf(shape, target, place, styled, [box], frame);
+  // In text documents, frames have borders.
+  const border = styled.look?.line && fromLine(styled.look.line), { line: _, ...look } = styled.look ?? {};
+  return frameOf(shape, target, place, { ...styled, look, more: { ...styled.more, 'fo:border': border && formatBorder(border, target.out.rgb.bind(target.out)) } }, [box], frame, grows ? ['svg:height', ...(body?.wrap === false ? ['svg:width'] : [])] : []);
+}
+
+// Letters in the form of a shape have the shape's look.
+function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: Place, defaults: CharacterProps): XmlElement {
+  const first = shape.text!.blocks.filter(isParagraph).flatMap((block) => block.content).find((inline) => inline.text)?.props, frame = shape.frame ?? EMPTY;
+  const fill: Fill = first?.fill ?? { type: 'solid', color: first?.color ?? { theme: 'tx1' } }, line: Line = typeof first?.outline === 'object' ? first.outline : { fill: NOTHING };
+  const { warp: _, ...body } = shape.body ?? {}, { flipH, flipV } = frame;
+  const mirrored = { ...geometry, attributes: { ...geometry.attributes, ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }) } };
+  return xml('draw:custom-shape', {
+    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, base: shape.listStyle }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
+  }, about(shape), eventsOf(shape.link, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
+}
+
+// An outline without formulas and arcs, as svg:d has it.
+const LETTERS: Readonly<Record<string, string>> = { moveTo: 'M', lineTo: 'L', cubicTo: 'C', quadTo: 'Q', close: 'Z' };
+function plainPath({ guides, adjust, textRect, sites, paths }: CustomGeometry): Attributes | undefined {
+  const [path, ...others] = paths;
+  if (!path?.width || !path.height || others.length || guides?.length || textRect || sites?.length || Object.keys(adjust ?? {}).length || path.stroke === false) return undefined;
+  const closed = path.commands.some(([name]) => name === 'close');
+  if ((path.fill ?? 'norm') !== (closed ? 'norm' : 'none') || path.commands.some(([name, ...at]) => !LETTERS[name] || at.some((of) => typeof of !== 'number'))) return undefined;
+  return { 'svg:viewBox': `0 0 ${path.width} ${path.height}`, 'svg:d': path.commands.map(([name, ...at]) => LETTERS[name]! + at.join(' ')).join('') };
+}
+
+// ---- lines and connectors ----
+
+const KINDS: readonly (readonly [RegExp, string])[] = [[/^bent/, 'standard'], [/^curved/, 'curve']];
+
+function lineOf(shape: Shape, frame: Frame, preset: string, target: OdfTarget): Attributes {
+  const { width, height } = frame, matrix = frameMatrix(frame), [x1, y1] = transformPoint(matrix, 0, 0), [x2, y2] = transformPoint(matrix, width, height);
+  const ends = { 'svg:x1': toLength(x1), 'svg:y1': toLength(y1), 'svg:x2': toLength(x2), 'svg:y2': toLength(y2) };
+  if (!shape.connector) return ends;
+  const type = KINDS.find(([pattern]) => pattern.test(preset))?.[1] ?? 'line', { start, end } = shape.connector;
+  const path = transformPath(resolveGeometry(shape.geometry, width, height, shapePresets).paths[0]?.path ?? [], matrix), box = pathBounds(path);
+  const [left, top, wide, high] = [box.x, box.y, box.width, box.height].map((of) => (Number.isFinite(of) ? Math.round(of * HUNDREDTHS) : 0));
+  const site = (of: number, to: string): string => {
+    const other = target.drawing?.(to), own = !other || (other.type === 'shape' && !other.textBox && !other.placeholder);
+    return String(own ? of + 4 : [0, 3, 2, 1][of] ?? 0);
+  };
+  const joined = (name: string, to: typeof start): Attributes => {
+    const id = to && target.idOf(to.shape);
+    return id ? { [`draw:${name}-shape`]: id, [`draw:${name}-glue-point`]: site(to.site, to.shape) } : {};
+  };
+  return {
+    'draw:type': type, ...ends, ...joined('start', start), ...joined('end', end),
+    'svg:d': formatPath(path, HUNDREDTHS) || undefined, 'svg:viewBox': `${left} ${top} ${wide} ${high}`,
+  };
+}
+
+// ---- groups ----
+
+function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
+  const filled = (drawing: Drawing): Drawing => {
+    if (drawing.type === 'group' && drawing.fill?.type === 'group') return { ...drawing, ...(group.fill && { fill: group.fill }) };
+    return drawing.type === 'shape' && drawing.fill?.type === 'group' ? { ...drawing, fill: group.fill ?? NOTHING } : drawing;
+  };
+  const children = group.children.map((child) => {
+    const frame = child.frame && frameInParent(child.frame, group);
+    return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target);
+  });
+  const style = Object.keys(place.style ?? {}).length || group.decorative || group.locks?.length ? styleOf(group, target, place, {}) : {};
+  return xml('draw:g', { ...style, ...commonAttributes(group, target, place) }, about(group), eventsOf(group.link, target), children);
+}
+
+// ---- pictures ----
+
+function writeImages({ media, svg, url }: ImageFill, { out }: OdfTarget): XmlElement[] {
+  return [svg, media].flatMap((id) => {
+    const link = id === undefined ? undefined : out.media.link(id), type = out.media.get(id)?.type;
+    return link ? [xml('draw:image', { ...link.attributes, 'draw:mime-type': type }, link.children)] : [];
+  }).concat(!media && !svg && url ? [xml('draw:image', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' })] : []);
+}
+
+function imageStyle({ crop, opacity, changes, media, svg }: ImageFill, { flipH, flipV }: Partial<Frame>, { out }: OdfTarget): Attributes {
+  const medium = out.media.get(media ?? svg), size = crop && medium ? pictureSize(medium.data) : undefined, style: Record<string, string | undefined> = {};
+  if (crop && size) style['fo:clip'] = `rect(${[crop.top * size.height, crop.right * size.width, crop.bottom * size.height, crop.left * size.width].map(toLength).join(', ')})`;
+  if (opacity !== undefined && opacity < 1) style['draw:image-opacity'] = toPercent(opacity);
+  if (flipH || flipV) style['style:mirror'] = [flipV && 'vertical', flipH && 'horizontal'].filter(Boolean).join(' ');
+  for (const change of changes ?? []) {
+    if (change.type === 'grayscale') style['draw:color-mode'] = 'greyscale';
+    else if (change.type === 'threshold') style['draw:color-mode'] = 'mono';
+    else if (change.type === 'luminance' && change.brightness === 0.7 && change.contrast === -0.7) style['draw:color-mode'] = 'watermark';
+    else if (change.type === 'luminance') {
+      style['draw:luminance'] = toPercent(change.brightness);
+      style['draw:contrast'] = toPercent(change.contrast);
+    }
+  }
+  return style;
+}
+
+function writePicture(picture: Picture, target: OdfTarget, place: Place): XmlElement {
+  const { image, media, geometry, id, name, frame = EMPTY } = picture, preset = geometry && 'preset' in geometry ? geometry.preset : undefined;
+  // In another outline than a rectangle it is a shape filled with a picture.
+  if (geometry && preset !== 'rect' && !image.crop && !media) {
+    const { type: _, image: __, media: ___, ...rest } = picture;
+    return writeShape({ ...rest, type: 'shape', id, ...(name && { name }), fill: image }, target, place)!;
+  }
+  const { text: _, ...look } = plainLook(picture, target.theme), content = writeImages(image, target);
+  if (media) {
+    const medium = media.media === undefined ? undefined : target.out.media.link(media.media, undefined, 'Media'), href = medium?.attributes['xlink:href'] ?? media.url;
+    if (href) {
+      content.unshift(xml('draw:plugin', { 'xlink:href': href, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad', 'draw:mime-type': 'application/vnd.sun.star.media' },
+        Object.entries({ Loop: 'false', Mute: 'false', VolumeDB: '0', Zoom: 'fit' }).map(([param, value]) => xml('draw:param', { 'draw:name': param, 'draw:value': value }))));
+    }
+  }
+  const border = target.inText && look.line ? fromLine(look.line) : undefined, { line, ...others } = look;
+  const more = { ...imageStyle(image, frame, target), ...(border && { 'fo:border': formatBorder(border, target.out.rgb.bind(target.out)) }) };
+  return frameOf(picture, target, place, { look: { fill: NOTHING, ...others, ...(!target.inText && { line: line?.fill ? line : { fill: NOTHING } }) }, more }, content, frame);
+}
+
+// ---- other documents ----
+
+function writeObject(object: ObjectFrame, target: OdfTarget, place: Place): XmlElement | undefined {
+  const { data, url, image, look = {}, extra, frame = EMPTY } = object, { out } = target;
+  if (extra && /^<(draw:(control|frame|object)|dr3d:scene)\b/.test(extra)) {
+    const element = restoreElement(extra, target.book);
+    if (element?.name === 'draw:object') return frameOf(object, target, place, {}, [element, ...(image ? writeImages(image, target) : [])]);
+    if (element) return { ...element, attributes: { ...element.attributes, ...strip(commonAttributes(object, target, place)), ...strip(writeFrame(frame)) } };
+  }
+  const medium = data === undefined ? undefined : out.media.get(data), pictures = image ? writeImages(image, target) : [];
+  const inner = medium && (medium.type.startsWith(MIME) && !out.flat ? unpacked(medium.type, medium.data, target) : out.embed(data!));
+  const linked = !inner && url ? xml('draw:object', { 'xlink:href': url, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' }) : undefined;
+  if (!inner && !linked && !pictures.length) return undefined;
+  const { text: _, ...plain } = plainLook(look, target.theme);
+  return frameOf(object, target, place, { look: { fill: NOTHING, line: { fill: NOTHING }, ...plain }, ...(image && { more: imageStyle(image, frame, target) }) }, [inner ?? linked, ...pictures]);
+}
+const strip = (attributes: Attributes): Record<string, string> => Object.fromEntries(Object.entries(attributes).filter((entry): entry is [string, string] => entry[1] !== undefined));
+
+function unpacked(type: string, data: Uint8Array, { out }: OdfTarget): XmlElement | undefined {
+  try {
+    const files = new Map<string, Uint8Array>();
+    for (const [name, entry] of readZip(data)) if (!name.endsWith('/') && name !== 'mimetype' && !name.startsWith('META-INF/')) files.set(name, entry.read());
+    return out.objectOf(type, files);
+  } catch {
+    return undefined;
+  }
+}

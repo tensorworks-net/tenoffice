@@ -1,0 +1,172 @@
+// What to use for a font that a document names and that is not here. First come fonts with the same widths, then ones
+// that look alike, then whatever there is of its kind.
+import type { Fonts } from './fonts.ts';
+
+export type FontKind = 'sans' | 'serif' | 'mono' | 'script' | 'symbol';
+
+// What a document says about a font besides its name (fontTable.xml, a theme, the `panose` of DrawingML).
+export interface FontHint {
+  readonly alternatives?: readonly string[];
+  readonly kind?: FontKind;
+}
+
+export interface SubstituteOptions {
+  readonly hints?: ReadonlyMap<string, FontHint>;                    // by family, in small letters
+  readonly substitutes?: Readonly<Record<string, readonly string[]>>; // to look at before our own table, by family in small letters
+}
+
+// Other names of the same font: what Windows has for them, and the names they have in their own language.
+const SAME: Readonly<Record<string, string>> = Object.fromEntries(Object.entries({
+  Arial: 'ArialMT, Helvetica, Helv, Helvetica Neue, Arial Unicode MS, Albany, Albany AMT, Arial CE, Arial Cyr, Arial Greek, Arial TUR, Swiss', 'Arial Narrow': 'Helvetica Narrow',
+  'Times New Roman': 'TimesNewRomanPSMT, Times, Tms Rmn, Thorndale, Thorndale AMT, Times New Roman CE, Times New Roman Cyr, Times New Roman Greek, Times New Roman TUR, Roman',
+  'Courier New': 'Courier, CourierNewPSMT, Cumberland, Cumberland AMT, Courier New CE, Courier New Cyr',
+  'Microsoft Sans Serif': 'MS Sans Serif, MS Shell Dlg', Tahoma: 'MS Shell Dlg 2, System',
+  'Palatino Linotype': 'Palatino', 'Century Gothic': 'ITC Avant Garde Gothic, AvantGarde',
+  'Bookman Old Style': 'ITC Bookman, Bookman', 'Century Schoolbook': 'New Century Schoolbook',
+  'Monotype Corsiva': 'ITC Zapf Chancery, Zapf Chancery', 'Zapf Dingbats': 'ITC Zapf Dingbats, Monotype Sorts',
+  'Lucida Sans Unicode': 'Lucida Grande', Symbol: 'SymbolMT', 'Gill Sans MT': 'Gill Sans', 'Tw Cen MT': 'Futura',
+  'MS Gothic': 'ＭＳ ゴシック', 'MS PGothic': 'ＭＳ Ｐゴシック', 'MS Mincho': 'ＭＳ 明朝', 'MS PMincho': 'ＭＳ Ｐ明朝',
+  'Yu Gothic': '游ゴシック, 游ゴシック Medium, Yu Gothic Medium', 'Yu Gothic Light': '游ゴシック Light', 'Yu Mincho': '游明朝',
+  Meiryo: 'メイリオ', SimSun: '宋体, NSimSun, 新宋体, SimSun-ExtB', SimHei: '黑体', FangSong: '仿宋, FangSong_GB2312, 仿宋_GB2312',
+  KaiTi: '楷体, KaiTi_GB2312, 楷体_GB2312', DengXian: '等线, DengXian Light, 等线 Light', 'Microsoft YaHei': '微软雅黑, Microsoft YaHei UI',
+  PMingLiU: '新細明體', MingLiU: '細明體', 'DFKai-SB': '標楷體', 'Microsoft JhengHei': '微軟正黑體', 'Malgun Gothic': '맑은 고딕',
+  Batang: '바탕, BatangChe, 바탕체', Gulim: '굴림, GulimChe, 굴림체', Dotum: '돋움, DotumChe, 돋움체', Gungsuh: '궁서',
+}).flatMap(([name, others]) => others.split(', ').map((other) => [other.toLowerCase(), name])));
+
+const SONG = 'Noto Serif CJK SC, Noto Serif SC, Source Han Serif SC, Songti SC, STSong',
+  HEI = 'Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, PingFang SC, Microsoft YaHei';
+const MING = 'Noto Serif CJK TC, Noto Serif TC, Songti TC', JHENG = 'Noto Sans CJK TC, Noto Sans TC, PingFang TC',
+  MINCHO = 'Noto Serif CJK JP, Noto Serif JP, Hiragino Mincho ProN, Yu Mincho, MS Mincho';
+const GOTHIC = 'Noto Sans CJK JP, Noto Sans JP, Hiragino Sans, Hiragino Kaku Gothic ProN, Yu Gothic, Meiryo',
+  MYEONGJO = 'Noto Serif CJK KR, Noto Serif KR, AppleMyungjo', GODIK = 'Noto Sans CJK KR, Noto Sans KR, Apple SD Gothic Neo';
+const ARIMO = 'Arial, Liberation Sans, Arimo, Helvetica, Nimbus Sans',
+  NARROW = 'Arial Narrow, Liberation Sans Narrow, Nimbus Sans Narrow, Open Sans Condensed, Roboto Condensed',
+  DEVANAGARI = 'Noto Sans Devanagari, Kohinoor Devanagari';
+const TINOS = 'Times New Roman, Liberation Serif, Tinos, Times, Nimbus Roman',
+  COUSINE = 'Courier New, Liberation Mono, Cousine, Courier, Nimbus Mono PS', THAI = 'Noto Sans Thai, Thonburi',
+  NASKH = 'Noto Naskh Arabic, Amiri, Noto Sans Arabic';
+const GARAMOND = 'EB Garamond, Garamond, Apple Garamond, Adobe Garamond Pro', FRANKLIN = 'Libre Franklin, Source Sans 3',
+  HAND = 'Comic Neue, Comic Relief, Comic Sans MS', CARLITO = 'Carlito, Calibri, Lato', GEORGIA = 'Gelasio, Georgia';
+
+const TABLE: Readonly<Record<string, string>> = {
+  Calibri: CARLITO, 'Calibri Light': `Calibri Light, ${CARLITO}`, Cambria: 'Caladea, Cambria',
+  'Cambria Math': 'STIX Two Math, XITS Math, Latin Modern Math, Cambria, Caladea', Arial: ARIMO, 'Arial Narrow': NARROW,
+  'Times New Roman': TINOS, 'Courier New': COUSINE,
+  Georgia: GEORGIA, 'Segoe UI': 'Selawik, Open Sans, Noto Sans', 'Segoe UI Light': 'Selawik Light, Selawik',
+  'Segoe UI Semilight': 'Selawik Semilight, Selawik Light, Selawik', 'Segoe UI Semibold': 'Selawik Semibold, Selawik',
+  'Segoe UI Black': 'Selawik',
+  'Segoe UI Historic': 'Selawik', 'Segoe UI Emoji': 'Apple Color Emoji, Noto Color Emoji',
+  'Segoe UI Symbol': 'Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, Apple Symbols',
+  'Apple Color Emoji': 'Segoe UI Emoji, Noto Color Emoji', 'Segoe Print': HAND, 'Segoe Script': 'Z003',
+  Aptos: 'Open Sans, Noto Sans, Segoe UI, Selawik', 'Aptos Display': 'Open Sans, Noto Sans, Segoe UI, Selawik',
+  'Aptos Light': 'Open Sans Light, Open Sans', 'Aptos SemiBold': 'Open Sans SemiBold, Open Sans',
+  'Aptos Narrow': `Aptos, ${NARROW}`, 'Aptos Serif': TINOS, 'Aptos Mono': `Source Code Pro, Consolas, ${COUSINE}`,
+  Verdana: 'DejaVu Sans, Bitstream Vera Sans, Tahoma', Tahoma: 'Tahoma, DejaVu Sans, Verdana',
+  'Microsoft Sans Serif': `${ARIMO}, Tahoma`, 'Trebuchet MS': 'Fira Sans, Open Sans', Candara: CARLITO, Corbel: 'Lato, Carlito',
+  Constantia: GEORGIA, 'Arial Black': 'Lato Black, Arial, Liberation Sans', Bahnschrift: 'DIN Alternate, Roboto',
+  Consolas: 'Inconsolata, Source Code Pro, Menlo, DejaVu Sans Mono', 'Lucida Console': 'DejaVu Sans Mono, Menlo, Monaco',
+  'Lucida Sans Typewriter': 'DejaVu Sans Mono, Menlo', 'Cascadia Code': 'Source Code Pro, Consolas, Menlo',
+  'Cascadia Mono': 'Source Code Pro, Consolas, Menlo', Menlo: 'DejaVu Sans Mono, Consolas', Monaco: 'DejaVu Sans Mono, Consolas',
+  'Comic Sans MS': HAND, 'Century Gothic': 'URW Gothic, Montserrat, Futura', 'Tw Cen MT': 'URW Gothic, Futura',
+  'Book Antiqua': 'P052, Palatino Linotype, Palatino', 'Palatino Linotype': 'P052, Palatino, Book Antiqua',
+  'Bookman Old Style': 'URW Bookman', 'Century Schoolbook': 'C059', Century: 'C059, Century Schoolbook',
+  'Monotype Corsiva': 'Z003, Apple Chancery', 'Agency FB': 'Agdasima', 'Baskerville Old Face': 'Bacasime Antique, Baskerville',
+  'Berlin Sans FB': 'Belanosima', 'Cooper Black': 'Caprasimo', 'Lucida Sans Unicode': 'Lunasima, Lucida Grande',
+  'Lucida Sans': 'Lunasima, Lucida Grande', 'Lucida Handwriting': 'Lumanosimo', 'Lucida Calligraphy': 'Lugrasimo',
+  'Lucida Bright': GEORGIA, 'Franklin Gothic Book': FRANKLIN, 'Franklin Gothic Medium': `Libre Franklin Medium, ${FRANKLIN}`,
+  'Franklin Gothic Demi': `Libre Franklin SemiBold, ${FRANKLIN}`, 'Franklin Gothic Medium Cond': NARROW,
+  'Gill Sans MT': 'Gill Sans, Lato', Optima: 'Lato', Rockwell: 'Caladea', Impact: 'Anton', Haettenschweiler: 'Anton, Impact',
+  Garamond: GARAMOND, 'Adobe Garamond Pro': GARAMOND, Perpetua: GARAMOND, 'Goudy Old Style': GARAMOND, 'Californian FB': GARAMOND,
+  Centaur: GARAMOND, 'Bell MT': GEORGIA, 'Bodoni MT': `Bodoni 72, ${GEORGIA}`, 'Bradley Hand ITC': HAND, 'Kristen ITC': HAND,
+  'Ink Free': HAND,
+  'Myriad Pro': 'Source Sans 3, Source Sans Pro', 'Source Sans Pro': 'Source Sans 3', 'Source Serif Pro': 'Source Serif 4',
+  'Minion Pro': 'Source Serif 4', 'Droid Sans': 'Open Sans, Noto Sans', 'Droid Serif': 'Noto Serif',
+  'Bitstream Vera Sans': 'DejaVu Sans', 'Bitstream Vera Serif': 'DejaVu Serif', 'Bitstream Vera Sans Mono': 'DejaVu Sans Mono',
+  'Linux Libertine': 'Linux Libertine G, Linux Libertine O', 'Linux Biolinum': 'Linux Biolinum G, Linux Biolinum O',
+  'Zapf Dingbats': 'D050000L', Symbol: 'OpenSymbol, Standard Symbols PS', Wingdings: 'OpenSymbol, Noto Sans Symbols2',
+  'Wingdings 2': 'OpenSymbol, Noto Sans Symbols2', 'Wingdings 3': 'OpenSymbol, Noto Sans Symbols2',
+  Webdings: 'OpenSymbol, Noto Sans Symbols2', StarSymbol: 'OpenSymbol',
+  SimSun: SONG, FangSong: `STFangsong, ${SONG}`, KaiTi: `Kaiti SC, STKaiti, ${SONG}`, STSong: SONG, SimHei: HEI,
+  'Microsoft YaHei': HEI, DengXian: HEI, 'PingFang SC': HEI, MingLiU: MING, PMingLiU: MING,
+  'DFKai-SB': `Kaiti TC, BiauKai, ${MING}`, 'Microsoft JhengHei': JHENG, 'PingFang TC': JHENG,
+  'MS Gothic': `IPAGothic, ${GOTHIC}`, 'MS PGothic': `IPAPGothic, ${GOTHIC}`, 'MS UI Gothic': `IPAPGothic, ${GOTHIC}`,
+  'MS Mincho': `IPAMincho, ${MINCHO}`, 'MS PMincho': `IPAPMincho, ${MINCHO}`, 'Yu Gothic': GOTHIC, 'Yu Gothic UI': GOTHIC,
+  'Yu Gothic Light': GOTHIC, 'Yu Mincho': MINCHO, Meiryo: GOTHIC, 'Meiryo UI': GOTHIC,
+  'Hiragino Kaku Gothic Pro': GOTHIC, 'Hiragino Mincho Pro': MINCHO, 'Malgun Gothic': GODIK, Gulim: GODIK, Dotum: GODIK,
+  Batang: MYEONGJO, Gungsuh: MYEONGJO,
+  'Traditional Arabic': `Amiri, ${NASKH}`, 'Arabic Typesetting': `Amiri, ${NASKH}`, 'Simplified Arabic': NASKH,
+  'Sakkal Majalla': NASKH, 'Arabic Transparent': ARIMO, 'Urdu Typesetting': `Noto Nastaliq Urdu, ${NASKH}`,
+  David: 'David CLM, David Libre, Noto Serif Hebrew', Miriam: 'Miriam CLM, Miriam Libre, Noto Sans Hebrew',
+  'Miriam Fixed': 'Miriam Mono CLM', FrankRuehl: 'Frank Ruehl CLM, Frank Ruhl Hofshi, Noto Serif Hebrew', Gisha: 'Noto Sans Hebrew',
+  Aharoni: 'Noto Sans Hebrew', Narkisim: 'Noto Serif Hebrew',
+  Mangal: DEVANAGARI, 'Nirmala UI': DEVANAGARI, Utsaah: DEVANAGARI, Kokila: `Noto Serif Devanagari, ${DEVANAGARI}`,
+  Aparajita: `Noto Serif Devanagari, ${DEVANAGARI}`, Vrinda: 'Noto Sans Bengali', Shruti: 'Noto Sans Gujarati',
+  Raavi: 'Noto Sans Gurmukhi', Tunga: 'Noto Sans Kannada', Kartika: 'Noto Sans Malayalam',
+  Kalinga: 'Noto Sans Oriya', Latha: 'Noto Sans Tamil', Gautami: 'Noto Sans Telugu', 'Iskoola Pota': 'Noto Sans Sinhala',
+  'Angsana New': `Noto Serif Thai, ${THAI}`, AngsanaUPC: `Noto Serif Thai, ${THAI}`, 'Browallia New': THAI, 'Cordia New': THAI,
+  CordiaUPC: THAI, 'TH Sarabun New': THAI, 'TH SarabunPSK': THAI, Leelawadee: THAI, 'Leelawadee UI': THAI,
+  DaunPenh: 'Noto Serif Khmer, Noto Sans Khmer', MoolBoran: 'Noto Serif Khmer, Noto Sans Khmer', 'Khmer UI': 'Noto Sans Khmer',
+  DokChampa: 'Noto Sans Lao', 'Lao UI': 'Noto Sans Lao', 'Myanmar Text': 'Noto Sans Myanmar',
+  'Microsoft Himalaya': 'Noto Serif Tibetan', Nyala: 'Noto Sans Ethiopic', Ebrima: 'Noto Sans Ethiopic',
+  Sylfaen: 'Noto Serif Georgian',
+  'Mongolian Baiti': 'Noto Sans Mongolian', 'MV Boli': 'Noto Sans Thaana', 'Estrangelo Edessa': 'Noto Sans Syriac',
+  Gadugi: 'Noto Sans Cherokee', 'Plantagenet Cherokee': 'Noto Sans Cherokee', Euphemia: 'Noto Sans Canadian Aboriginal',
+};
+const BY_NAME: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(TABLE).map(([name, others]) => [name.toLowerCase(), others.split(', ')]));
+
+const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
+  sans: `${ARIMO}, DejaVu Sans, Noto Sans, Roboto`.split(', '), serif: `${TINOS}, DejaVu Serif, Noto Serif`.split(', '),
+  mono: `${COUSINE}, DejaVu Sans Mono, Menlo, Consolas`.split(', '),
+  script: `Comic Neue, Comic Sans MS, Z003, ${ARIMO}`.split(', '),
+  symbol: 'OpenSymbol, Segoe UI Symbol, Noto Sans Symbols2, Apple Symbols, DejaVu Sans'.split(', '),
+};
+
+const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|book|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
+const MONO_NAMES = /mono|courier|console|consolas|code|typewriter|terminal|fixed/i,
+  SCRIPT_NAMES = /script|hand|brush|chancery|calligraph/i, SANS_NAMES = /sans|gothic|grotes/i;
+
+// The kind of a font that nobody knows, by its name.
+export function kindByName(name: string): FontKind {
+  if (MONO_NAMES.test(name)) return 'mono';
+  if (SANS_NAMES.test(name)) return 'sans';
+  if (SCRIPT_NAMES.test(name)) return 'script';
+  return SERIF_NAMES.test(name) ? 'serif' : 'sans';
+}
+
+// The kind by the ten numbers of PANOSE, which documents carry for this purpose. Undefined if they do not say.
+export function kindByPanose(panose: readonly number[]): FontKind | undefined {
+  const [family = 0, serif = 0, , proportion = 0] = panose;
+  if (family === 3) return 'script';
+  if (family === 5) return 'symbol';
+  if (family !== 2) return undefined;
+  if (proportion === 9) return 'mono';
+  return serif >= 11 && serif <= 15 ? 'sans' : serif >= 2 ? 'serif' : undefined;
+}
+
+// The usual name of a font that goes by several, in small letters.
+export const canonicalName = (family: string): string => {
+  const name = plain(family);
+  return (Object.hasOwn(SAME, name) ? SAME[name]! : name).toLowerCase();
+};
+
+// Names of vertical fonts have an @ before them, and some programs add the script behind.
+const plain = (family: string): string => family.trim().replace(/^@/, '').toLowerCase();
+
+// Families to try for one that a document names, the best first. The first is the font itself.
+export function candidates(family: string, { hints, substitutes }: SubstituteOptions = {}): string[] {
+  const name = plain(family), usual = canonicalName(family), hint = hints?.get(name), own = substitutes?.[name] ?? [];
+  const listed = BY_NAME.get(usual) ?? BY_NAME.get(name);
+  const kind = hint?.kind ?? (listed ? undefined : kindByName(family)), last = OF_KIND[kind ?? kindByName(listed?.join() ?? '')];
+  return [...new Set([family.trim().replace(/^@/, ''), ...own, ...(usual !== name ? [SAME[name]!] : []), ...(listed ?? []),
+    ...(hint?.alternatives ?? []), ...last])];
+}
+
+// `Fonts.resolve` for whoever can tell which families there are.
+export function resolver(isThere: (family: string) => boolean, options?: SubstituteOptions): Fonts['resolve'] {
+  const known = new Map<string, string>();
+  return (family) => {
+    let found = known.get(family);
+    if (found === undefined) known.set(family, (found = candidates(family, options).find(isThere) ?? family));
+    return found;
+  };
+}

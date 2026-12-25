@@ -1,0 +1,166 @@
+// The drawings of older files, w:pict and w:object, which are VML. What they are comes from core/ole/vml; where they stand
+// is in the style of the shape and in w10:wrap, as [MS-OI29500] and the files themselves have it. Shapes that have been
+// changed are written as DrawingML; objects go on being VML, for Word has nothing else for them.
+import type { Drawing } from '../../core/drawing/model.ts';
+import { VmlReader, writeVmlObject, type VmlDrawing } from '../../core/ole/vml/index.ts';
+import { length, truth } from '../../core/ole/vml/values.ts';
+import { resolveColor, toHex } from '../../core/color.ts';
+import { attribute, child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
+import { fromTwips } from '../../core/units.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
+import { drawingsIn } from '../walk.ts';
+import { words } from './codec.ts';
+import { digest, isUnchanged } from './unchanged.ts';
+import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
+
+type RelativeTo = AnchorPosition['relativeTo'];
+type Align = NonNullable<AnchorPosition['align']>;
+const ACROSS = words<RelativeTo>({
+  text: 'column', margin: 'margin', page: 'page', char: 'character', 'left-margin-area': 'leftMargin', 'right-margin-area': 'rightMargin', 'inner-margin-area': 'insideMargin',
+  'outer-margin-area': 'outsideMargin',
+});
+const DOWN = words<RelativeTo>({
+  text: 'paragraph', margin: 'margin', page: 'page', line: 'line', 'top-margin-area': 'topMargin', 'bottom-margin-area': 'bottomMargin', 'inner-margin-area': 'insideMargin',
+  'outer-margin-area': 'outsideMargin',
+});
+const ALIGNS = words<Align>({ left: 'left', center: 'center', right: 'right', top: 'top', bottom: 'bottom', inside: 'inside', outside: 'outside' });
+const WRAPS = words<Anchor['wrap']>({ none: 'none', square: 'square', tight: 'tight', through: 'through', topAndBottom: 'topAndBottom' });
+const SIDES = words<NonNullable<Anchor['wrapSide']>>({ both: 'both', left: 'left', right: 'right', largest: 'largest' });
+
+// What is behind the text has a z-index below zero; it is this much less than the same in DrawingML.
+const BEHIND = 503_316_480;
+const POLYGON = 21600;
+const THOUSANDTHS = 1000;
+const SIDE = 9; // points kept free at the left and right if nothing is said
+
+// ---- reading ----
+
+export class PictReader {
+  readonly #context: ReadContext;
+  readonly #types: ReadonlyMap<string, XmlElement>;
+  readonly #reader: VmlReader;
+
+  // One for each part.
+  constructor(context: ReadContext, types: ReadonlyMap<string, XmlElement>) {
+    this.#context = context;
+    this.#types = types;
+    this.#reader = new VmlReader(context);
+  }
+
+  // One for each of its shapes. None if there is nothing that can be shown.
+  read(element: XmlElement): InlineDrawing[] {
+    const types = [...elements(element, 'v:shapetype')], others = element.children.filter(isElement).filter(({ name }) => name === 'o:OLEObject' || name === 'w:control' || name === 'w:movie');
+    // Whatever becomes of the shapes before it, each has the types with it that it needs.
+    const whole = (shape: XmlElement): XmlElement => {
+      const own = new Set<XmlElement>();
+      for (const id of typesOf(shape)) {
+        const type = types.find((each) => attribute(each, 'id') === id) ?? this.#types.get(id);
+        if (type) own.add(type);
+      }
+      return { ...element, children: [...own, shape, ...others] };
+    };
+    const shapes = element.children.filter(isElement).filter((each) => each.name.startsWith('v:') && each.name !== 'v:shapetype');
+    return shapes.flatMap((shape): InlineDrawing[] => {
+      const pict = whole(shape), [found] = this.#reader.read(pict);
+      if (!found) return [];
+      const { drawing, rule } = found, anchor = rule ? undefined : anchorOf(found);
+      const embed: InlineDrawing = { type: 'drawing', drawing, ...(anchor && { anchor, margin: marginOf(found) }), ...(rule && { rule }) };
+      return [{ ...embed, vml: { xml: keepRaw(withoutTexts(pict), this.#context), of: digest(embed) } }];
+    });
+  }
+}
+
+function* typesOf(shape: XmlElement): Generator<string> {
+  const type = attribute(shape, 'type');
+  if (type?.startsWith('#')) yield type.slice(1);
+  for (const inner of elements(shape)) yield* typesOf(inner);
+}
+
+function anchorOf({ x, y, style, element }: VmlDrawing): Anchor | undefined {
+  if (style.get('position') !== 'absolute') return undefined;
+  const around = child(element, 'w10:wrap'), z = Number.parseInt(style.get('z-index') ?? '', 10) || 0, side = SIDES.read(attribute(around, 'side'));
+  const wrap = WRAPS.read(attribute(around, 'type')) ?? 'none', polygon = wrap === 'tight' || wrap === 'through' ? polygonOf(attribute(element, 'wrapcoords')) : undefined;
+  const position = (axis: 'horizontal' | 'vertical', relative: typeof ACROSS, anchored: string, edge: string, offset: number): AnchorPosition => {
+    const align = ALIGNS.read(style.get(`mso-position-${axis}`)), percent = Number(style.get(`mso-${edge}-percent`));
+    const relativeTo = relative.read(style.get(`mso-position-${axis}-relative`) ?? attribute(around, anchored) ?? 'text') ?? relative.read('text')!;
+    return { relativeTo, ...(align ? { align } : { offset, ...(percent && { percent: percent / THOUSANDTHS }) }) };
+  };
+  const size = (which: 'width' | 'height'): Anchor['width'] => {
+    const percent = Number(style.get(`mso-${which}-percent`));
+    return percent > 0 ? { relativeTo: (which === 'width' ? ACROSS : DOWN).read(style.get(`mso-${which}-relative`)) ?? 'page', percent: percent / THOUSANDTHS } : undefined;
+  };
+  const width = size('width'), height = size('height');
+  return {
+    x: position('horizontal', ACROSS, 'anchorx', 'left', x), y: position('vertical', DOWN, 'anchory', 'top', y),
+    wrap, ...(side && side !== 'both' && { wrapSide: side }), ...(polygon && { wrapPolygon: polygon }),
+    ...(z < 0 && { behind: true }), z: z < 0 ? Math.max(0, z + BEHIND) : z,
+    ...(truth(attribute(element, 'o:allowoverlap')) === false && { overlap: false }), ...(child(element, 'w10:anchorlock') && { locked: true }),
+    ...(truth(attribute(element, 'o:allowincell')) === false && { inCell: false }), ...(width && { width }), ...(height && { height }),
+  };
+}
+
+function marginOf({ style }: VmlDrawing): NonNullable<InlineDrawing['margin']> {
+  const at = (side: string, usual: number): number => length(style.get(`mso-wrap-distance-${side}`)) ?? usual;
+  return { top: at('top', 0), right: at('right', SIDE), bottom: at('bottom', 0), left: at('left', SIDE) };
+}
+
+function polygonOf(text: string | undefined): Anchor['wrapPolygon'] {
+  const values = (text ?? '').split(/[\s,]+/).filter(Boolean).map((value) => Number(value) / POLYGON);
+  if (values.length < 6 || values.some(Number.isNaN)) return undefined;
+  return Array.from({ length: values.length >> 1 }, (_, i) => [values[i * 2]!, values[i * 2 + 1]!] as const);
+}
+
+// ---- what is kept ----
+
+// Its texts are written anew each time, for they may have been edited, and have numbers in them that are given out again.
+const withoutTexts = (element: XmlElement): XmlElement =>
+  ({ ...element, children: element.name === 'w:txbxContent' ? [] : element.children.map((node) => (isElement(node) ? withoutTexts(node) : node)) });
+
+function withTexts(element: XmlElement, texts: Iterator<RichText>, context: WriteContext): XmlElement {
+  if (element.name === 'w:txbxContent') {
+    const { value, done } = texts.next();
+    return done ? element : context.textBox?.(value) ?? element;
+  }
+  return { ...element, children: element.children.map((node) => (isElement(node) ? withTexts(node, texts, context) : node)) };
+}
+
+function* textsIn(drawing: Drawing): Generator<RichText, undefined> {
+  for (const each of drawingsIn(drawing)) if (each.type === 'shape' && each.text) yield each.text;
+  return undefined;
+}
+
+// ---- writing ----
+
+// Undefined for what is to be written as DrawingML. `number` gives those of the objects in a part, from 1.
+export function writePict(embed: InlineDrawing, number: () => number, context: WriteContext): XmlElement | undefined {
+  const { drawing, anchor, margin, rule, vml } = embed;
+  if (vml && isUnchanged(embed, vml)) {
+    const [kept] = restoreRaw(vml.xml, context);
+    if (isElement(kept)) return withTexts(kept, textsIn(drawing), context);
+  }
+  if (rule) return xml('w:pict', null, writeRule(drawing, rule));
+  if (drawing.type !== 'object') return undefined;
+  const { width = 0, height = 0 } = drawing.frame ?? {}, content = writeVmlObject(drawing, number(), context);
+  return xml('w:object', { 'w:dxaOrig': fromTwips(width), 'w:dyaOrig': fromTwips(height) }, anchor ? content.map((element) => (element.name === 'v:shape' ? placed(element, anchor, margin) : element)) : content);
+}
+
+function writeRule({ frame, ...drawing }: Drawing, { percent, align }: NonNullable<InlineDrawing['rule']>): XmlElement {
+  const fill = 'fill' in drawing && drawing.fill?.type === 'solid' ? drawing.fill.color : undefined;
+  return xml('v:rect', {
+    style: `width:${percent === undefined ? frame?.width ?? 0 : 0}pt;height:${frame?.height ?? 1.5}pt`, 'o:hr': 't', 'o:hrstd': 't', 'o:hralign': align,
+    ...(percent !== undefined && percent !== 1 && { 'o:hrpct': Math.round(percent * THOUSANDTHS) }), fillcolor: fill ? `#${toHex(resolveColor(fill))}` : '#a0a0a0', stroked: 'f',
+  });
+}
+
+function placed(shape: XmlElement, { x, y, wrap, wrapSide, behind, z = 0, overlap, inCell }: Anchor, margin: InlineDrawing['margin']): XmlElement {
+  const position = (axis: string, relative: typeof ACROSS, { relativeTo, align }: AnchorPosition): string =>
+    `mso-position-${axis}:${ALIGNS.write(align) ?? 'absolute'};mso-position-${axis}-relative:${relative.write(relativeTo) ?? 'text'}`;
+  const distances = margin ? (['left', 'top', 'right', 'bottom'] as const).map((side) => `mso-wrap-distance-${side}:${margin[side]}pt`) : [];
+  const style = [
+    'position:absolute', `margin-left:${x.offset ?? 0}pt`, `margin-top:${y.offset ?? 0}pt`, shape.attributes['style'], `z-index:${behind ? z - BEHIND : z}`, ...distances,
+    position('horizontal', ACROSS, x), position('vertical', DOWN, y),
+  ].join(';');
+  const allowed = { ...(overlap === false && { 'o:allowoverlap': 'f' }), ...(inCell === false && { 'o:allowincell': 'f' }) };
+  return { ...shape, attributes: { ...shape.attributes, style, ...allowed }, children: [...shape.children, ...(wrap === 'none' ? [] : [xml('w10:wrap', { type: WRAPS.write(wrap), side: SIDES.write(wrapSide) })])] };
+}

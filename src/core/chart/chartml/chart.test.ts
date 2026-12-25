@@ -1,0 +1,129 @@
+// Charts in ChartML: what is read, that it is written the same, and what Office's versions differ in.
+import { describe, expect, test } from 'vitest';
+import type { Package } from '../../package/opc.ts';
+import { plainText } from '../../text/text.ts';
+import { chartOf, open, packed, written } from '../testing.ts';
+
+const numbers = (formula: string, ...values: number[]): string =>
+  `<c:numRef><c:f>${formula}</c:f><c:numCache><c:formatCode>0.0</c:formatCode><c:ptCount val="${values.length}"/>${values.map((value, i) => `<c:pt idx="${i}"><c:v>${value}</c:v></c:pt>`).join('')}</c:numCache></c:numRef>`;
+const strings = (formula: string, ...values: string[]): string =>
+  `<c:strRef><c:f>${formula}</c:f><c:strCache><c:ptCount val="${values.length}"/>${values.map((value, i) => `<c:pt idx="${i}"><c:v>${value}</c:v></c:pt>`).join('')}</c:strCache></c:strRef>`;
+const SERIES = `<c:ser><c:idx val="3"/><c:order val="0"/><c:tx>${strings('Sheet1!$B$1', 'Sales')}</c:tx><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`
+  + `<c:cat>${strings('Sheet1!$A$2:$A$3', 'North', 'South')}</c:cat><c:val>${numbers('Sheet1!$B$2:$B$3', 1.5, 2)}</c:val></c:ser>`;
+const AXES = '<c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="20"/><c:crosses val="autoZero"/></c:catAx>'
+  + '<c:valAx><c:axId val="20"/><c:scaling><c:logBase val="10"/><c:orientation val="maxMin"/><c:max val="1000"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>'
+  + '<c:numFmt formatCode="0%" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:crossAx val="10"/><c:crossesAt val="5"/><c:crossBetween val="midCat"/><c:majorUnit val="50"/>'
+  + '<c:dispUnits><c:builtInUnit val="thousands"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>';
+const bars = (more = '', inner = SERIES): string => `<c:plotArea><c:layout/><c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:varyColors val="0"/>${inner}${more}<c:gapWidth val="50"/><c:overlap val="100"/><c:axId val="10"/><c:axId val="20"/></c:barChart>${AXES}</c:plotArea>`;
+
+const both = (xml: string, more?: (pack: Package, part: string) => void) => {
+  const first = open(packed(xml, more)), second = written(first);
+  expect({ ...second.chart, parts: undefined, workbook: undefined }).toEqual({ ...first.chart, parts: undefined, workbook: undefined });
+  return { ...second, chart: first.chart, again: second.chart };
+};
+
+describe('what is read', () => {
+  const chart = chartOf(`<c:autoTitleDeleted val="1"/>${bars()}<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/>`);
+
+  test('a plot, and series that name it', () => {
+    expect(chart.plots).toMatchObject([{ type: 'bar', horizontal: true, grouping: 'stacked', gapWidth: 50, overlap: 100 }]);
+    expect(chart.plots[0]!.axes).toEqual(chart.axes.map(({ id }) => id));
+    expect(chart.series).toMatchObject([{
+      plot: chart.plots[0]!.id, index: 3, fill: { type: 'solid', color: { rgb: 'FF0000' } },
+      name: { formula: 'Sheet1!$B$1', values: ['Sales'] }, categories: { formula: 'Sheet1!$A$2:$A$3', values: ['North', 'South'] },
+      values: { formula: 'Sheet1!$B$2:$B$3', values: [1.5, 2], format: '0.0' },
+    }]);
+  });
+
+  test('axes', () => {
+    const [categories, values] = chart.axes as [typeof chart.axes[0], typeof chart.axes[0]];
+    expect(categories).toMatchObject({ type: 'category', position: 'bottom', crosses: values.id });
+    expect(values).toMatchObject({
+      type: 'value', position: 'left', logBase: 10, reversed: true, max: 1000, majorGridlines: {}, format: '0%', majorTicks: 'outside', minorTicks: 'none', labels: 'low',
+      crossesAt: 5, crosses: categories.id, majorUnit: 50, displayUnits: { unit: 'thousands', label: {} },
+    });
+    expect(values.betweenCategories).toBeFalsy();
+  });
+
+  test('the rest', () => expect(chart).toMatchObject({ noAutoTitle: true, legend: { position: 'bottom' }, blanks: 'gap' }));
+
+  test('missing values have their place', () => {
+    const cached = SERIES.replace('<c:pt idx="0"><c:v>1.5</c:v></c:pt>', '');
+    expect(chartOf(bars('', cached)).series[0]!.values!.values).toEqual([null, 2]);
+  });
+
+  test('categories in groups, the inner ones first', () => {
+    const level = (...points: [number, string][]): string => `<c:lvl>${points.map(([i, text]) => `<c:pt idx="${i}"><c:v>${text}</c:v></c:pt>`).join('')}</c:lvl>`;
+    const groups = `<c:multiLvlStrRef><c:f>S!$A$2:$B$4</c:f><c:multiLvlStrCache><c:ptCount val="3"/>${level([0, 'a'], [1, 'b'], [2, 'c'])}${level([0, 'X'], [2, 'Y'])}</c:multiLvlStrCache></c:multiLvlStrRef>`;
+    const found = both(`<c:chartSpace><c:chart>${bars('', SERIES.replace(/<c:cat>.*<\/c:cat>/, `<c:cat>${groups}</c:cat>`))}</c:chart></c:chartSpace>`);
+    expect(found.chart.series[0]!.categories).toMatchObject({ values: ['a', 'b', 'c'], levels: [['X', null, 'Y']] });
+  });
+});
+
+describe('what is left out', () => {
+  const xml = `<c:chartSpace><c:chart>${bars()}<c:legend/></c:chart></c:chartSpace>`;
+  const by = (version: string) => open(packed(xml, (pack) => {
+    pack.relate('', 'extended-properties', '/docProps/app.xml');
+    pack.set('/docProps/app.xml', 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
+      `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><AppVersion>${version}</AppVersion></Properties>`);
+  })).chart;
+
+  test('is on, and as the schema says', () => {
+    const chart = by('16.0300');
+    expect(chart).toMatchObject({ noAutoTitle: true, legend: { overlay: true } });
+    expect([chart.blanks, chart.axes[0]!.majorTicks]).toEqual([undefined, undefined]);
+  });
+  test('is off for Office 2007, which has its own ideas of the rest, too', () => {
+    const chart = by('12.0000');
+    expect([chart.noAutoTitle, chart.legend!.overlay]).toEqual([undefined, undefined]);
+    expect(chart).toMatchObject({ blanks: 'gap', axes: [{ majorTicks: 'outside' }, { majorTicks: 'outside' }] });
+  });
+});
+
+describe('written the same', () => {
+  test('labels of points, trendlines and error bars', () => {
+    const flags = ['LegendKey', 'Val', 'CatName', 'SerName', 'Percent', 'BubbleSize'].map((name) => `<c:show${name} val="${name === 'Val' ? 1 : 0}"/>`).join('');
+    const more = '<c:dLbls><c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:x val="0.1"/><c:y val="-0.05"/></c:manualLayout></c:layout><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Mine</a:t></a:r></a:p></c:rich></c:tx>'
+      + `${flags}</c:dLbl><c:numFmt formatCode="0.00" sourceLinked="0"/><c:dLblPos val="inEnd"/>${flags}</c:dLbls>`
+      + '<c:trendline><c:name>T</c:name><c:trendlineType val="poly"/><c:order val="3"/><c:forward val="0.5"/><c:dispRSqr val="1"/><c:dispEq val="0"/></c:trendline>'
+      + '<c:errBars><c:errBarType val="plus"/><c:errValType val="percentage"/><c:noEndCap val="1"/><c:val val="10"/></c:errBars>';
+    const { chart, xml } = both(`<c:chartSpace><c:chart>${bars('', SERIES.replace('<c:cat>', `${more}<c:cat>`))}</c:chart></c:chartSpace>`), [only] = chart.series;
+    expect(only).toMatchObject({
+      labels: { showValue: true, format: '0.00', position: 'insideEnd', points: { 1: { layout: { x: 0.1, y: -0.05 } } } },
+      trendlines: [{ type: 'polynomial', name: 'T', order: 3, forward: 0.5, showRSquared: true }], errorBars: [{ type: 'plus', amount: 'percentage', value: 10, noEndCap: true }],
+    });
+    expect(plainText(only!.labels!.points![1]!.text!)).toBe('Mine');
+    expect(xml.indexOf('<c:dLbls>')).toBeLessThan(xml.indexOf('<c:trendline>')); // the schema has an order
+    expect(xml.indexOf('<c:errBars>')).toBeLessThan(xml.indexOf('<c:cat>'));
+  });
+
+  test('extensions that are not known', () => {
+    const { xml } = both(`<c:chartSpace><c:chart>${bars('', SERIES.replace('</c:ser>', '<c:extLst><c:ext uri="{X}"><c16:uniqueId val="{1}"/></c:ext></c:extLst></c:ser>'))}</c:chart></c:chartSpace>`);
+    expect(xml).toContain('uri="{X}"');
+  });
+
+  test('a series that was filtered out', () => {
+    const hidden = `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:filteredBarSeries><c15:ser>${SERIES.slice(7, -8).replace('<c:idx val="3"/><c:order val="0"/>', '<c:idx val="4"/><c:order val="1"/>')}</c15:ser></c15:filteredBarSeries></c:ext></c:extLst>`;
+    const { chart } = both(`<c:chartSpace><c:chart>${bars().replace('</c:barChart>', `${hidden}</c:barChart>`)}</c:chart></c:chartSpace>`);
+    expect(chart.series.map(({ index, hidden: out }) => [index, out ?? false])).toEqual([[3, false], [4, true]]);
+  });
+
+  test('shapes on the chart, its styles and its workbook', () => {
+    const shape = '<c:userShapes xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:cdr="http://schemas.openxmlformats.org/drawingml/2006/chartDrawing">'
+      + '<cdr:relSizeAnchor><cdr:from><cdr:x>0.25</cdr:x><cdr:y>0.5</cdr:y></cdr:from><cdr:to><cdr:x>0.75</cdr:x><cdr:y>1</cdr:y></cdr:to><cdr:sp><cdr:nvSpPr><cdr:cNvPr id="2" name="Box"/><cdr:cNvSpPr/></cdr:nvSpPr>'
+      + '<cdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></cdr:spPr></cdr:sp></cdr:relSizeAnchor></c:userShapes>';
+    const { chart, pack } = both(`<c:chartSpace><c:chart>${bars()}</c:chart><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData><c:userShapes r:id="rId2"/></c:chartSpace>`, (target, part) => {
+      target.set('/xl/embeddings/book.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Uint8Array([80, 75]));
+      target.set('/xl/drawings/drawing1.xml', 'application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml', shape);
+      target.set('/xl/charts/style1.xml', 'application/vnd.ms-office.chartstyle+xml', '<cs:chartStyle xmlns:cs="http://schemas.microsoft.com/office/drawing/2012/chartStyle" id="201"/>');
+      target.relate(part, 'package', '/xl/embeddings/book.xlsx', { id: 'rId1' });
+      target.relate(part, 'chartUserShapes', '/xl/drawings/drawing1.xml', { id: 'rId2' });
+      target.relate(part, 'chartStyle', '/xl/charts/style1.xml', { id: 'rId3', uri: 'http://schemas.microsoft.com/office/2011/relationships/chartStyle' });
+    });
+    expect(chart).toMatchObject({ shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { type: 'shape', name: 'Box' } }] });
+    expect(chart.workbook?.media).toBeDefined();
+    expect(chart.parts?.style).toBeDefined();
+    expect(chart.styleSheet).toBeUndefined();
+    expect(pack.names.filter((name) => /style|embeddings|drawings/.test(name))).toHaveLength(3);
+  });
+});

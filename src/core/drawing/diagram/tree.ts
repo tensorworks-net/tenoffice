@@ -1,0 +1,118 @@
+// Hierarchies: hierRoot puts a box and the groups of those below it together, hierChild the boxes of one group. Every
+// tree is laid out at the size its constraints say, around its own root, and the whole is made smaller to fit.
+import type { Box } from './boxes.ts';
+import { valueOf } from './constraints.ts';
+import { bounds, shrink, type Overflow } from './place.ts';
+
+export const isTree = ({ algorithm }: Box): boolean => algorithm === 'hierRoot' || algorithm === 'hierChild';
+const isLine = ({ algorithm }: Box): boolean => algorithm === 'conn';
+
+// The boxes of a tree that have a size: those that are neither groups nor lines. Placed in the coordinates of `box`.
+interface Tree {
+  readonly boxes: readonly Box[];
+  readonly root?: Box;                     // the one that lines lead to
+  readonly stem?: number;                  // where the line down to a group is, if not in the middle of its boxes
+}
+
+export function placeTree(box: Box): Overflow {
+  const { boxes } = lay(box);
+  if (!boxes.length) return 1;
+  const { left, top, right, bottom } = bounds(boxes), fits = Math.min(1, box.width / (right - left), box.height / (bottom - top));
+  const x = (box.width - (right - left) * fits) / 2, y = (box.height - (bottom - top) * fits) / 2;
+  for (const one of boxes) {
+    [one.x, one.y] = [(one.x - left) * fits + x, (one.y - top) * fits + y];
+    shrink(one, fits);
+  }
+  settle(box, 0, 0);
+  return fits;
+}
+
+// Groups are where the boxes in them are: from the coordinates of the whole to those of the group around each.
+function settle(box: Box, x: number, y: number): void {
+  for (const one of box.children) {
+    if (isTree(one)) {
+      Object.assign(one, { x: 0, y: 0, width: box.width, height: box.height });
+      settle(one, x, y);
+    } else { one.x -= x; one.y -= y; }
+  }
+}
+
+const lay = (box: Box): Tree => (box.algorithm === 'hierRoot' ? rooted(box) : box.algorithm === 'hierChild' ? grouped(box) : { boxes: [box], root: box });
+const move = (boxes: readonly Box[], x: number, y: number): void => { for (const one of boxes) { one.x += x; one.y += y; } };
+const distance = (box: Box, type: string): number => valueOf(box, type) ?? 0;
+
+// ---- a box and what is below it ----
+
+function rooted(box: Box): Tree {
+  const { hierAlign = 'tCtrCh' } = box.parameters, [side = 't', way = 'CtrCh'] = [hierAlign[0], hierAlign.slice(1)], across = side === 't' || side === 'b';
+  const root = box.children.find((one) => !isTree(one) && !isLine(one));
+  const groups = box.children.filter(isTree).map(lay).filter(({ boxes }) => boxes.length);
+  if (!root) return { boxes: groups.flatMap(({ boxes }) => boxes) };
+  root.x = 0; root.y = 0;
+  const gap = distance(box, 'sp'), placed: Box[] = [root];
+  // The last group is next to the root: those are the assistants.
+  for (const { boxes, stem } of [...groups].reverse()) {
+    const all = bounds(placed), own = bounds(boxes), heads = way.endsWith('Des') ? own : bounds(headsOf(boxes, box));
+    const middle = (from: number, to: number): number => (from + to) / 2, offset = distance(box, 'alignOff');
+    if (across) {
+      const x = way === 'L' ? root.width * offset - own.left : way === 'R' ? root.width * (1 - offset) - own.right : root.width / 2 - (stem ?? middle(heads.left, heads.right));
+      move(boxes, x, side === 't' ? all.bottom + gap - own.top : all.top - gap - own.bottom);
+    } else {
+      const y = way === 'T' ? root.height * offset - own.top : way === 'B' ? root.height * (1 - offset) - own.bottom : root.height / 2 - middle(heads.top, heads.bottom);
+      move(boxes, side === 'l' ? all.right + gap - own.left : all.left - gap - own.right, y);
+    }
+    placed.push(...boxes);
+  }
+  return { boxes: placed, root };
+}
+
+// The roots of the trees right below.
+const headsOf = (boxes: readonly Box[], around: Box): readonly Box[] => {
+  const heads = boxes.filter((one) => one.parent?.algorithm === 'hierRoot' ? one.parent.parent?.parent === around : one.parent?.parent === around);
+  return heads.length ? heads : boxes;
+};
+
+// ---- those of one group ----
+
+function grouped(box: Box): Tree {
+  const { linDir = 'fromL', secLinDir, chAlign = linDir === 'fromT' || linDir === 'fromB' ? 'l' : 't' } = box.parameters;
+  const trees = box.children.filter((one) => !isLine(one)).map(lay).filter(({ boxes }) => boxes.length), apart = distance(box, 'sibSp');
+  if (secLinDir && secLinDir !== 'none') return pairs(trees, apart, linDir === 'fromR');
+  const down = linDir === 'fromT' || linDir === 'fromB', back = linDir === 'fromR' || linDir === 'fromB', placed: Box[] = [];
+  for (const { boxes, root } of trees) {
+    const own = bounds(root ? [root] : boxes);
+    // Level with each other by their roots.
+    if (down) move(boxes, chAlign === 'r' ? -own.right : chAlign === 'ctr' ? -(own.left + own.right) / 2 : -own.left, 0);
+    else move(boxes, 0, chAlign === 'b' ? -own.bottom : chAlign === 'ctr' ? -(own.top + own.bottom) / 2 : -own.top);
+    if (placed.length) {
+      const by = clearance(placed, boxes, apart, down, back);
+      move(boxes, down ? 0 : by, down ? by : 0);
+    }
+    placed.push(...boxes);
+  }
+  return { boxes: placed };
+}
+
+// How far a tree has to go to keep its distance from all that is beside it already.
+function clearance(placed: readonly Box[], boxes: readonly Box[], apart: number, down: boolean, back: boolean): number {
+  const side = (one: Box): readonly [from: number, to: number] => (down ? [one.y, one.y + one.height] : [one.x, one.x + one.width]);
+  const [ends, starts] = [placed.map(side), boxes.map(side)];
+  return back ? Math.min(...ends.map(([from]) => from)) - apart - Math.max(...starts.map(([, to]) => to)) : Math.max(...ends.map(([, to]) => to)) + apart - Math.min(...starts.map(([from]) => from));
+}
+
+// Two columns, one on each side of the line down from the root: assistants, and children that hang on both sides.
+function pairs(trees: readonly Tree[], apart: number, mirrored: boolean): Tree {
+  const placed: Box[] = [];
+  let top = 0;
+  for (let i = 0; i < trees.length; i += 2) {
+    let bottom = top;
+    trees.slice(i, i + 2).forEach(({ boxes }, second) => {
+      const own = bounds(boxes), left = (second === 0) !== mirrored;
+      move(boxes, left ? -apart / 2 - own.right : apart / 2 - own.left, top - own.top);
+      bottom = Math.max(bottom, top + own.bottom - own.top);
+      placed.push(...boxes);
+    });
+    top = bottom + apart;
+  }
+  return { boxes: placed, stem: 0 };
+}

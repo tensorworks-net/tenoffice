@@ -1,0 +1,102 @@
+# Showing sheets
+
+`src/sheets/layout`. Measured against ECMA-376 part 1 §18 for what files can say, against Excel's behavior as it is known for how it
+looks, and against LibreOffice's pages (`tools/compare/run.ts sheets`). `test/sheets-rendering.corpus.ts` shows, scrolls, probes and prints
+the sheets of the corpus.
+
+## Where Excel and LibreOffice differ, and this follows Excel
+
+A comparison with LibreOffice's pages finds these again and again. They are meant to be so.
+
+- **Column widths on paper.** Excel counts widths in digits of the default font on the screen, whole pixels, and prints the same number of
+  digits in the font's true width: a default column in Calibri 11 is 0.71 in on paper. LibreOffice prints the width of the screen, 0.67 in
+- **Row heights in the file** hold even if `customHeight` is not set. LibreOffice measures such rows again
+- **A sheet without `defaultRowHeight`** has rows as high as its default font needs. LibreOffice takes 12.8 pt
+- **`showZeros="0"`** holds in print too; **`applyFill`, `applyAlignment`…** say nothing about whether the cell's own format counts
+- **Orientation** holds even with `usePrinterDefaults`
+- **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
+- **Manual page breaks** do not count when a sheet is fitted to pages
+
+## Geometry (`axis.ts`, `geometry.ts`, `sizes.ts`, `heights.ts`)
+
+- [x] Places of a million rows by index or by coordinate in logarithmic time; only stretches that differ take memory
+- [x] Hidden rows and columns, heights of zero, `zeroHeight`, default and custom sizes, `baseColWidth`
+- [x] Widths in characters ↔ pixels ↔ points, by the widest digit of the default font
+- [x] Automatic row heights: wrapped and rich text, large fonts, turned and stacked text. Measured when rows come into sight, kept over edits
+- [~] A row far down that nobody has seen counts as an ordinary one, so the scroll bar may still move a little when it is reached
+- [x] AutoFit of rows and columns. Merged cells do not count, as in Excel
+- [x] Sheets from right to left; columns twice as wide while formulas are shown
+- [x] Zoom: scenes are in points of the sheet, and `pixel` keeps lines sharp at any size of a pixel
+- [ ] Phonetic text (furigana) above cells: neither shown nor counted in heights
+
+## Cells (`cells.ts`, `matrix.ts`, `cell-*.ts`, `place.ts`, `line.ts`, `block.ts`)
+
+- [x] Number formats: text, colors, `*` fill, `_` room, `#####` where a number does not fit, General with as many digits as there is room for
+- [x] Values from a `Calculation` or from the file; formulas instead of results; hidden zeros
+- [x] Horizontal: general, left, center, right, fill, justify, distributed (also its last line), center across selection; indents
+- [x] Vertical: top, center, bottom, justify, distributed
+- [x] Wrapping, line breaks, shrink to fit, rich text, reading order, text from right to left
+- [x] Text over empty neighbors on both sides, also from cells that are out of sight (up to 64 columns away)
+- [x] Turned text with slanted fills and borders, also from cells beside what is painted; upright letters below each other
+- [~] Text turned by other angles than 90° that is wrapped: in as many lines as fit the row's height, which can differ from Excel's breaks
+- [x] Fonts: bold, italic, underlines incl. those of accounting, strike, super- and subscript, theme and indexed colors, palettes
+- [-] Outline and shadow of letters: Excel shows them only on the Mac
+- [x] Fills: solid, the 17 patterns, linear and path gradients. Patterns go on from cell to cell
+- [x] Borders: 13 styles, both diagonals, which of two neighbors has its way, corners, doubles that open into each other
+- [~] Precedence of borders: the heavier style, and of two alike that of the cell on the left or above. Excel changes both cells when one is
+  formatted, so that a file seldom has two different ones
+- [x] Merged cells, also where only some of them are in sight
+- [x] Lines of the grid with their color; not under text, fills and in merged cells
+- [x] Table styles: 60 built-in ones as data, custom ones, sizes of stripes, stripes that pass over hidden rows, borders inside and around parts
+- [x] Pivot table styles: 84 built-in ones, custom ones; headings, subheadings, subtotals, grand totals, stripes, filters above
+- [~] Pivot tables whose definition is missing or damaged have only a heading and a body
+- [x] Built-in cell styles come from the file; the usual style lies under tables, the cell's own format over them
+- [x] Checkboxes in cells. The readers do not set `checkbox` yet
+- [ ] Pictures in cells (`IMAGE()`, "Place in Cell"), data types with icons: `#VALUE!` or the text
+
+## Conditional formats (`conditions/`)
+
+- [x] Order, stop, several that hold together; ranges of several parts; formulas from the first cell
+- [x] Comparisons, text, dates, blanks, errors, duplicates and unique, top and bottom, average and deviations, formulas
+- [x] Scales of two and three colors; all kinds of thresholds
+- [x] Bars: gradient and solid, borders, negative colors, the axis at zero or in the middle, direction, only the bar
+- [x] All 20 sets of icons as vectors, custom sets, reversed, only the icon
+- [x] What a rule must know about its range is found once and kept while its values stay
+- [~] Weeks begin on Sunday, whatever the locale
+
+## In and over cells (`marks.ts`, `extras.ts`, `sparklines.ts`, `notes.ts`, `overlay.ts`, `drawings.ts`)
+
+- [x] Sparklines: line, column, win/loss; markers, axis, colors, limits of their own or of the group, gaps, dates, hidden cells
+- [~] Columns along an axis of dates are drawn with equal steps; lines are not
+- [x] Marks of notes and conversations, mistakes (errors, numbers as text, formulas unlike their neighbors), what is to be ignored
+- [~] Excel knows more kinds of mistakes (years of two digits, formulas that leave out cells beside them, unprotected formulas…)
+- [x] Filter buttons with their states, of sheets, tables and pivot tables; the arrow of a list; the line around spilled cells
+- [x] Notes that always show, and any note on demand, with the line to its cell
+- [x] The picture behind a sheet
+- [x] Pictures, shapes, charts and groups by all three kinds of anchors, turned ones; painted once while nothing about them changes
+- [x] Charts with the values that are in the cells now, without hidden rows; names, several ranges, titles and labels out of cells
+- [~] Charts of other workbooks and of formulas that are not plain ranges keep the values of the file
+- [ ] Slicers and timelines: nothing is painted. The model keeps their XML
+
+## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)
+
+- [x] Frozen panes, split ones, both from right to left as well; where to scroll for a cell; scrolling by points
+- [x] Tiles of 32 rows by 8 columns that keep their very scene while nothing in them changes, so that a picture of them can be kept
+- [x] Headings with their states, outline symbols and buttons of the levels, all as scenes of their own
+- [x] What is at a point: cell, link, note, filter button, list, checkbox, fill handle, edge of the selection, drawing, heading, the line
+  between two, corner, outline, level, divider
+- [x] The parts of a range in each pane, with the edges that can be seen
+- [x] Ctrl+arrow, the region around a cell, the last cell, Tab and Enter in a selection, ranges grown to whole merged cells
+- [x] Tooltips of links, filters and drawings; sizes while a heading is dragged
+
+## On paper (`print/`)
+
+- [x] Paper by number or size, orientation, margins, scale, fit to pages, breaks, print areas, repeated rows and columns, order, centering
+- [x] Headings, grid lines, black and white, draft, errors as something else, first page number
+- [x] Headers and footers: all codes, fonts, colors, first and even pages, scaled or not, aligned with the margins or not
+- [~] Pictures in them (`&G`): laid out if the model has them, which no reader fills yet
+- [~] `&Z` gives nothing: the environment knows a name, but no path
+- [x] Notes at the end of the sheet, or where they show
+- [x] Sheets that are charts; links in PDF
+- [-] Dialog and macro sheets are not printed
+- [x] Without a print area: up to the last cell that shows something, also what text and drawings reach. Pages without anything are left out

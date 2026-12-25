@@ -22,8 +22,9 @@ const POWERS: Readonly<Record<string, number>> = {
 const PREFIX = /^(?:_xl(?:fn|ws|udf|dudf|pm|op|eta)\.)+/i;
 
 export function parse(formula: string, options?: TokenizeOptions): Node {
-  return new Parser(tokenize(formula.startsWith('=') ? formula.slice(1) : formula, options)).all();
+  return parseTokens(tokenize(formula.startsWith('=') ? formula.slice(1) : formula, options));
 }
+export const parseTokens = (tokens: readonly Token[]): Node => new Parser(tokens).all();
 
 export function tryParse(formula: string, options?: TokenizeOptions): Node | undefined {
   try {
@@ -209,7 +210,7 @@ function numberNode(text: string): Node {
 }
 
 function errorNode(text: string): Node {
-  const code = text.match(/#[A-Z/_]+[!?]?/i)![0].toUpperCase() as ErrorCode;
+  const code = text.match(/#[A-Z/_0]+[!?]?/i)![0].toUpperCase() as ErrorCode;
   return code === text ? { type: 'error', value: code } : { type: 'error', value: code, text };
 }
 

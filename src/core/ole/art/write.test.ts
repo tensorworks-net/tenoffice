@@ -1,0 +1,128 @@
+import { expect, test } from 'vitest';
+import type { Drawing, Shape } from '../../drawing/model.ts';
+import { paragraph, richText, run } from '../../text/text.ts';
+import { fromEmu } from '../../units.ts';
+import { bytes, concat, findRecord, recordAt, records, writeRecord } from '../records.ts';
+import { ArtPictures, ArtPictureStore, patternBits } from './blips.ts';
+import { bitsOfPattern, patternBitmap, presetOfPattern } from './patterns.ts';
+import { readDrawings, type ArtHost } from './read.ts';
+import { readShape, readShapes } from './shapes.ts';
+import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
+import { PATTERNS } from '../../drawing/paint/patterns.ts';
+import type { Media } from '../../document/document.ts';
+
+const THEME = ['bg1', 'tx1', 'accent1'] as const;
+const PNG = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 16, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
+const BMP: Media = { type: 'image/bmp', data: patternBitmap('zigZag') };
+const EMF = concat([bytes('u4', 1, 108, 0, 0, 95, 95, 0, 0, 2540, 2540, 0x464d4520), new Uint8Array(64)]);
+const media: Record<string, Media> = { 'image1.png': { type: 'image/png', data: PNG }, 'image2.bmp': BMP, 'image3.emf': { type: 'image/x-emf', data: EMF } };
+
+// Written with anchors in EMU, and read again.
+function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & { readonly separate?: boolean; readonly plain?: boolean } = {}): { readonly drawings: Drawing[]; readonly media: Record<string, Media> } {
+  const host: ArtWriteHost = {
+    pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: {},
+    scheme: (color) => { const index = 'theme' in color ? THEME.indexOf(color.theme as 'bg1') : -1; return index < 0 ? undefined : index; },
+    records: (_, { x, y, width, height }, child) => (child ? [] : [writeRecord(0xf010, bytes('i4', ...[x, y, width, height].map(fromEmu)))]), ...options,
+  };
+  const { container } = writeDrawings(drawings, host), group = writeGroupContainer(host, { ...(options.separate && { picturesAt: 100 }) });
+  const pictures = new ArtPictures(recordAt(group.container, 0), options.separate ? concat([new Uint8Array(100), group.pictures]) : undefined);
+  const reader: ArtHost = {
+    pictures, scheme: (index) => ({ theme: THEME[index]! }), plain: options.plain ?? true,
+    box: ({ host: [anchor] }) => {
+      const view = anchor && new DataView(anchor.data.buffer, anchor.data.byteOffset), [x, y, width, height] = [0, 4, 8, 12].map((at) => (view?.getInt32(at, true) ?? 0) / 12700) as [number, number, number, number];
+      return { x, y, width, height };
+    },
+  };
+  return { drawings: readDrawings(readShapes(container), reader), media: pictures.media };
+}
+
+const FRAME = { x: 10, y: 20, width: 200, height: 100 };
+const full: Shape = {
+  type: 'shape', id: '1025', name: 'One', description: 'Alt', frame: { ...FRAME, rotation: 80, flipH: true }, geometry: { preset: 'roundRect', adjust: { adj: 30000 } },
+  fill: { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 0.5, color: { rgb: '00FF00' } }, { at: 1, color: { theme: 'accent1' } }], angle: 45, scaled: true },
+  line: { fill: { type: 'solid', color: { theme: 'tx1' } }, width: 2.25, dash: 'lgDash', cap: 'square', join: 'bevel', compound: 'double', tail: { type: 'triangle', width: 'large', length: 'small' } },
+  effects: { outerShadow: { color: { rgb: '808080', changes: [['alpha', 0.5]] }, blur: 4, distance: 5, direction: 45, align: 'tl', rotateWithShape: false } },
+  body: { insetLeft: 1, insetTop: 2, insetRight: 3, insetBottom: 4, anchor: 'center', wrap: false, direction: 'rotated270', fit: { type: 'shape' } }, blackWhite: 'gray', locks: ['aspect', 'text'],
+};
+
+test('a shape is read as it was written', () => {
+  expect(again([full]).drawings).toEqual([full]);
+});
+
+test('theme colors that are darker or lighter keep their theme', () => {
+  const color = { theme: 'accent1', changes: [['gamma', 0], ['shade', 0.6], ['invGamma', 0]] } as const;
+  expect(again([{ ...full, fill: { type: 'solid', color } }]).drawings[0]).toMatchObject({ fill: { type: 'solid', color } });
+});
+
+test('groups in groups keep where everything is', () => {
+  const child = (id: string, x: number): Shape => ({ type: 'shape', id, frame: { x, y: 0, width: 50, height: 25 }, geometry: { preset: 'ellipse' }, fill: { type: 'none' }, line: { fill: { type: 'none' } } });
+  const inner = { type: 'group', id: '1026', frame: { x: 0, y: 0, width: 100, height: 50 }, inner: { x: 0, y: 0, width: 200, height: 100 }, children: [child('1027', 0), child('1028', 150)] } as const;
+  const [found] = again([{ type: 'group', id: '1025', frame: FRAME, inner: { x: 0, y: 0, width: 100, height: 50 }, children: [inner] }]).drawings;
+  expect(found).toMatchObject({ frame: FRAME, children: [{ frame: { x: 10, y: 20, width: 200, height: 100 }, children: [{ frame: { x: 10, y: 20, width: 50, height: 25 } }, { frame: { x: 160, y: 20 } }] }] });
+});
+
+test.each([false, true])('pictures of every kind, beside the shapes or in a stream of their own (%s)', (separate) => {
+  const pictures = Object.keys(media).map((id, i): Drawing => ({ type: 'picture', id: `${1025 + i}`, frame: FRAME, image: { type: 'image', media: id, crop: { left: 0.25, top: 0, right: 0, bottom: 0.5 } } }));
+  const found = again([...pictures, { ...pictures[0]!, id: '1030' }], { separate });
+  expect(Object.values(found.media).map(({ type, data }) => [type, Array.from(data)])).toEqual(Object.values(media).map(({ type, data }) => [type, Array.from(data)]));
+  expect(found.drawings.map((drawing) => drawing.type === 'picture' && drawing.image.media)).toEqual(['image1.png', 'image2.bmp', 'image3.emf', 'image1.png']);
+  expect(found.drawings[0]).toMatchObject(pictures[0]!.type === 'picture' ? { image: { crop: { left: 0.25, top: 0, right: 0, bottom: 0.5 } } } : {});
+});
+
+test('patterns go through bitmaps, with white for the foreground', () => {
+  for (const preset of Object.keys(PATTERNS)) {
+    const bits = patternBits({ type: 'image/bmp', data: patternBitmap(preset) });
+    expect([preset, bits]).toEqual([preset, bitsOfPattern(preset)]);
+    expect(PATTERNS[presetOfPattern(bits!)!]).toBe(PATTERNS[preset]);
+  }
+  const fill = { type: 'pattern', preset: 'zigZag', foreground: { rgb: 'FF0000' }, background: { theme: 'bg1' } } as const;
+  expect(again([{ ...full, fill }]).drawings[0]).toMatchObject({ fill });
+});
+
+test('shapes that the old types do not have are written as freeforms', () => {
+  const [found] = again([{ ...full, frame: FRAME, geometry: { preset: 'heptagon' } }]).drawings as Shape[];
+  const path = found?.geometry && 'custom' in found.geometry && found.geometry.custom.paths[0];
+  expect(path && path.commands.map(([name]) => name).join(' ')).toBe('moveTo lineTo lineTo lineTo lineTo lineTo lineTo close');
+});
+
+test('WordArt is written as WordArt', () => {
+  const text = richText([paragraph([run('Hello', { size: 40, bold: true, color: { rgb: 'FF0000' }, font: { latin: 'Impact', eastAsian: 'Impact' } })], { align: 'center' })]);
+  const [found] = again([{ type: 'shape', id: '1025', frame: FRAME, text, body: { warp: { preset: 'textArchUp' } } }]).drawings as Shape[];
+  expect(found).toMatchObject({ text, body: { warp: { preset: 'textArchUp' } }, line: { fill: { type: 'none' } } });
+});
+
+test('connectors keep their ends', () => {
+  const connector: Shape = { ...full, id: '1027', frame: FRAME, geometry: { preset: 'straightConnector1' }, connector: { start: { shape: '1025', site: 2 }, end: { shape: '1026', site: 0 } } };
+  expect(again([{ ...full }, { ...full, id: '1026' }, connector]).drawings[2]).toMatchObject({ connector: connector.connector });
+});
+
+test('with DrawingML beside the shapes nothing is lost', () => {
+  const rich: Shape = {
+    ...full, frame: FRAME, geometry: { preset: 'heptagon' }, style: { line: { index: 0 }, fill: { index: 2, color: { theme: 'accent3' } }, effect: { index: 0 }, font: { role: 'none' } }, effects: { glow: { radius: 5, color: { theme: 'accent6' } } },
+    text: richText([paragraph('Text')]), locks: ['aspect'],
+  };
+  expect(again([rich], { metro: true, plain: false }).drawings).toEqual([rich]);
+});
+
+test('numbers of shapes go on in another cluster when one is full', () => {
+  const numbers = new ArtNumbers(), first = numbers.drawing(), second = numbers.drawing();
+  const ids = Array.from({ length: 1025 }, () => first.next());
+  expect([ids[0], ids[1023], ids[1024], second.next()]).toEqual([1024, 2047, 2048, 3072]);
+  const { data } = recordAt(numbers.record(), 0)!, view = new DataView(data.buffer, data.byteOffset);
+  expect(Array.from({ length: data.length / 4 }, (_, i) => view.getUint32(i * 4, true))).toEqual([4096, 4, 1026, 2, 1, 1024, 1, 1, 2, 1]);
+});
+
+test('a drawing says how many shapes it has', () => {
+  const host: ArtWriteHost = { pictures: new ArtPictureStore({}), numbers: new ArtNumbers(), colors: {}, records: () => [] };
+  const { data } = findRecord(records(recordAt(writeDrawings([full], host).container, 0)!), 0xf008)!;
+  expect(Array.from(data)).toEqual([2, 0, 0, 0, 1, 4, 0, 0]);
+});
+
+test('one shape alone, with its picture behind it', () => {
+  const host: ArtWriteHost = { pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: {}, records: () => [writeRecord(0xf010, bytes('i4', 0))] };
+  const written = writeSingle({ type: 'picture', id: '7', frame: { x: 0, y: 0, width: 12, height: 6 }, image: { type: 'image', media: 'image3.emf' } }, host, 1026);
+  const [container, entry, ...more] = records(written), pictures = new ArtPictures();
+  expect(readShape(container!)).toMatchObject({ id: 1026, type: 75, props: { pib: 1 } });
+  expect(pictures.media[pictures.add(entry!)!]).toEqual(media['image3.emf']);
+  expect(more).toEqual([]);
+});

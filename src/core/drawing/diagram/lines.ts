@@ -1,0 +1,116 @@
+// What stands between the boxes of a diagram: arrows in the space between two of them, and lines from one to the other.
+// Placed last, in the coordinates of the diagram.
+import type { CustomGeometry, Frame, GeometryCommand, Line } from '../model.ts';
+import type { Box } from './boxes.ts';
+import { constrain, valueOf, within } from './constraints.ts';
+import { isTree } from './tree.ts';
+
+export interface Connection {
+  readonly frame: Frame;
+  readonly geometry?: CustomGeometry;      // of a line; an arrow's comes from `arrow`
+  readonly arrow?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> };
+  readonly ends?: Pick<Line, 'head' | 'tail'>;
+}
+
+type Point = readonly [x: number, y: number];
+
+export function connect(box: Box): Connection | undefined {
+  const { parameters: { dim = '2D', begPts = 'auto', endPts = 'auto', begSty = 'noArr', endSty = 'arr', connRout = 'stra', bendPt = 'def' } } = box, ends = endsOf(box);
+  if (!ends) return undefined;
+  const [from, to] = ends, [start, end] = nearest(pointsOf(from, to, begPts, dim === '1D'), pointsOf(to, from, endPts, dim === '1D'));
+  const apart = Math.hypot(end.at[0] - start.at[0], end.at[1] - start.at[1]);
+  box.values.set('connDist', apart);
+  constrain(box);
+  const before = box.values.get('begPad') ?? apart * PADDING[0], after = box.values.get('endPad') ?? apart * PADDING[1], long = Math.max(0, apart - before - after);
+  if (apart < 1e-6) return undefined;
+  const along: Point = [(end.at[0] - start.at[0]) / apart, (end.at[1] - start.at[1]) / apart], at = (distance: number): Point => [start.at[0] + along[0] * distance, start.at[1] + along[1] * distance];
+
+  if (dim !== '1D') {
+    const height = valueOf(box, 'h') ?? long, [x, y] = at(before + long / 2), angle = (Math.atan2(along[1], along[0]) * 180) / Math.PI;
+    const stem = box.values.get('stemThick'), head = box.values.get('wArH');
+    const preset = begSty === 'arr' && endSty === 'arr' ? 'leftRightArrow' : begSty === 'arr' ? 'leftArrow' : endSty === 'arr' ? 'rightArrow' : 'rect';
+    return {
+      frame: { x: x - long / 2, y: y - height / 2, width: long, height, ...(Math.abs(angle) > 0.01 && { rotation: (angle + 360) % 360 }) },
+      arrow: { preset, ...(preset !== 'rect' && { adjust: { adj1: stem && height ? (stem / height) * 100000 : 60000, adj2: head && height ? (head / height) * 100000 : 50000 } }) },
+    };
+  }
+  const path = connRout === 'bend' ? bent(start, end, bendPt, box.values.get('bendDist')) : [at(before), at(apart - after)];
+  const xs = path.map(([x]) => x), ys = path.map(([, y]) => y), x = Math.min(...xs), y = Math.min(...ys);
+  const commands = path.map(([px, py], i): GeometryCommand => [i ? 'lineTo' : 'moveTo', (px - x) * EMU, (py - y) * EMU]);
+  return {
+    frame: { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y },
+    geometry: { paths: [{ fill: 'none', commands }] },
+    ends: { ...(begSty === 'arr' && { head: { type: 'arrow' } }), ...(endSty === 'arr' && { tail: { type: 'arrow' } }) },
+  };
+}
+
+const EMU = 12700;
+const PADDING = [0.25, 0.22] as const;     // of the way between the boxes, at either end, unless the definition says
+
+// ---- which boxes ----
+
+const isBox = (box: Box): boolean => box.algorithm !== 'conn' && box.algorithm !== 'sp';
+const rootOf = (box: Box): Box => (box.algorithm === 'hierRoot' ? box.children.find((one) => !isTree(one) && one.algorithm !== 'conn') ?? box : box);
+
+function endsOf(box: Box): readonly [Box, Box] | undefined {
+  const { parent, parameters: { srcNode, dstNode } } = box;
+  if (!parent) return undefined;
+  const { children } = parent, here = children.indexOf(box), next = children.slice(here + 1).find(isBox) ?? children.find(isBox);
+  const before = parent.algorithm === 'hierChild' ? parent.parent && rootOf(parent.parent) : children.slice(0, here).findLast(isBox) ?? children.findLast(isBox);
+  const from = (srcNode && named(parent, srcNode)) || before, to = (dstNode && next && [next, ...within(next)].find(({ name }) => name === dstNode)) || (dstNode && named(parent, dstNode)) || (next && rootOf(next));
+  return from && to && from !== to ? [from, to] : undefined;
+}
+
+// The nearest box of this name, looking further and further around.
+function named(from: Box, name: string): Box | undefined {
+  for (let at: Box | undefined = from; at; at = at.parent) {
+    if (at.name === name) return at;
+    for (const one of within(at)) if (one.name === name) return one;
+  }
+  return undefined;
+}
+
+// ---- where on them ----
+
+interface End { readonly at: Point; readonly away: Point } // and which way a line leaves there
+
+const PLACES: Readonly<Record<string, readonly [x: number, y: number]>> = {
+  tCtr: [0.5, 0], bCtr: [0.5, 1], midL: [0, 0.5], midR: [1, 0.5], ctr: [0.5, 0.5], tL: [0, 0], tR: [1, 0], bL: [0, 1], bR: [1, 1],
+};
+
+function pointsOf(box: Box, other: Box, places: string, sides: boolean): readonly End[] {
+  const { x, y, width, height } = box;
+  return places.trim().split(/\s+/).flatMap((place): readonly End[] => {
+    const known = PLACES[place];
+    if (known) return [endAt(box, known)];
+    if (place === 'auto' && sides) return ['tCtr', 'bCtr', 'midL', 'midR'].map((name) => endAt(box, PLACES[name]!));
+    // On the outline, on the way to the middle of the other.
+    const dx = other.x + other.width / 2 - x - width / 2, dy = other.y + other.height / 2 - y - height / 2, long = Math.hypot(dx, dy) || 1;
+    const round = box.shape?.attributes['type'] === 'ellipse' || [...within(box)].some((one) => one.shape?.attributes['type'] === 'ellipse' && one.width === width);
+    const by = round ? 1 / Math.max(1e-9, Math.hypot(dx / (width / 2 || 1), dy / (height / 2 || 1))) : Math.min(Math.abs(width / 2 / (dx || 1e-9)), Math.abs(height / 2 / (dy || 1e-9)));
+    return [{ at: [x + width / 2 + dx * by, y + height / 2 + dy * by], away: [dx / long, dy / long] }];
+  });
+}
+
+const endAt = ({ x, y, width, height }: Box, [across, down]: readonly [number, number]): End =>
+  ({ at: [x + width * across, y + height * down], away: down === 0 ? [0, -1] : down === 1 ? [0, 1] : across === 0 ? [-1, 0] : across === 1 ? [1, 0] : [0, 0] });
+
+function nearest(starts: readonly End[], ends: readonly End[]): readonly [End, End] {
+  let best: readonly [End, End] = [starts[0]!, ends[0]!], least = Infinity;
+  for (const start of starts) for (const end of ends) {
+    const apart = Math.hypot(start.at[0] - end.at[0], start.at[1] - end.at[1]);
+    if (apart < least - 1e-6) { least = apart; best = [start, end]; }
+  }
+  return best;
+}
+
+// ---- the way there ----
+
+// With right angles: straight on, and across where the bend is to be.
+function bent({ at: [x1, y1], away: [, down] }: End, { at: [x2, y2], away: [across2] }: End, place: string, distance: number | undefined): readonly Point[] {
+  const upright = down !== 0, level = across2 !== 0;
+  if (upright === level) return upright ? [[x1, y1], [x1, y2], [x2, y2]] : [[x1, y1], [x2, y1], [x2, y2]];
+  const [from, to] = upright ? [y1, y2] : [x1, x2], way = Math.sign(to - from), by = distance ?? Math.abs(to - from) / 2;
+  const turn = place === 'end' ? to - way * by : place === 'beg' ? from + way * by : (from + to) / 2;
+  return upright ? [[x1, y1], [x1, turn], [x2, turn], [x2, y2]] : [[x1, y1], [turn, y1], [turn, y2], [x2, y2]];
+}

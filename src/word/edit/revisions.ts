@@ -1,0 +1,312 @@
+// The changes that have been tracked: which there are, going from one to the next, and accepting or rejecting them.
+import type { Op, Path } from '../../core/document/op.ts';
+import { setProps } from '../../core/document/patch.ts';
+import { applyDelta, mapOffset, type Delta, type Patch } from '../../core/text/delta.ts';
+import {
+  deletion, deltaOf, difference, isCaret, isMarker, mapSelection, markersIn, piecesIn, select, textOf, textsIn,
+  type Piece, type Splice, type TextEdit, type TextRange, type TextSelection,
+} from '../../core/text/edit/index.ts';
+import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
+import { embedAt, textLength, type RichText } from '../../core/text/text.ts';
+import { gridCells } from '../layout/grid.ts';
+import { sectionOf, type CellProps, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
+import { cellsIn, rangesOf, selectCells, selectedCells } from './cells.ts';
+import { compare, type Place } from './order.ts';
+import { whole } from './whole.ts';
+import { setCell, setRow, spanPatch, widthBetween } from './tables/parts.ts';
+
+export type RevisionKind = 'inserted' | 'deleted' | 'movedFrom' | 'movedTo' | 'formatChange';
+export const REVISIONS: readonly RevisionKind[] = ['inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange'];
+
+// A stretch of text, or a table by where it is in the text around it. The last section is behind the end of the body.
+export interface RevisionAt extends TextRange {
+  readonly kind: RevisionKind;
+  readonly of: 'text' | 'paragraph' | 'section' | 'table' | 'row' | 'cell';
+  readonly row?: number;
+  readonly cell?: number;
+  readonly revision: Revision;
+}
+
+type Marked = { readonly [K in RevisionKind]?: Revision };
+
+// ---- which there are ----
+
+// All of them, in the order of the document. What one person did in one go is one, even if it looks different in places.
+export function revisionsIn(document: WordDocument): RevisionAt[] {
+  const found: RevisionAt[] = [];
+  for (const { path, text } of textsIn(document)) {
+    const last = new Map<string, number>(); // where in `found` the one is that may go on
+    const add = (of: RevisionAt['of'], props: Marked, { offset, length }: Pick<Piece, 'offset' | 'length'>, joins = false): void => {
+      for (const kind of REVISIONS) {
+        const revision = props[kind];
+        if (!revision) continue;
+        const key = `${of} ${kind}`, at = last.get(key), before = at === undefined ? undefined : found[at]!;
+        if (joins && before?.to === offset && isSame(before.revision, revision)) found[at!] = { ...before, to: offset + length };
+        else last.set(key, found.push({ path, from: offset, to: offset + length, kind, of, revision }) - 1);
+      }
+    };
+    for (const piece of piecesIn(text, 0, textLength(text))) {
+      const { props, mark, paragraph, embed, offset } = piece;
+      add('text', props, piece, true);
+      if (mark) add('paragraph', paragraph!.props as Marked, piece);
+      if (mark && sectionOf(paragraph!.props)) add('section', sectionOf(paragraph!.props) as Marked, piece);
+      if (embed?.type === 'table') found.push(...inTable(path, offset, embed as Table));
+    }
+  }
+  if (document.section.formatChange) {
+    const end = textLength(document.body);
+    found.push({ path: ['body'], from: end, to: end, kind: 'formatChange', of: 'section', revision: document.section.formatChange });
+  }
+  return found.map((one) => ({ one, start: startOf(one) })).sort((a, b) => compare(a.start, b.start)).map(({ one }) => one);
+}
+
+const isSame = (a: Revision, b: Revision): boolean => a.author === b.author && a.date === b.date;
+
+function inTable(path: Path, from: number, table: Table): RevisionAt[] {
+  const found: RevisionAt[] = [];
+  const add = (props: Marked, where: Pick<RevisionAt, 'of' | 'row' | 'cell'>): void => {
+    for (const kind of REVISIONS) if (props[kind]) found.push({ path, from, to: from + 1, kind, ...where, revision: props[kind] });
+  };
+  add(table.props as Marked, { of: 'table' });
+  for (const [row, { props, cells }] of table.rows.entries()) {
+    add(props as Marked, { of: 'row', row });
+    for (const [cell, { props }] of cells.entries()) add(props as Marked, { of: 'cell', row, cell });
+  }
+  return found;
+}
+
+// ---- order ----
+
+const startOf = ({ path, from, row, cell }: RevisionAt): Place => [...path, from, ...(row === undefined ? [] : ['rows', row, ...(cell === undefined ? [] : ['cells', cell])])];
+const endOf = ({ path, to, row, cell }: RevisionAt): Place => (row === undefined ? [...path, to] : [...path, to - 1, 'rows', row, 'cells', cell ?? Infinity, Infinity]);
+
+// Those that a selection touches: of a stretch of text the part that is selected, at a caret the whole of the innermost.
+export function revisionsAt(document: WordDocument, selection: TextSelection, all = revisionsIn(document)): RevisionAt[] {
+  const cells = selectedCells(document, selection), key = (path: Path): string => path.join('/');
+  if (isCaret(selection)) {
+    const { path, offset } = selection.focus, here = key(path);
+    const touching = all.filter((one) => one.row === undefined && one.of !== 'table' && key(one.path) === here && one.from <= offset && offset <= one.to);
+    if (touching.length || !cells) {
+      const inside = touching.filter(({ to }) => offset < to);
+      return inside.length ? inside : touching;
+    }
+  }
+  const ranges = new Map(rangesOf(document, selection).map((range) => [key(range.path), range]));
+  const covered = new Set(cells ? [...cellsIn(cells, true)].flatMap(({ row, cell }) => [key([...cells.path, row]), key([...cells.path, row, cell])]) : []);
+  return all.flatMap((one): RevisionAt[] => {
+    if (cells && one.row !== undefined && covered.has(key([...one.path, one.from, one.row, ...(one.cell === undefined ? [] : [one.cell])]))) return [one];
+    const range = ranges.get(key(one.path));
+    if (!range || one.from >= range.to || one.to <= range.from) return [];
+    return [one.of === 'text' ? { ...one, from: Math.max(one.from, range.from), to: Math.min(one.to, range.to) } : one];
+  });
+}
+
+export function nextRevision(document: WordDocument, selection: TextSelection, direction: -1 | 1): TextSelection | undefined {
+  const { anchor, focus } = selection, ends: Place[] = [anchor, focus].map(({ path, offset }) => [...path, offset]);
+  const [start, end] = compare(ends[0]!, ends[1]!) <= 0 ? ends : ends.toReversed(), all = revisionsIn(document);
+  const next = direction > 0 ? all.find((one) => compare(startOf(one), end!) >= 0) : all.findLast((one) => compare(endOf(one), start!) <= 0);
+  return next && selectRevision(document, next);
+}
+
+export function selectRevision(document: WordDocument, { path, from, to, row, cell }: RevisionAt): TextSelection {
+  if (row === undefined) return select(path, from, to);
+  const table = embedAt(textOf(document, path), from) as Table, place = cell === undefined ? undefined : gridCells(table)[row]![cell]!;
+  const columns = place ? { left: place.column, right: place.column + place.span } : { left: 0, right: Infinity };
+  return selectCells(document, [...path, from], { top: row, bottom: row + 1, ...columns }) ?? select(path, from, to);
+}
+
+// ---- accepting and rejecting ----
+
+// Those of the selection (`revisionsAt`), of one author, or all.
+export const acceptRevisions = (document: WordDocument, selection: TextSelection, which: readonly RevisionAt[] = revisionsIn(document)): TextEdit =>
+  resolve(document, selection, which, true);
+export const rejectRevisions = (document: WordDocument, selection: TextSelection, which: readonly RevisionAt[] = revisionsIn(document)): TextEdit =>
+  resolve(document, selection, which, false);
+
+function resolve(document: WordDocument, selection: TextSelection, which: readonly RevisionAt[], accept: boolean): TextEdit {
+  const byText = new Map<string, RevisionAt[]>();
+  for (const one of which) {
+    const key = one.path.join('/'), list = byText.get(key);
+    if (list) list.push(one);
+    else byText.set(key, [one]);
+  }
+  // The texts within others first: they are where they are as long as those around them do not change.
+  const texts = [...byText.values()].sort((a, b) => b[0]!.path.length - a[0]!.path.length || compare(b[0]!.path, a[0]!.path));
+  const ops = texts.flatMap((list) => inText(document, list[0]!.path, list, accept));
+  return whole(document, { ops, selection: mapSelection(selection, ops, document) });
+}
+
+const goes = (kind: RevisionKind, accept: boolean): boolean => (accept ? kind === 'deleted' || kind === 'movedFrom' : kind === 'inserted' || kind === 'movedTo');
+
+function inText(document: WordDocument, path: Path, list: readonly RevisionAt[], accept: boolean): Op[] {
+  const ops: Op[] = [], gone: TextRange[] = [], end = textLength(textOf(document, path));
+  let text = textOf(document, path);
+  const change = (splices: readonly Splice[]): Delta => {
+    const delta = deltaOf(splices);
+    if (delta.some((item) => !('retain' in item) || item.props || item.paragraph)) {
+      ops.push({ path, delta });
+      text = applyDelta(text, delta);
+    }
+    return delta;
+  };
+
+  const tables = new Map<number, RevisionAt[]>();
+  for (const one of list) {
+    if (one.of === 'table' || one.of === 'row' || one.of === 'cell') tables.set(one.from, [...(tables.get(one.from) ?? []), one]);
+    else if (one.of === 'section' && one.from === end) ops.push(...lastSection(document, accept));
+  }
+  for (const [offset, its] of tables) {
+    const at = [...path, offset], done = inOneTable(document, at, its, accept);
+    if (done) ops.push(...done);
+    else gone.push({ path, from: offset, to: offset + 1 });
+  }
+
+  // One kind after the other, for they may overlap. Offsets stay the same until something goes.
+  const pieces = (one: RevisionAt): Piece[] => [...piecesIn(text, one.from, one.to)];
+  const formats = (of: RevisionAt['of']): RevisionAt[] => list.filter((one) => one.of === of && one.kind === 'formatChange' && one.from < end);
+  change(formats('text').flatMap(pieces).flatMap(({ offset, length, props }): Splice[] =>
+    (props.formatChange ? [{ at: offset, retain: length, props: settled<CharacterProps>(props, accept) }] : [])));
+  change(formats('paragraph').flatMap(pieces).flatMap(({ offset, paragraph }): Splice[] =>
+    (paragraph?.props.formatChange ? [{ at: offset, retain: 1, paragraph: settled<ParagraphProps>(paragraph.props, accept, ['section']) }] : [])));
+  change(formats('section').flatMap(pieces).flatMap(({ offset, paragraph }): Splice[] => {
+    const section = paragraph && sectionOf(paragraph.props);
+    return section?.formatChange ? [{ at: offset, retain: 1, paragraph: { section: settledSection(section, accept) } }] : [];
+  }));
+  for (const kind of REVISIONS) {
+    const its = list.filter((one) => one.of === 'text' && one.kind === kind && kind !== 'formatChange');
+    if (goes(kind, accept)) gone.push(...its);
+    else change(its.map(({ from, to }) => ({ at: from, retain: to - from, props: { [kind]: null } })));
+  }
+  const settledMoves = movesWithout(text, gone, list), deltas = remove(gone);
+  change(settledMoves.flatMap((offset) => {
+    const at = deltas.reduce<number | undefined>((at, delta) => (at === undefined ? at : mapOffset(delta, at, 1, true)), offset);
+    return at === undefined ? [] : [{ at, delete: 1 }];
+  }));
+  return ops;
+
+  // What has no end of a paragraph and no markers in it or beside it just goes, all at once. The rest one by one from the
+  // end, for paragraphs that join may join with others that do.
+  function remove(ranges: readonly TextRange[]): Delta[] {
+    const whole = joined(text, ranges), simple = new Set(whole.filter(({ from, to }) => isSimple(text, from, to)));
+    const done = change([...simple].map(({ from, to }) => ({ at: from, delete: to - from }))), deltas = [done], before = [done]; // those that change something further up
+    for (const range of whole.toReversed()) {
+      if (simple.has(range)) continue;
+      const from = before.reduce((at, delta) => mapOffset(delta, at, 1)!, range.from), to = before.reduce((at, delta) => mapOffset(delta, at, -1)!, range.to);
+      if (to <= from) continue;
+      const splices = deletion(text, from, to).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
+      // What has to stay, such as the last mark of a text or half of a pair, is no longer marked.
+      const kept = [...piecesIn(text, from, to)].filter(({ offset, props }) => !deleted.has(offset) && REVISIONS.some((kind) => goes(kind, accept) && props[kind]));
+      change(kept.map(({ offset, length }) => ({ at: offset, retain: length, props: accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null } })));
+      const delta = change(splices);
+      deltas.push(delta);
+      if (splices.some(({ at }) => at < from)) before.push(delta);
+    }
+    return deltas;
+  }
+}
+
+// The stretches put together that touch, or have nothing but places such as bookmarks between them.
+function joined(text: RichText, ranges: readonly TextRange[]): TextRange[] {
+  const result: TextRange[] = [];
+  for (const range of ranges.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    const last = result.at(-1);
+    if (last && (range.from <= last.to || [...piecesIn(text, last.to, range.from)].every(({ embed, props }) => embed && isMarker(embed) && !embed.block && !props.inserted && !props.deleted))) {
+      result[result.length - 1] = { ...last, to: Math.max(last.to, range.to) };
+    } else result.push(range);
+  }
+  return result;
+}
+
+function isSimple(text: RichText, from: number, to: number): boolean {
+  const beside = [from - 1, to].some((offset) => {
+    const embed = offset >= 0 && offset < textLength(text) ? embedAt(text, offset) : undefined;
+    return embed !== undefined && isMarker(embed);
+  });
+  return !beside && [...piecesIn(text, from, to)].every(({ mark, embed }) => !mark && !(embed && (embed.block || isMarker(embed))));
+}
+
+// The markers around what has moved, from here or to here, of which nothing is left to settle.
+function movesWithout(text: RichText, gone: readonly TextRange[], list: readonly RevisionAt[]): number[] {
+  const settled = list.filter(({ kind, of }) => of === 'text' && (kind === 'movedFrom' || kind === 'movedTo'));
+  if (!settled.length) return [];
+  const isIn = (ranges: readonly TextRange[], offset: number): boolean => ranges.some(({ from, to }) => from <= offset && offset < to);
+  return markersIn(text).pairs.flatMap(({ start, end, embed }) => {
+    const kind = embed.type === 'moveFromStart' ? 'movedFrom' : embed.type === 'moveToStart' ? 'movedTo' : undefined;
+    if (!kind || !settled.some(({ from, to }) => from < end && to > start)) return [];
+    return [...piecesIn(text, start + 1, end)].some(({ props, offset }) => props[kind] && !isIn(gone, offset)) ? [] : [start, end];
+  });
+}
+
+// ---- formatting ----
+
+// The change that leaves the properties as they are, or as they were before.
+function settled<P extends { readonly formatChange?: Revision & { readonly before: P } }>(props: P, accept: boolean, apart: readonly (keyof P)[] = []): Patch<P> {
+  const back = accept ? undefined : difference<P>(props, props.formatChange!.before, [...REVISIONS as readonly (keyof P)[], ...apart]);
+  return { ...back, formatChange: null } as Patch<P>;
+}
+
+function settledSection(section: SectionProps, accept: boolean): SectionProps {
+  const { formatChange, headers, footers, ...now } = section;
+  return { ...(accept ? now : formatChange!.before), ...(headers && { headers }), ...(footers && { footers }) };
+}
+
+const lastSection = (document: WordDocument, accept: boolean): Op[] =>
+  (document.section.formatChange ? setProps<SectionProps>(document, ['section'], settled<SectionProps>(document.section, accept, ['headers', 'footers'])) : []);
+
+// ---- tables ----
+
+// Undefined if nothing is left of it.
+function inOneTable(document: WordDocument, path: Path, list: readonly RevisionAt[], accept: boolean): Op[] | undefined {
+  const table = embedAt(textOf(document, path.slice(0, -1)), path.at(-1) as number) as Table, ops: Op[] = [];
+  const rows = new Set<number>(), cells = table.rows.map(() => new Set<number>());
+  for (const { of, kind, row, cell } of list) {
+    if (goes(kind, accept)) {
+      if (cell !== undefined) cells[row!]!.add(cell);
+      else if (row !== undefined) rows.add(row);
+      continue;
+    }
+    const at = of === 'table' ? [...path, 'props'] : of === 'row' ? [...path, 'rows', row!, 'props'] : [...path, 'rows', row!, 'cells', cell!, 'props'];
+    const props = of === 'table' ? table.props : of === 'row' ? table.rows[row!]!.props : table.rows[row!]!.cells[cell!]!.props;
+    type Any = TableProps & RowProps & CellProps & { readonly formatChange?: Revision & { readonly before: Any } };
+    ops.push(...setProps<Any>(document, at, kind === 'formatChange' ? settled<Any>(props as Any, accept) : { [kind]: null }));
+  }
+  for (const [row, its] of cells.entries()) if (its.size && its.size === table.rows[row]!.cells.length) rows.add(row);
+  if (rows.size === table.rows.length) return undefined;
+
+  if (cells.some(({ size }) => size)) ops.push(...withoutColumns(document, path, table, rows, cells));
+  for (let row = table.rows.length - 1; row >= 0; row--) {
+    if (rows.has(row)) ops.push({ path: [...path, 'rows'], at: row, remove: 1, insert: [] });
+    else for (const cell of [...cells[row]!].sort((a, b) => b - a)) ops.push({ path: [...path, 'rows', row, 'cells'], at: cell, remove: 1, insert: [] });
+  }
+  return ops;
+}
+
+// The columns that were theirs alone go too. A cell over such a column and others covers the others; one that has no other
+// keeps its columns.
+function withoutColumns(document: WordDocument, path: Path, table: Table, rows: ReadonlySet<number>, cells: readonly ReadonlySet<number>[]): Op[] {
+  const touched = new Set<number>(), ops: Op[] = [], staying: { readonly row: number; readonly cell: number; readonly column: number; readonly span: number }[] = [];
+  for (const [row, places] of gridCells(table).entries()) {
+    if (rows.has(row)) continue;
+    for (const [cell, { column, span }] of places.entries()) {
+      if (cells[row]!.has(cell)) for (let i = column; i < column + span; i++) touched.add(i);
+      else staying.push({ row, cell, column, span });
+    }
+  }
+  const goneIn = (from: number, to: number): number[] => [...touched].filter((column) => column >= from && column < to);
+  for (let again = true; again; ) {
+    again = false;
+    for (const { column, span } of staying) if (goneIn(column, column + span).length === span) again = goneIn(column, column + span).every((one) => touched.delete(one));
+  }
+  for (const { row, cell, column, span } of staying) {
+    const gone = goneIn(column, column + span), { width, formatChange } = table.rows[row]!.cells[cell]!.props;
+    if (!gone.length) continue;
+    const less = gone.reduce((sum, one) => sum + (table.columns[one] ?? 0), 0);
+    ops.push(...setCell(document, path, row, cell, { ...spanPatch(span - gone.length), ...(typeof width === 'number' && !formatChange && { width: widthBetween(table, column, column + span) - less }) }));
+  }
+  for (const [row, { props: { columnsBefore = 0, columnsAfter = 0 } }] of table.rows.entries()) {
+    const last = gridCells(table)[row]!.at(-1), end = last ? last.column + last.span : columnsBefore, before = goneIn(0, columnsBefore).length, after = goneIn(end, end + columnsAfter).length;
+    if (!rows.has(row)) ops.push(...setRow(document, path, row, { ...(before && { columnsBefore: columnsBefore - before || null }), ...(after && { columnsAfter: columnsAfter - after || null }) }));
+  }
+  const unused = goneIn(0, table.columns.length).sort((a, b) => b - a);
+  return [...ops, ...unused.map((at): Op => ({ path: [...path, 'columns'], at, remove: 1, insert: [] }))];
+}

@@ -50,7 +50,7 @@ const DEFAULT_ALIGN: CellAlign = {
 };
 const DEFAULT_FORMAT: CellFormat = {
   number: 'General', font: DEFAULT_FONT, fill: { type: 'pattern', pattern: 'none' }, borders: DEFAULT_BORDERS, align: DEFAULT_ALIGN,
-  locked: true, formulaHidden: false, quotePrefix: false, pivotButton: false,
+  locked: true, formulaHidden: false, quotePrefix: false, pivotButton: false, checkbox: false,
 };
 const PARTS = ['font', 'borders', 'align'] as const;   // objects whose properties count one by one
 

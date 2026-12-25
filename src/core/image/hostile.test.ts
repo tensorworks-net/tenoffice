@@ -1,0 +1,34 @@
+// Every reader, with files that were damaged in many ways: they may give nothing, but have to come to an end.
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../fonts/fixed-fonts.ts';
+import { toDisplayable } from './displayable.ts';
+import { big, dib, emf, emfPlus, f32, little, u16, u32, u8, wmf } from './testing.ts';
+
+const SAMPLES: Readonly<Record<string, Uint8Array>> = {
+  emf: emf([43, u32(0, 0, 9, 9)], [3, u32(0, 0, 9, 9, 3, 0, 0, 5, 5, 9, 9)], [59], [27, u32(0, 0)], [54, u32(9, 9)], [60], [62, u32(0, 0, 9, 9)],
+    [81, u32(0, 0, 9, 9, 0, 0, 0, 0, 1, 1, 80, 40, 120, 4, 0, 0xcc0020, 9, 9), dib(1, 1, 24, [], [1, 2, 3, 0])]),
+  plus: emfPlus([8, 0x100, u32(0xdbc01002, 0, 0xffff0000)], [8, 0x302, u32(0xdbc01002, 3, 0x4000), u16(0, 0, 9, 9, 5, 5), u8(0, 1, 0x81)], [0x14, 2, u32(0)], [0x0a, 0x8000, u32(0xffff0000, 1), f32(0, 0, 9, 9)],
+    [0x32, 0, f32(0, 0, 9, 9)], [0x25, 0, u32(0)], [0x26, 0, u32(0)]),
+  wmf: wmf([0x2fc, u16(0), u32(255), u16(0)], [0x12d, u16(0)], [0x41b, u16(9, 9, 0, 0)], [0x324, u16(3, 0, 0, 9, 9, 0, 9)], [0x521, u16(2), 'ab', u16(5, 5)], [0xf43, u32(0xcc0020), u16(0, 1, 1, 0, 0, 9, 9, 0, 0), dib(1, 1, 24, [], [1, 2, 3, 0])]),
+  pict: big(u16(0, 0, 0, 100, 100, 0x0011, 0x02ff, 0x0c00), new Uint8Array(24), u16(0x31, 0, 0, 9, 9, 0x71, 22, 0, 0, 9, 9, 0, 0, 0, 9, 9, 9, 0x90, 2, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 9, 9, 0, 0x4000, 0xff)),
+  tiff: little('II', u16(42), u32(8), u16(7), u16(256, 3), u32(1, 9), u16(257, 3), u32(1, 9), u16(258, 3), u32(1, 1), u16(259, 3), u32(1, 4), u16(262, 3), u32(1, 1), u16(273, 4), u32(1, 98), u16(279, 4), u32(1, 9), u32(0), u8(0x26, 0xa0, 0x55, 9, 8, 7, 6, 5, 4)),
+  pcx: little(u8(10, 5, 1, 8), u16(0, 0, 8, 8, 72, 72), new Uint8Array(48), u8(0, 3), u16(10), new Uint8Array(60), u8(0xc5, 1, 0xff, 2, 3, 4)),
+  tga: little(u8(0, 0, 10), new Uint8Array(5), u16(0, 0, 9, 9), u8(24, 0), u8(0x88, 1, 2, 3, 3, 1, 2, 3, 4, 5, 6, 7, 8, 9)),
+  bmp: little('BM', u32(0, 0, 54), dib(9, 9, 8, [], [9, 1, 0, 2, 1, 1, 0, 5, 1, 2, 3, 4, 5, 0, 0, 1], 1)),
+};
+
+// Always the same numbers, so that what fails fails again.
+function* random(seed: number): Generator<number> {
+  for (;;) yield (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8;
+}
+
+test.for(Object.keys(SAMPLES))('%s', { timeout: 30_000 }, async (kind) => {
+  const sample = SAMPLES[kind]!, numbers = random(1), next = () => numbers.next().value as number, fonts = fixedFonts(), start = performance.now();
+  expect(await toDisplayable({ type: '', data: sample }, fonts)).toBeDefined();
+  for (let i = 0; i < 150; i++) {
+    const data = Uint8Array.from(sample);
+    for (let count = 1 + (next() % 4); count; count--) data[next() % data.length] = [0, 0xff, 0x7f, 0x80, next()][next() % 5]!;
+    await toDisplayable({ type: '', data: next() % 4 ? data : data.subarray(0, next() % data.length) }, fonts);
+  }
+  expect(performance.now() - start).toBeLessThan(15_000);
+});

@@ -1,0 +1,157 @@
+// The numbers of a chart as they are drawn: where each point goes, what it stands on, what stands for missing ones.
+import type { Axis, Chart, ChartData, DataValue, Plot, PlotType, Series } from '../model.ts';
+import { isNewer, newerView } from './newer.ts';
+import { GENERAL, isDate, numberText } from './number.ts';
+import type { ChartEnvironment } from './environment.ts';
+import type { Box } from './statistics.ts';
+
+export interface PointView {
+  readonly index: number;                  // in the series
+  readonly at: number;                     // along the axis of categories: their place from 0, a date, or an x
+  readonly value: number;
+  readonly from: number;                   // on the axis of values. Stacked points stand on the ones before
+  readonly to: number;
+  readonly size?: number;                  // of a bubble
+  readonly joined: boolean;                // to the point before it in the list: nothing is missing between them
+}
+
+export interface SeriesView {
+  readonly series: Series;
+  readonly index: number;                  // in the chart's list
+  readonly points: readonly PointView[];
+  readonly plot: PlotView;
+  readonly boxes?: readonly (Box | undefined)[]; // of box plots, by category
+}
+
+export interface PlotView {
+  readonly plot: Plot;
+  readonly series: readonly SeriesView[];
+  readonly categories: Categories;
+  readonly categoryAxis?: Axis;            // or x
+  readonly valueAxis?: Axis;
+  readonly depthAxis?: Axis;
+}
+
+export interface Categories {
+  readonly count: number;
+  readonly data?: ChartData;
+  readonly dates?: readonly number[];      // on an axis of dates
+}
+
+const XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
+export const isXY = ({ type }: Plot): boolean => XY.has(type);
+export const isStackedPlot = ({ type, grouping }: Plot): boolean => (type === 'bar' || type === 'line' || type === 'area') && (grouping === 'stacked' || grouping === 'percentStacked');
+export const isPercent = ({ type, grouping }: Plot): boolean => (type === 'bar' || type === 'line' || type === 'area') && grouping === 'percentStacked';
+
+// Whose points have two ends, and do not stand on the axis.
+const FLOATING: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'funnel', 'boxWhisker']);
+export const isFloating = (plot: Plot): boolean => isStackedPlot(plot) || FLOATING.has(plot.type);
+
+const asNumber = (value: DataValue | undefined): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+export function plotViews(chart: Chart): PlotView[] {
+  const find = (id: string | undefined): Axis | undefined => chart.axes.find((one) => one.id === id);
+  // Without second axes of their own, plots that ask for them use the first ones.
+  const [main] = chart.plots, axis = (plot: Plot, i: number): Axis | undefined => {
+    const own = find(plot.axes?.[i]), first = find(main?.axes?.[i]);
+    return own?.hidden && first && first.type === own.type && !plot.horizontal === !main?.horizontal ? first : own;
+  };
+  return chart.plots.map((plot) => {
+    const shown = chart.series.map((series, index) => ({ series, index })).filter(({ series }) => series.plot === plot.id && !series.hidden);
+    if (isNewer(plot)) return newerView(chart, plot, shown);
+    const [categoryAxis, valueAxis, depthAxis] = [0, 1, 2].map((i) => axis(plot, i));
+    const categories = categoriesOf(shown.map(({ series }) => series), categoryAxis);
+    const view = { plot, categories, ...(categoryAxis && { categoryAxis }), ...(valueAxis && { valueAxis }), ...(depthAxis && { depthAxis }) };
+    const own: SeriesView[] = [], whole: PlotView = { ...view, series: own };
+    const points = isStackedPlot(plot) ? stacked(chart, plot, shown.map(({ series }) => series), categories) : shown.map(({ series }) => pointsOf(chart, plot, series, categories));
+    shown.forEach(({ series, index }, i) => own.push({ series, index, points: points[i]!, plot: whole }));
+    return whole;
+  });
+}
+
+// Those of the first series that has any. Dates are used as such only where they are all numbers.
+function categoriesOf(series: readonly Series[], axis: Axis | undefined): Categories {
+  const data = series.find(({ categories }) => categories?.values.length)?.categories;
+  const count = Math.max(0, ...series.map(({ values, categories }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
+  const dates = axis?.type === 'date' && data?.values.some((value) => typeof value === 'number') && data.values.every((value) => typeof value !== 'string')
+    ? Array.from({ length: count }, (_, i) => asNumber(data.values[i])) : undefined;
+  return { count, ...(data && { data }), ...(dates && { dates }) };
+}
+
+type Missing = 'gap' | 'zero' | 'span';
+
+// An error is not drawn and does not interrupt a line, unless the chart takes it for an empty cell.
+function missingAs({ blanks = 'zero', blankErrors }: Chart, { type }: Plot, value: DataValue | undefined): Missing | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return undefined;
+  if (typeof value === 'string' && !(value === '#N/A' && blankErrors)) return value === '#N/A' ? 'span' : 'zero';
+  if (type === 'area' && blanks === 'gap') return 'zero';
+  return type === 'bar' && blanks === 'span' ? 'gap' : blanks;
+}
+
+function pointsOf(chart: Chart, plot: Plot, { values, categories, sizes }: Series, { dates }: Categories): PointView[] {
+  const xs = isXY(plot) ? xValues(categories, values?.values.length ?? 0) : dates;
+  const points: PointView[] = [];
+  let joined = false;
+  for (const [index, given] of (values?.values ?? []).entries()) {
+    const missing = missingAs(chart, plot, given);
+    if (missing === 'span') continue;
+    if (missing === 'gap') { joined = false; continue; }
+    const value = asNumber(given), size = sizes ? asNumber(sizes.values[index]) : undefined;
+    points.push({ index, at: xs?.[index] ?? index, value, from: 0, to: value, joined, ...(size !== undefined && { size }) });
+    joined = true;
+  }
+  return dates && !isXY(plot) ? byDate(points) : points;
+}
+
+const byDate = (points: readonly PointView[]): PointView[] => points.toSorted((a, b) => a.at - b.at);
+
+// The x of a scatter plot. Texts are no numbers, and one of them is enough for all to be counted 1, 2, 3 instead.
+function xValues(data: ChartData | undefined, count: number): number[] {
+  const usable = data?.values.some((value) => typeof value === 'number') && !data.values.some((value) => typeof value === 'string');
+  return Array.from({ length: count }, (_, i) => (usable ? asNumber(data!.values[i]) : i + 1));
+}
+
+// Bars pile up what is above zero and what is below it apart, lines and areas all together.
+function stacked(chart: Chart, plot: Plot, all: readonly Series[], { count, dates }: Categories): PointView[][] {
+  const up = new Float64Array(count), down = plot.type === 'bar' ? new Float64Array(count) : up;
+  const totals = new Float64Array(count);
+  if (isPercent(plot)) for (const { values } of all) values?.values.forEach((value, i) => { totals[i]! += Math.abs(asNumber(value)); });
+  return all.map(({ values }) => {
+    const points: PointView[] = [];
+    let joined = false;
+    for (let index = 0; index < (values?.values.length ?? 0); index++) {
+      const given = values!.values[index], value = asNumber(given), missing = missingAs(chart, plot, given);
+      const pile = value < 0 ? down : up, from = pile[index]!;
+      const share = isPercent(plot) ? (totals[index] ? value / totals[index]! : 0) : value;
+      pile[index] = from + share;
+      if (missing === 'gap') joined = false;
+      if (missing === 'gap' || missing === 'span') continue;
+      points.push({ index, at: dates?.[index] ?? index, value, from, to: from + share, joined });
+      joined = true;
+    }
+    return dates ? byDate(points) : points;
+  });
+}
+
+// ---- text ----
+
+type Formatter = Pick<ChartEnvironment, 'formatNumber'>;
+
+export function valueText(data: ChartData | undefined, index: number, format: string | undefined, environment: Formatter, date1904?: boolean): string {
+  const value = data?.values[index];
+  if (value === null || value === undefined) return '';
+  return typeof value === 'string' ? value : numberText(value, format ?? data!.formats?.[index] ?? data!.format, environment, date1904);
+}
+
+export const nameOf = ({ name, index }: Series): string => {
+  const text = name?.values.filter((value) => value !== null).join(' ');
+  return text ? text : `Series${index + 1}`;
+};
+
+export function categoryText({ data }: Categories, index: number, axis: Axis | undefined, environment: Formatter, date1904?: boolean): string {
+  if (!data) return String(index + 1);
+  const format = axis?.formatLinked || !axis?.format || axis.format === GENERAL ? undefined : axis.format;
+  return valueText(data, index, format, environment, date1904);
+}
+
+export const hasDates = ({ format }: ChartData): boolean => format !== undefined && isDate(format);

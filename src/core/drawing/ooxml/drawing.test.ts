@@ -1,0 +1,175 @@
+// Whole drawings, in the words of each kind of file: what is read is written the same.
+import { describe, expect, test } from 'vitest';
+import { Package } from '../../package/opc.ts';
+import { namespaces } from '../../package/namespaces.ts';
+import { child, parseXml, serialize, type XmlElement } from '../../package/xml.ts';
+import type { Drawing } from '../model.ts';
+import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
+import { readDrawing, readDrawings, readGraphic, writeDrawing, writeGraphic, type Vocabulary } from './drawing.ts';
+import { ShapeIds, ShapeNumbers } from './ids.ts';
+import { readTableStyles, writeTableStyles } from './table.ts';
+import { readColorMap, readTheme, writeColorMap, writeTheme } from './theme.ts';
+
+const PART = '/ppt/slides/slide1.xml';
+const PREFIXES = ['a', 'a14', 'p', 'p14', 'xdr', 'wps', 'wpg', 'wp', 'pic', 'mc', 'r', 'm', 'c', 'dgm', 'dsp', 'w'];
+const declared = PREFIXES.map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
+const element = (xml: string): XmlElement => parseXml(xml.replace(/^<([\w:]+)/, `<$1 ${declared}`));
+
+const idsOf = (drawing: Drawing): string[] => [drawing.id, ...(drawing.type === 'group' ? drawing.children.flatMap(idsOf) : [])];
+
+function open(relate?: (pack: Package) => void) {
+  const pack = new Package(), written = new Package();
+  relate?.(pack);
+  const media = new MediaReader(pack);
+  const read = (root: XmlElement): ReadContext => ({ package: pack, source: PART, media, ids: new ShapeIds(root) });
+  const write = (drawings: readonly Drawing[]): WriteContext =>
+    ({ package: written, source: PART, media: new MediaWriter(written, media.media, '/ppt'), ids: new ShapeNumbers(drawings.flatMap(idsOf)) });
+  return { read, write, written };
+}
+
+function same(xml: string, words: Vocabulary, relate?: (pack: Package) => void): Drawing {
+  const root = element(`<x>${xml}</x>`), { read, write } = open(relate);
+  const drawings = readDrawings(root, read(root));
+  expect(drawings.map((drawing) => serialize(writeDrawing(drawing, words, write(drawings)))).join('')).toBe(xml);
+  return drawings[0]!;
+}
+
+const LOOK = '<a:xfrm><a:off x="12700" y="25400"/><a:ext cx="127000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
+const image = (pack: Package): void => {
+  pack.set('/ppt/media/image1.png', 'image/png', new Uint8Array([1, 2, 3]));
+  pack.relate(PART, 'image', '/ppt/media/image1.png');
+};
+
+describe('drawings come back as they were', () => {
+  test('a placeholder on a slide', () => {
+    expect(same('<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/>'
+      + '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Hi</a:t></a:r></a:p></p:txBody></p:sp>', 'p'))
+      .toMatchObject({ type: 'shape', id: '2', name: 'Title 1', locks: ['group'], placeholder: { type: 'title' } });
+  });
+
+  test('a shape in a sheet, with text from a cell', () => {
+    expect(same(`<xdr:sp textlink="Sheet1!$A$1"><xdr:nvSpPr><xdr:cNvPr id="3" name="Box" descr="A box"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr>${LOOK}</xdr:spPr></xdr:sp>`, 'xdr'))
+      .toMatchObject({ formula: 'Sheet1!$A$1', textBox: true, frame: { x: 1, y: 2, width: 10, height: 20 } });
+  });
+
+  test('a connector knows its shapes by their new numbers', () => {
+    const connector = (id: number, to: number): string => `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="C"/><p:cNvCxnSpPr><a:stCxn id="${to}" idx="1"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr>${LOOK}</p:spPr></p:cxnSp>`;
+    const root = element(`<x>${connector(4, 9)}</x>`), { read, write } = open();
+    const [drawing] = readDrawings(root, read(root));
+    expect(drawing).toMatchObject({ connector: { start: { shape: '9', site: 1 } } });
+    const taken = write([]);
+    (taken.ids as ShapeNumbers).write('other');
+    expect(serialize(writeDrawing(drawing!, 'p', taken))).toContain('<p:cNvPr id="3" name="C"/><p:cNvCxnSpPr><a:stCxn id="2" idx="1"/>');
+  });
+
+  test('a group, with its own coordinates', () => {
+    const inner = `<p:sp><p:nvSpPr><p:cNvPr id="6" name="In"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${LOOK}</p:spPr></p:sp>`;
+    expect(same('<p:grpSp><p:nvGrpSpPr><p:cNvPr id="5" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="5400000" flipH="1"><a:off x="0" y="0"/>'
+      + `<a:ext cx="25400" cy="25400"/><a:chOff x="12700" y="0"/><a:chExt cx="127000" cy="127000"/></a:xfrm><a:scene3d><a:camera prst="isometricTopUp"/><a:lightRig rig="threePt" dir="t"/></a:scene3d></p:grpSpPr>${inner}</p:grpSp>`, 'p'))
+      .toMatchObject({ type: 'group', frame: { rotation: 90, flipH: true, width: 2 }, inner: { x: 1, width: 10 }, children: [{ id: '6' }] });
+  });
+
+  test('a picture with a video', () => {
+    const picture = same('<p:pic><p:nvPicPr><p:cNvPr id="7" name="Film"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><a:videoFile r:link="rId2"/>'
+      + '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media r:embed="rId1"><p14:trim st="1500"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+      + `<p:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${LOOK}</p:spPr></p:pic>`, 'p', (pack) => {
+      pack.set('/ppt/media/film.mp4', 'video/mp4', new Uint8Array([4]));
+      pack.relate(PART, 'media', '/ppt/media/film.mp4', { uri: 'http://schemas.microsoft.com/office/2007/relationships/media' });
+      pack.relate(PART, 'video', '/ppt/media/film.mp4');
+      image(pack);
+    });
+    expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', start: 1.5 } });
+  });
+
+  test('math has a shape without it for older versions', () => {
+    const shape = (text: string): string => '<p:sp><p:nvSpPr><p:cNvPr id="8" name="M"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>'
+      + `<p:txBody><a:bodyPr/><a:lstStyle/>${text}</p:txBody></p:sp>`;
+    const math = '<a:p><a14:m><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></a14:m></a:p>';
+    same(`<mc:AlternateContent><mc:Choice Requires="a14">${shape(math)}</mc:Choice><mc:Fallback>${shape('<a:p/>')}</mc:Fallback></mc:AlternateContent>`, 'p');
+  });
+});
+
+test('of alternates the first that is understood is read, else the fallback', () => {
+  const shape = (id: number): string => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>`;
+  const read = (requires: string): string[] => {
+    const root = element(`<x><mc:AlternateContent><mc:Choice Requires="${requires}">${shape(1)}</mc:Choice><mc:Fallback>${shape(2)}</mc:Fallback></mc:AlternateContent></x>`);
+    return readDrawings(root, open().read(root)).map(({ id }) => id);
+  };
+  expect([read('p14'), read('p14 unknown')]).toEqual([['1'], ['2']]);
+});
+
+test('an object of an unknown kind is kept', () => {
+  const xml = '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="?"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="12700" cy="12700"/></p:xfrm>'
+    + '<a:graphic><a:graphicData uri="urn:x"><p:thing a="1"/></a:graphicData></a:graphic></p:graphicFrame>';
+  expect(same(xml, 'p').type).toBe('object');
+});
+
+test('ids that a file has twice are made different', () => {
+  const root = element('<x><p:cNvPr id="3"/><p:cNvPr id="3"/><p:cNvPr id="0"/><p:cNvPr id="7"/></x>'), ids = new ShapeIds(root, '256:');
+  expect(root.children.map((node) => ids.of(node as XmlElement))).toEqual(['256:3', '256:8', '256:9', '256:7']);
+  const numbers = new ShapeNumbers(['256:3', '257:3', 'new']);
+  expect(['256:3', '257:3', 'new'].map((id) => numbers.write(id))).toEqual([3, 1, 2]);
+});
+
+test('Word keeps the size and the name around the graphic', () => {
+  const picture = '<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="a.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+    + '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>';
+  const inline = element(`<wp:inline><wp:docPr id="5" name="Picture 5" descr="A cat"/><a:graphic><a:graphicData uri="u">${picture}</a:graphicData></a:graphic></wp:inline>`);
+  const { read, write } = open(image);
+  const drawing = readGraphic(child(inline, 'a:graphic')!, read(inline), { properties: child(inline, 'wp:docPr')!, width: 30, height: 40 })!;
+  expect(drawing).toMatchObject({ type: 'picture', id: '5', name: 'Picture 5', description: 'A cat', frame: { x: 0, y: 0, width: 30, height: 40 } });
+  const { properties, graphic } = writeGraphic(drawing, write([drawing]));
+  expect(serialize(properties)).toBe('<wp:docPr id="5" name="Picture 5" descr="A cat"/>');
+  expect(serialize(graphic)).toContain('<a:ext cx="381000" cy="508000"/>');
+});
+
+test('groups in groups keep only what is not known of them', () => {
+  const name = '<wpg:cNvPr id="8" name="Group 6"/>', look = '<wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12700" cy="12700"/><a:chOff x="0" y="0"/><a:chExt cx="12700" cy="12700"/></a:xfrm></wpg:grpSpPr>';
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wpg:wgp><wpg:cNvGrpSpPr/>${look}<wpg:grpSp>${name}<wpg:cNvGrpSpPr/>${look}</wpg:grpSp></wpg:wgp></a:graphicData></a:graphic>`);
+  const { read, write } = open(), group = readGraphic(graphic, read(graphic), { width: 1, height: 1 })!;
+  expect(group).toMatchObject({ type: 'group', children: [{ type: 'group', name: 'Group 6' }] });
+  expect(group.type === 'group' && group.children[0]!.extra).toBeUndefined();
+  expect(serialize(writeGraphic(group, write([group])).graphic).match(/Group 6/g)).toHaveLength(1);
+});
+
+test('text in the shapes of a locked canvas', () => {
+  const [shape] = readDrawings(element('<x><a:sp><a:nvSpPr><a:cNvPr id="2" name="S"/><a:cNvSpPr/></a:nvSpPr><a:spPr/><a:txSp><a:txBody><a:bodyPr/><a:p><a:r><a:t>In it</a:t></a:r></a:p></a:txBody><a:useSpRect/></a:txSp></a:sp></x>'), open().read(element('<x/>')));
+  expect(shape).toMatchObject({ type: 'shape', name: 'S', text: { blocks: [{ content: [{ text: 'In it' }] }] } });
+  expect(shape!.extra).toBeUndefined();
+});
+
+test('a diagram is drawn from the shapes that PowerPoint saved with it', () => {
+  const { read } = open((pack) => {
+    pack.set('/ppt/diagrams/data1.xml', 'application/xml', element('<dgm:dataModel/>'));
+    pack.set('/ppt/diagrams/drawing1.xml', 'application/xml', element(`<dsp:drawing><dsp:spTree><dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr>${LOOK}</dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>`));
+    pack.relate(PART, 'diagramData', '/ppt/diagrams/data1.xml');
+    pack.relate(PART, 'diagramDrawing', '/ppt/diagrams/drawing1.xml', { uri: 'http://schemas.microsoft.com/office/2007/relationships/diagramDrawing' });
+  });
+  const frame = element('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></p:xfrm>'
+    + '<a:graphic><a:graphicData uri="u"><dgm:relIds r:dm="rId1"/></a:graphicData></a:graphic></p:graphicFrame>');
+  expect(readDrawing(frame, read(frame))).toMatchObject({ type: 'diagram', shapes: [{ type: 'shape', frame: { width: 10 } }] });
+});
+
+test('table styles', () => {
+  const xml = '<a:tblStyleLst def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"><a:tblStyle styleId="{1}" styleName="Mine"><a:wholeTbl><a:tcTxStyle b="on"><a:schemeClr val="dk1"/></a:tcTxStyle>'
+    + '<a:tcStyle><a:tcBdr><a:bottom><a:ln w="12700"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl>'
+    + '<a:band1H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band1H></a:tblStyle></a:tblStyleLst>';
+  const root = element(xml), { read, write } = open();
+  const { styles, default: standard } = readTableStyles(root, read(root));
+  expect(styles['{1}']).toMatchObject({ name: 'Mine', parts: { whole: { fill: { type: 'none' } } } });
+  expect(serialize(writeTableStyles(styles, standard, write([])))).toBe(xml);
+});
+
+test('a theme and a color map', () => {
+  const color = (name: string, value: string): string => `<a:${name}><a:srgbClr val="${value}"/></a:${name}>`;
+  const colors = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'].map((name, i) => color(name, `0000${10 + i}`)).join('');
+  const font = '<a:latin typeface="Lora"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Jpan" typeface="Mincho"/>', solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
+  const xml = `<a:theme name="T"><a:themeElements><a:clrScheme name="C">${colors}</a:clrScheme><a:fontScheme name="F"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme>`
+    + `<a:fmtScheme name="L"><a:fillStyleLst>${solid.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${`<a:ln w="6350">${solid}</a:ln>`.repeat(3)}</a:lnStyleLst>`
+    + `<a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${solid.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements>`
+    + '<a:custClrLst><a:custClr name="Own"><a:srgbClr val="123456"/></a:custClr></a:custClrLst></a:theme>';
+  const root = element(xml), { read, write } = open();
+  expect(serialize(writeTheme(readTheme(root, read(root)), write([])))).toBe(xml);
+  const map = '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
+  expect(serialize(writeColorMap(readColorMap(element(map)), 'p:clrMap'))).toBe(map);
+});

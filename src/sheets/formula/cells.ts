@@ -1,6 +1,6 @@
 // The values of a sheet's cells while calculating: what the document has, and in their place the results of formulas.
 // Columns are lists of blocks, so that reading a range is walking arrays, and empty stretches cost nothing.
-import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { MAX_COLUMNS } from '../grid.ts';
 import type { Value } from './values.ts';
 
 const SHIFT = 8, SIZE = 1 << SHIFT, MASK = SIZE - 1;
@@ -65,6 +65,3 @@ export class SheetValues {
 
 // A cell's position in its sheet as one number, in the order of reading.
 export const cellKey = (row: number, column: number): number => row * MAX_COLUMNS + column;
-export const keyRow = (key: number): number => Math.floor(key / MAX_COLUMNS);
-export const keyColumn = (key: number): number => key % MAX_COLUMNS;
-export const inSheet = (row: number, column: number): boolean => row >= 0 && column >= 0 && row < MAX_ROWS && column < MAX_COLUMNS;

@@ -1,0 +1,20 @@
+// Editing rich text, for all applications: commands take a document and a selection and give operations and a selection,
+// see "Editing" in docs/architecture.md.
+export { changeCase, type LetterCase } from './case.ts';
+export { textProblems, type TextProblem } from './check.ts';
+export { PLAIN, type TextContext } from './context.ts';
+export { deleteBackward, deleteForward, deleteSelection, deletion, difference, lookOf } from './delete.ts';
+export { find, findNext, replace, type Match, type Query, type Replacement } from './find.ts';
+export {
+  clearFormatting, formatParagraphRanges, formatParagraphs, formatRanges, formatText, formattingOf, plainCharacter, plainParagraph, removeAll, toggleText,
+  type Formatting, type Shared,
+} from './format.ts';
+export { anythingBefore, lettersOf, MARKER, OBJECT } from './letters.ts';
+export { isMarker, markersIn, pairAround, type Markers, type Pair } from './markers.ts';
+export { move, moveOffset, selectAll, selectParagraphs, selectWord, stepFrom, type Direction, type Unit } from './move.ts';
+export {
+  deltaOf, edited, insertedLength, insertion, newMark, newParagraph, newText, omit, paragraphsIn, piecesIn, type Insertion, type ParagraphAt, type Piece, type Splice,
+} from './pieces.ts';
+export { caret, isCaret, mapSelection, paragraphEnd, rangeOf, select, selectOf, settle, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+export { insertEmbed, insertFragment, propsAt, splitParagraph, typeText } from './type.ts';
+export { textsIn, type TextAt } from './walk.ts';

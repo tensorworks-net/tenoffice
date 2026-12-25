@@ -3,6 +3,7 @@
 // Word lays the columns out again whenever a table is opened, from the widths that cells ask for and, if the table fits
 // itself to its content, from what is in them. What it came to the last time is saved as the grid, so that is where this
 // starts from. Only if a word does not fit into its cell is the content measured and the widths worked out again.
+import type { ContentWidth } from '../../core/text/layout.ts';
 import type { Table, TableWidth } from '../model.ts';
 import type { TableFormat } from './format.ts';
 
@@ -46,17 +47,12 @@ function findCells(table: Table): TableGrid['cells'] {
 const columnCount = (table: Table, cells: TableGrid['cells']): number =>
   Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0) + (table.rows[i]!.props.columnsAfter ?? 0)), 0));
 
-export interface ContentWidth {
-  readonly min: number;                    // of the longest word, margins included
-  readonly max: number;                    // without any line broken
-}
-
 const points = (width: TableWidth | undefined, whole: number): number | undefined =>
   width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;
 
 export const tableWidth = (format: TableFormat, available: number): number | undefined => points(format.props.width, available);
 
-// The columns' edges. `content`, if the table has to be fitted to it, gives what a cell needs.
+// The columns' edges. `content`, if the table has to be fitted to it, gives what a cell needs, its margins included.
 export function columnEdges(format: TableFormat, available: number, content?: (row: number, cell: number) => ContentWidth): readonly number[] {
   const { table } = format, cells = gridCells(table);
   const count = columnCount(table, cells), whole = tableWidth(format, available);

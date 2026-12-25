@@ -18,7 +18,15 @@ export interface Pen {
 export type Brush =
   | { readonly type: 'brush'; readonly color?: Rgba }                            // no color: hollow
   | { readonly type: 'brush'; readonly hatch: number; readonly color: Rgba }
-  | { readonly type: 'brush'; readonly pattern: Raster | Media; readonly width: number; readonly height: number };
+  | PatternBrush;
+
+export interface PatternBrush {
+  readonly type: 'brush';
+  readonly pattern: Raster | Media;
+  readonly mono: boolean;                  // black and white stand for the text's color and the background's, when it is used
+  readonly width: number;
+  readonly height: number;
+}
 
 export interface LogFont {
   readonly type: 'font';
@@ -31,6 +39,7 @@ export interface LogFont {
   readonly underline: boolean;
   readonly strike: boolean;
   readonly charset: number;
+  readonly pixels?: boolean;               // the height is in those of the screen, not in logical units
 }
 
 export interface Palette {
@@ -47,7 +56,7 @@ export const BLACK_PEN: Pen = { type: 'pen', brush: { type: 'brush', color: BLAC
 export const WHITE_BRUSH: Brush = { type: 'brush', color: WHITE };
 const HOLLOW_BRUSH: Brush = { type: 'brush' };
 export const SYSTEM_FONT: LogFont = {
-  type: 'font', family: 'Arial', height: 16, width: 0, angle: 0, bold: false, italic: false, underline: false, strike: false, charset: 0,
+  type: 'font', family: 'Arial', height: 16, width: 0, angle: 0, bold: false, italic: false, underline: false, strike: false, charset: 0, pixels: true,
 };
 
 // The objects every device context can use without creating them, by number.
@@ -96,6 +105,11 @@ const HATCHES: readonly (readonly PathData[])[] = [
   [line(0, 0.5, 1, 0.5), line(0.5, 0, 0.5, 1)],
   [line(-0.5, -0.5, 1.5, 1.5), line(-0.5, 1.5, 1.5, -0.5)],
 ];
+
+export function patternBrush(pattern: Raster | Media, mono: boolean): PatternBrush {
+  const [width, height] = 'type' in pattern ? [8, 8] : [pattern.width, pattern.height];
+  return { type: 'brush', pattern, mono, width: width * PIXEL, height: height * PIXEL };
+}
 
 // `behind` is painted between the lines of a hatch, if anything. `keep` puts a picture into the scene's media.
 export function brushPaint(brush: Brush, behind: Rgba | undefined, origin: readonly [number, number], keep: (picture: Raster | Media) => string): Paint | undefined {

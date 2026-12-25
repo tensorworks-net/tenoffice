@@ -1,0 +1,61 @@
+// Text in shapes: where it goes (MS-ODRAW 2.3.21), and WordArt, whose text is among the properties (2.3.22).
+import { isOldWordArt, readOldWarp } from '../../drawing/geometry/old-shapes.ts';
+import type { Shape, TextBody } from '../../drawing/model.ts';
+import type { CharacterProps } from '../../text/properties.ts';
+import { paragraph, richText, run } from '../../text/text.ts';
+import { emu } from '../../units.ts';
+import { ADJUSTMENTS, type ArtProps } from './properties.ts';
+
+export const NO_WRAP = 2;
+const ANCHORS = ['top', 'center', 'bottom', 'top', 'center', 'bottom', 'top', 'bottom', 'top', 'bottom'] as const;
+const CENTERED: ReadonlySet<number> = new Set([3, 4, 5, 8, 9]);
+const FLOWS = ['horizontal', 'eastAsian', 'rotated270', 'rotated90', 'horizontal', 'eastAsian'] as const;
+
+// What the properties say about the text's place. What they do not say is as in DrawingML, or inherited.
+export function readBody(props: ArtProps): TextBody {
+  const { anchorText, txflTextFlow, cdirFont = 0, WrapText } = props;
+  const inset = (value: number | undefined): number | undefined => (props.fAutoTextMargin ? undefined : value === undefined ? undefined : emu(value));
+  const [left, top, right, bottom] = [props.dxTextLeft, props.dyTextTop, props.dxTextRight, props.dyTextBottom].map(inset);
+  const flow = FLOWS[txflTextFlow ?? 0] ?? 'horizontal';
+  const direction = flow === 'horizontal' ? ({ 1: 'rotated90', 3: 'rotated270' } as const)[cdirFont] ?? flow : flow;
+  return {
+    ...(left !== undefined && { insetLeft: left }), ...(top !== undefined && { insetTop: top }),
+    ...(right !== undefined && { insetRight: right }), ...(bottom !== undefined && { insetBottom: bottom }),
+    ...(anchorText !== undefined && ANCHORS[anchorText] && { anchor: ANCHORS[anchorText] }),
+    ...(anchorText !== undefined && CENTERED.has(anchorText) && { anchorCenter: true }),
+    ...(WrapText !== undefined && { wrap: WrapText !== NO_WRAP }),
+    ...((direction !== 'horizontal' || txflTextFlow !== undefined) && { direction }),
+    ...(flow === 'horizontal' && cdirFont === 2 && { rotation: 180 }),
+    ...(props.fFitShapeToText !== undefined && { fit: { type: props.fFitShapeToText ? 'shape' : 'none' } }),
+  };
+}
+
+// ---- WordArt ----
+
+const ALIGNMENTS = ['justify', 'center', 'left', 'right', 'distribute', 'justify'] as const;
+
+export const isWordArt = (type: number, props: ArtProps): boolean => isOldWordArt(type) || (props.fGtext === true && props.gtextUNICODE !== undefined);
+
+// In the old drawings the shape is the letters: its fill, line and shadow are theirs. In DrawingML they are the text's.
+export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { readonly width: number; readonly height: number }): Shape {
+  const { fill, line, effects, ...rest } = shape;
+  const warp = readOldWarp(type, ADJUSTMENTS.map((name) => props[name]), size) ?? { preset: 'textPlain' };
+  const font = props.gtextFont, spacing = props.gtextSpacing ?? 1, sizeOfText = props.gtextSize ?? 36;
+  const character: CharacterProps = {
+    ...(font && { font: { latin: font.replace(/^@/, ''), eastAsian: font.replace(/^@/, '') } }), size: Math.round(sizeOfText * 2) / 2 || 36,
+    ...(props.gtextFBold && { bold: true }), ...(props.gtextFItalic && { italic: true }), ...(props.gtextFUnderline && { underline: 'single' }),
+    ...(props.gtextFStrikethrough && { strike: 'single' }), ...(props.gtextFSmallcaps && { caps: 'small' }),
+    ...(spacing !== 1 && { spacing: Math.round((spacing - 1) * sizeOfText * 0.5 * 10) / 10 }), ...(props.gtextFKern && { kerning: 0.01 }),
+    ...(fill?.type === 'solid' ? { color: fill.color } : fill && { fill }), ...(line?.fill && line.fill.type !== 'none' && { outline: line }), ...(effects && { effects }),
+  };
+  const align = ALIGNMENTS[props.gtextAlign ?? 1] ?? 'center';
+  const lines = (props.gtextUNICODE ?? '').replace(/[\r\n]+$/, '').split(/\r\n|[\r\n\v]/);
+  return {
+    ...rest, geometry: { preset: 'rect' }, fill: { type: 'none' }, line: { fill: { type: 'none' } },
+    text: rest.text ?? richText(lines.map((line) => paragraph([run(line, character)], { align }))),
+    body: {
+      insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...rest.body, wrap: false, fit: { type: 'none' }, warp, fromWordArt: true,
+      ...(props.gtextFVertical && { direction: 'stacked' }),
+    },
+  };
+}

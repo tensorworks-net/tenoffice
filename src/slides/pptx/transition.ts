@@ -53,7 +53,7 @@ export function writeTransition(transition: Transition, context: WriteContext): 
   const kind = known && (prefix === 'p15' ? xml('p15:prstTrans', { prst: type, ...allowed }) : xml(`${prefix}:${type}`, allowed));
   const sounds = sound && xml('p:sndAc', null, sound === 'stop'
     ? xml('p:endSnd')
-    : xml('p:stSnd', { loop: sound.loop || undefined }, xml('p:snd', { 'r:embed': relateMedia(sound.media, context, 'audio'), name: sound.name ?? 'sound' })));
+    : xml('p:stSnd', { loop: sound.loop || undefined }, xml('p:snd', { 'r:embed': relateMedia(sound.media, context, 'audio'), name: sound.name })));
 
   const { duration: _, ...plain } = transition;
   const element = (content: XmlElement | undefined, attributes: Transition) =>

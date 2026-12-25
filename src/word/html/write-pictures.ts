@@ -1,0 +1,100 @@
+// Pictures as HTML has them: `img` with the data in the address, so that a page is one file. What browsers cannot show has
+// to be turned into something else first, which takes fonts and time: `prepare`.
+import { toBase64 } from '../../core/base64.ts';
+import type { Media } from '../../core/document/document.ts';
+import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
+import type { Fonts } from '../../core/fonts/fonts.ts';
+import { html } from '../../core/html/write.ts';
+import type { XmlNode } from '../../core/package/xml.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { InlineDrawing, WordDocument } from '../model.ts';
+import { drawingsIn, embedsIn } from '../walk.ts';
+import { points, written, type Css } from './write-look.ts';
+
+const SHOWN = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp', 'image/avif', 'image/bmp']);
+const PIXEL = 0.75;
+
+const dataUrl = ({ type, data }: Media): string => `data:${type};base64,${toBase64(data)}`;
+const svgUrl = (svg: string): string => dataUrl({ type: 'image/svg+xml', data: new TextEncoder().encode(svg) });
+const imageOf = (drawing: Drawing): ImageFill | undefined => (drawing.type === 'picture' || drawing.type === 'object' || drawing.type === 'ink' ? drawing.image : undefined);
+
+export class PictureWriter {
+  readonly #document: WordDocument;
+  readonly #isPlain: boolean;
+  readonly #urls = new Map<string, string | undefined>();      // of media
+  readonly #painted = new Map<Drawing, string | undefined>();  // drawings that are no pictures
+  readonly #text: (text: RichText) => XmlNode[];
+
+  constructor(document: WordDocument, isPlain: boolean, text: (text: RichText) => XmlNode[]) {
+    [this.#document, this.#isPlain, this.#text] = [document, isPlain, text];
+  }
+
+  // Converts what has to be, and paints shapes and charts.
+  async prepare(texts: readonly RichText[], fonts: Fonts): Promise<void> {
+    const { theme, media } = this.#document, drawings = new Set(texts.flatMap((text) => [...embedsIn(text)]).flatMap(({ embed }) => (embed.type === 'drawing' ? [(embed as InlineDrawing).drawing] : [])));
+    if (!drawings.size) return;
+    const [{ toDisplayable }, { toSvg }] = await Promise.all([import('../../core/image/displayable.ts'), import('../../core/paint/svg.ts')]);
+    for (const drawing of drawings) for (const each of drawingsIn(drawing)) {
+      const id = imageOf(each)?.media, source = id === undefined ? undefined : media[id];
+      if (id === undefined || !source || SHOWN.has(source.type) || this.#urls.has(id)) continue;
+      const shown = await toDisplayable(source, fonts);
+      this.#urls.set(id, !shown ? undefined : 'scene' in shown ? svgUrl(toSvg(shown, { fonts, images: imagesOf(shown.media ?? {}) })) : SHOWN.has(shown.type) ? dataUrl(shown) : undefined);
+    }
+    const others = [...drawings].filter((drawing) => !this.#isPicture(drawing));
+    if (!others.length) return;
+    const [{ paintDrawing }, { paintChart }, { loadPresets }, { sniff, naturalSize }, { styleSheet }] = await Promise.all([
+      import('../../core/drawing/paint/drawing.ts'), import('../../core/chart/index.ts'), import('../../core/drawing/geometry/presets.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
+    ]);
+    const environment = {
+      fonts, theme, colors: styleSheet(this.#document).colors, chart: paintChart, presets: await loadPresets(),
+      images: (id: string) => { const info = media[id] && sniff(media[id].data); return info?.width ? naturalSize(info) : undefined; },
+    };
+    for (const drawing of others) {
+      const { frame } = drawing;
+      if (!frame || !(frame.width > 0 && frame.height > 0)) continue;
+      const scene = paintDrawing(drawing, environment, { ...frame, x: 0, y: 0 });
+      this.#painted.set(drawing, scene.length ? svgUrl(toSvg({ width: frame.width, height: frame.height, scene }, { fonts, images: imagesOf(media) })) : undefined);
+    }
+  }
+
+  // Uncropped, in a form that browsers show.
+  #isPicture(drawing: Drawing): boolean {
+    const image = imageOf(drawing);
+    return image !== undefined && !Object.values(image.crop ?? {}).some(Boolean) && this.#urlOf(image) !== undefined;
+  }
+  #urlOf({ media, url }: ImageFill): string | undefined {
+    if (media === undefined) return url;
+    if (!this.#urls.has(media)) { const source = this.#document.media[media]; this.#urls.set(media, source && SHOWN.has(source.type) ? dataUrl(source) : undefined); }
+    return this.#urls.get(media) ?? url;
+  }
+
+  inline({ drawing, anchor, margin, rule }: InlineDrawing): XmlNode[] {
+    if (rule || drawing.hidden) return [];
+    const { frame, description, title, decorative } = drawing, image = imageOf(drawing), url = this.#painted.get(drawing) ?? (image && this.#urlOf(image)), width = frame?.width ?? 0, height = frame?.height ?? 0;
+    const texts = [...drawingsIn(drawing)].flatMap((each) => (each.type === 'shape' && each.text ? this.#text(each.text) : []));
+    // Text is worth more than a picture of it. A box in a line of text can only be a span.
+    if (texts.length && !(url && description)) return [html('span', this.#isPlain ? null : { style: written({ display: 'inline-block', ...(width > 0 && { width: points(width) }), ...floating(anchor, margin), 'vertical-align': 'top' }) }, texts.map(inLine))];
+    if (url === undefined && !description) return [];
+    const css: Css = this.#isPlain ? {} : { ...(drawing.frame?.rotation && image && !this.#painted.has(drawing) && { transform: `rotate(${Math.round(drawing.frame.rotation)}deg)` }), ...floating(anchor, margin) };
+    return [html('img', {
+      ...(url !== undefined && { src: url }), alt: decorative ? '' : description ?? title ?? '', ...(title && title !== description && { title }),
+      ...(width > 0 && height > 0 && { width: String(Math.max(1, Math.round(width / PIXEL))), height: String(Math.max(1, Math.round(height / PIXEL))) }), ...(Object.keys(css).length && { style: written(css) }),
+    })];
+  }
+}
+
+const imagesOf = (media: Readonly<Record<string, Media>>): (id: string) => Media | undefined => (id) => media[id];
+
+function floating(anchor: InlineDrawing['anchor'], margin: InlineDrawing['margin']): Css {
+  if (!anchor || !/^(?:square|tight|through)$/.test(anchor.wrap)) return {};
+  const side = anchor.x.align === 'right' || anchor.x.align === 'outside' ? 'right' : 'left';
+  return { float: side, ...(margin && { margin: [margin.top, margin.right, margin.bottom, margin.left].map(points).join(' ') }) };
+}
+
+// What is a block of its own becomes one that may stand in a paragraph.
+const DISPLAY: Readonly<Record<string, string>> = { p: 'block', div: 'block', h1: 'block', h2: 'block', h3: 'block', h4: 'block', h5: 'block', h6: 'block' };
+function inLine(node: XmlNode): XmlNode {
+  if (typeof node === 'string' || !('name' in node) || !DISPLAY[node.name]) return node;
+  const { style, ...attributes } = node.attributes, level = /^h(\d)$/.exec(node.name)?.[1];
+  return html('span', { ...attributes, ...(level && { role: 'heading', 'aria-level': level }), style: `display:block${style ? `;${style}` : ''}` }, node.children);
+}

@@ -15,14 +15,15 @@ test('leaves a twentieth of the range above the data, and starts at zero', () =>
   expect(limits({ min: 1, max: 3 })).toEqual([0, 3.5, 0.5]);
 });
 
-test('does not start at zero when the data is within a sixth of its maximum', () => {
+test('starts half the range below the data when that is within a sixth of its maximum', () => {
   expect(limits({ min: 83, max: 100 })).toEqual([0, 120, 20]);
-  expect(limits({ min: 90, max: 100 })).toEqual([88, 102, 2]);
+  expect(limits({ min: 90, max: 100 })).toEqual([84, 102, 2]);
+  expect(limits({ min: 95, max: 100 })).toEqual([92, 101, 1]);
 });
 
 test('mirrors the rules for negative data and goes both ways for mixed data', () => {
   expect(limits({ min: -5, max: -1 })).toEqual([-6, 0, 1]);
-  expect(limits({ min: -100, max: -90 })).toEqual([-102, -88, 2]);
+  expect(limits({ min: -100, max: -90 })).toEqual([-102, -84, 2]);
   expect(limits({ min: -3, max: 7 })).toEqual([-4, 8, 2]);
 });
 
@@ -36,6 +37,11 @@ test('starts a single value at zero, and shows something for no data', () => {
 test('takes a larger unit where there is less room', () => {
   expect(limits({ min: 0, max: 50 }, {}, 4)).toEqual([0, 60, 20]);
   expect(limits({ min: 0, max: 50 }, {}, 20)).toEqual([0, 55, 5]);
+});
+
+test('does not go on forever where nothing fits', () => {
+  expect(limits({ min: -1, max: 8 }, {}, 0)).toEqual([-10, 10, 10]);
+  expect(limits({ min: 1, max: 5 }, {}, 0)).toEqual([0, 10, 10]);
 });
 
 test('keeps limits and units that are set', () => {

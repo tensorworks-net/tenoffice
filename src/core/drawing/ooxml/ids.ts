@@ -9,7 +9,7 @@ export class ShapeIds {
   readonly #scope: string;
   readonly #ids = new Map<XmlElement, string>();
 
-  // All drawings under `root`. A number that was seen before is replaced by one that nothing has.
+  // All drawings under `root`. A number that was seen before, and 0, is replaced by one that nothing has.
   constructor(root: XmlElement, scope = '') {
     this.#scope = scope;
     const found = [...properties(root)];
@@ -36,7 +36,7 @@ export class ShapeIds {
 
 function numberOf(element: XmlElement): number | undefined {
   const id = number(element.attributes['id']);
-  return id !== undefined && Number.isInteger(id) && id >= 0 && id <= 0xffffffff ? id : undefined;
+  return id !== undefined && Number.isInteger(id) && id > 0 && id <= 0xffffffff ? id : undefined;
 }
 
 function* properties(element: XmlElement): Generator<XmlElement> {

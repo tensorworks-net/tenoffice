@@ -1,0 +1,102 @@
+// The look of a series and of its single points: the point's own, over the series', over the automatic one.
+import type { Line, ShapeLook } from '../../drawing/model.ts';
+import type { Item, PathCommand, PathData } from '../../paint/scene.ts';
+import type { Marker, MarkerSymbol, PlotType } from '../model.ts';
+import type { PlotView, SeriesView } from './data.ts';
+import type { ChartElement } from './elements.ts';
+import { combine, draw, type Kit } from './look.ts';
+import { stepOf, STEP_COLORS } from './newer.ts';
+
+const ROUND: ReadonlySet<PlotType> = new Set<PlotType>(['pie', 'doughnut', 'ofPie']);
+export const isRound = ({ plot }: PlotView): boolean => ROUND.has(plot.type);
+
+// Whether each point has a color of its own.
+export const isVaried = (view: PlotView): boolean => (view.plot.varyColors ?? false) && (isRound(view) || view.series.length === 1);
+
+// Which automatic color a series or point gets, and of how many.
+export function colorPlace(view: SeriesView, point: number | undefined, { chart }: Kit): readonly [index: number, count: number] {
+  if (view.plot.plot.type === 'waterfall') return [point === undefined ? 0 : stepOf(view.series, point), STEP_COLORS];
+  if (point !== undefined && isVaried(view.plot)) return [point, view.plot.categories.count];
+  return [view.series.index, Math.max(...chart.series.map(({ index }) => index)) + 1];
+}
+
+const own = ({ series }: SeriesView, point: number | undefined): readonly (ShapeLook | undefined)[] => [series, point === undefined ? undefined : series.points?.[point]];
+
+const BETWEEN_BINS: Line = { width: 0.75, fill: { type: 'solid', color: { theme: 'bg1' } } };
+
+export function fillLook(view: SeriesView, point: number | undefined, kit: Kit, negative = false): ShapeLook {
+  const automatic = kit.auto.filled(...colorPlace(view, point, kit), view.plot.plot.threeD);
+  const look = own(view, point).reduce(combine, view.plot.plot.type === 'histogram' ? { ...automatic, line: BETWEEN_BINS } : automatic);
+  const { series } = view, single = point === undefined ? undefined : series.points?.[point];
+  if (!negative || !(single?.invertIfNegative ?? series.invertIfNegative)) return look;
+  if (look.fill && look.fill.type !== 'solid') return look;
+  return { ...look, fill: { type: 'solid', color: single?.invertedColor ?? series.invertedColor ?? { rgb: 'FFFFFF' } } };
+}
+
+export const lineLook = (view: SeriesView, point: number | undefined, kit: Kit): ShapeLook =>
+  own(view, point).reduce(combine, kit.auto.line(...colorPlace(view, point, kit)));
+
+// ---- markers ----
+
+export interface MarkerView {
+  readonly symbol: Exclude<MarkerSymbol, 'auto' | 'none'>;
+  readonly size: number;
+  readonly look: ShapeLook;
+}
+
+const AUTOMATIC = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
+const AUTOMATIC_SIZE = 7, SIZE = 5;
+
+export function markerOf(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {
+  const { series, plot: { plot } } = view, single = point === undefined ? undefined : series.points?.[point]?.marker;
+  const wanted = single?.symbol ?? series.marker?.symbol ?? (hasMarkers(plot) ? 'auto' : 'none');
+  if (wanted === 'none') return undefined;
+  const symbol = wanted === 'auto' ? AUTOMATIC[series.index % AUTOMATIC.length]! : wanted;
+  const size = single?.size ?? series.marker?.size ?? (series.marker?.symbol ?? 'auto') === 'auto' ? single?.size ?? series.marker?.size ?? AUTOMATIC_SIZE : SIZE;
+  const looks: readonly (Marker | undefined)[] = [series.marker, single];
+  return { symbol, size, look: looks.reduce<ShapeLook>(combine, kit.auto.marker(...colorPlace(view, point, kit))) };
+}
+
+function hasMarkers({ type, markers, radarStyle, scatterStyle }: PlotView['plot']): boolean {
+  if (type === 'scatter') return scatterStyle !== 'line' && scatterStyle !== 'smooth' && scatterStyle !== 'none';
+  if (type === 'radar') return radarStyle === 'marker';
+  return markers ?? false;
+}
+
+// Symbols that are only lines are drawn in the marker's line.
+const OPEN: ReadonlySet<MarkerSymbol> = new Set<MarkerSymbol>(['x', 'star', 'plus']);
+
+function symbolPath(symbol: MarkerView['symbol'], x: number, y: number, size: number): PathData {
+  const r = size / 2, line = (dx: number, dy: number): PathCommand[] => [['M', x - dx, y - dy], ['L', x + dx, y + dy]];
+  const shape = (...points: readonly (readonly [number, number])[]): PathCommand[] =>
+    [...points.map(([dx, dy], i): PathCommand => [i ? 'L' : 'M', x + dx * r, y + dy * r]), ['Z']];
+  switch (symbol) {
+    case 'circle': return circle(x, y, r);
+    case 'diamond': return shape([0, -1], [1, 0], [0, 1], [-1, 0]);
+    case 'triangle': return shape([0, -1], [1, 1], [-1, 1]);
+    case 'x': return [...line(r, r), ...line(r, -r)];
+    case 'star': return [...line(r, r), ...line(r, -r), ...line(0, r)];
+    case 'plus': return [...line(r, 0), ...line(0, r)];
+    case 'dash': return shape([-1, -0.2], [1, -0.2], [1, 0.2], [-1, 0.2]);
+    case 'dot': return shape([0, -0.2], [1, -0.2], [1, 0.2], [0, 0.2]);
+    default: return shape([-1, -1], [1, -1], [1, 1], [-1, 1]);
+  }
+}
+
+const KAPPA = 0.5522847498;
+export const ellipse = (x: number, y: number, rx: number, ry: number): PathCommand[] => [
+  ['M', x + rx, y],
+  ['C', x + rx, y + KAPPA * ry, x + KAPPA * rx, y + ry, x, y + ry],
+  ['C', x - KAPPA * rx, y + ry, x - rx, y + KAPPA * ry, x - rx, y],
+  ['C', x - rx, y - KAPPA * ry, x - KAPPA * rx, y - ry, x, y - ry],
+  ['C', x + KAPPA * rx, y - ry, x + rx, y - KAPPA * ry, x + rx, y],
+  ['Z'],
+];
+export const circle = (x: number, y: number, r: number): PathCommand[] => ellipse(x, y, r, r);
+
+export function drawMarker(kit: Kit, { symbol, size, look }: MarkerView, x: number, y: number, source?: ChartElement): Item[] {
+  const half = size / 2;
+  return draw(kit, symbolPath(symbol, x, y, size), look, {
+    box: { x: x - half, y: y - half, width: size, height: size }, fill: !OPEN.has(symbol), ...(source && { source }),
+  });
+}

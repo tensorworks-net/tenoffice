@@ -54,7 +54,6 @@ function splitSections(code: string): string[] {
   for (let at = 0; at <= code.length; at = SECTION.lastIndex + 1) {
     SECTION.lastIndex = at;
     sections.push(SECTION.exec(code)![0]);
-    if (SECTION.lastIndex === 0) SECTION.lastIndex = at; // an empty match resets nothing, but be safe
   }
   return sections.slice(0, 4);
 }
@@ -124,9 +123,11 @@ function kindOf(parts: readonly Part[]): Section['kind'] {
 }
 
 // In a number, what has no meaning there is shown as it is.
-const numberParts = (parts: readonly Part[], kind: Section['kind']): Part[] =>
-  parts.map((part) => (part.type === 'exponent' && kind !== 'scientific') || ((part.type === 'slash' || part.type === 'denominator') && kind !== 'fraction')
-    ? { type: 'literal', text: part.text } : part);
+function numberParts(parts: readonly Part[], kind: Section['kind']): Part[] {
+  const first = parts.findIndex(({ type }) => type === 'digit' || type === 'point');
+  const isPlain = ({ type }: Part, i: number): boolean => (type === 'exponent' && kind !== 'scientific') || ((type === 'slash' || type === 'denominator') && kind !== 'fraction') || (type === 'comma' && i < first);
+  return parts.map((part, i) => (isPlain(part, i) ? { type: 'literal', text: part.text } : part));
+}
 
 // In a date, zeros behind a point are parts of a second, and m is minutes (written n from here on) next to hours and seconds.
 function dateParts(parts: readonly Part[]): Part[] {
@@ -139,8 +140,8 @@ function dateParts(parts: readonly Part[]): Part[] {
       while (parts[i + 1]?.type === 'digit' && parts[i + 1]!.text === '0') zeros += parts[++i]!.text;
       out.push({ type: 'subseconds', text: zeros });
     } else if (part.type === 'date') {
-      const isMinutes = part.text[0] === 'm' && part.text.length < 3
-        && (last === 'h' || parts.slice(i + 1).find(({ type }) => type === 'date' || type === 'elapsed')?.text[0] === 's');
+      const next = parts.slice(i + 1).find(({ type }) => type === 'date' || type === 'elapsed')?.text[0];
+      const isMinutes = part.text[0] === 'm' && part.text.length < 3 && (last === 'h' || next === 's' || (last === 's' && next === 'h'));
       last = part.text[0]!;
       out.push(isMinutes ? { type: 'date', text: part.text.replaceAll('m', 'n') } : part);
     } else if (part.type === 'elapsed') {

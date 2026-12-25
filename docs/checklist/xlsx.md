@@ -1,0 +1,78 @@
+# Workbooks: Excel's XML and the text formats
+
+`sheets/xlsx/`, after ECMA-376 part 1 §18 and MS-XLSX. In the list, "kept" means that the model does not have it, but that it is written again as it was
+(`extra` where it stood, or `workbook.kept` for whole parts). Checked with `test/sheets.corpus.ts` (reading, writing, reading again), `test/xlsx.validate.py`
+(schemas and references) and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
+
+## Files
+
+- [x] xlsx, xlsm, xltx, xltm. Transitional and Strict, any prefixes and any case of names, missing and damaged parts
+- [x] Passwords: reading, with standard and agile encryption, and writing with agile (`core/package/crypto`)
+- [x] Macros (`vbaProject.bin`) kept in xlsm and xltm, left out of xlsx and xltx
+- [x] Properties, theme, custom XML, ribbon changes, printer settings, connections, query tables, slicers, timelines, the data model: kept
+- [-] Calculation chain, revisions of shared workbooks, signatures: left out, for any change makes them wrong
+- [x] Alternate content: the best choice this library knows is read
+
+## Workbook (§18.2)
+
+- [x] Sheets with their order, names, ids and visibility; chart sheets; dialog sheets and macro sheets (what the model has no room for is kept)
+- [x] Defined names, also of one sheet, hidden, of macros; print areas and titles as the names they are
+- [x] Calculation settings, 1904 dates, active sheet, protection of structure and windows
+- [x] External links with their last values and names, DDE and OLE links
+- [~] Several windows: the first is modeled, the views of the others kept
+- [-] File version, the folder the file was in, file sharing data that only Excel uses
+
+## Cells (§18.3)
+
+- [x] Numbers, shared, inline and formula strings, logical values, errors, ISO dates
+- [x] Rich text with all of its properties, phonetic text (kept with the cell)
+- [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
+- [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`
+- [x] Rich values (linked data types, pictures in cells): the number that refers to them is kept as long as the cell is
+- [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
+- [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
+- [ ] `ca` and `aca` of formulas: whether to calculate always. The formula engine knows which functions need it
+
+## Looks (§18.8)
+
+- [x] Number formats, fonts, fills (patterns, gradients), borders with diagonals, alignment, protection
+- [x] Named styles with what they apply, built-in and own; cells hold only what differs from their style
+- [x] Differential formats, table styles and pivot styles, the default ones, own palettes of indexed colors, tints
+- [x] Check boxes (2024), `quotePrefix`, buttons of pivot tables
+- [ ] `relativeIndent`: a dialog's setting that no file of the corpus uses
+
+## Sheets
+
+- [x] Views: frozen and split panes, zoom, selections, grid lines, headings, zeros, formulas, right to left, page modes; more views than one are kept
+- [x] Merged cells, hyperlinks with tips and texts, background pictures, tab colors
+- [x] Conditional formats: all rules of 2007 and 2010, data bars with axes, borders and negative colors, own sets of icons, priorities and stopping
+- [x] Validations, also those in the extension for lists on other sheets
+- [x] Filters: values, dates, custom, top, dynamic, color, icon; sorting, also by color, icon and own lists
+- [ ] Filters by icons of 2010 and `x14:customFilters`: kept as XML, not applied
+- [x] Tables: columns with formulas and totals, styles, filters; query tables kept
+- [x] Notes with author, rich text, box and visibility; threaded comments with replies, people, dates and whether they are resolved. The note that older versions show is written along
+- [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML; OLE objects kept
+- [x] Sparklines
+- [x] Protection of the sheet and of ranges, with the passwords' hashes (kept); ignored errors; scenarios, custom views, smart tags and web publishing (kept)
+- [x] Pages: paper, scale, fitting, margins, order, breaks, headers and footers with pictures, what is printed
+- [-] Automatic page breaks: whoever prints works them out
+
+## Pivot tables (§18.10)
+
+- [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed
+- [ ] Computing them again
+
+## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
+
+- [x] Reading and writing: cells, rich text, formulas in R1C1, arrays, styles with parents, names, merged cells, links, comments, page setup, views, protection, filters, validations,
+  conditional formats, properties
+- [-] What the format has no room for is lost when writing: drawings, charts, tables, themes, gradients, conditions beyond three for each range
+
+## Text and other formats
+
+- [x] CSV and TSV: encoding, delimiter, quotes as Excel understands them, `sep=`, types as if typed or as text, numbers of other countries; writing as shown or in full
+- [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, widths and heights, names. Fonts are read, but not written
+- [x] DIF: values and their types
+- [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
+- [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other; MHT archives of several sheets
+- [ ] HTML: notes that Excel hides in its own HTML, and drawings in VML

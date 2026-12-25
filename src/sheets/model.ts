@@ -76,6 +76,7 @@ export interface CellFormat {
   readonly formulaHidden?: boolean;
   readonly quotePrefix?: boolean;          // typed with a leading ', so it is text
   readonly pivotButton?: boolean;
+  readonly checkbox?: boolean;             // TRUE and FALSE are shown as a box to tick
 }
 export type CellFont = Pick<CharacterProps, 'font' | 'size' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'script' | 'shadow'>
   & { readonly outline?: boolean; readonly scheme?: 'major' | 'minor'; readonly family?: number; readonly charset?: number; readonly accounting?: boolean }; // accounting: underlines as wide as the cell
@@ -159,7 +160,7 @@ export interface Sheet {
   readonly pivots?: readonly PivotTable[];
   readonly slicers?: string;
   readonly outline?: { readonly summaryBelow?: boolean; readonly summaryRight?: boolean };
-  readonly protection?: { readonly allowed: readonly string[]; readonly extra?: string };
+  readonly protection?: { readonly allowed: readonly string[]; readonly extra?: string }; // 'sort', 'formatCells'…: what can still be done
   readonly protectedRanges?: readonly { readonly name: string; readonly ranges: string; readonly extra?: string }[];
   readonly ignoredErrors?: readonly { readonly ranges: string; readonly kinds: readonly string[] }[];
   readonly page?: PageSetup;
@@ -245,8 +246,10 @@ export interface Validation {
   readonly formulas: readonly string[];
   readonly allowBlank?: boolean;
   readonly dropdown?: boolean;             // default true
+  // Neither is shown unless `show` says so: without it any value is taken.
   readonly error?: { readonly style?: 'stop' | 'warning' | 'information'; readonly title?: string; readonly message?: string; readonly show?: boolean };
   readonly prompt?: { readonly title?: string; readonly message?: string; readonly show?: boolean };
+  readonly ime?: string;                   // how the keyboard is to behave: 'hiragana', 'off'…
 }
 
 export interface AutoFilter {
@@ -306,6 +309,7 @@ export interface CellComment {
   readonly resolved?: boolean;
   readonly visible?: boolean;
   readonly box?: SheetAnchor;              // of a note's window
+  readonly extra?: string;
 }
 
 export interface SheetDrawing {
@@ -344,11 +348,12 @@ export interface PageSetup {
   readonly width?: number;
   readonly height?: number;
   readonly landscape?: boolean;
-  readonly scale?: number;
+  readonly scale?: number;                 // 1 is actual size
   readonly fitWidth?: number;              // pages; 0: as many as it takes
   readonly fitHeight?: number;
   readonly margins?: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly header: number; readonly footer: number };
-  readonly headerFooter?: { readonly oddHeader?: string; readonly oddFooter?: string; readonly evenHeader?: string; readonly evenFooter?: string; readonly firstHeader?: string; readonly firstFooter?: string; readonly differentFirst?: boolean; readonly differentOddEven?: boolean; readonly alignWithMargins?: boolean; readonly scaleWithDocument?: boolean };
+  readonly headerFooter?: { readonly oddHeader?: string; readonly oddFooter?: string; readonly evenHeader?: string; readonly evenFooter?: string; readonly firstHeader?: string; readonly firstFooter?: string; readonly differentFirst?: boolean; readonly differentOddEven?: boolean; readonly alignWithMargins?: boolean; readonly scaleWithDocument?: boolean;
+    readonly pictures?: Readonly<Record<string, HeaderPicture>> }; // what &G shows, by place: 'LH', 'CF', 'RHFIRST', 'LFEVEN'…
   readonly gridLines?: boolean;
   readonly headings?: boolean;
   readonly centerHorizontally?: boolean;
@@ -364,6 +369,12 @@ export interface PageSetup {
   readonly dpi?: number;
   readonly copies?: number;
   readonly extra?: string;
+}
+
+export interface HeaderPicture {
+  readonly media: string;
+  readonly width: number;
+  readonly height: number;
 }
 
 // Pivot tables are shown as their cells were last written, and kept whole for writing back.

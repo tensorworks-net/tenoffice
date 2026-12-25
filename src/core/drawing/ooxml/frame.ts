@@ -1,0 +1,190 @@
+// What stands in a graphic frame (*:graphicFrame, or the a:graphic of a Word document): a table, a chart, a diagram, an
+// embedded object, or something that is only kept.
+import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame } from '../model.ts';
+import { isExtended, readChart, writeChart } from '../../chart/chartml/part.ts';
+import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
+import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
+import { leftover } from './extra.ts';
+import { readFill, readImageFill, writeImageFill } from './fill.ts';
+import { readFrame, writeFrame } from './geometry.ts';
+import { ShapeIds } from './ids.ts';
+import { readLook, writeLook } from './look.ts';
+import { inner, readProperties } from './properties.ts';
+import { readTable, writeTable } from './table.ts';
+import { bool, defined, localName, toLength } from './values.ts';
+
+export type FrameDrawing = TableFrame | ChartFrame | DiagramFrame | ObjectFrame;
+type Common = ReturnType<typeof readProperties> & { readonly frame?: Frame; readonly extra?: string };
+
+const MS = 'http://schemas.microsoft.com/office/', DRAWINGML = 'http://schemas.openxmlformats.org/drawingml/2006/';
+const NO_FRAME: Frame = { x: 0, y: 0, width: 0, height: 0 };
+
+export function readFrameDrawing(element: XmlElement, context: ReadContext, outer?: XmlElement): FrameDrawing | Drawing | undefined {
+  const graphic = child(element, 'a:graphic');
+  const common = defined<Common>({ ...readProperties(element, context, outer), frame: readFrame(inner(element, 'xfrm')) });
+  const read = graphic && readGraphicData(graphic, common, context);
+  const known = read && !(read.type === 'object' && read.extra !== undefined);
+  const extra = leftover(element, context, known || !graphic ? [] : [graphic]);
+  const { extra: _, ...drawing } = read ?? { type: 'object' as const, ...common };
+  return extra ? { ...drawing, extra } : drawing;
+}
+
+// An object whose `extra` is there is one that this library knows nothing of.
+export function readGraphicData(graphic: XmlElement, common: Common, context: ReadContext): FrameDrawing | Drawing | undefined {
+  const content = [...elements(child(graphic, 'a:graphicData'))].map((node) => (node.name === 'mc:AlternateContent' ? alternative(node) : node)).find((node) => node !== undefined);
+  if (!content) return undefined;
+  switch (localName(content)) {
+    case 'tbl': return { ...common, type: 'table', table: readTable(content, context) };
+    case 'chart': {
+      const part = context.package.relationship(context.source, attribute(content, 'r:id'))?.target;
+      const chart = part === undefined ? undefined : readChart(part, context);
+      return chart ? { ...common, type: 'chart', chart } : undefined;
+    }
+    case 'relIds': return { ...common, type: 'diagram', ...readDiagram(content, common.id, context) };
+    case 'oleObj': return { ...common, type: 'object', ...readObject(content, context) };
+    case 'lockedCanvas': {
+      const [group] = readDrawings({ name: 'x', attributes: {}, children: [content] }, context);
+      return group && ({ ...group, ...common, frame: common.frame ?? group.frame } as Drawing);
+    }
+    default: return { ...common, type: 'object', extra: '' };
+  }
+}
+
+// Old embedded objects offer their picture as VML first, and as DrawingML in the fallback.
+function alternative(element: XmlElement): XmlElement | undefined {
+  const [first] = elements(child(element, 'mc:Fallback') ?? child(element, 'mc:Choice'));
+  return first;
+}
+
+export function writeFrameDrawing(drawing: FrameDrawing, words: Vocabulary, context: WriteContext): XmlElement {
+  // A diagram without its data is no more than its shapes, an object without data no more than its picture.
+  if (drawing.type === 'diagram' && !drawing.parts.data) {
+    const { shapes: children = [], parts: _, background, ...rest } = drawing;
+    const box = { ...(rest.frame ?? NO_FRAME), x: 0, y: 0 };
+    return writeDrawing({ ...rest, type: 'group', inner: box, children, ...(background?.fill && { fill: background.fill }) }, words, context);
+  }
+  if (drawing.type === 'object' && !(drawing.data ?? drawing.url ?? drawing.program ?? drawing.extra)) {
+    const { image = { type: 'image' }, icon: _, ...rest } = drawing;
+    return writeDrawing({ ...rest, type: 'picture', image }, words, context);
+  }
+  const prefix = words === 'wps' ? 'wpg' : words;
+  const properties = words === 'wps'
+    ? [xml('wpg:cNvPr', { id: context.ids?.write(drawing.id) ?? drawing.id, name: drawing.name ?? '' }), xml('wpg:cNvFrPr')]
+    : [writeProperties('frame', drawing, words, context)];
+  const [uri, content] = writeGraphicData(drawing, context);
+  return xml(`${prefix}:graphicFrame`, words === 'xdr' ? { macro: '' } : null, properties, writeFrame(drawing.frame ?? NO_FRAME, `${prefix}:xfrm`),
+    content && xml('a:graphic', null, xml('a:graphicData', { uri }, content)));
+}
+
+function writeGraphicData(drawing: FrameDrawing, context: WriteContext): readonly [uri: string, content: XmlElement | undefined] {
+  switch (drawing.type) {
+    case 'table': return [`${DRAWINGML}table`, writeTable(drawing.table, context)];
+    case 'chart': {
+      const root = context.source.split('/')[1] ?? 'ppt';
+      const id = writeChart(drawing.chart, `/${root}/charts`, context);
+      return isExtended(drawing.chart) ? [`${MS}drawing/2014/chartex`, xml('cx:chart', { 'r:id': id })] : [`${DRAWINGML}chart`, xml('c:chart', { 'r:id': id })];
+    }
+    case 'diagram': return [`${DRAWINGML}diagram`, writeDiagram(drawing, context)];
+    case 'object': return drawing.data ?? drawing.url ?? drawing.program
+      ? ['http://schemas.openxmlformats.org/presentationml/2006/ole', writeObject(drawing, context)]
+      : ['', undefined]; // one that is not known: its a:graphic is in `extra`
+  }
+}
+
+const REQUIRED: Readonly<Record<string, string>> = { cx: 'cx1', sle: 'a14' }; // what Office itself asks for, where that is another
+
+// The namespace that older versions of Office lack for what is in a frame.
+export function requiredBy(element: XmlElement): string | undefined {
+  const content = localName(element) === 'graphicFrame' ? child(element, 'a:graphic', 'a:graphicData')?.children.find(isElement) : undefined;
+  const prefix = content?.name.slice(0, content.name.indexOf(':'));
+  return prefix === undefined || ['a', 'c', 'p', 'dgm', 'lc', 'pic', 'mc'].includes(prefix) ? undefined : REQUIRED[prefix] ?? prefix;
+}
+
+// ---- diagrams (SmartArt) ----
+
+const DIAGRAM_PARTS = [
+  ['data', 'r:dm', 'diagramData'], ['layout', 'r:lo', 'diagramLayout'], ['style', 'r:qs', 'diagramQuickStyle'], ['colors', 'r:cs', 'diagramColors'],
+] as const;
+const DIAGRAM_DRAWING = `${MS}2007/relationships/diagramDrawing`;
+
+function readDiagram(element: XmlElement, id: string, context: ReadContext): Pick<DiagramFrame, 'parts' | 'shapes' | 'background'> {
+  const parts: Record<string, string | undefined> = Object.fromEntries(DIAGRAM_PARTS.map(([key, name]) => [key, readTarget(attribute(element, name), context).media]));
+  const source = context.package.relationship(context.source, attribute(element, 'r:dm'))?.target;
+  const data = source === undefined ? undefined : tryXml(source, context);
+  const relationship = [...elements(child(data, 'dgm:extLst'))].map((extension) => attribute(child(extension, 'dsp:dataModelExt'), 'relId')).find((found) => found);
+  const said = context.package.relationship(context.source, relationship);
+  const drawn = said?.type === 'diagramDrawing' ? said.target
+    : context.package.relationships(context.source).find(({ type, target }) => type === 'diagramDrawing' && lastNumber(target) === lastNumber(source ?? ''))?.target;
+  const drawing = drawn === undefined ? undefined : tryXml(drawn, context);
+  if (drawn !== undefined && drawing) parts['drawing'] = context.media.add(drawn);
+  const shapes = drawing && readDrawings(child(drawing, 'dsp:spTree'), { ...forPart(context, drawn!), ids: new ShapeIds(drawing, `${id}/`) });
+  const inData = source === undefined ? context : forPart(context, source);
+  const fill = readFill(child(data, 'dgm:bg'), inData), whole = readLook(child(data, 'dgm:whole'), inData);
+  const background = defined<NonNullable<DiagramFrame['background']>>({ fill, line: whole.line, effects: whole.effects });
+  return defined({ parts: defined<DiagramFrame['parts']>(parts), shapes, background: Object.keys(background).length ? background : undefined });
+}
+
+const lastNumber = (name: string): string => /(\d*)\.\w+$/.exec(name)?.[1] ?? '';
+
+function tryXml(part: string, context: ReadContext): XmlElement | undefined {
+  try {
+    return context.package.xml(part);
+  } catch (error) {
+    context.warn?.({ message: `Cannot read ${part}: ${String(error)}`, where: context.source });
+    return undefined;
+  }
+}
+
+function writeDiagram({ parts }: DiagramFrame, context: WriteContext): XmlElement {
+  // Copies of a diagram are written with files of their own, as Office does: what the data names is on one slide only.
+  for (const media of new Set(Object.values(parts))) context.media.own(media);
+  const drawing = relateMedia(parts.drawing, context, 'diagramDrawing', DIAGRAM_DRAWING);
+  const data = parts.data === undefined ? undefined : context.media.add(parts.data);
+  const text = data === undefined ? undefined : new TextDecoder().decode(context.package.data(data));
+  // The data names the relationship to the drawing, as it is in the part with the frame.
+  if (data !== undefined && drawing !== undefined && text?.includes('dataModelExt') && !text.includes(`relId="${drawing}"`)) {
+    context.package.set(data, context.package.type(data), text.replace(/\brelId="[^"]*"/, `relId="${drawing}"`));
+  }
+  return xml('dgm:relIds', Object.fromEntries(DIAGRAM_PARTS.map(([key, name, type]) => [name, relateMedia(parts[key], context, type)])));
+}
+
+// ---- embedded objects ----
+
+function readObject(element: XmlElement, context: ReadContext): Omit<ObjectFrame, 'type' | 'id'> {
+  const target = readTarget(attribute(element, 'r:id'), context);
+  const picture = child(element, 'p:pic'), fill = child(picture, 'p:blipFill');
+  const look = readLook(child(picture, 'p:spPr'), context);
+  const { geometry: _, ...rest } = look;
+  return defined<Omit<ObjectFrame, 'type' | 'id'>>({
+    program: attribute(element, 'progId') || undefined,
+    data: target.media,
+    url: target.url,
+    icon: bool(attribute(element, 'showAsIcon')) || undefined,
+    image: fill ? readImageFill(fill, context) : legacyImage(attribute(element, 'spid'), context),
+    look: Object.keys(rest).length ? rest : undefined,
+  });
+}
+
+// Before Office 2010 the picture of an object was only in the VML drawing beside the slide.
+function legacyImage(id: string | undefined, context: ReadContext): ObjectFrame['image'] {
+  const part = context.package.related(context.source, 'vmlDrawing');
+  const drawing = id && part !== undefined ? tryXml(part, context) : undefined;
+  const shape = [...elements(drawing)].find((element) => attribute(element, 'id') === id || attribute(element, 'o:spid') === id);
+  const image = child(shape, 'v:imagedata');
+  const media = image && readTarget(attribute(image, 'o:relid') ?? attribute(image, 'r:id'), forPart(context, part!)).media;
+  return media === undefined ? undefined : { type: 'image', media };
+}
+
+function writeObject(object: ObjectFrame, context: WriteContext): XmlElement {
+  const frame = object.frame ?? NO_FRAME;
+  const embedded = object.data === undefined ? undefined : context.media.add(object.data);
+  const type = embedded !== undefined && /openxmlformats|ms-(excel|word|powerpoint)\..*macroEnabled/.test(context.package.type(embedded)) ? 'package' : 'oleObject';
+  const id = relateMedia(object.data, context, type) ?? relateUrl(object.url, context, 'oleObject');
+  return xml('p:oleObj', { name: '', showAsIcon: object.icon, 'r:id': id ?? '', imgW: toLength(frame.width), imgH: toLength(frame.height), progId: object.program },
+    object.url !== undefined && object.data === undefined ? xml('p:link', { updateAutomatic: 1 }) : xml('p:embed'),
+    object.image && xml('p:pic', null,
+      xml('p:nvPicPr', null, xml('p:cNvPr', { id: 0, name: '' }), xml('p:cNvPicPr'), xml('p:nvPr')),
+      writeImageFill(object.image, 'p:blipFill', context),
+      writeLook({ ...object.look, geometry: { preset: 'rect' } }, 'p:spPr', context, frame)));
+}

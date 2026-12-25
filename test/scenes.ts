@@ -1,6 +1,9 @@
 // Scenes that between them have everything scene.ts can say, for comparing the backends with each other and by eye:
 // `./dev node tools/gallery.ts`.
 import type { Rgba } from '../src/core/color.ts';
+import type { Media } from '../src/core/document/document.ts';
+import { encodePng } from '../src/core/image/png.ts';
+import { type Images, loadImages, type LoadOptions } from '../src/core/paint/images.ts';
 import { type Effect, type Item, type Page, type Paint, type PathData, rectPath, rotation, type Scene, solid, type TextItem, translation } from '../src/core/paint/scene.ts';
 
 const BLACK: Rgba = [0, 0, 0, 1], RED: Rgba = [220, 40, 40, 1], BLUE: Rgba = [40, 90, 200, 1], GOLD: Rgba = [250, 190, 30, 1], CLEAR: Rgba = [40, 90, 200, 0];
@@ -70,6 +73,13 @@ const TEXT: Scene = [
   label(20, 170, 'السلام عليكم', 66, { rtl: true, font: { family: 'Noto Naskh Arabic', size: 14 } }),
   label(120, 170, 'שלום עולם (א)', 80, { rtl: true, font: { family: 'Noto Sans Hebrew', size: 12 } }),
   label(220, 170, '日本語テキスト', 84, { font: { family: 'Noto Sans CJK JP', size: 12 } }),
+  label(20, 190, 'क्षत्रिय हिन्दी किताब', 100, { font: { family: 'Noto Sans Devanagari', size: 12 } }),
+  label(140, 190, 'น้ำใจ ที่นี่', 50, { font: { family: 'Noto Sans Thai', size: 12 } }),
+  label(220, 190, 'Emoji 😀👩‍🚀', 70, { font: { family: 'Liberation Sans', size: 12 } }),
+  label(290, 190, '直骨', 24, { language: 'zh-CN', font: { family: 'Noto Sans CJK JP', size: 12 } }),
+  label(100, 210, 'Made bold', 60, { font: { family: 'IPAGothic', size: 12, bold: true } }),
+  label(180, 210, 'Made italic', 60, { font: { family: 'IPAGothic', size: 12, italic: true } }),
+  label(260, 210, 'e\u0301x\u0323\u0302 AVAT', 50, { font: { family: 'Liberation Serif', size: 12 }, spacing: 1 }),
   label(200, 60, 'Gradient', 160, { font: { family: 'Liberation Sans', size: 40, bold: true }, fill: { type: 'linear', from: [200, 0], to: [360, 0], stops } }),
   label(200, 105, 'Outline', 140, { font: { family: 'Liberation Sans', size: 40, bold: true }, fill: undefined, stroke: { paint: solid(BLUE), width: 1 } }),
   label(200, 145, 'Pattern', 145, { font: { family: 'Liberation Sans', size: 40, bold: true }, fill: checker }),
@@ -132,3 +142,17 @@ export const DRAWING: Scene = [
   filled(rectPath(box(0, 0, 100, 75)), { type: 'linear', from: [0, 0], to: [100, 0], stops }),
   filled(star(50, 40, 34), solid([255, 255, 255, 1])),
 ];
+
+const png = (width: number, height: number, color: (x: number, y: number) => readonly number[]): Media => ({
+  type: 'image/png',
+  data: encodePng({ width, height, data: Uint8Array.from(Array.from({ length: width * height }, (_, i) => [...color(i % width, Math.floor(i / width)), 255]).flat()) }),
+});
+
+// The pictures that they show.
+export const sceneImages = async (options?: LoadOptions): Promise<Images> => new Map([
+  ...await loadImages({
+    photo: png(160, 120, (x, y) => (Math.hypot(x - 50, y - 50) < 30 ? [255, 0, 0] : [x + 60, 255 - y, (x ^ y) & 255])),
+    small: png(8, 6, (x, y) => ((x + y) % 2 ? [255, 255, 255] : [17, 68, 119])),
+  }, ['photo', 'small'], options),
+  ['drawing', { width: 100, height: 75, scene: DRAWING, media: { type: 'image/x-emf', data: new Uint8Array() } }] as const,
+]);

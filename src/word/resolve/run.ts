@@ -52,7 +52,7 @@ export function resolveNumber(document: WordDocument, mark: CharacterProps | und
 // Super- and subscript as Word sets them in most fonts.
 const SHIFTS = { super: { raise: 0.35, scale: 0.65 }, sub: { raise: -0.14, scale: 0.65 } } as const;
 
-export function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): TextStyle {
+function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): TextStyle {
   const { colors, document } = sheet;
   const shading = shadingColor(props.shading, colors);
   const highlight = props.highlight && !('auto' in props.highlight) ? resolveColor(props.highlight, colors) : undefined;
@@ -90,7 +90,6 @@ export function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: R
     ...(props.complex && { complex: true }),
     ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
-    ...(props.effects && { effects: props.effects }),
   };
 }
 
@@ -151,7 +150,7 @@ export function scriptOf(language: string | undefined): string | undefined {
 }
 
 // '+mn-ea' is the font the theme has for the document's East Asian language, if the theme does not name one outright.
-function themeFont(role: string, { theme, settings }: { readonly theme: Theme; readonly settings: WordDocument['settings'] }): string | undefined {
+export function themeFont(role: string, { theme, settings }: { readonly theme: Theme; readonly settings: WordDocument['settings'] }): string | undefined {
   const font: ThemeFont = role.startsWith('+mj') ? theme.major : theme.minor;
   if (role.endsWith('lt')) return font.latin;
   const eastAsian = role.endsWith('ea');

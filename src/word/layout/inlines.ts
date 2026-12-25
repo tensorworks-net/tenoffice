@@ -5,7 +5,7 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Paragraph } from '../../core/text/text.ts';
-import type { FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
+import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
 import { fieldName, pageField } from './fields.ts';
 import type { PageFacts } from './format.ts';
 
@@ -17,19 +17,17 @@ export interface InlineContext {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
   style(props: CharacterProps): { readonly style: TextStyle; readonly hidden: boolean };
-  noteNumber(note: Note, facts: PageFacts): string;
   readonly ownNumber?: string;             // of the note this text is in
-  object(embed: WordEmbed, style: TextStyle, width: number): Extents | undefined; // its size, if it is one that takes room
+  readonly indents: number;                // what they take off the width of the column
 }
-export interface Extents {
-  readonly width: number;
-  readonly ascent: number;
-  readonly descent: number;
-}
+
+// What the content of a paragraph depends on beside itself: the page it is on and the width it has, or the number of
+// pages there are as well, or the text on the page.
+export type Dependence = 'nothing' | 'page' | 'totals' | 'text';
 
 export interface BuiltInlines {
   readonly inlines: readonly LayoutInline[];
-  readonly dynamic: boolean;               // some of it depends on the page, or the width of the column
+  readonly depends: Dependence;
 }
 
 export const isShown = ({ inserted, deleted, movedFrom, movedTo }: CharacterProps, markup: Markup): boolean =>
@@ -38,7 +36,7 @@ export const isChanged = ({ inserted, deleted, movedFrom, movedTo, formatChange 
 
 export function buildInlines(paragraphs: readonly Paragraph[], context: InlineContext, facts: PageFacts, width: number): BuiltInlines {
   const inlines: LayoutInline[] = [];
-  let dynamic = false, covered = 0;        // within how many fields whose result is replaced by something else
+  let depends: Dependence = 'nothing', covered = 0; // within how many fields whose result is replaced by something else
   const open: boolean[] = [];              // for each field that has begun: whether it is such a one
   const { markup } = context;
 
@@ -56,7 +54,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
         const shown = hidden ? undefined : fieldText(embed, context, facts);
         open.push(shown?.replaces === true);
         if (shown?.replaces) covered++;
-        dynamic ||= shown?.dynamic === true;
+        if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
         inlines.push(shown?.text ? { embed, style, shows: shown.text } : { embed, style });
         continue;
       }
@@ -67,44 +65,52 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       }
       if (hidden) { inlines.push({ embed, style }); continue; }
       const made = object(embed, style, context, facts, width);
-      dynamic ||= embed.type === 'positionedTab' || ((embed.type === 'footnote' || embed.type === 'endnote') && facts.noteNumber !== undefined);
+      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && embed.rule !== undefined) || (embed.type === 'footnote' && facts.notesByPage))) depends = 'page';
       inlines.push(made);
     }
     // The hidden mark between two paragraphs shown as one keeps its place in the count.
     if (index < paragraphs.length - 1) inlines.push({ text: ' ', style: context.style(mark ?? {}).style, hidden: true });
   }
-  return { inlines, dynamic };
+  return { inlines, depends };
 }
 
 function object(embed: WordEmbed, style: TextStyle, context: InlineContext, facts: PageFacts, width: number): LayoutInline {
   switch (embed.type) {
-    case 'footnote': case 'endnote': return { embed, style, shows: context.noteNumber(embed, facts) };
+    case 'footnote': case 'endnote': return { embed, style, shows: facts.noteNumber(embed) };
     case 'noteMark': return context.ownNumber ? { embed, style, shows: context.ownNumber } : { embed, style };
     case 'positionedTab': return { embed, style, tab: { at: embed.align === 'left' ? 0 : embed.align === 'center' ? width / 2 : width, align: ALIGN[embed.align], ...(embed.leader && { leader: embed.leader as NonNullable<TabStop['leader']> }) } };
+    case 'math': return { embed, style, shows: mathText(embed.omml) };
     case 'clearingBreak': return { text: '\v', style };
     default: {
-      const size = context.object(embed, style, width);
+      const size = facts.sizeOf(embed, style, width - context.indents);
       return size ? { embed, style, ...size } : { embed, style };
     }
   }
 }
 const ALIGN = { left: 'start', center: 'center', right: 'end' } as const;
 
+// An equation in a line of plain letters, for as long as nothing sets it properly.
+const mathText = (omml: string): string => [...omml.matchAll(/<m:t(?:\s[^>]*)?>([^<]*)<\/m:t>/g)].map(([, text]) => text!.replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ENTITIES[name]!)).join('') || '\u25a1';
+const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
 // ---- fields ----
 
 interface FieldText {
   readonly text: string;
   readonly replaces: boolean;              // instead of the result that is in the document
-  readonly dynamic?: boolean;
+  readonly depends?: Dependence;
 }
 
 function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts): FieldText | undefined {
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: formText(field.form), replaces: true };
+  const depends = PAGED[fieldName(field.instruction)];
+  if (!depends || (depends === 'text' && !facts.styled)) return undefined;
   const text = pageField(field.instruction, facts);
-  return text === undefined ? (PAGED.has(fieldName(field.instruction)) ? { text: '', replaces: false, dynamic: true } : undefined) : { text, replaces: true, dynamic: true };
+  return { text: text ?? '', replaces: text !== undefined, depends };
 }
-const PAGED: ReadonlySet<string> = new Set(['PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES']);
+const PAGED: Readonly<Record<string, Dependence>> = { PAGE: 'page', SECTION: 'page', NUMPAGES: 'totals', SECTIONPAGES: 'totals', STYLEREF: 'text' };
+const RANK: Readonly<Record<Dependence, number>> = { nothing: 0, page: 1, totals: 2, text: 3 };
 
 function formText({ type, checked, default: initial, entries = [] }: FormField): string {
   if (type === 'checkbox') return checked ?? initial === true ? '\u2612' : '\u2610';
@@ -144,11 +150,12 @@ const MOVED: Rgba = [16, 124, 16, 1];
 export interface Contents {
   readonly floats: readonly { readonly offset: number; readonly drawing: InlineDrawing }[];
   readonly notes: readonly { readonly offset: number; readonly note: Note }[];
+  readonly clears: readonly { readonly offset: number; readonly side: ClearingBreak['side'] }[];
 }
 
 // What stands in paragraphs that layout has to place elsewhere on the page.
 export function contentsOf(paragraphs: readonly Paragraph[], shown: (props: CharacterProps) => boolean): Contents {
-  const floats: { offset: number; drawing: InlineDrawing }[] = [], notes: { offset: number; note: Note }[] = [];
+  const floats: { offset: number; drawing: InlineDrawing }[] = [], notes: { offset: number; note: Note }[] = [], clears: { offset: number; side: ClearingBreak['side'] }[] = [];
   let offset = 0;
   for (const { content } of paragraphs) {
     for (const inline of content) {
@@ -156,10 +163,11 @@ export function contentsOf(paragraphs: readonly Paragraph[], shown: (props: Char
       if (embed && shown(inline.props)) {
         if (embed.type === 'drawing' && (embed as InlineDrawing).anchor) floats.push({ offset, drawing: embed as InlineDrawing });
         else if (embed.type === 'footnote') notes.push({ offset, note: embed as Note });
+        else if (embed.type === 'clearingBreak') clears.push({ offset, side: (embed as ClearingBreak).side });
       }
       offset += inlineLength(inline);
     }
     offset++;
   }
-  return { floats, notes };
+  return { floats, notes, clears };
 }

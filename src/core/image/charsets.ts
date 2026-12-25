@@ -33,3 +33,10 @@ export function decodeBytes(bytes: Uint8Array, charset: number): DecodedText {
   }
   return { text, from: [...from, bytes.length] };
 }
+
+// Numbers of glyphs in a font that we may not have. In nearly all fonts that come with Windows, and those made to replace
+// them, the first ones are the characters of ASCII in order.
+export const glyphText = (glyphs: string): string => glyphs.replace(/[^]/g, (glyph) => {
+  const code = glyph.charCodeAt(0) + 29;
+  return code >= 32 && code < 127 ? String.fromCharCode(code) : '\ufffd';
+});

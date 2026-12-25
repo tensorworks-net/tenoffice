@@ -1,0 +1,214 @@
+// WordArt: text bent into a form. The letters become outlines. Most forms are given by two lines, one for the top and one
+// for the bottom of the text, which is stretched between them; in a few the letters walk along a line.
+import type { Frame, Shape } from '../model.ts';
+import { isNowhere, pathBounds, union, NOWHERE } from '../../paint/bounds.ts';
+import type { GroupItem, Item, PathCommand, PathData, Rect, Scene } from '../../paint/scene.ts';
+import { paintBlock, type BlockLayout, type TextStyle } from '../../text/layout.ts';
+import { flatten, offsetPolyline, pathOf, splitSegment, subpaths, transformPath, type Point, type Polyline, type Segment } from '../geometry/path.ts';
+import { resolveGeometry } from '../geometry/shape.ts';
+import type { DrawingEnvironment } from './environment.ts';
+import { textOutline } from './glyphs.ts';
+import { textLayout } from './text.ts';
+
+// In these the letters keep their form and size: 'Follow Path' in PowerPoint's menu.
+const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
+
+// Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
+export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
+  const { warp, fromWordArt = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
+  if (!form || !environment.fonts.shape) return undefined;
+  const layout = textLayout({ ...shape, body: { ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
+  if (!layout) return undefined;
+  const { room: { width, height }, matrix, block } = layout;
+  if (!(width > 0 && height > 0)) return undefined;
+  // Round ones are made in a circle and pressed flat with their angles. In shapes an angle is what one sees of the ellipse.
+  const tall = /^text(Arch|Circle|Button)/.test(warp.preset) ? width : height;
+  const { paths } = resolveGeometry({ custom: { ...form, adjust: { ...form.adjust, ...warp.adjust } } }, width, tall);
+  const tracks = paths.map(({ path }) => new Track(flatten(transformPath(path, [1, 0, 0, height / tall, 0, 0]), 0.02)[0]));
+  const lines = linesOf(block, width, environment);
+  if (!lines) return undefined;
+
+  const items: Item[] = [], following = FOLLOWING.has(warp.preset), bands = following ? tracks.length : Math.max(1, Math.floor(tracks.length / 2));
+  const whole = boundsOf(lines);
+  // With fewer places than lines, the last ones share a place, one below the other.
+  for (let band = 0; band < bands; band++) {
+    const here = bands > 1 ? (band === bands - 1 ? lines.slice(band) : lines.slice(band, band + 1)) : lines;
+    const own = boundsOf(here), bounds = { ...own, x: whole.x, width: whole.width }; // the longest line fills the width, others keep to it
+    if (isNowhere(own) || !(bounds.width > 0)) continue;
+    const step = Math.max(bounds.width / 60, bounds.height / 12);
+    const bends = following ? along(tracks[band]!, here, fromWordArt) : between(tracks[band * 2]!, tracks[band * 2 + 1] ?? tracks[band * 2]!, bounds);
+    here.forEach(({ letters }, i) => {
+      const bend = typeof bends === 'function' ? bends : bends[i]!;
+      items.push(...withEffects(letters.map((letter) => ({ ...letter, path: bent(letter.path, bend, step) }))));
+    });
+  }
+  return items.length ? [{ type: 'group', items, transform: matrix }] : undefined;
+}
+
+// ---- the text before it is bent ----
+
+interface Letters {
+  readonly path: PathData;
+  readonly item: Omit<Extract<Item, { type: 'path' }>, 'path'>;
+  readonly effects?: TextStyle['effects'];
+}
+
+interface WrittenLine {
+  readonly letters: readonly Letters[];
+  readonly x: number;
+  readonly width: number;
+  readonly baseline: number;
+  readonly size: number;                   // of its largest letters
+  readonly share: number;                  // of the room it leaves, how much is before it: 0 at the left, 0.5 in the middle, 1 at the right
+}
+
+const boundsOf = (lines: readonly WrittenLine[]): Rect =>
+  lines.flatMap(({ letters }) => letters).reduce((all, { path }) => union(all, pathBounds(path)), NOWHERE);
+
+function linesOf(block: BlockLayout, room: number, environment: DrawingEnvironment): WrittenLine[] | undefined {
+  const written: WrittenLine[] = [];
+  for (const part of block.parts) {
+    for (const line of part.lines) {
+      const letters: Letters[] = [], left = room - line.width;
+      for (const fragment of line.fragments) {
+        const own = lettersOf(paintBlock({ ...block, parts: [{ ...part, lines: [{ ...line, fragments: [fragment] }] }] }), environment, fragment.style);
+        if (!own) return undefined;
+        letters.push(...own);
+      }
+      const share = Math.abs(left) < 0.5 ? 0.5 : Math.min(1, Math.max(0, Math.round((2 * (part.x + line.x)) / left) / 2));
+      written.push({ letters, x: part.x + line.x, width: line.width, baseline: part.y + line.top + line.baseline, size: Math.max(0, ...line.fragments.map(({ style }) => style.size)), share });
+    }
+  }
+  return written;
+}
+
+function lettersOf(scene: Scene, environment: DrawingEnvironment, style: TextStyle): Letters[] | undefined {
+  const { effects } = style, found: Letters[] = [], add = (path: PathData, item: Letters['item']): void => { found.push({ path, item, ...(effects && { effects }) }); };
+  for (const item of scene) {
+    if (item.type === 'path') add(item.path, item);
+    else if (item.type === 'group') {
+      const inner = lettersOf(item.items, environment, style);
+      if (!inner) return undefined;
+      found.push(...inner);
+    } else if (item.type === 'text') {
+      const path = textOutline(item, environment.fonts), { fill, stroke } = item;
+      if (!path) return undefined;
+      if (path.length) add(path, { type: 'path', ...(fill && { fill: style.fill }), ...(stroke && { stroke }) }); // a gradient goes over all of the text
+    }
+  }
+  return found;
+}
+
+// Letters of one look throw one shadow, from where they are now.
+function withEffects(letters: readonly Letters[]): Item[] {
+  const items: Item[] = [];
+  let last: { readonly effects: Letters['effects']; readonly members: Item[]; place: Rect } | undefined;
+  const close = (): void => {
+    if (!last) return;
+    const effects = typeof last.effects === 'function' ? last.effects(last.place) : last.effects ?? [];
+    items.push(...(effects.length ? [{ type: 'group', items: last.members, effects } satisfies GroupItem] : last.members));
+    last = undefined;
+  };
+  for (const { path, item, effects } of letters) {
+    if (last?.effects !== effects) close();
+    last ??= { effects, members: [], place: NOWHERE };
+    last.members.push({ ...item, path });
+    last.place = union(last.place, pathBounds(path));
+  }
+  close();
+  return items;
+}
+
+// ---- bending ----
+
+type Bend = (x: number, y: number) => Point;
+
+const between = (top: Track, bottom: Track, { x: left, y: above, width, height }: Rect): Bend => (x, y) => {
+  const share = (x - left) / width, down = height > 0 ? (y - above) / height : 0;
+  const [a, b] = [top.at(share * top.length).point, bottom.at(share * bottom.length).point];
+  return [a[0] + (b[0] - a[0]) * down, a[1] + (b[1] - a[1]) * down];
+};
+
+// How far text below an arch is outside of it, in sizes of its letters. PowerPoint's thumbnails say 0.27 with Cambria and
+// 0.37 with Calibri.
+const LOWER = 0.33;
+
+// Each line of the text stands on a line of its own beside the track, all of them on the outer side: where a track goes
+// around clockwise the last one stands on it, where it goes the other way the first hangs from it. Text that is too long is made
+// smaller; that of old WordArt always fills the track.
+function along(track: Track, lines: readonly WrittenLine[], fill: boolean): Bend[] {
+  const onTrack = track.turns < 0 ? lines[0]!.baseline - LOWER * lines[0]!.size : lines.at(-1)!.baseline;
+  const beside = (scale: number): Track[] => lines.map(({ baseline }) => track.beside((onTrack - baseline) * scale));
+  let scale = 1, tracks = beside(scale);
+  for (let i = 0; i < 3; i++) { // how long the outer ones are depends on how far out they are
+    const fits = Math.min(...lines.map(({ width }, j) => (width > 0 ? tracks[j]!.length / width : Infinity)));
+    const next = fill && fits < Infinity ? fits : Math.min(1, fits);
+    if (Math.abs(next - scale) < 1e-3) break;
+    tracks = beside(scale = next);
+  }
+  return lines.map(({ x: left, width, baseline, share }, i) => {
+    const own = tracks[i]!, start = (own.length - width * scale) * share;
+    return (x, y) => {
+      const { point, direction: [dx, dy] } = own.at(start + (x - left) * scale), up = (baseline - y) * scale;
+      return [point[0] + dy * up, point[1] - dx * up];
+    };
+  });
+}
+
+function bent(path: PathData, bend: Bend, step: number): PathData {
+  return subpaths(path).flatMap(({ segments, closed }): PathCommand[] => {
+    const pieces = segments.flatMap((segment) => cut(segment, step)).map((segment) => segment.map(([x, y]) => bend(x, y)));
+    return [...pathOf({ segments: pieces, closed })];
+  });
+}
+
+// Pieces short enough to stay smooth when their points alone are moved. Straight ones become curves, for they will bend.
+function cut(segment: Segment, step: number): Segment[] {
+  const [a, b] = [segment[0]!, segment.at(-1)!], count = Math.min(64, Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)));
+  let rest: Segment = segment.length > 2 ? segment : [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b];
+  const pieces: Segment[] = [];
+  for (let left = count; left > 1; left--) {
+    const [piece, after] = splitSegment(rest, 1 / left);
+    pieces.push(piece);
+    rest = after;
+  }
+  return [...pieces, rest];
+}
+
+// A line that can be asked for the place and direction at a distance from its start. Beyond its ends it goes straight on.
+class Track {
+  readonly length: number;
+  readonly turns: number;                  // clockwise above 0, 0 for one that is straight
+  readonly #points: readonly Point[];
+  readonly #starts: Float64Array;
+
+  constructor(line: Polyline = { points: [[0, 0]], closed: false }) {
+    this.#points = line.points.length > 1 ? line.points : [line.points[0]!, [line.points[0]![0] + 1e-6, line.points[0]![1]]];
+    this.#starts = new Float64Array(this.#points.length);
+    let turns = 0;
+    for (let i = 1; i < this.#points.length; i++) {
+      const [a, b] = [this.#points[i - 1]!, this.#points[i]!];
+      this.#starts[i] = this.#starts[i - 1]! + Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (i > 1) turns += Math.sign((a[0] - this.#points[i - 2]![0]) * (b[1] - a[1]) - (a[1] - this.#points[i - 2]![1]) * (b[0] - a[0]));
+    }
+    this.length = this.#starts.at(-1)!;
+    this.turns = Math.sign(turns);
+  }
+
+  // The one that runs this far to the left of it.
+  beside(by: number): Track {
+    return by ? new Track(flatten(offsetPolyline({ points: this.#points, closed: false }, -by))[0]) : this;
+  }
+
+  at(distance: number): { readonly point: Point; readonly direction: Point } {
+    let low = 0, high = this.#starts.length - 2;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (this.#starts[middle]! <= distance) low = middle;
+      else high = middle - 1;
+    }
+    const a = this.#points[low]!, b = this.#points[low + 1]!, length = this.#starts[low + 1]! - this.#starts[low]! || 1;
+    const direction: Point = [(b[0] - a[0]) / length, (b[1] - a[1]) / length], beyond = distance - this.#starts[low]!;
+    return { point: [a[0] + direction[0] * beyond, a[1] + direction[1] * beyond], direction };
+  }
+}

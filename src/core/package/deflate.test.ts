@@ -72,6 +72,13 @@ test('zlib and gzip', () => {
   expect(() => gunzip(data)).toThrow(InflateError);
 });
 
+test('data that was flushed but never finished is whole if all has come that was announced', () => {
+  const data = samples['text']!, flushed = deflateSync(data, { finishFlush: constants.Z_SYNC_FLUSH });
+  same(unzlib(flushed, data.length), data);
+  expect(() => unzlib(flushed, data.length + 1)).toThrow(InflateError);
+  expect(() => unzlib(flushed)).toThrow(InflateError);
+});
+
 test('checksums, whole and in parts', () => {
   expect(crc32(bytes('123456789'))).toBe(0xcbf43926);
   expect(adler32(bytes('Wikipedia'))).toBe(0x11e60398);

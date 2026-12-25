@@ -1,22 +1,32 @@
 // What everything in a layout shares: the document with its styles applied, the fonts, how this document wants things
 // done, and the memory of what has been measured. The memory is keyed by the objects that were measured, so it stays
 // good from one version of a document to the next, where all but what was edited are the same objects.
+import { paintChart } from '../../core/chart/paint/paint.ts';
+import { sizeOf } from '../../core/drawing/edit/media.ts';
+import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import type { Rect } from '../../core/paint/scene.ts';
-import { layoutParagraph, type LayoutParagraph, type LineRegion, type ParagraphLayout } from '../../core/text/layout.ts';
-import type { WordDocument } from '../model.ts';
+import {
+  contentWidth, layoutParagraph, type ContentWidth, type LayoutOptions, type LayoutParagraph, type LineRegion, type ParagraphLayout, type TextStyle,
+} from '../../core/text/layout.ts';
+import { embedded, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
+import type { InlineDrawing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
-import type { PageFacts, Story, TableFormat } from './format.ts';
-import { measureWords, type ContentWidth } from './grid.ts';
+import type { Extents, PageFacts, Story, TableFormat } from './format.ts';
+import { sizeOfObject } from './objects.ts';
+import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
 import { measureTable, type MeasuredTable } from './tables.ts';
+import type { StoryFragment } from './types.ts';
 
 export interface Memory {
-  readonly lines: WeakMap<LayoutParagraph, { readonly width: number; readonly from: number; readonly layout: ParagraphLayout }[]>;
+  readonly lines: WeakMap<LayoutParagraph, { readonly width: number; readonly from: number; readonly vertical: Vertical; readonly layout: ParagraphLayout }[]>;
   readonly widths: WeakMap<LayoutParagraph, ContentWidth>;
-  readonly cells: WeakMap<Story, { readonly width: number; readonly flowed: Flowed }>;
+  readonly cells: WeakMap<Story, { readonly width: number; readonly vertical: Vertical; readonly flowed: Flowed }>;
   readonly tables: WeakMap<TableFormat, { readonly available: number; readonly measured: MeasuredTable }>;
 }
+// Text that runs down the page, with the letters of East Asia (or all of them) upright in it.
+export type Vertical = LayoutOptions['vertical'];
+
 export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), tables: new WeakMap() });
 
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
@@ -29,47 +39,53 @@ export class Context {
   readonly addsSpacing: boolean;           // space below one paragraph and above the next: both, instead of the larger
   readonly breakTakesMark: boolean;        // a page break at the end of a paragraph takes the paragraph's mark along
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
+  readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
+  readonly breaksFloatingTables: boolean;
+  readonly environment: DrawingEnvironment; // without the text in shapes, which depends on the page
 
   constructor(source: Source, memory: Memory) {
     this.source = source;
     this.document = source.document;
-    this.fonts = source.fonts;
+    this.fonts = source.options.fonts;
     this.memory = memory;
     const { compatibility } = source.document.settings;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
-    this.tableTextLinesUp = Number(compatibility.compatibilityMode ?? 12) < 15;
+    this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
+    this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
+    const { document: { theme, media }, options: { presets }, formatter } = source;
+    this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]), chart: paintChart, ...(presets && { presets }) };
   }
 
   // The lines of a paragraph in a column of its own, from an offset where a line begins.
-  lines(text: LayoutParagraph, width: number, from: number): ParagraphLayout {
+  lines(text: LayoutParagraph, width: number, from: number, vertical?: Vertical): ParagraphLayout {
     let known = this.memory.lines.get(text);
     if (!known) this.memory.lines.set(text, (known = []));
-    const found = known.find((entry) => entry.width === width && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines.some((line) => line.start === from))));
+    const found = known.find((entry) => entry.width === width && entry.vertical === vertical && (entry.from === from || (from > 0 && entry.from === 0 && entry.layout.lines.some((line) => line.start === from))));
     if (found) return found.layout;
-    const layout = layoutParagraph(text, { fonts: this.fonts, width, ...(from && { from }) });
+    const layout = layoutParagraph(text, { fonts: this.fonts, width, ...(from && { from }), ...(vertical && { vertical }) });
     if (known.length >= REMEMBERED) known.shift();
-    known.push({ width, from, layout });
+    known.push({ width, from, vertical, layout });
     return layout;
   }
 
   // The same where the room changes from line to line. `top` is where the first goes.
-  linesAround(text: LayoutParagraph, from: number, top: number, region: LineRegion): ParagraphLayout {
-    return layoutParagraph(text, { fonts: this.fonts, width: region, top, ...(from && { from }) });
+  linesAround(text: LayoutParagraph, width: number, from: number, top: number, region: LineRegion): ParagraphLayout {
+    return layoutParagraph(text, { fonts: this.fonts, width, region, top, ...(from && { from }) });
   }
 
   paragraphWidths(text: LayoutParagraph): ContentWidth {
     let widths = this.memory.widths.get(text);
-    if (!widths) this.memory.widths.set(text, (widths = measureWords(text, this.fonts)));
+    if (!widths) this.memory.widths.set(text, (widths = contentWidth(text, this.fonts)));
     return widths;
   }
 
   // All of a text that stands on its own and is as high as it needs: a cell, a note, the text of a shape.
-  cell(story: Story, width: number, facts: PageFacts): Flowed {
+  cell(story: Story, width: number, facts: PageFacts, vertical?: Vertical): Flowed {
     const known = this.memory.cells.get(story);
-    if (known?.width === width && !story.dynamic()) return known.flowed;
-    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true }, story);
-    this.memory.cells.set(story, { width, flowed });
+    if (known?.width === width && known.vertical === vertical && !story.dynamic()) return known.flowed;
+    const flowed = layStory({ context: this, facts, x: 0, y: 0, width, height: Infinity, spaceAbove: true, ...(vertical && { vertical }) }, story);
+    this.memory.cells.set(story, { width, vertical, flowed });
     return flowed;
   }
 
@@ -81,8 +97,27 @@ export class Context {
     return measured;
   }
 
-  // The line above notes: how much room it takes, and where in that it is drawn.
-  noteRule(_kind: 'footnote' | 'endnote', continued: boolean, width: number): { readonly height: number; readonly line: Rect } {
-    return { height: 12, line: { x: 0, y: 6, width: continued ? width : Math.min(144, width), height: 0.5 } };
+  sizeOf(embed: WordEmbed, style: TextStyle, width: number, facts: PageFacts): Extents | undefined {
+    return sizeOfObject(this, embed, style, width, facts);
+  }
+
+  // A text box that fits itself to its text is as high as that.
+  drawingSize({ drawing }: InlineDrawing, facts: PageFacts): Size {
+    return shapeSize(this, drawing, facts);
+  }
+
+  // What stands between the text and the notes: a line, unless the document has something of its own there.
+  separator(type: 'footnote' | 'endnote', continued: boolean, width: number, facts: PageFacts): StoryFragment {
+    const own = this.document.noteSeparators?.[type]?.[continued ? 'continued' : 'first'];
+    return this.cell(this.source.story(own ?? (continued ? CONTINUED : SEPARATOR)), width, facts).fragment;
+  }
+
+  // What a document says below notes that go on on the next page. Word writes an empty one into every file.
+  notice(type: 'footnote' | 'endnote', width: number, facts: PageFacts): StoryFragment | undefined {
+    const own = this.document.noteSeparators?.[type]?.notice;
+    return own && plainText(own).trim() ? this.cell(this.source.story(own), width, facts).fragment : undefined;
   }
 }
+
+const separator = (continued: boolean): RichText => richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)], { spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 } })]);
+const SEPARATOR = separator(false), CONTINUED = separator(true);

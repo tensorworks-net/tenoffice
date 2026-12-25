@@ -4,7 +4,7 @@ The sources are here; everything heavy happens on a build server through `./dev`
 tree up to date. Nothing is installed or built locally.
 
 ```
-./dev check src/word            type errors in these paths (nothing: everything)
+./dev check src/word            type errors in these paths (without paths: everything). Says so if there are none
 ./dev test src/word             tests in these paths
 ./dev test -t 'joins cells'     tests by name
 ./dev node tools/<script>.ts    runs a script there
@@ -21,7 +21,10 @@ Node, Vitest and Bun run the TypeScript sources as they are, so there is no buil
 - **Corpus** (`test/*.corpus.ts`, `./dev node test/<name>.corpus.ts`): run over thousands of real files in `~/tenoffice/corpus`
   on the server, see `tools/corpus/README.md`. They count and compare, and keep their last result to show what got worse.
 - **Reference renderings**: LibreOffice's rendering of the corpus is in `~/tenoffice/reference`, see
-  `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference.
+  `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference:
+  `./dev node tools/compare/run.ts word` takes the same varied 100 documents each time (`--sample 300`, `--format docx`,
+  `--all`) and says what got better or worse; `--only <name or hash>` a few; `--show <name or hash> --page 2` makes one
+  picture of a page, theirs, ours and both on top of each other.
 - A bug found in a real file gets a small test beside the code that fails without the fix. Files from the corpus do not
   go in the repository.
 

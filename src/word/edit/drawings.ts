@@ -1,0 +1,178 @@
+// Pictures, shapes and all else that is drawn, in the text of a Word document. How a drawing itself is changed is in
+// core/drawing/edit, whose selections name it by the path of the object in the text and 'drawing'; `inText` puts what those
+// commands do into the terms of text, where a drawing has no place of its own but an anchor.
+import { applyAll, chain, get, mapPath, samePath, type Edit, type Op, type Path, type TextPosition } from '../../core/document/op.ts';
+import { setProps } from '../../core/document/patch.ts';
+import type { Media } from '../../core/document/document.ts';
+import {
+  addMedia, Draft, insert as insertInto, picture, shape, sizeOf, textBox, type DrawingSelection, type NewDrawing,
+} from '../../core/drawing/edit/index.ts';
+import type { Geometry } from '../../core/drawing/model.ts';
+import type { Patch } from '../../core/text/delta.ts';
+import { caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { embedAt, embeds, locate, type RichText } from '../../core/text/text.ts';
+import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
+import { roomAt, sectionAt } from './tables/insert.ts';
+import { insertEmbed } from './whole.ts';
+
+// ---- putting them in ----
+
+// In front of the text, or with the text around it, where it is put.
+const FLOATING: Anchor = { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none', overlap: true, inCell: true };
+const GAP = { top: 0, right: 9, bottom: 0, left: 9 };
+
+// Without an anchor it stands in the line.
+export function insertDrawing(document: WordDocument, selection: TextSelection, drawing: NewDrawing, anchor?: Partial<Anchor>): TextEdit {
+  // Its name and ids are given to it as in any list of drawings.
+  const { ops } = insertInto({ drawings: [] as unknown[] }, ['drawings'], [drawing]), [made] = applyAll({ drawings: [] as InlineDrawing['drawing'][] }, ops).drawings;
+  const embed: InlineDrawing = { type: 'drawing', drawing: made!, ...(anchor && { anchor: { ...FLOATING, z: topmost(document) + 1, ...anchor }, ...(isWrapped(anchor.wrap) && { margin: GAP }) }) };
+  return insertEmbed(document, selection, embed);
+}
+
+const isWrapped = (wrap: Anchor['wrap'] | undefined): boolean => wrap !== undefined && wrap !== 'none' && wrap !== 'topAndBottom';
+
+// A picture from a file, in its own size, or as large as there is room for.
+export function insertPicture(document: WordDocument, selection: TextSelection, media: Media, { description, anchor }: { readonly description?: string; readonly anchor?: Partial<Anchor> } = {}): TextEdit {
+  const draft = new Draft<WordDocument>(document), id = addMedia(draft, media), { path, from } = rangeOf(document, selection);
+  const size = sizeOf(media) ?? { width: 72, height: 72 }, { height, marginTop, marginBottom } = sectionAt(document, path, from);
+  const scale = Math.min(1, roomAt(document, path, from) / size.width, Math.max(36, height - Math.abs(marginTop) - Math.abs(marginBottom)) / size.height);
+  const frame = { x: 0, y: 0, width: size.width * scale, height: size.height * scale };
+  const { ops, selection: after } = insertDrawing(draft.document, selection, picture(id, frame, description ? { description } : {}), anchor);
+  return { ops: [...draft.ops, ...ops], selection: after };
+}
+
+export const insertShape = (document: WordDocument, selection: TextSelection, geometry: string | Geometry, size: { readonly width: number; readonly height: number }, anchor: Partial<Anchor> = {}): TextEdit =>
+  insertDrawing(document, selection, shape(geometry, { x: 0, y: 0, ...size }), anchor);
+
+export function insertTextBox(document: WordDocument, selection: TextSelection, size: { readonly width: number; readonly height: number }, text: string | RichText = '', anchor: Partial<Anchor> = {}): TextEdit {
+  const box = textBox({ x: 0, y: 0, ...size }, text, { fill: { type: 'solid', color: { theme: 'lt1' } }, line: { width: 0.5, fill: { type: 'solid', color: { rgb: '000000' } } } });
+  return insertDrawing(document, selection, box, { wrap: 'square', ...anchor });
+}
+
+// ---- which one ----
+
+// The path of the object that a drawing is in, whether it is itself or something in a group there.
+export function objectOf(document: WordDocument, path: Path): Path | undefined {
+  for (let depth = path.length; depth > 1; depth--) {
+    const above = path.slice(0, depth);
+    if (typeof above.at(-1) === 'number' && (get(document, above) as InlineDrawing | undefined)?.type === 'drawing') return above;
+  }
+  return undefined;
+}
+
+// The drawing that is all of the selection.
+export function selectedDrawing(document: WordDocument, selection: TextSelection): DrawingSelection | undefined {
+  const { path, from, to } = rangeOf(document, selection);
+  return to === from + 1 && embedAt(textOf(document, path), from)?.type === 'drawing' ? { drawings: [{ path: [...path, from, 'drawing'] }] } : undefined;
+}
+
+// The objects in the text that are meant, each once.
+function objects(document: WordDocument, { drawings }: DrawingSelection): { readonly path: Path; readonly embed: InlineDrawing }[] {
+  const found = new Map<string, Path>();
+  for (const { path } of drawings) {
+    const object = objectOf(document, path);
+    if (object) found.set(object.join('/'), object);
+  }
+  return [...found.values()].map((path) => ({ path, embed: get(document, path) as InlineDrawing }));
+}
+
+// ---- where they are ----
+
+export type Wrapping = 'inline' | Anchor['wrap'] | 'behind' | 'inFront';
+
+// How the text goes around drawings. One that has stood in the line stays at that place of the text; `at` is where it was on the
+// page, counted from its column and the paragraph.
+export function setWrapping(document: WordDocument, selection: DrawingSelection, wrapping: Wrapping, at: { readonly x: number; readonly y: number } = { x: 0, y: 0 }): Edit<DrawingSelection> {
+  const ops = objects(document, selection).flatMap(({ path, embed }): Op[] => {
+    if (wrapping === 'inline') return embed.anchor ? [{ path: [...path, 'anchor'], set: undefined }] : [];
+    const wrap = wrapping === 'behind' || wrapping === 'inFront' ? 'none' : wrapping, behind = wrapping === 'behind';
+    if (!embed.anchor) {
+      const set: Anchor = { ...FLOATING, x: { relativeTo: 'column', offset: at.x }, y: { relativeTo: 'paragraph', offset: at.y }, z: topmost(document) + 1, wrap, ...(behind && { behind }) };
+      return [{ path: [...path, 'anchor'], set }, ...(embed.margin || !isWrapped(wrap) ? [] : [{ path: [...path, 'margin'], set: GAP }])];
+    }
+    return setProps<Anchor>(document, [...path, 'anchor'], { wrap, behind: behind || null });
+  });
+  return { ops, selection };
+}
+
+export const setAnchor = (document: WordDocument, selection: DrawingSelection, change: Patch<Anchor>): Edit<DrawingSelection> =>
+  ({ ops: objects(document, selection).flatMap(({ path, embed }) => (embed.anchor ? setProps<Anchor>(document, [...path, 'anchor'], change) : [])), selection });
+
+// Does something of core/drawing/edit to drawings in the text. Where that gives them another place, it is the anchor that changes.
+export function inText(document: WordDocument, selection: DrawingSelection, command: (document: WordDocument, selection: DrawingSelection) => Edit<DrawingSelection>): Edit<DrawingSelection> {
+  return chain(document, selection, command, (after, selection) => {
+    const ops = objects(after, selection).flatMap(({ path, embed: { drawing, anchor } }): Op[] => {
+      const { x = 0, y = 0 } = drawing.frame ?? {};
+      if (!x && !y) return []; // in the text, that is where all are
+      return [
+        ...setProps(after, [...path, 'drawing', 'frame'], { x: 0, y: 0 }),
+        ...(anchor ? setProps<Anchor>(after, [...path, 'anchor'], { x: shifted(anchor.x, x), y: shifted(anchor.y, y) }) : []),
+      ];
+    });
+    return { ops, selection };
+  });
+}
+
+// One that was placed by alignment has no distance to change; whoever drags it says where it was with `moveDrawing`.
+const shifted = (position: AnchorPosition, by: number): AnchorPosition => (position.offset === undefined && (position.align || position.percent !== undefined) ? position : { ...position, offset: (position.offset ?? 0) + by });
+
+// Puts a floating drawing somewhere else: at another place in the text, the paragraph it is over now, and at a distance from that.
+export function moveDrawing(document: WordDocument, selection: DrawingSelection, to: TextPosition, at: { readonly x: AnchorPosition; readonly y: AnchorPosition }): Edit<DrawingSelection> {
+  const [object] = objects(document, selection);
+  if (!object?.embed.anchor) return { ops: [], selection };
+  const { path, embed } = object, from = path.at(-1) as number, target = textOf(document, to.path);
+  const stays = samePath(to.path, path.slice(0, -1)) && locate(target, from).index === locate(target, to.offset).index;
+  if (stays || path.every((key, i) => key === to.path[i])) return { ops: setProps<Anchor>(document, [...path, 'anchor'], at), selection }; // it cannot go into itself
+  return moveObject(document, path, to, { ...embed, anchor: { ...embed.anchor, ...at } as Anchor });
+}
+
+// Takes an object out of the text and puts it in elsewhere, as dragging one that stands in the line does.
+export function moveObject(document: WordDocument, path: Path, to: TextPosition, embed = get(document, path) as InlineDrawing): Edit<DrawingSelection> {
+  const holder = path.slice(0, -1), from = path.at(-1) as number, [piece] = piecesIn(textOf(document, holder), from, from + 1);
+  const insert = [insertion(embed, piece?.props ?? {})], put = { at: to.offset, insert }, take = { at: from, delete: 1 };
+  if (samePath(holder, to.path)) {
+    const now = to.offset > from ? to.offset - 1 : to.offset;
+    return { ops: now === from ? [] : edited(holder, [take, put]), selection: { drawings: [{ path: [...holder, now, 'drawing'] }] } };
+  }
+  // First out, then in, for either may be in what comes after the other.
+  const ops = edited(holder, [take]), there = mapPath(to.path, ops[0]!);
+  if (!there) return { ops: [], selection: { drawings: [{ path: [...path, 'drawing'] }] } };
+  return { ops: [...ops, ...edited(there, [put])], selection: { drawings: [{ path: [...there, to.offset, 'drawing'] }] } };
+}
+
+export function deleteDrawings(document: WordDocument, selection: DrawingSelection): TextEdit | undefined {
+  const found = objects(document, selection);
+  if (!found.length) return undefined;
+  const [first] = found, holder = first!.path.slice(0, -1);
+  const here = found.filter(({ path }) => samePath(path.slice(0, -1), holder)).map(({ path }) => path.at(-1) as number).sort((a, b) => a - b), text = textOf(document, holder);
+  return { ops: edited(holder, here.flatMap((at) => deletion(text, at, at + 1))), selection: caret(holder, here[0]!) };
+}
+
+// ---- in front of each other ----
+
+function* anchored(document: WordDocument): Generator<{ readonly path: Path; readonly anchor: Anchor }> {
+  for (const { path, text } of textsIn({ body: document.body, headers: document.headers })) {
+    for (const { offset, embed } of embeds(text)) if (embed.type === 'drawing' && (embed as InlineDrawing).anchor) yield { path: [...path, offset], anchor: (embed as InlineDrawing).anchor! };
+  }
+}
+const topmost = (document: WordDocument): number => [...anchored(document)].reduce((most, { anchor }) => Math.max(most, anchor.z ?? 0), 0);
+
+// To the front or the back of all, or past the next one.
+export function reorder(document: WordDocument, selection: DrawingSelection, to: 'front' | 'back' | 'forward' | 'backward'): Edit<DrawingSelection> {
+  const [object] = objects(document, selection);
+  if (!object?.embed.anchor) return { ops: [], selection };
+  const { path, embed } = object, all = [...anchored(document)].filter(({ anchor }) => !anchor.behind === !embed.anchor!.behind).sort((a, b) => (a.anchor.z ?? 0) - (b.anchor.z ?? 0));
+  const from = all.findIndex((other) => samePath(other.path, path)), last = all.length - 1;
+  const place = { front: last, back: 0, forward: Math.min(last, from + 1), backward: Math.max(0, from - 1) }[to];
+  if (place === from) return { ops: [], selection };
+  all.splice(place, 0, ...all.splice(from, 1));
+  // Only as many are numbered again as have to be for each to be above the one before.
+  const ops: Op[] = [];
+  let below = -1;
+  for (const { path, anchor } of all) {
+    const z = Math.max(below + 1, samePath(path, object.path) && to !== 'front' ? 0 : anchor.z ?? 0);
+    if (z !== anchor.z) ops.push({ path: [...path, 'anchor', 'z'], set: z });
+    below = z;
+  }
+  return { ops, selection };
+}

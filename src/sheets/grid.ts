@@ -106,6 +106,17 @@ export class Grid implements Editable<GridEdit> {
     }
   }
 
+  // Goes through the cells that have a formula, or that one of them fills. Other cells cost nothing after the first time.
+  eachFormula(visit: (row: number, column: number, cell: Cell) => void): void {
+    for (const { at, rows } of this.#parts.chunks) {
+      const places = formulasIn(rows);
+      for (let i = 0; i < places.length; i += 2) {
+        const row = rows[places[i]!]!, c = places[i + 1]!;
+        visit(at + places[i]!, row.columns[c]!, row.cells[c]!);
+      }
+    }
+  }
+
   // Stretches of rows with the same properties. Rows without any are left out.
   *rows(): Generator<readonly [index: number, count: number, info: RowInfo]> {
     for (const { at, count, info } of this.#parts.rows) yield [at, count, info];
@@ -113,6 +124,24 @@ export class Grid implements Editable<GridEdit> {
 
   *columns(): Generator<readonly [index: number, count: number, info: ColumnInfo]> {
     for (const { at, count, info } of this.#parts.columns) yield [at, count, info];
+  }
+
+  // The same as a list, which stays the same object for as long as no properties change: something to remember things by.
+  get rowInfos(): Stretches<RowInfo> {
+    return this.#parts.rows;
+  }
+  get columnInfos(): Stretches<ColumnInfo> {
+    return this.#parts.columns;
+  }
+
+  // The column of the next cell in a row, to the left or the right of a column.
+  nearest(row: number, column: number, step: 1 | -1): number | undefined {
+    const { chunks } = this.#parts;
+    const chunk = chunks[chunkBefore(chunks, row)];
+    const columns = chunk?.rows[row - chunk.at]?.columns;
+    if (!columns) return undefined;
+    const at = place(columns, column);
+    return step < 0 ? columns[at - 1] : columns[columns[at] === column ? at + 1 : at];
   }
 
   edited(edit: GridEdit): Grid {
@@ -256,7 +285,12 @@ function putInRow(row: { columns: number[]; cells: Cell[] }, column: number, cel
   }
 }
 
-function editedRow(row: Row | undefined, changes: readonly (readonly [row: number, column: number, cell: Cell | null])[]): Row | undefined {
+function editedRow(row: Row | undefined, changes: CellEdits): Row | undefined {
+  if (row && changes.every(([, column, cell]) => cell && !isBlank(cell) && row.columns[place(row.columns, column)] === column)) {
+    const cells = [...row.cells];
+    for (const [, column, cell] of changes) cells[place(row.columns, column)] = cell!;
+    return { columns: row.columns, cells };
+  }
   const result = { columns: row ? [...row.columns] : [], cells: row ? [...row.cells] : [] };
   for (const [, column, cell] of changes) if (column < MAX_COLUMNS) putInRow(result, column, cell && isBlank(cell) ? null : cell);
   if (!result.columns.length) return undefined;
@@ -316,13 +350,28 @@ function joinChunks(before: readonly Chunk[], after: readonly Chunk[]): readonly
   return [...before.slice(0, -1), ...chunkOf(last.at, rows), ...after.slice(1)];
 }
 
-function withCells(chunks: readonly Chunk[], cells: readonly (readonly [row: number, column: number, cell: Cell | null])[]): readonly Chunk[] {
-  const byRow = Map.groupBy(cells, ([row]) => row);
-  const lines = [...byRow.keys()].filter((row) => row < MAX_ROWS).sort((a, b) => a - b);
-  const out = [...chunks];
+type CellEdits = readonly (readonly [row: number, column: number, cell: Cell | null])[];
+
+const formulas = new WeakMap<Chunk['rows'], readonly number[]>();
+
+// Where in a chunk the cells with formulas are: the row, and which of its cells, by turns.
+function formulasIn(rows: Chunk['rows']): readonly number[] {
+  let found = formulas.get(rows);
+  if (found) return found;
+  const places: number[] = [];
+  for (let r = 0; r < rows.length; r++) {
+    const cells = rows[r]?.cells;
+    if (cells) for (let c = 0; c < cells.length; c++) if (cells[c]!.formula !== undefined || cells[c]!.array !== undefined || cells[c]!.table !== undefined) places.push(r, c);
+  }
+  formulas.set(rows, (found = places));
+  return found;
+}
+
+function withCells(chunks: readonly Chunk[], cells: CellEdits): readonly Chunk[] {
+  const lines = byRow(cells), out = [...chunks];
   for (let i = 0; i < lines.length; ) {
     // The chunk around the row, or one near enough to grow to it, or a new one.
-    const line = lines[i]!;
+    const line = lines[i]![0]![0];
     const near = (chunk: Chunk | undefined): boolean => chunk !== undefined && Math.max(endOf(chunk), line + 1) - Math.min(chunk.at, line) <= 2 * CHUNK;
     let index = chunkBefore(out, line);
     if (!near(out[index])) index++;
@@ -330,14 +379,29 @@ function withCells(chunks: readonly Chunk[], cells: readonly (readonly [row: num
     const at = Math.min(old?.at ?? line, line);
     const until = Math.min(at + 2 * CHUNK, out[old ? index + 1 : index]?.at ?? MAX_ROWS);
     const rows = old ? [...Array<undefined>(old.at - at).fill(undefined), ...old.rows] : [];
-    for (; i < lines.length && lines[i]! < until; i++) {
-      const row = lines[i]! - at;
+    for (; i < lines.length && lines[i]![0]![0] < until; i++) {
+      const row = lines[i]![0]![0] - at;
       while (rows.length <= row) rows.push(undefined);
-      rows[row] = editedRow(rows[row], byRow.get(lines[i]!)!);
+      rows[row] = editedRow(rows[row], lines[i]!);
     }
     out.splice(index, old ? 1 : 0, ...chunkOf(at, rows));
   }
   return out;
+}
+
+// The cells of each row together, from the first row on. They mostly come like that.
+function byRow(cells: CellEdits): CellEdits[] {
+  const lines: CellEdits[number][][] = [];
+  let last = -1;
+  for (const cell of cells) {
+    const [row] = cell;
+    if (row < last) return [...Map.groupBy(cells, ([at]) => at)].filter(([at]) => at < MAX_ROWS).sort(([a], [b]) => a - b).map(([, line]) => line);
+    if (row >= MAX_ROWS) continue;
+    if (row > last) lines.push([cell]);
+    else lines.at(-1)!.push(cell);
+    last = row;
+  }
+  return lines;
 }
 
 // Columns from `from` up to `to` move, and those between `at` and `from` go.

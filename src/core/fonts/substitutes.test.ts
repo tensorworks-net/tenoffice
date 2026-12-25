@@ -1,0 +1,74 @@
+import { describe, expect, test } from 'vitest';
+import { fallbackFamilies } from './fallbacks.ts';
+import { officeFont } from './office-fonts.ts';
+import { candidates, canonicalName, kindByName, kindByPanose, resolver } from './substitutes.ts';
+
+const LINUX = ['Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Gelasio', 'Selawik',
+  'Noto Serif CJK JP', 'Noto Sans CJK SC', 'OpenSymbol', 'Open Sans', 'Comic Neue'];
+const on = (families: readonly string[]) =>
+  resolver((name) => families.some((family) => family.toLowerCase() === name.toLowerCase()));
+
+describe('substitutes', () => {
+  test.each([
+    ['Calibri', 'Carlito'], ['cambria', 'Caladea'], ['Arial', 'Liberation Sans'], ['Helvetica', 'Liberation Sans'],
+    ['Times New Roman', 'Liberation Serif'], ['Courier', 'Liberation Mono'], ['Georgia', 'Gelasio'],
+    ['Segoe UI', 'Selawik'], ['Aptos', 'Open Sans'], ['ＭＳ 明朝', 'Noto Serif CJK JP'], ['@MS Mincho', 'Noto Serif CJK JP'],
+    ['微软雅黑', 'Noto Sans CJK SC'], ['Wingdings', 'OpenSymbol'], ['Comic Sans MS', 'Comic Neue'],
+    ['Some Mono Font', 'Liberation Mono'], ['Whatever Serif', 'Liberation Serif'], ['Whatever', 'Liberation Sans'],
+    ['Whatever Sans Serif', 'Liberation Sans'],
+  ])('%s: %s', (family, expected) => expect(on(LINUX)(family)).toBe(expected));
+  test('a font that is there is itself', () => expect(on(['Calibri', 'Carlito'])('Calibri')).toBe('Calibri'));
+  test('and one of which nothing is there too', () => expect(on([])('Calibri')).toBe('Calibri'));
+  test('what a document says of a font goes before a guess by its name', () => {
+    const hints = new Map([['foo', { kind: 'serif', alternatives: ['Bar'] } as const]]);
+    expect(candidates('Foo', { hints }).slice(0, 2)).toEqual(['Foo', 'Bar']);
+    expect(candidates('Foo', { hints })).toContain('Liberation Serif');
+    expect(candidates('Foo', { substitutes: { foo: ['Mine'] }, hints })[1]).toBe('Mine');
+  });
+  test('kinds', () => {
+    expect(kindByName('DejaVu Sans Mono')).toBe('mono');
+    expect(kindByPanose([2, 2, 6, 3, 5, 4, 5, 2, 3, 4])).toBe('serif');
+    expect(kindByPanose([2, 11, 6, 4, 2, 2, 2, 2, 2, 4])).toBe('sans');
+    expect(kindByPanose([2, 7, 3, 9, 2, 2, 5, 2, 4, 4])).toBe('mono');
+    expect(kindByPanose([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toBeUndefined();
+  });
+  test('no name is taken for something every object has', () => {
+    expect(canonicalName('constructor')).toBe('constructor');
+    expect(candidates('toString')[0]).toBe('toString');
+    expect(officeFont({ family: 'constructor' })).toBeUndefined();
+  });
+});
+
+describe('where to look for characters', () => {
+  const first = (char: string, kind?: 'serif' | 'sans', family?: string) => fallbackFamilies(char.codePointAt(0)!, kind, family)[0];
+  test('by script and kind', () => {
+    expect([first('か'), first('か', 'serif'), first('한'), first('ש'), first('😀')]).toEqual(['Noto Sans CJK JP', 'Noto Serif CJK JP',
+      'Noto Sans CJK KR', 'Noto Sans Hebrew', 'Noto Color Emoji']);
+  });
+  test('characters that East Asian languages share go by the font they were to be in', () => {
+    expect([first('天'), first('天', 'sans', 'MS Gothic'), first('天', 'serif', 'Batang'),
+      first('天', 'serif', 'PMingLiU')]).toEqual(['Noto Sans CJK SC', 'Noto Sans CJK JP', 'Noto Serif CJK KR', 'Noto Serif CJK TC']);
+  });
+});
+
+describe('measures of the fonts of Office', () => {
+  const height = (family: string) => { const [ascent = 0, descent = 0, gap = 0] = officeFont({ family })!.heights;
+    return ascent + descent + gap; };
+  // How high Word makes a line in them.
+  test.each([['Calibri', 1.2207], ['Cambria', 1.1724], ['Times New Roman', 1.1499], ['Arial', 1.1499], ['Verdana', 1.2153],
+    ['Segoe UI', 1.33]])('%s', (family, expected) => expect(height(family)).toBeCloseTo(expected, 2));
+  test('widths where there is no replacement with the same', () => {
+    expect(officeFont({ family: 'Verdana' })!.width('Hello')).toBeCloseTo((1539 + 1220 + 562 + 562 + 1243) / 2048, 2);
+    expect(officeFont({ family: 'Verdana' })!.width('é')).toBe(officeFont({ family: 'Verdana' })!.width('e'));
+    expect(officeFont({ family: 'Verdana',
+      bold: true })!.width('Hello')).toBeGreaterThan(officeFont({ family: 'Verdana' })!.width('Hello')!);
+    expect(officeFont({ family: 'Verdana' })!.width('ж')).toBeUndefined();
+  });
+  test('fonts of East Asia', () => {
+    for (const family of ['SimSun', 'SimHei', 'MS Mincho', 'Batang'])
+      expect(officeFont({ family })).toMatchObject({ eastAsian: true });
+    expect(height('Batang')).toBeCloseTo(height('SimSun'));
+    expect(officeFont({ family: 'SimHei' })!.width('ab')).toBe(1);
+    expect(officeFont({ family: 'Batang' })!.width('ab')).toBeUndefined();
+  });
+});

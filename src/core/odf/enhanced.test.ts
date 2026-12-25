@@ -1,0 +1,60 @@
+import { expect, test } from 'vitest';
+import { PRESET_SHAPES } from '../drawing/geometry/preset-shapes.ts';
+import { parseDefinition } from '../drawing/geometry/presets.ts';
+import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import type { Geometry } from '../drawing/model.ts';
+import { flatten } from '../drawing/geometry/path.ts';
+import { parseXml } from '../package/xml.ts';
+import { readEnhanced, writeEnhanced } from './enhanced.ts';
+
+const presets = { shape: (name: string) => parseDefinition(PRESET_SHAPES[name]!), warp: () => undefined };
+const size = { width: 300, height: 120 };
+const outline = (geometry: Geometry) => resolveGeometry(geometry, size.width, size.height, presets).paths.map(({ path, fill, stroke }) => ({ fill, stroke, lines: flatten(path).map(({ points }) => points) }));
+
+// Along each line, how far the points at the same share of its points are apart
+const distance = (a: ReturnType<typeof outline>, b: ReturnType<typeof outline>): number => {
+  if (a.length !== b.length) return Infinity;
+  let most = 0;
+  a.forEach((path, i) => path.lines.forEach((line, j) => {
+    const other = b[i]!.lines[j] ?? [];
+    if (!other.length) most = Infinity;
+    for (const point of line) most = Math.max(most, Math.min(...other.map((at) => Math.hypot(at[0] - point[0], at[1] - point[1]))));
+  }));
+  return most;
+};
+
+test('every preset, written with its formulas, is the same shape when read without its name', () => {
+  const wrong = Object.keys(PRESET_SHAPES).flatMap((preset) => {
+    const written = writeEnhanced({ preset }, size, {});
+    const { geometry } = readEnhanced({ ...written, attributes: { ...written.attributes, 'draw:type': 'non-primitive' } }, size);
+    const apart = distance(outline({ preset }), outline(geometry));
+    return apart < 3 ? [] : [`${preset} ${apart}`];
+  });
+  expect(wrong).toEqual([]);
+});
+
+test('and with its name is the preset again', () => {
+  const geometry = { preset: 'rightArrow', adjust: { adj1: 40000, adj2: 60000 } };
+  expect(readEnhanced(writeEnhanced(geometry, size, { flipH: true }), size)).toEqual({ geometry, flipH: true });
+});
+
+test("LibreOffice's own shapes are presets", () => {
+  const read = (type: string, modifiers: string) => readEnhanced(parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" draw:type="${type}" draw:modifiers="${modifiers}"/>`), { width: 100, height: 100 }).geometry;
+  expect(read('round-rectangle', '5400')).toEqual({ preset: 'roundRect', adjust: { adj: 25000 } });
+  expect(read('ellipse', '')).toEqual({ preset: 'ellipse' });
+  expect(read('isosceles-triangle', '5400')).toEqual({ preset: 'triangle', adjust: { adj: 25000 } });
+});
+
+test('formulas are worked out as they are written', () => {
+  const at = (formula: string): number => {
+    const { geometry } = readEnhanced(parseXml(`<draw:enhanced-geometry xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+      svg:viewBox="0 0 1000 1000" draw:modifiers="200 30" draw:enhanced-path="M ?f0 0 L 0 0 N"><draw:equation draw:name="f0" draw:formula="${formula}"/><draw:equation draw:name="f1" draw:formula="$0 *2"/></draw:enhanced-geometry>`), { width: 1000, height: 1000 });
+    return Math.round(resolveGeometry(geometry, 1000, 1000, presets).paths[0]!.path[0]![1]! * 10) / 10;
+  };
+  expect(at('?f1 -$1 +left')).toBe(370);
+  expect(at('(width-$0 )/4*2')).toBe(400);
+  expect(at('500+500*sin($1 *(pi/180))')).toBe(750);
+  expect(at('if($0 -300,1,min(7,-?f1 ,abs(-3)))')).toBe(-400);
+  expect(at('sqrt(3*3+4*4)*100/pi')).toBe(159.2);
+  expect(at('atan2(1,1)*1000')).toBe(785.4);
+});

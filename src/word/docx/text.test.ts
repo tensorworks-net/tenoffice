@@ -1,0 +1,275 @@
+import { expect, test } from 'vitest';
+import { apply } from '../../core/document/op.ts';
+import { isParagraph, plainText, type Inline, type RichText } from '../../core/text/text.ts';
+import type { InlineDrawing, Table, WordDocument, WordEmbed } from '../model.ts';
+import { readPackage } from './read.ts';
+import { bodyOf, documentOf, fileOf, partOf } from './testing.ts';
+
+const p = (content: string, props = ''): string => (props || content ? `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${content}</w:p>` : '<w:p/>');
+const r = (text: string, props = ''): string => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t>${text}</w:t></w:r>`;
+const char = (type: string, more = ''): string => `<w:r><w:fldChar w:fldCharType="${type}"${more}/></w:r>`;
+const code = (text: string): string => `<w:r><w:instrText xml:space="preserve"> ${text} </w:instrText></w:r>`;
+
+const inlines = (text: RichText, index = 0): readonly Inline[] => {
+  const block = text.blocks[index];
+  return isParagraph(block) ? block.content : [];
+};
+// 'ab[bookmarkStart]c' for a paragraph.
+const outline = ({ body }: { readonly body: RichText }, index = 0): string => inlines(body, index).map(({ text, embed }) => text ?? `[${embed!.type}]`).join('');
+const shapes = ({ body }: WordDocument): string => body.blocks.map((block, index) => (isParagraph(block) ? outline({ body }, index) : `<${block.type}>`)).join('|');
+const embedOf = <T extends WordEmbed['type']>({ body }: WordDocument, type: T): Extract<WordEmbed, { type: T }> =>
+  body.blocks.flatMap((block) => (isParagraph(block) ? block.content.map(({ embed }) => embed) : [block])).find((embed) => embed?.type === type) as Extract<WordEmbed, { type: T }>;
+
+// What is written is what was read, but for what says nothing.
+const same = (...file: Parameters<typeof documentOf>): WordDocument => {
+  const document = documentOf(...file);
+  expect(bodyOf(document)).toBe(file[0]);
+  return document;
+};
+
+test('runs that look the same are one', () => {
+  const document = documentOf(p(`${r('a', '<w:b/>')}${r('b', '<w:b/>')}${r('c')}<w:proofErr w:type="spellStart"/>${r('d')}`));
+  expect(inlines(document.body)).toEqual([{ text: 'ab', props: { bold: true } }, { text: 'cd', props: {} }]);
+  expect(bodyOf(document)).toBe(p(`${r('ab', '<w:b/>')}${r('cd')}`));
+});
+
+test('characters that are elements', () => {
+  const document = same(p('<w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:br/><w:t>c</w:t><w:softHyphen/><w:t>d</w:t><w:noBreakHyphen/><w:t>e</w:t><w:br w:type="page"/><w:br w:type="column"/></w:r>'));
+  expect(outline(document)).toBe('a\tb\vc\u00add\u2011e\f\x0e');
+});
+
+test('space at the ends of text counts only if it is said to', () => {
+  const document = documentOf(p('<w:r><w:t> a </w:t></w:r><w:r><w:t xml:space="preserve"> b\n </w:t></w:r>'));
+  expect(outline(document)).toBe('a b  ');
+});
+
+test('symbols keep their font', () => {
+  const document = documentOf(p('<w:r><w:sym w:font="Wingdings" w:char="F04A"/><w:sym w:font="Symbol" w:char="61"/><w:t>x</w:t></w:r>'));
+  expect(inlines(document.body)).toEqual([{ text: '\uf04a', props: { font: { symbol: 'Wingdings' } } }, { text: '\uf061', props: { font: { symbol: 'Symbol' } } }, { text: 'x', props: {} }]);
+  expect(bodyOf(document)).toBe(p('<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r><w:r><w:sym w:font="Symbol" w:char="F061"/></w:r><w:r><w:t>x</w:t></w:r>'));
+});
+
+test('markers between paragraphs go into the next one, and those at the end into the last', () => {
+  const document = documentOf(`<w:bookmarkStart w:id="7" w:name="a"/>${p(r('x'))}<w:bookmarkEnd w:id="7"/><w:bookmarkStart w:id="3" w:name="b"/>${p(r('y'))}<w:bookmarkEnd w:id="3"/>`);
+  expect(shapes(document)).toBe('[bookmarkStart]x|[bookmarkEnd][bookmarkStart]y[bookmarkEnd]');
+  expect(embedOf(document, 'bookmarkStart')).toEqual({ type: 'bookmarkStart', id: '0', name: 'a' });
+});
+
+test('starts without an end, ends without a start and names that are taken do no harm', () => {
+  const document = documentOf(p(`<w:bookmarkEnd w:id="1"/>${r('a')}<w:bookmarkStart w:id="1" w:name="x"/>${r('b')}<w:bookmarkStart w:id="2" w:name="X"/>${r('c')}<w:bookmarkEnd w:id="2"/>`));
+  expect(outline(document)).toBe('a[bookmarkStart][bookmarkEnd]bc');
+});
+
+// ---- fields ----
+
+test('a field has its code on its start, and its result between start and end', () => {
+  const document = same(p(`${char('begin')}${code('PAGE')}${char('separate')}${r('1', '<w:b/>')}${char('end')}`));
+  expect(outline(document)).toBe('[fieldStart]1[fieldEnd]');
+  expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'PAGE' });
+});
+
+test('fields within the code of another', () => {
+  const inner = `${char('begin')}${code('PAGE')}${char('separate')}<w:r><w:instrText>1</w:instrText></w:r>${char('end')}`;
+  const document = documentOf(p(`${char('begin')}<w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>${inner}<w:r><w:instrText xml:space="preserve"> = 1 "a" </w:instrText></w:r>${char('separate')}${r('a')}${char('end')}`));
+  expect(embedOf(document, 'fieldStart').instruction).toBe('IF \x13 PAGE \x141\x15 = 1 "a"');
+  expect(outline(documentOf(bodyOf(document)))).toBe('[fieldStart]a[fieldEnd]');
+  expect(embedOf(documentOf(bodyOf(document)), 'fieldStart')).toEqual(embedOf(document, 'fieldStart'));
+});
+
+test('a code with paragraphs in it is kept as it stood', () => {
+  const document = same(`${p(`${r('x')}${char('begin')}${code('IF')}`, '<w:jc w:val="center"/>')}${p(`${code('b')}${char('separate')}${r('c')}${char('end')}`)}`);
+  expect(shapes(document)).toBe('x[fieldStart]c[fieldEnd]');
+  expect(embedOf(document, 'fieldStart').code!.blocks).toHaveLength(2);
+});
+
+test('simple fields, and fields that do not end', () => {
+  const document = documentOf(p(`<w:fldSimple w:instr=" AUTHOR " w:dirty="1">${r('me')}</w:fldSimple>${char('begin')}${code('PAGE')}${r('x')}`));
+  expect(outline(document)).toBe('[fieldStart]me[fieldEnd]x');
+  expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'AUTHOR', dirty: true });
+});
+
+test('form fields', () => {
+  const data = '<w:ffData><w:name w:val="Pick"/><w:enabled/><w:calcOnExit w:val="0"/><w:ddList><w:result w:val="1"/><w:listEntry w:val="a"/><w:listEntry w:val="b"/></w:ddList></w:ffData>';
+  const document = same(p(`<w:r><w:fldChar w:fldCharType="begin">${data}</w:fldChar></w:r>${code('FORMDROPDOWN')}${char('end')}`));
+  expect(embedOf(document, 'fieldStart').form).toEqual({ type: 'dropdown', name: 'Pick', enabled: true, selected: 1, entries: ['a', 'b'], extra: '<w:calcOnExit w:val="0"/>' });
+});
+
+// ---- around runs ----
+
+test('links go around runs, and around what is wholly in them', () => {
+  const link = (content: string): string => `<w:hyperlink w:anchor="there" w:tooltip="Go" w:history="1">${content}</w:hyperlink>`;
+  const document = same(p(`${r('a')}${link(`${r('b')}<w:sdt><w:sdtPr/><w:sdtContent>${r('c')}</w:sdtContent></w:sdt>${r('d', '<w:b/>')}`)}`));
+  expect(inlines(document.body)[1]).toEqual({ text: 'b', props: { link: { anchor: 'there', tooltip: 'Go' } } });
+});
+
+test('links to addresses, through relationships', () => {
+  const document = documentOf(p(`<w:hyperlink r:id="there" w:anchor="part">${r('a')}</w:hyperlink><w:hyperlink r:id="none">${r('b')}</w:hyperlink>`), {}, { there: 'https://example.com/' });
+  expect(inlines(document.body)).toEqual([{ text: 'a', props: { link: { url: 'https://example.com/', anchor: 'part' } } }, { text: 'b', props: {} }]);
+  expect(bodyOf(document)).toContain('<w:hyperlink r:id="rId1" w:anchor="part" w:history="1">');
+});
+
+test('tracked changes, one within the other', () => {
+  const change = (kind: string, id: number, content: string): string => `<w:${kind} w:id="${id}" w:author="A" w:date="2024-01-02T03:04:05Z">${content}</w:${kind}>`;
+  const deleted = '<w:r><w:delText>c</w:delText></w:r>';
+  const document = documentOf(p(`${r('a')}${change('ins', 1, r('b') + change('del', 2, deleted))}${change('moveFrom', 3, r('d'))}`));
+  expect(inlines(document.body).map(({ props }) => Object.keys(props))).toEqual([[], ['inserted'], ['inserted', 'deleted'], ['movedFrom']]);
+  expect(bodyOf(document)).toBe(p(`${r('a')}${change('ins', 1, r('b'))}${change('ins', 3, change('del', 2, deleted))}${change('moveFrom', 4, r('d'))}`));
+});
+
+test('dates that never were are left out, for Word would refuse the file', () => {
+  const document = documentOf(p(`<w:ins w:id="0" w:author="A" w:date="1900-00-00T28:01:00Z">${r('a')}</w:ins>`));
+  expect(inlines(document.body)[0]!.props).toEqual({ inserted: { author: 'A' } });
+});
+
+test('content controls around blocks and in lines', () => {
+  const control = (content: string): string => `<w:sdt><w:sdtPr><w:alias w:val="Name"/><w:id w:val="12"/><w:text/></w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const document = same(`${p(control(r('a')))}${control(p(r('b')))}${p('')}`);
+  expect(shapes(document)).toBe('[controlStart]a[controlEnd]|<controlStart>|b|<controlEnd>|');
+  expect(embedOf(document, 'controlStart')).toEqual({ type: 'controlStart', kind: 'text', alias: 'Name', id: '12' });
+});
+
+test('a control that has lost its other half is not written', () => {
+  const document = documentOf(p(r('a')));
+  const text = { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'controlEnd' }, props: {} }, { text: 'a', props: {} }, { embed: { type: 'controlStart', kind: 'text' }, props: {} }, { embed: { type: 'fieldEnd' }, props: {} }] }] } as RichText;
+  expect(bodyOf({ ...document, body: text })).toBe(p(r('a')));
+});
+
+test('math, in the line and on lines of its own', () => {
+  const math = (text: string): string => `<m:oMath><m:r><m:t>${text}</m:t></m:r></m:oMath>`;
+  const document = same(p(`${math('a')}<m:oMathPara><m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>${math('b')}${math('c')}</m:oMathPara>`));
+  expect(inlines(document.body)).toHaveLength(3);
+  expect(inlines(document.body)[1]!.embed).toMatchObject({ type: 'math', display: 'left' });
+});
+
+test('phonetic guides', () => {
+  const ruby = '<w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="10"/><w:hpsRaise w:val="18"/><w:hpsBaseText w:val="21"/><w:lid w:val="ja-JP"/></w:rubyPr>'
+    + `<w:rt>${r('a')}</w:rt><w:rubyBase>${r('b')}</w:rubyBase></w:ruby>`;
+  expect(embedOf(same(p(`<w:r>${ruby}</w:r>`)), 'ruby')).toMatchObject({ align: 'center', size: 5, raise: 9, baseSize: 10.5, language: 'ja-JP' });
+});
+
+// ---- tables ----
+
+const cell = (content: string, props = ''): string => `<w:tc>${props && `<w:tcPr>${props}</w:tcPr>`}${content}</w:tc>`;
+const table = (rows: string, columns = 2): string => `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="1000"/>'.repeat(columns)}</w:tblGrid>${rows}</w:tbl>`;
+
+test('tables, with controls around rows and cells', () => {
+  const control = (content: string): string => `<w:sdt><w:sdtPr/><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  const document = same(`${table(`${control(`<w:tr>${cell(p(r('a')))}${control(cell(p(r('b'))))}</w:tr>`)}<w:tr>${cell(p(''), '<w:gridSpan w:val="2"/>')}</w:tr>`)}${p('')}`);
+  const { columns, rows } = document.body.blocks[0] as unknown as Table;
+  expect(columns).toEqual([50, 50]);
+  expect(rows[0]!.props.controls).toEqual({ start: [{ type: 'controlStart', kind: 'richText' }], end: 1 });
+  expect(rows[0]!.cells[1]!.props.controls).toEqual({ start: [{ type: 'controlStart', kind: 'richText' }], end: 1 });
+  expect(rows[1]!.cells[0]!.props).toEqual({ span: 2 });
+});
+
+test('cells merged the old way become one', () => {
+  const document = documentOf(table(`<w:tr>${cell(p(r('a')), '<w:hMerge w:val="restart"/>')}${cell(p(''), '<w:hMerge/>')}</w:tr>`));
+  expect((document.body.blocks[0] as unknown as Table).rows[0]!.cells).toHaveLength(1);
+  expect(bodyOf(document)).toBe(`${table(`<w:tr>${cell(p(r('a')), '<w:gridSpan w:val="2"/>')}</w:tr>`)}<w:p/>`);
+});
+
+test('every cell and every text ends with a paragraph', () => {
+  const document = documentOf(table(`<w:tr>${cell(table(`<w:tr>${cell('')}</w:tr>`, 1))}</w:tr>`, 1));
+  expect(bodyOf(document)).toBe(`${table(`<w:tr>${cell(`${table(`<w:tr>${cell('<w:p/>')}</w:tr>`, 1)}<w:p/>`)}</w:tr>`, 1)}<w:p/>`);
+});
+
+test('markers between rows and cells go on into the next cell', () => {
+  const document = documentOf(`${table(`<w:bookmarkStart w:id="1" w:name="a"/><w:tr>${cell(p(r('x')))}<w:bookmarkEnd w:id="1"/>${cell(p(r('y')))}</w:tr>`)}${p(r('z'))}`);
+  const [{ cells }] = (document.body.blocks[0] as unknown as Table).rows as [Table['rows'][0]];
+  expect(cells.map(({ content }) => outline({ body: content }))).toEqual(['[bookmarkStart]x', '[bookmarkEnd]y']);
+});
+
+// ---- notes and comments ----
+
+const NOTES = `<w:footnotes><w:footnote w:type="separator" w:id="-1">${p('<w:r><w:separator/></w:r>')}</w:footnote><w:footnote w:id="5">${p(`<w:r><w:footnoteRef/></w:r>${r('one')}`)}</w:footnote><w:footnote w:id="9">${p(r('two'))}</w:footnote></w:footnotes>`;
+
+test('notes are where they are referred to, and get their numbers in that order', () => {
+  const document = documentOf(p(`<w:r><w:footnoteReference w:id="9"/></w:r><w:r><w:footnoteReference w:customMarkFollows="1" w:id="5"/><w:t>*</w:t></w:r><w:r><w:footnoteReference w:id="77"/></w:r>`), { footnotes: NOTES });
+  expect(inlines(document.body)).toEqual([
+    { embed: { type: 'footnote', content: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'two', props: {} }] }] } }, props: {} },
+    { embed: { type: 'footnote', mark: '*', content: { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'noteMark' }, props: {} }, { text: 'one', props: {} }] }] } }, props: {} },
+  ]);
+  expect(bodyOf(document)).toBe(p('<w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:footnoteReference w:customMarkFollows="1" w:id="2"/><w:t>*</w:t></w:r>'));
+  expect(partOf(document, '/word/footnotes.xml')).toMatch(/w:type="separator" w:id="-1".*w:id="1">.*two.*w:id="2">.*<w:footnoteRef\/>/s);
+  expect(partOf(document, '/word/settings.xml')).toContain('<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>');
+});
+
+test('comments, with who answers whom', () => {
+  const comment = (id: number, paragraph: string, text: string): string => `<w:comment w:id="${id}" w:author="A" w:initials="a"><w:p w14:paraId="${paragraph}">${r(text)}</w:p></w:comment>`;
+  const extended = '<w15:commentsEx><w15:commentEx w15:paraId="00000001" w15:done="1"/><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001" w15:done="0"/></w15:commentsEx>';
+  const reference = (id: number): string => `<w:r><w:commentReference w:id="${id}"/></w:r>`;
+  const body = p(`<w:commentRangeStart w:id="3"/>${r('x')}<w:commentRangeEnd w:id="3"/>${reference(3)}${reference(4)}`);
+  const document = documentOf(body, { comments: `<w:comments>${comment(3, '00000001', 'why')}${comment(4, '00000002', 'so')}</w:comments>`, commentsExtended: extended });
+  expect(outline(document)).toBe('[commentStart]x[commentEnd][commentEnd]');
+  expect(document.comments['3']).toMatchObject({ author: 'A', initials: 'a', resolved: true });
+  expect(document.comments['4']).toMatchObject({ parent: '3' });
+  expect(bodyOf(document)).toBe(body);
+  expect(partOf(document, '/word/commentsExtended.xml')).toMatch(/w15:paraId="10000001" w15:done="1".*w15:paraId="10001001" w15:paraIdParent="10000001" w15:done="0"/);
+});
+
+test('text with a direction set by hand', () => {
+  const said = (inner: string): string => plainText(documentOf(p(`<w:dir w:val="rtl">${inner}</w:dir>`)).body);
+  expect(said(r('a'))).toBe('\u202ba\u202c');
+  expect(said(r('a\u202c'))).toBe('\u202ba\u202c'); // as Word writes it
+  expect(said(`<w:bdo w:val="ltr">${r('a\u202c')}</w:bdo>${r('b')}`)).toBe('\u202b\u202da\u202cb\u202c');
+});
+
+// ---- drawings and what is not known ----
+
+const picture = (inner: string): string => `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="127000" cy="254000"/><wp:docPr id="1" name="P"/>${inner}</wp:inline></w:drawing>`;
+const graphic = '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="P"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="image1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="254000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>';
+
+test('pictures in the line', () => {
+  const document = documentOf(p(`<w:r>${picture(graphic)}</w:r>`), { image1: new Uint8Array([1, 2, 3]) });
+  const { drawing, anchor } = embedOf(document, 'drawing') as InlineDrawing;
+  expect(anchor).toBeUndefined();
+  expect(drawing).toMatchObject({ type: 'picture', name: 'P', frame: { width: 10, height: 20 } });
+  expect(document.media['image1.png']!.data).toEqual(new Uint8Array([1, 2, 3]));
+  expect(embedOf(documentOf(bodyOf(document), { rId1: new Uint8Array([1, 2, 3]) }), 'drawing')).toMatchObject({ drawing: { frame: { width: 10, height: 20 } } });
+});
+
+test('the version that is understood is taken, and the one that is not is kept beside its fallback', () => {
+  const choice = (requires: string): string => p(`<w:r><mc:AlternateContent><mc:Choice Requires="${requires}">${picture('<a:graphic><a:graphicData uri="new"/></a:graphic>')}</mc:Choice><mc:Fallback>${picture(graphic)}</mc:Fallback></mc:AlternateContent></w:r>`);
+  const document = documentOf(choice('am3d'), { image1: new Uint8Array([1]) });
+  expect(embedOf(document, 'drawing')).toMatchObject({ alternative: {}, drawing: { type: 'picture' } });
+  expect(bodyOf(document)).toMatch(/<mc:Choice Requires="am3d"><w:drawing>.*uri="new".*<mc:Fallback><w:drawing>.*<pic:pic>/);
+  expect(bodyOf(apply(document, { path: ['body', 0, 'drawing', 'frame', 'width'], set: 50 }))).not.toContain('mc:Choice'); // it would show what was before
+});
+
+test('shapes of strict files, which have other names there', () => {
+  const file = fileOf(p(`<w:r><w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="S"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+    <wp:wsp><wp:cNvSpPr txBox="1"/><wp:spPr/><wp:txbx><wne:txbxContent>${p(r('in it'))}</wne:txbxContent></wp:txbx><wp:bodyPr/></wp:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`)), main = '/word/document.xml';
+  const root = file.xml(main)!;
+  file.set(main, file.type(main), { ...root, attributes: { ...root.attributes, 'w:conformance': 'strict' } });
+  const document = readPackage(file);
+  expect(embedOf(document, 'drawing')).toMatchObject({ drawing: { type: 'shape', textBox: true, text: { blocks: [{ content: [{ text: 'in it' }] }] } } });
+  expect(bodyOf(document)).toMatch(/<wps:wsp>.*<w:txbxContent>/);
+});
+
+test('a place in percent has one in points with it, for others', () => {
+  const at = '<mc:AlternateContent><mc:Choice Requires="wp14"><wp:positionH relativeFrom="page"><wp14:pctPosHOffset>50000</wp14:pctPosHOffset></wp:positionH></mc:Choice><mc:Fallback><wp:positionH relativeFrom="page"><wp:posOffset>127000</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent>';
+  const document = documentOf(p(`<w:r>${picture(graphic).replace('<wp:inline', '<wp:anchor').replace('</wp:inline>', '</wp:anchor>').replace('<wp:extent', `${at}<wp:extent`)}</w:r>`), { image1: new Uint8Array([1]) });
+  expect(embedOf(document, 'drawing')).toMatchObject({ anchor: { x: { relativeTo: 'page', percent: 0.5, offset: 10 } } });
+  expect(bodyOf(document)).toContain(at);
+});
+
+test('ink stays ink, with its picture for older versions', () => {
+  const ink = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="127000" cy="254000"/><wp:docPr id="1" name="Ink 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingInk">
+    <w14:contentPart r:id="customXml"><w14:nvContentPartPr><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="254000"/></w14:xfrm></w14:contentPart></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  const document = documentOf(p(`<w:r><mc:AlternateContent><mc:Choice Requires="wpi">${ink}</mc:Choice><mc:Fallback>${picture(graphic)}</mc:Fallback></mc:AlternateContent></w:r>`), { image1: new Uint8Array([1]), customXml: '<w:ink/>' });
+  expect(embedOf(document, 'drawing')).toMatchObject({ drawing: { type: 'ink', name: 'Ink 1', image: { type: 'image' } } });
+  expect(bodyOf(document)).toMatch(/<mc:Choice Requires="wpi"><w:drawing>.*<w14:contentPart r:id="rId\d+">.*<w14:xfrm>.*<mc:Fallback><w:drawing>.*<pic:pic>/);
+});
+
+test('an empty control has a paragraph to write in', () => {
+  const document = documentOf(`<w:sdt><w:sdtPr/></w:sdt>${p(r('x'))}`);
+  expect(document.body.blocks.map(({ type }) => type)).toEqual(['controlStart', 'paragraph', 'controlEnd', 'paragraph']);
+  expect(bodyOf(document)).toContain('<w:sdtContent><w:p/></w:sdtContent>');
+});
+
+test('whole files put into the text stay with it', () => {
+  const file = documentOf(`<w:altChunk r:id="aFChunk"/>${p(r('x'))}`, { aFChunk: '<w:x/>' });
+  expect(shapes(file)).toBe('<raw>|x');
+  expect(Object.keys(file.kept!.parts)).toEqual(['/word/aFChunk.xml']);
+  expect(bodyOf(file)).toMatch(/^<w:altChunk r:id="rId\d+"\/>/);
+});

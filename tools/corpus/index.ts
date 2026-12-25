@@ -5,13 +5,14 @@
  *   node index.ts --corpus ~/tenoffice/corpus --sources sources.json --output index.json
  */
 import { createHash } from 'node:crypto';
-import { readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { SOURCES, readSources } from './fetch.ts';
 import { sniff } from './sniff.ts';
-import type { App } from './sniff.ts';
-import { LAB, listFiles, matcher, pool } from './source.ts';
+import type { App, Sniffed } from './sniff.ts';
+import { LAB, listFiles, matcher, pool, sha256 } from './source.ts';
 import type { Source } from './source.ts';
 
 export interface CorpusDocument {
@@ -54,8 +55,35 @@ const tally = (names: Iterable<string>) => {
   return Object.fromEntries(Object.entries(counts).sort(([, a], [, b]) => b - a));
 };
 
+interface Seen {
+  size: number;
+  modified: number;
+  sha256: string;
+  kind?: Sniffed;
+}
+
+/** What earlier runs found out about files, so that only new ones are read. Void when sniff.ts has changed. */
+export interface Memory {
+  sniffer: string;
+  files: Record<string, Seen>;
+}
+
+export async function readMemory(path: string): Promise<Memory> {
+  const sniffer = await sha256(join(dirname(fileURLToPath(import.meta.url)), 'sniff.ts'));
+  const memory = await readFile(path, 'utf8').then((text) => JSON.parse(text) as Memory, () => undefined);
+  return memory?.sniffer === sniffer ? memory : { sniffer, files: {} };
+}
+
 /** Reads the corpus; of files with the same bytes, the one of the source named first counts. */
-export async function indexCorpus(root: string, sources: Source[], width = 8): Promise<CorpusIndex> {
+export async function indexCorpus(root: string, sources: Source[], memory: Memory, width = 2): Promise<CorpusIndex> {
+  const look = async (path: string): Promise<Seen> => {
+    const { size, mtimeMs: modified } = await stat(join(root, path));
+    const before = memory.files[path];
+    if (before?.size === size && before.modified === modified) return before;
+    const data = await readFile(join(root, path));
+    const kind = sniff(data, extname(path).slice(1).toLowerCase());
+    return (memory.files[path] = { size, modified, sha256: createHash('sha256').update(data).digest('hex'), kind });
+  };
   const documents = new Map<string, CorpusDocument>();
   const unrecognized = new Map<string, CorpusIndex['unrecognized'][number]>();
   const present = new Set(await readdir(root));
@@ -67,12 +95,10 @@ export async function indexCorpus(root: string, sources: Source[], width = 8): P
     const files = await listFiles(join(root, source.name));
     await pool(files.entries(), width, async ([i, file]) => {
       const path = join(source.name, file);
-      const data = await readFile(join(root, path));
-      const sha256 = createHash('sha256').update(data).digest('hex');
-      const kind = sniff(data, extname(file).slice(1).toLowerCase());
+      const { size, sha256, kind } = await look(path);
       if (!kind) {
         // Plain .xml files were only taken along in case they are documents.
-        if (extname(file).toLowerCase() !== '.xml') unrecognized.set(sha256, { path, sha256, size: data.length });
+        if (extname(file).toLowerCase() !== '.xml') unrecognized.set(sha256, { path, sha256, size });
         return;
       }
       const own = flags.filter(([, matches]) => matches(file)).map(([flag]) => flag);
@@ -80,7 +106,7 @@ export async function indexCorpus(root: string, sources: Source[], width = 8): P
       found[i] = {
         path,
         sha256,
-        size: data.length,
+        size,
         format: kind.format,
         app: kind.app,
         source: source.name,
@@ -127,10 +153,14 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
       corpus: { type: 'string', default: join(LAB, 'corpus') },
       sources: { type: 'string', default: SOURCES },
       output: { type: 'string' },
+      jobs: { type: 'string', default: '2' },
+      memory: { type: 'string', default: join(LAB, 'cache/index.json') },
     },
   });
   const output = values.output ?? join(values.corpus, 'index.json');
-  const index = await indexCorpus(values.corpus, await readSources(values.sources));
+  const memory = await readMemory(values.memory);
+  const index = await indexCorpus(values.corpus, await readSources(values.sources), memory, Number(values.jobs));
+  await writeFile(values.memory, JSON.stringify(memory));
   await writeFile(`${output}.part`, JSON.stringify(index, null, '\t'));
   await rename(`${output}.part`, output);
   console.log(JSON.stringify({ ...index.counts, unrecognized: index.unrecognized.length }, null, 2));
