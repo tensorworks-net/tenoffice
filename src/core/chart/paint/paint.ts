@@ -30,7 +30,38 @@ export interface ChartLayout {
 
 const ROUNDING = 8;
 
-export const paintChart = (chart: Chart, width: number, height: number, environment: ChartEnvironment): Scene => layoutChart(chart, width, height, environment).scene;
+// What a chart was painted with last, and what came of it.
+interface Painted {
+  readonly width: number;
+  readonly height: number;
+  readonly environment: ChartEnvironment;
+  readonly pictures: ReadonlyMap<string, ReturnType<NonNullable<ChartEnvironment['images']>>>; // the sizes it was told
+  readonly scene: Scene;
+}
+const painted = new WeakMap<Chart, Painted>();
+
+// The same scene as before while nothing that it was painted from has changed. Moving a chart, or typing beside one, does
+// not paint it again.
+export function paintChart(chart: Chart, width: number, height: number, environment: ChartEnvironment): Scene {
+  const before = painted.get(chart), { images } = environment;
+  if (before && before.width === width && before.height === height && looksTheSame(chart, before, environment)) return before.scene;
+  const pictures = new Map<string, ReturnType<NonNullable<typeof images>>>();
+  const asked = images && ((id: string) => { const size = images(id); pictures.set(id, size); return size; });
+  const { scene } = layoutChart(chart, width, height, { ...environment, ...(asked && { images: asked }) });
+  painted.set(chart, { width, height, environment, pictures, scene });
+  return scene;
+}
+
+// All that the chart itself asks for. Shapes drawn on it may use everything there is.
+const ASKED = ['fonts', 'theme', 'formatNumber', 'transparentCharts'] as const satisfies readonly (keyof ChartEnvironment)[];
+
+function looksTheSame({ shapes }: Chart, { environment, pictures }: Painted, now: ChartEnvironment): boolean {
+  const { colors: before, images: _, ...rest } = environment, { colors, images, ...others } = now;
+  return (shapes?.length ? isSame(rest, others) : ASKED.every((key) => rest[key] === others[key])) && isSame(before ?? {}, colors ?? {})
+    && [...pictures].every(([id, size]) => isSame(size ?? {}, images?.(id) ?? {}));
+}
+
+const isSame = <T extends object>(a: T, b: T): boolean => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => a[key as keyof T] === b[key as keyof T]);
 
 export function layoutChart(chart: Chart, width: number, height: number, given: ChartEnvironment): ChartLayout {
   if (!(width > 0 && height > 0)) return { width, height, scene: [] };

@@ -1,0 +1,65 @@
+# PowerPoint files since 2007 (`slides/pptx`)
+
+ECMA-376 part 1 §19, [MS-PPTX] and [MS-ODRAWXML]. What is on slides is DrawingML, see `drawing.md`; the package and the
+properties of the file, see `packages.md`; charts, see `charts.md`. How we know: `./dev node test/pptx.corpus.ts` reads,
+writes and reads again every file of the corpus and compares the two; with `--out` it leaves the written files for
+`test/pptx.validate.py`, which checks each part against the schemas; `pptx.test.ts` has a test for each fault that was found.
+
+## Files
+
+- [x] pptx, pptm, potx, potm, ppsx, ppsm: read and written, and one saved as another. They differ in the type of the main part
+- [x] Strict files (ISO/IEC 29500), written as Transitional ones
+- [x] Macros stay in files that may have them and are left out of others, with a warning
+- [x] Damaged files give what can be read: parts that are missing or no XML, layouts and masters that are not there, ids that occur twice
+- [x] Parts are named and numbered as PowerPoint does; ids of slides, masters and shapes stay
+- [x] Embedded fonts, custom XML, tags, printer settings, web extensions and other parts we do not know are kept, with what refers to them
+- [-] Digital signatures: they do not outlive a change, and are left out
+
+## The presentation (`read.ts`, `write.ts`, `settings.ts`)
+
+- [x] Slides with their order, sizes of slides and notes, first slide number, footers hidden on titles, right to left
+- [x] Masters, layouts with their kinds, notes master, handout master, a theme for each; themes and color maps of a slide's own
+- [x] Text styles of masters and of the presentation; table styles, and which one new tables get
+- [x] Sections; custom shows; guides of slides, layouts, masters and notes
+- [x] Settings of the show: presenter, window, kiosk, loop, which slides, pen color, narration, animation, timings
+- [~] Settings of the view, of printing, of the browser, recent colors: kept as they are, not modeled. The list of slides unfolded in the outline is left out
+- [~] Password against changes (`p:modifyVerifier`), `p:photoAlbum`, `p:kinsoku`: kept, not modeled
+
+## Slides, layouts, masters, notes
+
+- [x] Backgrounds: fills, those of the theme with a color, effects, black and white
+- [x] Placeholders: kind, index, size, orientation, prompts of one's own
+- [x] Hidden slides; shapes and animations of the master shown or not; which footers new slides get
+- [x] Notes pages, which get a master if there is none
+- [x] Date, time and slide number as fields
+- [x] ActiveX controls, by pictures and by VML; diagrams of PowerPoint 2002 and 2003 (see `drawing.md`)
+- [x] Names, creation ids and the like are kept
+
+## Transitions (`transition.ts`)
+
+- [x] All 21 of 2007, with their options; speed, on click, after some time, sounds that loop and stop
+- [x] Those of 2010 (`p14`), 2013 (`p15:prstTrans`) and morph (`p159`), written with a fade for older versions; durations in milliseconds
+- [~] Kinds that come after those: read by name, written as none
+
+## Animations (`timing.ts`)
+
+- [x] The whole tree of §19.5: parallel, sequence, exclusive; all behaviors (animate, color, effect, motion, rotation, scale, set, command), sound and film
+- [x] Times: conditions to begin and end, repetition, pace, reversal, restart, what remains, time filters; steps by word and letter; what follows an effect
+- [x] Targets: shapes, their backgrounds, paragraphs, characters, parts of charts and diagrams, slides, sounds in the file and elsewhere
+- [~] Ink as a target (`p:inkTgt`): read as the shape that it is, and written as one
+- [x] Builds of text, diagrams, charts and objects
+- [x] Presets with class, number and variant
+- [~] What PowerPoint 2010 added, such as bounces at the end (`p14:bounceEnd`): kept, not modeled
+
+## Comments (`comments.ts`)
+
+- [x] The older kind, with numbered authors, places and replies (`p15:threadingInfo`)
+- [x] The present kind (`p188`): threads, resolved ones, what they are about: a shape, some of its text, the slide
+- [x] Authors with accounts, both kinds of lists. Each comment is written as the kind it came as
+- [~] Reactions, tasks and history of present comments: kept, not modeled
+
+## What is lost or changed
+
+- [~] Of alternate content on the level of a slide the choice that we understand is kept, the fallback is made anew
+- [~] An element that several things share is written for each. Tags with the same content may become one part
+- [x] What is not understood, extensions first of all, is kept as XML in `extra`, with the parts that it refers to, and goes back to its place in the order of the schema

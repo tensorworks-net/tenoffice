@@ -45,14 +45,22 @@ export function draw(kit: Kit, path: PathData, look: ShapeLook, { source, box = 
   return effects?.length ? [together(items, source, { effects })] : tagged(items, source);
 }
 
-const known = new WeakMap<Kit, WeakMap<ShapeLook, ResolvedLook>>(); // thousands of points may share a look
+// Thousands of points may share a look, and what is made of it.
+export function ofLook<T>(make: (look: ShapeLook) => T): (look: ShapeLook) => T {
+  const made = new WeakMap<ShapeLook, { readonly value: T }>();
+  return (look) => {
+    let known = made.get(look);
+    if (!known) made.set(look, known = { value: make(look) });
+    return known.value;
+  };
+}
+
+const known = new WeakMap<Kit, (look: ShapeLook) => ResolvedLook>();
 
 function resolved(look: ShapeLook, kit: Kit): ResolvedLook {
-  let looks = known.get(kit);
-  if (!looks) known.set(kit, looks = new WeakMap());
-  let found = looks.get(look);
-  if (!found) looks.set(look, found = resolveLook(look, kit.environment));
-  return found;
+  let resolve = known.get(kit);
+  if (!resolve) known.set(kit, resolve = ofLook((one) => resolveLook(one, kit.environment)));
+  return resolve(look);
 }
 
 // Says what items were drawn for.

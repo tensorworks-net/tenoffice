@@ -8,7 +8,7 @@ import { groundOf, spaceOf, type AxisView, type Space } from './axes.ts';
 import { BARS, barsOf, drawBars } from './bars.ts';
 import { isStackedPlot, type PlotView, type SeriesView } from './data.ts';
 import { drawErrorBars, drawTrendlines } from './extras.ts';
-import { drawLabels, usualPosition, type Mark } from './labels.ts';
+import { drawLabels, labelsOf, usualPosition, type Mark } from './labels.ts';
 import { inOrder } from './legend.ts';
 import { acrossSeries, bubbleRadius, drawAreas, drawBubbles, drawLines, isIn } from './lines.ts';
 import type { Kit } from './look.ts';
@@ -50,7 +50,7 @@ export function drawCartesian(plots: readonly PlotView[], arrangement: Arrangeme
 // Bars that stand side by side take what belongs to them along.
 function offsetsOf(plot: PlotView, space: Space): Map<SeriesView, number> {
   const offsets = new Map<SeriesView, number>();
-  if (!BARS.has(plot.plot.type)) return offsets;
+  if (!BARS.has(plot.plot.type) || !plot.series.some(({ series: { trendlines, errorBars } }) => trendlines ?? errorBars)) return offsets;
   for (const { view, point, box } of barsOf(plot, space)) {
     if (offsets.has(view)) continue;
     const [x, y] = space.place(point.at, point.to);
@@ -60,6 +60,7 @@ function offsetsOf(plot: PlotView, space: Space): Map<SeriesView, number> {
 }
 
 function marksOf(plot: PlotView, space: Space): Mark[] {
+  if (!plot.series.some(labelsOf)) return [];
   const { type } = plot.plot, stacked = isStackedPlot(plot.plot);
   if (BARS.has(type)) {
     return barsOf(plot, space).map(({ view, point, box }): Mark => ({

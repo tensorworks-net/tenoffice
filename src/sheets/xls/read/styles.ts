@@ -57,6 +57,8 @@ export class StyleReader {
     this.#context = context;
   }
 
+  get fonts(): readonly CellFont[] { return this.#fonts; }
+
   readonly handlers: Handlers = {
     [RECORD.Font]: (reader) => this.#fonts.push(this.#readFont(reader)),
     [RECORD.FontColor]: (reader) => {

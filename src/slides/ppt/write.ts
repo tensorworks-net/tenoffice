@@ -68,7 +68,7 @@ export function write(presentation: Presentation, { password, onWarning: warn = 
   const { media, slides, customShows = [] } = presentation, parts = new Parts(), numbers = numberSlides(slides), positions = new Map(slides.map(({ id }, i) => [id, i + 1]));
   const target = (id: string) => (numbers.has(id) ? { number: numbers.get(id)!, position: positions.get(id)! } : undefined);
   const objects = new ObjectWriter({ parts, media, shows: customShows, slide: target, warn }), bullets = new Bullets(media);
-  const deck: WriteDeck = { objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(), bullet: (id) => bullets.number(id), warn };
+  const deck: WriteDeck = { objects, pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), fonts: new Fonts(presentation.fonts), bullet: (id) => bullets.number(id), warn };
 
   const first = sheetOfMaster(presentation, presentation.masterOrder[0] ?? ''), general = baseOf([first.master?.otherStyle, presentation.defaultText], lookOn(first, deck));
   const masters = writeMasters({ presentation, media, parts, objects, deck, general });

@@ -4,7 +4,7 @@ import type { Point } from '../../drawing/geometry/path.ts';
 import type { Fill, ShapeLook } from '../../drawing/model.ts';
 import type { Item } from '../../paint/scene.ts';
 import { boundsOf, polygon } from './lines.ts';
-import { draw, type Kit } from './look.ts';
+import { draw, ofLook, type Kit } from './look.ts';
 import { hull, turning, type Point3, type Projection } from './projection.ts';
 
 // How much light falls on the sides of a body.
@@ -12,7 +12,16 @@ export const LIGHT = { top: 0.88, front: 1, side: 0.72, below: 0.6 } as const;
 
 const darker = (color: Color, by: number): Color => ({ ...color, changes: [...(color.changes ?? []), ['lumMod', by]] });
 
+// In steps of a hundredth, so that faces can share their looks.
 export function shaded(look: ShapeLook, by: number): ShapeLook {
+  const light = Math.round(by * 100) / 100, known = shades(look);
+  let found = known.get(light);
+  if (!found) known.set(light, found = inLight(look, light));
+  return found;
+}
+const shades = ofLook(() => new Map<number, ShapeLook>());
+
+function inLight(look: ShapeLook, by: number): ShapeLook {
   if (by === 1) return look;
   const { fill, style } = look;
   const own: Fill | undefined = fill?.type === 'solid' ? { type: 'solid', color: darker(fill.color, by) }

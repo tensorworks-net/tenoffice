@@ -24,8 +24,9 @@ export const shapesIn = (diagram: DiagramFrame, environment: DrawingEnvironment)
   (diagram.shapes?.length ? diagram.shapes : environment.diagram?.(diagram, environment) ?? []);
 
 // `frame` is given where it is not the drawing's own: in text, on a sheet, in a group.
-export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, frame = drawing.frame): Scene {
-  if (drawing.hidden || !frame) return [];
+export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, place = drawing.frame): Scene {
+  if (drawing.hidden || !place) return [];
+  const frame = place.width >= 0 && place.height >= 0 ? place : { ...place, width: Math.max(0, place.width), height: Math.max(0, place.height) }; // damaged files
   const items = contentOf(drawing, environment, frame);
   if (!items.length) return [];
   const { link, description, decorative } = drawing, bounds = transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });

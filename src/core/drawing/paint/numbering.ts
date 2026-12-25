@@ -45,6 +45,8 @@ const FORMATS: readonly (readonly [name: RegExp, format: (value: number) => stri
   [/^thaiNum/, digits(0xe50)],
 ];
 
+const MOST = 32_767; // that a list may start at; more letters or numerals than for these nobody could read
+
 const MARKS: readonly (readonly [name: RegExp, before: string, after: string])[] = [
   [/ParenBoth$/, '(', ')'], [/ParenR$/, '', ')'], [/DbPeriod$/, '', '．'], [/(Minus|2)$/, '', '-'], [/Period$/, '', '.'],
 ];
@@ -52,5 +54,5 @@ const MARKS: readonly (readonly [name: RegExp, before: string, after: string])[]
 export function bulletNumber(scheme: string, value: number): string {
   const [, format] = FORMATS.find(([name]) => name.test(scheme)) ?? [undefined, String];
   const [, before, after] = MARKS.find(([name]) => name.test(scheme)) ?? [undefined, '', ''];
-  return `${before}${format(Math.max(1, value))}${after}`;
+  return `${before}${format(Math.min(MOST, Math.max(1, Math.trunc(value))))}${after}`;
 }

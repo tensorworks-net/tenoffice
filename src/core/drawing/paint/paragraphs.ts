@@ -25,6 +25,7 @@ export interface ParagraphOptions {
 }
 
 // What holds where no style says anything.
+const DEEPEST = 9;                         // level, in OpenDocument; PowerPoint has one less
 const DEFAULT_SIZE = 18, DEFAULT_TAB = 72, FONTS: FontNames = { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' };
 const DEFAULT_COLOR: Color = { theme: 'tx1' };
 const RAISED_SCALE = 2 / 3;                // of superscripts and subscripts
@@ -35,7 +36,7 @@ export const asListStyle = (character: CharacterProps): ListStyle => ({ base: { 
 export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions, environment: DrawingEnvironment): BlockParagraph[] {
   const count = numbers();
   return blocks.filter(isParagraph).map((paragraph) => {
-    const level = paragraph.props.level ?? 0, props = cascadeParagraph(options.styles, level, paragraph.props);
+    const level = Math.min(DEEPEST, Math.max(0, Math.trunc(paragraph.props.level ?? 0))), props = cascadeParagraph(options.styles, level, paragraph.props);
     const inherited = cascadeCharacter(options.styles, level);
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const content = paragraph.content.map((inline): LayoutInline => {

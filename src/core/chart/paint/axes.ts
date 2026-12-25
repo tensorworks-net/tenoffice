@@ -60,26 +60,23 @@ const MOST_UNITS = 10; // Excel would rather have few lines than all there is ro
 const LEAST_SPACING = 1.02, LEAST_GAP = 0.5; // of the height of a line of text: up and down, and between labels side by side
 
 export function valueRange({ plots, x }: AxisUse): Range | undefined {
-  return rangeOf(function* values(): Generator<number> {
-    for (const plot of plots) for (const view of plot.series) {
-      const sizes = plot.plot.type === 'bubble' ? rangeOf(view.points.map((point) => (x ? point.at : point.to))) : undefined;
-      const floating = !x && isFloating(plot.plot);
-      for (const { at, from, to } of view.points) { yield x ? at : to; if (floating) yield from; }
-      if (sizes) { // bubbles are larger than their middle
-        const room = (sizes.max - sizes.min) / 10;
-        yield sizes.max + room;
-        if (sizes.min < 0) yield sizes.min - room;
-      }
-      for (const bars of view.series.errorBars ?? []) {
-        if (isAcross(bars, view) !== x || (x && !isXY(plot.plot))) continue;
-        for (const { from, to } of errorSpans(bars, view)) { yield from; yield to; }
-      }
-      if (x) for (const { forward = 0, backward = 0 } of view.series.trendlines ?? []) {
-        const range = rangeOf(view.points.map(({ at }) => at));
-        if (range) { yield range.max + forward; yield range.min - backward; }
-      }
+  return rangeOf(plots.flatMap((plot) => plot.series.flatMap((view) => {
+    const main = rangeOf(view.points.map((point) => (x ? point.at : point.to)));
+    if (!main) return [];
+    const { min, max } = main, values = [min, max];
+    if (!x && isFloating(plot.plot)) for (const { from } of view.points) values.push(from);
+    if (plot.plot.type === 'bubble') { // they are larger than their middle
+      const room = (max - min) / 10;
+      values.push(max + room);
+      if (min < 0) values.push(min - room);
     }
-  }());
+    for (const bars of view.series.errorBars ?? []) {
+      if (isAcross(bars, view) !== x || (x && !isXY(plot.plot))) continue;
+      for (const { from, to } of errorSpans(bars, view)) values.push(from, to);
+    }
+    if (x) for (const { forward = 0, backward = 0 } of view.series.trendlines ?? []) values.push(max + forward, min - backward);
+    return values;
+  })));
 }
 
 // What values are shown as: the axis' own format, or that of the cells.

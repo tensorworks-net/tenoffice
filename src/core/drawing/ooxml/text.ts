@@ -11,6 +11,7 @@ import { keepXml, readTarget, relateMedia, restoreXml, type ReadContext, type Wr
 import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
+import { noteFace, writeFace } from './fonts.ts';
 import { readAdjustments, writeAdjustments } from './geometry.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLink, writeLink } from './link.ts';
@@ -268,7 +269,7 @@ const BULLETS: Readonly<Record<string, (element: XmlElement, context: ReadContex
   buSzPct: (element) => ({ size: { relative: fraction(attribute(element, 'val')) ?? 1 } }),
   buSzPts: (element) => ({ size: { points: hundredths(attribute(element, 'val')) ?? 0 } }),
   buFontTx: () => ({ font: '' }),
-  buFont: (element) => ({ font: attribute(element, 'typeface') ?? '' }),
+  buFont: (element, context) => { noteFace(element, context); return { font: attribute(element, 'typeface') ?? '' }; },
   buNone: () => ({ type: 'none' }),
   buAutoNum: (element) => defined<Bullet>({ type: 'number', scheme: attribute(element, 'type'), start: number(attribute(element, 'startAt')) }),
   buChar: (element) => ({ type: 'character', text: attribute(element, 'char') ?? '' }),
@@ -281,7 +282,7 @@ const readBullet = (element: XmlElement, context: ReadContext): Bullet =>
 function* writeBulletParts({ type, text, scheme, start, picture, font, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
   if (color) yield color === 'text' ? xml('a:buClrTx') : xml('a:buClr', null, writeColor(color));
   if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(size.relative) });
-  if (font !== undefined) yield font ? writeFont('a:buFont', font) : xml('a:buFontTx');
+  if (font !== undefined) yield font ? writeFace('a:buFont', font, context) : xml('a:buFontTx');
   if (type === 'none') yield xml('a:buNone');
   if (type === 'number') yield xml('a:buAutoNum', { type: scheme ?? 'arabicPeriod', startAt: start });
   if (type === 'character') yield xml('a:buChar', { char: text ?? '•' });
@@ -305,7 +306,11 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
   const get = (name: string): string | undefined => attribute(element, name);
   const fill = readFill(element, context), line = child(element, 'a:ln'), link = child(element, 'a:hlinkClick');
   const underline = readFill(child(element, 'a:uFill'), context) ?? readFill(child(element, 'a:uLn'), context);
-  const font = defined<FontNames>(Object.fromEntries(FONTS.map(([name, role]) => [role, attribute(child(element, name), 'typeface')])));
+  const font = defined<FontNames>(Object.fromEntries(FONTS.map(([name, role]) => {
+    const face = child(element, name);
+    noteFace(face, context);
+    return [role, attribute(face, 'typeface')];
+  })));
   return defined<CharacterProps>({
     font: isEmpty(font) ? undefined : font,
     size: hundredths(get('sz')),
@@ -344,12 +349,7 @@ export function writeCharacterProps(props: CharacterProps, name: string, context
     props.effects && writeEffects(props.effects, context),
     props.highlight && xml('a:highlight', null, writeColor(props.highlight)),
     props.underlineColor && xml('a:uFill', null, xml('a:solidFill', null, writeColor(props.underlineColor))),
-    FONTS.map(([element, role]) => props.font?.[role] !== undefined && writeFont(element, props.font[role]!)),
+    FONTS.map(([element, role]) => props.font?.[role] !== undefined && writeFace(element, props.font[role]!, context)),
     props.link && writeLink(props.link, 'a:hlinkClick', context));
   return { ...withExtra(written, props.extra, context), name };
 }
-
-// Fonts of signs have to say so, or their characters are taken from another.
-const SYMBOL_FONT = /^(symbol|webdings|wingdings( [23])?|marlett|zapf ?dingbats|mt extra)$/i;
-const writeFont = (name: string, typeface: string): XmlElement =>
-  xml(name, SYMBOL_FONT.test(typeface) ? { typeface, pitchFamily: 2, charset: 2 } : { typeface });

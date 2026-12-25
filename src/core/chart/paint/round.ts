@@ -153,9 +153,11 @@ function isInside({ outer, from, to }: Slice, width: number, height: number): bo
 }
 
 const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees
+const CROWD = 200;                         // so many labels are on top of each other wherever they go
 
 // Labels that may be where they fit best move along the rim until none lies on the next ones.
 function spread(labels: readonly PlacedLabel[], kit: Kit): void {
+  if (labels.length > CROWD) return;
   const turn = (one: PlacedLabel, by: number): void => {
     const { label } = one.found;
     one.turned = Math.min(Math.max(one.turned + by, -FARTHEST), FARTHEST);

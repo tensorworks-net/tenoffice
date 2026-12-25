@@ -44,7 +44,7 @@ test('fonts, borders and the formats of columns come back', () => {
 
 test('the first font is that of cells that name none; defaults and colors come back', () => {
   const first = readSlk(['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200', 'P;EArial;M240;L11', 'F;P0;DG0G10;M255', 'F;W3 3 14', 'F;SM0;Y1;X1', 'C;K1', 'F;SM2;X2', 'C;K2', 'E'].join('\r\n')), [sheet] = first.sheets;
-  expect(first.styles[NORMAL]?.format.font).toEqual({ font: { latin: 'Arial' }, size: 10 });
+  expect(first.styles[NORMAL]?.format.font).toEqual({ font: { latin: 'Arial' }, size: 10, color: { theme: 'dk1' } });
   expect(sheet!.defaults).toEqual({ baseColumnWidth: 10, rowHeight: 12.75 });
   expect(sheet!.grid.column(2)).toEqual({ width: 14.7109375, custom: true });
   expect(sheet!.grid.cell(0, 0)).toEqual({ value: 1 });

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { type Cases, results } from '../testing.ts';
+import type { Cell } from '../../model.ts';
+import { Bench, type Cases, results, sheetOf } from '../testing.ts';
 
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
@@ -69,3 +70,19 @@ test('pivot tables', () => check({
   'GETPIVOTDATA("Sales",A3)': 12, 'GETPIVOTDATA("Sales",A3,"Region","north")': 3, 'GETPIVOTDATA("Sales",$A$3,"Region","New York","Quarter","Q2")': 5, 'GETPIVOTDATA("Sales",A3,"Region","South")': '#REF!', 'E5': 12,
   'GETPIVOTDATA(A3,"North Q2")': 2, "GETPIVOTDATA(A3,\"'New York' Q1\")": 4, 'GETPIVOTDATA(A3,"Region[North]")': 3, 'GETPIVOTDATA("Sales",1)': '#REF!',
 }, PIVOT));
+test('a pivot table that changes', async () => {
+  const pivots = (range: string) => [{ name: 'Sales', range, dataFields: [{ name: 'Sum of Sales', field: 0 }] }];
+  const asked = (region: string, value: Cell['value']): Cell => ({ formula: `GETPIVOTDATA("Sales",A1,"Region","${region}","Quarter","Q2")`, value });
+  const bench = await Bench.of([sheetOf('Sheet1', { ...PIVOT, H1: asked('New York', 5), H2: asked('Ohio', 77) }, { pivots: pivots('A1:D5') })]);
+  // A result stays, though it cannot be found here, as long as only places change.
+  await bench.apply({ path: ['sheets', 0, 'grid'], edit: { insert: 'rows', at: 0, count: 2 } },
+    { path: ['sheets', 0, 'grid'], edit: { cells: [[2, 7, { formula: asked('New York', 5).formula!.replace('A1', 'A3') }], [3, 7, { formula: asked('Ohio', 77).formula!.replace('A1', 'A3') }]] } },
+    { path: ['sheets', 0, 'pivots'], value: pivots('A3:D7') });
+  expect([bench.at('H3'), bench.at('H4')]).toEqual([5, 77]);
+  expect(await bench.set({ C6: 6 })).toContain('H3');
+  expect([bench.at('H3'), bench.at('H4')]).toEqual([6, '#REF!']);
+  await bench.set({ A6: 'Ohio' });
+  expect([bench.at('H3'), bench.at('H4')]).toEqual(['#REF!', 6]);
+});
+  expect([bench.at('H1'), bench.at('H2')]).toEqual(['#REF!', 6]);
+});

@@ -33,6 +33,7 @@ export interface SheetsInput {
 
 export const MOST_REPEATED = 4_000_000;
 const MOST_BLANKS = 100_000;               // cells that are only formatted, from one row of the file
+const COUNTLESS = 10_000;                  // rows that nobody has filled one by one
 const EDGE = 256;                          // as many columns or rows at least, and it is the rest of the sheet that is meant
 
 const EMPTY: CellFormat = internFormat({});
@@ -303,9 +304,10 @@ export class SheetReader {
   // ---- in the end ----
 
   finish(): { readonly grid: Grid; readonly defaults: { readonly rowHeight: number; readonly columnWidth: number } } {
-    // The sizes that rows and columns have to the edge of the sheet are the usual ones
-    const lastRows = this.#rows.at(-1), lastColumns = this.#columns.at(-1);
-    const rowHeight = (lastRows && lastRows.count >= EDGE && !lastRows.info.custom && !lastRows.info.hidden ? lastRows.info.height : undefined) ?? USUAL_HEIGHT;
+    // The height of the longest stretch of rows is the usual one, and so is the width that columns have to the edge of the
+    // sheet. A million rows were hardly each given their height by hand.
+    const lastColumns = this.#columns.at(-1), long = this.#rows.filter(({ count, info }) => count >= EDGE && !info.hidden && (!info.custom || count >= COUNTLESS)).sort((a, b) => b.count - a.count)[0];
+    const rowHeight = long?.info.height ?? USUAL_HEIGHT;
     const columnWidth = (lastColumns && this.#edge >= EDGE && !lastColumns.info.hidden ? lastColumns.info.width : undefined) ?? widthOfPoints(USUAL_WIDTH);
     for (const { row, runs } of this.#below) this.#formatColumns(row, runs);
     for (const { at, count, info } of this.#columns) {
@@ -317,7 +319,7 @@ export class SheetReader {
       } else put(at, count, shown);
     }
     for (const { at, count, info } of this.#rows) {
-      const { height, ...rest } = info, shown = height === undefined || (height === rowHeight && !info.custom) ? rest : { height, ...rest };
+      const { height, custom, ...rest } = info, shown = height === undefined || (height === rowHeight && (!custom || count >= COUNTLESS)) ? rest : { height, ...(custom && { custom }), ...rest };
       for (const _ in shown) { this.#grid.rows(at, count, shown); break; }
     }
     const grid = this.#grid.build(), edits = this.#aboveFormats.flatMap(({ bottom, from, to, format }) => {

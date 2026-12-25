@@ -109,6 +109,46 @@ test('a picture that is a scene is made transparent as a whole', () => {
   expect(at(15, 5).slice(0, 2)).toEqual([0, 128]);
 });
 
+// How many canvases each of some paintings of the same things needs, moved to where it is said.
+function canvasesFor(scene: Scene, paintings: readonly (PaintOptions & { readonly at?: readonly [number, number] })[]): number[] {
+  return paintings.map(({ at = [0, 0], ...options }) => {
+    let made = 0;
+    const context = createCanvas(600, 600).getContext('2d') as unknown as Context;
+    context.translate(...at);
+    paintScene(context, scene, { ...options, createCanvas: (width, height) => { made++; return newCanvas(width, height); } });
+    return made;
+  });
+}
+
+test('what took canvases to draw is remembered, also when it moves by whole pixels', () => {
+  const shadow: Item = { type: 'group', items: [box(10, 10, 20, 20)], effects: [{ type: 'shadow', dx: 5, dy: 5, blur: 3, color: BLACK }] };
+  expect(canvasesFor([shadow], [{}, {}, { at: [7, 30] }, { at: [7.5, 30] }, {}])).toEqual([2, 0, 0, 2, 0]);
+  const tiled = box(0, 0, 40, 40, { type: 'pattern', width: 10, height: 10, tile: [box(0, 0, 5, 10)] });
+  expect(canvasesFor([tiled], [{}, {}, { at: [7.5, 30] }])).toEqual([1, 0, 0]);
+});
+
+test('what is remembered with a picture on it is drawn again with another picture', () => {
+  const group: Item = { type: 'group', blend: 'multiply', items: [{ type: 'image', image: 'a', bounds: { x: 0, y: 0, width: 10, height: 10 } }] };
+  const red = new Map([['a', picture(1, 1, ['#f00'])]]), again = new Map(red), green = new Map([['a', picture(1, 1, ['#008000'])]]);
+  expect(canvasesFor([group], [{ images: red }, { images: again }, { images: green }, { images: red }])).toEqual([1, 0, 1, 0]);
+});
+
+test('a picture that fills a shape once needs no canvas for its tile, wherever the first tile is', () => {
+  const images = new Map([['a', picture(2, 1, ['#f00', '#008000'])]]), tile: Scene = [{ type: 'image', image: 'a', smooth: false, bounds: { x: 0, y: 0, width: 20, height: 10 } }];
+  const filled = (x: number): Scene => [box(10, 10, 20, 10, { type: 'pattern', width: 20, height: 10, transform: translation(x, 0), tile })];
+  expect(canvasesFor(filled(-10), [{ images }])).toEqual([0]);
+  const at = painted(filled(-10), { images });
+  expect([at(5, 15)[3], at(12, 15), at(27, 15), at(35, 15)[3]]).toEqual([0, [255, 0, 0, 255], [0, 128, 0, 255], 0]);
+  expect(canvasesFor(filled(0), [{ images }])).toEqual([1]); // here two tiles meet
+});
+
+test('a large picture that is shown in two crops is remembered as two', () => {
+  const images = new Map([['a', picture(2, 1, ['#f00', '#008000'])]]), bounds = { x: 0, y: 0, width: 400, height: 400 };
+  const half = (x: number): Scene => [{ type: 'image', image: 'a', smooth: false, bounds, crop: { x, y: 0, width: 0.5, height: 1 } }];
+  expect(canvasesFor(half(0), [{ images }, { images }])).toEqual([1, 0]);
+  expect([painted(half(0), { images })(20, 20), painted(half(0.5), { images })(20, 20)]).toEqual([[255, 0, 0, 255], [0, 128, 0, 255]]);
+});
+
 test('crisp borders cover whole pixels, one at least', () => {
   const border = (y: number, width: number): Item => ({ type: 'path', path: [['M', 0, y], ['L', 40, y]], stroke: { paint: solid(BLACK), width } });
   const at = painted([border(5.1, 0.4), border(20, 2), box(0, 30.3, 40, 0.5, solid(BLACK))], { crisp: true });

@@ -23,7 +23,7 @@ import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
 import { readDefaults as readTextDefaults, readStyles, wholeStyle } from './styles.ts';
 import { added, stringAt } from './tags.ts';
-import { readFontNames, type StyleContext } from './text-style.ts';
+import { readFontInfos, readFontNames, type StyleContext } from './text-style.ts';
 import { readShowInfo } from './transition.ts';
 
 const FOR_SLIDES = 3, FOR_NOTES = 4;       // instances of the document's headers and footers
@@ -34,6 +34,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const environment = listOf(document, T.Environment), info = listOf(document, T.List), later = { 9: added(info, 9), 10: added(info, 10) };
   const container = findRecord(document, T.DrawingGroup), group = container && records(container)[0];
   const pictures = new ArtPictures(group, file.pictures, warn), style = readStyleContext(environment, later, pictures);
+  const fonts = readFontInfos([...listOf(environment, T.FontCollection), ...listOf(later[10], T.FontCollection10)]);
   const objects = readObjects(document, file, pictures, warn);
 
   // ---- the slides that there are ----
@@ -128,7 +129,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     defaultText: deck.defaultText, tableStyles: tables.styles, ...(tables.default && { defaultTableStyle: tables.default }), ...(customShows.length && { customShows }),
     ...(Object.keys(authors.list).length && { commentAuthors: authors.list }), ...(atom.firstSlideNumber !== 1 && { firstSlideNumber: atom.firstSlideNumber }),
     ...(atom.omitTitle && { hideTitleFooters: true }), ...(atom.rtl && { rtl: true }), ...(show && { show }),
-    media: pictures.media, properties: readOleProperties(...readProperties(file)), ...(kept && { kept }),
+    ...(Object.keys(fonts).length && { fonts }), media: pictures.media, properties: readOleProperties(...readProperties(file)), ...(kept && { kept }),
   };
 }
 

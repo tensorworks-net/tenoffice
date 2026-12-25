@@ -12,7 +12,7 @@ export interface Changes {
   readonly touched: readonly CellAddress[]; // the edited cells, where they are after all operations
   readonly moves: Moves;
   readonly layout: boolean;                // rows were hidden or shown
-  readonly rebuild: boolean;               // places have changed, or what names and tables stand for
+  readonly rebuild: boolean;               // places have changed, or what names, tables and pivot tables stand for
   readonly hold: boolean;                  // what else there is has not changed, or only its places have
   readonly tables: boolean;                // tables are as they were
   readonly names: boolean;                 // and so are the names of everything: a formula means what it meant
@@ -37,7 +37,7 @@ export function changesOf(before: Workbook, after: Workbook, ops: readonly Op[])
       for (const [row, column] of edit.cells) touched.push({ sheet: sheet as number, row, column });
     } else if (part === 'filter' || (part === 'grid' && edit)) layout = true;
     else if (root === undefined || (root === 'sheets' && (part === undefined || part === 'grid'))) hold = false;
-    else if (part === 'name') rebuild = !(sheets = false);
+    else if (part === 'name' || part === 'pivots') rebuild = !(sheets = false);
     else if (part === 'tables') rebuild = !(tables = false);
   }
   const names = after.names === before.names;

@@ -6,7 +6,7 @@ import { layoutBlock, paintBlock, type BlockParagraph, type TextStyle } from '..
 import { fontExtent } from '../../text/layout/height.ts';
 import type { Alignment, CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
-import { rotation, multiply, translation, type Font, type Scene } from '../../paint/scene.ts';
+import { rotation, multiply, translation, type Font, type Scene, type TextItem } from '../../paint/scene.ts';
 import type { TextLook } from '../model.ts';
 import type { Environment } from './environment.ts';
 
@@ -48,6 +48,8 @@ export interface LabelOptions {
 export function layoutLabel(text: string | RichText, font: CharacterProps, environment: Environment, options: LabelOptions = {}): Label {
   if (text === '') return EMPTY;
   const { align = 'center', paragraph, field, stacked } = options, width = Math.min(options.width ?? UNLIMITED, UNLIMITED);
+  const simple = typeof text === 'string' && !stacked && !paragraph && SIMPLE.test(text) ? likeOthers(text, styleOf(font, environment), environment) : undefined;
+  if (simple && simple.width <= width) return simple;
   const { fonts } = environment;
   const paragraphs = typeof text === 'string'
     ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align })
@@ -62,6 +64,24 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
   if (block.parts.length > 1 || block.parts.some(({ lines }) => lines.length > 1)) block = layoutBlock(paragraphs, { fonts, width: Math.ceil(block.width * 100) / 100 });
   return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
 }
+
+// A line of letters that every font has is like any other such line, but for the letters and how wide they are. Charts
+// have thousands of them.
+const SIMPLE = /^[!-~]+(?: [!-~]+)*$/, SAMPLE = 'Ab 0';
+
+function likeOthers(text: string, style: TextStyle, { fonts }: Environment): Label | undefined {
+  let sample = samples.get(style);
+  if (!sample) {
+    const block = layoutBlock(plain(SAMPLE, style, {}), { fonts, width: UNLIMITED }), [item, ...more] = paintBlock(block);
+    const usable = item?.type === 'text' && !more.length && item.text === SAMPLE && item.fill?.type === 'solid' && !item.stroke && !item.spacing && !item.scale;
+    samples.set(style, sample = { height: block.height, ...(usable && { item }) });
+  }
+  const { item, height } = sample;
+  if (!item) return undefined;
+  const { font, features, language } = item, width = fonts.width(text, font, { ...(features && { features }), ...(language && { language }) });
+  return { width, height, paint: (x, y) => [{ ...item, text, width, x: x + item.x, y: y + item.y }] };
+}
+const samples = new WeakMap<TextStyle, { readonly height: number; readonly item?: TextItem }>(); // a style belongs to one environment
 
 const plain = (text: string, style: TextStyle, { align }: ParagraphProps): BlockParagraph[] => text.split('\n').map((line) => ({
   paragraph: { inlines: [{ text: line, style }], mark: style, compatibility: { lineHeight: 'slides' }, ...(align && { align }) },

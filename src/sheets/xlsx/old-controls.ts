@@ -265,7 +265,7 @@ function writeControl(
     ...(drawing.name && {
       'o:spid': id, id: drawing.name.replace(/[^\w.-]/gu, (letter) => `_x${letter.charCodeAt(0).toString(16).padStart(4, '0')}_`),
     }), type: `#${SHAPE}`,
-    style: `position:absolute;margin-left:0;margin-top:0;width:${width}pt;height:${height}pt;z-index:1;mso-wrap-style:tight`,
+    style: `position:absolute;margin-left:0;margin-top:0;width:${round(width)}pt;height:${round(height)}pt;z-index:1;mso-wrap-style:tight`,
     ...(filled ? { fillcolor: hex(filled, colors) } : { filled: 'f' }),
     ...(lined ? { strokecolor: hex(lined, colors) } : { stroked: 'f' }), 'o:insetmode': 'auto',
   }, (filled || lined) && xml('v:path', { shadowok: 't', strokeok: 't', fillok: 't' }),
@@ -275,6 +275,7 @@ function writeControl(
       macro && xml('xvml:FmlaMacro', null, escape(macro)), !filled && xml('xvml:AutoFill', null, 'False'),
       !lined && xml('xvml:AutoLine', null, 'False'), writeSettings(settings)));
 }
+const round = (points: number): number => Math.round(points * 100) / 100;
 const hex = (color: Color, colors: ColorContext): string => `#${toHex(resolveColor(color, colors)).toLowerCase()}`;
 
 function writeHtml(text: RichText, colors: ColorContext): XmlElement {

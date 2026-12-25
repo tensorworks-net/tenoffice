@@ -2,7 +2,7 @@
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
 import { resolveColor, type Color, type ColorContext } from '../../color.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
-import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
+import type { Drawing, Fill, Frame, Group, Shape } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
@@ -171,7 +171,18 @@ function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writ
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
   const within: Writing = { ...writing, ...(metro && { described: true }), ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
-  return writeContainer(SPGR_CONTAINER, [own, ...group.children.map((each) => writeOne(each, within, true))]);
+  return writeContainer(SPGR_CONTAINER, [own, ...group.children.flatMap(textApart).map((each) => writeOne(each, within, true))]);
+}
+
+// In diagrams text has a place that is not that of its shape. Old shapes know no such thing: it gets a box of its own.
+function textApart(drawing: Drawing): Drawing[] {
+  if (drawing.type !== 'shape' || !drawing.textFrame || !drawing.text) return [drawing];
+  const { text, body, listStyle, textFrame, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
+  const box: Shape = {
+    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, geometry: { preset: 'rect' },
+    fill: { type: 'none' }, line: { fill: { type: 'none' } }, effects: {}, text, ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }),
+  };
+  return [shape, box];
 }
 
 // What came with Office 2007 goes into a table of its own, for older versions stop at properties they do not know.

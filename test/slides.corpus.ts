@@ -4,12 +4,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { get } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import type { Scene } from '../src/core/paint/scene.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { paintPassage, paintSlideAt, slideAt, stepsOf } from '../src/slides/animate/index.ts';
-import { hitTest, loadPainters, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type SlideEnvironment } from '../src/slides/layout/index.ts';
-import { sheetOf } from '../src/slides/resolve/index.ts';
+import {
+  caretAt, hitTest, lineEdges, loadPainters, moveLine, paintLayout, paintMaster, paintNotes, paintSlide, sizeOfSheet, type PlacedPosition, type SlideEnvironment,
+} from '../src/slides/layout/index.ts';
+import { sheetOf, type Sheet } from '../src/slides/resolve/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { labFonts } from '../tools/lab-fonts.ts';
 import { LAB } from '../tools/corpus/source.ts';
@@ -77,7 +80,13 @@ for (const { path, format } of documents) {
     if (slide.notes) painted(`${what} notes`, 1000, () => paintNotes(all, slide, environment));
     attempt(`${what} clicks`, 500, () => {
       const sheet = sheetOf(all, slide), { width, height } = sizeOfSheet(sheet);
-      for (let i = 0; i < 25; i++) if (hitTest(sheet, ((i % 5) + 0.5) * width / 5, (Math.floor(i / 5) + 0.5) * height / 5, environment)) counts.hits++;
+      for (let i = 0; i < 25; i++) {
+        const hit = hitTest(sheet, ((i % 5) + 0.5) * width / 5, (Math.floor(i / 5) + 0.5) * height / 5, environment);
+        if (!hit) continue;
+        counts.hits++;
+        if (get(all, hit.path) !== hit.drawing) note('a path that leads elsewhere', what);
+        if (hit.text && !moves(sheet, hit.text, environment)) note('a caret that is nowhere, or lines without end', `${what} ${JSON.stringify(hit.text)}`);
+      }
     });
     if (slide.transition) painted(`${what} ${slide.transition.type}`, 500, () => paintPassage(all, all.slides[index - 1], slide, 0.3, environment));
     if (!slide.timing?.root) continue;
@@ -94,6 +103,16 @@ for (const { path, format } of documents) {
       }
     }
   }
+}
+
+// Whether the caret is somewhere at a place in a text, and gets from there to the first and the last line.
+function moves(sheet: Sheet, place: PlacedPosition, environment: SlideEnvironment): boolean {
+  if (!caretAt(sheet, place, environment) || !lineEdges(sheet, place, environment)) return false;
+  for (const direction of [1, -1] as const) {
+    let at: ReturnType<typeof moveLine> = { ...place, x: 0 };
+    for (let i = 0; at; at = moveLine(sheet, at, direction, environment, at.x)) if (i++ > 1000) return false;
+  }
+  return true;
 }
 
 console.log(counts);

@@ -335,7 +335,7 @@ class Reader {
     const letters = this.#tokens.slice(this.#at, to), name = letters.map(({ text }) => text).join('');
     if (!FUNCTIONS.has(name) && !(name && this.#tokens[to]?.text === APPLY)) return undefined;
     this.#at = to;
-    const { style: _, ...look } = letters[0]!.look, named: Row = [{ type: 'run', text: name, ...look, style: 'plain' }];
+    const { style, ...look } = letters[0]!.look, named: Row = [{ type: 'run', text: name, ...look, style: style === 'bold' || style === 'boldItalic' ? style : 'plain' }];
     let own: Row = named;
     if (this.#sign === BELOW || this.#sign === ABOVE) {
       const below = this.#take().text === BELOW, limit = this.#argument(false);

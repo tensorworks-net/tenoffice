@@ -4,6 +4,7 @@ import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOdfProperties } from '../../core/document/odf-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { joinedIds, type OdfTarget, type TextOwner } from '../../core/odf/context.ts';
+import { describeFonts } from '../../core/odf/fonts.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { OdfOutput } from '../../core/odf/output.ts';
 import { keptPart, keptParts, writeSettings } from '../../core/odf/settings.ts';
@@ -35,6 +36,7 @@ const SHAPE_TEXT: CharacterProps = { size: 18 }; // what text of shapes is like 
 export async function write(workbook: Workbook, { kind, flat }: OdsKind, { password, onWarning = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { sheets, names, theme, palette, media, externals = [], protection } = workbook, fromOdf = workbook.kept?.format === 'odf';
   const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(palette && { palette }) }, themeFonts: themeFonts(workbook), flat }), rgb = out.rgb.bind(out), formats = new FormatWriter(workbook, out);
+  describeFonts(workbook.fonts, out);
   const text = (content: RichText, target: OdfTarget, { drawing, defaults }: TextOwner): XmlElement[] => {
     const own = 'listStyle' in drawing ? drawing.listStyle : undefined;
     return writeShapeText(content, target, { styles: [{ base: { character: { ...SHAPE_TEXT, ...defaults } }, levels: [] }, own], given: own?.base && { base: own.base, levels: [] } });

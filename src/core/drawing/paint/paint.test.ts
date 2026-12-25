@@ -315,6 +315,20 @@ test("letters that the theme names no font for have that of their language's scr
   ]);
 });
 
+test('what has a size below nothing has none', () => {
+  const effects = { reflection: { blur: 1, distance: 1, direction: 90, startOpacity: 1, startAt: 0, endOpacity: 0, endAt: 1, fadeDirection: 90, scaleY: -1, rotateWithShape: false } } as const;
+  const items = paint(shape({ frame: { x: 1, y: 2, width: -10, height: 5 }, link: { url: 'https://example.com' }, fill: red, effects }));
+  expect(JSON.stringify(items)).not.toContain('null'); // NaN and Infinity
+});
+
+test('levels and numbers that cannot be do no harm', () => {
+  const label = (level: number, start: number, scheme = 'alphaLcPeriod') =>
+    shapeParagraphs(richText([paragraph([run('x')], { level, bullet: { type: 'number', scheme, start } })]), { styles: [] }, environment)[0]!.paragraph.label;
+  expect(label(-3, 27)).toMatchObject({ text: 'aa.' });
+  expect(label(1e9, -5)).toMatchObject({ text: 'a.' });
+  expect(label(0, 1e15)).toEqual(label(0, 32_767));
+});
+
 test('a picture for a bullet keeps its shape', () => {
   const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'picture', picture: 'a' } })]), { styles: [asListStyle({ size: 10 })] }, { ...environment, images: () => ({ width: 5, height: 20 }) });
   expect(first!.paragraph.label).toMatchObject({ width: 2, height: 8 });

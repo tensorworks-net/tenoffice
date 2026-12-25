@@ -6,6 +6,7 @@ import { DocumentError } from '../../../core/error.ts';
 import { isCfb, readCfb, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
 import { openWorkbook, readEncryptedSummary, type Rc4Cipher } from '../../../core/package/crypto/binary.ts';
 import type { CalculationSettings, CellValue, Sheet, Workbook } from '../../model.ts';
+import { noteCellFonts, withFonts } from '../../fonts.ts';
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
@@ -255,7 +256,7 @@ class WorkbookReader {
     const names = this.#links.names(sheets), { externals } = this.#links;
     return {
       kind: 'sheets', sheets, names, styles, theme: this.#theme ?? readThemeRecord(undefined), calculation: this.#calculation,
-      media: this.#pictures.media,
+      ...withFonts(noteCellFonts({}, [this.#styles, ...this.#others].flatMap(({ fonts }) => fonts))), media: this.#pictures.media,
       ...(palette && { palette }), ...(tableStyles && { tableStyles }), ...(defaultTableStyle && { defaultTableStyle }),
       ...(externals.length && { externals }),
       ...(active > 0 && { activeSheet: active }), ...(Object.keys(pivotCaches).length && { pivotCaches }),

@@ -1,6 +1,6 @@
 // Reads a SpreadsheetML file: the workbook, what its sheets share (strings, formats, theme, caches), and the sheets. An xlsb
 // has the same parts in a binary form, so where the elements come from is said by a `PartSource`.
-import { DocumentError, type ReadOptions, type Warning } from '../../core/document/document.ts';
+import { DocumentError, type FontInfo, type ReadOptions, type Warning } from '../../core/document/document.ts';
 import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
@@ -25,6 +25,7 @@ import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
 import { readPhonetics, readText } from './strings.ts';
 import { readStyles } from './styles.ts';
+import { cellFontsOf, noteCellFonts, withFonts } from '../fonts.ts';
 
 export interface PartSource {
   readonly format: 'xlsx' | 'xlsb';        // what parts that are kept belong to
@@ -95,7 +96,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   const caches = listed('x:pivotCaches', 'x:pivotCache').flatMap((element) => { const target = targetOf(element)?.target; return target ? [{ id: claimCache(attribute(element, 'cacheId')), part: target }] : []; });
   const names = new Map([[part.toLowerCase(), WORKBOOK], ...sheets.flatMap((one) => (one.part ? [[one.part.toLowerCase(), sheetPart(one.type, one.basics.id)] as const] : [])), ...caches.map((one) => [one.part.toLowerCase(), cachePart(one.id)] as const)]);
   const media = new MediaReader(file), keeper = new Keeper(file, (name) => names.has(name.toLowerCase()), (name) => names.get(name.toLowerCase()), warn);
-  const drawing: ReadContext = { package: file, source: part, media, warn, keep: (name) => { if (MEDIA.test(file.type(name))) media.add(name); else keeper.part(name); } };
+  const fonts: Record<string, FontInfo> = {}, drawing: ReadContext = { package: file, source: part, media, warn, fonts, keep: (name) => { if (MEDIA.test(file.type(name))) media.add(name); else keeper.part(name); } };
 
   // What the sheets share
   const styles = readStyles(load('formats', file.related(part, 'styles')), readBags(load('boxes to tick', file.related(part, BAGS.relationship))));
@@ -129,6 +130,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   });
 
   // The rest of the workbook
+  noteCellFonts(fonts, cellFontsOf(styles.formats, styles.styles));
   const externals = listed('x:externalReferences', 'x:externalReference').map((element): ExternalBook => {
     const target = targetOf(element)?.target, root = load('values of another workbook', target);
     if (!target || !root) return { sheets: [] };
@@ -161,7 +163,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
     ...(externals.length && { externals }), ...(caches.length && { pivotCaches }), ...(people && Object.keys(people).length && { people }),
     ...(activeSheet > 0 && activeSheet < read.length && { activeSheet }),
     ...(lock && { protection: { ...readFields(lock, PROTECTION), ...keepText(leftover(lock, { attributes: ['lockStructure', 'lockWindows'] })) } }),
-    media: media.media, properties: readProperties(file, warn),
+    ...withFonts(fonts), media: media.media, properties: readProperties(file, warn),
     ...(Object.keys(keeper.parts).length && { kept: { format: source.format, parts: keeper.parts } }), ...(extra && { extra }),
   };
 }

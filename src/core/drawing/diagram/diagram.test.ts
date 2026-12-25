@@ -39,7 +39,8 @@ function outline(text: string): Node[] {
   return list();
 }
 
-function data(text: string, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}): string {
+// `hand` is what somebody changed of boxes: the point, the box's name and the settings.
+function data(text: string, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}, hand: readonly string[] = []): string {
   const points = ['<dgm:pt modelId="doc" type="doc"/>'], connections: string[] = [];
   const add = (nodes: readonly Node[], parent: string): void => nodes.forEach(({ name, isAssistant, children }, i) => {
     points.push(`<dgm:pt modelId="${name}"${isAssistant ? ' type="asst"' : ''}><dgm:spPr>${looks[name] ?? ''}</dgm:spPr><dgm:t><a:bodyPr/><a:p><a:r><a:rPr${runs[name] ?? ''}/><a:t>${name}</a:t></a:r></a:p></dgm:t></dgm:pt>`);
@@ -48,6 +49,7 @@ function data(text: string, runs: Readonly<Record<string, string>> = {}, looks: 
     add(children, name);
   });
   add(outline(text), 'doc');
+  hand.forEach((settings, i) => points.push(`<dgm:pt modelId="hand${i}" type="pres"><dgm:prSet ${settings}/></dgm:pt>`));
   return `<dgm:dataModel><dgm:ptLst>${points.join('')}</dgm:ptLst><dgm:cxnLst>${connections.join('')}</dgm:cxnLst></dgm:dataModel>`;
 }
 
@@ -63,10 +65,10 @@ const text = (name: string, ...more: readonly string[]): string => box(name, alg
 
 const parts = new Package();
 function layOut(
-  definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {},
+  definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}, hand?: readonly string[],
 ): readonly Shape[] {
   const source: DiagramSource = {
-    data: parseXml(data(points, runs, looks)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
+    data: parseXml(data(points, runs, looks, hand)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
   };
   return layOutDiagram(source, width, height, environment);
 }
@@ -171,6 +173,23 @@ test('what is below the point of a box has bullets and smaller letters', () => {
   const [first, second] = shape!.text!.blocks.filter(isParagraph);
   expect(second!.props).toMatchObject({ bullet: { type: 'character', text: '•' }, indentStart: 22.5, indentFirst: -22.5 });
   expect(first!.props).toMatchObject({ bullet: { type: 'none' }, align: 'start' });
+});
+
+test('a box may be about a point below its own, and what is below that has bullets then', () => {
+  const definition = box('one', algorithm('tx'), RECT, '<dgm:presOf axis="ch desOrSelf" ptType="node node" cnt="1 0"/>', constraints('type="primFontSz" val="40"'), SHRINKS);
+  const [shape] = layOut(definition, 'A(B C)');
+  expect(words(shape!)).toBe('A|B|C');
+  expect(sizes([shape!])).toEqual([40, 31, 31]);
+  expect(shape!.text!.blocks.filter(isParagraph).map(({ props }) => props.bullet?.type)).toEqual(['none', 'character', 'character']);
+});
+
+test('a box that somebody moved goes by parts of the size that it had before somebody changed that', () => {
+  const definition = box('all', algorithm('composite'), constraints('type="w" for="ch" forName="one" refType="h" fact="0.5"', 'type="h" for="ch" forName="one" refType="h" fact="0.4"'), each('ch', 'node', text('one')));
+  const boxWith = (...hand: readonly string[]) => layOut(definition, 'A', 400, 200, {}, {}, hand.map((one) => `presAssocID="A" presName="one" ${one}`))[0]!.frame!;
+  const plain = boxWith(), changed = boxWith('custScaleY="50000" custLinFactY="25000"');
+  isNear(plain.height, 80);
+  isNear(changed.height, 40);
+  isNear(changed.y - plain.y, 20 + 20); // it becomes smaller about its middle
 });
 
 // ---- around a middle, in trees, in pyramids ----

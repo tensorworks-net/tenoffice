@@ -1,7 +1,9 @@
 // Formatting of characters and paragraphs (MS-PPT 2.9.13–2.9.40): each kind is a mask that says which of its fields
 // follow, and then those. PowerPoint 2000 and 2002 added theirs in records of their own, the extensions 9 and 10.
 import { resolveColor, type Color, type ColorContext } from '../../core/color.ts';
+import type { FontInfo } from '../../core/document/document.ts';
 import type { Effects, TextLevel } from '../../core/drawing/model.ts';
+import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { Alignment, Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
@@ -13,6 +15,13 @@ export interface StyleContext {
   readonly fonts: readonly (string | undefined)[];
   readonly newerFonts: readonly (string | undefined)[];        // of the extension 10
   bullet(index: number): string | undefined;                   // the id of a picture bullet
+}
+
+// The name takes 64 bytes; then come the charset, two of flags, and the pitch with the family.
+export function readFontInfos(collection: readonly OleRecord[]): Record<string, FontInfo> {
+  const fonts: Record<string, FontInfo> = {};
+  for (const { type, data } of collection) if (type === T.FontEntity && data.length >= 68) noteFont(fonts, readUtf16(data.subarray(0, 64)), readLook(data[67], data[64]));
+  return fonts;
 }
 
 export function readFontNames(collection: readonly OleRecord[]): (string | undefined)[] {

@@ -93,9 +93,10 @@ class CellWriter {
   }
 
   #cell(row: number, column: number, cell: Cell): void {
-    const { records } = this.#target, source = this.#source, { formula, table, dynamic, extra, phonetic } = cell;
+    const { records } = this.#target, source = this.#source;
+    const { formula, table, dynamic, extra, phonetic, format } = cell;
     const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
-    const xf = source.formatIndex(cell.format) + (phonetic ? PHONETIC : 0);
+    const xf = source.formatIndex(format) + (phonetic ? PHONETIC : 0);
     const start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
     const what = table && parseRange(table.range);
     if (what) records.record(RECORD.Table, (out) => writeTable(out, what, table));
@@ -117,7 +118,7 @@ class CellWriter {
       else records.record(RECORD.CellRk, (out) => start(out).u32(rk >>> 0));
     } else if (typeof value === 'boolean') records.record(RECORD.CellBool, (out) => start(out).u8(value ? 1 : 0));
     else if (typeof value === 'string' || isRichText(value)) {
-      const index = source.stringIndex(value, extra?.slice(mark.length) || undefined);
+      const index = source.stringIndex(value, extra?.slice(mark.length) || undefined, format);
       records.record(RECORD.CellIsst, (out) => start(out).u32(index));
     } else records.record(RECORD.CellError, (out) => start(out).u8(errorCode(value.error)));
   }

@@ -173,6 +173,17 @@ test('a sheet that is not to be printed', async () => {
   expect((await again(createWorkbook({ sheets: [sheet!] }))).sheets[0]!.page?.skip).toBe(true);
 });
 
+test('the height of the longest stretch of rows is that of the sheet, so that it need not be said a million times', async () => {
+  const row = (style: string, count: number): string => `<table:table-row table:style-name="${style}" table:number-rows-repeated="${count}"><table:table-cell/></table:table-row>`;
+  const height = (name: string, points: number, isOptimal: boolean): string => `<style:style style:name="${name}" style:family="table-row"><style:table-row-properties style:row-height="${points}pt" style:use-optimal-row-height="${isOptimal}"/></style:style>`;
+  const automatic = height('a', 20, true) + height('b', 14, true) + height('c', 15, true) + height('d', 30, false);
+  const first = (await read({ automatic, table: row('a', 2) + row('b', 1_048_000) + row('c', 574) })).sheets[0]!, second = (await read({ automatic, table: row('a', 2) + row('d', 1_048_574) })).sheets[0]!;
+  expect(first.defaults).toMatchObject({ rowHeight: 14 });
+  expect(rows(first)).toEqual([[0, 2, { height: 20 }], [1_048_002, 574, { height: 15 }]]);
+  expect(second.defaults).toMatchObject({ rowHeight: 30 });
+  expect(rows(second)).toEqual([[0, 2, { height: 20 }]]);
+});
+
 // ---- looks ----
 
 test('a named style, by its own name', async () => {

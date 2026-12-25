@@ -1,7 +1,9 @@
 // Formatting as the records have it (see text-style.ts), from our properties: first all of it as the numbers that would be
 // written, so that it can be compared with what the text has from its master, and then only what differs.
 import type { ColorContext } from '../../core/color.ts';
+import type { FontInfo } from '../../core/document/document.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
+import { writeLook } from '../../core/fonts/look.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { T, units } from './names.ts';
@@ -14,6 +16,9 @@ export interface LevelFields { readonly paragraph: Fields; readonly nine: Fields
 
 export class Fonts {
   readonly #numbers = new Map<string, number>();
+  readonly #known: Readonly<Record<string, FontInfo>>;
+
+  constructor(known: Readonly<Record<string, FontInfo>> = {}) { this.#known = known; }
 
   number(name: string): number {
     let number = this.#numbers.get(name);
@@ -22,12 +27,13 @@ export class Fonts {
   }
 
   record(): Uint8Array {
-    const LENGTH = 32, TRUETYPE = 4, SYMBOLS = 2, SWISS = 0x22;
+    const LENGTH = 32, TRUETYPE = 4, SYMBOLS: FontInfo = { charset: '02' }, SWISS: FontInfo = { charset: '00', family: 'swiss', pitch: 'variable' };
     return writeContainer(T.FontCollection, [...this.#numbers].map(([name, number]) => {
       const face = new Uint8Array(LENGTH * 2);
       face.set(utf16(name.slice(0, LENGTH - 1)));
       const symbols = /^(symbol|webdings|wingdings.*|zapf ?dingbats|mt extra)$/i.test(name);
-      return writeRecord(T.FontEntity, concat([face, bytes('u1', symbols ? SYMBOLS : 0, 0, TRUETYPE, symbols ? 0 : SWISS)]), { instance: number });
+      const { charset, pitchFamily } = writeLook((Object.hasOwn(this.#known, name) ? this.#known[name] : undefined) ?? (symbols ? SYMBOLS : SWISS));
+      return writeRecord(T.FontEntity, concat([face, bytes('u1', charset, 0, TRUETYPE, pitchFamily)]), { instance: number });
     }));
   }
 }

@@ -6,7 +6,7 @@ import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak } from '../signature.ts';
 import { errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { pivotData, pivotDataByText } from './pivot.ts';
+import { pivotData, pivotDataByText, wholePivot } from './pivot.ts';
 
 const is = (test: (value: Value) => boolean) => fn([any], test);
 const parity = (odd: boolean) => fn([any], (value) => {
@@ -86,7 +86,7 @@ const pivotFunction = variadicAt([raw, raw], optional(any), (at, field, where, .
   const valueOf = (result: Result): Value => { const value = dereference(result, at); return value instanceof Matrix ? value.at(0, 0) : value instanceof Lambda ? VALUE : value; };
   if (where instanceof Reference) return pivotData(at, valueOf(field), where, pairs.map((value) => value ?? null));
   return field instanceof Reference ? pivotDataByText(at, field, valueOf(where)) : isError(where) ? where : REF;
-});
+}, { reaches: wholePivot });
 
 export const functions: Functions = {
   ISBLANK: fnAt([raw], (at, result) => {

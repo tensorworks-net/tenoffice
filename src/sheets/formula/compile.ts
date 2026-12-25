@@ -5,7 +5,7 @@
 // it from a range where the range crosses the formula's row or column ("implicit intersection"). In the others it computes
 // with all values. `array` says which, and arguments that take arrays switch it on for what is inside of them.
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { DefinedName, SheetTable } from '../model.ts';
+import type { DefinedName, SheetTable, Workbook } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
 import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
@@ -30,6 +30,7 @@ export interface Program {
 
 // What the compiler asks of the workbook.
 export interface Context {
+  readonly workbook: Workbook;
   readonly sheetCount: number;             // without those of other workbooks
   sheetIndex(name: string, book?: string): number | undefined;
   findName(name: string, sheet: number | undefined, book?: string): { readonly definition: DefinedName; readonly node: Node } | undefined;
@@ -375,12 +376,19 @@ class Compiler {
     if (node.args.length < fewestArguments(definition) || node.args.length > mostArguments(definition)) return constant(VALUE);
     this.volatile ||= definition.volatile === true;
     this.position ||= definition.position === true;
+    const { reaches } = definition, count = this.precedents.length;
     const params = node.args.map((_, i) => paramAt(definition, i));
     const args = node.args.map((arg, i) => {
       const { takes, place } = params[i]!;
       if (place && arg.type === 'area') return this.#area(arg, false);
       return takes === 'value' ? this.value(arg, array) : this.compile(arg, array || takes === 'array');
     });
+    if (reaches) {
+      const { workbook } = this.#context; // as it is now: once it has changed, it is still asked what was used before
+      for (const locate of this.precedents.slice(count)) {
+        this.precedents.push((sheet, row, column) => locate(sheet, row, column)?.flatMap((area) => reaches(area, workbook) ?? []));
+      }
+    }
     return caller(definition, params, args);
   }
 

@@ -8,13 +8,15 @@ import type { Space } from './axes.ts';
 import { barsOf, type Bar } from './bars.ts';
 import { drawCubeAxes, drawWalls, layoutCube, type Cube, type Row } from './cube.ts';
 import { isStackedPlot, type PlotView } from './data.ts';
-import { drawLabels, usualPosition, type Mark } from './labels.ts';
+import { drawLabels, labelsOf, usualPosition, type Mark } from './labels.ts';
 import { boundsOf } from './lines.ts';
-import { combine, draw, segment, tagged, together, type Kit } from './look.ts';
+import { combine, draw, ofLook, segment, tagged, together, type Kit } from './look.ts';
 import { turning } from './projection.ts';
 import { fillLook } from './series-look.ts';
 import { drawBox, drawFace, drawRoundBody, LIGHT, type Body } from './solids.ts';
 import { drawSurface } from './surface.ts';
+
+const withoutEffects = ofLook(({ effects: _, ...look }) => look);
 
 type Drawer = (row: Row, cube: Cube, kit: Kit) => Item[];
 const DRAWERS: Readonly<Partial<Record<PlotType, Drawer>>> = { bar: drawBars3, line: drawRibbons, area: drawAreas3 };
@@ -53,7 +55,7 @@ function drawBars3(row: Row, { projection, space }: Cube, kit: Kit): Item[] {
       low: [box.x, height - box.y - box.height, row.from], high: [box.x + box.width, height - box.y, row.to], lying,
       taper: upwards ? [width(start), width(point.to)] : [width(point.to), width(start)],
     };
-    const { effects: _, ...look } = fillLook(view, point.index, kit, point.value < 0);
+    const look = withoutEffects(fillLook(view, point.index, kit, point.value < 0));
     return tagged((shape === 'cylinder' || shape.startsWith('cone') ? drawRoundBody : drawBox)(kit, body, look, projection), { element: 'series', series: view.index, point: point.index });
   });
 }
@@ -88,7 +90,7 @@ function drawRibbons(row: Row, cube: Cube, kit: Kit): Item[] {
   const { plot } = row, flat = cube.space(plot), drop = plot.plot.dropLines, middle = (row.from + row.to) / 2;
   return plot.series.flatMap((view) => {
     const knots = view.points.map((point) => ({ point, at: flat.place(point.at, point.to) }));
-    const { effects: _, ...look } = fillLook(view, undefined, kit);
+    const look = withoutEffects(fillLook(view, undefined, kit));
     const strips = inViewOrder(knots, cube).flatMap(([a, b]) => (b.point.joined ? strip(a.at, b.at, row, cube, view.series.points?.[b.point.index] ? fillLook(view, b.point.index, kit) : look, kit) : []));
     const drops = drop ? knots.flatMap(({ point, at }) => draw(kit, segment(...cube.lift(at, middle), ...cube.lift(flat.place(point.at, flat.ground), middle)), combine(kit.auto.lines, drop), { fill: false })) : [];
     return [...(drops.length ? [together(drops, { element: 'dropLines', plot: plot.plot.id })] : []), ...tagged(strips, { element: 'series', series: view.index })];
@@ -99,7 +101,7 @@ function drawAreas3(row: Row, cube: Cube, kit: Kit): Item[] {
   const { plot } = row, flat = cube.space(plot), stacked = isStackedPlot(plot.plot), front = frontOf(row, cube), { projection: { eye }, lift } = cube;
   return plot.series.flatMap((view) => {
     if (!view.points.length) return [];
-    const { effects: _, ...look } = fillLook(view, undefined, kit);
+    const look = withoutEffects(fillLook(view, undefined, kit));
     const top = view.points.map((point) => ({ at: flat.place(point.at, point.to) })), bottom = view.points.map((point) => flat.place(point.at, stacked ? point.from : flat.ground));
     const side = eye[0] >= 0 ? view.points.length - 1 : 0, [high, low] = [top[side]!.at, bottom[side]!];
     return tagged([
@@ -114,7 +116,7 @@ function drawAreas3(row: Row, cube: Cube, kit: Kit): Item[] {
 
 function marksOf(row: Row, cube: Cube): Mark[] {
   const { plot } = row, { type } = plot.plot, flat: Space = cube.space(plot), front = frontOf(row, cube), stacked = isStackedPlot(plot.plot);
-  if (type === 'surface') return [];
+  if (type === 'surface' || !plot.series.some(labelsOf)) return [];
   if (type === 'bar') {
     return barsOf(plot, flat).map(({ view, point, box: { x, y, width, height } }): Mark => ({
       view, point, usual: stacked ? 'center' : 'outsideEnd', grows: flat.lying ? (point.value < 0 ? 'left' : 'right') : point.value < 0 ? 'down' : 'up',

@@ -5,6 +5,7 @@ import { DocumentError, type ReadOptions } from '../../core/document/document.ts
 import { readOdfProperties } from '../../core/document/odf-properties.ts';
 import { parseAddress } from '../../core/odf/addresses.ts';
 import type { OdfInput } from '../../core/odf/context.ts';
+import { readFonts } from '../../core/odf/fonts.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { OdfMediaReader } from '../../core/odf/media.ts';
 import { OdfFile, type OdfPieces } from '../../core/odf/package.ts';
@@ -148,9 +149,9 @@ function readWorkbook(file: OdfFile, body: XmlElement, rows: Rows, warn: SheetsI
 
   if (child(body, 'table:tracked-changes')) warn({ message: 'The list of tracked changes is left out; the sheets are as they were last', where: 'table:tracked-changes' });
   const { active } = views, activeSheet = sheets.findIndex(({ name }) => name === active), externals = books.result();
-  const kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
+  const fonts = readFonts(styles.fonts, file, media), kept = keepParts(file, new Set(Object.values(media.media).map(({ name }) => name ?? '')), { 'office:declarations': readKept(body) });
   return {
-    kind: 'sheets', sheets, names, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), media: media.media,
+    kind: 'sheets', sheets, names, columnUnit: COLUMN_UNIT, dialect: 'opendocument', styles: formats.styles, theme: readTheme(styles.default('loext:theme')), calculation: readCalculation(child(body, 'table:calculation-settings')), ...(fonts && { fonts }), media: media.media,
     properties: readOdfProperties(file.section('meta.xml', 'office:meta')), ...(externals.length && { externals }), ...(activeSheet > 0 && { activeSheet }),
     ...(body.attributes['table:structure-protected'] === 'true' && { protection: { structure: true, ...keyOf(body) } }), ...(kept && { kept }),
   };

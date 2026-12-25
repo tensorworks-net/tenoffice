@@ -14,6 +14,7 @@ import { widthOfPoints } from '../widths.ts';
 import { readFormula } from '../xlsx/formula.ts';
 import { readConditions, readFilter, readPage, readProtection, readValidations, readView, rangesOfR1C1 } from './options.ts';
 import { isTrue, readStyles, said } from './styles.ts';
+import { cellFontsOf, noteCellFonts, withFonts } from '../fonts.ts';
 import { PROPERTIES } from './tables.ts';
 import { dataOf, readRich } from './text.ts';
 
@@ -42,7 +43,7 @@ export function readSpreadsheetml(data: Uint8Array | string, options: ReadOption
   const { view, ...activeSheet } = sheets[active]!, { selected: _, ...rest } = view ?? {}; // the active sheet is always selected
   sheets[active] = { ...activeSheet, ...(Object.keys(rest).length && { view: rest }) };
   return {
-    ...createWorkbook(), sheets, styles, properties, calculation, ...(active && { activeSheet: active }), ...((structure || windows) && { protection: { ...(structure && { structure }), ...(windows && { windows }) } }),
+    ...createWorkbook(), sheets, styles, ...withFonts(noteCellFonts({}, cellFontsOf(formats.values(), styles))), properties, calculation, ...(active && { activeSheet: active }), ...((structure || windows) && { protection: { ...(structure && { structure }), ...(windows && { windows }) } }),
     names: names.filter(({ name, sheet }) => name !== '_xlnm._FilterDatabase' || !sheets.find(({ id }) => id === sheet)?.filter),
   };
 }

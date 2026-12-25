@@ -1,7 +1,7 @@
 // Reads a PresentationML file: the presentation, its masters with their layouts and themes, its slides with their notes and
 // comments. What is on them is DrawingML, which core/drawing/ooxml reads.
 import type { Background, CommentAuthor, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Slide, SlideBase, SlideComment } from '../model.ts';
-import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
+import { DocumentError, type FontInfo, type ReadOptions } from '../../core/document/document.ts';
 import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
 import type { DrawingTableStyle } from '../../core/drawing/model.ts';
@@ -59,8 +59,9 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
 
   const slideIds = new Map<string, string>(), anchor = (part: string): string | undefined => slideIds.get(part.toLowerCase());
   const media = new MediaReader(file, anchor), keeper = new Keeper(file, (part) => SLIDE_PARTS.test(file.type(part)));
+  const fonts: Record<string, FontInfo> = {};
   const context: ReadContext = {
-    package: file, source, media, warn, anchor,
+    package: file, source, media, warn, anchor, fonts,
     keep: (part) => { if (MEDIA.test(file.type(part))) media.add(part); else keeper.part(part); },
   };
   const listed = (list: string, entry: string): { id: string | undefined; part: string }[] => [...elements(child(presentation, list), entry)].flatMap(({ attributes }) => {
@@ -229,6 +230,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     ...(showSettings && { show: showSettings }),
     ...readGuides(child(extension(presentation, SLIDE_GUIDES), 'p15:sldGuideLst')),
     ...(notesGuides && { notesGuides }),
+    ...(Object.keys(fonts).length > 0 && { fonts }),
     media: media.media,
     properties: readProperties(file, warn),
     ...(Object.keys(keeper.parts).length > 0 && { kept: { format: 'pptx', parts: keeper.parts } }),

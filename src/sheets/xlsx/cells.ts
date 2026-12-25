@@ -28,7 +28,7 @@ export interface CellSink {
 export interface CellSource {
   readonly grid: Grid;
   formatIndex(format: CellFormat | undefined): number;
-  stringIndex(value: string | RichText, phonetics?: string): number;
+  stringIndex(value: string | RichText, phonetics?: string, format?: CellFormat): number; // `format` is the cell's
   dynamicIndex(): number;                                      // the cell metadata for formulas that spill, from 1
   readonly keepsMetadata?: boolean;
   // The `vm` of a cell, which had `mark` in its file: an error of its own if the value is a newer one, and none if it was the mark of another
@@ -316,7 +316,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     content += `<v${spaceOf(value)}>${escapeText(escape(value))}</v>`;
   } else if (typeof value === 'string' || isRichText(value)) {
     head += ' t="s"';
-    content += `<v>${source.stringIndex(value, extra?.slice(mark.length) || undefined)}</v>`;
+    content += `<v>${source.stringIndex(value, extra?.slice(mark.length) || undefined, format)}</v>`;
   } else if (typeof value === 'boolean') {
     head += ' t="b"';
     content += `<v>${value ? 1 : 0}</v>`;

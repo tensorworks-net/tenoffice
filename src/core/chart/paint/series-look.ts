@@ -58,6 +58,14 @@ export const AUTOMATIC_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 
 const AUTOMATIC_SIZE = 7, SIZE = 5;
 
 export function markerOf(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {
+  if (point === undefined || view.series.points?.[point]?.marker || isVaried(view.plot)) return ownMarker(view, point, kit);
+  let marker = markers.get(view);
+  if (!marker) markers.set(view, marker = { shared: ownMarker(view, undefined, kit) });
+  return marker.shared;
+}
+const markers = new WeakMap<SeriesView, { readonly shared: MarkerView | undefined }>();
+
+function ownMarker(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {
   const { series, plot: { plot } } = view, single = point === undefined ? undefined : series.points?.[point]?.marker;
   const wanted = single?.symbol ?? series.marker?.symbol ?? (hasMarkers(plot) ? 'auto' : 'none');
   if (wanted === 'none') return undefined;

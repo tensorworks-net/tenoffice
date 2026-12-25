@@ -10,6 +10,7 @@ import { restoreElement } from '../../core/package/references.ts';
 import { child, isElement, parseXml, serialize, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { DefinedName, ErrorCode, PivotTable, Sheet, Workbook } from '../model.ts';
+import { resolveFormat } from '../format.ts';
 import { areaName, areaOf, parseRange } from '../refs.ts';
 import { writeRows, type CellSource } from './cells.ts';
 import { BAGS, writeBags } from './checkboxes.ts';
@@ -25,7 +26,7 @@ import { fieldNames, newPivotCache } from './pivot-new.ts';
 import { sourceElement, writePivotCache } from './pivots.ts';
 import { CALCULATION, FILTER_NAME, NAME, PROTECTION } from './read.ts';
 import { writeSheet } from './sheet-write.ts';
-import { writeText } from './strings.ts';
+import { completeText, writeText } from './strings.ts';
 import { StyleWriter } from './styles.ts';
 
 export interface PartTarget {
@@ -73,7 +74,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
 
   const kept = keptParts(workbook, extension, macros), media = new MediaWriter(file, workbook.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
-  const drawing: WriteContext = { package: file, source: workbookPart, media, place };
+  const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }) };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
   // Kept XML without what leads to parts that are gone, for Office repairs a file that refers to nothing
@@ -108,7 +109,8 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
     ...(extension === 'xml' && { valueIndex }),
     formatIndex: (format) => styles.format(format),
-    stringIndex(value, phonetics) {
+    stringIndex(text, phonetics, format) {
+      const value = typeof text === 'string' ? text : completeText(text, resolveFormat(workbook, format).font);
       count++;
       const key = phonetics === undefined ? value : `${typeof value === 'string' ? value : serialize(writeText(value, 'x:si'))}\0${phonetics}`;
       let number = stringNumbers.get(key);

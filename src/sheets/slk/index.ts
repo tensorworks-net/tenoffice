@@ -140,7 +140,9 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
   }
   for (const [column, format] of ofColumns) grid.columns(column, 1, { format });
   const workbook = createWorkbook({ sheets: [{ name: 'Sheet1', grid: grid.build(), ...(Object.keys(defaults).length && { defaults }), ...(isProtected && { protection: { allowed: [] } }) }] });
-  const normal = workbook.styles[NORMAL]!, font = fonts[0]?.font; // the first of the list is that of cells that name none
+  // The first font of the list is that of cells that name none
+  const normal = workbook.styles[NORMAL]!, { font: usualFont = {} } = normal.format, first = fonts[0]?.font;
+  const font = first && (equal(first.font, usualFont.font) ? { ...usualFont, ...first } : { ...(usualFont.color && { color: usualFont.color }), ...first });
   return { ...workbook, ...(font && { styles: { ...workbook.styles, [NORMAL]: { ...normal, format: internFormat({ ...normal.format, font }) } } }), names, calculation: { ...(date1904 && { date1904 }) } };
 }
 

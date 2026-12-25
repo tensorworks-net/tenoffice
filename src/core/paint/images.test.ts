@@ -25,6 +25,15 @@ test('a picture that is missing or cannot be decoded is left out', async () => {
   expect(images.get('good')).toMatchObject({ width: 3, height: 4 });
 });
 
+test('a picture is only decoded again when it is another one', async () => {
+  let decoded = 0;
+  const decode = async (): Promise<ImageBitmap> => { decoded++; return { width: 3, height: 4 } as ImageBitmap; }, one = { type: 'image/png', data: Uint8Array.of(1) };
+  const [first, again, other] = [await loadImages({ a: one }, ['a'], { decode }), await loadImages({ b: one }, ['b'], { decode }), await loadImages({ a: { ...one } }, ['a'], { decode })];
+  expect(again.get('b')).toBe(first.get('a'));
+  expect(other.get('a')).not.toBe(first.get('a'));
+  expect(decoded).toBe(2);
+});
+
 test('a bitmap without the header of a file becomes a PNG', async () => {
   const dib = new Uint8Array(44), view = new DataView(dib.buffer);
   for (const [at, value] of [[0, 40], [4, 1], [8, 1]] as const) view.setUint32(at, value, true);

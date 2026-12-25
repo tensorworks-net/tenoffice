@@ -1,0 +1,69 @@
+# Showing presentations (`slides/resolve`, `slides/layout`, `slides/animate`)
+
+How we know: `./dev node tools/compare/run.ts slides` lays our pages beside LibreOffice's; `tools/drawing/thumbnails.ts` lays
+first slides beside the thumbnails that PowerPoint itself put in the files, small as they are; heights of text boxes that
+PowerPoint fitted to their text say how high its lines are; `test/diagrams.corpus.ts` compares SmartArt that we lay out with
+the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everything there is and looks for crashes and slow slides.
+
+## What a slide inherits (`resolve/`)
+
+- [x] Placeholders find those of the layout by index, titles, dates, footers and numbers by kind, and those of the master by kind
+- [x] One that says neither kind nor index takes after the title; content whose layout has no place for it takes after nothing there
+- [x] Place, geometry, fill, line, effects, text body, each part from the nearest that has it; a style of the shape's own before what it inherits
+- [x] Text: master's style for titles and content, layout, shape, paragraph, run. Other text boxes go by the presentation's defaults, tables by the master's "other" style
+- [x] Theme fonts by the script of the text and its language, theme colors through the color map, overrides of both by slide and layout
+- [x] Table styles: those in the file, PowerPoint's own by their ids; without an id "No Style, Table Grid"
+- [x] Backgrounds, with the color given to one of the theme's
+- [~] Backgrounds that are shaded "from the title" (`shadeToTitle`): shaded as if the title were not there
+- [x] Shapes of layout and master behind the slide, unless hidden. Their placeholders are patterns only
+- [x] Notes pages, with the slide in its frame; a master is made up where there is none
+- [ ] Handouts as pages with several slides: their master is read, shown with `paintSheet` and written, not filled with slides
+
+## Slides as scenes (`layout/`)
+
+- [x] Slides, layouts, masters, notes pages, some shapes alone; hidden slides are left out of `pages`
+- [x] A shape is painted once and again only when it, or what it takes its looks from, has changed
+- [x] Fields: slide number, date and time in PowerPoint's thirteen ways. Without a `now` the text in the file shows
+- [x] Empty placeholders: their prompts only for those who edit (`prompts`), their fill and line for everyone
+- [x] SmartArt that comes without shapes is laid out by its definition (`core/drawing/diagram`, see `drawing.md`)
+- [x] Charts, equations, objects by their pictures; what paints them is loaded only if there are any (`loadPainters`)
+- [~] 3-D: cameras, bevels and depth are flat pictures of them (see `drawing.md`)
+
+## Where things are
+
+- [x] What is at a point, through groups, of turned and mirrored shapes: inside, on the outline, on the text, in which cell
+- [x] Carets, also slanted ones, selections, the nearest place in a text, line up and down, start and end of a line, in cells from row to row
+- [x] Frames, bounds, edges of rows and columns. Handles are in `core/drawing/paint/hit.ts`
+- [x] How far text has to shrink, how high its shape has to grow
+
+## Animations (`animate/`)
+
+- [x] Steps by click, what plays with and after them, steps of shapes that are clicked themselves
+- [x] The time tree: delays, repetition, pace, reversal, time filters, ends of other nodes, what follows an effect, until the next click
+- [x] Entrance, exit, emphasis and motion paths, by playing their behaviors, not by their names: whatever a file defines plays
+- [x] Fades, wipes and the other sixteen filters with their directions; places, sizes, rotation, opacity, colors, bold, italic, underline, font
+- [x] Paragraph by paragraph, word by word, letter by letter; the shape without its text; SmartArt by its points
+- [~] Charts by series or category: uncovered from left to right by the share of the parts that are there
+- [~] Films and sounds: whether one plays and how far it is. Playing them is up to the application
+- [~] `rand()` is always 0.5, or two paintings of a moment would differ; colors that change by keyframes jump; sheared letters (`xshear`) stay upright
+- [ ] Animations of layouts and masters do not play
+- [x] Transitions: all of 2007 as PowerPoint plays them
+- [~] Those since 2010 that turn, fold or shatter the slide in depth: a flat one that goes the same way
+- [~] Morph: shapes with the same name or id move, grow, turn and change color; text and pictures fade. Not by word or letter
+
+## Where we go by PowerPoint and not by LibreOffice
+
+What PowerPoint does is known from its thumbnails and from sizes that it saved.
+
+- Lines are 1.2 times the size apart whatever the font; LibreOffice takes the font's own measures
+- The font scale and line spacing that a file says (`a:normAutofit`) hold. LibreOffice fits the text again, with other results
+- Text that is not to wrap (`wrap="none"`) runs on in one line, off the slide if need be
+- Properties of characters under those of a paragraph (`a:pPr/a:defRPr`) do nothing
+- Letters have reflections and other effects of their own
+- A first line's bullet goes where the indentation says, also left of the box, and tabs count hanging indentation as a stop
+- Compound lines are drawn as such. Table styles that are PowerPoint's own are known, not only those that are in the file
+- The number of the first slide may be 0. Dates keep the text in the file unless the application says what day it is
+- An empty placeholder for a table is not a table; LibreOffice shows a green one
+- A presentation without slides has no pages; LibreOffice adds an empty slide
+- A title whose master has none stands in the middle of its box
+- A gradient by a path that does not say where it ends (`a:fillToRect`) ends in the middle

@@ -84,6 +84,14 @@ test('text stands as it did in shapes that are mirrored or turned', () => {
   expect(seen({ rotation: 30, flipH: true })).toEqual({ shape: [30, true], text: 30 });
 });
 
+test('text that has a place of its own in a diagram gets a box of its own', () => {
+  const arrow: Shape = { type: 'shape', id: '3', geometry: { preset: 'homePlate' }, frame: { ...FRAME, rotation: 180 }, text: richText('upright'), textFrame: { x: 20, y: 30, width: 50, height: 10, rotation: 180 } };
+  const [group] = again([{ type: 'group', id: '2', frame: FRAME, inner: FRAME, children: [arrow] }]).drawings, [shape, text] = group?.type === 'group' ? group.children : [];
+  expect(shape).toMatchObject({ geometry: { preset: 'homePlate' }, frame: { rotation: 180 } });
+  expect(text).toMatchObject({ textBox: true, frame: { x: 20, y: 30, width: 50, height: 10 }, fill: { type: 'none' } });
+  expect(text?.frame?.rotation).toBeUndefined();
+});
+
 test('theme colors that are darker or lighter keep their theme', () => {
   const color = { theme: 'accent1', changes: [['gamma', 0], ['shade', 0.6], ['invGamma', 0]] } as const;
   expect(again([{ ...full, fill: { type: 'solid', color } }]).drawings[0]).toMatchObject({ fill: { type: 'solid', color } });

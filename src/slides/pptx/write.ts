@@ -51,7 +51,7 @@ export function write(presentation: Presentation, { type, macros }: WriteOptions
   const kept = Object.fromEntries(Object.entries(presentation.kept?.parts ?? {}).filter(([, part]) => macros || part.type !== MACROS));
   const place = (part: string): string | undefined => (part in kept || part === PRESENTATION_PART ? part : undefined);
   const part = (anchor: string): string | undefined => slideParts.get(anchor);
-  const context: WriteContext = { package: file, source: PRESENTATION_PART, media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
+  const context: WriteContext = { package: file, source: PRESENTATION_PART, ...(presentation.fonts && { fonts: presentation.fonts }), media: new MediaWriter(file, presentation.media, '/ppt', part), place, part };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
   // ---- pieces that several parts have ----

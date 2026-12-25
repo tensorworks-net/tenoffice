@@ -19,6 +19,7 @@ describe('UnicodeMath', () => {
   });
   test('names of functions are upright and have an argument', () => {
     expect(fromLinear('sin x')).toEqual([{ type: 'function', name: [run('sin', { style: 'plain' })], base: [run('x')] }]);
+    expect(fromLinear('𝐬𝐢𝐧 x')).toEqual([{ type: 'function', name: [run('sin', { style: 'bold' })], base: [run('x')] }]);
     expect(fromLinear('lim_(n→∞) a_n')).toEqual([{ type: 'function', name: [{ type: 'limit', position: 'below', base: [run('lim', { style: 'plain' })], limit: [run('n→∞')] }],
       base: [{ type: 'script', base: [run('a')], sub: [run('n')] }] }]);
   });

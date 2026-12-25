@@ -15,10 +15,10 @@ const [count = 100, first = 1, rounds = 20] = process.argv.slice(2).map(Number);
 const SLOW = 1500; // milliseconds
 const NUMBERS = [0, -0, 1, -1, 0.5, -0.5, 1e-9, 90, -90, 360, 1000, -1000, 1e6, -1e6, 1e9, -1e9, 1e15];
 
-// A copy in which one number of `often` is another, and one of the lists' members of ten times as many is gone.
+// A copy in which one number of `often` is another, and one object of ten times as many is gone from its list.
 function spoiled<T>(value: T, roll: Dice, often: number): T {
   if (typeof value === 'number') return (roll(often) ? value : pick(roll, NUMBERS)) as T;
-  if (Array.isArray(value)) return value.filter(() => roll(often * 10) > 0).map((member) => spoiled(member, roll, often)) as T;
+  if (Array.isArray(value)) return value.filter((member) => typeof member !== 'object' || Array.isArray(member) || value.length < 3 || roll(often * 10) > 0).map((member) => spoiled(member, roll, often)) as T;
   if (typeof value !== 'object' || value === null || value instanceof Uint8Array) return value;
   return Object.fromEntries(Object.entries(value).map(([name, member]) => [name, spoiled(member, roll, often)])) as T;
 }

@@ -3,18 +3,22 @@
 import type { At } from '../signature.ts';
 import { toText } from '../coerce.ts';
 import type { CellRange } from '../../grid.ts';
+import type { PivotTable, Workbook } from '../../model.ts';
 import { type Area, intersect, Matrix, REF, type Reference, type Value } from '../values.ts';
 import { parseRange } from '../../refs.ts';
 
+function pivotAt(place: Area, { sheets }: Workbook): { readonly pivot?: PivotTable; readonly area: Area } | undefined {
+  for (const pivot of sheets[place.sheet]?.pivots ?? []) {
+    const range = parseRange(pivot.range), area = range && { sheet: place.sheet, ...range };
+    if (area && intersect(area, place)) return { pivot, area };
+  }
+  return undefined;
+}
+export const wholePivot = (place: Area, workbook: Workbook): Area | undefined => pivotAt(place, workbook)?.area;
+
 export function pivotData(at: At, field: Value, { areas: [place] }: Reference, pairs: readonly Value[]): Value {
-  const sheet = place && at.book.workbook.sheets[place.sheet];
-  const pivot = sheet?.pivots?.find(({ range }) => {
-    const area = parseRange(range);
-    return area && intersect({ sheet: place!.sheet, ...area }, place!);
-  });
   if (!place || pairs.length % 2) return REF;
-  const area = (pivot && parseRange(pivot.range)) ?? regionAround(at, place);
-  const whole = { sheet: place.sheet, ...area };
+  const { pivot, area: whole } = pivotAt(place, at.book.workbook) ?? { area: { sheet: place.sheet, ...regionAround(at, place) } };
   const table = at.book.remember(whole, 'pivot', () => labelled(at.book.matrix(whole)));
   if (!table) return REF;
   const items = pairs.filter((_, i) => i % 2 === 1).map(textOf), wanted = textOf(field);

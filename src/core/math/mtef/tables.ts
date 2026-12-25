@@ -6,17 +6,15 @@ import type { LetterStyle, MathRun } from '../model.ts';
 
 export type Template =
   | { readonly kind: 'fence'; readonly open: string; readonly close: string }
-  | { readonly kind: 'root' | 'division' | 'dirac' | 'over' | 'under' }
-  | { readonly kind: 'fraction'; readonly slanted?: boolean }
+  | { readonly kind: 'root' | 'division' | 'dirac' | 'limit' }
+  | { readonly kind: 'fraction'; readonly form?: 'skewed' | 'linear' }
   | { readonly kind: 'script'; readonly before?: boolean }
   | { readonly kind: 'bar'; readonly below?: boolean; readonly double?: boolean }
-  | { readonly kind: 'arrow'; readonly sign: string; readonly below?: boolean; readonly both?: boolean }
+  | { readonly kind: 'arrow'; readonly sign: string; readonly below?: boolean }                 // below: what is written there comes first
   | { readonly kind: 'operator'; readonly sign?: string; readonly stacked?: boolean } // absent: it is among the parts
-  | { readonly kind: 'limit' }
   | { readonly kind: 'group'; readonly sign: string; readonly below?: boolean }
   | { readonly kind: 'accent'; readonly mark: string; readonly below?: string }       // below: the sign it is there
-  | { readonly kind: 'strike'; readonly variation: number }
-  | { readonly kind: 'box'; readonly variation: number };
+  | { readonly kind: 'strike' | 'box'; readonly variation: number };
 
 const FENCES = ['⟨⟩', '()', '{}', '[]', '||', '‖‖', '⌊⌋', '⌈⌉'] as const;
 const fence = (pair: string, left: boolean, right: boolean): Template => ({ kind: 'fence', open: left ? pair[0]! : '', close: right ? pair[1]! : '' });
@@ -46,7 +44,7 @@ function oldTemplate(selector: number, variation: number): Template | undefined 
     case 27: case 28: return { kind: 'group', sign: selector === 27 ? '⏞' : '⏟', below: selector === 28 };
     case 39: return { kind: 'limit' };
     case 40: return { kind: 'division' };
-    case 41: return { kind: 'fraction', slanted: true };
+    case 41: return { kind: 'fraction', form: variation === 1 ? 'linear' : 'skewed' };
     case 42: case 43: return { kind: 'operator', stacked: selector === 43 };
     case 44: return { kind: 'script', before: true };
     case 45: return { kind: 'dirac' };
@@ -64,11 +62,9 @@ function newTemplate(selector: number, variation: number): Template | undefined 
   switch (selector) {
     case 9: return { kind: 'fence', open: '()[]'[variation & 3]!, close: '()[]'[(variation >> 4) & 3]! };
     case 10: return { kind: 'root' };
-    case 11: return { kind: 'fraction', slanted: has(2) };
+    case 11: return { kind: 'fraction', ...(has(2) && { form: has(4) ? 'linear' : 'skewed' }) };
     case 12: case 13: return { kind: 'bar', below: selector === 12, double: has(1) };
-    case 14: return {
-      kind: 'arrow', sign: has(1) ? '⇄' : has(2) ? '⇌' : has(0x10) && has(0x20) ? '↔' : has(0x10) ? '←' : '→', both: has(4) && has(8), below: !has(4),
-    };
+    case 14: return { kind: 'arrow', sign: has(1) ? '⇄' : has(2) ? '⇌' : has(0x10) && has(0x20) ? '↔' : has(0x10) ? '←' : '→', below: !has(4) };
     case 15: return { kind: 'operator', sign: (has(0xc) ? CONTOURS : INTEGRALS)[variation & 3]!, stacked: has(0x40) };
     case 21: case 22: return { kind: 'operator', stacked: selector === 22 };
     case 23: return { kind: 'limit' };
@@ -124,3 +120,6 @@ export const FACES: Readonly<Record<number, Look>> = { 1: { normal: true }, 2: {
 export const FUNCTION_FACE = 2, EXPANDING_FACE = 22;
 
 export const lookOfFont = (bold: boolean, italic: boolean): LetterStyle => (bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'plain');
+
+// Spaces, for which MathType has characters of its own.
+export const SPACES: Readonly<Record<number, string>> = { 0xef00: '', 0xef01: '', 0xef02: '\u2009', 0xef03: '\u2005', 0xef04: '\u2004', 0xef05: '\u2003', 0xef06: '\u2003\u2003', 0xef08: '\u200a' };

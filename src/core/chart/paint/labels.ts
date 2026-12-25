@@ -2,11 +2,12 @@
 import type { TextField } from '../../drawing/model.ts';
 import type { Point } from '../../drawing/geometry/path.ts';
 import { rectPath, type Item, type Rect } from '../../paint/scene.ts';
+import type { CharacterProps } from '../../text/properties.ts';
 import { isParagraph, type Embed, type RichText } from '../../text/text.ts';
 import type { ChartLook, DataLabel, DataLabels, LabelLook, LabelPosition } from '../model.ts';
 import { BARS } from './bars.ts';
 import { categoryText, isPercent, nameOf, valueText, type PointView, type SeriesView } from './data.ts';
-import { combine, draw, segment, tagged, type Kit } from './look.ts';
+import { combine, draw, ofLook, segment, tagged, type Kit } from './look.ts';
 import { numberText } from './number.ts';
 import { fillLook, lineLook } from './series-look.ts';
 import { angleOf, fontOf, layoutLabel, turned, type Label } from './text.ts';
@@ -32,20 +33,41 @@ const WIDEST = 0.25, NARROWEST = 60;       // of the chart, and points
 
 export const labelsOf = ({ series, plot: { plot } }: SeriesView): DataLabels | undefined => series.labels ?? plot.labels;
 
+// How labels look, before it is known what they say.
+interface Frame {
+  readonly look: DataLabel;
+  readonly inset: typeof INSETS;
+  readonly width: number;                  // the most there is for its lines
+  readonly font: CharacterProps;
+}
+
+function frameOf(view: SeriesView, all: DataLabels, single: DataLabel | undefined, kit: Kit): Frame {
+  const { points: _, leaderLines: __, range: ___, ...general } = all;
+  const { showValue: _a, showCategory: _b, showSeries: _c, showPercent: _d, showSize: _e, showLegendKey: _f, showRange: _g, ...rest } = general;
+  const says = single && (single.text || single.source || CONTENTS.some((key) => single[key] !== undefined)); // what it shows is said in full, or as for the others
+  const look: DataLabel = single ? { ...(says ? rest : general), ...single, ...(general.body && { body: { ...general.body, ...single.body } }), font: fontOf(general.font, single.font) } : general;
+  const { body = {}, layout } = look, inset = { ...(kit.auto.measures.inset ? INSETS : NONE), ...definedInsets(body) };
+  const width = layout?.width !== undefined ? Math.max(layout.width * kit.width - inset.insetLeft - inset.insetRight, 4) : body.wrap === false ? Infinity : Math.max(kit.width * WIDEST, NARROWEST);
+  return { look, inset, width, font: fontOf(kit.font, view.plot.plot.type === 'funnel' ? { color: { theme: 'bg1' } } : kit.auto.fonts.label, look.font) };
+}
+
+const shared = new WeakMap<SeriesView, Frame>(); // of all labels that have nothing of their own. Views are made for one painting
+
+function sharedFrame(view: SeriesView, all: DataLabels, kit: Kit): Frame {
+  let frame = shared.get(view);
+  if (!frame) shared.set(view, frame = frameOf(view, all, undefined, kit));
+  return frame;
+}
+
 // What the label of a point says and how it looks. `share` is its part of the whole, in pies.
 export function pointLabel(view: SeriesView, point: PointView, kit: Kit, share?: number): PointLabel | undefined {
   const all = labelsOf(view), single = all?.points?.[point.index];
   if (!all || (single ? single.hidden : all.hidden)) return undefined;
-  const { points: _, leaderLines: __, range: ___, ...general } = all;
-  const { showValue: _a, showCategory: _b, showSeries: _c, showPercent: _d, showSize: _e, showLegendKey: _f, showRange: _g, ...look } = general;
-  const says = single && (single.text || single.source || CONTENTS.some((key) => single[key] !== undefined)); // what it shows is said in full, or as for the others
-  const merged: DataLabel = single ? { ...(says ? look : general), ...single, ...(general.body && { body: { ...general.body, ...single.body } }), font: fontOf(general.font, single.font) } : general;
+  const { look: merged, inset, width, font } = single ? frameOf(view, all, single, kit) : sharedFrame(view, all, kit);
   const said = saidBy(merged, all, view, point, share, kit);
   if (!said) return undefined;
 
-  const { body = {}, layout } = merged, inset = { ...(kit.auto.measures.inset ? INSETS : NONE), ...definedInsets(body) };
-  const width = layout?.width !== undefined ? Math.max(layout.width * kit.width - inset.insetLeft - inset.insetRight, 4) : body.wrap === false ? Infinity : Math.max(kit.width * WIDEST, NARROWEST);
-  const font = fontOf(kit.font, view.plot.plot.type === 'funnel' ? { color: { theme: 'bg1' } } : kit.auto.fonts.label, merged.font), text = layoutLabel(said, font, kit.environment, {
+  const text = layoutLabel(said, font, kit.environment, {
     width, ...(merged.paragraph && { paragraph: merged.paragraph }), field: (field) => fieldText(field, all, view, point, share, merged, kit),
   });
   const size = font.size ?? 10, key = merged.showLegendKey ? size * 0.8 : 0;
@@ -143,9 +165,11 @@ export function paintLabel({ look, label }: PointLabel, usual: readonly [number,
   const leader = labelsOf(view)?.leaderLines, at = moved && leader ? leads(box) : undefined;
   return [
     ...(at && leader ? leaderLine(box, at, leader, kit) : []),
-    ...tagged([...draw(kit, rectPath(box), combine({}, look), { box }), ...label.paint(box.x, box.y)], { element: 'label', series: view.index, point: point.index }),
+    ...tagged([...draw(kit, rectPath(box), ownLook(look), { box }), ...label.paint(box.x, box.y)], { element: 'label', series: view.index, point: point.index }),
   ];
 }
+
+const ownLook = ofLook((look) => combine({}, look));
 
 const FAR = 8; // a label this near needs no line
 

@@ -54,6 +54,18 @@ export const plainValue = (value: CellValue): Exclude<CellValue, RichText> =>
 // The font of a run says all: what it is not has to be said too, because the cell may be that.
 export const PLAIN: CharacterProps = { bold: false, italic: false, underline: 'none', strike: 'none', script: 'normal', color: { auto: true } };
 
+// Runs that say some of it, as those of an editor or another format do, are otherwise as the cell. Files have no way to
+// say so, and with what they leave out Excel does as it likes: such a run gets the rest from the cell's font.
+export function completeText(value: RichText, font: CellFont = {}): RichText {
+  const keys = Object.keys(PLAIN) as (keyof CharacterProps)[], isPartial = (props: CharacterProps): boolean => Object.keys(props).length > 0 && keys.some((key) => props[key] === undefined);
+  if (!runsOf(value).some(({ props }) => isPartial(props))) return value;
+  const { scheme: _, family: _family, charset: _charset, accounting: _accounting, outline, ...rest } = font;
+  const cell: CharacterProps = { ...PLAIN, ...rest, ...(outline && { outline: true as const }) };
+  const complete = (props: CharacterProps): CharacterProps => (isPartial(props) ? { ...cell, ...props } : props);
+  return { ...value, blocks: value.blocks.map((block) => (!isParagraph(block) ? block
+    : { ...block, ...(block.mark && { mark: complete(block.mark) }), content: block.content.map((run) => ({ ...run, props: complete(run.props) })) })) };
+}
+
 // A run has the same properties as a cell's font. What characters elsewhere have no word for is in `extra`.
 function readRunProps(element: XmlElement | undefined): CharacterProps {
   if (!element) return {};

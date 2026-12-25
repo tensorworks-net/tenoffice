@@ -1,7 +1,7 @@
 // Scenes as content streams: the operators that draw them, and the resources those refer to (ISO 32000-1, chapter 8).
 // Scenes count from the top, PDF from the bottom, so a page starts by turning everything over; the matrix here has that
 // in it.
-import { contentBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
+import { effectsBounds, inflate, intersection, isNowhere, itemBounds, pathBounds, transformRect } from '../bounds.ts';
 import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
@@ -232,21 +232,21 @@ export class Content {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
       if (blend) this.#blend(blend);
       const behind = effects.filter(isBehind), whole = { ...group, transform: undefined, opacity: undefined, blend: undefined };
-      const isPicture = createCanvas && !state.unseen && behind.length < effects.length;
-      if (createCanvas && effects.length && !state.unseen) {
-        this.#mark(isPicture ? element : undefined);
-        this.#picture(group, whole, itemBounds(whole), inner, !isPicture);
-      }
-      if (isPicture) return this.draw(items, { ...inner, unseen: true });
-      const bounds = contentBounds(group);
-      const asOne = (opacity < 1 && !fadesAsOne(items)) || (blend && items.length > 1) || (blendsInside(items) && !state.alone);
-      if (asOne && !state.unseen) {
+      const bounds = effectsBounds(group), hasPicture = createCanvas && effects.length > 0 && !state.unseen, isPicture = hasPicture && behind.length < effects.length;
+      const isOne = !hasPicture && fadesAsOne(items); // so that nothing in it lies on something else
+      const asOne = (opacity < 1 && !isOne) || (blend && !isOne) || (blendsInside(items) && !state.alone);
+      if (asOne && !isPicture && !state.unseen) {
         if (isNowhere(bounds)) return;
         this.#mark(element);
         this.#opacity(inner.opacity);
-        this.add(`${this.resource('X', this.#form([{ ...whole, effects: undefined, link: undefined, tag: undefined }], inflate(bounds, 1), matrix))} Do`);
+        this.add(`${this.resource('X', this.#form([{ ...whole, link: undefined, tag: undefined }], inflate(bounds, 1), matrix))} Do`);
         return;
       }
+      if (hasPicture) {
+        this.#mark(isPicture ? element : undefined);
+        this.#picture(group, whole, bounds, inner, !isPicture);
+      }
+      if (isPicture) return this.draw(items, { ...inner, unseen: true });
       if (clip) this.add(`${pathOperators(clip) || '0 0 0 0 re'} ${clipRule === 'evenodd' ? 'W*' : 'W'} n`);
       this.draw(items, inner);
       this.#unmark();

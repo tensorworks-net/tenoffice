@@ -243,13 +243,13 @@ export function* problems(book: Workbook): Generator<string> {
       if (intersection(a, b)) yield `${name}: two links on ${rangeName(a)}`;
     }
     const arrays: CellRange[] = [];
-    for (const [row, column, { formula, array }] of grid.cells()) {
+    for (const [row, column, { formula, array, dynamic }] of grid.cells()) {
       if (formula !== undefined && !tryParse(formula)) yield `${name}: ${cellName(row, column)} is =${formula}`;
       const area = array === undefined ? undefined : parseRange(array);
       if (array !== undefined && (!area || area.top !== row || area.left !== column)) {
         yield `${name}: ${cellName(row, column)} fills ${array}`;
       }
-      if (area) arrays.push(area);
+      if (area && !dynamic) arrays.push(area); // where one that spills has no room, calculating says so
     }
     for (const [a, b] of pairs(arrays)) if (intersection(a, b)) yield `${name}: arrays ${rangeName(a)} and ${rangeName(b)}`;
     for (const a of arrays) {
