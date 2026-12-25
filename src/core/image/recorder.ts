@@ -139,11 +139,12 @@ export class Recorder {
   }
 
   // `place` takes the other picture's points to ours. `part` of it is shown, in fractions.
-  include(picture: Picture, place: Matrix, clip: Clip, part = UNIT): void {
+  include(picture: Picture, place: Matrix, clip: Clip, part = UNIT, opacity = 1): void {
     const { width, height, scene } = picture;
     this.spendPath(sizeOf(scene));
     Object.assign(this.#media, picture.media);
-    this.add({ type: 'group', transform: place, clip: rectPath({ x: part.x * width, y: part.y * height, width: part.width * width, height: part.height * height }), items: scene }, clip);
+    const shown = rectPath({ x: part.x * width, y: part.y * height, width: part.width * width, height: part.height * height });
+    this.add({ type: 'group', transform: place, clip: shown, items: scene, ...(opacity < 1 && { opacity }) }, clip);
   }
 
   // Puts a picture into the media, and gives its id.

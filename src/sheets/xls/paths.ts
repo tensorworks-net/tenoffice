@@ -39,7 +39,8 @@ function splitSheet(path: string): OtherBook {
 // The same the other way, for Excel 97 and later.
 export function writePath(target: string): string {
   if (/^(?:https?|ftp):/i.test(target)) return `\x01\x05${String.fromCharCode(Math.min(target.length, 255))}${target}`;
-  let path = target.replace(/%(?:20|25|23)/g, decodeURIComponent).replace(/^file:\/{2,3}(?=[A-Za-z]:|\\|\/\/)/i, '').replace(/^file:/i, '').replaceAll('/', '\\');
+  let path = target.replace(/%(?:20|25|23)/g, decodeURIComponent).replace(/^file:\/{2,3}(?=[A-Za-z]:|\\|\/\/)/i, '')
+    .replace(/^file:/i, '').replaceAll('/', '\\');
   let start = '\x01';
   const volume = /^([A-Za-z]):\\/.exec(path);
   if (volume) {
@@ -52,7 +53,10 @@ export function writePath(target: string): string {
     start += '\x02';
     path = path.slice(1);
   }
-  return start + path.replace(/(^|\\)(?:\.\.\\)+/g, (ups) => (ups.startsWith('\\') ? '\x03' : '') + '\x04'.repeat(ups.split('..').length - 1)).replaceAll('\\', '\x03');
+  return start
+    + path.replace(/(^|\\)(?:\.\.\\)+/g,
+      (ups) => (ups.startsWith('\\') ? '\x03' : '') + '\x04'.repeat(ups.split('..').length - 1))
+      .replaceAll('\\', '\x03');
 }
 
 // Whether a link is to another program (DDE, OLE): 'Excel' and what it should open, divided by character 3.

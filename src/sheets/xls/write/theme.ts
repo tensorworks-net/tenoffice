@@ -10,7 +10,8 @@ import { THEME_OF_2007 } from '../read/theme.ts';
 import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const OF_2007 = 124_226;                   // instead of the zip file: the theme that Excel 2007 has itself
-const HEADER = 12, TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml', MANAGER = 'application/vnd.openxmlformats-officedocument.themeManager+xml';
+const HEADER = 12, TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml';
+const MANAGER = 'application/vnd.openxmlformats-officedocument.themeManager+xml';
 
 type Themed = Pick<Workbook, 'theme' | 'media'>;
 
@@ -28,6 +29,7 @@ function packageOf({ theme, media }: Themed): Uint8Array {
   file.relate('/', 'officeDocument', manager);
   file.set(manager, MANAGER, writeXml(xml('a:themeManager')));
   file.relate(manager, 'theme', part);
-  file.set(part, TYPE, writeXml(writeTheme(theme, { package: file, source: part, media: new MediaWriter(file, media, '/theme/media') })));
+  file.set(part, TYPE,
+    writeXml(writeTheme(theme, { package: file, source: part, media: new MediaWriter(file, media, '/theme/media') })));
   return file.write();
 }

@@ -16,7 +16,11 @@ const NO_TABLE = 0xffffffff, NO_STYLE = 0xffffffff;
 const EMPTY = 0x0c, FILLED = 0x0e;         // kinds of values that filters compare with
 const FIXED_PART = 64;                     // of a table, in bytes
 
-interface Condition { readonly operator: number; readonly value?: Scalar | undefined; readonly kind?: typeof EMPTY | typeof FILLED }
+interface Condition {
+  readonly operator: number;
+  readonly value?: Scalar | undefined;
+  readonly kind?: typeof EMPTY | typeof FILLED
+}
 
 const EQUAL = 2, NOT_EQUAL = 5;
 const isPattern = (value: Scalar | undefined): boolean => typeof value === 'string' && /[*?]/.test(value);
@@ -40,22 +44,31 @@ const writeTexts = (out: Writer, conditions: readonly Condition[]): void => {
 const parsed = (text: string): Scalar => (text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text);
 
 function conditionsOf(column: FilterColumn): readonly Condition[] {
-  if (column.type === 'values') return [...column.values.map((value) => ({ operator: EQUAL, value })), ...(column.blanks ? [{ operator: EQUAL, kind: EMPTY } as const] : [])];
+  if (column.type === 'values') {
+    return [
+      ...column.values.map((value) => ({ operator: EQUAL, value })),
+      ...(column.blanks ? [{ operator: EQUAL, kind: EMPTY } as const] : []),
+    ];
+  }
   if (column.type === 'dynamic') {
     const { value, max } = column;
-    return [...(value === undefined ? [] : [{ operator: 6, value }]), ...(max === undefined ? [] : [{ operator: 1, value: max }])];
+    return [
+      ...(value === undefined ? [] : [{ operator: 6, value }]), ...(max === undefined ? [] : [{ operator: 1, value: max }]),
+    ];
   }
   if (column.type !== 'custom') return [];
   return column.conditions.map(({ operator, value }) => {
     const number = FILTER_COMPARISONS.indexOf(operator);
-    return number === NOT_EQUAL && value === ' ' ? { operator: number, kind: FILLED } : { operator: number, value: number === EQUAL || number === NOT_EQUAL ? value : parsed(value) };
+    return number === NOT_EQUAL && value === ' ' ? { operator: number, kind: FILLED }
+      : { operator: number, value: number === EQUAL || number === NOT_EQUAL ? value : parsed(value) };
   });
 }
 
 // The content of an AutoFilter record, or undefined if this column has nothing that fits in one.
 function oldColumn(index: number, column: FilterColumn): Uint8Array | undefined {
   if (column.type === 'top') {
-    const { count, percent, bottom, limit } = column, flags = 0x10 | (bottom ? 0 : 0x20) | (percent ? 0x40 : 0) | (Math.min(count, 500) << 7);
+    const { count, percent, bottom, limit } = column;
+    const flags = 0x10 | (bottom ? 0 : 0x20) | (percent ? 0x40 : 0) | (Math.min(count, 500) << 7);
     return bytesOf((out) => {
       writeCondition(out.u16(index).u16(flags), limit === undefined ? undefined : { operator: bottom ? 3 : 6, value: limit });
       writeCondition(out, undefined);
@@ -64,54 +77,77 @@ function oldColumn(index: number, column: FilterColumn): Uint8Array | undefined 
   const conditions = conditionsOf(column);
   if (!conditions.length || conditions.length > 2 || (column.type === 'values' && column.dates?.length)) return undefined;
   const isOr = column.type === 'values' || (column.type === 'custom' && !column.and);
-  const isSimple = ({ operator, value, kind }: Condition): boolean => kind !== undefined || (operator === EQUAL && typeof value === 'string' && !isPattern(value));
+  const isSimple = ({ operator, value, kind }: Condition): boolean =>
+    kind !== undefined || (operator === EQUAL && typeof value === 'string' && !isPattern(value));
   return bytesOf((out) => {
-    out.u16(index).u16((isOr && conditions.length > 1 ? 1 : 0) | conditions.reduce((bits, condition, i) => bits | (isSimple(condition) ? 4 << i : 0), 0));
+    out.u16(index).u16((isOr && conditions.length > 1 ? 1 : 0)
+      | conditions.reduce((bits, condition, i) => bits | (isSimple(condition) ? 4 << i : 0), 0));
     writeCondition(out, conditions[0]);
     writeCondition(out, conditions[1]);
     writeTexts(out, conditions);
   });
 }
 
-function writeNewColumn(records: RecordWriter, { styles }: RuleTarget, index: number, column: FilterColumn, range: CellRange, table: number): void {
-  const dynamic = column.type === 'dynamic' ? Number(Object.entries(DYNAMIC_FILTERS).find(([, kind]) => kind === column.kind)?.[0] ?? 0) : 0;
-  const conditions = column.type === 'values' ? conditionsOf(column) : [], dates = column.type === 'values' ? column.dates ?? [] : [];
+function writeNewColumn(
+  records: RecordWriter, { styles }: RuleTarget, index: number, column: FilterColumn, range: CellRange, table: number,
+): void {
+  const dynamic = column.type === 'dynamic'
+    ? Number(Object.entries(DYNAMIC_FILTERS).find(([, kind]) => kind === column.kind)?.[0] ?? 0) : 0;
+  const conditions = column.type === 'values' ? conditionsOf(column) : [];
+  const dates = column.type === 'values' ? column.dates ?? [] : [];
   const kind = column.type === 'color' ? (column.cellColor === false ? 2 : 1) : column.type === 'icon' ? 3 : 0;
   tied(records, RECORD.AutoFilter12, range, (out) => {
-    out.u16(index).u32(column.hiddenButton ? 1 : 0).u32(kind).u32(dynamic).u32(conditions.length).u32(dates.length).u16(table === NO_TABLE ? 8 : 0).u32(0).u32(table).zeros(16);
+    out.u16(index).u32(column.hiddenButton ? 1 : 0).u32(kind).u32(dynamic).u32(conditions.length).u32(dates.length)
+      .u16(table === NO_TABLE ? 8 : 0).u32(0).u32(table).zeros(16);
     if (column.type === 'color') writeExtended(out, column.format ?? {}, styles.color);
-    else if (column.type === 'icon') out.u32(Math.max(0, (ICON_SETS as readonly string[]).indexOf(column.set))).u32((column.icon ?? -1) >>> 0);
+    else if (column.type === 'icon') {
+      out.u32(Math.max(0, (ICON_SETS as readonly string[]).indexOf(column.set))).u32((column.icon ?? -1) >>> 0);
+    }
   });
   for (const condition of conditions) {
     tied(records, RECORD.ContinueFrt12, range, (out) => { writeCondition(out, condition); writeTexts(out, [condition]); });
   }
   for (const { group, year, month = 1, day = 1, hour = 0, minute = 0, second = 0 } of dates) {
     const depth = Math.max(0, (DATE_GROUPS as readonly string[]).indexOf(group));
-    tied(records, RECORD.ContinueFrt12, range, (out) => out.u16(year).u16(month).u32(day).u16(hour).u16(minute).u16(second).u16(0).u32(0).u32(depth));
+    tied(records, RECORD.ContinueFrt12, range,
+      (out) => out.u16(year).u16(month).u32(day).u16(hour).u16(minute).u16(second).u16(0).u32(0).u32(depth));
   }
 }
 
 // Whether the old record says it all.
-const isOld = (column: FilterColumn): boolean => !column.hiddenButton && column.type !== 'dynamic' && column.type !== 'color' && column.type !== 'icon';
+const isOld = (column: FilterColumn): boolean =>
+  !column.hiddenButton && column.type !== 'dynamic' && column.type !== 'color' && column.type !== 'icon';
 
-function writeColumns(records: RecordWriter, target: RuleTarget, { columns = {} }: AutoFilter, range: CellRange, table: number): void {
+function writeColumns(
+  records: RecordWriter, target: RuleTarget, { columns = {} }: AutoFilter, range: CellRange, table: number,
+): void {
   for (const [key, column] of Object.entries(columns)) {
     const index = Number(key), old = table === NO_TABLE ? oldColumn(index, column) : undefined;
     if (old) records.record(RECORD.AutoFilter, (out) => out.bytes(old));
-    if (!(isOld(column) && (old || oldColumn(index, column))) && !(column.type === 'none' && !column.hiddenButton)) writeNewColumn(records, target, index, column, range, table);
+    if (!(isOld(column) && (old || oldColumn(index, column))) && !(column.type === 'none' && !column.hiddenButton)) {
+      writeNewColumn(records, target, index, column, range, table);
+    }
   }
 }
 
 function writeSort(records: RecordWriter, { styles }: RuleTarget, sort: SortState, parent: 0 | 1 | 2, table = 0): void {
-  const range = parseRange(sort.range), keys = sort.keys.flatMap((key) => { const at = parseRange(key.range); return at && fits(at) ? [{ ...key, at }] : []; });
+  const range = parseRange(sort.range);
+  const keys = sort.keys.flatMap((key) => { const at = parseRange(key.range); return at && fits(at) ? [{ ...key, at }] : []; });
   if (!range || !fits(range) || !keys.length) return;
-  const place = (out: Writer, { top, bottom, left, right }: CellRange): Writer => out.u32(top).u32(Math.min(bottom, 0xffff)).u32(left).u32(Math.min(right, 0xff));
-  future(records, RECORD.SortData, (out) => place(out.u16((sort.byColumn ? 1 : 0) | (sort.caseSensitive ? 2 : 0) | (parent << 3)), range).u32(keys.length).u32(table));
+  const place = (out: Writer, { top, bottom, left, right }: CellRange): Writer =>
+    out.u32(top).u32(Math.min(bottom, 0xffff)).u32(left).u32(Math.min(right, 0xff));
+  future(records, RECORD.SortData,
+    (out) => place(out.u16((sort.byColumn ? 1 : 0) | (sort.caseSensitive ? 2 : 0) | (parent << 3)), range).u32(keys.length)
+      .u32(table));
   for (const { at, descending, by = 'value', custom = '', format, icon } of keys) {
     tied(records, RECORD.ContinueFrt12, undefined, (out) => {
       place(out.u16((descending ? 1 : 0) | (SORT_BY.indexOf(by) << 1)), at);
-      if (by === 'icon') out.u32(Math.max(0, (ICON_SETS as readonly string[]).indexOf(icon?.set ?? ''))).u32((icon?.id ?? -1) >>> 0);
-      else out.u32(format ? styles.differential(format) : 0).u32(0);
+      if (by === 'icon') {
+        out.u32(Math.max(0, (ICON_SETS as readonly string[]).indexOf(icon?.set ?? ''))).u32((icon?.id ?? -1) >>> 0);
+      } 
+      else {
+        out.u32(format ? styles.differential(format) : 0).u32(0);
+      }
       out.u32(custom.length);
       if (custom) writeCharacters(out, custom);
     });
@@ -132,20 +168,25 @@ export function writeFilter(target: RuleTarget, { filter, sort, grid }: Pick<She
 
 // ---- tables ----
 
-export function writeTables(target: RuleTarget, { tables = [] }: Pick<Sheet, 'tables'>, index: number, numberOf: (table: SheetTable) => number): void {
+export function writeTables(
+  target: RuleTarget, { tables = [] }: Pick<Sheet, 'tables'>, index: number, numberOf: (table: SheetTable) => number,
+): void {
   const { records } = target, known = tables.flatMap((table) => {
     const range = parseRange(table.range);
-    return range && range.bottom <= 0xffff && range.right <= 0xff && table.columns.length === range.right - range.left + 1 ? [{ table, range, id: numberOf(table) }] : [];
+    return range && range.bottom <= 0xffff && range.right <= 0xff && table.columns.length === range.right - range.left + 1
+      ? [{ table, range, id: numberOf(table) }] : [];
   });
   if (!known.length) return;
-  future(records, RECORD.FeatHdr11, (out) => out.u16(5).u8(1).u32(0xffffffff).u32(0xffffffff).u32(Math.max(...known.map(({ id }) => id)) + 1).u16(0));
+  future(records, RECORD.FeatHdr11,
+    (out) => out.u16(5).u8(1).u32(0xffffffff).u32(0xffffffff).u32(Math.max(...known.map(({ id }) => id)) + 1).u16(0));
   for (const { table, range, id } of known) writeTable(target, table, range, id, index);
 }
 
 function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id: number, index: number): void {
   const { records } = target, { name, columns, filter, sort, style, comment } = table, header = table.header !== false;
   // Only the later of the two records has room for the texts and formulas of a row of totals
-  const type = !header || columns.some(({ totalsLabel, totalsFormula }) => totalsLabel || totalsFormula) ? RECORD.Feature12 : RECORD.Feature11;
+  const type = !header || columns.some(({ totalsLabel, totalsFormula }) => totalsLabel || totalsFormula) ? RECORD.Feature12
+    : RECORD.Feature11;
   tied(records, type, range, (out) => {
     out.u16(5).u8(0).u32(0).u16(1);
     const size = out.length;
@@ -157,11 +198,14 @@ function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id:
     columns.forEach((_, i) => writeField(out, target, table, i, index));
     if (type === RECORD.Feature11) out.setU32(size, out.length - start);
   });
-  const more = (kind: number, write: (out: Writer) => unknown): void => future(records, RECORD.List12, (out) => write(out.u16(kind).u32(id)));
+  const more = (kind: number, write: (out: Writer) => unknown): void =>
+    future(records, RECORD.List12, (out) => write(out.u16(kind).u32(id)));
   more(0, (out) => out.u32(0).u32(NO_STYLE).u32(0).u32(NO_STYLE).u32(0).u32(NO_STYLE).u32(0).u32(0).u32(0));
   if (style) {
     const { firstColumn, lastColumn, rowStripes, columnStripes } = style;
-    more(1, (out) => writeLong(out.u16((firstColumn ? 1 : 0) | (lastColumn ? 2 : 0) | (rowStripes ? 4 : 0) | (columnStripes ? 8 : 0)), style.name ?? ''));
+    more(1, (out) =>
+      writeLong(out.u16((firstColumn ? 1 : 0) | (lastColumn ? 2 : 0) | (rowStripes ? 4 : 0) | (columnStripes ? 8 : 0)),
+        style.name ?? ''));
   }
   more(2, (out) => writeLong(writeLong(out, ''), comment ?? ''));
   if (filter) writeColumns(records, target, filter, range, id);
@@ -169,12 +213,17 @@ function writeTable(target: RuleTarget, table: SheetTable, range: CellRange, id:
 }
 
 function writeField(out: Writer, { links, styles }: RuleTarget, table: SheetTable, at: number, index: number): void {
-  const { name, totalsFunction, totalsLabel, totalsFormula, formats = {} } = table.columns[at]!, filter = table.filter?.columns?.[at];
-  const format = (value: typeof formats.data): Uint8Array => (value ? bytesOf((out) => writeExtended(out, value, styles.color)) : new Uint8Array(0));
-  const totals = format(formats.totals), data = format(formats.data), formula = totalsFormula ? links.formula(totalsFormula, index, { as: 'V' }) : undefined;
-  const total = formula ? 9 : Math.max(0, (TOTALS as readonly (string | undefined)[]).indexOf(totalsFunction)), label = total ? undefined : totalsLabel;
+  const { name, totalsFunction, totalsLabel, totalsFormula, formats = {} } = table.columns[at]!;
+  const filter = table.filter?.columns?.[at];
+  const format = (value: typeof formats.data): Uint8Array =>
+    (value ? bytesOf((out) => writeExtended(out, value, styles.color)) : new Uint8Array(0));
+  const totals = format(formats.totals), data = format(formats.data);
+  const formula = totalsFormula ? links.formula(totalsFormula, index, { as: 'V' }) : undefined;
+  const total = formula ? 9 : Math.max(0, (TOTALS as readonly (string | undefined)[]).indexOf(totalsFunction));
+  const label = total ? undefined : totalsLabel;
   out.u32(at + 1).u32(0).u32(0).u32(total).u32(totals.length).u32(NO_STYLE);
-  out.u32((table.filter ? 1 : 0) | (filter?.hiddenButton ? 2 : 0) | (formula ? 0x80 : 0) | (label ? 0x400 : 0)).u32(data.length).u32(NO_STYLE);
+  out.u32((table.filter ? 1 : 0) | (filter?.hiddenButton ? 2 : 0) | (formula ? 0x80 : 0) | (label ? 0x400 : 0)).u32(data.length)
+    .u32(NO_STYLE);
   writeLong(writeLong(out, name), name).bytes(totals).bytes(data);
   if (table.filter) {
     const old = filter && oldColumn(at, filter);

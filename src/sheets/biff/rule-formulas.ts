@@ -31,7 +31,8 @@ export function ruleFormulas(rule: ConditionalRule, ranges: readonly CellRange[]
   if (rule.type === 'scale' || rule.type === 'bar' || rule.type === 'icons') return undefined;
   if ('formulas' in rule && rule.formulas?.length) return rule.formulas;
   const cell = cellName(Math.min(...ranges.map(({ top }) => top)), Math.min(...ranges.map(({ left }) => left)));
-  const places = ranges.map((range) => areaName(areaOf(range, true))), all = places.length === 1 ? places[0]! : `(${places.join()})`;
+  const places = ranges.map((range) => areaName(areaOf(range, true)));
+  const all = places.length === 1 ? places[0]! : `(${places.join()})`;
   const values = places.map((place) => `IF(ISERROR(${place}),"",IF(ISBLANK(${place}),"",${place}))`).join();
   switch (rule.type) {
     case 'text': return [TEXTS[rule.operator](cell, quoted(rule.text))];

@@ -16,6 +16,7 @@ import { formatAt } from '../format.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { CellValue, Scalar, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
+import type { Node } from './ast.ts';
 import { PENDING, type SheetValues } from './cells.ts';
 import { type Changes, type CellEdits, changesOf } from './changes.ts';
 import { compile, type Context, crossing, type Program } from './compile.ts';
@@ -42,6 +43,7 @@ class NotYet {
   }
 }
 
+const NOTHING_KNOWN: Node = { type: 'error', value: '#NAME?' }; // for what cannot be read
 const LARGEST_SPILL = 2_000_000;
 const MOST_AT_ONCE = 1000;                 // of the formulas that another waits for
 const MOST_TEXTS = 10_000;                 // to be kept compiled: INDIRECT can make any number
@@ -57,6 +59,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   #formulas: Formulas;
   readonly #programs = new Map<string, Program>();
   readonly #texts = new Map<string, Program>(); // of formulas in strings
+  #parsed: { readonly text: string; readonly node: Node } | undefined; // the last: files may have one text in cell after cell
   readonly #remembered = new Map<string, { readonly version: number; readonly value: unknown }>();
   readonly #blocked = new Set<Formula>();  // #SPILL!
   readonly #spills = new Map<Formula, number>();
@@ -178,7 +181,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     let program = this.#texts.get(key);
     if (!program) {
       if (this.#texts.size >= MOST_TEXTS) this.#texts.clear();
-      program = compile(tryParse(text) ?? { type: 'error', value: '#NAME?' }, base, at.sheet, true, this);
+      program = compile(tryParse(text) ?? NOTHING_KNOWN, base, at.sheet, true, this);
       this.#texts.set(key, program);
     }
     return program.run(at);
@@ -451,7 +454,8 @@ export class Calculation implements Book, Context, WhatIfHost {
     const key = `${kind === 'cell' ? '' : '{'}${where}${relativeKey(text, row, column)}`;
     let program = this.#programs.get(key);
     if (!program) {
-      program = compile(tryParse(text) ?? { type: 'error', value: '#NAME?' }, { row, column }, sheet, kind !== 'cell', this);
+      if (this.#parsed?.text !== text) this.#parsed = { text, node: tryParse(text) ?? NOTHING_KNOWN };
+      program = compile(this.#parsed.node, { row, column }, sheet, kind !== 'cell', this);
       this.#programs.set(key, program);
     }
     return program;

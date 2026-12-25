@@ -5,7 +5,7 @@ import { mergeOutlines, type Merging } from './outlines.ts';
 import { areaOf, box, lengthOf, oval, polygon, randomOutline } from './testing.ts';
 import { dice } from '../../../../../test/dice.ts';
 
-const merged = (how: Merging, ...paths: PathData[]): PathData[] => mergeOutlines(paths.map((path) => [path]), how);
+const merged = (how: Merging, ...paths: PathData[]): PathData[] => mergeOutlines(paths.map((path) => [path]), how)!;
 const letters = (path: PathData | undefined): string => (path ?? []).map(([letter]) => letter).join('');
 const area = (how: Merging, ...paths: PathData[]): number => areaOf(merged(how, ...paths));
 
@@ -57,7 +57,7 @@ test('what is inside becomes a hole, and holes stay holes', () => {
 });
 
 test('several paths of a shape are one area', () => {
-  expect(areaOf(mergeOutlines([[box(0, 0, 50, 50), box(25, 0, 50, 50)], [box(0, 0, 10, 10)]], 'subtract'))).toBeCloseTo(75 * 50 - 100, 6);
+  expect(areaOf(mergeOutlines([[box(0, 0, 50, 50), box(25, 0, 50, 50)], [box(0, 0, 10, 10)]], 'subtract')!)).toBeCloseTo(75 * 50 - 100, 6);
 });
 
 test('an outline that crosses itself is filled as it is painted', () => {
@@ -80,3 +80,11 @@ test('areas add up', () => {
     for (const piece of all) if (areaOf([piece]) <= 0) expect.fail(`seed ${seed}: an empty fragment`);
   }
 }, 600_000);
+
+test('what would take an application minutes, or make thousands of pieces, is refused', () => {
+  const bars = (count: number): PathData[][] => Array.from({ length: count }, (_, i) => [i % 2 ? box(i * 5, 0, 3, 5 * count) : box(0, i * 5, 5 * count, 3)]);
+  expect(mergeOutlines(bars(20), 'fragment')).toHaveLength(310);
+  expect(mergeOutlines(bars(90), 'fragment')).toBeUndefined();
+  expect(mergeOutlines(bars(90), 'union')).toHaveLength(1); // one shape, however many went into it
+  expect(mergeOutlines(bars(6000), 'union')).toBeUndefined();
+});

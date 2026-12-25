@@ -11,7 +11,8 @@ import { writeFormula as fileFormula } from '../xlsx/formula.ts';
 import type { Cell } from './formula/read.ts';
 import { tableNode, type FoundTable } from './formula/tables.ts';
 import {
-  CannotWrite, numberIn, writeFormula, type FieldTarget, type ListTarget, type NameTarget, type Targets, type Tokens, type WriteFormulaOptions,
+  CannotWrite, numberIn, writeFormula, type FieldTarget, type ListTarget, type NameTarget, type Targets, type Tokens,
+  type WriteFormulaOptions,
 } from './formula/write.ts';
 import { functionByName, isOf2007 } from './functions.ts';
 
@@ -64,7 +65,8 @@ export class LinkRegistry {
     this.#source = source;
     this.names = [...names];
     this.books = this.#books = externals.map((book) => ({
-      ...(book.target && { target: book.target }), ...(book.kind && { kind: book.kind }), sheets: [...book.sheets], names: [...book.names ?? itemsOf(book)],
+      ...(book.target && { target: book.target }), ...(book.kind && { kind: book.kind }), sheets: [...book.sheets],
+      names: [...book.names ?? itemsOf(book)],
     }));
     sheets.forEach(({ name, tables = [] }, sheetIndex) => {
       for (const table of tables) {
@@ -122,13 +124,21 @@ export class LinkRegistry {
   }
 
   #table(node: TableNode, here: Cell | undefined, sheet: number): Node | ListTarget {
-    const found = node.table === undefined ? here && this.#tableAt(sheet, here.row, here.column) : this.#tables.get(node.table.toLowerCase());
+    const found = node.table === undefined ? here && this.#tableAt(sheet, here.row, here.column)
+      : this.#tables.get(node.table.toLowerCase());
     if (!found) return { type: 'error', value: '#REF!' };
     if (this.#source.biff === 8) return tableNode(node, this.#seenFrom(found, sheet), here);
-    const { from, to, parts } = node, [first, last] = [from, to].map((name) => (name === undefined ? undefined : found.table.columns.findIndex((column) => sameName(column.name, name))));
+    const { from, to, parts } = node;
+    const [
+      first, last,
+    ] = [from, to].map((name) =>
+      (name === undefined ? undefined : found.table.columns.findIndex((column) => sameName(column.name, name))));
     if (first === -1 || last === -1) return { type: 'error', value: '#REF!' };
     const rows = parts.reduce((sum, part) => sum | (ROWS[part] ?? 0), 0);
-    return { sheet: this.target(0, found.sheetIndex), list: Number(found.table.id) || 0, rows, ...(first !== undefined && { from: first }), ...(last !== undefined && last !== first && { to: last }) };
+    return {
+      sheet: this.target(0, found.sheetIndex), list: Number(found.table.id) || 0, rows,
+      ...(first !== undefined && { from: first }), ...(last !== undefined && last !== first && { to: last }),
+    };
   }
 
   #tableAt(sheet: number, row: number, column: number): Table | undefined {
@@ -175,7 +185,8 @@ export class LinkRegistry {
       const table = this.#tables.get(name.toLowerCase());
       if (table) return tableNode({ parts: [] }, this.#seenFrom(table, sheet), undefined);
     }
-    const index = at >= 0 ? at + 1 : this.names.push({ name, ...(PREFIX.test(name) && { hidden: true, macro: true, isFuture: true }) });
+    const index = at >= 0 ? at + 1
+      : this.names.push({ name, ...(PREFIX.test(name) && { hidden: true, macro: true, isFuture: true }) });
     return prefix?.sheet !== undefined && home >= 0 ? { sheet: this.target(0, home), index } : { index };
   }
 
@@ -189,7 +200,8 @@ export class LinkRegistry {
       return { sheet: this.target(0, WORKBOOK), index: at >= 0 ? at + 1 : this.names.push({ name }) };
     }
     const number = this.#book(book), { names } = this.#books[number - 1]!, all = names.filter((one) => sameName(one.name, name));
-    const at = names.indexOf(all.find((one) => (sheet === undefined ? one.sheet === undefined : one.sheet !== undefined && sameName(one.sheet, sheet))) ?? all[0]!);
+    const at = names.indexOf(all.find((one) =>
+      (sheet === undefined ? one.sheet === undefined : one.sheet !== undefined && sameName(one.sheet, sheet))) ?? all[0]!);
     return { sheet: this.target(number, WORKBOOK), index: at >= 0 ? at + 1 : names.push({ name, ...(sheet && { sheet }) }) };
   }
 
@@ -203,10 +215,15 @@ export class LinkRegistry {
       const at = this.functions.indexOf(info.name);
       return { sheet: this.target('functions', WORKBOOK), index: at >= 0 ? at + 1 : this.functions.push(info.name) };
     }
-    const own = PREFIX.test(name) ? name : info ? `_xlfn.${name.toUpperCase()}` : fileFormula(`${name}()`).slice(0, -2), isFuture = PREFIX.test(own);
-    const home = split?.sheet.sheet === undefined ? sheet : sheets.findIndex((one) => sameName(one.name, split.sheet.sheet!)), isElsewhere = split !== undefined && home >= 0;
+    const own = PREFIX.test(name) ? name : info ? `_xlfn.${name.toUpperCase()}` : fileFormula(`${name}()`).slice(0, -2);
+    const isFuture = PREFIX.test(own);
+    const home = split?.sheet.sheet === undefined ? sheet : sheets.findIndex((one) => sameName(one.name, split.sheet.sheet!));
+    const isElsewhere = split !== undefined && home >= 0;
     const at = [sheets[home]?.id, undefined].map((id) => this.#nameIndex(own, id)).find((index) => index >= 0);
-    return { ...(isElsewhere && { sheet: this.target(0, home) }), index: at !== undefined ? at + 1 : this.names.push({ name: own, hidden: true, macro: true, ...(isFuture && { isFuture }) }) };
+    return {
+      ...(isElsewhere && { sheet: this.target(0, home) }),
+      index: at !== undefined ? at + 1 : this.names.push({ name: own, hidden: true, macro: true, ...(isFuture && { isFuture }) }),
+    };
   }
 }
 
@@ -217,6 +234,7 @@ const isToolPak = (number: number): boolean => number >= 384 && number < 477;
 
 // What another program gives is known by its names only, which are in what was kept.
 function itemsOf({ extra }: ExternalBook): OuterBook['names'] {
-  const root = child(parseExtra(extra), 'x:externalLink'), items = child(root, 'x:ddeLink', 'x:ddeItems') ?? child(root, 'x:oleLink', 'x:oleItems');
+  const root = child(parseExtra(extra), 'x:externalLink');
+  const items = child(root, 'x:ddeLink', 'x:ddeItems') ?? child(root, 'x:oleLink', 'x:oleItems');
   return [...elements(items)].map(({ attributes: { name = '' } }) => ({ name: unescape(name) }));
 }

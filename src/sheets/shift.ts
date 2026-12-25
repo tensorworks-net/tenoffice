@@ -309,12 +309,15 @@ const shiftTable: Shifter<SheetTable> = (table, shift) => {
   return { ...rest, range, columns, ...(!headed && { header: false }), ...(filtered && { filter: filtered }), ...(sorted && { sort: sorted }) };
 };
 
-// The corner of a drawing. If its cell goes, it is where the cells behind come to be.
+// The corner of a drawing. If its cell goes, it is where the cells behind come to be, or in the last ones of the sheet.
 function shiftPoint(point: CellPoint, shift: Shift): CellPoint {
   const place = shift.range(point.cell);
   if (place === point.cell) return point;
   if (place !== undefined) return { ...point, cell: place };
   const { edit } = shift, range = parseRange(point.cell);
+  if (range && 'insert' in edit) {
+    return { ...point, cell: edit.insert === 'rows' ? cellName(MAX_ROWS - 1, range.left) : cellName(range.top, MAX_COLUMNS - 1) };
+  }
   if (!range || !('delete' in edit)) return point;
   return edit.delete === 'rows' ? { cell: cellName(edit.at, range.left), dx: point.dx, dy: 0 } : { cell: cellName(range.top, edit.at), dx: 0, dy: point.dy };
 }
@@ -331,7 +334,8 @@ function shiftAnchor(anchor: SheetAnchor, shift: Shift, sized = true): SheetAnch
     return from === anchor.from && to === anchor.to ? anchor : { from, to };
   }
   const now = parseRange(from.cell)!;
-  return from === anchor.from ? anchor : { from, to: { ...anchor.to, cell: cellName(b.top + now.top - a.top, b.left + now.left - a.left) } };
+  const row = Math.min(b.top + now.top - a.top, MAX_ROWS - 1), column = Math.min(b.left + now.left - a.left, MAX_COLUMNS - 1);
+  return from === anchor.from ? anchor : { from, to: { ...anchor.to, cell: cellName(row, column) } };
 }
 
 const shiftDrawing: Shifter<SheetDrawing> = (item, shift) => {
@@ -509,7 +513,7 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
     const changed: Cell = {
       ...cell,
       ...(formula !== undefined && { formula }),
-      ...(cell.array && { array: shiftOwn(cell.array, shift) }),
+      ...(cell.array && { array: cell.dynamic && 'move' in edit ? spilledFrom(place, cell.array) : shiftOwn(cell.array, shift) }),
       ...(cell.table && { table: {
         range: shiftOwn(cell.table.range, shift),
         ...(cell.table.rowInput && { rowInput: shift.formula(cell.table.rowInput) }),
@@ -528,6 +532,14 @@ function shiftCellFormulas(home: Sheet, shift: Shift, workbook: Workbook): Map<n
 function shiftOwn(text: string, shift: Shift): string {
   const range = shift.isHere ? parseRange(text) : undefined, result = range && shiftRange(range, shift.edit);
   return result ? rangeName(result) : text;
+}
+
+// What spills is as large wherever its first cell goes, even if that goes alone.
+function spilledFrom({ top, left }: Pick<CellRange, 'top' | 'left'>, text: string): string {
+  const range = parseRange(text);
+  return range ? rangeName({
+    top, left, bottom: Math.min(range.bottom + top - range.top, MAX_ROWS - 1), right: Math.min(range.right + left - range.left, MAX_COLUMNS - 1),
+  }) : text;
 }
 
 // A formula cut from one sheet and pasted in another: what had no sheet in front was in the first.

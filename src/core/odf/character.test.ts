@@ -1,0 +1,24 @@
+import { expect, test } from 'vitest';
+import { xml } from '../package/xml.ts';
+import { readCharacter, writeCharacter, type CharacterReader, type CharacterWriter } from './character.ts';
+
+const reader: CharacterReader = { font: (name) => name }, writer: CharacterWriter = { font: (family) => family, rgb: (color) => ('rgb' in color ? `#${color.rgb}` : '#000000') };
+const read = (attributes: Record<string, string>): unknown => readCharacter(xml('style:text-properties', attributes), reader);
+
+test('a line that there is not in OpenDocument is no line', () => {
+  expect(read({ 'style:text-underline-style': 'heavy' })).toEqual({});
+  expect(read({ 'style:text-line-through-style': 'zigzag' })).toEqual({});
+  expect(read({ 'style:text-underline-type': 'single' })).toEqual({});
+});
+
+test('lines by style, type and width', () => {
+  expect(read({ 'style:text-underline-style': 'solid' })).toMatchObject({ underline: 'single' });
+  expect(read({ 'style:text-underline-style': 'solid', 'style:text-underline-type': 'double' })).toMatchObject({ underline: 'double' });
+  expect(read({ 'style:text-underline-style': 'none' })).toMatchObject({ underline: 'none' });
+  expect(read({ 'style:text-line-through-type': 'double' })).toMatchObject({ strike: 'double' });
+});
+
+test('of small capitals and capitals the last holds, and so it is written', () => {
+  expect(read({ 'fo:font-variant': 'small-caps', 'fo:text-transform': 'uppercase' })).toMatchObject({ caps: 'all' });
+  expect(read(writeCharacter({ caps: 'small' }, writer)!.attributes as Record<string, string>)).toMatchObject({ caps: 'small' });
+});

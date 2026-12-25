@@ -72,12 +72,16 @@ const LONG = 64;                           // from here on, putting text togethe
 function text8(data: Uint8Array, at: number, count: number): string {
   let text = '';
   if (count < LONG) for (let i = 0; i < count; i++) text += String.fromCharCode(data[at + i]!);
-  else for (let i = 0; i < count; i += 8192) text += String.fromCharCode.apply(null, data.subarray(at + i, at + Math.min(i + 8192, count)) as unknown as number[]);
+  else for (let i = 0; i < count; i += 8192) {
+    text += String.fromCharCode.apply(null, data.subarray(at + i, at + Math.min(i + 8192, count)) as unknown as number[]);
+  }
   return text;
 }
 
 function text16(view: DataView, at: number, count: number): string {
-  if (count >= LONG) return new TextDecoder('utf-16le', { ignoreBOM: true }).decode(new Uint8Array(view.buffer, view.byteOffset + at, count * 2));
+  if (count >= LONG) {
+    return new TextDecoder('utf-16le', { ignoreBOM: true }).decode(new Uint8Array(view.buffer, view.byteOffset + at, count * 2));
+  }
   let text = '';
   for (let i = 0; i < count; i++) text += String.fromCharCode(view.getUint16(at + i * 2, true));
   return text;

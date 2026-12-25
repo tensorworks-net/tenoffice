@@ -114,7 +114,9 @@ const TABLE: Readonly<Record<string, string>> = {
   'Mongolian Baiti': 'Noto Sans Mongolian', 'MV Boli': 'Noto Sans Thaana', 'Estrangelo Edessa': 'Noto Sans Syriac',
   Gadugi: 'Noto Sans Cherokee', 'Plantagenet Cherokee': 'Noto Sans Cherokee', Euphemia: 'Noto Sans Canadian Aboriginal',
 };
-const BY_NAME: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(TABLE).map(([name, others]) => [name.toLowerCase(), others.split(', ')]));
+const BY_NAME: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(TABLE).map(([name, others]) => [
+  name.toLowerCase(), others.split(', '),
+]));
 
 const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
   sans: `${ARIMO}, DejaVu Sans, Noto Sans, Roboto`.split(', '), serif: `${TINOS}, DejaVu Serif, Noto Serif`.split(', '),
@@ -165,17 +167,39 @@ export const isItself = (family: string, resolved: string): boolean =>
 // Names of vertical fonts have an @ before them.
 export const plain = (family: string): string => family.trim().replace(/^@/, '').toLowerCase();
 
+// What programs write for a font: several in a row ('Arial;Helvetica'), with a remark ('Arial (Body CS)'), with the style
+// ('Arial Bold', 'MyriadPro-Regular') and without the spaces.
+const REMARK = /\s*[(（].*$/, 
+  STYLES = /(?:[\s-]+(?:regular|normal|medium|light|thin|(?:semi|extra|ultra)?bold|demi|black|heavy|italic|oblique)+)+$/i;
+const LONGEST = 200;                                        // characters: nobody calls a font more than that
+const together = (name: string): string => name.toLowerCase().replace(/[\s-]/g, '');
+let apart: ReadonlyMap<string, string> | undefined;          // 'opensans' → 'Open Sans', for all that our tables know
+
+function* writtenNames(family: string): Generator<string> {
+  apart ??= new Map([...Object.keys(SAME), ...Object.values(SAME), ...Object.entries(TABLE)
+    .flatMap(([name, others]) => [...others.split(', '), name])].map((name) => [together(name), name]));
+  for (const one of family.length > LONGEST ? [] : family.split(/[;,]/)) {
+    const name = one.trim().replace(/^@/, '').replace(REMARK, ''), base = name.replace(STYLES, '');
+    for (const each of new Set([name, apart.get(together(name)) ?? '', base, apart.get(together(base)) ?? ''])) {
+      if (each) yield each;
+    }
+  }
+}
+
 // A font itself, and those that are meant to stand in for it.
 function alike(family: string, { substitutes }: SubstituteOptions): string[] {
-  const name = plain(family), usual = canonicalName(family);
-  return [family.trim().replace(/^@/, ''), ...(substitutes?.[name] ?? []), ...(usual !== name ? [SAME[name]!] : []),
-    ...(BY_NAME.get(usual) ?? BY_NAME.get(name) ?? [])];
+  return [family.trim().replace(/^@/, ''), ...[family, ...writtenNames(family)].flatMap((each) => {
+    const name = plain(each), usual = canonicalName(each);
+    return [...(substitutes?.[name] ?? []), each.trim().replace(/^@/, ''), ...(usual !== name ? [SAME[name]!] : []),
+      ...(BY_NAME.get(usual) ?? BY_NAME.get(name) ?? [])];
+  })];
 }
 
 // Families to try for one that a document names, the best first. The first is the font itself.
 export function candidates(family: string, options: SubstituteOptions = {}): string[] {
   const { alternatives = [], kind: said, script } = options.hints?.get(plain(family)) ?? {};
-  const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family)), kind = said ?? kindByName(listed?.join() ?? family);
+  const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family));
+  const kind = said ?? kindByName(listed?.join() ?? family);
   return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
     ...(script ? OF_SCRIPT[script][kind === 'serif' ? 'serif' : 'sans'].split(', ') : []), ...OF_KIND[kind]])];
 }
@@ -194,7 +218,9 @@ export class Substitutes {
   private readonly shared: Substitutes | undefined;
   private readonly document: DocumentFonts | undefined;
 
-  constructor(isThere: (family: string) => boolean, options: SubstituteOptions = {}, shared?: Substitutes, document?: DocumentFonts) {
+  constructor(
+    isThere: (family: string) => boolean, options: SubstituteOptions = {}, shared?: Substitutes, document?: DocumentFonts,
+  ) {
     this.isThere = isThere;
     this.options = options;
     this.shared = shared;
@@ -214,7 +240,9 @@ export class Substitutes {
 
   private choose(family: string): Choice {
     let choice = this.known.get(family);
-    if (!choice) this.known.set(family, (choice = this.shared ? this.withDocument(family, this.shared) : this.find(family, this.options)));
+    if (!choice) {
+      this.known.set(family, (choice = this.shared ? this.withDocument(family, this.shared) : this.find(family, this.options)));
+    }
     return choice;
   }
 

@@ -16,9 +16,12 @@ const FUNCTIONS = [undefined, 'count', 'average', 'max', 'min', 'product', 'coun
 const DATA_FIELD = -2;                     // on an axis: where the names of the data fields are
 const NO_NAME = 0xffff;
 
-const numbers = (reader: Reader): number[] => Array.from({ length: reader.left >> 1 }, () => reader.i16()).map((field) => (field < 0 ? DATA_FIELD : field));
+const numbers = (reader: Reader): number[] =>
+  Array.from({ length: reader.left >> 1 }, () => reader.i16()).map((field) => (field < 0 ? DATA_FIELD : field));
 
-export function readPivotTables(kept: Uint8Array | undefined, code: (id: number) => string | undefined, context: Context): PivotTable[] {
+export function readPivotTables(
+  kept: Uint8Array | undefined, code: (id: number) => string | undefined, context: Context,
+): PivotTable[] {
   const tables: Mutable<PivotTable>[] = [], records = new Records(kept ?? new Uint8Array());
   let rows = 0, columns = 0;
   const handlers: Readonly<Record<number, (reader: Reader, table: Mutable<PivotTable>) => void>> = {
@@ -28,10 +31,20 @@ export function readPivotTables(kept: Uint8Array | undefined, code: (id: number)
       else if (columns) table.columnFields = fields;
       rows = 0;
     },
-    [RECORD.SXPI]: (reader, table) => { table.pageFields = Array.from({ length: Math.trunc(reader.left / 6) }, () => { const field = reader.u16(); reader.skip(4); return field; }); },
+    [RECORD.SXPI]: (reader, table) => {
+      table.pageFields = Array.from({ length: Math.trunc(reader.left / 6) }, () => {
+        const field = reader.u16();
+        reader.skip(4);
+        return field;
+      });
+    },
     [RECORD.SXDI]: (reader, table) => {
-      const field = reader.u16(), use = FUNCTIONS[reader.u16()], number = code(reader.skip(6).u16()), length = reader.u16(), name = length === NO_NAME ? '' : UNICODE.characters(reader, length);
-      table.dataFields = [...table.dataFields ?? [], { ...(name && { name }), field, ...(use && { function: use }), ...(number && number !== 'General' && { number }) }];
+      const field = reader.u16(), use = FUNCTIONS[reader.u16()], number = code(reader.skip(6).u16()), length = reader.u16();
+      const name = length === NO_NAME ? '' : UNICODE.characters(reader, length);
+      table.dataFields = [
+        ...table.dataFields ?? [],
+        { ...(name && { name }), field, ...(use && { function: use }), ...(number && number !== 'General' && { number }) },
+      ];
     },
   };
   while (records.move()) attempt(context, 'A pivot table is damaged', undefined, () => {
@@ -45,13 +58,17 @@ export function readPivotTables(kept: Uint8Array | undefined, code: (id: number)
     rows = reader.skip(8).u16();
     columns = reader.u16();
     const length = reader.skip(14).u16();
-    tables.push({ name: UNICODE.characters(reader.skip(2), length), range: rangeName({ top, bottom, left, right }), cache: String(cache) });
+    tables.push({
+      name: UNICODE.characters(reader.skip(2), length), range: rangeName({ top, bottom, left, right }), cache: String(cache),
+    });
   });
   return tables;
 }
 
 // Each is named in the stream of the workbook, and has its fields and data in a stream of its own.
-export function readPivotCaches(kept: Uint8Array | undefined, storage: CfbStorage | undefined, context: Context): Record<string, PivotCache> {
+export function readPivotCaches(
+  kept: Uint8Array | undefined, storage: CfbStorage | undefined, context: Context,
+): Record<string, PivotCache> {
   const caches: Mutable<PivotCache>[] = [], records = new Records(kept ?? new Uint8Array());
   while (records.move()) attempt(context, 'The source of a pivot table is damaged', undefined, () => {
     const reader = records.reader(), cache = caches.at(-1);
@@ -59,7 +76,8 @@ export function readPivotCaches(kept: Uint8Array | undefined, storage: CfbStorag
       const data = storage && readStream(storage, `_SX_DB_CUR/${reader.u16().toString(16).toUpperCase().padStart(4, '0')}`);
       caches.push({ fields: data ? readFields(data) : [] });
     } else if (cache && !cache.source && records.type === RECORD.DConRef) {
-      const top = reader.u16(), bottom = reader.u16(), left = reader.u8(), right = reader.u8(), sheet = sourceSheet(UNICODE.long(reader));
+      const top = reader.u16(), bottom = reader.u16(), left = reader.u8(), right = reader.u8();
+      const sheet = sourceSheet(UNICODE.long(reader));
       cache.source = `${prefixName(sheet)}${rangeName({ top, bottom, left, right })}`;
     } else if (cache && !cache.source && records.type === RECORD.DConName) cache.source = UNICODE.long(reader);
   });
@@ -74,10 +92,12 @@ function sourceSheet(path: string): SheetPrefix {
 }
 
 const ITEMS: Readonly<Record<number, (reader: Reader) => Scalar | null>> = {
-  [RECORD.SXNum]: (reader) => reader.f64(), [RECORD.SXInt]: (reader) => reader.i16(), [RECORD.SxBool]: (reader) => reader.u16() !== 0, [RECORD.SxErr]: (reader) => ({ error: errorName(reader.u16()) }),
+  [RECORD.SXNum]: (reader) => reader.f64(), [RECORD.SXInt]: (reader) => reader.i16(),
+  [RECORD.SxBool]: (reader) => reader.u16() !== 0, [RECORD.SxErr]: (reader) => ({ error: errorName(reader.u16()) }),
   [RECORD.SXString]: (reader) => UNICODE.long(reader), [RECORD.SxNil]: () => null,
   [RECORD.SXDtr]: (reader) => {
-    const [year, month, ...rest] = [reader.u16(), reader.u16(), reader.u8(), reader.u8(), reader.u8(), reader.u8()], two = (value: number | undefined = 0): string => String(value).padStart(2, '0');
+    const [year, month, ...rest] = [reader.u16(), reader.u16(), reader.u8(), reader.u8(), reader.u8(), reader.u8()];
+    const two = (value: number | undefined = 0): string => String(value).padStart(2, '0');
     return `${year}-${two(month)}-${two(rest[0])}T${rest.slice(1).map(two).join(':')}`;
   },
 };

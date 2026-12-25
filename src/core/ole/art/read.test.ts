@@ -71,6 +71,18 @@ test('a mirrored shape was turned before, and is turned after in our model', () 
   expect(read({ flags: FLIP_H | FLIP_V, props: { rotation: 30 } }).frame).toMatchObject({ rotation: 30, flipH: true, flipV: true });
 });
 
+test('whether a mirrored shape is on its side goes by the angle in the file', () => {
+  const box = { x: 0, y: 0, width: 40, height: 100 };
+  expect(read({ props: { rotation: 45 }, flags: FLIP_H }, { box: () => box }).frame).toEqual({ x: -30, y: 30, width: 100, height: 40, rotation: 315, flipH: true });
+  expect(read({ props: { rotation: 315 }, flags: FLIP_H }, { box: () => box }).frame).toEqual({ ...box, rotation: 45, flipH: true });
+});
+
+test('a gradient turns with its shape only if that is said', () => {
+  expect(read({ props: { fillType: 7 } }).fill).toMatchObject({ type: 'gradient', rotateWithShape: false });
+  expect(read({ props: { fillType: 7, fillShape: true } }).fill).toMatchObject({ rotateWithShape: false });
+  expect(read({ props: { fillType: 7, fUseShapeAnchor: true } }).fill).toMatchObject({ rotateWithShape: true });
+});
+
 test('text in a shape that is upside down stays upright', () => {
   expect(read({ flags: FLIP_V, text: true }).body).toMatchObject({ rotation: 180 });
   expect(read({ flags: FLIP_V }).body).toBeUndefined();

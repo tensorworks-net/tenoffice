@@ -16,7 +16,9 @@ export function readBackground(reader: Reader): Media | undefined {
   return { type: 'image/bmp', data: concat([header, data]) };
 }
 
-const DECODERS: Readonly<Record<string, (data: Uint8Array) => Raster | Uint8Array>> = { 'image/png': decodePng, 'image/gif': decodeGif, 'image/bmp': (data) => readBmp(data).decode() };
+const DECODERS: Readonly<Record<string, (data: Uint8Array) => Raster | Uint8Array>> = {
+  'image/png': decodePng, 'image/gif': decodeGif, 'image/bmp': (data) => readBmp(data).decode(),
+};
 
 // False if the picture is of a kind that would have to be decoded, and there is no decoder: a JPEG.
 export function writeBackground(out: Writer, { type, data }: Media): boolean {

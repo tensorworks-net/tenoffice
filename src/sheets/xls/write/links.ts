@@ -22,13 +22,18 @@ export class LinkTable {
   readonly #registry: LinkRegistry;
   readonly #losses: Losses;
 
-  constructor({ names, externals }: { readonly names: Workbook['names']; readonly externals?: readonly ExternalBook[] | undefined }, sheets: readonly Sheet[], losses: Losses) {
+  constructor(
+    { names, externals }: { readonly names: Workbook['names']; readonly externals?: readonly ExternalBook[] | undefined },
+    sheets: readonly Sheet[], losses: Losses,
+  ) {
     this.#losses = losses;
     this.#sheets = sheets;
-    const ids = new Set(sheets.map(({ id }) => id)), own: LinkName[] = names.filter(({ sheet }) => sheet === undefined || ids.has(sheet));
+    const ids = new Set(sheets.map(({ id }) => id));
+    const own: LinkName[] = names.filter(({ sheet }) => sheet === undefined || ids.has(sheet));
     for (const { id, filter, name } of sheets) {
       if (!filter) continue;
-      const at = own.findIndex((one) => one.name === FILTER_NAME && one.sheet === id), formula = parseRange(filter.range) ? absolute(filter.range, name) : '';
+      const at = own.findIndex((one) => one.name === FILTER_NAME && one.sheet === id);
+      const formula = parseRange(filter.range) ? absolute(filter.range, name) : '';
       if (at < 0) own.push({ name: FILTER_NAME, sheet: id, hidden: true, formula });
       else if (formula) own[at] = { ...own[at]!, formula };
     }
@@ -48,21 +53,28 @@ export class LinkTable {
       for (const book of books) writeBook(records, book);
       if (functions.length) {
         records.record(RECORD.SupBook, (out) => out.u16(1).u16(0x3a01));
-        for (const name of functions) records.record(RECORD.ExternName, (out) => writeShort(out.zeros(6), name).u16(2).bytes([0x1c, 0x17]));
+        for (const name of functions) {
+          records.record(RECORD.ExternName, (out) => writeShort(out.zeros(6), name).u16(2).bytes([0x1c, 0x17]));
+        }
       }
       records.record(RECORD.ExternSheet, (out) => {
         out.u16(targets.length);
-        for (const [book, first, last] of targets) out.u16(book === 'functions' ? books.length + 1 : book).u16(first & 0xffff).u16(last & 0xffff);
+        for (const [book, first, last] of targets) {
+          out.u16(book === 'functions' ? books.length + 1 : book).u16(first & 0xffff).u16(last & 0xffff);
+        }
       });
     }
     for (const write of written) write(records);
   }
 
   #nameRecord({ name, formula, sheet, hidden, comment, macro, isFuture }: LinkName): (records: RecordWriter) => void {
-    const builtin = /^_xlnm\./i.test(name) ? BUILTIN_NAMES.findIndex((one) => sameName(one, name.slice(6))) : -1, home = this.#sheets.findIndex(({ id }) => id === sheet);
-    const tokens = formula ? this.formula(formula, Math.max(home, 0), { as: 'R' }) : undefined, shown = builtin >= 0 ? String.fromCharCode(builtin) : name.slice(0, 255);
+    const builtin = /^_xlnm\./i.test(name) ? BUILTIN_NAMES.findIndex((one) => sameName(one, name.slice(6))) : -1;
+    const home = this.#sheets.findIndex(({ id }) => id === sheet);
+    const tokens = formula ? this.formula(formula, Math.max(home, 0), { as: 'R' }) : undefined;
+    const shown = builtin >= 0 ? String.fromCharCode(builtin) : name.slice(0, 255);
     if (formula && !tokens) this.#losses.add('names');
-    const flags = (hidden ? HIDDEN : 0) | (macro ? FUNCTION | PROCEDURE | (formula ? 0 : VISUAL_BASIC) : 0) | (builtin >= 0 ? BUILTIN : 0);
+    const flags = (hidden ? HIDDEN : 0) | (macro ? FUNCTION | PROCEDURE | (formula ? 0 : VISUAL_BASIC) : 0)
+      | (builtin >= 0 ? BUILTIN : 0);
     const content = tokens?.tokens ?? (isFuture || formula ? NAME_ERROR : new Uint8Array(0));
     return (records) => {
       records.record(RECORD.Lbl, (out) => {
@@ -71,19 +83,23 @@ export class LinkTable {
         if (tokens) out.bytes(tokens.extra);
       });
       if (comment) {
-        future(records, RECORD.NameCmt, (out) => writeCharacters(writeCharacters(out.u16(name.length).u16(Math.min(comment.length, 255)), name), comment.slice(0, 255)));
+        future(records, RECORD.NameCmt,
+          (out) => writeCharacters(writeCharacters(out.u16(name.length).u16(Math.min(comment.length, 255)), name),
+            comment.slice(0, 255)));
       }
     };
   }
 }
 
 export const FILTER_NAME = '_xlnm._FilterDatabase';
-const absolute = (range: string, sheet: string): string => `'${sheet.replaceAll("'", "''")}'!${range.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2')}`;
+const absolute = (range: string, sheet: string): string =>
+  `'${sheet.replaceAll("'", "''")}'!${range.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2')}`;
 
 // ---- other workbooks ----
 
 function writeBook(records: RecordWriter, { target = '', kind, sheets, names }: OuterBook): void {
-  const isProgram = kind === 'dde' || kind === 'ole', path = (isProgram ? target.replace('|', '\x03') : writePath(target)).slice(0, 255);
+  const isProgram = kind === 'dde' || kind === 'ole';
+  const path = (isProgram ? target.replace('|', '\x03') : writePath(target)).slice(0, 255);
   records.record(RECORD.SupBook, (out) => {
     writeCharacters(out.u16(isProgram ? 0 : sheets.length).u16(path.length), path);
     if (!isProgram) for (const { name } of sheets) writeLong(out, name);
@@ -105,7 +121,9 @@ function writePlace(out: Writer, formula: string | undefined, sheets: OuterBook[
   const ends = to ? [from, to] : [from];
   out.u16(to ? 13 : 9).u8(to ? 0x3b : 0x3a).u16(first).u16(first);
   for (const { row } of ends) out.u16(Math.min(row, 0xffff));
-  for (const { column, fixedColumn, fixedRow } of ends) out.u16(Math.min(column, 0xff) | (fixedColumn ? 0 : 0x4000) | (fixedRow ? 0 : 0x8000));
+  for (const { column, fixedColumn, fixedRow } of ends) {
+    out.u16(Math.min(column, 0xff) | (fixedColumn ? 0 : 0x4000) | (fixedRow ? 0 : 0x8000));
+  }
 }
 
 // The values that cells of another workbook had: a record for each stretch of a row.

@@ -82,9 +82,11 @@ const height = ({ top, bottom }: CellBlock): number => bottom - top + 1;
 
 // Runs a change on the table a selection is in. The frame stays as large as the rows and columns together.
 function change(document: unknown, selection: CellSelection, work: (draft: Draft<unknown>, at: { readonly frame: Path; readonly table: DrawingTable; readonly block: CellBlock }) => CellSelection | void): Edit<CellSelection> {
-  const found = tableOf(document, selection), block = blockOf(document, selection);
+  const draft = new Draft<unknown>(document), frame = tableOf(document, selection)?.frame;
+  if (frame) repairTable(draft, frame); // others may have changed it at the same time, and nobody has put it right yet
+  const found = tableOf(draft.document, selection), block = blockOf(draft.document, selection);
   if (!found || !block) return { ops: [], selection };
-  const draft = new Draft<unknown>(document), next = work(draft, { ...found, block });
+  const next = work(draft, { ...found, block });
   const now = draft.get<TableFrame>(found.frame);
   if (now?.frame) {
     const sum = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);

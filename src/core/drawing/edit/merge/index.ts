@@ -41,8 +41,9 @@ function memberOf(placed: Placed, { letters, presets }: MergeOptions): Member | 
   return { ...placed, drawing, paths: (filled.length ? filled : paths).map(({ path }) => transformPath(path, frameMatrix(frame))) };
 }
 
-// Those that are in the same group, or in none, as the first. Without a result, as when nothing overlaps, nothing changes.
-export function mergeShapes<D>(document: D, selection: DrawingSelection, how: Merging, options: MergeOptions = {}): Edit<DrawingSelection> {
+// Those that are in the same group, or in none, as the first. Without a result, as when nothing overlaps, nothing changes;
+// nor when there is so much to cut that it would take an application's breath away, which `tooMuch` says.
+export function mergeShapes<D>(document: D, selection: DrawingSelection, how: Merging, options: MergeOptions = {}): Edit<DrawingSelection> & { readonly tooMuch?: true } {
   const members = placedIn(document, selection, options, 'points').flatMap((placed) => memberOf(placed, options) ?? []);
   const first = selection.drawings.flatMap(({ path }) => members.find((member) => samePath(member.path, path)) ?? [])[0], slot = first && slotOf(first.path);
   if (!first || !slot) return { ops: [], selection };
@@ -50,7 +51,9 @@ export function mergeShapes<D>(document: D, selection: DrawingSelection, how: Me
   if (!others.length && how !== 'fragment') return { ops: [], selection };
   // In the first one's own box, so that it stays turned, and a picture stays where it is.
   const into = invertMatrix(frameMatrix(first.frame)), areas = [first, ...others].map(({ paths }) => paths.map((path) => transformPath(path, into)));
-  const pieces = mergeOutlines(areas, how).map((path) => drawn(contoursIn(path)));
+  const outlines = mergeOutlines(areas, how);
+  if (!outlines) return { ops: [], selection, tooMuch: true };
+  const pieces = outlines.map((path) => drawn(contoursIn(path)));
   if (!pieces.length || (pieces.length === 1 && !others.length)) return { ops: [], selection };
 
   const draft = new Draft<unknown>(document), largest = pieces.reduce((best, piece) => (piece.frame.width * piece.frame.height > best.frame.width * best.frame.height ? piece : best));

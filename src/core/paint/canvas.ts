@@ -72,31 +72,31 @@ function drawPath(painter: Painter, item: PathItem): void {
 // ---- pictures ----
 
 const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 };
+const LARGE = 1 << 16;                     // pixels: scaling so many takes longer than keeping them
 
 function drawImage(painter: Painter, item: ImageItem): void {
-  const { context } = painter;
-  const image = painter.images?.get(item.image);
-  const { bounds, crop = WHOLE, opacity = 1 } = item;
-  const shown = intersection(crop, WHOLE);
-  if (!image || !(shown.width > 0 && shown.height > 0)) return;
+  const { context } = painter, { bounds, crop = WHOLE, opacity = 1, filters = [] } = item, image = painter.images?.get(item.image);
+  const visible = intersection(crop, WHOLE);
+  if (!image || !(image.width > 0 && image.height > 0 && visible.width > 0 && visible.height > 0)) return;
+  const source = image.scene && !filters.length ? undefined : filteredImage(painter, image, item, scaleOf(matrixOf(context)));
 
-  // Where the whole picture would be, and where the part of it that is shown is.
-  const width = bounds.width / crop.width, height = bounds.height / crop.height;
-  const x = bounds.x - crop.x * width, y = bounds.y - crop.y * height;
-  const at: Rect = { x: x + shown.x * width, y: y + shown.y * height, width: shown.width * width, height: shown.height * height };
-
+  // From here on in the picture's own units, of which `area` is shown.
+  const across = bounds.width / crop.width / image.width, down = bounds.height / crop.height / image.height;
+  const area: Rect = { x: visible.x * image.width, y: visible.y * image.height, width: visible.width * image.width, height: visible.height * image.height };
   context.save();
   context.globalAlpha *= opacity;
-  context.imageSmoothingEnabled = item.smooth !== false;
-  context.imageSmoothingQuality = 'high';
-  const source = image.scene && !item.filters?.length ? undefined : filteredImage(painter, image, item, scaleOf(matrixOf(context)));
-  if (source) {
+  const inside = placed(painter, [across, 0, 0, down, bounds.x - crop.x * image.width * across, bounds.y - crop.y * image.height * down]);
+  const draw = (painter: Painter): void => {
+    const { context } = painter;
+    if (!source) return drawItems(painter, { type: 'group', clip: rectPath(area), items: image.scene ?? [] });
     const { width, height } = source;
-    context.drawImage(source, shown.x * width, shown.y * height, shown.width * width, shown.height * height, at.x, at.y, at.width, at.height);
-  } else if (image.scene) {
-    const { scene } = image, whole = placed(painter, [width / image.width, 0, 0, height / image.height, x, y]);
-    const area = { x: shown.x * image.width, y: shown.y * image.height, width: shown.width * image.width, height: shown.height * image.height };
-    const layer = layerOf(whole, { of: image, shown: scene, area }, (inner) => drawItems(inner, { type: 'group', clip: rectPath(area), items: scene }));
+    context.imageSmoothingEnabled = item.smooth !== false;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, visible.x * width, visible.y * height, visible.width * width, visible.height * height, area.x, area.y, area.width, area.height);
+  };
+  if (source && area.width * area.height * scaleOf(matrixOf(context)) ** 2 < LARGE) draw(inside);
+  else {
+    const layer = layerOf(inside, { of: source ?? image, as: item.smooth === false ? 'pixels' : '', shown: image.scene ?? [], area }, draw);
     if (layer) composite(context, layer);
   }
   context.restore();

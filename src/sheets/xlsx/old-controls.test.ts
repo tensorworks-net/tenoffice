@@ -7,16 +7,21 @@ import { plainText } from '../../core/text/text.ts';
 import type { SheetDrawing } from '../model.ts';
 import { splitDrawings, withOldControls, withoutControls } from './old-controls.ts';
 
-const file = new Package(), context: ReadContext = { package: file, source: '/xl/drawings/vmlDrawing1.vml', media: new MediaReader(file) };
-const vmlOf = (shapes: string): XmlElement => parseXml(`<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+const file = new Package();
+const context: ReadContext = { package: file, source: '/xl/drawings/vmlDrawing1.vml', media: new MediaReader(file) };
+const vmlOf = (shapes: string): XmlElement =>
+  parseXml(`<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
   <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>${shapes}</xml>`);
-const box = (id: number, kind: string, inside: string, more = ''): string => `<v:shape id="_x0000_s${id}" type="#_x0000_t201" filled="f" stroked="f" style="position:absolute;width:75pt;height:15pt">${more}
+const box = (id: number, kind: string, inside: string, more = ''): string =>
+  `<v:shape id="_x0000_s${id}" type="#_x0000_t201" filled="f" stroked="f" style="position:absolute;width:75pt;height:15pt">${more}
   <x:ClientData ObjectType="${kind}"><x:SizeWithCells/><x:Anchor>1, 4, 2, 8, 3, 0, 4, 0</x:Anchor>${inside}</x:ClientData></v:shape>`;
-const CHECK = box(1025, 'Checkbox', '<x:FmlaMacro>Go</x:FmlaMacro><x:TextVAlign>Center</x:TextVAlign><x:Checked>1</x:Checked><x:FmlaLink>$D$4</x:FmlaLink><x:NoThreeD/>',
+const CHECK = box(1025, 'Checkbox',
+  '<x:FmlaMacro>Go</x:FmlaMacro><x:TextVAlign>Center</x:TextVAlign><x:Checked>1</x:Checked><x:FmlaLink>$D$4</x:FmlaLink><x:NoThreeD/>',
   '<v:textbox><div style="text-align:left"><font face="Tahoma" size="160" color="auto">Agree</font></div></v:textbox>');
 const NOTE = box(1026, 'Note', '<x:Row>1</x:Row><x:Column>1</x:Column>');
 
-const read = (vml: XmlElement, drawings: readonly SheetDrawing[] = []): SheetDrawing[] => withOldControls(drawings, vml, new Map(), context);
+const read = (vml: XmlElement, drawings: readonly SheetDrawing[] = []): SheetDrawing[] =>
+  withOldControls(drawings, vml, new Map(), context);
 const split = (drawings: readonly SheetDrawing[], vml?: XmlElement) => splitDrawings(drawings, vml, 1, {});
 
 describe('controls in VML', () => {
@@ -31,7 +36,10 @@ describe('controls in VML', () => {
   });
 
   test('are not there twice when they are DrawingML as well', () => {
-    const known: SheetDrawing = { anchor: { x: 0, y: 0, width: 1, height: 1 }, drawing: { type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' } };
+    const known: SheetDrawing = {
+      anchor: { x: 0, y: 0, width: 1, height: 1 },
+      drawing: { type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' },
+    };
     expect(read(vmlOf(CHECK), [known])).toEqual([known]);
   });
 
@@ -44,9 +52,17 @@ describe('controls in VML', () => {
   test('are written with their new place, text and settings', () => {
     const vml = vmlOf(CHECK), [item] = read(vml), { drawing } = item!;
     if (drawing.type !== 'shape') throw new Error('no shape');
-    const text = { blocks: [{ type: 'paragraph' as const, props: { align: 'left' as const }, content: [{ text: 'Do not', props: { bold: true, size: 10, font: { latin: 'Arial' } } }] }] };
+    const text = {
+      blocks: [
+        {
+          type: 'paragraph' as const, props: { align: 'left' as const },
+          content: [{ text: 'Do not', props: { bold: true, size: 10, font: { latin: 'Arial' } } }],
+        },
+      ],
+    };
     const changed: SheetDrawing = {
-      ...item!, anchor: { from: { cell: 'C1', dx: 0, dy: 0 }, to: { cell: 'D2', dx: 1.5, dy: 0 } }, drawing: { ...drawing, text }, control: item!.control!.replace('"Checked"', '"Mixed"'),
+      ...item!, anchor: { from: { cell: 'C1', dx: 0, dy: 0 }, to: { cell: 'D2', dx: 1.5, dy: 0 } }, drawing: { ...drawing, text },
+      control: item!.control!.replace('"Checked"', '"Mixed"'),
     };
     const { vml: written, moved } = split([changed], vml);
     expect(read(written!)).toEqual([changed]);
@@ -64,20 +80,24 @@ describe('controls in VML', () => {
   test('that were deleted leave the VML and the lists of the sheet', () => {
     const { vml, gone } = split([], vmlOf(CHECK));
     expect(vml).toBeUndefined();
-    const sheet = parseXml(`<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+    const sheet =
+      parseXml(`<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
       <mc:AlternateContent><mc:Choice Requires="x14"><x:controls><x:control shapeId="1025" name="a"/></x:controls></mc:Choice></mc:AlternateContent><x:oleObjects><x:oleObject shapeId="1027"/></x:oleObjects></x:worksheet>`);
     expect([...elements(withoutControls(sheet, gone, new Map()))].map(({ name }) => name)).toEqual(['x:oleObjects']);
   });
 
   test('that moved are said to be there in the lists of the sheet too', () => {
-    const sheet = parseXml(`<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:controls><x:control shapeId="1025"><x:controlPr><x:anchor moveWithCells="1"/></x:controlPr></x:control></x:controls></x:worksheet>`);
+    const sheet =
+      parseXml(`<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:controls><x:control shapeId="1025"><x:controlPr><x:anchor moveWithCells="1"/></x:controlPr></x:control></x:controls></x:worksheet>`);
     const place = { from: { cell: 'C2', dx: 0, dy: 0 }, to: { cell: 'D9', dx: 0, dy: 0 } };
-    expect(serialize(withoutControls(sheet, new Set(), new Map([['1025', place]])))).toContain('<x:anchor moveWithCells="1"><x:from><xdr:col>2</xdr:col>');
+    expect(serialize(withoutControls(sheet, new Set(), new Map([['1025', place]]))))
+      .toContain('<x:anchor moveWithCells="1"><x:from><xdr:col>2</xdr:col>');
   });
 });
 
 test('the picture of an embedded object is the one in the VML', () => {
   file.set('/xl/media/image1.png', 'image/png', new Uint8Array(9));
-  const vml = vmlOf(box(1030, 'Pict', '', `<v:imagedata o:relid="${file.relate(context.source, 'image', '/xl/media/image1.png')}"/>`));
+  const vml = vmlOf(box(1030, 'Pict', '',
+    `<v:imagedata o:relid="${file.relate(context.source, 'image', '/xl/media/image1.png')}"/>`));
   expect(read(vml)).toMatchObject([{ drawing: { type: 'shape', hidden: true }, image: { type: 'image', media: 'image1.png' } }]);
 });

@@ -5,14 +5,20 @@ import type { CellBorder, CellFill, CellFormat } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
 import { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import {
-  AUTO_COLOR, colorOf, HORIZONTAL, INDEXED, LINES, PATTERNS, RGB, readGradient, readRotation, readTint, READING_ORDER, rgbValue, rotationCode, SCRIPTS, THEMED,
+  AUTO_COLOR, colorOf, HORIZONTAL, INDEXED, LINES, PATTERNS, RGB, readGradient, readRotation, readTint, READING_ORDER, rgbValue,
+  rotationCode, SCRIPTS, THEMED,
   themeIndex, tintOf, underlineCode, underlineOf, VERTICAL, writeGradient, type GradientParts,
 } from './look.ts';
 
-const PATTERN = 0, FRONT = 1, BACK = 2, GRADIENT = 3, STOP = 4, TEXT_COLOR = 5, UP = 0x0d, DOWN = 0x0e, HORIZONTALLY = 0x0f, VERTICALLY = 0x10, ROTATION = 0x11,
-  INDENT = 0x12, ORDER = 0x13, WRAP = 0x14, JUSTIFY_LAST = 0x15, SHRINK = 0x16, NAME = 0x18, WEIGHT = 0x19, UNDERLINE = 0x1a, SCRIPT = 0x1b, ITALIC = 0x1c, STRIKE = 0x1d,
-  OUTLINE = 0x1e, SHADOW = 0x1f, CHARSET = 0x22, FAMILY = 0x23, SIZE = 0x24, SCHEME = 0x25, CODE = 0x26, NUMBER = 0x29, LOCKED = 0x2b, HIDDEN = 0x2c;
-const SIDES = { 6: 'top', 7: 'bottom', 8: 'left', 9: 'right', 0x0a: 'diagonal', 0x0b: 'insideVertical', 0x0c: 'insideHorizontal' } as const;
+const PATTERN = 0, FRONT = 1, BACK = 2, GRADIENT = 3, STOP = 4, TEXT_COLOR = 5, UP = 0x0d, DOWN = 0x0e, HORIZONTALLY = 0x0f;
+const VERTICALLY = 0x10, ROTATION = 0x11,
+  INDENT = 0x12, ORDER = 0x13, WRAP = 0x14, JUSTIFY_LAST = 0x15, SHRINK = 0x16, NAME = 0x18, WEIGHT = 0x19, UNDERLINE = 0x1a;
+const SCRIPT = 0x1b, ITALIC = 0x1c, STRIKE = 0x1d,
+  OUTLINE = 0x1e, SHADOW = 0x1f, CHARSET = 0x22, FAMILY = 0x23, SIZE = 0x24, SCHEME = 0x25, CODE = 0x26, NUMBER = 0x29;
+const LOCKED = 0x2b, HIDDEN = 0x2c;
+const SIDES = {
+  6: 'top', 7: 'bottom', 8: 'left', 9: 'right', 0x0a: 'diagonal', 0x0b: 'insideVertical', 0x0c: 'insideHorizontal',
+} as const;
 const SCHEMES = [undefined, 'major', 'minor'] as const;
 
 // XFPropColor: 8 bytes.
@@ -22,7 +28,8 @@ export function readPropertyColor(reader: Reader): Color | undefined {
 }
 
 export function writePropertyColor(out: Writer, color: Color): Writer {
-  const [kind, index, rgb] = 'theme' in color ? [THEMED, themeIndex(color.theme), 0] : 'indexed' in color ? [INDEXED, color.indexed, 0]
+  const [kind, index, rgb] = 'theme' in color ? [THEMED, themeIndex(color.theme), 0] : 'indexed' in color
+    ? [INDEXED, color.indexed, 0]
     : 'rgb' in color ? [RGB, 0xff, rgbValue(color.rgb)] : [AUTO_COLOR, 0, 0];
   return out.u8((kind << 1) | 1).u8(index).u16(Math.round(tintOf(color) * 32767) & 0xffff).u32((rgb | 0xff000000) >>> 0);
 }
@@ -81,7 +88,8 @@ export function readProperties(reader: Reader, text: (reader: Reader) => string)
     [HIDDEN]: (value) => { format.formulaHidden = value.u8() !== 0; },
   };
   for (let count = reader.skip(2).u16(); count > 0 && reader.left >= 4; count--) {
-    const type = reader.u16(), value = reader.sub(Math.min(Math.max(reader.u16() - 4, 0), reader.left)), side = SIDES[type as keyof typeof SIDES];
+    const type = reader.u16(), value = reader.sub(Math.min(Math.max(reader.u16() - 4, 0), reader.left));
+    const side = SIDES[type as keyof typeof SIDES];
     if (side) {
       const color = readPropertyColor(value), style = LINES[value.u16()] ?? 'none';
       borders({ [side]: { style, ...(style !== 'none' && color && { color }) } });
@@ -98,7 +106,9 @@ export function differentialFill(pattern: string | undefined, front: Color | und
   return { type: 'pattern', pattern: type, ...(color && { color }), ...(background && { background }) };
 }
 
-export function writeFormatProperties(out: Writer, format: CellFormat, text: (out: Writer, value: string, isCode: boolean) => unknown): Writer {
+export function writeFormatProperties(
+  out: Writer, format: CellFormat, text: (out: Writer, value: string, isCode: boolean) => unknown,
+): Writer {
   const { font, fill, borders, align, number, locked, formulaHidden } = format;
   const start = out.length;
   let count = 0;
@@ -109,10 +119,17 @@ export function writeFormatProperties(out: Writer, format: CellFormat, text: (ou
     out.setU16(at + 2, out.length - at);
     count++;
   };
-  const byte = (type: number, value: number | boolean | undefined): void => { if (value !== undefined) property(type, () => out.u8(Number(value))); };
-  const word = (type: number, value: number | undefined): void => { if (value !== undefined) property(type, () => out.u16(value)); };
-  const color = (type: number, value: Color | undefined): void => { if (value) property(type, () => writePropertyColor(out, value)); };
-  const place = (list: readonly (string | undefined)[], value: string | undefined): number | undefined => (value === undefined ? undefined : Math.max(0, list.indexOf(value)));
+  const byte = (type: number, value: number | boolean | undefined): void => {
+    if (value !== undefined) property(type, () => out.u8(Number(value)));
+  };
+  const word = (type: number, value: number | undefined): void => {
+    if (value !== undefined) property(type, () => out.u16(value));
+  };
+  const color = (type: number, value: Color | undefined): void => {
+    if (value) property(type, () => writePropertyColor(out, value));
+  };
+  const place = (list: readonly (string | undefined)[], value: string | undefined): number | undefined =>
+    (value === undefined ? undefined : Math.max(0, list.indexOf(value)));
 
   if (fill?.type === 'gradient') {
     property(GRADIENT, () => writeGradient(out, fill));
@@ -126,7 +143,10 @@ export function writeFormatProperties(out: Writer, format: CellFormat, text: (ou
   color(TEXT_COLOR, font?.color);
   for (const [type, side] of Object.entries(SIDES)) {
     const line: CellBorder | undefined = borders?.[side];
-    if (line) property(Number(type), () => writePropertyColor(out, line.color ?? { auto: true }).u16(Math.max(0, LINES.indexOf(line.style))));
+    if (line) {
+      property(Number(type),
+        () => writePropertyColor(out, line.color ?? { auto: true }).u16(Math.max(0, LINES.indexOf(line.style))));
+    }
   }
   byte(UP, borders?.diagonalUp);
   byte(DOWN, borders?.diagonalDown);

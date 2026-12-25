@@ -16,40 +16,55 @@ export type SheetDraft = Draft<Omit<Sheet, 'view' | 'page' | 'id' | 'name'>> & {
 };
 
 // What Window2 says of the sheet, bit by bit.
-const FORMULAS = 1, GRID = 2, HEADINGS = 4, FROZEN = 8, ZEROS = 0x10, OWN_GRID_COLOR = 0x20, RTL = 0x40, SELECTED = 0x200, BREAKS = 0x800;
+const FORMULAS = 1, GRID = 2, HEADINGS = 4, FROZEN = 8, ZEROS = 0x10, OWN_GRID_COLOR = 0x20, RTL = 0x40, SELECTED = 0x200;
+const BREAKS = 0x800;
 
 // What a protected sheet still allows, by the bits of EnhancedProtection. The first two and the selections are allowed
 // or not without it, too.
 export const ALLOWED = [
-  'objects', 'scenarios', 'formatCells', 'formatColumns', 'formatRows', 'insertColumns', 'insertRows', 'insertHyperlinks', 'deleteColumns', 'deleteRows',
+  'objects', 'scenarios', 'formatCells', 'formatColumns', 'formatRows', 'insertColumns', 'insertRows', 'insertHyperlinks',
+  'deleteColumns', 'deleteRows',
   'selectLockedCells', 'sort', 'autoFilter', 'pivotTables', 'selectUnlockedCells',
 ] as const;
 
 // Which checks of formulas are off, by the bits of FFErrorCheck.
-export const IGNORED = ['evalError', 'emptyCellReference', 'numberStoredAsText', 'formulaRange', 'formula', 'twoDigitTextYear', 'unlockedFormula', 'listDataValidation', 'calculatedColumn'] as const;
+export const IGNORED = [
+  'evalError', 'emptyCellReference', 'numberStoredAsText', 'formulaRange', 'formula', 'twoDigitTextYear', 'unlockedFormula',
+  'listDataValidation', 'calculatedColumn',
+] as const;
 const USUAL_WIDTH = 8;                     // of columns, in digits
 const PROTECTION = 2, IGNORED_ERRORS = 3;  // kinds of shared features
 
 export const readRanges = (reader: Reader, count = reader.u16()): string => {
   const ranges = [];
-  for (; count > 0 && reader.left >= 8; count--) ranges.push({ top: reader.u16(), bottom: reader.u16(), left: reader.u16() & 0xff, right: reader.u16() & 0xff });
+  for (; count > 0 && reader.left >= 8; count--) {
+    ranges.push({ top: reader.u16(), bottom: reader.u16(), left: reader.u16() & 0xff, right: reader.u16() & 0xff });
+  }
   return rangesName(ranges.map(toEdges));
 };
 
 // What went to the edges of the sheet goes to the edges it has now.
-export const toEdges = (range: { top: number; left: number; bottom: number; right: number }): { top: number; left: number; bottom: number; right: number } => ({
-  ...range, ...(range.top === 0 && range.bottom === 0xffff && { bottom: 0xfffff }), ...(range.left === 0 && range.right === 0xff && { right: 0x3fff }),
+export const toEdges = (range: { top: number; left: number; bottom: number; right: number }): {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number
+} => ({
+  ...range, ...(range.top === 0 && range.bottom === 0xffff && { bottom: 0xfffff }),
+  ...(range.left === 0 && range.right === 0xff && { right: 0x3fff }),
 });
 
 export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { readonly end: () => void } {
   const { view } = sheet, { biff } = context;
   let isProtected = false, objects = true, scenarios = true, enhanced: number | undefined, verifier = 0, activePane = 3;
-  let isFrozen = false, pane: { x: number; y: number; top: number; left: number } | undefined, breaksZoom = 0, normalZoom = 0, zoom = 0, pageZoom = 0;
+  let isFrozen = false, pane: { x: number; y: number; top: number; left: number } | undefined, breaksZoom = 0, normalZoom = 0;
+  let zoom = 0, pageZoom = 0;
   const selections = new Map<number, { active: string; ranges: string[] }>();
   // Only what is not as usual.
   const show = (flags: number, reader: Reader): void => {
     isFrozen = (flags & FROZEN) !== 0;
-    Object.assign(view, flags & FORMULAS && { formulas: true }, !(flags & GRID) && { gridLines: false }, !(flags & HEADINGS) && { headings: false },
+    Object.assign(view, flags & FORMULAS && { formulas: true }, !(flags & GRID) && { gridLines: false },
+      !(flags & HEADINGS) && { headings: false },
       !(flags & ZEROS) && { zeros: false }, flags & RTL && { rtl: true });
     const topLeft = cellName(reader.u16(), reader.u16() & 0xff);
     if (topLeft !== 'A1') view.topLeft = topLeft;
@@ -109,7 +124,10 @@ export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       const kind = reader.skip(12).u16(), count = reader.skip(5).u16(), ranges = readRanges(reader.skip(6), count);
       if (kind === PROTECTION) {
         const verifier = reader.skip(4).u32(), name = context.text.long(reader);
-        sheet.protectedRanges = [...sheet.protectedRanges ?? [], { name, ranges, ...(verifier && keepText(xml('x:protectedRange', { password: hex(verifier) }))) }];
+        sheet.protectedRanges = [
+          ...sheet.protectedRanges ?? [],
+          { name, ranges, ...(verifier && keepText(xml('x:protectedRange', { password: hex(verifier) }))) },
+        ];
       } else if (kind === IGNORED_ERRORS) {
         const bits = reader.u32();
         sheet.ignoredErrors = [...sheet.ignoredErrors ?? [], { ranges, kinds: IGNORED.filter((_, bit) => bits & (1 << bit)) }];
@@ -155,7 +173,8 @@ export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { 
       }
       if (isProtected) {
         const bits = enhanced ?? 0x4400;       // without a word on it: cells can be selected
-        const allowed = ALLOWED.filter((name, bit) => (name === 'objects' ? objects : name === 'scenarios' ? scenarios : bits & (1 << bit)));
+        const allowed = ALLOWED.filter((name, bit) =>
+          (name === 'objects' ? objects : name === 'scenarios' ? scenarios : bits & (1 << bit)));
         sheet.protection = { allowed, ...(verifier && keepText(xml('x:sheetProtection', { password: hex(verifier) }))) };
       }
     },

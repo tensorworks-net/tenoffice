@@ -3,7 +3,7 @@ import type { Drawing, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
-import { behind, frameOf, onLayout, onMaster, paragraphOf, resolveDrawing, sheetOf, sheetOfLayout, sheetOfNotes, stylesOf } from './index.ts';
+import { bodyOf, behind, frameOf, onLayout, onMaster, paragraphOf, resolveDrawing, sheetOf, sheetOfLayout, sheetOfNotes, stylesOf } from './index.ts';
 
 const blank = createPresentation();
 const layoutNamed = (name: string): string => Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === name)!;
@@ -19,6 +19,21 @@ test('placeholders find theirs on the layout by index, titles and footers by kin
   expect(named(onLayout({ type: 'centeredTitle', index: 9 }, shapes))).toBe('Title 1');
   expect(named(onLayout({ type: 'date', index: 2 }, shapes))).toBe('Date Placeholder 6');
   expect(onLayout({ type: 'object', index: 40 }, shapes)).toBeUndefined();
+});
+
+test('a placeholder that says nothing about itself takes after the title', () => { // formatting-bullet-indent.pptx
+  const shape = holder({ type: 'object' }), sheet = sheetOf(blank, slideOn('Title and Content', shape));
+  expect(paragraphOf(shape, {}, sheet).character).toMatchObject({ size: 44 });
+  expect(frameOf(shape, sheet)).toEqual(frameOf(holder({ type: 'title' }), sheet));
+});
+
+test('a title is in the middle of its box if there is none on the master', () => { // bnc584721_1_2.pptx
+  const title = holder({ type: 'title' }), [id] = blank.masterOrder, master = blank.masters[id!]!, anchorOn = (shapes: readonly Drawing[]) => {
+    const presentation: Presentation = { ...blank, masters: { [id!]: { ...master, shapes } } };
+    return bodyOf(title, sheetOf(presentation, slideOn('Title and Content', title))).anchor;
+  };
+  expect(anchorOn([])).toBe('center');
+  expect(anchorOn(master.shapes.map((shape) => ({ ...shape, body: {} }) as Shape))).toBeUndefined();
 });
 
 test('on the master there is one of each kind', () => {

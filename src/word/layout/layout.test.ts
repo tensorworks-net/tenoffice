@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../../core/text/text.ts';
-import type { WordDocument } from '../model.ts';
+import type { MathEmbed, WordDocument } from '../model.ts';
 import type { WordLayout } from './layout.ts';
 import { selectionRects } from './positions.ts';
 import { bodiesOf, lay, linesOf, wordDocument, type Parts } from './testing.ts';
@@ -131,7 +131,8 @@ test('fields that number their paragraphs show it, though the document has no re
 
 // ---- equations ----
 
-const equation = (letters: string, display?: string, props = {}) => embedded({ type: 'math', omml: `<m:oMath><m:r><m:t>${letters}</m:t></m:r></m:oMath>`, ...(display && { display }) }, props);
+const equation = (letters: string, display?: string, props = {}) => embedded({ type: 'math',
+  omml: `<m:oMath><m:r><m:t>${letters}</m:t></m:r></m:oMath>`, ...(display && { display }) } as MathEmbed, props);
 const first = (blocks: Block[], options = {}) => bodiesOf(lay(wordDocument(blocks), options))[0];
 
 test('without what it takes to set equations there are their letters', () => {
@@ -148,10 +149,11 @@ test('a long one goes on in the next line, and on the next page', () => {
   expect(bodiesOf(layout).flat().every((line) => line.startsWith('10,'))).toBe(true);
 });
 test('what was deleted from one is not there without the marks', () => {
-  const omml = '<m:oMath><m:r><w:del w:author="A"><m:t>aaaa</m:t></w:del></m:r><m:r><m:t>b</m:t></m:r></m:oMath>', deleted = embedded({ type: 'math', omml });
-  const width = (markup: 'all' | 'none') => {
+  const omml = '<m:oMath><m:r><w:del w:author="A"><m:t>aaaa</m:t></w:del></m:r><m:r><m:t>b</m:t></m:r></m:oMath>',
+    deleted = embedded({ type: 'math', omml } as MathEmbed);
+  const width = (markup: 'all' | 'final') => {
     const layout = lay(wordDocument([paragraph([deleted, run('x')])]), { equations: setEquations, markup });
     return selectionRects(layout, ['body'], 0, 1)[0]!.rects[0]!.width;
   };
-  expect([width('all'), width('none')].map(Math.round)).toEqual([25, 5]);
+  expect([width('all'), width('final')].map(Math.round)).toEqual([25, 5]);
 });

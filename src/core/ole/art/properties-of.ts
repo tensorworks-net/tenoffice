@@ -183,7 +183,7 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
       const media = host.pictures.add(fill.media);
       return media === undefined ? { fFilled: false } : {
         fFilled: true, fillType: fill.tile ? TEXTURE : PICTURE_FILL, fillBlip: media, ...(fill.opacity !== undefined && { fillOpacity: fill.opacity }),
-        ...(fill.rotateWithShape !== undefined && { fillShape: fill.rotateWithShape }),
+        fUseShapeAnchor: fill.rotateWithShape ?? true,
       };
     }
     case 'gradient': {
@@ -198,7 +198,7 @@ export function fillOf(fill: Fill, host: Host): ArtProps {
         ...(fill.path
           ? { fillType: fill.path === 'shape' ? SHADE_SHAPE : SHADE_CENTER, fillToLeft: left, fillToTop: top, fillToRight: 1 - right, fillToBottom: 1 - bottom }
           : { fillType: fill.scaled ? SHADE_SCALE : SHADE, fillAngle: (((90 - (fill.angle ?? 0)) % 360) + 360) % 360 }),
-        ...(fill.rotateWithShape !== undefined && { fillShape: fill.rotateWithShape }),
+        fUseShapeAnchor: fill.rotateWithShape ?? true,
       };
     }
   }

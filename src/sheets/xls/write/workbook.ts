@@ -39,14 +39,21 @@ export function writeWorkbook(workbook: Workbook, { password, onWarning }: Write
   });
   if (lock && Object.values(workbook.kept?.parts ?? {}).some(({ type }) => type === MACROS)) losses.add('macros');
   if (onWarning) losses.tell(onWarning);
-  const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher) : writeOleProperties(workbook.properties);
-  return writeCfb({ clsid: EXCEL, entries: [['Workbook', lock ? sealWorkbook(stream, lock.cipher) : stream], ...embedded, ...storages, ...properties] });
+  const properties = lock ? writeHiddenProperties(workbook.properties, HIDDEN_PROPERTIES, lock.cipher)
+    : writeOleProperties(workbook.properties);
+  return writeCfb({
+    clsid: EXCEL,
+    entries: [['Workbook', lock ? sealWorkbook(stream, lock.cipher) : stream], ...embedded, ...storages, ...properties],
+  });
 }
 
 // `encryption` says how the stream is going to be encrypted.
-function writeStream(workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, embed: SheetTarget['embed']): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
+function writeStream(
+  workbook: Workbook, losses: Losses, encryption: Uint8Array | undefined, embed: SheetTarget['embed'],
+): { readonly stream: Uint8Array; readonly storages: CfbSource['entries'] } {
   const { sheets, activeSheet = 0, calculation, protection } = workbook;
-  const palette = new Palette(workbook), styles = new StyleTable(workbook, palette, losses), strings = new StringTable(), links = new LinkTable(workbook, sheets, losses);
+  const palette = new Palette(workbook), styles = new StyleTable(workbook, palette, losses), strings = new StringTable();
+  const links = new LinkTable(workbook, sheets, losses);
   const tables = new Map<SheetTable, number>();
   for (const table of sheets.flatMap(({ tables = [] }) => tables)) tables.set(table, tables.size + 1);
   const body = new RecordWriter(), places: SheetTarget['places'] = [], starts: number[] = [];
@@ -54,7 +61,8 @@ function writeStream(workbook: Workbook, losses: Losses, encryption: Uint8Array 
   const kept = new Kept(workbook, (code) => styles.code(code)), headerPictures = new HeaderPictureWriter(workbook.media);
   const target: SheetTarget = {
     records: body, styles, strings, links, losses, palette, workbook, places, tableNumber: (table) => tables.get(table) ?? 0,
-    art: { pictures, numbers }, kept, headerPictures, embed, chart: (chart, frame, sheet) => writeChartStream(target, chart, frame, sheet),
+    art: { pictures, numbers }, kept, headerPictures, embed,
+    chart: (chart, frame, sheet) => writeChartStream(target, chart, frame, sheet),
   };
   sheets.forEach((sheet, i) => {
     starts.push(body.out.length);
@@ -91,7 +99,9 @@ function writeStream(workbook: Workbook, losses: Losses, encryption: Uint8Array 
   records.value(RECORD.Password, 0);
   records.value(RECORD.Prot4Rev, 0);
   records.value(RECORD.Prot4RevPass, 0);
-  records.record(RECORD.Window1, (out) => out.u16(0).u16(0).u16(0x5dc0).u16(0x32a0).u16(0x38).u16(activeSheet).u16(0).u16(Math.max(1, sheets.filter(({ view }) => view?.selected).length)).u16(600));
+  records.record(RECORD.Window1,
+    (out) => out.u16(0).u16(0).u16(0x5dc0).u16(0x32a0).u16(0x38).u16(activeSheet).u16(0).u16(Math.max(1,
+      sheets.filter(({ view }) => view?.selected).length)).u16(600));
   records.value(RECORD.Backup, 0);
   records.value(RECORD.HideObj, 0);
   records.value(RECORD.Date1904, calculation.date1904 ? 1 : 0);
@@ -105,7 +115,9 @@ function writeStream(workbook: Workbook, losses: Losses, encryption: Uint8Array 
   records.value(RECORD.UsesELFs, 0);
   const sheetPlaces = sheets.map(({ name, state = 'visible', type = 'worksheet' }) => {
     const at = out.length + 4;
-    records.record(RECORD.BoundSheet, (out) => writeShort(out.u32(0).u8(STATES.indexOf(state)).u8(type === 'chartsheet' ? 2 : type === 'macro' ? 1 : 0), name.slice(0, 31)));
+    records.record(RECORD.BoundSheet,
+      (out) => writeShort(out.u32(0).u8(STATES.indexOf(state)).u8(type === 'chartsheet' ? 2 : type === 'macro' ? 1 : 0),
+        name.slice(0, 31)));
     return at;
   });
   if (calculation.fullOnLoad) future(records, RECORD.ForceFullCalculation, (out) => out.u32(1));

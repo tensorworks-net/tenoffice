@@ -118,11 +118,16 @@ function numberOfShape(id: string, { shapes }: Context): number {
   return known ?? ([...shapes.values()].includes(own) ? 0 : own);
 }
 
+const NO_SOUND = 0;
+
 // `whole` is what a target is that has no parts: a shape, or one that is played.
 function writeTarget(target: TimeTarget, context: Context, whole: number = TARGET.shape): Uint8Array {
   const { shape, background, paragraphs, characters, part, sound } = target, ends = context.texts.get(shape ?? '') ?? [];
   const visual = (type: number, of: number, id: number, first = -1, last = -1) => writeContainer(TM.Target, [writeRecord(T.VisualShape, bytes('i4', type, of, id, first, last))]);
-  if (sound?.media !== undefined) return visual(TARGET.audio, OF_SOUND, context.sound(sound.media, sound.name));
+  if (sound) {
+    if (sound.media === undefined) context.warn({ message: 'A sound of an animation was left out: a .ppt file has no place for one that is somewhere else' });
+    return visual(TARGET.audio, OF_SOUND, sound.media === undefined ? NO_SOUND : context.sound(sound.media, sound.name));
+  }
   const id = shape === undefined ? undefined : numberOfShape(shape, context);
   if (id === undefined) return writeContainer(TM.Target, [writeRecord(T.VisualPage, bytes('u4', 1))]);
   if (background) return visual(TARGET.background, OF_SHAPE, id);

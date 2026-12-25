@@ -11,17 +11,22 @@ export interface Phonetics {
   readonly runs: readonly (readonly [first: number, over: number, count: number])[]; // what begins where, over which characters
 }
 
-const TYPES = ['halfwidthKatakana', 'fullwidthKatakana', 'Hiragana', 'noConversion'], ALIGNMENTS = ['noControl', 'left', 'center', 'distributed'];
+const TYPES = ['halfwidthKatakana', 'fullwidthKatakana', 'Hiragana', 'noConversion'];
+const ALIGNMENTS = ['noControl', 'left', 'center', 'distributed'];
 
 export function readPhonetics(reader: Reader): Phonetics {
   const flags = reader.skip(6).u16(), count = reader.u16(), length = reader.skip(2).u16(), text = reader.utf16(length);
   return { type: flags & 3, align: (flags >> 2) & 3, text, runs: readPhoneticRuns(reader, count) };
 }
-export const readPhoneticRuns = (reader: Reader, count: number): Phonetics['runs'] => Array.from({ length: Math.min(count, reader.left / 6) }, () => [reader.u16(), reader.u16(), reader.u16()]);
+export const readPhoneticRuns = (reader: Reader, count: number): Phonetics['runs'] =>
+  Array.from({ length: Math.min(count, reader.left / 6) }, () => [reader.u16(), reader.u16(), reader.u16()]);
 
 export const phoneticXml = ({ type, align, text, runs }: Phonetics): string => [
-  ...(text ? runs.length ? runs : [[0, 0, 0] as const] : []).map(([first, over, count], i, all) => xml('x:rPh', { sb: over, eb: over + count }, xml('x:t', null, text.slice(first, all[i + 1]?.[0])))),
-  xml('x:phoneticPr', { fontId: 0, ...(type !== 1 && { type: TYPES[type] }), ...(align !== 1 && { alignment: ALIGNMENTS[align] }) }),
+  ...(text ? runs.length ? runs : [[0, 0, 0] as const] : []).map(([first, over, count], i, all) =>
+    xml('x:rPh', { sb: over, eb: over + count }, xml('x:t', null, text.slice(first, all[i + 1]?.[0])))),
+  xml('x:phoneticPr', {
+    fontId: 0, ...(type !== 1 && { type: TYPES[type] }), ...(align !== 1 && { alignment: ALIGNMENTS[align] }),
+  }),
 ].map(serialize).join('');
 
 export function phoneticsOf(extra: string | undefined): Phonetics | undefined {
@@ -42,6 +47,7 @@ export function phoneticsOf(extra: string | undefined): Phonetics | undefined {
 }
 
 export function writePhonetics(out: Writer, { type, align, text, runs }: Phonetics): void {
-  out.u16(1).u16(10 + text.length * 2 + runs.length * 6).u16(0).u16(type | (align << 2)).u16(runs.length).u16(text.length).u16(text.length).utf16(text);
+  out.u16(1).u16(10 + text.length * 2 + runs.length * 6).u16(0).u16(type | (align << 2)).u16(runs.length).u16(text.length)
+    .u16(text.length).utf16(text);
   for (const run of runs) for (const number of run) out.u16(number);
 }

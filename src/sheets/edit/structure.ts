@@ -16,8 +16,8 @@ import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-c
 // cells would be pushed over the end of the sheet, or into an array formula.
 export function insertLines(workbook: Workbook, selection: SheetSelection, axis: Axis): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges), { used } = sheet.grid;
-  const count = lines.reduce((sum, [first, last]) => sum + last - first + 1, 0);
-  if (used && (axis === 'rows' ? used.bottom : used.right) + count >= limitOf(axis)) return nothing(selection);
+  const count = lines.reduce((sum, [first, last]) => sum + last - first + 1, 0), end = axis === 'rows' ? used?.bottom : used?.right;
+  if ((end ?? 0) + count >= limitOf(axis)) return nothing(selection);
   if (arraysIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
     return nothing(selection);
   }

@@ -14,7 +14,7 @@ import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/
 import type { Comment, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
 import type { OdtInput, OdtShared } from './context.ts';
-import { readFonts } from './fonts.ts';
+import { readFonts } from '../../core/odf/fonts.ts';
 import { sequenceMark } from './fields.ts';
 import { ListBook } from './lists.ts';
 import { readNoteProps, type NoteKind } from './notes.ts';

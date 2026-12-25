@@ -49,12 +49,18 @@ interface Piece extends Stretch {
   readonly isNew: boolean;
 }
 
-// `read` is asked what to make of the areas that a place is in.
+// What an application would have to stand still for: some seconds' work. A slide full of ovals that overlap is far below it.
+const MOST_CURVES = 20_000, MOST_PIECES = 250_000, MOST_PAIRS = 40_000_000;
+export class TooMuch extends Error {}
+
+// `read` is asked what to make of the areas that a place is in. Throws `TooMuch` rather than go on for minutes.
 export function arrange<T>(curves: readonly OutlineCurve[], outlines: readonly Outline[], read: (inside: ReadonlySet<number>) => T): Arrangement<T> {
-  const points = new Points(curves);
+  if (curves.length > MOST_CURVES) throw new TooMuch();
+  const points = new Points(curves), spent = { pairs: 0 };
   let pieces = polylines(curves, points);
   for (let round = 0; round < 40; round++) {
-    const cuts = cutsOf(pieces, curves, points);
+    if (pieces.length > MOST_PIECES) throw new TooMuch();
+    const cuts = cutsOf(pieces, curves, points, spent);
     if (!cuts.size) break;
     pieces = pieces.flatMap((piece, i): Piece[] => {
       const own = cuts.get(i);
@@ -190,7 +196,7 @@ function divided(piece: Piece, cuts: Cut[]): Piece[] {
 }
 
 // Which edges have to be cut and where, because another crosses them or ends on them.
-function cutsOf(pieces: readonly Piece[], curves: readonly OutlineCurve[], points: Points): Map<number, Cut[]> {
+function cutsOf(pieces: readonly Piece[], curves: readonly OutlineCurve[], points: Points, spent: { pairs: number }): Map<number, Cut[]> {
   const { x, y, near } = points, cuts = new Map<number, Cut[]>();
   const cut = (piece: number, point: number, share: number): void => {
     const known = cuts.get(piece);
@@ -233,6 +239,7 @@ function cutsOf(pieces: readonly Piece[], curves: readonly OutlineCurve[], point
       if (top[i]! <= bottom[j]! && top[j]! <= bottom[i]! && (pieces[i]!.isNew || pieces[j]!.isNew)) cross(i, j);
     }
     open.length = kept;
+    if ((spent.pairs += kept) > MOST_PAIRS) throw new TooMuch();
     open.push(i);
   }
   return cuts;

@@ -4,6 +4,7 @@ import type { ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
+import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -83,11 +84,11 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   };
 
   function textOf(drawing: Drawing): WrittenText | undefined {
-    if (drawing.type !== 'shape' || (drawing.placeholder ? !drawing.text && drawing.placeholder.type === 'slideImage' : isEmpty(drawing.text)) || isWordArt(drawing)) return undefined;
+    if (drawing.type !== 'shape' || (drawing.placeholder ? !drawing.text && drawing.placeholder.type === 'slideImage' : isEmpty(drawing.text) && !(drawing.text && drawing.listStyle)) || isWordArt(drawing)) return undefined;
     const of = kindOf(drawing.placeholder, page), font = resolveDrawing(drawing, sheet).style?.font;
     const cell = cells.get(drawing), defaults = cell ?? (font ? { ...fontOf(font.role), ...(font.color && { color: font.color }) } : {});
     const written = writeText(drawing.text ?? richText(), {
-      kind: of, theme, colors, fonts: deck.fonts, bullet: deck.bullet, link: (link) => deck.objects.action(link), base: (level) => page.base(of, level), own: drawing.listStyle,
+      kind: of, theme, colors, fonts: deck.fonts, bullet: deck.bullet, link: (link) => deck.objects.action(link), base: (level) => page.base(of, level), own: drawing.listStyle, language: cascadeCharacter([sheet.presentation.defaultText], 0).language,
       styles: cell ? stylesOf(TABLE, sheet, defaults) : stylesOf(drawing, sheet, defaults), pattern: onMaster && (of === TEXT.title || of === TEXT.body || of === TEXT.notes),
     });
     texts.set(drawing.id, written.ends);

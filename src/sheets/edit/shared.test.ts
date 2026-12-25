@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Op } from '../../core/document/op.ts';
+import { formatOf, internFormat } from '../format.ts';
 import type { GridEdit } from '../grid.ts';
 import type { Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
@@ -252,6 +253,13 @@ test('pictures and notes that keep their size do so when rows come in below thei
   expect(places(sync(ann!, bob!))).toEqual(['A3:C8', 'A3:C6', 'A2:C5', 'B3:C6']);
   bob!.commit([edit({ delete: 'rows', at: 3, count: 1 })]);
   expect(places(sync(ann!, bob!))).toEqual(['A3:C8', 'A3:C5', 'A2:C5', 'B3:C6']);
+});
+
+test('an empty cell that does not look like its column stays so, whichever way that is said', () => {
+  const bold = internFormat({ font: { bold: true } }), [ann, bob] = people(workbook([sheet('S')]));
+  ann!.commit([edit({ columns: { format: bold }, at: 0, count: 1 }), edit({ cells: [[1, 0, { format: {} }]] })]);
+  const { grid } = sync(ann!, bob!).sheets[0]!;
+  expect([formatOf({ grid }, 0, 0), formatOf({ grid }, 1, 0)?.font]).toEqual([bold, undefined]);
 });
 
 test('whole columns stay whole, and what only ends at the edge does not become whole', () => {

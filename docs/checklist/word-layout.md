@@ -31,7 +31,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none; punctuation that closes up (`characterSpacingControl`)
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
-- [x] Heights of lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
+- [x] Heights of plain lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
+- [~] Heights of lines with a multiple (1.08, 1.15) are not rounded either, though Word seems to do something there. Five ways of rounding to twips were tried on 322 files: the three best put two or three files right and one wrong, and changed nothing in 25 others that Word 365 wrote. What Word does is not known; it is less than 0.05 points a line
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks

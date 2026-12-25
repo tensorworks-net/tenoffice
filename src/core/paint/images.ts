@@ -2,10 +2,7 @@
 // imagesIn(scene), { fonts })`.
 import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
-import { toDisplayable } from '../image/displayable.ts';
-import { ascii, isJpeg, segments } from '../image/jpeg.ts';
-import { withSvgSize } from '../image/sniff.ts';
-import { concat } from '../package/bytes.ts';
+import { memory, numberOf } from './memory.ts';
 import type { Paint, Scene } from './scene.ts';
 
 export type Images = ReadonlyMap<string, LoadedImage>;
@@ -38,49 +35,30 @@ export interface LoadOptions {
 }
 export type DecodeImage = (data: Uint8Array, type: string) => Promise<LoadedImage['source']>;
 
-// Those that are missing or cannot be shown are left out. The pictures inside of metafiles come along.
+export interface Loaded extends LoadedImage { readonly inside?: Images } // the pictures that a metafile shows
+
+const known = memory<Promise<Loaded | undefined>>(1 << 26); // 256 MB
+
+// Those that are missing or cannot be shown are left out. The pictures inside of metafiles come along. What was loaded
+// lately is there at once and is the same object as before, so this may be called for every painting.
 export async function loadImages(media: Readonly<Record<string, Media>>, ids: Iterable<string>, options: LoadOptions = {}): Promise<Images> {
   const images = new Map<string, LoadedImage>();
   await Promise.all(Array.from(ids, async (id) => {
-    const loaded = media[id] && await loadImage(media[id], options).catch(() => undefined);
+    const loaded = media[id] && await loadedOf(media[id], options);
     if (!loaded) return;
-    const { inside, ...image } = loaded;
-    images.set(id, image);
-    for (const [id, image] of inside ?? []) images.set(id, image);
+    images.set(id, loaded);
+    for (const [id, image] of loaded.inside ?? []) images.set(id, image);
   }));
   return images;
 }
 
-interface Loaded extends LoadedImage { readonly inside?: Images } // what pictures a metafile shows
-
-async function loadImage(original: Media, options: LoadOptions): Promise<Loaded | undefined> {
-  const shown = await toDisplayable(original, options.fonts);
-  if (!shown) return undefined;
-  if ('scene' in shown) {
-    const { width, height, scene, media } = shown;
-    return { width, height, scene, media: original, inside: await loadImages(media, Object.keys(media), options) };
-  }
-  const data = shown.type === 'image/svg+xml' ? withSvgSize(shown.data) : withoutOrientation(shown.data), source = await (options.decode ?? decodeInBrowser)(data, shown.type);
-  return source && { width: source.width, height: source.height, source, media: { ...shown, data } };
-}
-
-// Office shows a photo as it is stored, even if a note in it says that the camera was held sideways. Browsers turn it,
-// each way of drawing it differently, so the note is taken out.
-function withoutOrientation(data: Uint8Array): Uint8Array {
-  if (!isJpeg(data)) return data;
-  const note = [...segments(data)].find(({ marker, body }) => marker === 0xe1 && ascii(body, 0, 4) === 'Exif');
-  return note ? concat([data.subarray(0, note.start), data.subarray(note.start + 4 + note.body.length)]) : data;
-}
-
-async function decodeInBrowser(data: Uint8Array, type: string): Promise<LoadedImage['source']> {
-  const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type });
-  if (type !== 'image/svg+xml') return createImageBitmap(blob, { imageOrientation: 'none' });
-  const image = new Image();               // bitmaps are not made of SVG, so there is none of it in a worker
-  image.src = URL.createObjectURL(blob);
-  try {
-    await image.decode();
-  } finally {
-    URL.revokeObjectURL(image.src);
-  }
-  return image;
-}
+const loadedOf = (media: Media, options: LoadOptions): Promise<Loaded | undefined> =>
+  known(media, `${numberOf(options.decode)} ${numberOf(options.fonts)}`, async (weigh) => {
+    try {
+      const { loadImage } = await import('./load-image.ts'), loaded = await loadImage(media, options);
+      if (loaded?.source) weigh(loaded.width * loaded.height);
+      return loaded;
+    } catch {
+      return undefined;                    // damaged
+    }
+  });

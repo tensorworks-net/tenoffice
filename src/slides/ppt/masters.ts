@@ -208,7 +208,8 @@ function withOwn(layout: Omit<Layout, 'master'>, whole: PageShapes, master: Page
   if (fixed(layout.shapes).length) return layout;
   const theirs = layout.showMasterShapes === false ? [] : fixed(master.shapes), all = fixed(whole.shapes);
   const other = all.findIndex((shape, i) => shape.type !== theirs[i]?.type), own = other < 0 ? [] : all.slice(other);
-  const { background = said(whole.behind) !== said(master.behind) ? whole.background : undefined } = layout;
+  const differs = said(whole.behind) !== said(master.behind) && JSON.stringify(whole.background) !== JSON.stringify(master.background);
+  const { background = differs ? whole.background : undefined } = layout;
   return { ...layout, ...(background && { background }), ...(own.length && { shapes: [...own, ...layout.shapes] }) };
 }
 

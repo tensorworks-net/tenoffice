@@ -137,7 +137,9 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
           }],
         }];
       }
-      switch (dice(4)) {
+      // If its cells are gone, a formula counts from nowhere, and says #REF! until they are back.
+      const isNowhere = home.conditions![at]!.ranges === '#REF!';
+      switch (dice(isNowhere ? 2 : 4)) {
         case 0: return [{ path: [...path, 'conditions'], at, remove: 1, insert: [] }];
         case 1: return [{ path: [...path, 'conditions', at, 'ranges'], set: randomRange(dice) }];
         case 2: return [{

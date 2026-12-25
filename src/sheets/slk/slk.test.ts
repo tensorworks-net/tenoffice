@@ -24,7 +24,7 @@ test('formats come from the list of codes and from letters', () => {
 });
 
 test('what is written is read again', () => {
-  const grid = gridOf({ cells: [[0, 0, { value: 'a;b\nc' }], [0, 2, { value: 1.5, format: { number: '0.00', font: { bold: true } } }], [4, 0, { value: 3, formula: 'A1+$C$1' }], [4, 1, { value: { error: '#DIV/0!' } }]], columns: [[1, 2, { width: 20, custom: true }]] });
+  const grid = gridOf({ cells: [[0, 0, { value: 'a;b\nc' }], [0, 2, { value: 1.5, format: { number: '0.00', font: { bold: true } } }], [4, 0, { value: 3, formula: 'A1+$C$1' }], [4, 1, { value: { error: '#DIV/0!' } }]], columns: [[1, 2, { width: 20.7109375, custom: true }]] });
   const again = readSlk(writeSlk(createWorkbook({ sheets: [{ name: 'S', grid }] }))).sheets[0]!.grid;
   expect(again.toJSON()).toEqual(grid.toJSON());
 });
@@ -43,9 +43,10 @@ test('fonts, borders and the formats of columns come back', () => {
 });
 
 test('the first font is that of cells that name none; defaults and colors come back', () => {
-  const first = readSlk(['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200', 'P;EArial;M240;L11', 'F;P0;DG0G10;M255', 'F;SM0;Y1;X1', 'C;K1', 'F;SM2;X2', 'C;K2', 'E'].join('\r\n')), [sheet] = first.sheets;
+  const first = readSlk(['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200', 'P;EArial;M240;L11', 'F;P0;DG0G10;M255', 'F;W3 3 14', 'F;SM0;Y1;X1', 'C;K1', 'F;SM2;X2', 'C;K2', 'E'].join('\r\n')), [sheet] = first.sheets;
   expect(first.styles[NORMAL]?.format.font).toEqual({ font: { latin: 'Arial' }, size: 10 });
   expect(sheet!.defaults).toEqual({ baseColumnWidth: 10, rowHeight: 12.75 });
+  expect(sheet!.grid.column(2)).toEqual({ width: 14.7109375, custom: true });
   expect(sheet!.grid.cell(0, 0)).toEqual({ value: 1 });
   expect(sheet!.grid.cell(0, 1)?.format).toEqual({ font: { size: 12, color: { indexed: 10 } } });
   expect(readSlk(writeSlk(first))).toEqual(first);

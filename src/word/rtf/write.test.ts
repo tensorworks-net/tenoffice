@@ -222,3 +222,14 @@ test('what a style takes back is said, though it is as in a file that says nothi
   expect(/\{\\s\d+([^{}]*) One;/.exec(file)?.[1]?.match(/\\(?:li|sa|fs|b)\d+/g)).toEqual(['\\sa0', '\\li400', '\\b0', '\\fs24']);
   expect(/\\pard\\plain ([^{}]*)\{?a/.exec(file)?.[1]).toMatch(/\\li0\b/);
 });
+
+test('a comment whose last paragraph has nothing but the marks of a place', () => {
+  const content = text(paragraph('a'), paragraph([of({ type: 'bookmarkStart', id: '0', name: 'here' }), of({ type: 'bookmarkEnd', id: '0' })]));
+  const document = { ...createDocument([paragraph([of({ type: 'commentStart', id: '1' }), run('b'), of({ type: 'commentEnd', id: '1' })])]), comments: { 1: { author: 'Ann', content } } } as unknown as WordDocument;
+  expect(Object.values(again(document).comments)[0]!.content.blocks).toHaveLength(2);
+});
+
+test('a background of two colors, and the one for those who know only one', () => {
+  const yellow = { rgb: 'FFFF00' }, backgroundFill = { type: 'gradient', stops: [{ at: 0, color: yellow }, { at: 1, color: { rgb: '00FF00' } }], angle: 90 } as const, result = again({ ...createDocument('a'), background: yellow, backgroundFill });
+  expect([result.background, result.backgroundFill?.type]).toEqual([yellow, 'gradient']);
+});

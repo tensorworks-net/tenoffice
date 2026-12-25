@@ -19,20 +19,35 @@ import { chartFont, writeLabel, writeLegend, writePlace, writeText } from './wri
 const USUAL_SIZE = 10, WHOLE = 0xffff, MOST_GROUPS = 9;
 
 // From the units to the values; what is around them, and the shapes that are drawn on the chart, are the caller's.
-export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number): void {
-  const { records, styles, palette, links, workbook: { theme }, art } = drawing, looks = automatic(chart.style, theme), { size: _, ...normal } = styles.normal;
-  const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots), { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
-  const layout = plotArea?.layout, isPlaced = layout?.x !== undefined && layout.y !== undefined && layout.width !== undefined && layout.height !== undefined;
-  const room = { x: 0.1, y: 0.1, width: 0.8, height: 0.8, ...(isPlaced && layout) }, inner = { width: room.rightEdge ? room.width - room.x : room.width, height: room.bottomEdge ? room.height - room.y : room.height };
-  const along = plots.some((plot) => isRound(plot) || plot.type === 'radar') ? undefined : { ...inner, isTurned: plots.some(({ horizontal }) => horizontal) };
+export function writeChart(
+  drawing: DrawingTarget, chart: Chart, { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number,
+): void {
+  const { records, styles, palette, links, workbook: { theme }, art } = drawing, looks = automatic(chart.style, theme);
+  const { size: _, ...normal } = styles.normal;
+  const groups = groupsOf(chart), plots = groups.flat(), placed = seriesOf(chart, plots);
+  const { area, plotArea, title, blanks = 'zero', visibleOnly = true, dataTable, legend } = chart;
+  const layout = plotArea?.layout;
+  const isPlaced = layout?.x !== undefined && layout.y !== undefined && layout.width !== undefined && layout.height !== undefined;
+  const room = { x: 0.1, y: 0.1, width: 0.8, height: 0.8, ...(isPlaced && layout) };
+  const inner = {
+    width: room.rightEdge ? room.width - room.x : room.width, height: room.bottomEdge ? room.height - room.y : room.height,
+  };
+  const along = plots.some((plot) => isRound(plot) || plot.type === 'radar') ? undefined
+    : { ...inner, isTurned: plots.some(({ horizontal }) => horizontal) };
   const usual: AxisTarget = {
-    size: { width, height }, along, records, styles, palette, theme, pictures: art.pictures, automatic: looks, font: { ...normal, size: USUAL_SIZE },
-    reference: (data) => { const { formula } = data ?? {}; return formula ? links.formula(formula.includes(',') ? `(${formula})` : formula, sheet, { as: 'R' })?.tokens : undefined; },
+    size: { width, height }, along, records, styles, palette, theme, pictures: art.pictures, automatic: looks,
+    font: { ...normal, size: USUAL_SIZE },
+    reference: (data) => {
+      const { formula } = data ?? {};
+      return formula ? links.formula(formula.includes(',') ? `(${formula})` : formula, sheet, { as: 'R' })?.tokens : undefined;
+    },
   };
   const target: AxisTarget = { ...usual, font: chartFont(usual, looks.fonts.all, chart.font) };
 
   records.value(C.Units, 0);
-  writeNode(records, C.Chart, (out) => { for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536)); }, () => {
+  writeNode(records, C.Chart, (out) => {
+    for (const value of [0, 0, width, height]) out.u32(Math.round(value * 65_536));
+  }, () => {
     records.record(RECORD.Scl, (out) => out.u16(1).u16(1));
     records.record(C.PlotGrowth, (out) => out.u32(0x10000).u32(0x10000));
     writeFrame(target, over(spelled(looks.area), area));
@@ -42,7 +57,8 @@ export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height
       writeExtras(target, series, at, extra);
       extra += extrasOf(series);
     }
-    records.record(C.ShtProps, (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
+    records.record(C.ShtProps,
+      (out) => out.u16((visibleOnly ? 2 : 0) | 4 | (isPlaced ? 0x18 : 0)).u8(['gap', 'zero', 'span'].indexOf(blanks)).u8(0));
     for (const id of [2, 3]) {
       records.value(C.DefaultText, id);
       writeText(target, { look: {}, font: target.font });
@@ -63,10 +79,18 @@ export function writeChart(drawing: DrawingTarget, chart: Chart, { width, height
     if (layout) future(records, C.CrtLayout12A, (out) => writeLayout(out.u32(1).u16(layout.inner ? 1 : 0).zeros(8), layout));
     if (dataTable) {
       const { horizontalBorder, verticalBorder, outline, keys } = dataTable;
-      writeNode(records, C.Dat, (out) => out.u16((horizontalBorder ? 1 : 0) | (verticalBorder ? 2 : 0) | (outline ? 4 : 0) | (keys ? 8 : 0)), () => writeLegend(target, legend ?? {}, true));
+      writeNode(records, C.Dat,
+        (out) => out.u16((horizontalBorder ? 1 : 0) | (verticalBorder ? 2 : 0) | (outline ? 4 : 0) | (keys ? 8 : 0)),
+        () => writeLegend(target, legend ?? {}, true));
     }
     const shown = title ?? automaticTitle(chart);
-    if (shown) writeText(target, { look: shown, font: chartFont(target, looks.fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined, shown.font), link: [TITLE] });
+    if (shown) {
+      writeText(target, {
+        look: shown,
+        font: chartFont(target, looks.fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined, shown.font),
+        link: [TITLE],
+      });
+    }
     for (const { series, plot, at } of placed) {
       const labels = series.labels ?? plot.labels;
       if (!labels) continue;
@@ -100,18 +124,32 @@ function groupsOf({ plots }: Chart): Plot[][] {
 
 function seriesOf({ series }: Chart, plots: readonly Plot[]): PlacedSeries[] {
   const shown = series.filter(({ hidden, plot }) => !hidden && plots.some(({ id }) => id === plot));
-  return shown.map((one, at) => { const group = plots.findIndex(({ id }) => id === one.plot); return { series: one, plot: plots[group]!, group, at }; });
+  return shown.map((one, at) => {
+    const group = plots.findIndex(({ id }) => id === one.plot);
+    return { series: one, plot: plots[group]!, group, at };
+  });
 }
 
 const WHAT = [CATEGORY_AXIS, VALUE_AXIS, SERIES_AXIS] as const;
 
 function writeAxes(target: AxisTarget, { axes, sideWall, backWall, floor }: Chart, plot: Plot): void {
   if (isRound(plot) || !axes.length) return;
-  const own = (plot.axes ?? []).flatMap((id) => axes.find((one) => one.id === id) ?? []), isScatter = plot.type === 'scatter' || plot.type === 'bubble';
-  const values = isScatter ? own[1] : own.find(({ type }) => type === 'value'), across = isScatter ? own[0] : own.find(({ type }) => type === 'category' || type === 'date'), depth = own.find(({ type }) => type === 'series');
-  const list: readonly (Axis | undefined)[] = [across, values, plot.threeD || plot.type === 'surface' ? depth : undefined], others = [values, across, undefined], walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
-  list.forEach((axis, kind) => { if (axis && (!axis.hidden || hasScale(axis, others[kind]))) writeAxis(target, axis, kind, others[kind], walls[kind]); });
-  list.forEach((axis, kind) => { if (axis?.title && !axis.hidden) writeAxisTitle(target, axis.title, WHAT[kind]!, axis.position === 'left' || axis.position === 'right'); });
+  const own = (plot.axes ?? []).flatMap((id) => axes.find((one) => one.id === id) ?? []);
+  const isScatter = plot.type === 'scatter' || plot.type === 'bubble';
+  const values = isScatter ? own[1] : own.find(({ type }) => type === 'value');
+  const across = isScatter ? own[0] : own.find(({ type }) => type === 'category' || type === 'date');
+  const depth = own.find(({ type }) => type === 'series');
+  const list: readonly (Axis | undefined)[] = [across, values, plot.threeD || plot.type === 'surface' ? depth : undefined];
+  const others = [values, across, undefined];
+  const walls: readonly (Wall | undefined)[] = plot.threeD ? [sideWall ?? backWall, floor] : [];
+  list.forEach((axis, kind) => {
+    if (axis && (!axis.hidden || hasScale(axis, others[kind]))) writeAxis(target, axis, kind, others[kind], walls[kind]);
+  });
+  list.forEach((axis, kind) => {
+    if (axis?.title && !axis.hidden) {
+      writeAxisTitle(target, axis.title, WHAT[kind]!, axis.position === 'left' || axis.position === 'right');
+    }
+  });
 }
 // An axis that is not shown is left out, unless that would change where things are.
 const hasScale = ({ min, max, logBase, reversed }: Axis, other: Axis | undefined): boolean =>
@@ -120,17 +158,21 @@ const hasScale = ({ min, max, logBase, reversed }: Axis, other: Axis | undefined
 // ---- the values it was drawn from ----
 
 function writeValues(records: RecordWriter, placed: readonly PlacedSeries[]): void {
-  const most = Math.max(0, ...placed.map(({ series: { values, categories } }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
+  const most = Math.max(0,
+    ...placed.map(({ series: { values, categories } }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
   records.record(RECORD.Dimensions, (out) => out.u32(0).u32(most).u16(0).u16(placed.length).u16(0));
   (['values', 'categories', 'sizes'] as const).forEach((what, i) => {
     records.value(C.SIIndex, i + 1);
-    for (const { series, at } of placed) series[what]?.values.forEach((value, row) => { if (row < 0x10000) writeValue(records, value, row, at); });
+    for (const { series, at } of placed) {
+      series[what]?.values.forEach((value, row) => { if (row < 0x10000) writeValue(records, value, row, at); });
+    }
   });
 }
 
 function writeValue(records: RecordWriter, value: DataValue, row: number, column: number): void {
   const error = typeof value === 'string' && isErrorName(value) ? errorCode(value) : undefined;
-  const type = value === null ? RECORD.Blank : typeof value === 'number' ? RECORD.Number : error === undefined ? RECORD.Label : RECORD.BoolErr;
+  const type = value === null ? RECORD.Blank : typeof value === 'number' ? RECORD.Number : error === undefined ? RECORD.Label
+    : RECORD.BoolErr;
   records.record(type, (out) => {
     out.u16(row).u16(column).u16(0);
     if (typeof value === 'number') out.f64(value);

@@ -128,6 +128,7 @@ interface Writing {
   readonly ids: Map<string, number>;
   readonly joined: Joined[];
   readonly groupFill?: Fill;
+  readonly described?: boolean;            // the DrawingML beside the group says what is in it: a table, a chart
 }
 
 const NOWHERE: Frame = { x: 0, y: 0, width: 0, height: 0 };
@@ -142,12 +143,12 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const frame = withText(drawing, drawing.frame ?? NOWHERE);
   if (drawing.type === 'group') return writeGroup(drawing, given, frame, id, writing, child);
   const { type, props, upsideDown } = propertiesOf(drawing, host, writing.groupFill);
-  const flipV = upsideDown ? !frame.flipV : frame.flipV, anchor = toAnchor(frame);
+  const flipV = upsideDown ? !frame.flipV : frame.flipV, turned = turn(frame, flipV), anchor = toAnchor(frame, turned);
   const connector = drawing.type === 'shape' ? drawing.connector : undefined;
   if (connector) writing.joined.push({ connector: id, ...connector });
   const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
-  const all = { ...turn(frame, flipV), ...props, ...host.props?.(given) };
-  const needed = host.metro && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme));
+  const all = { ...turned, ...props, ...host.props?.(given) };
+  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme));
   const metro = needed && writeMetro(filled(host.metro!(given), writing.groupFill), host.pictures.media);
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),
@@ -161,15 +162,15 @@ const filled = (drawing: Drawing, fill: Fill | undefined): Drawing =>
 
 // `given` is what is shown as a group, when that is something else.
 function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {
-  const { host } = writing, { type: _, props } = propertiesOf(group, host), anchor = toAnchor(frame), { inner } = group;
+  const { host } = writing, { type: _, props } = propertiesOf(group, host), turned = turn(frame, frame.flipV), anchor = toAnchor(frame, turned), { inner } = group;
   const metro = given.type !== 'group' && host.metro && writeMetro(host.metro(given), host.pictures.media);
   const own = writeContainer(SP_CONTAINER, [
     writeRecord(SPGR, bytes('i4', ...sides(inner.width && inner.height ? inner : frame)), { version: 1 }),
     shapeRecord(id, 0, ['group', child && 'child', frame.flipH && 'flipH', frame.flipV && 'flipV', 'anchored']),
-    ...writeTables({ ...turn(frame, frame.flipV), ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
+    ...writeTables({ ...turned, ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
-  const within: Writing = { ...writing, ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
+  const within: Writing = { ...writing, ...(metro && { described: true }), ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
   return writeContainer(SPGR_CONTAINER, [own, ...group.children.map((each) => writeOne(each, within, true))]);
 }
 
@@ -189,8 +190,9 @@ function writeTables(props: ArtProps): Uint8Array[] {
 
 const turn = ({ rotation = 0, flipH }: Frame, flipV: boolean | undefined): ArtProps => (rotation ? { rotation: !flipH !== !flipV ? 360 - rotation : rotation } : {});
 
-function toAnchor(frame: Frame): Frame {
-  if (!isSideways(frame.rotation)) return frame;
+// `turned` is the angle in the file.
+function toAnchor(frame: Frame, turned: ArtProps): Frame {
+  if (!isSideways(turned.rotation)) return frame;
   const { x, y, width, height } = frame;
   return { ...frame, x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
 }

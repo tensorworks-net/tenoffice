@@ -1,6 +1,9 @@
 // What the library leaves to its surroundings, for scripts and tests in Node on the lab machine: a canvas, and the
 // lab's fonts, with the same replacements for missing families that LibreOffice was given there.
+import type { OfficeDocument } from '../src/core/document/document.ts';
+import { documentFonts, fontsFor } from '../src/core/fonts/document-fonts.ts';
 import type { FileFonts } from '../src/core/fonts/file-fonts.ts';
+import type { Fonts } from '../src/core/fonts/fonts.ts';
 import type { Context, PaintOptions } from '../src/core/paint/canvas.ts';
 import type { NewCanvas } from '../src/core/paint/canvas/layer.ts';
 import type { DecodeImage } from '../src/core/paint/images.ts';
@@ -12,6 +15,19 @@ const { createCanvas, GlobalFonts, loadImage } = await import('@napi-rs/canvas')
 GlobalFonts.loadFontsFromDir(root);
 
 export const fonts: FileFonts = labFonts();
+
+// The same with what a document says about its fonts. Those in its file are loaded, as a page has to do it, too.
+const loaded = new Set<string>();
+export function fontsOf(document: OfficeDocument): Fonts {
+  for (const faces of documentFonts(document)?.embedded.values() ?? []) {
+    for (const { family, weight, style, data } of faces) {
+      const name = `${family} ${weight} ${style}`;
+      if (!loaded.has(name)) GlobalFonts.register(Buffer.from(data), family);
+      loaded.add(name);
+    }
+  }
+  return fontsFor(document, fonts);
+}
 
 export const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
 

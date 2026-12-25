@@ -2,15 +2,16 @@
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { shape, move as moveDrawings } from '../../core/drawing/edit/index.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { isEmpty } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import { sameText } from '../formula/coerce.ts';
 import { tryParse } from '../formula/parse.ts';
 import { Grid, MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
-import type { Workbook } from '../model.ts';
+import type { Cell, Workbook } from '../model.ts';
 import { cellName, contains, intersection, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
-import { isIn, type EditContext, type Place, type SheetSelection } from './selection.ts';
+import { isIn, PLAIN, type EditContext, type Place, type SheetSelection } from './selection.ts';
 import { totalIn } from './table-cells.ts';
 import { pick, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
@@ -31,7 +32,10 @@ function anyRange(dice: Dice, from: Place = { row: 0, column: 0 }): CellRange {
 }
 // Near the first cell, or anywhere in a large sheet.
 function anySelection(book: Workbook, dice: Dice): SheetSelection {
-  const index = dice(book.sheets.length), { bottom = 0, right = 0 } = book.sheets[index]!.grid.used ?? {};
+  // Sheets that are only a chart have no cells.
+  const withCells = [...book.sheets.keys()].filter((i) => book.sheets[i]!.type !== 'chartsheet');
+  const index = pick(dice, withCells.length ? withCells : [0]);
+  const { bottom = 0, right = 0 } = book.sheets[index]!.grid.used ?? {};
   const from = (bottom > 20 || right > 20) && dice(4) ? { row: dice(bottom), column: dice(right) } : undefined;
   const ranges = Array.from({ length: dice(5) ? 1 : 2 }, () => anyRange(dice, from)), { top, left } = ranges[0]!;
   return edit.select(index, ranges, { row: top, column: left });
@@ -213,7 +217,7 @@ export function* problems(book: Workbook): Generator<string> {
       for (const [c, column] of totals ? columns.entries() : []) {
         const { value, formula } = grid.cell(bottom, left + c) ?? {}, said = totalIn(tables[t]!, column);
         if (formula !== said.formula || (value !== said.value && String(value) !== said.value)) {
-          yield `${name}: ${column.name} of ${range} has the total ${JSON.stringify(grid.cell(bottom, left + c))}`;
+          yield `${name}: ${column.name} of ${range} has the total ${JSON.stringify(formula ?? value)}`;
         }
       }
       if (own && !contains(lists[t]!, parseRange(own.range)!)) yield `${name}: ${range} is filtered at ${own.range}`;
@@ -282,8 +286,15 @@ function withoutEdge(grid: Grid): unknown {
     [...runs].filter(([at]) => at < end).map(([at, count, value]) => [at, Math.min(count, end - at), value]);
   return {
     rows: cut(grid.rows(), MAX_ROWS - EDGE), columns: cut(grid.columns(), MAX_COLUMNS - EDGE),
-    cells: [...grid.cells({ top: 0, left: 0, bottom: MAX_ROWS - EDGE, right: MAX_COLUMNS - EDGE })],
+    cells: Array.from(
+      grid.cells({ top: 0, left: 0, bottom: MAX_ROWS - EDGE, right: MAX_COLUMNS - EDGE }),
+      ([row, column, cell]) => [row, column, plainly(cell)],
+    ),
   };
+}
+// Files have formats that say nothing, a shared workbook has not.
+function plainly({ format, ...content }: Cell): Cell {
+  return { ...content, ...(format && isEmpty(format) ? isEmpty(content) && { format: PLAIN } : { format }) };
 }
 function difference(a: unknown, b: unknown, path = ''): string {
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path} ${JSON.stringify(a)} and ${JSON.stringify(b)}`;

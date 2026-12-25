@@ -1,6 +1,7 @@
 // Writes a .ppt (MS-PPT) the way PowerPoint 2007 and later do: for older versions everything is there as they know it, and
 // beside it, in DrawingML, what only newer ones can say.
 import type { WriteOptions } from '../../core/document/document.ts';
+import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../core/ole/art/index.ts';
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
@@ -108,7 +109,7 @@ export function write(presentation: Presentation, { password, onWarning: warn = 
 
   function writeNotesMaster(master: NotesMaster, kind: 'notesMaster' | 'handoutMaster'): number {
     const { headerFooter, textStyle } = master;
-    const sheet: Sheet = { presentation, notesMaster: master, theme: presentation.themes[master.theme] ?? first.theme, colorMap: master.colorMap };
+    const sheet: Sheet = { presentation, path: [kind], notesMaster: master, theme: presentation.themes[master.theme] ?? first.theme, colorMap: master.colorMap };
     const page = writePageShapes(master.shapes, { kind, sheet, base: notesText.base }, deck, master.background satisfies Background | undefined);
     return parts.add(writeContainer(kind === 'notesMaster' ? T.Notes : T.Handout, [
       ...(kind === 'notesMaster' ? [writeRecord(T.NotesAtom, bytes('u4 u2 u2', 0, 0, 0), { version: 1 })] : []), page.drawing, writeScheme(sheet),
@@ -151,15 +152,14 @@ function writeDocumentAtom({ width, height, notesWidth = 540, notesHeight = 720,
   ), { version: 1 });
 }
 
-const ENGLISH = 0x0409;
-function languageOf({ defaultText: { base, levels = [] } = { levels: [] } }: Presentation): number {
-  const { language } = base?.character ?? levels[0]?.character ?? {};
-  return (language && languageId(language)) || ENGLISH;
-}
+const languageOf = ({ defaultText }: Presentation): number | undefined => {
+  const { language } = cascadeCharacter([defaultText], 0);
+  return language === undefined ? undefined : languageId(language);
+};
 
 // What holds for all text, as every file of PowerPoint has it, with the fonts that are used.
-const writeEnvironment = (fonts: Fonts, style: Uint8Array, language: number): Uint8Array => writeContainer(T.Environment, [
+const writeEnvironment = (fonts: Fonts, style: Uint8Array, language: number | undefined): Uint8Array => writeContainer(T.Environment, [
   writeContainer(T.Kinsoku, [writeRecord(T.KinsokuAtom, bytes('u4', 0), { instance: 3 })], 2), fonts.record(),
   writeRecord(T.TextCharDefaults, bytes('u4 u4', 0x400080, 0)), writeRecord(T.TextParagraphDefaults, concat([bytes('u2 u4', 0, 0x2e0800), bytes('u2 u4', 0, 2).subarray(0, 6)])),
-  writeRecord(T.TextSpecialInfoDefaults, bytes('u4 u2 u2 u2', 7, 2, language, 0)), style,
+  writeRecord(T.TextSpecialInfoDefaults, language === undefined ? bytes('u4 u2', 1, 2) : bytes('u4 u2 u2 u2', 7, 2, language, 0)), style,
 ]);

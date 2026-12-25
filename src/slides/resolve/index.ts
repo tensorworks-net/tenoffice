@@ -83,13 +83,15 @@ const kindOf = ({ type }: Placeholder): string => KINDS[type] ?? 'content';
 
 // The placeholder of a layout that one on a slide fills: that with its index. There is one title, whatever its index,
 // and dates, footers and numbers go by their type where the index does not help. A slide may have content for which its
-// layout has no place (left over from another layout): that inherits from nothing there.
+// layout has no place (left over from another layout): that inherits from nothing there. But one that says neither type
+// nor index has the index 0, which is the title's, and PowerPoint has it look like that.
 export function onLayout(placeholder: Placeholder, shapes: readonly Drawing[]): Drawing | undefined {
   const kind = kindOf(placeholder), alike = shapes.filter((shape) => shape.placeholder && kindOf(shape.placeholder) === kind);
   const index = placeholder.index ?? 0;
   if (kind === 'title') return alike[0];
   const same = alike.find((shape) => (shape.placeholder!.index ?? 0) === index);
   if (same || kind !== 'content') return same ?? alike[0];
+  if (index === 0 && placeholder.type === 'object') return shapes.find((shape) => shape.placeholder && kindOf(shape.placeholder) === 'title');
   return placeholder.index === undefined ? alike.find((shape) => shape.placeholder!.type === placeholder.type) : undefined;
 }
 
@@ -118,7 +120,12 @@ const merged = <T extends object>(own: T | undefined, inherited: readonly (T | u
 };
 const shapesIn = (drawings: readonly Drawing[]): Shape[] => drawings.filter((drawing) => drawing.type === 'shape');
 
-export const bodyOf = (shape: Shape, sheet: Sheet): TextBody => merged(shape.body, shapesIn(ancestorsOf(shape, sheet)).map(({ body }) => body)) ?? {};
+// Titles whose master has none stand in the middle of their boxes, as those of new masters do.
+export function bodyOf(shape: Shape, sheet: Sheet): TextBody {
+  const body = merged(shape.body, shapesIn(ancestorsOf(shape, sheet)).map(({ body }) => body)) ?? {}, { placeholder } = shape;
+  const isAlone = placeholder && kindOf(placeholder) === 'title' && !sheet.notesMaster && sheet.master && !onMaster(placeholder, sheet.master.shapes);
+  return isAlone && !body.anchor ? { ...body, anchor: 'center' } : body;
+}
 
 // The drawing with all that it inherits laid in, apart from the formatting of its text.
 export function resolveDrawing<D extends Drawing>(drawing: D, sheet: Sheet): D {
@@ -163,7 +170,7 @@ export function stylesOf(drawing: Drawing, sheet: Sheet, defaults: CharacterProp
   const own = drawing.type === 'shape' ? drawing.listStyle : undefined;
   if (drawing.type === 'table') return [defaultText, master?.otherStyle, asListStyle(defaults)];
   if (!placeholder) return [master?.otherStyle, defaultText, asListStyle(defaults), own];
-  const kind = kindOf(placeholder), below = shapesIn(ancestorsOf(drawing, sheet)).map(({ listStyle }) => listStyle).toReversed();
+  const from = ancestorsOf(drawing, sheet), kind = kindOf(from[0]?.placeholder ?? placeholder), below = shapesIn(from).map(({ listStyle }) => listStyle).toReversed();
   // Titles and contents have a style of their own, and take nothing from the defaults that it does not say.
   const of = kind === 'title' ? [master?.titleStyle] : kind === 'content' ? [notesMaster ? notesMaster.textStyle : master?.bodyStyle] : [defaultText, master?.otherStyle];
   return [...of, asListStyle(defaults), ...below, own];

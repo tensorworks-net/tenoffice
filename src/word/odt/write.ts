@@ -14,7 +14,7 @@ import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
 import type { BookmarkEnd, BookmarkStart, InlineDrawing, Note, SectionProps, WordDocument } from '../model.ts';
 import { themeFont, type Place } from '../resolve/index.ts';
-import { describeFonts } from './fonts.ts';
+import { describeFonts } from '../../core/odf/fonts.ts';
 import { writeNotesConfiguration } from './notes.ts';
 import { ChangeWriter } from './write-changes.ts';
 import { StyleNames, type NoteId, type OdtTarget, type SharedOutput } from './write-context.ts';

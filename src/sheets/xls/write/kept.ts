@@ -15,7 +15,8 @@ export class Kept {
 
   constructor({ kept }: Workbook, formatNumber: (code: string) => number) {
     this.#parts = kept?.format === FORMAT ? kept.parts : {};
-    this.#macros = kept && kept.format !== FORMAT ? Object.values(kept.parts).find(({ type }) => type === MACROS)?.data : undefined;
+    this.#macros = kept && kept.format !== FORMAT ? Object.values(kept.parts).find(({ type }) => type === MACROS)?.data
+      : undefined;
     this.#formatNumber = formatNumber;
   }
 
@@ -45,4 +46,5 @@ export class Kept {
 }
 
 type Branch = Map<string, Branch | Uint8Array>;
-const entriesOf = (branch: Branch): [string, CfbSource | Uint8Array][] => [...branch].map(([name, inside]) => [name, inside instanceof Map ? { entries: entriesOf(inside) } : inside]);
+const entriesOf = (branch: Branch): [string, CfbSource | Uint8Array][] =>
+  [...branch].map(([name, inside]) => [name, inside instanceof Map ? { entries: entriesOf(inside) } : inside]);

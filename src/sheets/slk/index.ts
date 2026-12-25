@@ -17,6 +17,7 @@ import { cellName, rangeName } from '../refs.ts';
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const TWIPS = 20;                          // to the point
 const USUAL_WIDTH = 8;                     // digits that go into a column about which nothing is said
+const BESIDE = 0.7109375;                  // of a digit: the room beside the text, which widths in the model include
 
 // ---- reading ----
 
@@ -97,7 +98,7 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
       else if (name === 'C') forColumn = Number(value) - 1;
       else if (name === 'W') {
         const [from = 1, to = 1, width = 0] = value.split(' ').map(Number);
-        if (from >= 1 && to >= from) widths.push([from - 1, to - from + 1, width > 0 ? { width, custom: true } : { hidden: true }]);
+        if (from >= 1 && to >= from) widths.push([from - 1, to - from + 1, width > 0 ? { width: width + BESIDE, custom: true } : { hidden: true }]);
       }
     }
     if (isUsual && height) defaults.rowHeight = height;
@@ -215,7 +216,7 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
   const heights = rows.flatMap(([at, count, { height, hidden, format }]) => (height === undefined && !hidden && !format ? []
     : each(at, count, (row) => `F${format ? look(resolveFormat(workbook, format)) : ''}${hidden ? ';M0' : height === undefined ? '' : `;M${Math.round(height * TWIPS)}`};R${row}`)));
   const widths = columns.flatMap(([at, count, { width, hidden, format }]) => [
-    ...(width === undefined && !hidden ? [] : [`F;W${at + 1} ${at + count} ${hidden ? 0 : Math.round(width!)}`]), ...(format ? each(at, count, (column) => `F${look(resolveFormat(workbook, format))};C${column}`) : []),
+    ...(width === undefined && !hidden ? [] : [`F;W${at + 1} ${at + count} ${hidden ? 0 : Math.max(1, Math.round(width! - BESIDE))}`]), ...(format ? each(at, count, (column) => `F${look(resolveFormat(workbook, format))};C${column}`) : []),
   ]);
   const { baseColumnWidth, rowHeight } = sheet?.defaults ?? {};
   const usually = baseColumnWidth || rowHeight ? [`F;P0;DG0G${baseColumnWidth ?? USUAL_WIDTH}${rowHeight ? `;M${Math.round(rowHeight * TWIPS)}` : ''}`] : [];

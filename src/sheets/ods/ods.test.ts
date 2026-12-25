@@ -105,6 +105,18 @@ test('merged cells, with what is under them', async () => {
   expect(cells(sheet).map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 'a'], [3, 1, 'under']]);
 });
 
+test('the lines around merged cells, which Excel has at each edge and ODF at the first cell', async () => {
+  const line = { style: 'thin' as const, color: { rgb: '000000' } };
+  const { sheets: [sheet] } = await again(withGrid((grid) => {
+    grid.cell(0, 0, { value: 'title', format: { borders: { left: line, top: line } } });
+    grid.cell(0, 1, { format: { borders: { top: line, right: line } } });
+    grid.cell(1, 0, { format: { borders: { left: line, bottom: line } } });
+    grid.cell(1, 1, { format: { borders: { right: line, bottom: line } } });
+  }, { merges: ['A1:B2'] }));
+  expect(sheet!.grid.cell(0, 0)?.format?.borders).toEqual({ left: line, right: line, top: line, bottom: line });
+  expect(sheet!.grid.cell(1, 1)?.format?.borders).toEqual({ right: line, bottom: line });
+});
+
 test('heights, widths, hidden and grouped rows and columns', async () => {
   const workbook = withGrid((grid) => {
     grid.rows(0, 1, { height: 30, custom: true });
@@ -132,6 +144,27 @@ test('pages are fitted by either name of the attribute', async () => {
       .replace('<table:table ', '<table:table table:style-name="ta" ').replace('<office:document ', '<office:document xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" ');
     expect((await fods.read!(new TextEncoder().encode(text))).sheets[0]!.page).toMatchObject({ fitWidth: 1, fitHeight: 2 });
   }
+});
+
+// A header in the middle of an area of 40 points, 7 of which are a gap, on a page with margins of 50
+const headed = (area: string, scale = '100%'): Uint8Array => new TextEncoder().encode(new TextDecoder().decode(flat({
+  automatic: `<style:page-layout style:name="pm"><style:page-layout-properties fo:margin="50pt" style:scale-to="${scale}"/><style:header-style><style:header-footer-properties ${area}/></style:header-style></style:page-layout>`,
+})).replace('<office:body>', '<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm"><style:header><text:p>Head</text:p></style:header></style:master-page></office:master-styles><office:body>'));
+
+test('headers stand in the middle of areas that grow with them and shrink with the sheet', async () => {
+  const margins = async (area: string, scale?: string): Promise<unknown> => { const { sheets } = await fods.read!(headed(area, scale)); return sheets[0]!.page!.margins; };
+  expect(await margins('fo:min-height="40pt" fo:margin-bottom="7pt"')).toMatchObject({ header: 60.92, top: 90 });
+  expect(await margins('fo:min-height="40pt" fo:margin-bottom="7pt"', '50%')).toMatchObject({ header: 55.46, top: 70 });
+  expect(await margins('fo:min-height="0pt" fo:margin-bottom="7pt"')).toMatchObject({ header: 50, top: 68.17 });
+});
+
+test('the area of a header is written as it was, or so that its text is where it was', async () => {
+  const workbook = await fods.read!(headed('fo:min-height="40pt" fo:margin-bottom="7pt" fo:background-color="#ff0000"')), [before] = workbook.sheets;
+  const area = async (book: Workbook): Promise<unknown> => find(await xmlOf(book), 'style:header-footer-properties')[0]!.attributes;
+  expect(await area(workbook)).toEqual({ 'fo:min-height': '40pt', 'fo:margin-bottom': '7pt', 'fo:background-color': '#ff0000' });
+  const page = { ...before!.page!, margins: { ...before!.page!.margins!, top: 100 } }, moved = { ...workbook, sheets: [{ ...before!, page }] };
+  expect(await area(moved)).not.toHaveProperty('fo:background-color');
+  expect((await again(moved)).sheets[0]!.page).toMatchObject({ margins: page.margins });
 });
 
 test('a sheet that is not to be printed', async () => {

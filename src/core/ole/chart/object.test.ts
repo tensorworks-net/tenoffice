@@ -28,13 +28,17 @@ function graph(inRows = false): Uint8Array {
   records.record(0x1055, (out) => out.u8(inRows ? 1 : 0).zeros(5));
   ['East', 'West', 'North'].forEach((name, i) => records.record(0x04, (out) => writeShort(cell(0, i + 1)(out), name)));
   ['Q1', 'Q2', 'Q3'].forEach((name, i) => records.record(0x04, (out) => writeShort(cell(i + 1, 0)(out), name)));
-  for (let row = 1; row <= 3; row++) for (let column = 1; column <= 3; column++) records.record(0x03, (out) => cell(row, column, 10)(out).f64(row * 10 + column));
+  for (let row = 1; row <= 3; row++) {
+    for (let column = 1; column <= 3; column++) records.record(0x03, (out) => cell(row, column, 10)(out).f64(row * 10 + column));
+  }
   records.record(C.Chart, (out) => out.u32(0).u32(0).u32(400 * 65536).u32(300 * 65536));
   inside(records, () => {
     for (let i = 1; i <= 3; i++) {
       records.record(C.Series, (out) => out.zeros(12));
       inside(records, () => {
-        for (const [of, line] of [[0, i], [1, i], [2, 0], [3, 0]] as const) records.record(C.BRAI, (out) => out.u8(of).u8(of === 3 ? 0 : 2).u16(0).u16(0).u16(line));
+        for (const [of, line] of [[0, i], [1, i], [2, 0], [3, 0]] as const) {
+          records.record(C.BRAI, (out) => out.u8(of).u8(of === 3 ? 0 : 2).u16(0).u16(0).u16(line));
+        }
         records.record(C.SerToCrt, (out) => out.u16(0));
       });
     }
@@ -58,17 +62,22 @@ test('a graph has its data from its own sheet', () => {
   const found = readChartObject(graph())!;
   expect(found).toMatchObject({ width: 400, height: 300, chart: { plots: [{ type: 'bar' }] } });
   expect(found.chart.series.map(({ name, categories, values }) => [name?.values, categories?.values, values])).toEqual([
-    [['East'], ['Q1', 'Q2'], { values: [11, 21], format: '0.00%' }], [['West'], ['Q1', 'Q2'], { values: [12, 22], format: '0.00%' }],
+    [['East'], ['Q1', 'Q2'], { values: [11, 21], format: '0.00%' }],
+    [['West'], ['Q1', 'Q2'], { values: [12, 22], format: '0.00%' }],
   ]);
 });
 
 test('series of a graph may be the rows', () => {
-  expect(readChartObject(graph(true))!.chart.series.map(({ name, values }) => [name?.values, values?.values])).toEqual([[['Q1'], [11, 12]], [['Q2'], [21, 22]]]);
+  expect(readChartObject(graph(true))!.chart.series.map(({ name, values }) => [name?.values, values?.values])).toEqual([
+    [['Q1'], [11, 12]], [['Q2'], [21, 22]],
+  ]);
 });
 
 test('colors of series come from the palette, those that are automatic from the document', () => {
   const file = graph(), title = (found: ReturnType<typeof readChartObject>): unknown => found?.chart.title?.font?.color;
-  expect(readChartObject(file)!.chart.series.map(({ fill }) => fill)).toEqual([{ type: 'solid', color: { rgb: '101010' } }, { type: 'solid', color: { rgb: '111111' } }]);
+  expect(readChartObject(file)!.chart.series.map(({ fill }) => fill)).toEqual([
+    { type: 'solid', color: { rgb: '101010' } }, { type: 'solid', color: { rgb: '111111' } },
+  ]);
   expect(title(readChartObject(file))).toEqual({ rgb: '010203' });
   expect(title(readChartObject(file, { text: { theme: 'tx1' } }))).toEqual({ theme: 'tx1' });
 });

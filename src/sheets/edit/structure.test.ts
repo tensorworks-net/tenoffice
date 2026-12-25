@@ -40,6 +40,7 @@ describe('rows and columns', () => {
   test('nothing is pushed over the end, or into an array formula', () => {
     const full = workbook([sheet('S', { A1048576: 1 })]), array = workbook([sheet('S', { A1: { formula: 'B1:B3', array: 'A1:A3' } })]);
     expect(insertLines(full, at('A1'), 'rows').ops).toEqual([]);
+    expect(insertLines(workbook([sheet('S')]), at('A:A'), 'rows').ops).toEqual([]); // as many as there are
     expect(insertLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A1:A3'), 'rows').ops).not.toEqual([]);

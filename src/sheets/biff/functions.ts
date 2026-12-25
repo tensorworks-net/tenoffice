@@ -168,7 +168,9 @@ export const USER_DEFINED = 255;           // the function's name is the first a
 export const SUM = 4, IF = 1, CHOOSE = 100;
 
 // These give back the reference they were given or find one, and these an array. All others give a value.
-const REFERENCES = new Set(['IF', 'CHOOSE', 'INDEX', 'OFFSET', 'INDIRECT', 'TEXTREF', 'RELREF', 'DEREF', 'CALLER', 'ACTIVE.CELL', 'SELECTION']);
+const REFERENCES = new Set([
+  'IF', 'CHOOSE', 'INDEX', 'OFFSET', 'INDIRECT', 'TEXTREF', 'RELREF', 'DEREF', 'CALLER', 'ACTIVE.CELL', 'SELECTION',
+]);
 const ARRAYS = new Set(['TRANSPOSE', 'MMULT', 'MINVERSE', 'LINEST', 'LOGEST', 'TREND', 'GROWTH', 'FREQUENCY']);
 export const resultClass = (name: string): TokenClass => (REFERENCES.has(name) ? 'R' : ARRAYS.has(name) ? 'A' : 'V');
 
@@ -188,7 +190,8 @@ function load(): void {
   const lines = (table: string, separator: string, first: number): void => {
     for (const line of table.trim().split('\n')) {
       const space = line.indexOf(' '), number = first + Number(line.slice(0, space));
-      line.slice(space + 1).split(separator).forEach((entry, i) => add(number + i, ...(entry.split(' ') as [string, string?, string?])));
+      line.slice(space + 1).split(separator).forEach((entry, i) =>
+        add(number + i, ...(entry.split(' ') as [string, string?, string?])));
     }
   };
   lines(COMMANDS, ' ', COMMAND);
@@ -216,4 +219,5 @@ export function argumentClass({ classes }: FunctionInfo, index: number): TokenCl
 // Excel 97 knows no functions from 380 on: to it those of the Analysis ToolPak (384 to 476) are in an add-in, and those
 // that came with Excel 2007 are names that begin with '_xlfn.'.
 export const FIRST_TOOLPAK = 384, FIRST_OF_2007 = 477;
-export const isOf2007 = (number: number): boolean => (number >= 380 && number < FIRST_TOOLPAK) || (number >= FIRST_OF_2007 && number < COMMAND);
+export const isOf2007 = (number: number): boolean =>
+  (number >= 380 && number < FIRST_TOOLPAK) || (number >= FIRST_OF_2007 && number < COMMAND);

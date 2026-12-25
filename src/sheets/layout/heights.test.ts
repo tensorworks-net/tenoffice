@@ -65,3 +65,15 @@ test('measuring a date and painting it go by the same calendar and language', ()
   expect(paint(old)).toEqual(['1904']);
   expect(paint(workbook)).toEqual(['1900']);
 });
+
+test('where another font stands in for the usual one, a line is as high as the file says', () => {
+  const heights = (rowHeight: number, resolve = (_: string): string => 'Other'): readonly number[] => {
+    const workbook = workbookOf({ cells: { A1: 'one line', A2: { value: 'a\nb', format: WRAP } }, defaults: { rowHeight } }), fonts = { ...environment.fonts, resolve };
+    const geometry = geometryOf(workbook, workbook.sheets[0]!, fonts);
+    measureRows(workbook, 0, geometry, 0, 1, { ...environment, fonts });
+    return [geometry.rows.size(0), geometry.rows.size(1)];
+  };
+  expect(heights(11.25)).toEqual([11.25, 2 * LINE]);
+  expect(heights(11.25, (family) => family)).toEqual([LINE, 2 * LINE]);
+  expect(heights(8)).toEqual([LINE, 2 * LINE]);             // nothing to do with the font
+});

@@ -28,7 +28,8 @@ export class CellReader {
   readonly #warn: (message: string) => void;
   readonly #shared = new Map<number, Shared>();
   readonly #formattedColumns: (readonly [from: number, to: number])[] = [];
-  #run: { readonly at: number; count: number; readonly key: number; readonly xf: number; readonly info: RowInfo } | undefined; // rows that are alike
+  // rows that are alike
+  #run: { readonly at: number; count: number; readonly key: number; readonly xf: number; readonly info: RowInfo } | undefined;
   #row = 0;
   #usualHeight = 0;                        // of rows, in twentieths of a point
   #cellMetadata: number | undefined;
@@ -49,7 +50,8 @@ export class CellReader {
     for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
       if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
     }
-    this.#usualHeight = Math.round((Number(child(sheet, 'x:sheetFormatPr')?.attributes['defaultRowHeight']) || USUAL_HEIGHT) * 20);
+    this.#usualHeight = Math.round((Number(child(sheet, 'x:sheetFormatPr')?.attributes['defaultRowHeight'])
+      || USUAL_HEIGHT) * 20);
     while (records.move() && records.type !== RECORD.EndSheetData) {
       try {
         this.#take(records);
@@ -71,7 +73,8 @@ export class CellReader {
       case RECORD.CellRk: this.#put(records, { value: fromRk(view.getInt32(value, true)) }); break;
       case RECORD.CellReal: this.#put(records, { value: view.getFloat64(value, true) }); break;
       case RECORD.CellIsst: {
-        const index = view.getUint32(value, true), text = this.#sink.strings[index] ?? '', phonetics = this.#sink.phonetics?.get(index);
+        const index = view.getUint32(value, true), text = this.#sink.strings[index] ?? '';
+        const phonetics = this.#sink.phonetics?.get(index);
         this.#put(records, phonetics === undefined ? { value: text } : { value: text, extra: phonetics });
         break;
       }
@@ -93,20 +96,26 @@ export class CellReader {
       case RECORD.FmlaBool: this.#formula(records, data[value] !== 0, value + 1); break;
       case RECORD.FmlaError: this.#formula(records, cellError(view.getUint8(value)), value + 1); break;
       case RECORD.FmlaString: {
-        const reader = new Reader(data, value, records.end), text = reader.utf16(reader.u32()), isUnknown = !text && (data[reader.at]! & ALWAYS_CALCULATE) !== 0;
+        const reader = new Reader(data, value, records.end), text = reader.utf16(reader.u32());
+        const isUnknown = !text && (data[reader.at]! & ALWAYS_CALCULATE) !== 0;
         this.#formula(records, isUnknown ? undefined : text, reader.at);
         break;
       }
-      case RECORD.Table: this.#table = readTable(records.reader()); break; // of the cell that follows, whose value is there as any other
+      // of the cell that follows, whose value is there as any other
+      case RECORD.Table: this.#table = readTable(records.reader()); break;
       case RECORD.CellMeta: this.#cellMetadata = view.getUint32(at, true); break;
       case RECORD.ValueMeta: this.#valueMetadata = view.getUint32(at, true); break;
     }
   }
 
   #put(records: Records, cell: Mutable<Cell>): void {
-    const { view, at } = records, column = view.getUint32(at, true), look = view.getUint32(at + 4, true), format = this.#sink.formats[look & 0xffffff];
+    const { view, at } = records, column = view.getUint32(at, true), look = view.getUint32(at + 4, true);
+    const format = this.#sink.formats[look & 0xffffff];
     if (format) cell.format = format;
-    else if (cell.value === undefined && cell.formula === undefined && !cell.table && (this.#run?.info.format || this.#formattedColumns.some(([from, to]) => column >= from && column <= to))) cell.format = PLAIN;
+    else if (cell.value === undefined && cell.formula === undefined && !cell.table
+      && (this.#run?.info.format || this.#formattedColumns.some(([from, to]) => column >= from && column <= to))) {
+      cell.format = PLAIN;
+    }
     if (look & 0x1000000) cell.phonetic = true;
     if (this.#table) {
       cell.table = this.#table;
@@ -123,14 +132,17 @@ export class CellReader {
     if (error && typeof cell.value === 'object' && 'error' in cell.value) cell.value = { error };
     if (cm !== undefined && cell.array !== undefined && dynamic?.has(cm)) cell.dynamic = true;
     const own = cell.dynamic ? undefined : cm;
-    if (keepsMetadata && (own !== undefined || vm !== undefined)) cell.extra = `<x:c${own === undefined ? '' : ` cm="${own}"`}${vm === undefined ? '' : ` vm="${vm}"`}/>${cell.extra ?? ''}`;
+    if (keepsMetadata && (own !== undefined || vm !== undefined)) {
+      cell.extra = `<x:c${own === undefined ? '' : ` cm="${own}"`}${vm === undefined ? '' : ` vm="${vm}"`}/>${cell.extra ?? ''}`;
+    }
   }
 
   // ---- formulas ----
 
   // `from`: behind the result are flags, and the formula.
   #formula(records: Records, value: Cell['value'], from: number): void {
-    const { view, at, end, data } = records, column = view.getUint32(at, true), size = view.getUint32(from + 2, true), start = from + 6, cell: Mutable<Cell> = value === undefined ? {} : { value };
+    const { view, at, end, data } = records, column = view.getUint32(at, true), size = view.getUint32(from + 2, true);
+    const start = from + 6, cell: Mutable<Cell> = value === undefined ? {} : { value };
     const token = size > 0 && start < end ? data[start] : 0, behind = start + size + 4; // the size of what belongs to the tokens
     const own = { at: start, size, end };
     let shared: Shared | undefined;
@@ -149,7 +161,8 @@ export class CellReader {
     }
     if (cell.formula === undefined) {
       if (token === SHARED_OR_ARRAY) {
-        shared ??= this.#shared.get(view.getUint32(start + 1, true) * 0x4000 + (behind + 4 <= end ? view.getUint32(behind, true) : column));
+        shared ??= this.#shared.get(view.getUint32(start + 1, true) * 0x4000
+          + (behind + 4 <= end ? view.getUint32(behind, true) : column));
         if (shared) this.#text(cell, data, shared, column, true);
       } else if (token !== IN_TABLE && size > 0) this.#text(cell, data, own, column, false);
     }
@@ -158,7 +171,8 @@ export class CellReader {
 
   #text(cell: Mutable<Cell>, data: Uint8Array, { at, size, end }: Shared, column: number, wraps: boolean): void {
     try {
-      cell.formula = readFormula(new Reader(data, at, Math.min(at + size, end)), new Reader(data, Math.min(at + size + 4, end), end), this.#links, { row: this.#row, column }, wraps);
+      cell.formula = readFormula(new Reader(data, at, Math.min(at + size, end)),
+        new Reader(data, Math.min(at + size + 4, end), end), this.#links, { row: this.#row, column }, wraps);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       this.#damaged++;
@@ -168,7 +182,8 @@ export class CellReader {
   // ---- rows ----
 
   #openRow({ view, at, data }: Records): void {
-    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), flags = data[at + 11]!, given = view.getUint16(at + 8, true), height = given === this.#usualHeight && !(flags & CUSTOM) ? 0 : given;
+    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), flags = data[at + 11]!;
+    const given = view.getUint16(at + 8, true), height = given === this.#usualHeight && !(flags & CUSTOM) ? 0 : given;
     this.#row = row;
     const key = height + (flags & 0x7f) * 0x10000, isFormatted = (flags & FORMATTED) !== 0, run = this.#run;
     if (run && run.key === key && run.xf === (isFormatted ? xf : 0) && run.at + run.count === row) {
@@ -176,9 +191,11 @@ export class CellReader {
       return;
     }
     this.#closeRun();
-    const format = isFormatted ? this.#sink.formats[xf & 0xffffff] ?? (this.#formattedColumns.length ? PLAIN : undefined) : undefined;
+    const format = isFormatted ? this.#sink.formats[xf & 0xffffff] ?? (this.#formattedColumns.length ? PLAIN : undefined)
+      : undefined;
     this.#run = { at: row, count: 1, key, xf: isFormatted ? xf : 0, info: {
-      ...(height && { height: height / 20 }), ...(flags & CUSTOM && { custom: true }), ...(flags & 0x10 && { hidden: true }), ...(flags & 7 && { level: flags & 7 }),
+      ...(height && { height: height / 20 }), ...(flags & CUSTOM && { custom: true }), ...(flags & 0x10 && { hidden: true }),
+      ...(flags & 7 && { level: flags & 7 }),
       ...(flags & 8 && { collapsed: true }), ...(format && { format }),
     } };
   }
@@ -197,11 +214,16 @@ const CUSTOM = 0x20, FORMATTED = 0x40;
 export const USUAL_HEIGHT = 15;            // of a row, in points
 
 // A formula with its size in front.
-const formulaAt = ({ view, end }: Records, at: number): Shared => ({ at: at + 4, size: at + 4 <= end ? view.getUint32(at, true) : 0, end });
+const formulaAt = ({ view, end }: Records, at: number): Shared => ({
+  at: at + 4, size: at + 4 <= end ? view.getUint32(at, true) : 0, end,
+});
 
 function readTable(reader: Reader): DataTable {
-  const range = rangeName(readRange(reader)), places = [[reader.u32(), reader.u32()], [reader.u32(), reader.u32()]] as const, flags = reader.u8();
-  const [first, second] = places.map(([row, column], i) => (flags & (4 << i) ? '#REF!' : cellName(row, column))) as [string, string];
+  const range = rangeName(readRange(reader)), places = [[reader.u32(), reader.u32()], [reader.u32(), reader.u32()]] as const;
+  const flags = reader.u8();
+  const [
+    first, second,
+  ] = places.map(([row, column], i) => (flags & (4 << i) ? '#REF!' : cellName(row, column))) as [string, string];
   if (flags & 2) return { range, rowInput: first, columnInput: second };
   return { range, ...(flags & 1 ? { rowInput: first } : { columnInput: first }) };
 }

@@ -3,13 +3,16 @@
 import type { CellAlign, CellBorder, CellBorders, CellFont, CellFormat } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
-import { HORIZONTAL, LINES, PATTERNS, readRotation, READING_ORDER, rotationCode, SCRIPTS, underlineCode, underlineOf, VERTICAL } from '../biff/look.ts';
+import {
+  HORIZONTAL, LINES, PATTERNS, readRotation, READING_ORDER, rotationCode, SCRIPTS, underlineCode, underlineOf, VERTICAL,
+} from '../biff/look.ts';
 import { finish, indexedColor, readAdditions, writeAdditions, type Look } from './look.ts';
 import { readCharacters, writeCharacters, writeLong } from '../../core/ole/biff/text.ts';
 
 // Bits of properties that are left alone.
 const NO = {
-  horizontal: 0, vertical: 1, wrap: 2, rotation: 3, justifyLastLine: 4, indent: 5, shrink: 6, merge: 7, locked: 8, hidden: 9, left: 10, right: 11, top: 12, bottom: 13,
+  horizontal: 0, vertical: 1, wrap: 2, rotation: 3, justifyLastLine: 4, indent: 5, shrink: 6, merge: 7, locked: 8, hidden: 9,
+  left: 10, right: 11, top: 12, bottom: 13,
   diagonalDown: 14, diagonalUp: 15, pattern: 16, front: 17, back: 18, number: 19, font: 20, readingOrder: 31,
 } as const;
 // Bits of blocks that are there.
@@ -22,7 +25,8 @@ const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 // Draws from the reader what it says. `additions` are read by the caller, if the structure has them behind.
 function readParts(reader: Reader): Look {
   const flags = reader.u32(), more = reader.u16(), look: Look = { format: {} }, { format } = look;
-  const has = (block: number): boolean => ((flags >>> block) & 1) !== 0, sets = (name: keyof typeof NO): boolean => ((flags >>> NO[name]) & 1) === 0;
+  const has = (block: number): boolean => ((flags >>> block) & 1) !== 0;
+  const sets = (name: keyof typeof NO): boolean => ((flags >>> NO[name]) & 1) === 0;
   if (has(NUMBER)) {
     if (more & OWN_CODE) {
       const inner = reader.sub(Math.max(reader.u16() - 2, 0));
@@ -39,9 +43,12 @@ function readParts(reader: Reader): Look {
   if (has(ALIGN)) {
     const bits = reader.u32(), change = reader.i32();
     const align: CellAlign = {
-      ...(sets('horizontal') && { horizontal: HORIZONTAL[bits & 7] ?? 'general' }), ...(sets('wrap') && { wrap: (bits & 8) !== 0 }),
-      ...(sets('vertical') && { vertical: VERTICAL[(bits >> 4) & 7] ?? 'bottom' }), ...(sets('justifyLastLine') && { justifyLastLine: (bits & 0x80) !== 0 }),
-      ...(sets('rotation') && { rotation: readRotation((bits >> 8) & 255) ?? 0 }), ...(sets('indent') && { indent: change === 255 ? (bits >> 16) & 15 : Math.max(change, 0) }),
+      ...(sets('horizontal') && { horizontal: HORIZONTAL[bits & 7] ?? 'general' }),
+      ...(sets('wrap') && { wrap: (bits & 8) !== 0 }),
+      ...(sets('vertical') && { vertical: VERTICAL[(bits >> 4) & 7] ?? 'bottom' }),
+      ...(sets('justifyLastLine') && { justifyLastLine: (bits & 0x80) !== 0 }),
+      ...(sets('rotation') && { rotation: readRotation((bits >> 8) & 255) ?? 0 }),
+      ...(sets('indent') && { indent: change === 255 ? (bits >> 16) & 15 : Math.max(change, 0) }),
       ...(sets('shrink') && { shrink: (bits & 0x100000) !== 0 }),
       ...(sets('readingOrder') && more & KNOWS_READING_ORDER && { readingOrder: READING_ORDER[(bits >> 22) & 3] ?? 'context' }),
     };
@@ -55,9 +62,12 @@ function readParts(reader: Reader): Look {
     };
     const down = sets('diagonalDown'), up = sets('diagonalUp');
     const borders: CellBorders = {
-      ...(sets('left') && { left: line(styles, styles >>> 16) }), ...(sets('right') && { right: line(styles >>> 4, styles >>> 23) }),
-      ...(sets('top') && { top: line(styles >>> 8, colors) }), ...(sets('bottom') && { bottom: line(styles >>> 12, colors >>> 7) }),
-      ...((down || up) && { diagonal: line(colors >>> 21, colors >>> 14) }), ...(down && { diagonalDown: ((styles >>> 30) & 1) !== 0 }), ...(up && { diagonalUp: styles >>> 31 !== 0 }),
+      ...(sets('left') && { left: line(styles, styles >>> 16) }),
+      ...(sets('right') && { right: line(styles >>> 4, styles >>> 23) }),
+      ...(sets('top') && { top: line(styles >>> 8, colors) }),
+      ...(sets('bottom') && { bottom: line(styles >>> 12, colors >>> 7) }),
+      ...((down || up) && { diagonal: line(colors >>> 21, colors >>> 14) }),
+      ...(down && { diagonalDown: ((styles >>> 30) & 1) !== 0 }), ...(up && { diagonalUp: styles >>> 31 !== 0 }),
     };
     if (Object.keys(borders).length) format.borders = borders;
   }
@@ -76,9 +86,12 @@ function readParts(reader: Reader): Look {
 }
 
 function readFont(reader: Reader): CellFont {
-  const length = reader.u8(), names = reader.sub(NAME_ROOM), name = length ? readCharacters(names, Math.min(length, 62), names.u8()) : '';
-  const size = reader.i32(), styles = reader.u32(), weight = reader.u16(), script = reader.u16(), line = reader.u8(), family = reader.u8(), charset = reader.u8();
-  const color = reader.skip(1).u32(), noStyles = reader.skip(4).u32(), noScript = reader.u32(), noLine = reader.u32(), noWeight = reader.u32();
+  const length = reader.u8(), names = reader.sub(NAME_ROOM);
+  const name = length ? readCharacters(names, Math.min(length, 62), names.u8()) : '';
+  const size = reader.i32(), styles = reader.u32(), weight = reader.u16(), script = reader.u16(), line = reader.u8();
+  const family = reader.u8(), charset = reader.u8();
+  const color = reader.skip(1).u32(), noStyles = reader.skip(4).u32(), noScript = reader.u32(), noLine = reader.u32();
+  const noWeight = reader.u32();
   reader.skip(14);
   const shown = color === UNSET ? undefined : indexedColor(color) ?? { auto: true as const };
   return {
@@ -141,32 +154,41 @@ export function writeDifferential(out: Writer, format: CellFormat, indexOf: Inde
   }
   if (align) {
     include(ALIGN);
-    for (const name of ['horizontal', 'vertical', 'wrap', 'rotation', 'justifyLastLine', 'indent', 'shrink', 'readingOrder'] as const) if (align[name] !== undefined) set(name);
+    for (const name of [
+      'horizontal', 'vertical', 'wrap', 'rotation', 'justifyLastLine', 'indent', 'shrink', 'readingOrder',
+    ] as const) if (align[name] !== undefined) set(name);
     if (align.readingOrder !== undefined) more |= KNOWS_READING_ORDER;
-    const { horizontal = 'general', vertical = 'bottom', wrap, justifyLastLine, rotation, indent = 0, shrink, readingOrder = 'context' } = align;
-    out.u32(HORIZONTAL.indexOf(horizontal) | (wrap ? 8 : 0) | (VERTICAL.indexOf(vertical) << 4) | (justifyLastLine ? 0x80 : 0) | (rotationCode(rotation) << 8)
+    const {
+      horizontal = 'general', vertical = 'bottom', wrap, justifyLastLine, rotation, indent = 0, shrink, readingOrder = 'context',
+    } = align;
+    out.u32(HORIZONTAL.indexOf(horizontal) | (wrap ? 8 : 0) | (VERTICAL.indexOf(vertical) << 4) | (justifyLastLine ? 0x80 : 0)
+      | (rotationCode(rotation) << 8)
       | (Math.min(indent, 15) << 16) | (shrink ? 0x100000 : 0) | (READING_ORDER.indexOf(readingOrder) << 22)).u32(255);
   }
   if (borders) {
     include(BORDERS);
     const code = (line: CellBorder | undefined): number => (line ? Math.max(0, LINES.indexOf(line.style)) : 0);
-    const color = (line: CellBorder | undefined): number => (line && line.style !== 'none' ? indexOf(line.color ?? { auto: true }) : 0);
+    const color = (line: CellBorder | undefined): number =>
+      (line && line.style !== 'none' ? indexOf(line.color ?? { auto: true }) : 0);
     for (const side of SIDES) if (borders[side]) set(side);
     if (borders.diagonalDown !== undefined) set('diagonalDown');
     if (borders.diagonalUp !== undefined) set('diagonalUp');
     const { left, right, top, bottom, diagonal } = borders;
-    out.u32((code(left) | (code(right) << 4) | (code(top) << 8) | (code(bottom) << 12) | (color(left) << 16) | (color(right) << 23)
+    out.u32((code(left) | (code(right) << 4) | (code(top) << 8) | (code(bottom) << 12) | (color(left) << 16)
+      | (color(right) << 23)
       | (borders.diagonalDown ? 1 << 30 : 0) | (borders.diagonalUp ? 1 << 31 : 0)) >>> 0);
     out.u32((color(top) | (color(bottom) << 7) | (color(diagonal) << 14) | (code(diagonal) << 21)) >>> 0);
   }
   if (fill) {
     include(PATTERN);
     const isGradient = fill.type === 'gradient', pattern = isGradient ? 'solid' : fill.pattern;
-    const [front, back] = isGradient ? [undefined, fill.stops[0]?.color] : pattern === 'solid' ? [fill.background, fill.color] : [fill.color, fill.background];
+    const [front, back] = isGradient ? [undefined, fill.stops[0]?.color] : pattern === 'solid' ? [fill.background, fill.color]
+      : [fill.color, fill.background];
     set('pattern');
     if (front) set('front');
     if (back) set('back');
-    out.u32(((Math.max(0, (PATTERNS as readonly string[]).indexOf(pattern)) << 10) | ((front ? indexOf(front) : 0) << 16) | ((back ? indexOf(back) : 0) << 23)) >>> 0);
+    out.u32(((Math.max(0, (PATTERNS as readonly string[]).indexOf(pattern)) << 10) | ((front ? indexOf(front) : 0) << 16)
+      | ((back ? indexOf(back) : 0) << 23)) >>> 0);
   }
   if (locked !== undefined || formulaHidden !== undefined) {
     include(PROTECTION);
@@ -179,14 +201,18 @@ export function writeDifferential(out: Writer, format: CellFormat, indexOf: Inde
 }
 
 function writeFont(out: Writer, font: CellFont, indexOf: IndexOf): void {
-  const { size, bold, italic, strike, script, underline, color, family = 0, charset = 0 } = font, name = font.font?.latin?.slice(0, 31) ?? '';
+  const { size, bold, italic, strike, script, underline, color, family = 0, charset = 0 } = font;
+  const name = font.font?.latin?.slice(0, 31) ?? '';
   const start = out.length, no = (is: unknown): number => (is === undefined ? 1 : 0);
   out.u8(name.length);
   if (name) writeCharacters(out, name);
   out.zeros(start + 1 + NAME_ROOM - out.length);
-  out.u32(size === undefined ? UNSET : Math.round(size * 20)).u32((italic ? 2 : 0) | (strike && strike !== 'none' ? 0x80 : 0)).u16(bold ? 700 : 400);
-  out.u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal'))).u8(underlineCode(font)).u8(family).u8(charset).u8(0).u32(color ? ('auto' in color ? AUTOMATIC : indexOf(color)) : UNSET).u32(0);
-  out.u32((no(italic) && 2) | (no(strike) && 0x80)).u32(no(script)).u32(no(underline)).u32(no(bold)).u32(0).u32(UNSET).u32(UNSET).u16(name ? 1 : 0);
+  out.u32(size === undefined ? UNSET : Math.round(size * 20)).u32((italic ? 2 : 0) | (strike && strike !== 'none' ? 0x80 : 0))
+    .u16(bold ? 700 : 400);
+  out.u16(Math.max(0, SCRIPTS.indexOf(script ?? 'normal'))).u8(underlineCode(font)).u8(family).u8(charset).u8(0).u32(color
+    ? ('auto' in color ? AUTOMATIC : indexOf(color)) : UNSET).u32(0);
+  out.u32((no(italic) && 2) | (no(strike) && 0x80)).u32(no(script)).u32(no(underline)).u32(no(bold)).u32(0).u32(UNSET).u32(UNSET)
+    .u16(name ? 1 : 0);
 }
 
 export function writeExtended(out: Writer, format: CellFormat, indexOf: IndexOf): void {

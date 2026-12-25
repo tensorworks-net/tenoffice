@@ -21,7 +21,9 @@ export interface Shape {
 }
 type Options = Partial<Pick<Shape, 'inside' | 'group' | 'uri' | 'extra' | 'as' | 'when' | 'only'>>;
 
-export const one = (record: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape => ({ record, name, fields, ...options });
+export const one = (record: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape => ({
+  record, name, fields, ...options,
+});
 export const many = (record: number, end: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape =>
   ({ record, end, name, fields, ...options });
 export const more = (record: number, end: number, name: string, fields: readonly Field[], options: Options = {}): Shape =>
@@ -47,12 +49,14 @@ export class Shapes {
 
   ofRecord(record: number, parent: string | undefined, root: string | undefined): Shape | undefined {
     const all = this.#byRecord.get(record);
-    return all && (all.find(({ inside }) => inside !== undefined && (inside === parent || inside === root)) ?? all.find(({ inside }) => inside === undefined));
+    return all && (all.find(({ inside }) => inside !== undefined && (inside === parent || inside === root))
+      ?? all.find(({ inside }) => inside === undefined));
   }
 
   // One after the other are written.
   ofName(name: string, parent: string | undefined, root: string | undefined): readonly Shape[] {
-    const all = this.#byName.get(name) ?? [], own = all.filter(({ inside }) => inside !== undefined && (inside === parent || inside === root));
+    const all = this.#byName.get(name) ?? [];
+    const own = all.filter(({ inside }) => inside !== undefined && (inside === parent || inside === root));
     return own.length ? own : all.filter(({ inside }) => inside === undefined);
   }
 
@@ -66,7 +70,9 @@ export type OwnRecords = (records: Records, frame: Frame | undefined) => boolean
 interface Open { readonly frame: Frame; readonly end: number | undefined }
 
 // Reads the first element of the part. `damaged` is told of records that end too early.
-export function readTree(records: Records, shapes: Shapes, book: Book, damaged: (record: number) => void, own?: OwnRecords, rootName?: string): XmlElement | undefined {
+export function readTree(
+  records: Records, shapes: Shapes, book: Book, damaged: (record: number) => void, own?: OwnRecords, rootName?: string,
+): XmlElement | undefined {
   const stack: Open[] = [];
   let root: Building | undefined;
   while (records.move()) {
@@ -84,8 +90,10 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
       if (at > 0) stack.length = at;
       continue;
     }
-    const element = top ? (shape.isMore ? top.frame.element : place(top.frame, shape, records.reader())) : { name: rootName ?? shape.name, attributes: {}, children: [] };
-    const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Set() }, reader = records.reader();
+    const element = top ? (shape.isMore ? top.frame.element : place(top.frame, shape, records.reader()))
+      : { name: rootName ?? shape.name, attributes: {}, children: [] };
+    const frame: Frame = shape.isMore && top ? top.frame : { element, parent: top?.frame, marks: new Set() };
+    const reader = records.reader();
     root ??= element;
     try {
       for (const field of shape.fields) {
@@ -99,7 +107,8 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
     if (shape.isMore) continue;
     if (shape.end !== undefined || !top) stack.push({ frame, end: shape.end });
     // What older programs know of the same follows
-    else if (shape.extra !== undefined && shapes.ofRecord(records.following, top.frame.element.name, root.name)?.name === shape.name) records.move();
+    else if (shape.extra !== undefined
+      && shapes.ofRecord(records.following, top.frame.element.name, root.name)?.name === shape.name) records.move();
   }
   return root;
 }
@@ -107,7 +116,8 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
 function place(frame: Frame, { name: usual, group, uri, as }: Shape, reader: Reader): Building {
   const parent = frame.element, name = as?.(frame, reader) ?? usual;
   if (uri !== undefined) {
-    const list = childOf(parent, 'x:extLst'), found = [...elements(list, 'x:ext')].find(({ attributes }) => attributes['uri'] === uri);
+    const list = childOf(parent, 'x:extLst');
+    const found = [...elements(list, 'x:ext')].find(({ attributes }) => attributes['uri'] === uri);
     return childOf(found ? (found as Building) : add(list, 'x:ext', { uri }), name);
   }
   return add(group === undefined ? parent : childOf(parent, group), name);
@@ -118,7 +128,8 @@ export type OwnElements = (element: XmlElement, records: RecordWriter) => boolea
 export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shapes, book: Book, own?: OwnElements): void {
   const write = (element: XmlElement, parent: Source | undefined): void => {
     if (own?.(element, records)) return;
-    const { name, attributes, children } = element, found = shapes.ofName(name, parent?.element.name, root.name), source: Source = { element, parent };
+    const { name, attributes, children } = element, found = shapes.ofName(name, parent?.element.name, root.name);
+    const source: Source = { element, parent };
     if (!found.length) {
       if (shapes.isGroup(name)) inside(children, parent);
       else if (name === 'mc:AlternateContent') inside(inOldWords(element), parent);

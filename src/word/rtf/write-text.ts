@@ -331,5 +331,5 @@ const sum = (widths: readonly number[], from: number, to: number): number => wid
 const lead = (words: string): string => (!words || words.endsWith('}') ? words : `${words} `);
 
 // The last paragraph of a note needs no end, unless there is nothing in it.
-const endOf = ({ blocks }: RichText): string => { const last: Block | undefined = blocks.at(-1); return isParagraph(last) && last.content.length ? '' : '\\par'; };
+const endOf = ({ blocks }: RichText): string => { const last: Block | undefined = blocks.at(-1); return isParagraph(last) && last.content.some(({ text, embed }) => text || (embed && !/(?:Start|End)$/.test(embed.type))) ? '' : '\\par'; };
 const hexOf = (base64: string): string => Array.from(fromBase64(base64), (byte) => byte.toString(16).padStart(2, '0')).join('');

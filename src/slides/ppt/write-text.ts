@@ -19,6 +19,7 @@ export interface TextLook extends StyleLook {
   readonly own?: ListStyle | undefined;    // the shape's, the last of `styles`
   base(level: number): LevelFields;        // what it has from the master by itself
   link(link: Hyperlink): Uint8Array | undefined;               // the record for what happens on a click
+  readonly language?: string | undefined;  // what the document says of all text
   readonly pattern?: boolean;              // on a master: it shows what the levels look like, and has no formatting itself
 }
 
@@ -63,7 +64,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     const add = (length: number, props: CharacterProps): void => {
       const all = cascadeCharacter([...styles, asListStyle(props)], own);
       runs.add(length, writeCharacterFields({ ...needed(characterFields(all, look), base.character, ownFields(props)), ...(turn && { run9: turn }) }));
-      languages.add(length, writeLanguage(all));
+      languages.add(length, writeLanguage(props.language || props.languageEastAsian || all.language !== look.language ? all : {}));
     };
     for (const { text: words, embed, props } of block.content) {
       const at = characters.length, mark = embed && markOf(embed, at), shown = mark ? '*' : words ?? plainOf(embed);
@@ -76,7 +77,7 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
       if (link) links.push(link, writeRecord(T.TextInteractive, bytes('i4', at, characters.length)));
     }
     ends.push(characters.length);
-    add(1, block.mark ?? block.content.at(-1)?.props ?? {}); // the paragraph's mark, which the last one has too
+    add(1, block.mark ?? {}); // the paragraph's mark, which the last one has too
     levels.add(characters.length + 1 - from, bytes('u2', level));
     paragraphs.add(characters.length + 1 - from, concat([bytes('u2', level), writeParagraphFields(Object.fromEntries(changed.filter(([name]) => !RULED.has(name))))]));
   }

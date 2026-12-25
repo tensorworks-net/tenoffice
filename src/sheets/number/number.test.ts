@@ -124,6 +124,10 @@ test('languages by their names, as later versions of Excel write them, and the d
   expect(show(day, '[$-xx-YY]yyyy')).toBe('2019');
 });
 
+test('Buddhist years are counted from Hijri ones', () => {
+  expect([show(100000, 'B2 bbbb eeee yyyy'), show(100000, 'bbbb yyyy')]).toEqual([' 2142 1599 1599', '2716 2173']);
+});
+
 test('other calendars, where leap months count', () => {
   expect(show(45056, '[$-130000]yyyy-m-d')).toBe('2023-4-21');            // after the second month came twice
   expect(show(45185, '[$-8040D]d/m/yyyy')).toBe('1/1/5784');              // the Hebrew new year

@@ -85,12 +85,12 @@ const allProperties = (shape: ArtShape, host: ArtHost): ArtProps => ({ ...host.d
 
 // ---- frames ----
 
-// A shape on its side has the box that it covers in its anchor, about the same middle. It is turned first and mirrored
-// after that; in DrawingML it is the other way round.
+// A shape on its side has the box that it covers in its anchor, about the same middle: which it is on goes by the angle in
+// the file. It is turned first and mirrored after that; in DrawingML it is the other way round.
 function toFrame(box: Box, shape: ArtShape, props: ArtProps): Frame {
   const mirrored = shape.flags.has('flipH') !== shape.flags.has('flipV'), degrees = Math.round((props.rotation ?? 0) * 1000) / 1000;
   const rotation = (((mirrored ? -degrees : degrees) % 360) + 360) % 360, { x, y, width, height } = box;
-  const own = isSideways(rotation) ? { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width } : { x, y, width, height };
+  const own = isSideways(degrees) ? { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width } : { x, y, width, height };
   return { ...own, ...(rotation && { rotation }), ...(shape.flags.has('flipH') && { flipH: true }), ...(shape.flags.has('flipV') && { flipV: true }) };
 }
 

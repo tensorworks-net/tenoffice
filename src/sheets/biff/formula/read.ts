@@ -27,13 +27,16 @@ export interface Cell {
 }
 
 const BINARY: Readonly<Record<number, string>> = {
-  0x03: '+', 0x04: '-', 0x05: '*', 0x06: '/', 0x07: '^', 0x08: '&', 0x09: '<', 0x0a: '<=', 0x0b: '=', 0x0c: '>=', 0x0d: '>', 0x0e: '<>', 0x0f: ' ', 0x10: ',', 0x11: ':',
+  0x03: '+', 0x04: '-', 0x05: '*', 0x06: '/', 0x07: '^', 0x08: '&', 0x09: '<', 0x0a: '<=', 0x0b: '=', 0x0c: '>=', 0x0d: '>',
+  0x0e: '<>', 0x0f: ' ', 0x10: ',', 0x11: ':',
 };
 const LOST = '#REF!';
 
 // `cell` is where the formula is, which what is relative in shared formulas counts from. `wraps`: a formula of a cell
 // goes on at the other edge of the sheet as it was in Excel 97; a name does so at the edge it has now.
-export function readFormula(tokens: Reader, extra: Reader, links: Links, cell: Cell = { row: 0, column: 0 }, wraps = false): string {
+export function readFormula(
+  tokens: Reader, extra: Reader, links: Links, cell: Cell = { row: 0, column: 0 }, wraps = false,
+): string {
   const { biff } = links;
   const stack: string[] = [];
   let before = '', open = '', close = '';  // spaces for the token to come
@@ -73,7 +76,8 @@ export function readFormula(tokens: Reader, extra: Reader, links: Links, cell: C
     }
     // The upper bits of operands say whether a reference, a value or an array is wanted.
     switch (id < 0x40 ? id : (id & 0x1f) | 0x20) {
-      case 0x01: tokens.skip(biff === 2 ? 3 : 4); push(LOST); break; // of an array or a shared formula, which is found by its cell
+      // of an array or a shared formula, which is found by its cell
+      case 0x01: tokens.skip(biff === 2 ? 3 : 4); push(LOST); break;
       case 0x02: tokens.skip(biff === 2 ? 3 : 4); push(LOST); break; // of a data table
       case 0x12: push(`+${pop()}`); break;
       case 0x13: push(`-${pop()}`); break;
@@ -121,11 +125,16 @@ export function readFormula(tokens: Reader, extra: Reader, links: Links, cell: C
         callNumber(number, count);
         break;
       }
-      case 0x38: { const count = tokens.u8() & 0x7f; callNumber(COMMAND | (biff < 4 ? tokens.u8() : tokens.u16()), count); break; }
+      case 0x38: {
+        const count = tokens.u8() & 0x7f;
+        callNumber(COMMAND | (biff < 4 ? tokens.u8() : tokens.u16()), count);
+        break;
+      }
       case 0x23: push(links.name(tokens)); break;
       case 0x24: push(cellText(tokens, biff)); break;
       case 0x25: push(areaText(tokens, biff)); break;
-      case 0x26: tokens.skip(biff === 2 ? 4 : 6); skipAreas(extra, biff); break; // what the expression that follows gave when last calculated
+      // what the expression that follows gave when last calculated
+      case 0x26: tokens.skip(biff === 2 ? 4 : 6); skipAreas(extra, biff); break;
       case 0x27: case 0x28: tokens.skip(biff === 2 ? 4 : 6); break;
       case 0x29: tokens.skip(biff === 2 ? 1 : 2); break;
       case 0x2a: tokens.skip(cellSize(biff)); push(LOST); break;
@@ -136,8 +145,18 @@ export function readFormula(tokens: Reader, extra: Reader, links: Links, cell: C
       case 0x39: push(links.externalName(tokens)); break;
       case 0x3a: { const sheet = links.sheet(tokens); push(sheet + cellText(tokens, biff)); break; }
       case 0x3b: { const sheet = links.sheet(tokens); push(sheet + areaText(tokens, biff)); break; }
-      case 0x3c: { const sheet = links.sheet(tokens); tokens.skip(cellSize(biff)); push(sheet === LOST ? LOST : sheet + LOST); break; }
-      case 0x3d: { const sheet = links.sheet(tokens); tokens.skip(cellSize(biff) * 2); push(sheet === LOST ? LOST : sheet + LOST); break; }
+      case 0x3c: {
+        const sheet = links.sheet(tokens);
+        tokens.skip(cellSize(biff));
+        push(sheet === LOST ? LOST : sheet + LOST);
+        break;
+      }
+      case 0x3d: {
+        const sheet = links.sheet(tokens);
+        tokens.skip(cellSize(biff) * 2);
+        push(sheet === LOST ? LOST : sheet + LOST);
+        break;
+      }
       default: throw new RangeError(`There is no token ${id}`);
     }
   }
@@ -218,7 +237,8 @@ function cellText(tokens: Reader, biff: number, from?: Cell, wraps = false): str
 function areaText(tokens: Reader, biff: number, from?: Cell, wraps = false): string {
   readPlaces(tokens, biff, true);
   // Whole columns and rows go to the edges, wherever these are now.
-  const whole = row1 === 0 && row2 === rowsOf(biff) - 1 && rowFixed1 === rowFixed2 ? 'columns' : column1 === 0 && column2 === columnsOf(biff) - 1 && columnFixed1 === columnFixed2 ? 'rows' : '';
+  const whole = row1 === 0 && row2 === rowsOf(biff) - 1 && rowFixed1 === rowFixed2 ? 'columns'
+    : column1 === 0 && column2 === columnsOf(biff) - 1 && columnFixed1 === columnFixed2 ? 'rows' : '';
   if (from) move(biff, from, wraps);
   if (whole === 'columns') return `${columnFixed1 ? '$' : ''}${column(column1)}:${columnFixed2 ? '$' : ''}${column(column2)}`;
   if (whole === 'rows') return `${rowFixed1 ? '$' : ''}${row1 + 1}:${rowFixed2 ? '$' : ''}${row2 + 1}`;

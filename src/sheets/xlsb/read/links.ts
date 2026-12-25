@@ -26,12 +26,17 @@ interface Name {
   readonly tokens: Reader;
   readonly extra: Reader;
 }
-type Book = { readonly kind: 'own' } | { readonly kind: 'same' } | { readonly kind: 'functions'; readonly names: string[] } | { readonly kind: 'outer'; readonly number: number; readonly part: string | undefined };
+type Book = { readonly kind: 'own' } | { readonly kind: 'same' } | { readonly kind: 'functions'; readonly names: string[] }
+  | { readonly kind: 'outer'; readonly number: number; readonly part: string | undefined };
 interface Target { readonly book: Book | undefined; readonly first: number; readonly last: number }
-interface OuterBook { readonly sheets: readonly string[]; readonly names: readonly { readonly name: string; readonly sheet: number }[] }
+interface OuterBook {
+  readonly sheets: readonly string[];
+  readonly names: readonly { readonly name: string; readonly sheet: number }[]
+}
 interface Table { readonly name: string; readonly columns: readonly string[] }
 
-const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, GROUP = 6, PUBLISHED = 0x8000, PARAMETER = 0x10000, FUTURE = 0x20000;
+const HIDDEN = 1, FUNCTION = 2, VISUAL_BASIC = 4, PROCEDURE = 8, GROUP = 6, PUBLISHED = 0x8000, PARAMETER = 0x10000;
+const FUTURE = 0x20000;
 
 export class LinkReader {
   readonly #file: Package;
@@ -54,7 +59,12 @@ export class LinkReader {
         this.#read(records);
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;       // a damaged one keeps its number
-        if (records.type === RECORD.Name) this.#names.push({ name: '', sheet: undefined, flags: 0, shortcut: 0, comment: undefined, texts: [], tokens: NOTHING(records), extra: NOTHING(records) });
+        if (records.type === RECORD.Name) {
+          this.#names.push({
+            name: '', sheet: undefined, flags: 0, shortcut: 0, comment: undefined, texts: [], tokens: NOTHING(records),
+            extra: NOTHING(records),
+          });
+        }
       }
     }
   }
@@ -76,7 +86,9 @@ export class LinkReader {
       this.#books.push({ kind: 'outer', number: this.#ids.push(id), part: this.#file.relationship(this.#part, id)?.target });
     } else if (type === RECORD.ExternSheet) {
       const reader = records.reader();
-      for (let left = reader.u32(); left > 0 && reader.left >= 12; left--) this.#targets.push({ book: this.#books[reader.u32()], first: reader.i32(), last: reader.i32() });
+      for (let left = reader.u32(); left > 0 && reader.left >= 12; left--) {
+        this.#targets.push({ book: this.#books[reader.u32()], first: reader.i32(), last: reader.i32() });
+      }
     }
   }
 
@@ -104,7 +116,8 @@ export class LinkReader {
 
   // For the workbook as SpreadsheetML has it. A name whose formula makes no sense is one of a place that is gone.
   elements(damaged: (name: string) => void): XmlElement[] {
-    const names = this.#names.filter(({ name, flags }) => name && !(flags & FUTURE)).map(({ name, sheet, flags, shortcut, comment, texts: [customMenu, description, help, statusBar], tokens, extra }) => {
+    const names = this.#names.filter(({ name, flags }) => name && !(flags & FUTURE))
+      .map(({ name, sheet, flags, shortcut, comment, texts: [customMenu, description, help, statusBar], tokens, extra }) => {
       let formula = tokens.left ? LOST : UNKNOWN;                   // a macro has none
       try {
         if (tokens.left) formula = writeFormula(readFormula(tokens, extra, this.links(sheet ?? -1))) || LOST;
@@ -112,16 +125,22 @@ export class LinkReader {
         if (!(error instanceof RangeError)) throw error;
         damaged(name);
       }
-      const text = (value: string | undefined): string | undefined => (value ? escape(value) : undefined), group = (flags >> GROUP) & 0x1ff;
+      const text = (value: string | undefined): string | undefined => (value ? escape(value) : undefined);
+      const group = (flags >> GROUP) & 0x1ff;
       return xml('x:definedName', {
-        name: escape(name), localSheetId: sheet, hidden: Boolean(flags & HIDDEN) || undefined, function: Boolean(flags & FUNCTION) || undefined, vbProcedure: Boolean(flags & VISUAL_BASIC) || undefined,
-        xlm: Boolean(flags & PROCEDURE && !(flags & VISUAL_BASIC)) || undefined, functionGroupId: group || undefined, shortcutKey: shortcut ? String.fromCharCode(shortcut) : undefined,
-        publishToServer: Boolean(flags & PUBLISHED) || undefined, workbookParameter: Boolean(flags & PARAMETER) || undefined, comment: text(comment), customMenu: text(customMenu),
+        name: escape(name), localSheetId: sheet, hidden: Boolean(flags & HIDDEN) || undefined,
+        function: Boolean(flags & FUNCTION) || undefined, vbProcedure: Boolean(flags & VISUAL_BASIC) || undefined,
+        xlm: Boolean(flags & PROCEDURE && !(flags & VISUAL_BASIC)) || undefined, functionGroupId: group || undefined,
+        shortcutKey: shortcut ? String.fromCharCode(shortcut) : undefined,
+        publishToServer: Boolean(flags & PUBLISHED) || undefined, workbookParameter: Boolean(flags & PARAMETER) || undefined,
+        comment: text(comment), customMenu: text(customMenu),
         description: text(description), help: text(help), statusBar: text(statusBar),
       }, escape(formula));
     });
     return [
-      ...(this.#ids.length ? [xml('x:externalReferences', null, this.#ids.map((id) => xml('x:externalReference', { 'r:id': id })))] : []), ...(names.length ? [xml('x:definedNames', null, names)] : []),
+      ...(this.#ids.length
+        ? [xml('x:externalReferences', null, this.#ids.map((id) => xml('x:externalReference', { 'r:id': id })))] : []),
+        ...(names.length ? [xml('x:definedNames', null, names)] : []),
     ];
   }
 
@@ -136,18 +155,23 @@ export class LinkReader {
     const book = target?.book;
     if (!target || !book || book.kind === 'functions') return LOST;
     if (book.kind === 'same') return '';
-    const { first, last } = target, names = book.kind === 'own' ? this.#sheets.map(({ name }) => name) : this.#outerBook(book.part).sheets;
+    const { first, last } = target;
+    const names = book.kind === 'own' ? this.#sheets.map(({ name }) => name) : this.#outerBook(book.part).sheets;
     const number = book.kind === 'outer' ? { book: String(book.number) } : {};
     if (first === WHOLE_BOOK) return book.kind === 'outer' ? prefixName(number) : '';
     const from = names[first], to = names[last];
-    return from === undefined || to === undefined ? LOST : prefixName({ ...number, sheet: from, ...(last !== first && { last: to }) });
+    return from === undefined || to === undefined ? LOST
+      : prefixName({ ...number, sheet: from, ...(last !== first && { last: to }) });
   }
 
   // One of the workbook's that the sheet has one of its own for is `[0]!name`.
   #nameText(number: number, from: number, isOutside = false): string {
     const found = this.#names[number - 1];
     if (!found?.name) return UNKNOWN;
-    if (isOutside && found.sheet === undefined && this.#names.some(({ name, sheet }) => sheet === from && sameName(name, found.name))) return OWN_BOOK + plainName(found.name);
+    if (isOutside && found.sheet === undefined
+      && this.#names.some(({ name, sheet }) => sheet === from && sameName(name, found.name))) {
+      return OWN_BOOK + plainName(found.name);
+    }
     const home = found.sheet !== undefined && found.sheet !== from ? this.#sheets[found.sheet]?.name : undefined;
     return (home === undefined ? '' : prefixName({ sheet: home })) + plainName(found.name);
   }
@@ -155,8 +179,10 @@ export class LinkReader {
   #outerName({ number, part }: Extract<Book, { kind: 'outer' }>, index: number): string {
     const { names, sheets } = this.#outerBook(part), found = names[index - 1];
     if (!found) return UNKNOWN;
-    const home = found.sheet > 0 ? sheets[found.sheet - 1] : undefined, isPlain = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(found.name);
-    return prefixName({ book: String(number), ...(home !== undefined && { sheet: home }) }) + (isPlain ? found.name : `'${found.name.replaceAll("'", "''")}'`);
+    const home = found.sheet > 0 ? sheets[found.sheet - 1] : undefined;
+    const isPlain = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(found.name);
+    return prefixName({ book: String(number), ...(home !== undefined && { sheet: home }) })
+      + (isPlain ? found.name : `'${found.name.replaceAll("'", "''")}'`);
   }
 
   // Table[[#Headers],[First]:[Last]], from PtgList: which columns there are and what of them, the table, and the columns.
@@ -166,9 +192,11 @@ export class LinkReader {
     if (flags & ELSEWHERE && !(flags & INVALID)) skipOuterTable(extra);
     const table = flags & (ELSEWHERE | INVALID) ? undefined : (this.#tables ??= this.#readTables()).get(number);
     if (!table) return LOST;
-    const columns = flags & 3, rows = ROWS[(flags >> 2) & 31] ?? [], names = [first, last].slice(0, columns).map((index) => table.columns[index]);
+    const columns = flags & 3, rows = ROWS[(flags >> 2) & 31] ?? [];
+    const names = [first, last].slice(0, columns).map((index) => table.columns[index]);
     if (names.includes(undefined)) return LOST;
-    const parts = rows.map((row) => `[#${row}]`), space = flags & SPACE_AFTER_COMMA ? ', ' : ',', inner = names.map((name) => `[${name!.replace(/['#@[\]]/g, "'$&")}]`).join(':');
+    const parts = rows.map((row) => `[#${row}]`), space = flags & SPACE_AFTER_COMMA ? ', ' : ',';
+    const inner = names.map((name) => `[${name!.replace(/['#@[\]]/g, "'$&")}]`).join(':');
     const all = [...parts, ...(inner ? [inner] : [])].join(space), isOne = all.length > 0 && parts.length + columns === 1;
     return `${table.name}[${isOne ? all.slice(1, -1) : flags & SPACE_IN_BRACKETS && all ? ` ${all} ` : all}]`;
   }
@@ -202,13 +230,15 @@ const skipOuterTable = (extra: Reader): void => { extra.skip(extra.skip(3).u16()
 
 const SPACE_IN_BRACKETS = 0x80, SPACE_AFTER_COMMA = 0x100, INVALID = 0x1000, ELSEWHERE = 0x2000;
 const ROWS: Readonly<Record<number, readonly string[]>> = {
-  0x01: ['All'], 0x02: ['Headers'], 0x04: ['Data'], 0x06: ['Headers', 'Data'], 0x08: ['Totals'], 0x0c: ['Data', 'Totals'], 0x10: ['This Row'],
+  0x01: ['All'], 0x02: ['Headers'], 0x04: ['Data'], 0x06: ['Headers', 'Data'], 0x08: ['Totals'], 0x0c: ['Data', 'Totals'],
+  0x10: ['This Row'],
 };
 const NOTHING = (records: Records): Reader => records.reader().sub(0);
 
 function readName(reader: Reader): Name {
   const flags = reader.u32(), shortcut = reader.u8(), sheet = reader.u32(), name = readText(reader);
-  const tokens = reader.sub(reader.u32()), extra = reader.sub(reader.u32()), rest = (): string | undefined => (reader.left >= 4 ? readNullable(reader) : undefined);
+  const tokens = reader.sub(reader.u32()), extra = reader.sub(reader.u32());
+  const rest = (): string | undefined => (reader.left >= 4 ? readNullable(reader) : undefined);
   const comment = rest(), isMacro = (flags & PROCEDURE) !== 0, texts = isMacro ? [rest(), rest(), rest(), rest()] : [];
   return { name, sheet: sheet === NONE ? undefined : sheet, flags, shortcut, comment, texts, tokens, extra };
 }

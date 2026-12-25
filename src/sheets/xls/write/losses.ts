@@ -37,7 +37,9 @@ export class Losses {
   }
 
   tell(onWarning: (warning: Warning) => void): void {
-    for (const { loss, where, count } of this.#counts.values()) onWarning({ message: `${LOSSES[loss]}: ${count}`, ...(where !== undefined && { where }) });
+    for (const { loss, where, count } of this.#counts.values()) {
+      onWarning({ message: `${LOSSES[loss]}: ${count}`, ...(where !== undefined && { where }) });
+    }
   }
 }
 
@@ -47,14 +49,25 @@ const NEWER: Readonly<Record<ExtendedPlotType, true>> = {
 
 // What can be seen without writing anything.
 export function countLosses(losses: Losses, sheet: Sheet, keptFormat: string | undefined): void {
-  const { grid, merges = [], links = [], comments = [], conditions = [], validations = [], tables = [], drawings = [], sparklines = [], slicers, pivots = [] } = sheet;
+  const {
+    grid, merges = [], links = [], comments = [], conditions = [], validations = [], tables = [], drawings = [], sparklines = [],
+    slicers, pivots = [],
+  } = sheet;
   losses.add('cells', cellsBeyond(grid));
-  const ranges = [...merges, ...links.map(({ range }) => range), ...comments.map(({ cell }) => cell), ...conditions.map(({ ranges }) => ranges), ...validations.map(({ ranges }) => ranges)];
+  const ranges = [
+    ...merges, ...links.map(({ range }) => range), ...comments.map(({ cell }) => cell), ...conditions.map(({ ranges }) => ranges),
+    ...validations.map(({ ranges }) => ranges),
+  ];
   const beyond = (range: CellRange): boolean => !fits(range);
   losses.add('things', ranges.filter((text) => parseRanges(text).some(beyond)).length
-    + tables.map(({ range }) => parseRange(range)).filter((range) => range && (range.bottom > LAST_ROW || range.right > LAST_COLUMN)).length
-    + drawings.filter(({ anchor }) => { const at = 'from' in anchor ? parseCell(anchor.from.cell) : undefined; return at && !fits({ top: at.row, bottom: at.row, left: at.column, right: at.column }); }).length);
-  losses.add('charts', drawings.filter(({ drawing }) => drawing.type === 'chart' && drawing.chart.plots.some(({ type }) => type in NEWER)).length);
+    + tables.map(({ range }) => parseRange(range)).filter((range) =>
+      range && (range.bottom > LAST_ROW || range.right > LAST_COLUMN)).length
+    + drawings.filter(({ anchor }) => {
+      const at = 'from' in anchor ? parseCell(anchor.from.cell) : undefined;
+      return at && !fits({ top: at.row, bottom: at.row, left: at.column, right: at.column });
+    }).length);
+  losses.add('charts',
+    drawings.filter(({ drawing }) => drawing.type === 'chart' && drawing.chart.plots.some(({ type }) => type in NEWER)).length);
   losses.add('sparklines', sparklines.length);
   losses.add('slicers', slicers ? 1 : 0);
   losses.add('pivots', keptFormat === FORMAT ? 0 : pivots.length);

@@ -14,16 +14,20 @@ export type BookGroup = 'sharing' | 'macros' | 'caches' | 'bookViews' | 'links';
 export type Group = SheetGroup | BookGroup;
 
 const { DCon, DConRef, DConName, DConBin, SXAddl, QsiSXTag, DBQueryExt, ExtString, SXString } = RECORD;
-const DbQuery = 0xdc, SxTbpg = 0xd2, SXTBRGIITM = 0xd1, OleDbConn = 0x80a, TxtQry = 0x805, Qsir = 0x806, Qsif = 0x807, ObNoMacros = 0x1bd;
+const DbQuery = 0xdc, SxTbpg = 0xd2, SXTBRGIITM = 0xd1, OleDbConn = 0x80a, TxtQry = 0x805, Qsir = 0x806, Qsif = 0x807;
+const ObNoMacros = 0x1bd;
 
 const groupsOf = <G extends Group>(groups: Readonly<Record<G, readonly number[]>>): ReadonlyMap<number, G> =>
-  new Map((Object.entries(groups) as [G, readonly number[]][]).flatMap(([group, numbers]) => numbers.map((number) => [number, group] as const)));
+  new Map((Object.entries(groups) as [G, readonly number[]][]).flatMap(([group, numbers]) =>
+    numbers.map((number) => [number, group] as const)));
 
 export const IN_SHEET = groupsOf<SheetGroup>({
   scenarios: [RECORD.ScenMan, RECORD.Scenario],
   pivots: [
-    RECORD.SxView, RECORD.Sxvd, RECORD.SXVI, RECORD.SXVDEx, RECORD.SxIvd, RECORD.SXPI, RECORD.SXDI, RECORD.SXLI, RECORD.SXEx, RECORD.SxSelect, RECORD.SxRule, RECORD.SxFilt,
-    RECORD.SxItm, RECORD.SxFormat, RECORD.SxDXF, RECORD.SXViewEx, RECORD.SXTH, RECORD.SXPIEx, RECORD.SXVDTEx, RECORD.SXViewEx9, DCon, DConRef, DConName, DConBin,
+    RECORD.SxView, RECORD.Sxvd, RECORD.SXVI, RECORD.SXVDEx, RECORD.SxIvd, RECORD.SXPI, RECORD.SXDI, RECORD.SXLI, RECORD.SXEx,
+    RECORD.SxSelect, RECORD.SxRule, RECORD.SxFilt,
+    RECORD.SxItm, RECORD.SxFormat, RECORD.SxDXF, RECORD.SXViewEx, RECORD.SXTH, RECORD.SXPIEx, RECORD.SXVDTEx, RECORD.SXViewEx9,
+    DCon, DConRef, DConName, DConBin,
   ],
   views: [RECORD.UserSViewBegin],
   queries: [RECORD.Qsi],
@@ -39,15 +43,18 @@ export const IN_BOOK = groupsOf<BookGroup>({
 });
 // These are of the group that was there before them.
 export const MORE: ReadonlySet<number> = new Set([
-  RECORD.Continue, RECORD.ContinueFrt, RECORD.ContinueFrt12, SXAddl, QsiSXTag, DBQueryExt, ExtString, SXString, DbQuery, SxTbpg, SXTBRGIITM, OleDbConn, TxtQry, Qsir, Qsif,
+  RECORD.Continue, RECORD.ContinueFrt, RECORD.ContinueFrt12, SXAddl, QsiSXTag, DBQueryExt, ExtString, SXString, DbQuery, SxTbpg,
+  SXTBRGIITM, OleDbConn, TxtQry, Qsir, Qsif,
 ]);
 
-export const partName = (group: Group, sheet?: string): string => `${sheet === undefined ? 'workbook' : `sheet ${sheet}`}/${group}`;
+export const partName = (group: Group, sheet?: string): string =>
+  `${sheet === undefined ? 'workbook' : `sheet ${sheet}`}/${group}`;
 export const keptRecords = (data: Uint8Array): KeptPart => ({ type: 'application/vnd.ms-excel', data });
 
 // Of the storages beside the workbook.
 export const STORAGES: Readonly<Record<string, string>> = {
-  _VBA_PROJECT_CUR: 'application/vnd.ms-office.vbaProject', _SX_DB_CUR: 'application/octet-stream', Ctls: 'application/octet-stream', MsoDataStore: 'application/octet-stream',
+  _VBA_PROJECT_CUR: 'application/vnd.ms-office.vbaProject', _SX_DB_CUR: 'application/octet-stream',
+  Ctls: 'application/octet-stream', MsoDataStore: 'application/octet-stream',
 };
 
 // ---- number formats in pivot tables ----
@@ -65,7 +72,8 @@ function* formatPlaces(records: Records): Generator<number> {
 }
 
 export function withFormats(data: Uint8Array, code: (id: number) => string | undefined): Uint8Array {
-  const records = new Records(data), used = new Set([...formatPlaces(records)].map((at) => records.view.getUint16(at, true))), out = new RecordWriter();
+  const records = new Records(data), used = new Set([...formatPlaces(records)].map((at) => records.view.getUint16(at, true)));
+  const out = new RecordWriter();
   for (const id of used) {
     const text = id >= FIRST_OWN ? code(id) : undefined;
     if (text !== undefined) out.record(RECORD.Format, (out) => writeLong(out.u16(id), text));
@@ -75,8 +83,14 @@ export function withFormats(data: Uint8Array, code: (id: number) => string | und
 
 export function renumberFormats(kept: Uint8Array, idOf: (code: string) => number): Uint8Array {
   const ids = new Map<number, number>(), start = new Records(kept);
-  while (start.following === RECORD.Format && start.move()) { const reader = start.reader(); ids.set(reader.u16(), idOf(UNICODE.long(reader))); }
+  while (start.following === RECORD.Format && start.move()) {
+    const reader = start.reader();
+    ids.set(reader.u16(), idOf(UNICODE.long(reader)));
+  }
   const data = kept.slice(start.next), records = new Records(data);
-  for (const at of formatPlaces(records)) { const id = records.view.getUint16(at, true); records.view.setUint16(at, id >= FIRST_OWN ? ids.get(id) ?? 0 : id, true); }
+  for (const at of formatPlaces(records)) {
+    const id = records.view.getUint16(at, true);
+    records.view.setUint16(at, id >= FIRST_OWN ? ids.get(id) ?? 0 : id, true);
+  }
   return data;
 }

@@ -15,11 +15,21 @@ import type { SheetDraft } from './view.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 interface Condition { readonly operator: Comparison; readonly value?: Scalar | undefined; readonly kind?: 'blanks' | 'filled' }
-type Table = Mutable<Omit<SheetTable, 'columns' | 'filter'>> & { readonly columns: Mutable<SheetTable['columns'][number]>[]; readonly filters: Record<number, FilterColumn>; hasFilter: boolean };
+type Table = Mutable<Omit<SheetTable, 'columns' | 'filter'>>
+  & {
+    readonly columns: Mutable<SheetTable['columns'][number]>[];
+    readonly filters: Record<number, FilterColumn>;
+    hasFilter: boolean
+  };
 
-const textOf = (value: Scalar | undefined): string => (typeof value === 'object' ? value.error : typeof value === 'number' ? generalText(value, 20) ?? String(value) : typeof value === 'boolean' ? String(value).toUpperCase() : value ?? '');
+const textOf = (value: Scalar | undefined): string =>
+  (typeof value === 'object' ? value.error : typeof value === 'number' ? generalText(value, 20) ?? String(value)
+    : typeof value === 'boolean' ? String(value).toUpperCase() : value ?? '');
 
-export function filterHandlers(sheet: SheetDraft, context: Context, links: Links, reader: LinkReader, differentials: readonly CellFormat[], filterRange: () => string | undefined): Handlers & { readonly end: () => void } {
+export function filterHandlers(
+  sheet: SheetDraft, context: Context, links: Links, reader: LinkReader, differentials: readonly CellFormat[],
+  filterRange: () => string | undefined,
+): Handlers & { readonly end: () => void } {
   const { text } = context, tables: Table[] = [], columns: Record<number, FilterColumn> = {};
   let isFiltered = false, filterSort: SortState | undefined;
 
@@ -38,10 +48,14 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
 
   const readColumn = (from: Reader): FilterColumn => {
     const flags = from.u16(), first = operand(from), second = operand(from);
-    const conditions = [first, second].map(({ length, ...condition }): Condition => (length ? { ...condition, value: text.characters(from, length) } : condition));
+    const conditions = [first, second].map(({ length, ...condition }): Condition =>
+      (length ? { ...condition, value: text.characters(from, length) } : condition));
     if (flags & 0x10) {
       const limit = conditions[0]!.value;
-      return { type: 'top', count: flags >> 7, ...(flags & 0x40 && { percent: true }), ...(!(flags & 0x20) && { bottom: true }), ...(typeof limit === 'number' && { limit }) };
+      return {
+        type: 'top', count: flags >> 7, ...(flags & 0x40 && { percent: true }), ...(!(flags & 0x20) && { bottom: true }),
+        ...(typeof limit === 'number' && { limit }),
+      };
     }
     return customColumn(conditions.filter(({ value, kind }) => value !== undefined || kind), !(flags & 3));
   };
@@ -53,16 +67,22 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
   };
 
   const readNew = (from: Reader, records: Records): void => {
-    const entry = from.skip(12).u16(), hidden = from.u32() !== 0, type = from.u32(), dynamic = from.u32(), criteria = from.u32(), dates = from.u32();
-    const table = from.skip(6).u32(), into = table === 0xffffffff ? columns : tables.find(({ id }) => id === String(table))?.filters;
+    const entry = from.skip(12).u16(), hidden = from.u32() !== 0, type = from.u32(), dynamic = from.u32(), criteria = from.u32();
+    const dates = from.u32();
+    const table = from.skip(6).u32();
+    const into = table === 0xffffffff ? columns : tables.find(({ id }) => id === String(table))?.filters;
     if (!into) return;
     const own = hidden ? { hiddenButton: true } : {};
     from.skip(16);
-    if (type === 1 || type === 2) into[entry] = { ...own, type: 'color', format: readExtended(from), ...(type === 2 && { cellColor: false }) };
+    if (type === 1 || type === 2) {
+      into[entry] = { ...own, type: 'color', format: readExtended(from), ...(type === 2 && { cellColor: false }) };
+    } 
     else if (type === 3) {
       const set = from.u32(), icon = from.i32();
       into[entry] = { ...own, type: 'icon', set: ICON_SETS[set] ?? '', ...(icon >= 0 && { icon }) };
-    } else if (DYNAMIC_FILTERS[dynamic]) into[entry] = { ...own, type: 'dynamic', kind: DYNAMIC_FILTERS[dynamic], ...limits(into[entry]) };
+    } else if (DYNAMIC_FILTERS[dynamic]) {
+      into[entry] = { ...own, type: 'dynamic', kind: DYNAMIC_FILTERS[dynamic], ...limits(into[entry]) };
+    } 
     else if (criteria || dates) {
       const conditions: Condition[] = [], groups: ReturnType<typeof readDate>[] = [];
       for (let i = 0; i < criteria + dates && records.following === RECORD.ContinueFrt12; i++) {
@@ -78,17 +98,22 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
   };
 
   const readSort = (from: Reader, records: Records): void => {
-    const flags = from.skip(12).u16(), range = readLongRange(from), count = from.u32(), parent = from.u32(), keys: Mutable<SortState['keys']>[number][] = [];
+    const flags = from.skip(12).u16(), range = readLongRange(from), count = from.u32(), parent = from.u32();
+    const keys: Mutable<SortState['keys']>[number][] = [];
     for (let i = 0; i < count && records.following === RECORD.ContinueFrt12; i++) {
       records.move();
-      const part = records.reader(-1).skip(12), bits = part.u16(), by = SORT_BY[(bits >> 1) & 15] ?? 'value', at = readLongRange(part), index = part.u32(), icon = part.i32();
-      const length = part.i32(), custom = length > 0 ? text.characters(part, length) : '', format = by === 'cellColor' || by === 'fontColor' ? differentials[index] : undefined;
+      const part = records.reader(-1).skip(12), bits = part.u16(), by = SORT_BY[(bits >> 1) & 15] ?? 'value';
+      const at = readLongRange(part), index = part.u32(), icon = part.i32();
+      const length = part.i32(), custom = length > 0 ? text.characters(part, length) : '';
+      const format = by === 'cellColor' || by === 'fontColor' ? differentials[index] : undefined;
       keys.push({
-        range: at, ...(bits & 1 && { descending: true }), ...(by !== 'value' && { by }), ...(custom && { custom }), ...(format && { format }),
+        range: at, ...(bits & 1 && { descending: true }), ...(by !== 'value' && { by }), ...(custom && { custom }),
+        ...(format && { format }),
         ...(by === 'icon' && { icon: { set: ICON_SETS[index] ?? '3Arrows', ...(icon >= 0 && { id: icon }) } }),
       });
     }
-    const sort: SortState = { range, ...(flags & 2 && { caseSensitive: true }), ...(flags & 1 && { byColumn: true }), keys }, kind = (flags >> 3) & 7;
+    const sort: SortState = { range, ...(flags & 2 && { caseSensitive: true }), ...(flags & 1 && { byColumn: true }), keys };
+    const kind = (flags >> 3) & 7;
     if (!keys.length) return;
     if (kind === 1) {
       const table = tables.find(({ id }) => id === String(parent));
@@ -107,7 +132,8 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
     if (flags & 0x4000) text.long(from);
     if (flags & 0x100000) text.long(from);
     const table: Table = {
-      id: String(id), name, range: rangeName({ top, bottom, left, right }), ...(!header && { header: false }), ...(totals && { totals: true }), columns: [], filters: {}, hasFilter: (flags & 2) !== 0,
+      id: String(id), name, range: rangeName({ top, bottom, left, right }), ...(!header && { header: false }),
+      ...(totals && { totals: true }), columns: [], filters: {}, hasFilter: (flags & 2) !== 0,
     };
     if (isSingle) return;                  // one cell that is tied to an XML file
     tables.push(table);
@@ -117,7 +143,8 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
   const readField = (from: Reader, table: Table, index: number, source: number, header: boolean): void => {
     const total = TOTALS[from.skip(12).u32()], totalSize = from.u32(), flags = from.skip(4).u32(), insertSize = from.u32();
     const given = text.long(from.skip(4)), column: Table['columns'][number] = { name: text.long(from) || given };
-    const totals = totalSize ? readExtended(from.sub(totalSize)) : undefined, data = insertSize ? readExtended(from.sub(insertSize)) : undefined;
+    const totals = totalSize ? readExtended(from.sub(totalSize)) : undefined;
+    const data = insertSize ? readExtended(from.sub(insertSize)) : undefined;
     table.columns.push(column);
     if (total) column.totalsFunction = total;
     if (totals || data) column.formats = { ...(data && { data }), ...(totals && { totals }) };
@@ -151,7 +178,8 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
     if (kind === 1) {
       const flags = from.u16(), name = text.long(from);
       table.style = {
-        ...(name && { name }), ...(flags & 1 && { firstColumn: true }), ...(flags & 2 && { lastColumn: true }), ...(flags & 4 && { rowStripes: true }), ...(flags & 8 && { columnStripes: true }),
+        ...(name && { name }), ...(flags & 1 && { firstColumn: true }), ...(flags & 2 && { lastColumn: true }),
+        ...(flags & 4 && { rowStripes: true }), ...(flags & 8 && { columnStripes: true }),
       };
     } else if (kind === 2) {
       const name = text.long(from), comment = from.left > 2 ? text.long(from) : '';
@@ -169,10 +197,13 @@ export function filterHandlers(sheet: SheetDraft, context: Context, links: Links
     [RECORD.Feature12]: readTable,
     [RECORD.List12]: readTableMore,
     end: () => {
-      const range = isFiltered ? filterRange() : undefined, some = (filters: Record<number, FilterColumn>): Pick<AutoFilter, 'columns'> => (Object.keys(filters).length ? { columns: filters } : {});
+      const range = isFiltered ? filterRange() : undefined;
+      const some = (filters: Record<number, FilterColumn>): Pick<AutoFilter, 'columns'> =>
+        (Object.keys(filters).length ? { columns: filters } : {});
       if (range) sheet.filter = { range, ...some(columns), ...(filterSort && { sort: filterSort }) };
       if (tables.length) sheet.tables = tables.map(({ filters, hasFilter, totals, ...table }) => ({
-        ...table, ...(totals && { totals }), ...(hasFilter && { filter: { range: totals ? withoutLast(table.range) : table.range, ...some(filters) } }),
+        ...table, ...(totals && { totals }),
+        ...(hasFilter && { filter: { range: totals ? withoutLast(table.range) : table.range, ...some(filters) } }),
       }));
     },
   };
@@ -183,29 +214,42 @@ const FROM_SERVER = 1, FROM_QUERY = 3;     // where a table's data are from
 // Equal to one or the other of some values: a list, as the ones with check marks are.
 function customColumn(conditions: readonly Condition[], and: boolean): FilterColumn {
   if (!conditions.length) return { type: 'none' };
-  if (conditions.length === 1 && conditions[0]!.kind === 'filled') return { type: 'custom', conditions: [{ operator: 'notEqual', value: ' ' }] };
-  const isList = conditions.every(({ operator, value, kind }) => kind === 'blanks' || (operator === 'equal' && !(typeof value === 'string' && /[*?]/.test(value))));
+  if (conditions.length === 1 && conditions[0]!.kind === 'filled') {
+    return { type: 'custom', conditions: [{ operator: 'notEqual', value: ' ' }] };
+  }
+  const isList = conditions.every(({ operator, value, kind }) =>
+    kind === 'blanks' || (operator === 'equal' && !(typeof value === 'string' && /[*?]/.test(value))));
   if (isList && (!and || conditions.length === 1)) return valuesColumn(conditions);
-  return { type: 'custom', ...(and && conditions.length > 1 && { and: true }), conditions: conditions.map(({ operator, value }) => ({ operator, value: textOf(value) })) };
+  return {
+    type: 'custom', ...(and && conditions.length > 1 && { and: true }),
+    conditions: conditions.map(({ operator, value }) => ({ operator, value: textOf(value) })),
+  };
 }
 const valuesColumn = (conditions: readonly Condition[]): FilterColumn => ({
-  type: 'values', values: conditions.flatMap(({ kind, value }) => (kind ? [] : [textOf(value)])), ...(conditions.some(({ kind }) => kind === 'blanks') && { blanks: true }),
+  type: 'values', values: conditions.flatMap(({ kind, value }) => (kind ? [] : [textOf(value)])),
+  ...(conditions.some(({ kind }) => kind === 'blanks') && { blanks: true }),
 });
 
 // Filters such as 'this month' are with the old kind as the dates it was then.
 function limits(old: FilterColumn | undefined): { value?: number; max?: number } {
   if (old?.type !== 'custom') return {};
   const [value, max] = old.conditions.map((condition) => Number(condition.value));
-  return { ...(value !== undefined && Number.isFinite(value) && { value }), ...(max !== undefined && Number.isFinite(max) && { max }) };
+  return {
+    ...(value !== undefined && Number.isFinite(value) && { value }), ...(max !== undefined && Number.isFinite(max) && { max }),
+  };
 }
 
-function readDate(from: Reader): { group: string; year: number; month?: number; day?: number; hour?: number; minute?: number; second?: number } {
-  const year = from.u16(), month = from.u16(), day = from.u32(), hour = from.u16(), minute = from.u16(), second = from.u16(), depth = from.skip(6).u32();
+function readDate(
+  from: Reader,
+): { group: string; year: number; month?: number; day?: number; hour?: number; minute?: number; second?: number } {
+  const year = from.u16(), month = from.u16(), day = from.u32(), hour = from.u16(), minute = from.u16(), second = from.u16();
+  const depth = from.skip(6).u32();
   const rest = Object.fromEntries(Object.entries({ month, day, hour, minute, second }).slice(0, depth));
   return { group: DATE_GROUPS[depth] ?? 'year', year, ...rest };
 }
 
-const readLongRange = (from: Reader): string => rangeName({ top: from.u32(), bottom: from.u32(), left: from.u32(), right: from.u32() });
+const readLongRange = (from: Reader): string =>
+  rangeName({ top: from.u32(), bottom: from.u32(), left: from.u32(), right: from.u32() });
 const withoutLast = (range: string): string => range.replace(/\d+$/, (row) => String(Number(row) - 1));
 
 // Where a column is in an XML file: a count, and for each flags, a map's number and a path.

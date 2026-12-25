@@ -14,6 +14,7 @@ import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { ExternalBook, PageSetup, Workbook } from '../model.ts';
+import { styleFormat } from '../format.ts';
 import { gridOf } from '../grid.ts';
 import { parseCell, parseRanges } from '../refs.ts';
 import { writeDatabases } from './databases.ts';
@@ -47,7 +48,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
       return ranges.map((range) => ({ name, range }));
     });
     const master = !fromOdf || saysMoreThanBreaks(sheet.page) ? `PageStyle_${sheet.name}` : undefined;
-    if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font) }));
+    if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font), size: styleFormat(workbook.styles).font?.size }));
     return writeSheet(sheet, { workbook, drawing, formats, validations, master: master && encodeName(master) } satisfies SheetTarget);
   });
 

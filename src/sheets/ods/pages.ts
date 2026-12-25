@@ -2,25 +2,24 @@
 // (§16.5) with the paper, the margins and what is printed ↔ a sheet's page setup. Headers are texts with codes in them for us.
 import type { Color } from '../../core/color.ts';
 import { readCharacter } from '../../core/odf/character.ts';
+import { parseKept } from '../../core/odf/kept.ts';
 import type { StyleBook } from '../../core/odf/output.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { characterReader } from '../../core/odf/text.ts';
-import { encodeName, integer, length, percent, round, toLength, toPercent, type Mutable } from '../../core/odf/values.ts';
-import { child, elements, isElement, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { encodeName, integer, length, percent, round, toLength, toPercent, type Attributes, type Mutable } from '../../core/odf/values.ts';
+import { child, elements, isElement, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { PAPERS } from '../layout/print/setup.ts';
 import { parseHeader, type HeaderRun, type Part } from '../layout/print/header-footer.ts';
 import type { CellFont, PageSetup } from '../model.ts';
+import { areaFor, isSameArea, marginOf, placeOf, textHeight, type HeaderFooter, type Kind, type Place } from './areas.ts';
 import { cellFont } from './formats.ts';
 
-type HeaderFooter = NonNullable<PageSetup['headerFooter']>;
-type Margins = NonNullable<PageSetup['margins']>;
 type Font = (font: CellFont) => XmlElement | undefined; // the properties of a span that looks so
 
 const LAYOUT = 'style:page-layout-properties', AREA = 'style:header-footer-properties';
 const USUAL_MARGIN = 56.69;                // 2 cm, where a layout says nothing
 const USUAL_EDGE = 21.6;                  // 0.3 inches from the edge to where a header would be, as Excel has it
-const USUAL_HEADER = 21.26;                // 0.75 cm, with the room below it
-const GAP = 7.09;                          // of it, 0.25 cm
+const NO_AREA = { 'fo:min-height': '0pt' }; // where there is one that says nothing
 const PARTS = [['left', 'style:region-left', '&L'], ['center', 'style:region-center', '&C'], ['right', 'style:region-right', '&R']] as const;
 const VARIANTS = [['odd', ''], ['even', '-left'], ['first', '-first']] as const;
 
@@ -35,10 +34,12 @@ function paperOf(width: number, height: number): number | undefined {
 }
 
 // Pages in LibreOffice where a file says nothing of them
-const NEW_PAGE: PageSetup = {
-  margins: { left: USUAL_MARGIN, right: USUAL_MARGIN, top: round(USUAL_MARGIN + USUAL_HEADER), bottom: round(USUAL_MARGIN + USUAL_HEADER), header: USUAL_MARGIN, footer: USUAL_MARGIN },
-  headerFooter: { oddHeader: '&C&A', oddFooter: '&CPage &P' },
-};
+const NEW_HEADERS: HeaderFooter = { oddHeader: '&C&A', oddFooter: '&CPage &P' };
+
+function newPage(): PageSetup {
+  const [header, footer] = (['header', 'footer'] as const).map((kind) => placeOf(kind, undefined, USUAL_MARGIN, textHeight(NEW_HEADERS, kind), 1));
+  return { margins: { left: USUAL_MARGIN, right: USUAL_MARGIN, top: header!.cells, bottom: footer!.cells, header: header!.text, footer: footer!.text }, headerFooter: NEW_HEADERS };
+}
 
 // ---- reading ----
 
@@ -59,7 +60,7 @@ export class PageReader {
   // By the name of the master page; without one it is the first.
   read(name: string | undefined): PageSetup {
     const master = this.#masters.get(name ?? '') ?? this.#masters.get('Default') ?? [...this.#masters.values()][0];
-    if (!master) return NEW_PAGE;
+    if (!master) return newPage();
     let page = this.#known.get(master);
     if (!page) this.#known.set(master, (page = this.#page(master)));
     return page;
@@ -76,15 +77,20 @@ export class PageReader {
     if (landscape) page.landscape = true;
     const margin = (side: string): number => length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN;
     const texts = this.#texts(master);
-    const [header, footer] = (['header', 'footer'] as const).map((kind): readonly [edge: number, text: number] => {
-      const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind)), area = child(layout, `style:${kind}-style`, AREA)?.attributes;
-      const text = isShown(child(master, `style:${kind}`)) ? round(edge + (area || !layout ? length(area?.['fo:min-height'] ?? area?.['svg:height']) ?? USUAL_HEADER : 0)) : edge;
-      return [hasText ? edge : Math.min(text, USUAL_EDGE), text];
-    }) as [readonly [number, number], readonly [number, number]];
-    page.margins = { left: margin('left'), right: margin('right'), top: header[1], bottom: footer[1], header: header[0], footer: footer[0] };
+    const said = percent(attributes['style:scale-to']), scale = said !== undefined && said > 0 ? said : 1, kept: string[] = [];
+    const [header, footer] = (['header', 'footer'] as const).map((kind): Place => {
+      const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind));
+      if (!isShown(child(master, `style:${kind}`))) return { text: Math.min(edge, USUAL_EDGE), cells: edge };
+      const area = child(layout, `style:${kind}-style`), own = child(area, AREA)?.attributes, height = textHeight(texts, kind, this.#usual.size), place = placeOf(kind, own ?? (area && NO_AREA), edge, height, scale);
+      // Only what the place does not tell
+      if (own && !isSameArea(areaFor(kind, place, height, scale).attributes, own)) kept.push(writeXml(xml(`style:${kind}-style`, null, xml(AREA, own))));
+      return hasText ? place : { ...place, text: Math.min(place.cells, USUAL_EDGE) };
+    }) as [Place, Place];
+    page.margins = { left: margin('left'), right: margin('right'), top: header.cells, bottom: footer.cells, header: header.text, footer: footer.text };
+    if (kept.length) page.extra = kept.join('');
 
-    const scale = percent(attributes['style:scale-to']), pages = integer(attributes['style:scale-to-pages']), wide = integer(attributes['style:scale-to-X'] ?? attributes['loext:scale-to-X']), high = integer(attributes['style:scale-to-Y'] ?? attributes['loext:scale-to-Y']);
-    if (scale !== undefined && scale > 0 && scale !== 1) page.scale = scale;
+    const pages = integer(attributes['style:scale-to-pages']), wide = integer(attributes['style:scale-to-X'] ?? attributes['loext:scale-to-X']), high = integer(attributes['style:scale-to-Y'] ?? attributes['loext:scale-to-Y']);
+    if (scale !== 1) page.scale = scale;
     if (pages) Object.assign(page, { fitWidth: 1, fitHeight: pages });
     if (wide || high) Object.assign(page, { fitWidth: wide ?? 0, fitHeight: high ?? 0 });
     const printed = new Set((attributes['style:print'] ?? '').split(/\s+/)), centered = attributes['style:table-centering'] ?? '';
@@ -197,31 +203,33 @@ const CODES: Readonly<Record<string, () => XmlElement>> = {
 export interface PageTarget {
   readonly book: StyleBook;                // of styles.xml
   readonly font: Font;
+  readonly size?: number;                  // of cells that have none, which headers have as well
   readonly rgb: (color: Color) => string;
 }
 
 // A master page and its layout for a sheet.
-export function writePage(page: PageSetup = {}, name: string, { book, font }: PageTarget): XmlElement {
+export function writePage(page: PageSetup = {}, name: string, { book, font, size: usualSize }: PageTarget): XmlElement {
   const { margins = { left: 50.4, right: 50.4, top: 54, bottom: 54, header: 21.6, footer: 21.6 }, headerFooter = {} } = page;
   const [width, height] = page.width && page.height ? [page.width, page.height] : PAPERS[page.paper ?? 0] ?? [], size = page.landscape ? [height, width] : [width, height];
   const has = { header: Boolean(headerFooter.oddHeader || headerFooter.evenHeader || headerFooter.firstHeader), footer: Boolean(headerFooter.oddFooter || headerFooter.evenFooter || headerFooter.firstFooter) };
-  const area = (kind: 'header' | 'footer'): XmlElement => {
-    const side = kind === 'header' ? 'top' : 'bottom', room = Math.max(margins[side] - margins[kind], 0);
-    return xml(`style:${kind}-style`, null, has[kind] && xml(AREA, {
-      'fo:min-height': toLength(room), 'fo:margin-left': '0pt', 'fo:margin-right': '0pt', [kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top']: toLength(Math.min(room / 2, GAP)),
-    }));
+  const kept = new Map((page.extra ? parseKept(page.extra) : []).map((element) => [element.name, child(element, AREA)?.attributes]));
+  const areaOf = (kind: Kind): { readonly margin: number; readonly attributes?: Attributes } => {
+    const cells = margins[kind === 'header' ? 'top' : 'bottom'], place = { text: Math.min(margins[kind], cells), cells }, before = kept.get(`style:${kind}-style`);
+    if (!has[kind]) return { margin: cells };
+    const height = textHeight(headerFooter, kind, usualSize), margin = before && marginOf(kind, before, place, height, page.scale ?? 1);
+    return margin === undefined ? areaFor(kind, place, height, page.scale ?? 1) : { margin, attributes: before! };
   };
-  const edge = (kind: 'header' | 'footer', side: keyof Margins): string => toLength(has[kind] ? Math.min(margins[kind], margins[side]) : margins[side]);
+  const header = areaOf('header'), footer = areaOf('footer');
   const { fitWidth, fitHeight, scale } = page, isFitted = fitWidth !== undefined || fitHeight !== undefined;
   const centering = page.centerHorizontally && page.centerVertically ? 'both' : page.centerHorizontally ? 'horizontal' : page.centerVertically ? 'vertical' : undefined;
   const print = [page.comments && page.comments !== 'none' && 'annotations', 'charts drawings', page.gridLines && 'grid', page.headings && 'headers', 'objects zero-values'].filter(Boolean).join(' ');
   const layout = book.add('pm', (style) => xml('style:page-layout', { 'style:name': style }, xml(LAYOUT, {
     'fo:page-width': size[0] && toLength(size[0]), 'fo:page-height': size[1] && toLength(size[1]), 'style:num-format': '1', 'style:print-orientation': page.landscape ? 'landscape' : 'portrait',
-    'fo:margin-top': edge('header', 'top'), 'fo:margin-bottom': edge('footer', 'bottom'), 'fo:margin-left': toLength(margins.left), 'fo:margin-right': toLength(margins.right),
+    'fo:margin-top': toLength(header.margin), 'fo:margin-bottom': toLength(footer.margin), 'fo:margin-left': toLength(margins.left), 'fo:margin-right': toLength(margins.right),
     'style:print-page-order': page.order === 'overThenDown' ? 'ltr' : 'ttb', 'style:first-page-number': page.firstPage ?? 'continue',
     'style:scale-to': isFitted ? undefined : toPercent(scale ?? 1), 'style:scale-to-X': isFitted && (fitWidth ?? 1) > 0 ? fitWidth ?? 1 : undefined, 'style:scale-to-Y': isFitted && (fitHeight ?? 1) > 0 ? fitHeight ?? 1 : undefined,
     'style:table-centering': centering, 'style:print': print, 'style:writing-mode': 'lr-tb',
-  }), area('header'), area('footer')));
+  }), xml('style:header-style', null, header.attributes && xml(AREA, header.attributes)), xml('style:footer-style', null, footer.attributes && xml(AREA, footer.attributes))));
 
   const texts = (kind: 'Header' | 'Footer'): XmlElement[] => VARIANTS.map(([variant, suffix]) => {
     const isOwn = variant === 'odd' ? has[kind === 'Header' ? 'header' : 'footer'] : variant === 'even' ? headerFooter.differentOddEven : headerFooter.differentFirst;

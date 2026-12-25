@@ -161,10 +161,11 @@ function lastStart(point: Point, { axis = '', ptType = '' }: Readonly<Record<str
   return (before.length ? select(point, { axis: before.join(' '), ptType })[0] : undefined) ?? point;
 }
 
-// As set in the file for the box or the nearest around it that has such a variable.
+// As set in the file for the box or the nearest around it that has such a variable. In a diagram that was edited it is
+// the point of the box that says it.
 export function variable(box: Box, name: string): string {
   for (let at: Box | undefined = box; at; at = at.parent) {
-    const value = at.written?.variables[name] ?? at.defaults[name];
+    const value = at.written?.variables[name] ?? (name in at.defaults ? at.point.variables[name] : undefined) ?? at.defaults[name];
     if (value !== undefined) return value;
   }
   return DEFAULTS[name] ?? '';

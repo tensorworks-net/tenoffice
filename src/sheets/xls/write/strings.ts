@@ -22,7 +22,9 @@ export function richString(value: string | RichText, base: CellFont, fontNumber:
   let text = '', last: CharacterProps | undefined;
   const add = (part: string, props: CharacterProps): void => {
     if (!part) return;
-    if (!last ? Object.keys(props).length > 0 : last !== props && !equal(last, props)) runs.push([text.length, fontNumber(fontOf(props, base))]);
+    if (!last ? Object.keys(props).length > 0 : last !== props && !equal(last, props)) {
+      runs.push([text.length, fontNumber(fontOf(props, base))]);
+    }
     if (last || runs.length) last = props;
     text += part;
   };
@@ -39,8 +41,12 @@ export function fontOf(props: CharacterProps, base: CellFont): CellFont {
   const { font, size, bold, italic, underline, strike, color, script, shadow, outline } = props;
   const { scheme, family, charset, ...rest } = base;
   return {
-    ...rest, ...(!font && { ...(scheme && { scheme }), ...(family !== undefined && { family }), ...(charset !== undefined && { charset }) }),
-    ...(font && { font }), ...(size !== undefined && { size }), ...(bold !== undefined && { bold }), ...(italic !== undefined && { italic }),
+    ...rest,
+    ...(!font && {
+      ...(scheme && { scheme }), ...(family !== undefined && { family }), ...(charset !== undefined && { charset }),
+    }),
+    ...(font && { font }), ...(size !== undefined && { size }), ...(bold !== undefined && { bold }),
+    ...(italic !== undefined && { italic }),
     ...(underline && { underline }), ...(strike && { strike }), ...(color && { color }), ...(script && { script }),
     ...(shadow !== undefined && { shadow }), ...(outline && { outline: true }),
   };
@@ -54,7 +60,10 @@ export function named(props: CharacterProps, { major, minor }: Pick<Theme, 'majo
 
 export const withNames = (text: RichText, theme: Theme): RichText => ({
   blocks: text.blocks.map((block) => (!isParagraph(block) ? block
-    : { ...block, content: block.content.map((one) => ({ ...one, props: named(one.props, theme) })), ...(block.mark && { mark: named(block.mark, theme) }) })),
+    : {
+      ...block, content: block.content.map((one) => ({ ...one, props: named(one.props, theme) })),
+      ...(block.mark && { mark: named(block.mark, theme) }),
+    })),
 });
 
 export class StringTable {
@@ -72,7 +81,8 @@ export class StringTable {
 
   // Only a text itself may be cut where a record is full; what is in front of it, and a run, has to stay in one piece.
   write(records: RecordWriter): void {
-    const { out } = records, strings = this.#strings, inSet = Math.max(8, Math.floor(strings.length / 128) + 1), sets: { at: number; from: number }[] = [];
+    const { out } = records, strings = this.#strings, inSet = Math.max(8, Math.floor(strings.length / 128) + 1);
+    const sets: { at: number; from: number }[] = [];
     let start = out.length;
     out.u16(RECORD.SST).u16(0).u32(this.#uses).u32(strings.length);
     const close = (): void => out.setU16(start + 2, out.length - start - 4);

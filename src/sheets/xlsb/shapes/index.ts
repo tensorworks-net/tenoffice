@@ -12,7 +12,8 @@ import { WORKBOOK } from './workbook.ts';
 const SKIPPED = [[37, 38], [554, 555], [594, 595]] as const;
 
 const PARTS: readonly (readonly Shape[])[] = [
-  WORKBOOK, STYLE_SHAPES, [...SHEET, ...CONDITION_SHAPES, ...VALIDATION_SHAPES, ...FILTER_SHAPES, ...SPARKLINE_SHAPES], STRING_SHAPES, COMMENT_SHAPES, [...TABLE_SHAPES, ...FILTER_SHAPES], METADATA_SHAPES,
+  WORKBOOK, STYLE_SHAPES, [...SHEET, ...CONDITION_SHAPES, ...VALIDATION_SHAPES, ...FILTER_SHAPES, ...SPARKLINE_SHAPES],
+  STRING_SHAPES, COMMENT_SHAPES, [...TABLE_SHAPES, ...FILTER_SHAPES], METADATA_SHAPES,
   [...PIVOT_TABLE_SHAPES, ...FILTER_SHAPES], PIVOT_CACHE_SHAPES,
 ];
 const byRecord = new Map<number, Shapes>(), byName = new Map<string, Shapes>();
@@ -22,4 +23,5 @@ for (const list of PARTS) {
   for (const { record, name } of list) if (record === root.record) byName.set(name, shapes);
 }
 
-export const shapesOf = (part: number | string): Shapes | undefined => (typeof part === 'number' ? byRecord.get(part) : byName.get(part));
+export const shapesOf = (part: number | string): Shapes | undefined =>
+  (typeof part === 'number' ? byRecord.get(part) : byName.get(part));

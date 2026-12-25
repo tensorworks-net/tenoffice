@@ -7,7 +7,8 @@ import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { ruleFormulas } from '../../biff/rule-formulas.ts';
 import {
-  AVERAGES, COMPARISONS, ICON_SETS, IME_MODES, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS, VALIDATION_TYPES,
+  AVERAGES, COMPARISONS, ICON_SETS, IME_MODES, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS,
+  VALIDATION_TYPES,
 } from '../../biff/rules.ts';
 import { writeDifferential, writeSized } from '../differential.ts';
 import { writeLongColor } from '../look.ts';
@@ -18,7 +19,12 @@ import type { Losses } from './losses.ts';
 import { fits, writeRange, writeRanges } from './ranges.ts';
 import type { StyleTable } from './styles.ts';
 
-export interface RuleTarget { readonly records: RecordWriter; readonly links: LinkTable; readonly styles: StyleTable; readonly losses: Losses }
+export interface RuleTarget {
+  readonly records: RecordWriter;
+  readonly links: LinkTable;
+  readonly styles: StyleTable;
+  readonly losses: Losses
+}
 
 const COMPARE = 1, FORMULA = 2, SCALE = 3, BAR = 4, ICONS = 6; // kinds of rules
 const ANY = 0xff, OLD_ROOM = 3, MOST_RANGES = 513;
@@ -48,7 +54,9 @@ function templateOf(rule: ConditionalRule): readonly [number: number, ...paramet
   }
 }
 
-export function writeConditions({ records, links, styles, losses }: RuleTarget, sheet: Pick<Sheet, 'conditions'>, index: number): void {
+export function writeConditions(
+  { records, links, styles, losses }: RuleTarget, sheet: Pick<Sheet, 'conditions'>, index: number,
+): void {
   let id = 0;
   const groups = new Map<string, ConditionalFormat[]>();
   for (const condition of [...sheet.conditions ?? []].sort((a, b) => a.priority - b.priority)) {
@@ -59,15 +67,18 @@ export function writeConditions({ records, links, styles, losses }: RuleTarget, 
   for (const [text, conditions] of groups) {
     const ranges = parseRanges(text).filter(fits).slice(0, MOST_RANGES), box = bounds(ranges);
     if (!box) continue;
-    const here = { row: box.top, column: box.left }, options: WriteFormulaOptions = { as: 'V', array: true, relativeTo: here, here };
+    const here = { row: box.top, column: box.left };
+    const options: WriteFormulaOptions = { as: 'V', array: true, relativeTo: here, here };
     const encode = (formula: string): Tokens | undefined => links.formula(formula, index, options);
     // Each rule with its formulas, if it has any that can be written
     const rules = conditions.flatMap((condition): Rule[] => {
-      const tokens = ruleFormulas(condition.rule, ranges)?.map(encode), isOwn = condition.rule.type === 'scale' || condition.rule.type === 'bar' || condition.rule.type === 'icons';
+      const tokens = ruleFormulas(condition.rule, ranges)?.map(encode);
+      const isOwn = condition.rule.type === 'scale' || condition.rule.type === 'bar' || condition.rule.type === 'icons';
       return tokens?.every((one) => one !== undefined) ? [{ condition, tokens }] : isOwn ? [{ condition }] : [];
     });
     losses.add('rules', conditions.length - rules.length);
-    const old = rules.filter(({ tokens }) => tokens).slice(0, OLD_ROOM), others = rules.filter((rule) => !old.includes(rule)), header = (out: Writer, count: number): void => {
+    const old = rules.filter(({ tokens }) => tokens).slice(0, OLD_ROOM), others = rules.filter((rule) => !old.includes(rule));
+    const header = (out: Writer, count: number): void => {
       writeRanges(writeRange(out.u16(count).u16(++id << 1), box), ranges);
     };
     if (old.length) {
@@ -116,7 +127,10 @@ function writeMore(out: Writer, { condition: { rule, priority, stop, format } }:
   writeTemplate(out, parameters);
 }
 
-function writeNew(out: Writer, { condition: { rule, priority, stop, format }, tokens = [] }: Rule, styles: StyleTable, encode: (formula: string) => Tokens | undefined): void {
+function writeNew(
+  out: Writer, { condition: { rule, priority, stop, format }, tokens = [] }: Rule, styles: StyleTable,
+  encode: (formula: string) => Tokens | undefined,
+): void {
   const [kind, operator] = kindOf(rule), [first = EMPTY, second = EMPTY] = tokens, [template, ...parameters] = templateOf(rule);
   out.u8(kind).u8(operator).u16(first.tokens.length).u16(second.tokens.length);
   writeSized(out, format, styles.color);
@@ -136,7 +150,8 @@ type RuleOf<K extends ConditionalRule['type']> = Extract<ConditionalRule, { read
 // CFVO: the kind, and a formula or a number if there is one.
 function writeThreshold(out: Writer, { type, value }: Threshold, encode: Encode): void {
   const plain = type === 'autoMin' ? 'min' : type === 'autoMax' ? 'max' : type, isEdge = plain === 'min' || plain === 'max';
-  const number = Number(value), tokens = !isEdge && value !== undefined && (plain === 'formula' || Number.isNaN(number)) ? encode(value) : undefined;
+  const number = Number(value);
+  const tokens = !isEdge && value !== undefined && (plain === 'formula' || Number.isNaN(number)) ? encode(value) : undefined;
   out.u8(THRESHOLDS.indexOf(plain)).u16(tokens?.tokens.length ?? 0);
   if (tokens) out.bytes(tokens.tokens).bytes(tokens.extra);
   else if (!isEdge) out.f64(Number.isNaN(number) ? 0 : number);
@@ -149,7 +164,9 @@ function writeScale(out: Writer, { stops }: RuleOf<'scale'>, encode: Encode): vo
   stops.forEach(({ color }, i) => writeLongColor(out.f64(i / last), color));
 }
 
-function writeBar(out: Writer, { min, max, color, showValue = true, minLength = 10, maxLength = 90, direction }: RuleOf<'bar'>, encode: Encode): void {
+function writeBar(
+  out: Writer, { min, max, color, showValue = true, minLength = 10, maxLength = 90, direction }: RuleOf<'bar'>, encode: Encode,
+): void {
   out.u16(0).u8(0).u8((direction === 'rightToLeft' ? 1 : 0) | (showValue ? 2 : 0)).u8(minLength).u8(maxLength);
   writeLongColor(out, color);
   writeThreshold(out, min, encode);
@@ -169,7 +186,9 @@ function writeIcons(out: Writer, { set, thresholds, reverse, showValue = true }:
 
 const LONGEST = { title: 32, message: 255 } as const;
 
-export function writeValidations({ records, links, losses }: RuleTarget, { validations = [] }: Pick<Sheet, 'validations'>, index: number): void {
+export function writeValidations(
+  { records, links, losses }: RuleTarget, { validations = [] }: Pick<Sheet, 'validations'>, index: number,
+): void {
   const known = validations.flatMap((validation) => {
     const ranges = parseRanges(validation.ranges).filter(fits), box = bounds(ranges);
     return box ? [{ validation, ranges, here: { row: box.top, column: box.left } }] : [];
@@ -186,12 +205,19 @@ export function writeValidations({ records, links, losses }: RuleTarget, { valid
       return tokens ?? EMPTY;
     });
     records.record(RECORD.Dv, (out) => {
-      out.u32((VALIDATION_TYPES.indexOf(type) | (Math.max(0, VALIDATION_ERRORS.indexOf(error.style ?? 'stop')) << 4) | (typed ? 0x80 : 0) | (allowBlank ? 0x100 : 0) | (dropdown ? 0 : 0x200)
-        | (Math.max(0, (IME_MODES as readonly (string | undefined)[]).indexOf(ime)) << 10) | (prompt.show ? 0x40000 : 0) | (error.show ? 0x80000 : 0) | (VALIDATION_OPERATORS.indexOf(operator) << 20)) >>> 0);
-      for (const [text, most] of [[prompt.title, LONGEST.title], [error.title, LONGEST.title], [prompt.message, LONGEST.message], [error.message, LONGEST.message]] as const) {
+      out.u32((VALIDATION_TYPES.indexOf(type) | (Math.max(0, VALIDATION_ERRORS.indexOf(error.style ?? 'stop')) << 4)
+        | (typed ? 0x80 : 0) | (allowBlank ? 0x100 : 0) | (dropdown ? 0 : 0x200)
+        | (Math.max(0, (IME_MODES as readonly (string | undefined)[]).indexOf(ime)) << 10) | (prompt.show ? 0x40000 : 0)
+        | (error.show ? 0x80000 : 0) | (VALIDATION_OPERATORS.indexOf(operator) << 20)) >>> 0);
+      for (const [text, most] of [
+        [prompt.title, LONGEST.title], [error.title, LONGEST.title], [prompt.message, LONGEST.message],
+        [error.message, LONGEST.message],
+      ] as const) {
         writeLong(out, text?.slice(0, most) || '\0');
       }
-      for (const { tokens, extra } of [encoded[0] ?? EMPTY, encoded[1] ?? EMPTY]) out.u16(tokens.length).u16(0).bytes(tokens).bytes(extra);
+      for (const { tokens, extra } of [encoded[0] ?? EMPTY, encoded[1] ?? EMPTY]) {
+        out.u16(tokens.length).u16(0).bytes(tokens).bytes(extra);
+      }
       writeRanges(out, ranges);
     });
   }

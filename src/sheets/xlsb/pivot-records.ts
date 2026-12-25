@@ -10,7 +10,8 @@ type Column = 'x:x' | 'x:n' | 'x:d' | 'x:s';
 
 // Fields that are calculated, or groups of another field's items, are not in the data.
 export function columnsOf(definition: XmlElement): Column[] {
-  return [...elements(child(definition, 'x:cacheFields'), 'x:cacheField')].filter(({ attributes }) => attributes['databaseField'] !== '0').map((field) => {
+  return [...elements(child(definition, 'x:cacheFields'), 'x:cacheField')].filter(({ attributes }) =>
+    attributes['databaseField'] !== '0').map((field) => {
     const items = child(field, 'x:sharedItems'), { containsNumber, containsDate, containsString } = items?.attributes ?? {};
     if (items && elements(items).next().value) return 'x:x';
     if (isYes(containsNumber) && !isYes(containsDate)) return 'x:n';
@@ -21,7 +22,8 @@ export function columnsOf(definition: XmlElement): Column[] {
 const FORMS = new Map(VALUES.map((value) => [value[0], value] as const));
 const INDEX = 26;
 
-const element = (name: string, value: string | undefined): string => (value === undefined ? `<${name}/>` : `<${name} v="${escapeAttribute(value)}"/>`);
+const element = (name: string, value: string | undefined): string =>
+  (value === undefined ? `<${name}/>` : `<${name} v="${escapeAttribute(value)}"/>`);
 const index = (reader: Reader): string => `<x:x v="${reader.u32()}"/>`;
 
 // As text, because there can be millions of them.
@@ -45,7 +47,9 @@ export function readRecords(records: Records, columns: readonly Column[], damage
     } else if (type === RECORD.PCRRecordDt) {
       close();
       open = '';
-    } else if (open !== undefined && (value || type === INDEX)) open += value ? element(value[0], value[1](reader)) : index(reader);
+    } else if (open !== undefined && (value || type === INDEX)) {
+      open += value ? element(value[0], value[1](reader)) : index(reader);
+    }
   }
   close();
   return { name: 'x:pivotCacheRecords', attributes: { count: String(children.length) }, children };

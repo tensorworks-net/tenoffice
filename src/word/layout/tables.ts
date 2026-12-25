@@ -65,7 +65,8 @@ function spaceAround({ rows, props }: TableFormat, { column, span, rows: covered
   const one = rows[row]!.props.cellSpacing ?? props.cellSpacing ?? 0, two = 2 * one;
   if (!one) return NO_SPACE;
   const start = column ? one : two, end = column + span < columns ? one : two;
-  return { top: row ? one : two, bottom: row + covered < rows.length ? one : two, left: props.rtl ? end : start, right: props.rtl ? start : end };
+  return { top: row ? one : two, bottom: row + covered < rows.length ? one : two,
+    left: props.rtl ? end : start, right: props.rtl ? start : end };
 }
 const NO_SPACE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 

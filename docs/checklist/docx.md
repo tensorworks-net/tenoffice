@@ -3,7 +3,8 @@
 ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it according to [MS-OI29500]. Read, written and read again by
 `test/docx.corpus.ts`; checked against the schemas by `test/docx.validate.py`; looked at through LibreOffice, before and after, by
 `test/docx-looks.corpus.ts`; fields against their saved results by `test/fields.corpus.ts`; and what the reader makes of files that are not as
-they should be against what Word 365 wrote after opening them, 372 pairs, by `test/docx-word.corpus.ts`.
+they should be against what Word 365 wrote after opening them, 372 pairs of which 309 are the same, by
+`test/docx-word.corpus.ts`.
 
 ## Files
 
@@ -13,11 +14,13 @@ they should be against what Word 365 wrote after opening them, 372 pairs, by `te
 - [x] Word 2003 XML (`w:wordDocument`), read. `[-]` written: Word itself offers it only for old programs
 - [x] Files with a password are opened and saved with it
 - [x] Parts nothing here knows of are kept with everything they lead to: custom XML, glossary, macros, key maps, web extensions, people
-- [x] Damaged parts beside the text are read as far as they are whole, with a warning; if the text itself is damaged there is an error
+- [x] Damaged parts beside the text are read as far as they are whole, with a warning; if the text itself is damaged there is an error. For styles and
+  relationships Word was seen to do the same; what it does with comments, notes and headers is not known
 - [x] Files that break the rules are read as Word reads them: unknown elements passed over but not what is in them, breaks and text outside of runs, properties
   and sections said twice, choices between rows and cells, any root for the text, names of colors, words that Word does not know, damaged relationships,
   parts that are there twice, no styles or defaults at all (Word's present ones count), no lists (Word's default list counts)
-- [-] Text that such files have within paragraph properties, or in a second `w:txbxContent` of a shape: no program writes that
+- [-] Text that such files have within paragraph properties, or in a second `w:txbxContent` of a shape, and passing over styles whose root is of a
+  foreign namespace, as Word does: no program is known to write that
 - [x] Damaged XML, with anything missing, doubled or out of place, is read without a crash and is stable from then on (`fuzz.test.ts`, 2,000 files)
 - [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
 - [x] Documents that come from other formats: sides of the page, hairlines, highlights of any color and note positions are written the nearest way Word has,

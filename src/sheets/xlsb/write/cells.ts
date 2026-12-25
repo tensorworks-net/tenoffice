@@ -82,8 +82,10 @@ class CellWriter {
       else spans.push([column, column]);
     }
     records.record(RECORD.RowHdr, (out) => {
-      out.u32(row).u32(format ? this.#source.formatIndex(format) : 0).u16(Math.min(Math.round((height ?? usual) * 20), 0x2000)).u8(0);
-      out.u8(Math.min(level, 7) | (collapsed ? 8 : 0) | (hidden ? 0x10 : 0) | (custom ? 0x20 : 0) | (format ? 0x40 : 0)).u8(0).u32(spans.length);
+      out.u32(row).u32(format ? this.#source.formatIndex(format) : 0).u16(Math.min(Math.round((height ?? usual) * 20), 0x2000))
+        .u8(0);
+      out.u8(Math.min(level, 7) | (collapsed ? 8 : 0) | (hidden ? 0x10 : 0) | (custom ? 0x20 : 0) | (format ? 0x40 : 0)).u8(0)
+        .u32(spans.length);
       for (const [first, last] of spans) out.u32(first).u32(last);
     });
     if (this.#filled.length) this.#filled = this.#filled.filter(({ range }) => range.bottom >= row);
@@ -91,8 +93,10 @@ class CellWriter {
   }
 
   #cell(row: number, column: number, cell: Cell): void {
-    const { records } = this.#target, source = this.#source, { formula, table, dynamic, extra, phonetic } = cell, mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
-    const xf = source.formatIndex(cell.format) + (phonetic ? PHONETIC : 0), start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
+    const { records } = this.#target, source = this.#source, { formula, table, dynamic, extra, phonetic } = cell;
+    const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
+    const xf = source.formatIndex(cell.format) + (phonetic ? PHONETIC : 0);
+    const start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
     const what = table && parseRange(table.range);
     if (what) records.record(RECORD.Table, (out) => writeTable(out, what, table));
     if (dynamic && formula !== undefined) records.record(RECORD.CellMeta, (out) => out.u32(source.dynamicIndex()));
@@ -102,7 +106,9 @@ class CellWriter {
         if (found) records.record(record, (out) => out.u32(Number(found[1])));
       }
     }
-    const isIn = this.#filled.length ? this.#filled.find(({ range }) => row >= range.top && row <= range.bottom && column >= range.left && column <= range.right) : undefined;
+    const isIn = this.#filled.length
+      ? this.#filled.find(({ range }) => row >= range.top && row <= range.bottom && column >= range.left && column <= range.right)
+      : undefined;
     if ((formula !== undefined || isIn) && this.#formula(row, column, cell, value, start, isIn)) return;
     if (value === undefined) records.record(RECORD.CellBlank, start);
     else if (typeof value === 'number') {
@@ -126,10 +132,17 @@ class CellWriter {
   }
 
   // False if the formula cannot be said: then only its result is written.
-  #formula(row: number, column: number, { formula, array }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer, isIn: { readonly row: number; readonly column: number } | undefined): boolean {
+  #formula(
+    row: number, column: number, { formula, array }: Cell, value: CellValue | undefined, start: (out: Writer) => Writer,
+    isIn: { readonly row: number; readonly column: number } | undefined,
+  ): boolean {
     const { links, records, sheet } = this.#target, here = { row, column };
-    const range = array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column }, isArray = range !== undefined;
-    const tokens = formula === undefined ? NO_TOKENS : links.formula(fileFormula(formula, this.#source.tableAt(row, column)), sheet, { as: isArray ? 'A' : 'V', array: isArray, here });
+    const range = array === undefined ? undefined : parseRange(array) ?? { top: row, bottom: row, left: column, right: column };
+    const isArray = range !== undefined;
+    const tokens = formula === undefined ? NO_TOKENS
+      : links.formula(fileFormula(formula, this.#source.tableAt(row, column)), sheet, {
+        as: isArray ? 'A' : 'V', array: isArray, here,
+      });
     if (!tokens) this.#failed++;
     if (!tokens || (isArray && formula === undefined)) return false;
     let part = formula === undefined || range ? isIn : undefined;
@@ -138,7 +151,8 @@ class CellWriter {
       if (range.top !== range.bottom || range.left !== range.right) this.#filled.push({ range, ...part });
     }
     const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : undefined;
-    const type = value === undefined || text !== undefined ? RECORD.FmlaString : typeof value === 'number' ? RECORD.FmlaNum : typeof value === 'boolean' ? RECORD.FmlaBool : RECORD.FmlaError;
+    const type = value === undefined || text !== undefined ? RECORD.FmlaString : typeof value === 'number' ? RECORD.FmlaNum
+      : typeof value === 'boolean' ? RECORD.FmlaBool : RECORD.FmlaError;
     records.record(type, (out) => {
       start(out);
       if (type === RECORD.FmlaString) writeText(out, text ?? '');
@@ -153,10 +167,13 @@ class CellWriter {
   }
 }
 
-const writeTokens = (out: Writer, { tokens, extra }: Tokens): Writer => out.u32(tokens.length).bytes(tokens).u32(extra.length).bytes(extra);
+const writeTokens = (out: Writer, { tokens, extra }: Tokens): Writer =>
+  out.u32(tokens.length).bytes(tokens).u32(extra.length).bytes(extra);
 
 function writeTable(out: Writer, range: CellRange, { rowInput, columnInput }: DataTable): void {
-  const isBoth = rowInput !== undefined && columnInput !== undefined, places = [rowInput ?? columnInput, isBoth ? columnInput : undefined].map((name) => (name === undefined ? undefined : parseCell(name)));
+  const isBoth = rowInput !== undefined && columnInput !== undefined;
+  const places = [rowInput ?? columnInput, isBoth ? columnInput : undefined].map((name) =>
+    (name === undefined ? undefined : parseCell(name)));
   writeRange(out, range);
   for (const place of places) out.u32(place?.row ?? 0).u32(place?.column ?? 0);
   const lost = (i: number): number => ((i === 0 || isBoth) && !places[i] ? 4 << i : 0);

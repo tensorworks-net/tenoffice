@@ -4,7 +4,8 @@ import type { Color } from '../../core/color.ts';
 import type { CellBorder, CellBorders, CellFill, CellFormat } from '../model.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import {
-  AUTO_COLOR, AUTOMATIC, colorOf, INDEXED, RGB, readGradient, readTint, rgbValue, THEMED, themeIndex, tintOf, writeGradient, type GradientParts,
+  AUTO_COLOR, AUTOMATIC, colorOf, INDEXED, RGB, readGradient, readTint, rgbValue, THEMED, themeIndex, tintOf, writeGradient,
+  type GradientParts,
 } from '../biff/look.ts';
 import { differentialFill } from '../biff/properties.ts';
 
@@ -40,7 +41,8 @@ export function readFullColor(reader: Reader): Color | undefined {
 export const readLongColor = (reader: Reader): Color | undefined => colorOf(reader.u32(), reader.u32(), reader.f64());
 
 const partsOf = (color: Color): readonly [kind: number, value: number] =>
-  ('theme' in color ? [THEMED, themeIndex(color.theme)] : 'indexed' in color ? [INDEXED, color.indexed] : 'rgb' in color ? [RGB, (rgbValue(color.rgb) | 0xff000000) >>> 0] : [AUTO_COLOR, 0]);
+  ('theme' in color ? [THEMED, themeIndex(color.theme)] : 'indexed' in color ? [INDEXED, color.indexed] : 'rgb' in color
+    ? [RGB, (rgbValue(color.rgb) | 0xff000000) >>> 0] : [AUTO_COLOR, 0]);
 export function writeFullColor(out: Writer, color: Color): Writer {
   const [kind, value] = partsOf(color);
   return out.u16(kind).u16(Math.round(tintOf(color) * 32767) & 0xffff).u32(value).zeros(8);
@@ -60,7 +62,8 @@ const SCHEMES = [undefined, 'major', 'minor'] as const;
 export function readAdditions(reader: Reader, look: Look): void {
   const { format } = look;
   for (let count = reader.u16(); count > 0 && reader.left >= 4; count--) {
-    const type = reader.u16(), value = reader.sub(Math.min(Math.max(reader.u16() - 4, 0), reader.left)), side = SIDES[type as keyof typeof SIDES];
+    const type = reader.u16(), value = reader.sub(Math.min(Math.max(reader.u16() - 4, 0), reader.left));
+    const side = SIDES[type as keyof typeof SIDES];
     if (type === GRADIENT) look.gradient = readStops(value, readGradient(value));
     else if (type === INDENT) format.align = { ...format.align, indent: value.u16() };
     else if (type === SCHEME) {
@@ -108,7 +111,9 @@ export function writeAdditions(out: Writer, { font, fill, borders, align }: Cell
     out.setU16(at + 2, out.length - at);
     count++;
   };
-  const color = (type: number, value: Color | undefined): void => { if (value && !isPlain(value)) add(type, () => writeFullColor(out, value)); };
+  const color = (type: number, value: Color | undefined): void => {
+    if (value && !isPlain(value)) add(type, () => writeFullColor(out, value));
+  };
   if (fill?.type === 'gradient') {
     add(GRADIENT, () => {
       writeGradient(out, fill).u32(fill.stops.length);

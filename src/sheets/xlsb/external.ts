@@ -18,14 +18,16 @@ export function readExternalPart(records: Records): XmlElement | undefined {
   let root: Building | undefined, book: Building | undefined, kind = WORKBOOK;
   let item: Building | undefined, values: Building | undefined, sheet: Building | undefined, row: Building | undefined, at = 0;
   const sheets: string[] = [];
-  const group = (name: string): Building => (book!.children.find((node) => isElement(node) && node.name === name) as Building | undefined) ?? add(book!, name);
+  const group = (name: string): Building =>
+    (book!.children.find((node) => isElement(node) && node.name === name) as Building | undefined) ?? add(book!, name);
   while (records.move()) {
     const { type } = records, reader = records.reader();
     if (type === RECORD.BeginSupBook) {
       kind = reader.u16();
       const first = readNullable(reader) ?? '', second = readNullable(reader) ?? '';
       root = { name: 'x:externalLink', attributes: {}, children: [] };
-      book = kind === WORKBOOK ? add(root, 'x:externalBook', { 'r:id': first }) : kind === DDE ? add(root, 'x:ddeLink', { ddeService: escape(first), ddeTopic: escape(second) })
+      book = kind === WORKBOOK ? add(root, 'x:externalBook', { 'r:id': first }) : kind === DDE
+        ? add(root, 'x:ddeLink', { ddeService: escape(first), ddeTopic: escape(second) })
         : add(root, 'x:oleLink', { 'r:id': first, progId: escape(second) });
     }
     if (!root || !book) continue;
@@ -37,7 +39,8 @@ export function readExternalPart(records: Records): XmlElement | undefined {
       }
     } else if (type === RECORD.SupNameStart) {
       const attributes = { name: escape(readText(reader)) };
-      item = kind === WORKBOOK ? add(group('x:definedNames'), 'x:definedName', attributes) : kind === DDE ? add(group('x:ddeItems'), 'x:ddeItem', attributes) : add(group('x:oleItems'), 'x:oleItem', attributes);
+      item = kind === WORKBOOK ? add(group('x:definedNames'), 'x:definedName', attributes) : kind === DDE
+        ? add(group('x:ddeItems'), 'x:ddeItem', attributes) : add(group('x:oleItems'), 'x:oleItem', attributes);
     } else if (type === RECORD.SupNameFmla && item) {
       const place = reader.u32() ? readPlace(reader, sheets) : undefined;
       if (place) item.attributes['refersTo'] = `=${escape(place)}`;
@@ -46,8 +49,15 @@ export function readExternalPart(records: Records): XmlElement | undefined {
       if (kind === WORKBOOK) {
         const home = reader.u32();
         if (home > 0) item.attributes['sheetId'] = String(home - 1);
-      } else for (const [bit, name] of [[ADVISE, 'advise'], [PICTURE, 'preferPic'], ...(kind === DDE ? [[IS_OLE, 'ole']] as const : [[AS_ICON, 'icon']] as const)] as const) if (bits & bit) item.attributes[name] = '1';
-    } else if (type === RECORD.SupNameValueStart && item) values = add(item, 'x:values', { rows: String(reader.u32()), cols: String(reader.u32()) });
+      } else {
+        for (const [bit, name] of [
+          [ADVISE, 'advise'], [PICTURE, 'preferPic'],
+          ...(kind === DDE ? [[IS_OLE, 'ole']] as const : [[AS_ICON, 'icon']] as const),
+        ] as const) if (bits & bit) item.attributes[name] = '1';
+      }
+    } else if (type === RECORD.SupNameValueStart && item) {
+      values = add(item, 'x:values', { rows: String(reader.u32()), cols: String(reader.u32()) });
+    } 
     else if (type === RECORD.ExternTableStart) {
       sheet = add(group('x:sheetDataSet'), 'x:sheetData', { sheetId: String(reader.u32()) });
       if (reader.u8() & 1) sheet.attributes['refreshError'] = '1';
@@ -92,14 +102,19 @@ function readPlace(reader: Reader, sheets: readonly string[]): string | undefine
 // ---- writing ----
 
 export function writeExternalPart(records: RecordWriter, root: XmlElement): void {
-  const book = child(root, 'x:externalBook'), dde = child(root, 'x:ddeLink'), ole = child(root, 'x:oleLink'), get = (from: XmlElement | undefined, name: string): string => unescape(from?.attributes[name] ?? '');
+  const book = child(root, 'x:externalBook'), dde = child(root, 'x:ddeLink'), ole = child(root, 'x:oleLink');
+  const get = (from: XmlElement | undefined, name: string): string => unescape(from?.attributes[name] ?? '');
   const sheets = [...elements(child(book, 'x:sheetNames'), 'x:sheetName')].map((sheet) => get(sheet, 'val'));
   records.record(RECORD.BeginSupBook, (out) => {
     if (dde) writeText(writeText(out.u16(DDE), get(dde, 'ddeService')), get(dde, 'ddeTopic'));
     else if (ole) writeText(writeText(out.u16(OLE), get(ole, 'r:id')), get(ole, 'progId'));
     else writeNullable(writeText(out.u16(WORKBOOK), get(book, 'r:id')), undefined);
   });
-  if (dde || ole) for (const item of elements(dde ? child(dde, 'x:ddeItems') : child(ole, 'x:oleItems'))) writeItem(records, item, dde ? DDE : OLE);
+  if (dde || ole) {
+    for (const item of elements(dde ? child(dde, 'x:ddeItems') : child(ole, 'x:oleItems'))) {
+      writeItem(records, item, dde ? DDE : OLE);
+    }
+  } 
   else {
     records.record(RECORD.SupTabs, (out) => {
       out.u32(sheets.length);
@@ -108,17 +123,22 @@ export function writeExternalPart(records: RecordWriter, root: XmlElement): void
     for (const name of elements(child(book, 'x:definedNames'), 'x:definedName')) {
       const { refersTo, sheetId } = name.attributes;
       records.record(RECORD.SupNameStart, (out) => writeText(out, get(name, 'name')));
-      records.record(RECORD.SupNameFmla, (out) => writePlace(out, refersTo === undefined ? undefined : unescape(refersTo).replace(/^=/, ''), sheets));
+      records.record(RECORD.SupNameFmla,
+        (out) => writePlace(out, refersTo === undefined ? undefined : unescape(refersTo).replace(/^=/, ''), sheets));
       records.record(RECORD.SupNameBits, (out) => out.u16(0).u32(sheetId === undefined ? 0 : Number(sheetId) + 1).u8(0));
       records.record(RECORD.SupNameEnd);
     }
     for (const sheet of elements(child(book, 'x:sheetDataSet'), 'x:sheetData')) {
-      records.record(RECORD.ExternTableStart, (out) => out.u32(Number(sheet.attributes['sheetId'] ?? 0)).u8(isYes(sheet.attributes['refreshError']) ? 1 : 0));
+      records.record(RECORD.ExternTableStart,
+        (out) => out.u32(Number(sheet.attributes['sheetId'] ?? 0)).u8(isYes(sheet.attributes['refreshError']) ? 1 : 0));
       for (const row of elements(sheet, 'x:row')) {
         records.record(RECORD.ExternRowHdr, (out) => out.u32(Number(row.attributes['r'] ?? 1) - 1));
         for (const cell of elements(row, 'x:cell')) {
           const { r = '', t } = cell.attributes, place = parseCell(r), kind = kindOf(t);
-          if (place) records.record(RECORD.ExternCellBlank + kind, (out) => writeValue(out.u32(place.column), kind, textContent(child(cell, 'x:v'))));
+          if (place) {
+            records.record(RECORD.ExternCellBlank + kind,
+              (out) => writeValue(out.u32(place.column), kind, textContent(child(cell, 'x:v'))));
+          }
         }
       }
       records.record(RECORD.ExternTableEnd);
@@ -127,7 +147,8 @@ export function writeExternalPart(records: RecordWriter, root: XmlElement): void
   records.record(RECORD.EndSupBook);
 }
 
-const kindOf = (type: string | undefined): number => (type === undefined || type === 'n' ? 1 : type === 'b' ? 2 : type === 'e' ? 3 : type === 'nil' ? 0 : 4);
+const kindOf = (type: string | undefined): number =>
+  (type === undefined || type === 'n' ? 1 : type === 'b' ? 2 : type === 'e' ? 3 : type === 'nil' ? 0 : 4);
 
 function writeValue(out: Writer, kind: number, text: string): void {
   if (kind === 1) out.f64(Number(text) || 0);
@@ -137,10 +158,14 @@ function writeValue(out: Writer, kind: number, text: string): void {
 }
 
 function writePlace(out: Writer, formula: string | undefined, sheets: readonly string[]): void {
-  const area = formula ? parseArea(formula) : undefined, { from, to, sheet } = area ?? {}, at = (name: string | undefined): number => (name === undefined ? -1 : sheets.findIndex((one) => sameName(one, name)));
-  const first = at(sheet?.sheet), last = sheet?.last === undefined ? first : at(sheet.last), ends = from ? to ? [from, to] : [from] : [];
+  const area = formula ? parseArea(formula) : undefined, { from, to, sheet } = area ?? {};
+  const at = (name: string | undefined): number => (name === undefined ? -1 : sheets.findIndex((one) => sameName(one, name)));
+  const first = at(sheet?.sheet), last = sheet?.last === undefined ? first : at(sheet.last);
+  const ends = from ? to ? [from, to] : [from] : [];
   if (formula === undefined) return void out.u32(0);
-  if (!ends.length || first < 0 || last < 0 || ends.some(({ row, column }) => row > 0xffff || column > 0xff)) return void out.u32(2).u8(ERROR).u8(errorCode('#REF!'));
+  if (!ends.length || first < 0 || last < 0 || ends.some(({ row, column }) => row > 0xffff || column > 0xff)) {
+    return void out.u32(2).u8(ERROR).u8(errorCode('#REF!'));
+  }
   out.u32(to ? 13 : 9).u8(to ? AREA : PLACE).u16(first).u16(last);
   for (const { row } of ends) out.u16(row);
   for (const { column, fixedColumn, fixedRow } of ends) out.u16(column | (fixedColumn ? 0 : 0x4000) | (fixedRow ? 0 : 0x8000));
@@ -154,10 +179,12 @@ function writeItem(records: RecordWriter, item: XmlElement, kind: number): void 
     out.u16((yes('advise') ? ADVISE : 0) | (yes('preferPic') ? PICTURE : 0) | own).u32(0).u8(1);
   });
   if (values) {
-    records.record(RECORD.SupNameValueStart, (out) => out.u32(Number(values.attributes['rows'] ?? 1)).u32(Number(values.attributes['cols'] ?? 1)));
+    records.record(RECORD.SupNameValueStart,
+      (out) => out.u32(Number(values.attributes['rows'] ?? 1)).u32(Number(values.attributes['cols'] ?? 1)));
     for (const value of elements(values, 'x:value')) {
       const of = kindOf(value.attributes['t']);
-      records.record([RECORD.SupNameNil, RECORD.SupNameNum, RECORD.SupNameBool, RECORD.SupNameErr, RECORD.SupNameSt][of]!, (out) => writeValue(out, of, textContent(child(value, 'x:val'))));
+      records.record([RECORD.SupNameNil, RECORD.SupNameNum, RECORD.SupNameBool, RECORD.SupNameErr, RECORD.SupNameSt][of]!,
+        (out) => writeValue(out, of, textContent(child(value, 'x:val'))));
     }
     records.record(RECORD.SupNameValueEnd);
   }

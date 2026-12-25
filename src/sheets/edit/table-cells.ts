@@ -153,8 +153,9 @@ export function followEntry(workbook: Workbook, index: number, { row, column }: 
   if (below && !below.table.totals && isFree(sheet, { ...below.range, top: row, bottom: row }, entry)) {
     return growDown(index, sheet, below, row);
   }
-  if (beside && isFree(sheet, { ...beside.range, left: column, right: column }, entry)) return growRight(index, sheet, beside, row, column);
-  return [];
+  if (!beside || !isFree(sheet, { ...beside.range, left: column, right: column }, entry)) return [];
+  const grown = growRight(index, sheet, beside, row, column);
+  return [...grown, ...followTables(applyAll(workbook, grown), index)]; // it may be a total
 }
 
 // After anything else that may have written over headers and totals: the columns are called what is there now, and say what

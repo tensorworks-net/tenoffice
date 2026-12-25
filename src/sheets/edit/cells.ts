@@ -17,6 +17,7 @@ import { internFormat } from '../format.ts';
 import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
 import type { Cell, CellFormat, Sheet } from '../model.ts';
 import { Axis, axisOf } from './axis.ts';
+import { PLAIN } from './selection.ts';
 
 type What = 'rows' | 'columns';
 type Key = number | string;                // of a row or column: its index in the beginning, or 'client.counter'
@@ -56,13 +57,14 @@ interface State {
   readonly touched: Set<CellRegister>;     // the grid does not show what is in force yet
 }
 
-// A cell as 'content' and the properties of its format.
+// A cell as 'content' and the properties of its format. An empty cell whose format says nothing does not look like its row
+// or column, which has to be said by a property.
 type Parts = Readonly<Record<string, unknown>>;
 
 function partsOf(cell: Cell | null | undefined): Parts {
   if (!cell) return NONE;
   const { format, ...content } = cell;
-  return isEmpty(content) ? { ...format } : { ...format, content };
+  return !isEmpty(content) ? { ...format, content } : { ...(format && isEmpty(format) ? PLAIN : format) };
 }
 
 function cellOf({ content, ...format }: Parts): Cell | undefined {

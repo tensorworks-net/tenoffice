@@ -2,7 +2,7 @@
 // they cut each other. Curves stay curves, and pieces that are next to each other have the same points between them.
 import type { PathCommand, PathData } from '../../../paint/scene.ts';
 import { distance, isInside, subpaths, type Point, type Segment } from '../../geometry/path.ts';
-import { arrange, type Edge, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
+import { arrange, TooMuch, type Edge, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
 import { isLine, straightened, stretch } from './curves.ts';
 
 export type Merging = 'union' | 'combine' | 'fragment' | 'intersect' | 'subtract';
@@ -16,8 +16,20 @@ const RULES: Readonly<Record<Exclude<Merging, 'fragment'>, (inside: ReadonlySet<
 };
 
 // Each area is what one or more paths fill, each by the nonzero rule. Gives the paths of the areas there are now: at most
-// one, but for fragments, which come from the top left to the bottom right.
-export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merging): PathData[] {
+// one, but for fragments, which come from the top left to the bottom right. Undefined if that would take too long, or
+// make so many fragments that nobody could use them.
+export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merging): PathData[] | undefined {
+  try {
+    const made = merged(areas, how);
+    return made.length > MOST_FRAGMENTS ? undefined : made;
+  } catch (error) {
+    if (error instanceof TooMuch) return undefined;
+    throw error;
+  }
+}
+const MOST_FRAGMENTS = 5000;
+
+function merged(areas: readonly (readonly PathData[])[], how: Merging): PathData[] {
   const curves: OutlineCurve[] = [], outlines: Outline[] = [];
   for (const [area, paths] of areas.entries()) {
     for (const path of paths) {
@@ -134,7 +146,10 @@ function runsOf(steps: readonly Step[]): Run[] {
   const start = steps.findIndex((step, i) => !step.stretches.some((stretch) => steps.at(i - 1)!.stretches.some((before) => follows(before, stretch)))), first = Math.max(0, start);
   const runs: { from: number; to: number; ways: readonly Stretch[] }[] = [];
   for (const { from, to, stretches } of [...steps.slice(first), ...steps.slice(0, first)]) {
-    const run = runs.at(-1), ways = run?.ways.flatMap((way) => stretches.flatMap((one) => (follows(way, one) ? [{ ...way, to: one.to }] : []))) ?? [];
+    const run = runs.at(-1), ways = run?.ways.flatMap((way) => {
+      const one = stretches.find((stretch) => follows(way, stretch)); // one, or the ways would double with every step along a curve that is there twice
+      return one ? [{ ...way, to: one.to }] : [];
+    }) ?? [];
     if (run && ways.length) runs[runs.length - 1] = { from: run.from, to, ways };
     else runs.push({ from, to, ways: stretches });
   }

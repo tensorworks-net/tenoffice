@@ -66,7 +66,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 
 ## Pivot tables (§18.10)
 
-- [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed
+- [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed. While it is kept, number formats stand in it as codes, for they get other numbers when the file is written
 - [x] Pivot tables that have no XML, from xls or made here: written with their fields, for Excel and LibreOffice to work out when they open the file. One whose data is not in the workbook is written as plain cells, with a warning
 - [ ] Computing them again here
 
@@ -79,7 +79,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 ## Text and other formats
 
 - [x] CSV and TSV: encoding, delimiter, quotes as Excel understands them, `sep=`, types as if typed or as text, numbers of other countries; writing as shown or in full
-- [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts, widths and heights, formats of rows and columns, names
+- [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts with colors of the usual palette, the default font, widths and heights, formats of rows and columns, names. A file with the name of one but without its `ID` is read as text, as by Excel
 - [x] DIF: values and their types
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
 - [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other, texts that look like numbers or have more spaces than one; MHT archives of several sheets

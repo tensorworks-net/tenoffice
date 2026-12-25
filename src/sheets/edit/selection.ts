@@ -118,12 +118,13 @@ export function putCells(index: number, { grid }: Pick<Sheet, 'grid'>, changes: 
 export const PLAIN: CellFormat = { style: NORMAL };
 
 // A cell with a format of its own, or without one. If its row or column has one, that has to be said, for a cell that has
-// neither content nor format is not there at all and looks like them.
+// neither content nor format is not there at all and looks like them. A format that says nothing is none.
 export function cellWith(
   { grid }: Pick<Sheet, 'grid'>, row: number, column: number, content: Omit<Cell, 'format'>, format: CellFormat | undefined,
 ): Cell | null {
   const isEmpty = Object.values(content).every((value) => value === undefined);
-  const around = isEmpty ? grid.row(row)?.format ?? grid.column(column)?.format : undefined, own = format ?? (around && PLAIN);
+  const around = isEmpty ? grid.row(row)?.format ?? grid.column(column)?.format : undefined;
+  const own = format && Object.keys(format).length ? format : around && PLAIN;
   return isEmpty && own === around ? null : { ...content, ...(own && { format: own }) };
 }
 

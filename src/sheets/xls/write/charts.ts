@@ -14,7 +14,9 @@ const EMPTY: Chart = { plots: [{ id: '1', type: 'bar' }], series: [], axes: [] }
 
 type Size = Pick<Frame, 'width' | 'height'>;
 
-export function writeChartStream(target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false): void {
+export function writeChartStream(
+  target: DrawingTarget, chart: Chart, size: Size, index: number, sheet?: Sheet, isActive = false,
+): void {
   const { records, palette } = target, page = sheet?.page ?? {};
   writeBof(records, CHART);
   writePage(records, page);
@@ -33,6 +35,7 @@ export function writeChartStream(target: DrawingTarget, chart: Chart, size: Size
 
 export function writeChartSheet(target: DrawingTarget, sheet: Sheet, index: number, isActive: boolean): void {
   const found = sheet.drawings?.find(({ drawing }) => drawing.type === 'chart'), { drawing, anchor } = found ?? {};
-  const size = anchor && 'width' in anchor && anchor.width && anchor.height ? anchor : drawing?.frame?.width ? drawing.frame : USUAL_SIZE;
+  const size = anchor && 'width' in anchor && anchor.width && anchor.height ? anchor : drawing?.frame?.width ? drawing.frame
+    : USUAL_SIZE;
   writeChartStream(target, drawing?.type === 'chart' ? drawing.chart : EMPTY, size, index, sheet, isActive);
 }

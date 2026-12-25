@@ -11,17 +11,19 @@ import { completeResolved, completeRun } from '../src/word/rtf/absolute.ts';
 type Looks = Readonly<Record<string, unknown>>;
 const NOWHERE: Place = {};
 
-export function looksOf(document: WordDocument): Looks {
+// `sayable` leaves out of a look what a format has no word for, so that runs that differ in nothing else are one.
+export function looksOf(document: WordDocument, sayable: (look: Looks) => Looks = (look) => look): Looks {
   const { body, section, comments, properties, settings: { compatibility: _, latentStyles: _1, math: _2, ...settings }, background, backgroundFill } = document;
-  const looks = new Looker(document);
-  return { body: looks.text(body), section: looks.section(section), comments: Object.values(comments).map((comment) => looks.comment(comment)), properties: without(properties, 'extra', 'application'), settings, background, backgroundFill };
+  const looks = new Looker(document, sayable);
+  return sayable({ body: looks.text(body), section: looks.section(section), comments: Object.values(comments).map((comment) => looks.comment(comment)), properties: without(properties, 'extra', 'application'), settings, background, backgroundFill });
 }
 
 const without = (value: object, ...keys: readonly string[]): Looks => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 
 class Looker {
   readonly #document: WordDocument;
-  constructor(document: WordDocument) { this.#document = document; }
+  readonly #sayable: (look: Looks) => Looks;
+  constructor(document: WordDocument, sayable: (look: Looks) => Looks) { [this.#document, this.#sayable] = [document, sayable]; }
 
   text(text: RichText, place: Place = NOWHERE, labels: TextLabels = labelsOf(this.#document, text)): readonly Looks[] {
     return text.blocks.flatMap((block, i) => {
@@ -30,7 +32,7 @@ class Looker {
       const resolved = resolveParagraph(this.#document, block.props, place), { section, frame, tabs, shading, list: _, formatChange, extra: _1, style: _2, ...props } = completeResolved(resolved.props), label = labels.paragraphs.get(i);
       const run = (own: CharacterProps): Looks => {
         const { style: _, extra: _1, link: _2, shading, formatChange, ...props } = completeRun(resolveRun(this.#document, own, resolved).props);
-        return { ...props, shading: plainer(shading), ...(formatChange && { formatChange: without(formatChange, 'before') }) };
+        return this.#sayable({ ...props, shading: plainer(shading), ...(formatChange && { formatChange: without(formatChange, 'before') }) });
       };
       return {
         paragraph: { ...props, tabs: tabs?.map((tab) => ({ align: 'start', leader: 'none', ...tab })), shading: plainer(shading) }, runs: joined(block.content.filter(({ embed }) => !isAround(embed)).map(({ text, embed, props }) => ({ ...(text === undefined ? { embed: this.#embed(embed!, place) } : { text }), ...(!/End$|Start$/.test(embed?.type ?? '') && { props: run(props) }) }))), mark: run(block.mark ?? {}),

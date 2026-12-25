@@ -22,7 +22,8 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 OpenDocument files are shown by the rules of OpenDocument (`Workbook.dialect`), and not by Excel's: widths of columns are the lengths in the
 file, a line break shows without wrapping, `TRUE` is 1 in conditions, the thinnest line has no gaps, the lines around merged cells are those of
 the first of them, a sheet can say that it is not to be printed (if all do, all are), and empty cells that look alike for 84 rows or more are how
-the rest of a column is, and are not printed for their own sake (`empty-cells.ts`). Row heights are those in the file here too.
+the rest of a column is, and are not printed for their own sake (`empty-cells.ts`). Where a sheet is fitted to pages, the areas of its header and
+footer shrink with it. Row heights are those in the file here too.
 
 ## Geometry (`axis.ts`, `geometry.ts`, `sizes.ts`, `heights.ts`)
 
@@ -30,6 +31,7 @@ the rest of a column is, and are not printed for their own sake (`empty-cells.ts
 - [x] Hidden rows and columns, heights of zero, `zeroHeight`, default and custom sizes, `baseColWidth`
 - [x] Widths in characters ↔ pixels ↔ points, by the widest digit of the default font; exact lengths where the file has those
 - [x] Automatic row heights: wrapped and rich text, large fonts, turned and stacked text. Measured when rows come into sight, kept over edits
+- [x] Where another font stands in for the default one, a line is as high as the file says, for Excel saved that height for the right font
 - [~] A row far down that nobody has seen counts as an ordinary one, so the scroll bar may still move a little when it is reached
 - [x] AutoFit of rows and columns. Merged cells do not count, as in Excel
 - [x] Sheets from right to left; columns twice as wide while formulas are shown

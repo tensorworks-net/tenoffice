@@ -9,8 +9,11 @@ const ACROSS = 1024, DOWN = 256;           // the parts of a column and of a row
 const LAST_ROW = 0xffff, LAST_COLUMN = 0xff, HOME = { row: 0, column: 0 };
 
 // How wide a digit is, for the size of the letters.
-const DIGITS: readonly (readonly [font: RegExp, width: number])[] = [[/calibri/i, 0.507], [/times|roman|garamond|cambria/i, 0.5], [/courier|mono/i, 0.6], [/verdana/i, 0.636], [/tahoma/i, 0.546]];
-const digitPixels = ({ font, size = 10 }: CellFont = {}): number => Math.max(1, Math.round((size / 0.75) * (DIGITS.find(([name]) => name.test(font?.latin ?? ''))?.[1] ?? 0.556)));
+const DIGITS: readonly (readonly [font: RegExp, width: number])[] = [
+  [/calibri/i, 0.507], [/times|roman|garamond|cambria/i, 0.5], [/courier|mono/i, 0.6], [/verdana/i, 0.636], [/tahoma/i, 0.546],
+];
+const digitPixels = ({ font, size = 10 }: CellFont = {}): number =>
+  Math.max(1, Math.round((size / 0.75) * (DIGITS.find(([name]) => name.test(font?.latin ?? ''))?.[1] ?? 0.556)));
 
 export interface SheetAxes {
   // Reads a column, how far into it, a row, how far into it.
@@ -22,21 +25,27 @@ export interface SheetAxes {
 }
 
 export function sheetAxes(grid: Grid, defaults: Sheet['defaults'] = {}, normal?: CellFont): SheetAxes {
-  const digit = digitPixels(normal), widthOf = (width: number): number => pixels(Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit));
-  const usualWidth = defaults.columnWidth !== undefined ? widthOf(defaults.columnWidth) : pixels(Math.ceil(((defaults.baseColumnWidth ?? 8) * digit + 5) / 8) * 8);
+  const digit = digitPixels(normal);
+  const widthOf = (width: number): number => pixels(Math.trunc(((256 * width + Math.trunc(128 / digit)) / 256) * digit));
+  const usualWidth = defaults.columnWidth !== undefined ? widthOf(defaults.columnWidth)
+    : pixels(Math.ceil(((defaults.baseColumnWidth ?? 8) * digit + 5) / 8) * 8);
   const usualHeight = defaults.zeroHeight ? 0 : defaults.rowHeight ?? 12.75;
-  const columns = [...grid.columns()].map(([at, count, { width, hidden }]) => [at, count, hidden ? 0 : width === undefined ? usualWidth : widthOf(width)] as const);
-  const rows = [...grid.rows()].map(([at, count, { height, hidden }]) => [at, count, hidden ? 0 : height ?? usualHeight] as const);
+  const columns = [...grid.columns()].map(([at, count, { width, hidden }]) =>
+    [at, count, hidden ? 0 : width === undefined ? usualWidth : widthOf(width)] as const);
+  const rows = [...grid.rows()].map(([at, count, { height, hidden }]) =>
+    [at, count, hidden ? 0 : height ?? usualHeight] as const);
   const horizontal = new Axis(columns, usualWidth), vertical = new Axis(rows, usualHeight);
   return {
     point(reader) {
       const column = reader.u16(), dx = reader.i16(), row = reader.u16(), dy = reader.i16();
-      const [left, width] = horizontal.place(column), [top, height] = vertical.place(row), x = (width * Math.min(dx, ACROSS)) / ACROSS, y = (height * Math.min(dy, DOWN)) / DOWN;
+      const [left, width] = horizontal.place(column), [top, height] = vertical.place(row);
+      const x = (width * Math.min(dx, ACROSS)) / ACROSS, y = (height * Math.min(dy, DOWN)) / DOWN;
       return { point: { cell: cellName(row, column), dx: round(x), dy: round(y) }, x: left + x, y: top + y };
     },
     write(out, { cell, dx, dy }) {
       const { row, column } = parseCell(cell) ?? HOME, width = horizontal.place(column)[1], height = vertical.place(row)[1];
-      out.u16(Math.min(column, LAST_COLUMN)).u16(parts(dx, width, ACROSS)).u16(Math.min(row, LAST_ROW)).u16(parts(dy, height, DOWN));
+      out.u16(Math.min(column, LAST_COLUMN)).u16(parts(dx, width, ACROSS)).u16(Math.min(row, LAST_ROW)).u16(parts(dy, height,
+        DOWN));
     },
     find(x, y) {
       const [column, dx] = horizontal.find(x), [row, dy] = vertical.find(y);
@@ -48,7 +57,8 @@ export function sheetAxes(grid: Grid, defaults: Sheet['defaults'] = {}, normal?:
     },
   };
 }
-const parts = (inside: number, size: number, most: number): number => (size > 0 ? Math.max(0, Math.min(most, Math.round((inside / size) * most))) : 0);
+const parts = (inside: number, size: number, most: number): number =>
+  (size > 0 ? Math.max(0, Math.min(most, Math.round((inside / size) * most))) : 0);
 const round = (value: number): number => Math.round(value * 100) / 100;
 
 type Stretch = readonly [at: number, count: number, size: number];
@@ -81,7 +91,10 @@ class Axis {
     const found = this.#stretches[low - 1], usual = index * this.#usual;
     if (!found) return [usual, this.#usual];
     const [at, count, size] = found, inside = index < at + count;
-    return [usual + (inside ? this.#extra[low - 1]! + (index - at) * (size - this.#usual) : this.#extra[low]!), inside ? size : this.#usual];
+    return [
+      usual + (inside ? this.#extra[low - 1]! + (index - at) * (size - this.#usual) : this.#extra[low]!),
+      inside ? size : this.#usual,
+    ];
   }
 
   // What is at a place, and how far into it that is.

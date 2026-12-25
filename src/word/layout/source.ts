@@ -257,7 +257,8 @@ class Formatter {
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
       const known = made.find((entry) => entry.key === keyOf(depends, facts, width));
       if (known) return known.text;
-      const built = buildInlines(group, context, facts, width), result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }) };
+      const built = buildInlines(group, context, facts, width),
+        result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }) };
       depends = built.depends;
       if (made.length >= REMEMBERED) made.shift();
       made.push({ key: keyOf(depends, facts, width), text: result });
@@ -379,7 +380,8 @@ function baseOf(
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: { zone: hyphenation.zone ?? ZONE, ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
     }),
-    compatibility: { lineHeight: 'word', shrinkSpaces: settings.shrinkSpaces ?? modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
+    compatibility: { lineHeight: 'word', shrinkSpaces: settings.shrinkSpaces ?? modern,
+      expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: !modern },
   };
 }

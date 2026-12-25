@@ -27,7 +27,8 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
   const bookOf = (sheet: number, where: string): Book => ({
     readFormula(tokens: Reader, extra: Reader, ranges?: string): string {
       try {
-        return links ? writeFormula(readFormula(tokens, extra, links.links(sheet), ranges === undefined ? undefined : corner(ranges))) : '';
+        return links
+          ? writeFormula(readFormula(tokens, extra, links.links(sheet), ranges === undefined ? undefined : corner(ranges))) : '';
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         warn({ message: 'A formula is damaged', where });
@@ -54,7 +55,8 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
     if (first.type === RECORD.BeginSupBook) return readExternalPart(records);
     if (first.type === RECORD.BeginPivotCacheRecords) {
       records.move();
-      return readRecords(records, columns.get(part) ?? [], () => warn({ message: 'The data of a pivot table is damaged', where: part }));
+      return readRecords(records, columns.get(part) ?? [],
+        () => warn({ message: 'The data of a pivot table is damaged', where: part }));
     }
     const shapes = shapesOf(first.type);
     if (!shapes) return undefined;
@@ -64,7 +66,8 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       new CellReader(cells, links.links(sheet), book, (message) => warn({ message, where: part })).read(at, frame.element);
       return true;
     };
-    const root = readTree(records, shapes, book, (type) => warn({ message: `A record (${type}) is damaged`, where: part }), own, rootName);
+    const root = readTree(records, shapes, book, (type) => warn({ message: `A record (${type}) is damaged`, where: part }), own,
+      rootName);
     for (const { list, index, text } of lists) replaceList(list.element.children[index], text);
     return root;
   };
@@ -78,7 +81,10 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       const root = tree(data, part);
       if (root?.name === 'x:styleSheet') {
         fonts = [...elements(child(root, 'x:fonts'), 'x:font')];
-        looks = [...elements(child([...elements(child(root, 'x:extLst'), 'x:ext')].find((extension) => child(extension, LOOKS_14)), LOOKS_14))];
+        looks = [
+          ...elements(child([...elements(child(root, 'x:extLst'), 'x:ext')].find((extension) => child(extension, LOOKS_14)),
+            LOOKS_14)),
+        ];
       }
       if (root?.name === 'x:pivotCacheDefinition') {
         const named = withNames(root), data = file.relationship(part, root.attributes['r:id'] ?? '')?.target;
@@ -88,12 +94,21 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
       if (root?.name !== 'x:workbook') return root;
       date1904 = isYes(attribute(child(root, 'x:workbookPr'), 'date1904'));
       links = new LinkReader(file, part);
-      return { ...root, children: [...root.children, ...links.elements((name) => warn({ message: `The formula of the name ${name} is damaged`, where: part }))] };
+      return {
+        ...root,
+        children: [
+          ...root.children,
+          ...links.elements((name) => warn({ message: `The formula of the name ${name} is damaged`, where: part })),
+        ],
+      };
     },
     sheet(file, part, cells) {
       const data = file.data(part), type = file.type(part);
       if (!data?.length) return undefined;
-      const { root } = SHEETS[/chartsheet/i.test(type) ? 'chartsheet' : /dialogsheet/i.test(type) ? 'dialog' : /macrosheet/i.test(type) ? 'macro' : 'worksheet'];
+      const {
+        root,
+      } = SHEETS[/chartsheet/i.test(type) ? 'chartsheet' : /dialogsheet/i.test(type) ? 'dialog' : /macrosheet/i.test(type)
+        ? 'macro' : 'worksheet'];
       return tree(data, part, links?.indexOf(part) ?? -1, root, cells);
     },
   };
@@ -102,7 +117,8 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
 const never = (): never => { throw new Error('This is for writing'); };
 
 // Some parts are XML in an xlsb as well: drawings, threads of comments, people.
-const isXml = (data: Uint8Array, type: string): boolean => /[+/]xml$/.test(type) || data[0] === 0x3c || (data[0] === 0xef && data[1] === 0xbb);
+const isXml = (data: Uint8Array, type: string): boolean =>
+  /[+/]xml$/.test(type) || data[0] === 0x3c || (data[0] === 0xef && data[1] === 0xbb);
 
 // ---- lists that are too long for a formula ----
 
@@ -111,7 +127,9 @@ interface Later { readonly list: Frame; readonly index: number; readonly text: s
 
 function readAlternate(records: Records, frame: Frame | undefined, lists: Later[]): boolean {
   while (records.move() && records.type !== RECORD.ACEnd) {
-    if (records.type === RECORD.DValList && frame) lists.push({ list: frame, index: frame.element.children.length, text: readText(records.reader()) });
+    if (records.type === RECORD.DValList && frame) {
+      lists.push({ list: frame, index: frame.element.children.length, text: readText(records.reader()) });
+    }
   }
   return true;
 }
@@ -119,5 +137,6 @@ function readAlternate(records: Records, frame: Frame | undefined, lists: Later[
 function replaceList(validation: Frame['element']['children'][number] | undefined, text: string): void {
   if (!isElement(validation)) return;
   const old = child(validation, 'x:formula1'), now: XmlElement = { name: 'x:formula1', attributes: {}, children: [escape(text)] };
-  (validation as Frame['element']).children.splice(old ? validation.children.indexOf(old) : validation.children.length, old ? 1 : 0, now);
+  (validation as Frame['element']).children.splice(old ? validation.children.indexOf(old) : validation.children.length,
+    old ? 1 : 0, now);
 }

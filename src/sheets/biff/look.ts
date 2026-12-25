@@ -5,11 +5,13 @@ import type { CellAlign, CellBorder, CellFont } from '../model.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 export const PATTERNS = [
-  'none', 'solid', 'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis',
+  'none', 'solid', 'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid',
+  'darkTrellis',
   'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray125', 'gray0625',
 ] as const;
 export const LINES = [
-  'none', 'thin', 'medium', 'dashed', 'dotted', 'thick', 'double', 'hair', 'mediumDashed', 'dashDot', 'mediumDashDot', 'dashDotDot', 'mediumDashDotDot', 'slantDashDot',
+  'none', 'thin', 'medium', 'dashed', 'dotted', 'thick', 'double', 'hair', 'mediumDashed', 'dashDot', 'mediumDashDot',
+  'dashDotDot', 'mediumDashDotDot', 'slantDashDot',
 ] as const satisfies readonly CellBorder['style'][];
 export const HORIZONTAL = ['general', 'left', 'center', 'right', 'fill', 'justify', 'centerContinuous', 'distributed'] as const;
 export const VERTICAL = ['top', 'center', 'bottom', 'justify', 'distributed'] as const;
@@ -19,7 +21,9 @@ export const SCRIPTS = ['normal', 'super', 'sub'] as const;
 // ---- colors ----
 
 // The first two of each pair change places between files and what Excel's own list says.
-export const THEME_COLORS: readonly ThemeColorName[] = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+export const THEME_COLORS: readonly ThemeColorName[] = [
+  'lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink',
+];
 const ALIASES: Partial<Record<ThemeColorName, ThemeColorName>> = { tx1: 'dk1', bg1: 'lt1', tx2: 'dk2', bg2: 'lt2' };
 export const themeIndex = (name: ThemeColorName): number => Math.max(0, THEME_COLORS.indexOf(ALIASES[name] ?? name));
 
@@ -59,7 +63,9 @@ export function underlineOf(code: number): Pick<CellFont, 'underline' | 'account
   const underline = (['none', 'single', 'double'] as const)[code & 0x0f];
   return underline && code ? { underline, ...(code & 0x20 && { accounting: true }) } : {};
 }
-export function underlineCode({ underline, accounting }: { readonly underline?: UnderlineStyle; readonly accounting?: boolean }): number {
+export function underlineCode({
+  underline, accounting,
+}: { readonly underline?: UnderlineStyle; readonly accounting?: boolean }): number {
   return !underline || underline === 'none' ? 0 : (/double/i.test(underline) ? 2 : 1) | (accounting ? 0x20 : 0);
 }
 
@@ -90,9 +96,12 @@ export function writeGradient(out: Writer, { angle = 0, box }: GradientParts): W
 
 // The parts of a table that a style can format, by their numbers.
 export const TABLE_PARTS = [
-  'wholeTable', 'headerRow', 'totalRow', 'firstColumn', 'lastColumn', 'firstRowStripe', 'secondRowStripe', 'firstColumnStripe', 'secondColumnStripe',
-  'firstHeaderCell', 'lastHeaderCell', 'firstTotalCell', 'lastTotalCell', 'firstSubtotalColumn', 'secondSubtotalColumn', 'thirdSubtotalColumn',
-  'firstSubtotalRow', 'secondSubtotalRow', 'thirdSubtotalRow', 'blankRow', 'firstColumnSubheading', 'secondColumnSubheading', 'thirdColumnSubheading',
+  'wholeTable', 'headerRow', 'totalRow', 'firstColumn', 'lastColumn', 'firstRowStripe', 'secondRowStripe', 'firstColumnStripe',
+  'secondColumnStripe',
+  'firstHeaderCell', 'lastHeaderCell', 'firstTotalCell', 'lastTotalCell', 'firstSubtotalColumn', 'secondSubtotalColumn',
+  'thirdSubtotalColumn',
+  'firstSubtotalRow', 'secondSubtotalRow', 'thirdSubtotalRow', 'blankRow', 'firstColumnSubheading', 'secondColumnSubheading',
+  'thirdColumnSubheading',
   'firstRowSubheading', 'secondRowSubheading', 'thirdRowSubheading', 'pageFieldLabels', 'pageFieldValues',
 ] as const;
 
@@ -101,7 +110,9 @@ export const TABLE_PARTS = [
 const accents = [1, 2, 3, 4, 5, 6].flatMap((n) => [`Accent${n}`, `20% - Accent${n}`, `40% - Accent${n}`, `60% - Accent${n}`]);
 // The styles that every file may have, by number. Those of the outline's levels are followed by the level.
 export const BUILTIN_STYLES: readonly string[] = [
-  'Normal', 'RowLevel_', 'ColLevel_', 'Comma', 'Currency', 'Percent', 'Comma [0]', 'Currency [0]', 'Hyperlink', 'Followed Hyperlink', 'Note', 'Warning Text',
-  'Emphasis 1', 'Emphasis 2', 'Emphasis 3', 'Title', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Input', 'Output', 'Calculation', 'Check Cell',
+  'Normal', 'RowLevel_', 'ColLevel_', 'Comma', 'Currency', 'Percent', 'Comma [0]', 'Currency [0]', 'Hyperlink',
+  'Followed Hyperlink', 'Note', 'Warning Text',
+  'Emphasis 1', 'Emphasis 2', 'Emphasis 3', 'Title', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Input', 'Output',
+  'Calculation', 'Check Cell',
   'Linked Cell', 'Total', 'Good', 'Bad', 'Neutral', ...accents, 'Explanatory Text',
 ];

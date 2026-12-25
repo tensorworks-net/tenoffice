@@ -59,7 +59,7 @@ function fillProps(source: Source, picture: PictureNumber): Loose {
     fillFocus: focus && Math.round(focus * 100),
     fillToLeft: x, fillToTop: y, fillToRight: x === undefined && width === undefined ? undefined : (x ?? 0) + (width ?? 0),
     fillToBottom: y === undefined && height === undefined ? undefined : (y ?? 0) + (height ?? 0),
-    fillShape: truth(fill('rotate')),
+    fUseShapeAnchor: truth(fill('rotate')),
     fillShadeColors: shades(fill('colors')),
     fillBlip: picture(fill),
   };

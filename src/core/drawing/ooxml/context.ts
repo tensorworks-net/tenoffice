@@ -1,6 +1,6 @@
 // What reading and writing DrawingML needs beside the XML itself: the package it is in, the part whose relationships are
 // meant, and the document's media. One context serves one part; `forPart` makes that of another part of the same file.
-import type { Media, Warning } from '../../document/document.ts';
+import type { FontInfo, Media, Warning } from '../../document/document.ts';
 import type { Package } from '../../package/opc.ts';
 import { keepReferences, restoreReferences } from '../../package/references.ts';
 import { serialize, type XmlElement } from '../../package/xml.ts';
@@ -13,6 +13,7 @@ export interface ReadContext {
   readonly media: MediaReader;
   readonly ids?: ShapeIds;                                   // of the drawings in this part; not needed for fills, text and the like
   readonly warn?: (warning: Warning) => void;
+  readonly fonts?: Record<string, FontInfo>;                 // gets what is said about each font that is named
   readonly anchor?: (part: string) => string | undefined;    // what links call another part: a slide's id
   readonly textBox?: (content: XmlElement) => RichText;      // Word's text in a shape (w:txbxContent), or PowerPoint's in VML (pvml:textdata)
   readonly within?: readonly string[];                       // the charts that this one is drawn on: a damaged file may lead round in a circle
@@ -23,6 +24,7 @@ export interface WriteContext {
   readonly package: Package;
   readonly source: string;
   readonly media: MediaWriter;
+  readonly fonts?: Readonly<Record<string, FontInfo>>;       // the document's
   readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent

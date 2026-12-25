@@ -45,7 +45,7 @@ function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & { 
 const FRAME = { x: 10, y: 20, width: 200, height: 100 };
 const full: Shape = {
   type: 'shape', id: '1025', name: 'One', description: 'Alt', frame: { ...FRAME, rotation: 80, flipH: true }, geometry: { preset: 'roundRect', adjust: { adj: 30000 } },
-  fill: { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 0.5, color: { rgb: '00FF00' } }, { at: 1, color: { theme: 'accent1' } }], angle: 45, scaled: true },
+  fill: { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 0.5, color: { rgb: '00FF00' } }, { at: 1, color: { theme: 'accent1' } }], angle: 45, scaled: true, rotateWithShape: true },
   line: { fill: { type: 'solid', color: { theme: 'tx1' } }, width: 2.25, dash: 'lgDash', cap: 'square', join: 'bevel', compound: 'double', tail: { type: 'triangle', width: 'large', length: 'small' } },
   effects: { outerShadow: { color: { rgb: '808080', changes: [['alpha', 0.5]] }, blur: 4, distance: 5, direction: 45, align: 'tl', rotateWithShape: false } },
   body: { insetLeft: 1, insetTop: 2, insetRight: 3, insetBottom: 4, anchor: 'center', wrap: false, direction: 'rotated270', fit: { type: 'shape' } }, blackWhite: 'gray', locks: ['aspect', 'text'],

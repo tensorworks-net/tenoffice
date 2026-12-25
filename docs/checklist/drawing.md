@@ -50,7 +50,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 ## Text in shapes (`ooxml/text.ts`)
 
 - [x] Body: insets, anchoring, wrapping, columns, rotation, `upright`, seven directions, fitting, overflow, warps
-- [x] List styles with nine levels; paragraphs, runs, line breaks (also line ends inside of `a:t`), fields, math (`a14:m`)
+- [x] List styles with nine levels; paragraphs, runs, line breaks (also line ends inside of `a:t`), fields, math (`a14:m`), also with a version for older programs beside it
 - [x] `a:defPPr`: kept and without effect, as in Office ([MS-OI29500] 2.1.1383)
 - [x] All paragraph properties: alignment, indents, spacing in points and percent, tabs, right to left, bullets (character, 41 numberings, picture) with font, size and color
 - [x] All run properties: fonts for four scripts, sizes, underlines and their color, strikes, capitals, spacing, kerning, baseline, highlight, fill, outline, effects, links
@@ -58,6 +58,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Links in the theme's color, or in the text's own (`hlinkClr`)
 - [~] Links on hovering over text: kept
 - [~] The paragraph properties inside of a field (`a:fld/a:pPr`), a copy of the paragraph's: left out
+- [~] The body properties of the text in a table's cell (`a:tc/a:txBody/a:bodyPr`): left out, the cell has its own
 
 ## Geometry (`geometry/`)
 

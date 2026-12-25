@@ -7,7 +7,10 @@ import type { AreaNode, BinaryOperator, CallNode, Constant, NameNode, Node, Spac
 import { scanPrefix, type SheetPrefix } from '../../refs.ts';
 import { isLatin } from '../../../core/ole/biff/text.ts';
 import { Writer } from '../../../core/ole/biff/bytes.ts';
-import { argumentClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, resultClass, SUM, type TokenClass, USER_DEFINED, VOLATILE } from '../functions.ts';
+import {
+  argumentClass, CHOOSE, COMMAND, type FunctionInfo, functionByName, IF, resultClass, SUM, type TokenClass, USER_DEFINED,
+  VOLATILE,
+} from '../functions.ts';
 import { errorCode } from '../../../core/ole/biff/values.ts';
 import type { Cell } from './read.ts';
 
@@ -52,11 +55,14 @@ export class CannotWrite extends Error {
 }
 
 const BINARY: Readonly<Record<BinaryOperator, number>> = {
-  '+': 0x03, '-': 0x04, '*': 0x05, '/': 0x06, '^': 0x07, '&': 0x08, '<': 0x09, '<=': 0x0a, '=': 0x0b, '>=': 0x0c, '>': 0x0d, '<>': 0x0e, ' ': 0x0f, ',': 0x10, ':': 0x11,
+  '+': 0x03, '-': 0x04, '*': 0x05, '/': 0x06, '^': 0x07, '&': 0x08, '<': 0x09, '<=': 0x0a, '=': 0x0b, '>=': 0x0c, '>': 0x0d,
+  '<>': 0x0e, ' ': 0x0f, ',': 0x10, ':': 0x11,
 };
 const FIELD = 0x1d, TABLE = 0x19;           // what can come behind LIST
-const PARENTHESES = 0x15, MISSING = 0x16, TEXT = 0x17, LIST = 0x18, CONTROL = 0x19, ERROR = 0x1c, LOGICAL = 0x1d, INTEGER = 0x1e, NUMBER = 0x1f;
-const ARRAY = 0x20, FIXED_CALL = 0x21, CALL = 0x22, NAME = 0x23, REF = 0x24, MEMORY = 0x29, REF_ERROR = 0x2a, REF_NEAR = 0x2c, OTHER_NAME = 0x39, REF_3D = 0x3a, REF_ERROR_3D = 0x3c;
+const PARENTHESES = 0x15, MISSING = 0x16, TEXT = 0x17, LIST = 0x18, CONTROL = 0x19, ERROR = 0x1c, LOGICAL = 0x1d, INTEGER = 0x1e;
+const NUMBER = 0x1f;
+const ARRAY = 0x20, FIXED_CALL = 0x21, CALL = 0x22, NAME = 0x23, REF = 0x24, MEMORY = 0x29, REF_ERROR = 0x2a, REF_NEAR = 0x2c;
+const OTHER_NAME = 0x39, REF_3D = 0x3a, REF_ERROR_3D = 0x3c;
 const AREA = 1;                            // added to a reference's token if it is to more than a cell
 const CLASS: Readonly<Record<TokenClass, number>> = { R: 0, V: 0x20, A: 0x40 };
 const SEMI = 0x01, IF_JUMP = 0x02, CHOICES = 0x04, GOTO = 0x08, ONE_SUM = 0x10, SPACE = 0x40;
@@ -96,7 +102,9 @@ class FormulaWriter {
 
   // White space, in front of the token that is written next.
   #spaces(text: string | undefined, where: 0 | 2 | 4 = 0): void {
-    for (const [run] of text?.matchAll(/ +|[\r\n]+/g) ?? []) this.#control(SPACE, (run[0] === ' ' ? where : where + 1) | (Math.min(run.length, 255) << 8));
+    for (const [run] of text?.matchAll(/ +|[\r\n]+/g) ?? []) {
+      this.#control(SPACE, (run[0] === ' ' ? where : where + 1) | (Math.min(run.length, 255) << 8));
+    }
   }
 
   // `wanted` is what is asked for here, and `array` whether a value means all values.
@@ -131,13 +139,22 @@ class FormulaWriter {
       }
       case 'table': this.#spaces(node.before); this.#table(node, kind); return;
       case 'unary':
-        if (node.operator === '@') return this.#call({ type: 'call', name: 'SINGLE', prefix: '_xlfn.', args: [node.operand], ...(node.before && { before: node.before }) }, wanted, array);
+        if (node.operator === '@') {
+          return this.#call({
+            type: 'call', name: 'SINGLE', prefix: '_xlfn.', args: [node.operand], ...(node.before && { before: node.before }),
+          }, wanted, array);
+        }
         this.#node(node.operand, 'V', array || kind === 'A');
         this.#spaces(node.before);
         out.u8(node.operator === '-' ? 0x13 : 0x12);
         return;
       case 'postfix':
-        if (node.operator === '#') return this.#call({ type: 'call', name: 'ANCHORARRAY', prefix: '_xlfn.', args: [node.operand], ...(node.before && { before: node.before }) }, wanted, array);
+        if (node.operator === '#') {
+          return this.#call({
+            type: 'call', name: 'ANCHORARRAY', prefix: '_xlfn.', args: [node.operand],
+            ...(node.before && { before: node.before }),
+          }, wanted, array);
+        }
         this.#node(node.operand, 'V', array || kind === 'A');
         this.#spaces(behind(node.operand));
         out.u8(0x14);
@@ -191,7 +208,8 @@ class FormulaWriter {
       return;
     }
     const gives = resultClass(info.name);
-    const kind: TokenClass = wanted === 'V' ? (array ? 'A' : 'V') : wanted === 'R' ? (gives === 'R' ? 'R' : gives === 'A' || array ? 'A' : 'V') : 'A';
+    const kind: TokenClass = wanted === 'V' ? (array ? 'A' : 'V') : wanted === 'R'
+      ? (gives === 'R' ? 'R' : gives === 'A' || array ? 'A' : 'V') : 'A';
     const inArray = array || kind === 'A';
     const argument = (index: number): void => {
       const type = argumentClass(info, index);
@@ -255,14 +273,17 @@ class FormulaWriter {
     if ('type' in found) return this.#node(found, kind, false);
     const { sheet, list, rows, from, to } = found;
     const columns = from === undefined ? 0 : to === undefined ? 1 : 2, value = { R: 0, V: 1, A: 2 }[kind];
-    this.#out.u8(LIST).u8(TABLE).u16(sheet).u16(columns | (rows << 2) | (value << 10)).u32(list).u16(from ?? 0).u16(to ?? from ?? 0);
+    this.#out.u8(LIST).u8(TABLE).u16(sheet).u16(columns | (rows << 2) | (value << 10)).u32(list).u16(from ?? 0).u16(to ?? from
+      ?? 0);
   }
 
   #error(error: Parameters<typeof errorCode>[0], text: string | undefined, kind: TokenClass): void {
-    const out = this.#out, prefix = text?.endsWith('!#REF!') ? scanPrefix(text, 0) : undefined, sheet = prefix && this.#sheet(prefix.sheet);
+    const out = this.#out, prefix = text?.endsWith('!#REF!') ? scanPrefix(text, 0) : undefined;
+    const sheet = prefix && this.#sheet(prefix.sheet);
     const place = error === '#REF!' && text?.startsWith(error) ? tryParse(text.slice(error.length)) : undefined;
     if (error !== '#REF!') out.u8(ERROR).u8(errorCode(error));
-    else if (place?.type === 'area') this.#area({ ...place, sheet: { sheet: error } }, kind); // the sheet is gone, but not where on it
+    // the sheet is gone, but not where on it
+    else if (place?.type === 'area') this.#area({ ...place, sheet: { sheet: error } }, kind);
     else if (sheet === undefined) out.u8(REF_ERROR + CLASS[kind]).zeros(this.#wide ? 6 : 4);
     else out.u8(REF_ERROR_3D + CLASS[kind]).u16(sheet).zeros(this.#wide ? 6 : 4);
   }
@@ -278,7 +299,8 @@ class FormulaWriter {
     if (from.row >= rows || from.column >= columns) throw new CannotWrite('A cell that this format has no place for');
     const base = place === undefined ? this.#options.relativeTo : undefined;
     // Whole columns begin in the first row wherever the formula is, and whole rows in the first column.
-    const isFixedRow = (cell: AreaNode['from']): boolean => cell.fixedRow === true || whole === 'columns', isFixedColumn = (cell: AreaNode['from']): boolean => cell.fixedColumn === true || whole === 'rows';
+    const isFixedRow = (cell: AreaNode['from']): boolean => cell.fixedRow === true || whole === 'columns';
+    const isFixedColumn = (cell: AreaNode['from']): boolean => cell.fixedColumn === true || whole === 'rows';
     out.u8((place !== undefined ? REF_3D : base ? REF_NEAR : REF) + several + CLASS[kind]);
     if (place !== undefined) out.u16(place);
     for (const cell of cells) {
@@ -287,7 +309,8 @@ class FormulaWriter {
       else out.u16(row);
     }
     for (const cell of cells) {
-      const column = base && !isFixedColumn(cell) ? (cell.column - base.column) & (columns - 1) : Math.min(cell.column, columns - 1);
+      const column = base && !isFixedColumn(cell) ? (cell.column - base.column) & (columns - 1)
+        : Math.min(cell.column, columns - 1);
       out.u16(column | (isFixedColumn(cell) ? 0 : 0x4000) | (isFixedRow(cell) ? 0 : 0x8000));
     }
   }

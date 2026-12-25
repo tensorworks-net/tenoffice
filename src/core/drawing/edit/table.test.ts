@@ -161,7 +161,8 @@ test('what is wrong with a table is put right', () => {
     // As when someone adds a column while another adds a row, or two merge cells that overlap.
     const harm = roll(2) ? { path: [...frame, 'table', 'rows', row, 'cells'], at: 0, remove: roll(2), insert: roll(2) ? [{ text: richText('x') }] : [] }
       : { path: [...frame, 'table', 'rows', row, 'cells', 0, roll(2) ? 'rowSpan' : 'merged'], set: roll(2) ? 3 : 'down' };
-    const draft = new Draft<unknown>(applyAll(document, [harm]));
+    const harmed = applyAll(document, [harm]), draft = new Draft<unknown>(harmed);
+    expect([...faultsOf(contentOf(run(harmed, randomEdit(harmed, roll))))], `seed ${seed}, changed further`).toEqual([]);
     repairTable(draft, frame);
     expect([...faultsOf(contentOf(draft.document as Doc))], `seed ${seed}`).toEqual([]);
     const again = new Draft<unknown>(draft.document);

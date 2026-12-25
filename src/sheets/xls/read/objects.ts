@@ -5,12 +5,14 @@ import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readCharacters } from '../../../core/ole/biff/text.ts';
 
 export const KIND = {
-  group: 0, line: 1, rectangle: 2, oval: 3, arc: 4, chart: 5, text: 6, button: 7, picture: 8, polygon: 9, checkBox: 0x0b, radio: 0x0c, edit: 0x0d, label: 0x0e, dialog: 0x0f,
+  group: 0, line: 1, rectangle: 2, oval: 3, arc: 4, chart: 5, text: 6, button: 7, picture: 8, polygon: 9, checkBox: 0x0b,
+  radio: 0x0c, edit: 0x0d, label: 0x0e, dialog: 0x0f,
   spinner: 0x10, scrollBar: 0x11, list: 0x12, groupBox: 0x13, dropDown: 0x14, note: 0x19, art: 0x1e,
 } as const;
 // As a form control's settings call it in SpreadsheetML.
 export const CONTROLS: Readonly<Record<number, string>> = {
-  [KIND.button]: 'Button', [KIND.checkBox]: 'CheckBox', [KIND.radio]: 'Radio', [KIND.edit]: 'EditBox', [KIND.label]: 'Label', [KIND.dialog]: 'Dialog', [KIND.spinner]: 'Spin',
+  [KIND.button]: 'Button', [KIND.checkBox]: 'CheckBox', [KIND.radio]: 'Radio', [KIND.edit]: 'EditBox', [KIND.label]: 'Label',
+  [KIND.dialog]: 'Dialog', [KIND.spinner]: 'Spin',
   [KIND.scrollBar]: 'Scroll', [KIND.list]: 'List', [KIND.groupBox]: 'GBox', [KIND.dropDown]: 'Drop',
 };
 
@@ -37,13 +39,16 @@ export interface SheetObject {
 // Gives the text of a formula of so many bytes, which the reader is on.
 export type ReadFormula = (reader: Reader, size: number) => string;
 
-const COMMON = 0x15, END = 0, MACRO = 4, PICTURE_FLAGS = 8, PICTURE = 9, SCROLL = 0x0c, LINK = 0x0e, GROUP_BOX = 0x0f, EDIT = 0x10, RADIO = 0x11, CHECK = 0x12, LIST = 0x13, CHECK_LINK = 0x14;
+const COMMON = 0x15, END = 0, MACRO = 4, PICTURE_FLAGS = 8, PICTURE = 9, SCROLL = 0x0c, LINK = 0x0e, GROUP_BOX = 0x0f;
+const EDIT = 0x10, RADIO = 0x11, CHECK = 0x12, LIST = 0x13, CHECK_LINK = 0x14;
 const EMBEDDED = 2;                        // the token that begins the formula of what is in the file
-const CHECKED = [undefined, 'Checked', 'Mixed'], SELECTION = [undefined, 'multi', 'extended'], DROP_STYLES = [undefined, 'comboedit', 'simple'];
+const CHECKED = [undefined, 'Checked', 'Mixed'], SELECTION = [undefined, 'multi', 'extended'];
+const DROP_STYLES = [undefined, 'comboedit', 'simple'];
 
 export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
   reader.skip(4);
-  const kind = reader.u16(), id = reader.u16(), flags = reader.u16(), settings: Record<string, string | number | boolean | undefined> = {};
+  const kind = reader.u16(), id = reader.u16(), flags = reader.u16();
+  const settings: Record<string, string | number | boolean | undefined> = {};
   let macro: string | undefined, picture: EmbeddedPicture | undefined, pictureFlags = 0;
   reader.skip(12);
   try {
@@ -59,14 +64,24 @@ export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
       else if (type === PICTURE_FLAGS) pictureFlags = part.u16();
       else if (type === PICTURE) picture = readPicture(part, pictureFlags, formula);
       else if (type === LINK || type === CHECK_LINK) settings.fmlaLink = readObjectFormula(part, formula);
-      else if (type === CHECK) Object.assign(settings, { checked: CHECKED[part.u16()], noThreeD: (part.skip(4).u16() & 1) !== 0 || undefined });
+      else if (type === CHECK) {
+        Object.assign(settings, { checked: CHECKED[part.u16()], noThreeD: (part.skip(4).u16() & 1) !== 0 || undefined });
+      } 
       else if (type === RADIO) settings.firstButton = part.skip(2).u16() !== 0 || undefined;
       else if (type === GROUP_BOX) settings.noThreeD = (part.skip(4).u16() & 1) !== 0 || undefined;
-      else if (type === EDIT) Object.assign(settings, { editVal: EDIT_KINDS[part.u16()], multiLine: part.u16() !== 0 || undefined, verticalBar: part.u16() !== 0 || undefined });
-      else if (type === SCROLL && (kind === KIND.spinner || kind === KIND.scrollBar || kind === KIND.dropDown || kind === KIND.list)) {
+      else if (type === EDIT) {
+        Object.assign(settings, {
+          editVal: EDIT_KINDS[part.u16()], multiLine: part.u16() !== 0 || undefined, verticalBar: part.u16() !== 0 || undefined,
+        });
+      } 
+      else if (type === SCROLL
+        && (kind === KIND.spinner || kind === KIND.scrollBar || kind === KIND.dropDown || kind === KIND.list)) {
         const [val, min, max, inc, page, horiz, dx] = Array.from({ length: 7 }, (_, i) => (i ? part.i16() : part.skip(4).i16()));
         const hasRange = kind === KIND.spinner || kind === KIND.scrollBar;
-        Object.assign(settings, { dx }, hasRange && { val, min: min || undefined, max, inc: inc === 1 ? undefined : inc, page, horiz: horiz ? true : undefined }, part.u16() & 8 && { noThreeD: true });
+        Object.assign(settings, { dx },
+          hasRange && {
+            val, min: min || undefined, max, inc: inc === 1 ? undefined : inc, page, horiz: horiz ? true : undefined,
+          }, part.u16() & 8 && { noThreeD: true });
       }
     }
   } catch (error) {                        // what was read before is still good
@@ -74,7 +89,8 @@ export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
   }
   const name = CONTROLS[kind];
   return {
-    kind, id, printed: (flags & 0x10) !== 0, locked: (flags & 1) !== 0, isAuxiliary: (flags & 0x100) !== 0, ...(macro && { macro }), ...(picture && { picture }),
+    kind, id, printed: (flags & 0x10) !== 0, locked: (flags & 1) !== 0, isAuxiliary: (flags & 0x100) !== 0,
+    ...(macro && { macro }), ...(picture && { picture }),
     ...(name && { control: serialize(xml('x14:formControlPr', { objectType: name, ...settings, lockText: true })) }),
   };
 }
@@ -88,20 +104,30 @@ export function readObjectFormula(reader: Reader, formula: ReadFormula): string 
 }
 
 function readPicture(reader: Reader, flags: number, formula: ReadFormula): EmbeddedPicture | undefined {
-  const size = reader.u16(), inner = reader.sub(size), looks = { ...(flags & 8 && { icon: true }), ...(flags & 0x10 && { isControl: true }) };
+  const size = reader.u16(), inner = reader.sub(size);
+  const looks = { ...(flags & 8 && { icon: true }), ...(flags & 0x10 && { isControl: true }) };
   if (!size) return undefined;
   const tokens = inner.u16() & 0x7fff, token = inner.skip(4).data[inner.at];
   if (token !== EMBEDDED) return { link: formula(inner, tokens), ...looks };
   inner.skip(tokens);
-  const length = inner.left >= 3 && inner.u8() === 3 ? inner.u8() : 0, program = length ? readCharacters(inner.skip(1), length, inner.u8()) : '';
-  const position = reader.left >= 4 ? reader.u32() : undefined, dataSize = reader.left >= 4 && flags & 0x20 ? reader.u32() : undefined;
-  return { ...(program && { program }), ...(position !== undefined && { position }), ...(dataSize !== undefined && { size: dataSize }), ...looks };
+  const length = inner.left >= 3 && inner.u8() === 3 ? inner.u8() : 0;
+  const program = length ? readCharacters(inner.skip(1), length, inner.u8()) : '';
+  const position = reader.left >= 4 ? reader.u32() : undefined;
+  const dataSize = reader.left >= 4 && flags & 0x20 ? reader.u32() : undefined;
+  return {
+    ...(program && { program }), ...(position !== undefined && { position }), ...(dataSize !== undefined && { size: dataSize }),
+    ...looks,
+  };
 }
 
-function readList(reader: Reader, kind: number, settings: Record<string, string | number | boolean | undefined>, formula: ReadFormula): void {
+function readList(
+  reader: Reader, kind: number, settings: Record<string, string | number | boolean | undefined>, formula: ReadFormula,
+): void {
   settings.fmlaRange = readObjectFormula(reader.sub(Math.min(reader.u16(), reader.left)), formula);
   const count = reader.u16(), selected = reader.u16(), flags = reader.u16();
-  Object.assign(settings, { sel: selected || undefined, noThreeD: (flags & 8) !== 0 || undefined, seltype: SELECTION[(flags >> 4) & 3] });
+  Object.assign(settings, {
+    sel: selected || undefined, noThreeD: (flags & 8) !== 0 || undefined, seltype: SELECTION[(flags >> 4) & 3],
+  });
   reader.skip(2);
   if (kind === KIND.dropDown) {
     const style = reader.u16() & 3, lines = reader.u16();

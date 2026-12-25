@@ -6,7 +6,10 @@ import { constantText } from '../../formula/print.ts';
 import { bounds, parseRanges } from '../../refs.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Cell, Links } from '../../biff/formula/read.ts';
-import { AVERAGES, COMPARISONS, ICON_SETS, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS, VALIDATION_TYPES, IME_MODES } from '../../biff/rules.ts';
+import {
+  AVERAGES, COMPARISONS, ICON_SETS, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS, VALIDATION_TYPES,
+  IME_MODES,
+} from '../../biff/rules.ts';
 import { readDifferential, readSized } from '../differential.ts';
 import { readLongColor } from '../look.ts';
 import { RECORD } from '../../../core/ole/biff/records.ts';
@@ -32,7 +35,9 @@ export const firstCell = (ranges: string): Cell => {
   return { row: box?.top ?? 0, column: box?.left ?? 0 };
 };
 
-export function conditionHandlers(sheet: SheetDraft, context: Context, links: Links, reader: LinkReader): Handlers & { readonly end: () => void } {
+export function conditionHandlers(
+  sheet: SheetDraft, context: Context, links: Links, reader: LinkReader,
+): Handlers & { readonly end: () => void } {
   const groups: Group[] = [], validations: Validation[] = [];
   let current: Group | undefined, extended: Group | undefined;
   const formula = (from: Reader, size: number, base: Cell): string => reader.formula(from, size, links, base);
@@ -53,7 +58,8 @@ export function conditionHandlers(sheet: SheetDraft, context: Context, links: Li
       const flags = parameters.u8();
       return { type: 'top', rank: parameters.u16(), ...(flags & 2 && { percent: true }), ...(!(flags & 1) && { bottom: true }) };
     }
-    const own = formulas.length ? { formulas } : {}, first = parameters.u16(), average = AVERAGES[template], plain = PLAIN_TEMPLATES[template];
+    const own = formulas.length ? { formulas } : {}, first = parameters.u16(), average = AVERAGES[template];
+    const plain = PLAIN_TEMPLATES[template];
     if (template === TEXT) return { type: 'text', operator: TEXT_RULES[first] ?? 'contains', text: textIn(formulas[0]), ...own };
     if (PERIODS[template]) return { type: 'date', period: PERIODS[template], ...own };
     if (average) return { type: 'average', ...average, ...(first && { deviations: first }) };
@@ -64,13 +70,17 @@ export function conditionHandlers(sheet: SheetDraft, context: Context, links: Li
   const readNew = (from: Reader): void => {
     const group = extended ?? current;
     if (!group) return;
-    const { base } = group, type = from.skip(12).u8(), operator = from.u8(), size1 = from.u16(), size2 = from.u16(), format = readSized(from);
+    const { base } = group, type = from.skip(12).u8(), operator = from.u8(), size1 = from.u16(), size2 = from.u16();
+    const format = readSized(from);
     const formulas = [size1, size2].flatMap((size) => (size ? [formula(from, size, base)] : []));
     from.skip(from.u16());                 // whether it is active, as a formula
     const flags = from.u8(), priority = from.u16(), template = from.u16(), parameters = from.sub(from.u8());
-    const own = type === SCALE ? readScale(from, base) : type === BAR ? readBar(from, base) : type === ICONS ? readIcons(from, base) : undefined;
+    const own = type === SCALE ? readScale(from, base) : type === BAR ? readBar(from, base) : type === ICONS
+      ? readIcons(from, base) : undefined;
     const rule = own ?? (parameters.left >= 5 ? fromTemplate(template, parameters, formulas) : undefined);
-    group.rules.push({ ranges: group.ranges, type, operator, formulas, priority, stop: (flags & 2) !== 0, format, ...(rule && { rule }) });
+    group.rules.push({
+      ranges: group.ranges, type, operator, formulas, priority, stop: (flags & 2) !== 0, format, ...(rule && { rule }),
+    });
   };
   const readScale = (from: Reader, base: Cell): ConditionalRule => {
     const count = from.skip(3).u8(), at: Threshold[] = [];
@@ -82,15 +92,18 @@ export function conditionHandlers(sheet: SheetDraft, context: Context, links: Li
     return { type: 'scale', stops: at.map((at) => ({ at, color: readLongColor(from.skip(8)) ?? { auto: true } })) };
   };
   const readBar = (from: Reader, base: Cell): ConditionalRule => {
-    const flags = from.skip(3).u8(), minLength = from.u8(), maxLength = from.u8(), color = readLongColor(from) ?? { auto: true as const };
+    const flags = from.skip(3).u8(), minLength = from.u8(), maxLength = from.u8();
+    const color = readLongColor(from) ?? { auto: true as const };
     const min = threshold(from, base), max = threshold(from, base);
     return {
-      type: 'bar', min, max, color, ...(minLength !== 10 && { minLength }), ...(maxLength !== 90 && { maxLength }), ...(!(flags & 2) && { showValue: false }),
+      type: 'bar', min, max, color, ...(minLength !== 10 && { minLength }), ...(maxLength !== 90 && { maxLength }),
+      ...(!(flags & 2) && { showValue: false }),
       ...(flags & 1 && { direction: 'rightToLeft' as const }),
     };
   };
   const readIcons = (from: Reader, base: Cell): ConditionalRule => {
-    const count = from.skip(3).u8(), set = ICON_SETS[from.u8()] ?? '3TrafficLights1', flags = from.u8(), thresholds: Threshold[] = [];
+    const count = from.skip(3).u8(), set = ICON_SETS[from.u8()] ?? '3TrafficLights1', flags = from.u8();
+    const thresholds: Threshold[] = [];
     for (let i = 0; i < count; i++) {
       const at = threshold(from, base), isEqual = from.u8() !== 0;
       thresholds.push({ ...at, ...(!isEqual && { exclusive: true }) });
@@ -104,47 +117,72 @@ export function conditionHandlers(sheet: SheetDraft, context: Context, links: Li
     [RECORD.CondFmt12]: (from) => open(from.skip(12)),
     [RECORD.CF]: (from) => {
       if (!current) return;
-      const type = from.u8(), operator = from.u8(), sizes = [from.u16(), from.u16()], format = readDifferential(from), { base, ranges, rules } = current;
-      rules.push({ ranges, type, operator, formulas: sizes.flatMap((size) => (size ? [formula(from, size, base)] : [])), format });
+      const type = from.u8(), operator = from.u8(), sizes = [from.u16(), from.u16()], format = readDifferential(from);
+      const { base, ranges, rules } = current;
+      rules.push({
+        ranges, type, operator, formulas: sizes.flatMap((size) => (size ? [formula(from, size, base)] : [])), format,
+      });
     },
     [RECORD.CFEx]: (from) => {
       const isNew = from.skip(12).u32() !== 0, id = from.u16(), group = groups.find((one) => one.id === id);
       extended = group;
       if (isNew || !group) return;
-      const rule = group.rules[from.u16()], template = from.skip(1).u8(), priority = from.u16(), flags = from.u8(), hasFormat = from.u8() !== 0;
+      const rule = group.rules[from.u16()], template = from.skip(1).u8(), priority = from.u16(), flags = from.u8();
+      const hasFormat = from.u8() !== 0;
       if (!rule) return;
       const format = hasFormat ? readSized(from) : undefined, own = fromTemplate(template, from.sub(from.u8()), rule.formulas);
-      Object.assign(rule, { priority, stop: (flags & 2) !== 0, inactive: !(flags & 1) }, format && { format }, own && { rule: own });
+      Object.assign(rule, { priority, stop: (flags & 2) !== 0, inactive: !(flags & 1) }, format && { format },
+        own && { rule: own });
     },
     [RECORD.CF12]: readNew,
 
     [RECORD.Dv]: (from) => {
-      const flags = from.u32(), { text } = context, given = (): string => { const value = text.long(from); return value === '\0' ? '' : value; };
+      const flags = from.u32(), { text } = context;
+      const given = (): string => { const value = text.long(from); return value === '\0' ? '' : value; };
       const promptTitle = given(), errorTitle = given(), prompt = given(), message = given();
       const [first, second] = [0, 1].map(() => {
         const size = from.u16(), tokens = from.skip(2).sub(size);
         return { size, tokens };
       }) as [{ size: number; tokens: Reader }, { size: number; tokens: Reader }];
-      const ranges = readRanges(from), base = firstCell(ranges), type = VALIDATION_TYPES[flags & 15] ?? 'any', operator = VALIDATION_OPERATORS[(flags >> 20) & 15];
+      const ranges = readRanges(from), base = firstCell(ranges), type = VALIDATION_TYPES[flags & 15] ?? 'any';
+      const operator = VALIDATION_OPERATORS[(flags >> 20) & 15];
       const formulas = [first, second].flatMap(({ size, tokens }) => (size ? [formula(tokens, size, base)] : []));
       const isList = type === 'list', style = VALIDATION_ERRORS[(flags >> 4) & 7], ime = IME_MODES[(flags >> 10) & 255];
       // A list that was typed in has zeros between its items.
       if (isList && flags & 0x80 && formulas[0]) formulas[0] = formulas[0].replaceAll('\0', ',');
-      const error = { ...(style && style !== 'stop' && { style }), ...(flags & 0x80000 && { show: true }), ...(errorTitle && { title: errorTitle }), ...(message && { message }) };
-      const hint = { ...(flags & 0x40000 && { show: true }), ...(promptTitle && { title: promptTitle }), ...(prompt && { message: prompt }) };
+      const error = {
+        ...(style && style !== 'stop' && { style }), ...(flags & 0x80000 && { show: true }),
+        ...(errorTitle && { title: errorTitle }), ...(message && { message }),
+      };
+      const hint = {
+        ...(flags & 0x40000 && { show: true }), ...(promptTitle && { title: promptTitle }), ...(prompt && { message: prompt }),
+      };
       validations.push({
-        type, ranges, formulas, ...(operator && operator !== 'between' && type !== 'any' && !isList && type !== 'custom' && { operator }), ...(flags & 0x100 && { allowBlank: true }),
-        ...(isList && flags & 0x200 && { dropdown: false }), ...(ime && { ime }), ...(Object.keys(error).length && { error }), ...(Object.keys(hint).length && { prompt: hint }),
+        type, ranges, formulas,
+        ...(operator && operator !== 'between' && type !== 'any' && !isList && type !== 'custom' && { operator }),
+        ...(flags & 0x100 && { allowBlank: true }),
+        ...(isList && flags & 0x200 && { dropdown: false }), ...(ime && { ime }), ...(Object.keys(error).length && { error }),
+        ...(Object.keys(hint).length && { prompt: hint }),
       });
     },
 
     end: () => {
       const rules = groups.flatMap((group) => group.rules).filter((rule) => !rule.inactive);
       let last = Math.max(0, ...rules.map(({ priority = 0 }) => priority));
-      const conditions = rules.flatMap(({ ranges, priority, stop, format, rule, type, operator, formulas }): ConditionalFormat[] => {
-        const comparison = COMPARISONS[operator], own: ConditionalRule | undefined = rule ?? (type === COMPARE && comparison ? { type: 'cell', operator: comparison, formulas } : formulas.length ? { type: 'formula', formulas } : undefined);
+      const conditions = rules.flatMap(({
+        ranges, priority, stop, format, rule, type, operator, formulas,
+      }): ConditionalFormat[] => {
+        const comparison = COMPARISONS[operator];
+        const own: ConditionalRule | undefined = rule
+          ?? (type === COMPARE && comparison ? { type: 'cell', operator: comparison, formulas } : formulas.length
+            ? { type: 'formula', formulas } : undefined);
         // Before there was a choice, the first rule that holds was the only one that counts.
-        return own ? [{ ranges, priority: priority ?? ++last, ...(stop !== false && { stop: true }), ...(format && Object.keys(format).length && { format }), rule: own }] : [];
+        return own ? [
+          {
+            ranges, priority: priority ?? ++last, ...(stop !== false && { stop: true }),
+            ...(format && Object.keys(format).length && { format }), rule: own,
+          },
+        ] : [];
       });
       if (conditions.length) sheet.conditions = conditions;
       if (validations.length) sheet.validations = validations;

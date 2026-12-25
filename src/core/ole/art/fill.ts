@@ -28,7 +28,7 @@ export function readFill(props: ArtProps, context: LookContext): Fill {
     if (media !== undefined) {
       return {
         type: 'image', media, ...(type === PICTURE ? {} : { tile: readTile(props, media, context) }),
-        ...(props.fillShape !== undefined && { rotateWithShape: props.fillShape }),
+        rotateWithShape: props.fUseShapeAnchor ?? false,
         ...(props.fillOpacity !== undefined && props.fillOpacity < 1 && { opacity: props.fillOpacity }),
       };
     }
@@ -66,7 +66,7 @@ function readGradient(props: ArtProps, scheme: SchemeColor): Fill {
   const stops: Stop[] = (given.length ? given : [{ at: 0, color: colorOf('fillColor', props, scheme) }, { at: 1, color: colorOf('fillBackColor', props, scheme) }])
     .map(({ at, color }) => ({ at, color: withOpacity(color, fillOpacity + (fillBackOpacity - fillOpacity) * at) }));
   const spread = focused(stops, Math.max(-100, Math.min(100, fillFocus)) / 100);
-  const turning = props.fillShape !== undefined && { rotateWithShape: props.fillShape };
+  const turning = { rotateWithShape: props.fUseShapeAnchor ?? false }; // without a word on it, unlike in DrawingML, it neither turns nor is mirrored
   if (fillType === SHADE || fillType === SHADE_SCALE) {
     return { type: 'gradient', stops: spread, angle: ((90 - fillAngle) % 360 + 360) % 360, ...(fillType === SHADE_SCALE && { scaled: true }), ...turning };
   }

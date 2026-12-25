@@ -31,7 +31,7 @@ what Excel shows that Apache POI and SheetJS have collected.
 - [~] Names of months and days, and halves of the day, in other languages: from the browser's `Intl`. A few are abbreviated differently from Windows
 - [x] Calendars: Thai (`b`, `[$-107041E]`), Japanese eras (`g`, `e`), Taiwan (`[$-404]e`)
 - [x] The Korean, Hebrew and Persian calendars, and the lunar ones of China and Korea (`[$-130000]`), where leap months count as months. Japan's lunar one is taken from China's
-- [~] Hijri calendars: from `Intl`. They may be a day off from Windows', which goes by a table and an adjustment of the user
+- [~] Hijri calendars: from `Intl`. `B2` and calendar 6 go by a table, as Windows does. Of the dates in SheetJS' `cal.tsv` two thirds agree, the others are a day off: that Excel went by the moon (`islamic` of ICU has all of them)
 
 ## Languages (`locale.ts`, `builtin.ts`)
 
@@ -39,7 +39,7 @@ what Excel shows that Apache POI and SheetJS have collected.
 - [x] Languages by number (`[$-409]`) and by name (`[$-en-US]`, `[$-th-TH,D07]`, `[$-ja-JP-x-gannen]`); `[$-x-sysdate]`
 - [x] Digits: Arabic, Persian, Devanagari, Thai and so on (`[$-2000000]`), `[DBNum1]` to `[DBNum3]` in Chinese, Japanese and Korean
 - [~] `[NatNum1]` to `[NatNum8]`, which only LibreOffice writes. Those in Hangul and in words (9 to 12) are left out of what is shown
-- [x] The formats that files name by a number (0 to 49), with those of Chinese, Japanese, Korean and Thai files (27 to 36, 50 to 81)
+- [x] The formats that files name by a number (0 to 49), with those of Chinese, Japanese, Korean and Thai files (27 to 36, 50 to 81), known by the character set of their usual font. In other files these are plain dates, times and numbers, as in Excel outside of Asia
 - [x] Short dates by country
 - [x] Names that Office's HTML and SpreadsheetML 2003 have for formats (`Short Date`, `named.ts`)
 

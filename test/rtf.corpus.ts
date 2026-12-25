@@ -36,10 +36,15 @@ const ACCEPTED: readonly (readonly [RegExp, string])[] = [
   [/\.color\.system$/, 'the colors of the window are what they are today'],
 ];
 
-// What RTF has no word for, for files of other formats.
+// What RTF has no word for, for files of other formats: of text, which is one run without them, and by the place in the document.
+const NO_WORD = /^(language(EastAsian|Complex)?|ligatures|numberForm|numberSpacing|stylisticSets|contextualAlternates|effects|hint|utc|durableId|resolved)$/;
+const sayable = (look: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => JSON.parse(JSON.stringify(look, (key, value: unknown) =>
+  (NO_WORD.test(key) ? undefined : typeof value === 'string' ? value.replace(/(T\d\d:\d\d):\d\dZ$/, '$1:00Z') : value))) as Readonly<Record<string, unknown>>;
 const UNKNOWN: readonly RegExp[] = [
-  /\.language(EastAsian|Complex)?$/, // those without a number for the country
-  /\.(ligatures|numberForm|numberSpacing|stylisticSets|contextualAlternates|effects|fill)$/, /\.font\.hint$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.(language|status)$/, /\.form\.(extra|name)$/, /\.line\.dash$/, /\.section\.paper$/, /\.utc$/, /\.table\.indent$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.line\.(join|head|tail)$/, /\.paragraph\.conditional$/, /\.outline\./, /\.frame\.margin[XY]$/, /\.color\.(preset|rgb|changes)$/, /\.font\.symbol$/, /^properties\.(created|modified|printed)$/,
+  /\.props\.fill$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.status$/, /\.form\.(extra|name)$/, /\.section\.paper$/, /\.section\.gutterSide$/,
+  /\.table\.(indent|title|description)$/, /\.rows\.\d+\.hidden$/, /\.cells\.\d+\.formatChange$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.paragraph\.conditional$/, /\.outline\./, /\.frame\.margin[XY]$/, /\.font\.symbol$/,
+  // Drawings are in the colors that they have now, and their lines say what is usual.
+  /\.color\.(preset|rgb|changes)$/, /\.line\.(dash|join|head|tail|width|cap|compound|align|miterLimit)$/,
 ];
 
 // ---- which files ----
@@ -77,7 +82,7 @@ const kindOf = (where: string): string => where.replace(/\.\d+/g, '.#').replace(
 
 function round(document: WordDocument, path: string): boolean {
   const again = read(write(document));
-  const open = (values.from === 'rtf' ? differences(document, again) : differences(looksOf(document), looksOf(again))).filter(([where]) => ![...ACCEPTED.map(([place]) => place), ...(values.from === 'rtf' ? [] : UNKNOWN)].some((place) => place.test(where)));
+  const open = (values.from === 'rtf' ? differences(document, again) : differences(looksOf(document, sayable), looksOf(again, sayable))).filter(([where]) => ![...ACCEPTED.map(([place]) => place), ...(values.from === 'rtf' ? [] : UNKNOWN)].some((place) => place.test(where)));
   for (const [where, one, other] of open) note(`changed: ${kindOf(where)}`, `${path}  ${where}: ${short(one)} → ${short(other)}`);
   return open.length > 0;
 }

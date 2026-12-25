@@ -13,10 +13,9 @@ import { encodePng } from '../src/core/image/png.ts';
 import type { Images } from '../src/core/paint/images.ts';
 import type { Page } from '../src/core/paint/scene.ts';
 import { toSvg } from '../src/core/paint/svg.ts';
-import { layOut, painted, pdfOf, picturesOf } from './compare/ours.ts';
+import { fontsOfPage, layOut, painted, pdfOf, picturesOf } from './compare/ours.ts';
 import { LAB } from './corpus/source.ts';
 import { findDocuments, readDocument } from './documents.ts';
-import { fonts } from './environment.ts';
 
 function toPng(page: Page, images: Images, dpi = 96): Uint8Array {
   const { width, height, data } = painted(page, images, dpi);
@@ -50,7 +49,7 @@ async function main(): Promise<void> {
     };
     for (const [i, page] of pages.entries()) {
       if (to.includes('png')) await save(`-${first + i}.png`, toPng(page, images, Number(dpi)));
-      if (to.includes('svg')) await save(`-${first + i}.svg`, toSvg(page, { images, fonts }));
+      if (to.includes('svg')) await save(`-${first + i}.svg`, toSvg(page, { images, fonts: fontsOfPage(page) }));
     }
     if (to.includes('pdf')) await save('.pdf', pdfOf(pages, images, { properties: opened.document.properties }));
   }

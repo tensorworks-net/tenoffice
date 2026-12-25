@@ -10,6 +10,7 @@ import { cellName, parseRange, parseRanges, sameName } from '../refs.ts';
 import { pointsOfWidth, USUAL_COLUMN } from '../widths.ts';
 import { writeConditions } from './conditions.ts';
 import { DEFAULT } from './formats.ts';
+import { gatherBorders } from './merged-borders.ts';
 import { printRanges, TITLES, writeNames } from './names.ts';
 import { Places } from './places.ts';
 import { writeSparklines } from './sparklines.ts';
@@ -47,7 +48,7 @@ export function writeSheet(sheet: Sheet, target: SheetTarget): XmlElement {
     }),
   }));
   const filter = sheet.filter?.columns && Object.keys(sheet.filter.columns).length ? parseRange(sheet.filter.range) : undefined;
-  const rows = [...writeRows({ sheet, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
+  const rows = [...writeRows({ sheet: { ...sheet, grid: gatherBorders(sheet.grid, merges, workbook) }, cells, merges, validations: target.validations, held, rowStyle: styleOfRow, ...(filter && { filtered: filter }) }, titles.rows)].map(({ at, count, info, node }) => ({ at, count, level: info.level ?? 0, hidden: info.hidden === true, element: node }));
 
   const { tabColor, state, view, protection } = sheet, style = xml('style:table-properties', {
     'table:display': state === 'hidden' || state === 'veryHidden' ? 'false' : 'true', 'style:writing-mode': view?.rtl ? 'rl-tb' : 'lr-tb', 'table:tab-color': tabColor && hex(tabColor),

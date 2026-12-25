@@ -2,7 +2,8 @@
 import { elements } from '../../../core/package/xml.ts';
 import { isYes } from '../../xlsx/fields.ts';
 import {
-  add, count, custom, flags, getAttribute, readNullable, readRgb, setAttribute, skip, text, u32, word, writeRgb, writeText, type Field, type Source,
+  add, count, custom, flags, getAttribute, readNullable, readRgb, setAttribute, skip, text, u32, word, writeRgb, writeText,
+  type Field, type Source,
 } from '../fields.ts';
 import { many, one, type Shape } from '../tree.ts';
 
@@ -10,7 +11,9 @@ const DYNAMIC_ARRAYS = '{BDBB8CDC-FA1E-496E-A857-3C3F30C029C3}', RICH_VALUES = '
 
 // Each entry says what of which types a cell has.
 const ENTRY: Field = custom(
-  (reader, { element }) => { for (let left = reader.u32(); left > 0; left--) add(element, 'x:rc', { t: String(reader.u32()), v: String(reader.u32()) }); },
+  (reader, { element }) => {
+    for (let left = reader.u32(); left > 0; left--) add(element, 'x:rc', { t: String(reader.u32()), v: String(reader.u32()) });
+  },
   (out, { element }) => {
     const all = [...elements(element, 'x:rc')];
     out.u32(all.length);
@@ -20,7 +23,8 @@ const ENTRY: Field = custom(
 const isOfCells = ({ element }: Source): number => (element.name === 'x:cellMetadata' ? 1 : 0);
 const KIND: Field = custom((reader) => { reader.skip(4); }, (out, from) => { out.u32(isOfCells(from)); });
 
-const ORDERS = ['u', 'a', 'd', 'aa', 'ad', 'na', 'nd'], FUNCTIONS = [undefined, 'm', 'v', 's', 'c', 'r', 'p', 'k'], KPIS = [undefined, 'v', 'g', 's', 't', 'w', 'm'];
+const ORDERS = ['u', 'a', 'd', 'aa', 'ad', 'na', 'nd'], FUNCTIONS = [undefined, 'm', 'v', 's', 'c', 'r', 'p', 'k'];
+const KPIS = [undefined, 'v', 'g', 's', 't', 'w', 'm'];
 
 // How the server of the cube says that the value of a tuple looks: a number format by its number, in a text of the list, or
 // as the currency of a language.
@@ -38,7 +42,8 @@ const LOOK: Field = custom(
     const get = (name: string): string | undefined => getAttribute(from, name), number = get('si') ?? get('fi');
     const others = Object.entries(OTHERS).reduce((bits, [name, bit]) => bits | (isYes(get(name)) ? bit : 0), 0);
     writeRgb(writeRgb(out, get('bc')), get('fc'));
-    out.u16((get('ct') ? FORMAT | CURRENCY : number ? FORMAT | (get('si') ? IN_TEXT : 0) : 0) | (get('bc') ? BACK : 0) | (get('fc') ? FRONT : 0) | others);
+    out.u16((get('ct') ? FORMAT | CURRENCY : number ? FORMAT | (get('si') ? IN_TEXT : 0) : 0) | (get('bc') ? BACK : 0)
+      | (get('fc') ? FRONT : 0) | others);
     if (get('ct')) writeText(out, get('ct')!);
     else if (number) out.u32(4).u32(Number(number));
   },
@@ -48,8 +53,10 @@ export const METADATA_SHAPES: readonly Shape[] = [
   many(332, 333, 'x:metadata'),
   many(334, 336, 'x:metadataTypes', [count('x:metadataType')]),
   one(335, 'x:metadataType', [
-    flags(4, 'ghostRow', 'ghostCol', 'edit', 'delete', 'copy', 'pasteAll', 'pasteFormulas', 'pasteValues', 'pasteFormats', 'pasteComments', 'pasteDataValidation', 'pasteBorders', 'pasteColWidths',
-      'pasteNumberFormats', 'merge', 'splitFirst', 'splitAll', 'rowColShift', 'clearAll', 'clearFormats', 'clearContents', 'clearComments', 'assign', 4, '!', 'coerce', 'adjust', 'cellMeta', '!'),
+    flags(4, 'ghostRow', 'ghostCol', 'edit', 'delete', 'copy', 'pasteAll', 'pasteFormulas', 'pasteValues', 'pasteFormats',
+      'pasteComments', 'pasteDataValidation', 'pasteBorders', 'pasteColWidths',
+      'pasteNumberFormats', 'merge', 'splitFirst', 'splitAll', 'rowColShift', 'clearAll', 'clearFormats', 'clearContents',
+      'clearComments', 'assign', 4, '!', 'coerce', 'adjust', 'cellMeta', '!'),
     u32('minSupportedVersion'), text('name'),
   ]),
   many(380, 381, 'x:metadataStrings', [count('x:s')]),
@@ -65,7 +72,9 @@ export const METADATA_SHAPES: readonly Shape[] = [
   many(52, 53, 'x:bk', [], { inside: 'x:futureMetadata' }),
   many(4096, 4097, 'xda:dynamicArrayProperties', [skip(4), flags(2, 'fDynamic', 'fCollapsed')], { uri: DYNAMIC_ARRAYS }),
   many(5002, 5003, 'xlrd:rvb', [skip(4), u32('i')], { uri: RICH_VALUES }),
-  many(337, 338, 'x:cellMetadata', [count('x:bk'), KIND], { as: (_, reader) => (reader.skip(4).u32() ? 'x:cellMetadata' : 'x:valueMetadata') }),
+  many(337, 338, 'x:cellMetadata', [count('x:bk'), KIND], {
+    as: (_, reader) => (reader.skip(4).u32() ? 'x:cellMetadata' : 'x:valueMetadata'),
+  }),
   many(337, 338, 'x:valueMetadata', [count('x:bk'), KIND], { only: 'writing' }),
   one(51, 'x:bk', [ENTRY], { inside: 'x:cellMetadata' }),
   one(51, 'x:bk', [ENTRY], { inside: 'x:valueMetadata' }),

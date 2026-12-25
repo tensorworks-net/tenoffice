@@ -42,7 +42,7 @@ export function openDiagram({ parts }: Pick<DiagramFrame, 'parts'>, media: Reado
 }
 
 // The data as it is now, whatever was edited.
-export function dataOf(diagram: DiagramFrame, { parts, read, write }: OpenDiagram): XmlElement | undefined {
+export function dataOf(diagram: Pick<DiagramFrame, 'content'>, { parts, read, write }: OpenDiagram): XmlElement | undefined {
   return diagram.content ? writeData(parts.data, diagram.content, parts, read, write) : parts.data;
 }
 

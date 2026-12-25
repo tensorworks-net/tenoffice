@@ -1,6 +1,7 @@
 // The records of the workbook part. Names and other workbooks are in ../links.ts.
 import {
-  custom, flags, f64, getAttribute, guid, header, hex16, i32, iso, nullable, range, rel, setAttribute, skip, text, u16, u32, word, yes, type Field,
+  custom, flags, f64, getAttribute, guid, header, hex16, i32, iso, nullable, range, rel, setAttribute, skip, text, u16, u32, word,
+  yes, type Field,
 } from '../fields.ts';
 import { RECORD } from '../records.ts';
 import { many, one, type Shape } from '../tree.ts';
@@ -35,30 +36,39 @@ export const SHOWN_OBJECTS = ['all', 'placeholders', 'none'] as const;
 export const STATES = ['visible', 'hidden', 'veryHidden'] as const;
 
 const EXTENSION = {
-  settings14: '{79F54976-1DA5-4618-B147-4CDE4B953A38}', settings15: '{140A7094-0E35-4892-8432-C4D2E57EDEB5}', slicers: '{BBE1A952-AA13-448E-AADC-164F8A28A991}',
+  settings14: '{79F54976-1DA5-4618-B147-4CDE4B953A38}', settings15: '{140A7094-0E35-4892-8432-C4D2E57EDEB5}',
+  slicers: '{BBE1A952-AA13-448E-AADC-164F8A28A991}',
   slicerPivots: '{876F7934-8845-4945-9796-88D515C7AA90}', tableSlicers: '{46BE6895-7355-4A93-B00E-2C351335B9C9}',
 };
 
 export const WORKBOOK: readonly Shape[] = [
   many(131, 132, 'x:workbook'),
   one(128, 'x:fileVersion', [guid('codeName'), text('appName'), text('lastEdited'), text('lowestEdited'), text('rupBuild')]),
-  one(676, 'x:fileSharing', [u32('spinCount'), yes('u16', 'readOnlyRecommended'), nullable('userName'), iso()], { extra: 'hashValue' }),
+  one(676, 'x:fileSharing', [u32('spinCount'), yes('u16', 'readOnlyRecommended'), nullable('userName'), iso()], {
+    extra: 'hashValue',
+  }),
   one(548, 'x:fileSharing', [yes('u16', 'readOnlyRecommended'), hex16('reservationPassword'), nullable('userName')]),
   one(153, 'x:workbookPr', [
-    flags(4, 'date1904', '-showBorderUnselectedTables', 'filterPrivacy', 'promptedSolutions', '+showInkAnnotation', 'backupFile', '-saveExternalLinkValues',
-      [2, 'updateLinks', ['userSet', 'never', 'always']], 'hidePivotFieldList', 'publishItems', 'checkCompatibility', [2, 'showObjects', SHOWN_OBJECTS],
+    flags(4, 'date1904', '-showBorderUnselectedTables', 'filterPrivacy', 'promptedSolutions', '+showInkAnnotation', 'backupFile',
+      '-saveExternalLinkValues',
+      [2, 'updateLinks', ['userSet', 'never', 'always']], 'hidePivotFieldList', 'publishItems', 'checkCompatibility',
+      [2, 'showObjects', SHOWN_OBJECTS],
       'showPivotChartFilter', '+autoCompressPictures', 1, 'refreshAllConnections'),
     u32('defaultThemeVersion', { usual: 0 }), text('codeName'),
   ]),
   one(677, 'x:workbookProtection', [
     u32('workbookSpinCount', { usual: 0 }), u32('revisionsSpinCount', { usual: 0 }), LOCKS,
-    iso('workbookHashValue', 'workbookSaltValue', 'workbookAlgorithmName'), iso('revisionsHashValue', 'revisionsSaltValue', 'revisionsAlgorithmName'),
+    iso('workbookHashValue', 'workbookSaltValue', 'workbookAlgorithmName'),
+    iso('revisionsHashValue', 'revisionsSaltValue', 'revisionsAlgorithmName'),
   ], { extra: 'workbookHashValue' }),
   one(534, 'x:workbookProtection', [hex16('workbookPassword'), hex16('revisionsPassword'), LOCKS]),
   many(135, 136, 'x:bookViews'),
   one(158, 'x:workbookView', [
-    i32('xWindow', { usual: 0 }), i32('yWindow', { usual: 0 }), u32('windowWidth', { usual: 28800 }), u32('windowHeight', { usual: 15000 }), u32('tabRatio', { usual: 600 }), u32('firstSheet', { usual: 0 }), u32('activeTab', { usual: 0 }),
-    flags(1, [2, 'visibility', ['visible', 'hidden', undefined, 'veryHidden']], 'minimized', '+showHorizontalScroll', '+showVerticalScroll', '+showSheetTabs',
+    i32('xWindow', { usual: 0 }), i32('yWindow', { usual: 0 }), u32('windowWidth', { usual: 28800 }),
+    u32('windowHeight', { usual: 15000 }), u32('tabRatio', { usual: 600 }), u32('firstSheet', { usual: 0 }),
+    u32('activeTab', { usual: 0 }),
+    flags(1, [2, 'visibility', ['visible', 'hidden', undefined, 'veryHidden']], 'minimized', '+showHorizontalScroll',
+      '+showVerticalScroll', '+showSheetTabs',
       '+autoFilterDateGrouping'),
   ]),
   many(143, 144, 'x:sheets'),
@@ -66,16 +76,21 @@ export const WORKBOOK: readonly Shape[] = [
   many(664, 666, 'x:functionGroups'),
   one(665, 'x:functionGroup', [text('name')]),
   one(157, 'x:calcPr', [
-    u32('calcId'), word('u32', 'calcMode', ['manual', 'auto', 'autoNoTable'], 'auto'), u32('iterateCount', { usual: 100 }), f64('iterateDelta', { usual: 0.001 }),
+    u32('calcId'), word('u32', 'calcMode', ['manual', 'auto', 'autoNoTable'], 'auto'), u32('iterateCount', { usual: 100 }),
+    f64('iterateDelta', { usual: 0.001 }),
     u32('concurrentManualCount', { usual: 1 }),
-    flags(2, 'fullCalcOnLoad', [1, 'refMode', ['R1C1', 'A1'], 'A1'], 'iterate', '+fullPrecision', '-calcCompleted', '+calcOnSave', '+concurrentCalc',
+    flags(2, 'fullCalcOnLoad', [1, 'refMode', ['R1C1', 'A1'], 'A1'], 'iterate', '+fullPrecision', '-calcCompleted', '+calcOnSave',
+      '+concurrentCalc',
       '?concurrentManualCount', 'forceFullCalc'),
   ]),
   one(549, 'x:oleSize', [range()]),
   one(397, 'x:customWorkbookView', [
-    side('xWindow', 'windowWidth'), side('yWindow', 'windowHeight'), u32('activeSheetId'), u32('tabRatio', { usual: 600 }), guid('guid'), u16('mergeInterval', { usual: 0 }),
-    flags(4, 'minimized', '+showHorizontalScroll', '+showVerticalScroll', '+showSheetTabs', 'maximized', '+showFormulaBar', '+showStatusbar',
-      [2, 'showComments', ['commNone', 'commIndicator', 'commIndAndComment'], 'commIndicator'], [2, 'showObjects', SHOWN_OBJECTS], '+includePrintSettings',
+    side('xWindow', 'windowWidth'), side('yWindow', 'windowHeight'), u32('activeSheetId'), u32('tabRatio', { usual: 600 }),
+    guid('guid'), u16('mergeInterval', { usual: 0 }),
+    flags(4, 'minimized', '+showHorizontalScroll', '+showVerticalScroll', '+showSheetTabs', 'maximized', '+showFormulaBar',
+      '+showStatusbar',
+      [2, 'showComments', ['commNone', 'commIndicator', 'commIndAndComment'], 'commIndicator'], [2, 'showObjects', SHOWN_OBJECTS],
+      '+includePrintSettings',
       '+includeHiddenRowCol', 'autoUpdate', 'changesSavedWin', 'onlySync', 'personalView'),
     text('name'),
   ], { group: 'x:customWorkbookViews' }),
@@ -84,7 +99,9 @@ export const WORKBOOK: readonly Shape[] = [
   one(154, 'x:smartTagPr', [flags(1, 'embed', [2, 'show', ['all', 'none', 'noIndicator']])]),
   many(597, 598, 'x:smartTagTypes'),
   one(596, 'x:smartTagType', [text('namespaceUri'), text('name'), nullable('url')]),
-  one(1117, 'x14:workbookPr', [skip(4), flags(1, 'discardImageEditData'), u32('defaultImageDpi', { usual: 220 }), skip(4)], { uri: EXTENSION.settings14 }),
+  one(1117, 'x14:workbookPr', [skip(4), flags(1, 'discardImageEditData'), u32('defaultImageDpi', { usual: 220 }), skip(4)], {
+    uri: EXTENSION.settings14,
+  }),
   one(2091, 'x15:workbookPr', [skip(4), flags(1, 'chartTrackingRefBase')], { uri: EXTENSION.settings15 }),
   many(1113, 1114, 'x14:pivotCaches', [], { uri: EXTENSION.slicerPivots }),
   many(1133, 1134, 'x:pivotCache', [header({ rel: 'r:id' }), u32('cacheId')], { inside: 'x14:pivotCaches' }),

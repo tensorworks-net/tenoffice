@@ -67,7 +67,8 @@ function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {
   if (!shapeText) return environment;
   const own: DrawingEnvironment = {
     ...rest,
-    paragraphs: (text, { defaults, box, colors }) => shapeParagraphs(text, { styles: [USUAL_TEXT, asListStyle(defaults)], box }, colors ? { ...own, colors } : own),
+    paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,
+      { styles: [USUAL_TEXT, asListStyle(defaults)], box, ...(width !== undefined && { width }) }, colors ? { ...own, colors } : own),
   };
   return own;
 }

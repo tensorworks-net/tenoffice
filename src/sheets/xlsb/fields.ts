@@ -172,10 +172,13 @@ const MARKS = /^[+\-?!]/;
 function bitField(bit: Bit): BitField {
   if (typeof bit === 'number') return { bits: bit, read() {}, write: () => 0 };
   if (typeof bit === 'string') {
-    const kind = MARKS.exec(bit)?.[0], name = kind ? bit.slice(1) : bit, usual = kind === '+' || kind === '-', flips = kind === '-' ? 1 : 0;
+    const kind = MARKS.exec(bit)?.[0], name = kind ? bit.slice(1) : bit, usual = kind === '+' || kind === '-';
+    const flips = kind === '-' ? 1 : 0;
     if (kind === '!') return { bits: 1, read() {}, write: () => 1 };
     if (kind === '?') {
-      return { bits: 1, read: (value, { marks }) => { if (value) marks.add(name); }, write: (from) => (hasField(from, name) ? 1 : 0) };
+      return {
+        bits: 1, read: (value, { marks }) => { if (value) marks.add(name); }, write: (from) => (hasField(from, name) ? 1 : 0),
+      };
     }
     return {
       bits: 1,
@@ -197,7 +200,8 @@ function bitField(bit: Bit): BitField {
     write: (from) => Math.max(0, words.indexOf(getAttribute(from, name) ?? usual)),
   };
 }
-const hasField = (frame: Source, name: string): boolean => getAttribute(frame, name) !== undefined || child(frame.element, name) !== undefined;
+const hasField = (frame: Source, name: string): boolean =>
+  getAttribute(frame, name) !== undefined || child(frame.element, name) !== undefined;
 
 export function flags(size: 1 | 2 | 3 | 4, ...bits: readonly Bit[]): Field {
   const all = bits.map(bitField);
@@ -239,7 +243,8 @@ export function readNullable(reader: Reader): string | undefined {
   return length === MISSING ? undefined : reader.utf16(length);
 }
 export const writeText = (out: Writer, value: string): Writer => out.u32(value.length).utf16(value);
-export const writeNullable = (out: Writer, value: string | undefined): Writer => (value === undefined ? out.u32(MISSING) : writeText(out, value));
+export const writeNullable = (out: Writer, value: string | undefined): Writer =>
+  (value === undefined ? out.u32(MISSING) : writeText(out, value));
 
 export const text = (name: string): Field => ({
   read(reader, to) {
@@ -283,7 +288,8 @@ export const readRange = (reader: Reader): CellRange => {
   const top = reader.u32(), bottom = reader.u32(), left = reader.u32(), right = reader.u32();
   return { top, bottom: Math.max(top, bottom), left, right: Math.max(left, right) };
 };
-export const writeRange = (out: Writer, { top, bottom, left, right }: CellRange): Writer => out.u32(top).u32(bottom).u32(left).u32(right);
+export const writeRange = (out: Writer, { top, bottom, left, right }: CellRange): Writer =>
+  out.u32(top).u32(bottom).u32(left).u32(right);
 const CORNER: CellRange = { top: 0, bottom: 0, left: 0, right: 0 };
 
 export const range = (name = 'ref'): Field => ({
@@ -329,15 +335,18 @@ export const rangesOf = (frame: Source | undefined): string | undefined => {
 // What is relative in the formula of a condition counts from the first cell of its ranges.
 export function corner(ranges: string): Cell {
   const all = parseRanges(ranges);
-  return all.length ? { row: Math.min(...all.map(({ top }) => top)), column: Math.min(...all.map(({ left }) => left)) } : { row: 0, column: 0 };
+  return all.length ? { row: Math.min(...all.map(({ top }) => top)), column: Math.min(...all.map(({ left }) => left)) }
+    : { row: 0, column: 0 };
 }
 
 // Whether a formula gives places, as that of a list of choices and that of a small chart do.
-const wanted = ({ element }: Source): TokenClass => (element.attributes['type'] === 'list' || element.name.startsWith('x14:sparkline') ? 'R' : 'V');
+const wanted = ({ element }: Source): TokenClass =>
+  (element.attributes['type'] === 'list' || element.name.startsWith('x14:sparkline') ? 'R' : 'V');
 
 // Tokens with their length in front, and what belongs to them behind, likewise.
 export function readParsed(reader: Reader, book: Book, places?: string): string {
-  const tokens = reader.sub(reader.u32()), more = reader.left >= 4 ? reader.u32() : 0, extra = reader.sub(Math.min(more, reader.left));
+  const tokens = reader.sub(reader.u32()), more = reader.left >= 4 ? reader.u32() : 0;
+  const extra = reader.sub(Math.min(more, reader.left));
   return tokens.left ? book.readFormula(tokens, extra, places) : '';
 }
 export function writeParsed(out: Writer, value: string, book: Book, places?: string, as?: TokenClass): void {
@@ -378,7 +387,8 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
       if (rangesName) path(rangesName, value);
     }
     if (kinds & HAS_FORMULAS) for (let i = 0, all = reader.u32(); i < all; i++) {
-      const size = reader.skip(4).u32(), more = reader.u32(), tokens = reader.sub(size), extra = reader.sub(more), name = formulas[i] ?? formulas.at(-1);
+      const size = reader.skip(4).u32(), more = reader.u32(), tokens = reader.sub(size), extra = reader.sub(more);
+      const name = formulas[i] ?? formulas.at(-1);
       const value = name && size ? book.readFormula(tokens, extra, rangesOf(to)) : '';
       if (name && value) path(name, value);
     }
@@ -388,7 +398,8 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
     }
   },
   write(out, from, book) {
-    const { element } = from, places = rangesName ? formulaOf(element, rangesName) : '', texts: string[] = [], relation = relName && getAttribute(from, relName);
+    const { element } = from, places = rangesName ? formulaOf(element, rangesName) : '', texts: string[] = [];
+    const relation = relName && getAttribute(from, relName);
     for (const name of new Set(formulas)) {
       const names = name.split('/'), parent = names.length > 1 ? child(element, ...names.slice(0, -1)) : element;
       for (const found of elements(parent, names.at(-1))) texts.push(formulaOf(found));
@@ -413,14 +424,17 @@ export function readColor(reader: Reader): ColorAttributes | undefined {
   const kind = KINDS[reader.u8() >> 1], index = reader.u8(), tint = readTint(reader.i16()), rgba = reader.bytes(4);
   if (kind === undefined) return undefined;
   const [red = 0, green = 0, blue = 0, alpha = 0] = rgba;
-  const value = kind === 'auto' ? '1' : kind === 'rgb' ? [alpha, red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('').toUpperCase() : String(index);
+  const value = kind === 'auto' ? '1' : kind === 'rgb'
+    ? [alpha, red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('').toUpperCase() : String(index);
   return { [kind]: value, ...(tint && { tint: String(tint) }) };
 }
 
 // What it is by its number, and also what that is in red, green and blue, for programs that go by that.
 export function writeColor(out: Writer, attributes: ColorAttributes | undefined, book: Book): Writer {
-  const kind = attributes ? Math.max(0, KINDS.findLastIndex((one) => attributes[one] !== undefined)) : 0, value = attributes?.[KINDS[kind]!] ?? '';
-  const [red, green, blue] = attributes ? book.rgb(kind === 2 ? { rgb: value } : attributes) : BLACK, alpha = kind === 2 && value.length === 8 ? parseInt(value.slice(0, 2), 16) || 0 : 255;
+  const kind = attributes ? Math.max(0, KINDS.findLastIndex((one) => attributes[one] !== undefined)) : 0;
+  const value = attributes?.[KINDS[kind]!] ?? '';
+  const [red, green, blue] = attributes ? book.rgb(kind === 2 ? { rgb: value } : attributes) : BLACK;
+  const alpha = kind === 2 && value.length === 8 ? parseInt(value.slice(0, 2), 16) || 0 : 255;
   const tint = Math.round(Number(attributes?.['tint'] ?? 0) * 32767) || 0;
   out.u8((kind << 1) | 1).u8(kind === 2 ? 0xff : kind === 0 ? 0 : Number(value) & 0xff).u16(tint & 0xffff);
   return out.u8(red).u8(green).u8(blue).u8(alpha);
@@ -454,7 +468,8 @@ export const ownColor: Field = {
 
 const GUID = [[3, 2, 1, 0], [5, 4], [7, 6], [8, 9], [10, 11, 12, 13, 14, 15]] as const; // which byte is where in the text
 export function readGuid(reader: Reader): string | undefined {
-  const bytes = reader.bytes(16), part = (places: readonly number[]): string => places.map((at) => bytes[at]!.toString(16).padStart(2, '0')).join('');
+  const bytes = reader.bytes(16);
+  const part = (places: readonly number[]): string => places.map((at) => bytes[at]!.toString(16).padStart(2, '0')).join('');
   return bytes.some((byte) => byte) ? `{${GUID.map(part).join('-').toUpperCase()}}` : undefined;
 }
 export function writeGuid(out: Writer, value = ''): Writer {

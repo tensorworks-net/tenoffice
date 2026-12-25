@@ -77,7 +77,8 @@ export class Loader {
   }
 }
 
-// What is whole of a part that is damaged further on. Word keeps that too, but for the text itself, where it gives up.
+// What is whole of a part that is damaged further on. Word does so with styles, as was measured; with comments, notes and headers
+// it is done here so that less is lost. Without the text itself Word gives up, and so does the reader.
 function beforeDamage(data: Uint8Array): XmlElement | undefined {
   const children: XmlElement[] = [];
   let root: XmlElement | undefined;

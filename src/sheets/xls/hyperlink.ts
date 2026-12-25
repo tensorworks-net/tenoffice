@@ -6,8 +6,10 @@ import { decodeText } from '../../core/package/codepage.ts';
 import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 const HAS_ADDRESS = 1, IS_ABSOLUTE = 2, HAS_PLACE = 8, HAS_NAME = 0x10, HAS_FRAME = 0x80, IS_TEXT = 0x100;
-const STANDARD_LINK = '79EAC9D0-BAF9-11CE-8C82-00AA004BA90B', URL_MONIKER = '79EAC9E0-BAF9-11CE-8C82-00AA004BA90B', FILE_MONIKER = '00000303-0000-0000-C000-000000000046',
-  COMPOSITE = '00000309-0000-0000-C000-000000000046', ITEM = '00000304-0000-0000-C000-000000000046', ANTI = '00000305-0000-0000-C000-000000000046';
+const STANDARD_LINK = '79EAC9D0-BAF9-11CE-8C82-00AA004BA90B', URL_MONIKER = '79EAC9E0-BAF9-11CE-8C82-00AA004BA90B';
+const FILE_MONIKER = '00000303-0000-0000-C000-000000000046',
+  COMPOSITE = '00000309-0000-0000-C000-000000000046', ITEM = '00000304-0000-0000-C000-000000000046';
+const ANTI = '00000305-0000-0000-C000-000000000046';
 
 const idOf = (reader: Reader): string => readGuid(reader.bytes(16), 0).toUpperCase();
 const upToZero = (text: string): string => text.replace(/\0.*$/s, '');
@@ -18,7 +20,10 @@ export function readHyperlink(reader: Reader): { readonly link: Hyperlink; reado
   const name = flags & HAS_NAME ? string(reader) : '', frame = flags & HAS_FRAME ? string(reader) : '';
   const address = !(flags & HAS_ADDRESS) ? '' : flags & IS_TEXT ? addressOf(string(reader)) : moniker(reader);
   const place = flags & HAS_PLACE ? string(reader) : '';
-  return { link: { ...(address && { url: address }), ...(place && { anchor: place }), ...(frame && { target: frame }) }, ...(name && { name }) };
+  return {
+    link: { ...(address && { url: address }), ...(place && { anchor: place }), ...(frame && { target: frame }) },
+    ...(name && { name }),
+  };
 }
 
 // A path of Windows as xlsx has it. `ups` is how far up it begins.
@@ -47,9 +52,11 @@ function moniker(reader: Reader): string {
 const writeString = (out: Writer, text: string): Writer => out.u32(text.length + 1).utf16(text).u16(0);
 
 export function writeHyperlink(out: Writer, { url, anchor, target }: Hyperlink, name?: string): Writer {
-  const file = url === undefined ? undefined : filePath(url), isAbsolute = url !== undefined && (file === undefined || /^(?:[a-z]:|\\\\)/i.test(file));
+  const file = url === undefined ? undefined : filePath(url);
+  const isAbsolute = url !== undefined && (file === undefined || /^(?:[a-z]:|\\\\)/i.test(file));
   out.bytes(writeGuid(STANDARD_LINK)).u32(2);
-  out.u32((url === undefined ? 0 : HAS_ADDRESS) | (isAbsolute ? IS_ABSOLUTE : 0) | (anchor ? HAS_PLACE : 0) | (name ? HAS_NAME | 4 : 0) | (target ? HAS_FRAME : 0));
+  out.u32((url === undefined ? 0 : HAS_ADDRESS) | (isAbsolute ? IS_ABSOLUTE : 0) | (anchor ? HAS_PLACE : 0)
+    | (name ? HAS_NAME | 4 : 0) | (target ? HAS_FRAME : 0));
   if (name) writeString(out, name);
   if (target) writeString(out, target);
   if (file !== undefined) {

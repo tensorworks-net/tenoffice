@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { fallbackFamilies } from './fallbacks.ts';
 import { officeFont } from './office-fonts.ts';
-import { candidates, canonicalName, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
+import { candidates, canonicalName, type FontHint, kindByName, kindByPanose, Substitutes } from './substitutes.ts';
 
 const LINUX = ['Carlito', 'Caladea', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Gelasio', 'Selawik',
   'Noto Serif CJK JP', 'Noto Sans CJK SC', 'OpenSymbol', 'Open Sans', 'Comic Neue'];
@@ -16,6 +16,10 @@ describe('substitutes', () => {
     ['微软雅黑', 'Noto Sans CJK SC'], ['Wingdings', 'OpenSymbol'], ['Comic Sans MS', 'Comic Neue'],
     ['Some Mono Font', 'Liberation Mono'], ['Whatever Serif', 'Liberation Serif'], ['Whatever', 'Liberation Sans'],
     ['Whatever Sans Serif', 'Liberation Sans'],
+    // as programs write them
+    ['Arial Bold', 'Liberation Sans'], ['Times New Roman (正文 CS 字体)', 'Liberation Serif'], ['OpenSans-Regular', 'Open Sans'],
+    ['TimesNewRoman', 'Liberation Serif'], ['Unheard Of;Courier New', 'Liberation Mono'], ['CALIBRI-BoldItalic', 'Carlito'],
+    ['Noto Sans CJK SC Regular', 'Noto Sans CJK SC'], ['Times New Roman', 'Liberation Serif'], ['Light', 'Liberation Sans'],
   ])('%s: %s', (family, expected) => expect(on(LINUX)(family)).toBe(expected));
   test('a font that is there is itself', () => expect(on(['Calibri', 'Carlito'])('Calibri')).toBe('Calibri'));
   test('and one of which nothing is there too', () => expect(on([])('Calibri')).toBe('Calibri'));
@@ -30,8 +34,7 @@ describe('substitutes', () => {
     expect(candidates('Foundry Form Sans', { hints }).slice(0, 3)).toEqual(['Foundry Form Sans', 'Bell MT', 'Gelasio']);
   });
   test('a font of East Asia that nobody knows gets one for its language', () => {
-    const hints = new Map([['方正小标宋', { script: 'Hans', kind: 'serif' } as const], ['HY견고딕', { script: 'Hang' } as const]]
-      .map(([name, hint]) => [name.toLowerCase(), hint] as const));
+    const hints = new Map<string, FontHint>([['方正小标宋', { script: 'Hans', kind: 'serif' }], ['hy견고딕', { script: 'Hang' }]]);
     expect(candidates('方正小标宋', { hints })[1]).toBe('Noto Serif CJK SC');
     expect(candidates('HY견고딕', { hints })[1]).toBe('Noto Sans CJK KR');
   });

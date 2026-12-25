@@ -73,7 +73,9 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
     if (!spaced) return;
     context.letterSpacing = features.includes('-liga') ? NO_LIGATURES : '0px';
     context.fontKerning = features.includes('-kern') ? 'none' : 'normal';
-    context.fontVariantCaps = features.includes('smcp') ? (features.includes('c2sc') ? 'all-small-caps' : 'small-caps') : 'normal';
+    context.fontVariantCaps = features.includes('smcp')
+      ? (features.includes('c2sc') ? 'all-small-caps' : 'small-caps')
+      : 'normal';
     context.textRendering = 'geometricPrecision';
   };
 
@@ -90,7 +92,9 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
     if (own !== undefined) return own;
     if (face.ratio === undefined) {
       setMode([], false);
-      face.ratio = face.office?.average ? (face.office.average * 26 * SIZE) / measured(face.css, 'abcdefghijklmnopqrstuvwxyz') : 1;
+      face.ratio = face.office?.average
+        ? (face.office.average * 26 * SIZE) / measured(face.css, 'abcdefghijklmnopqrstuvwxyz')
+        : 1;
     }
     setMode(features, rtl);
     return (measured(face.css, text) * face.ratio) / SIZE;
@@ -111,7 +115,9 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
       eastAsian: EAST_ASIAN.test(resolved) };
   };
 
-  interface Shared { readonly names: Substitutes; faceOf(font: Font): Face; fileOf(font: Font): Pick<FontFile, 'measures'> | undefined }
+  interface Shared {
+    readonly names: Substitutes; faceOf(font: Font): Face; fileOf(font: Font): Pick<FontFile, 'measures'> | undefined,
+  }
 
   // The fonts for every document, or, sharing what those have measured, for one with fonts of its own.
   const make = (shared?: Shared, own?: DocumentFonts): Fonts => {
@@ -207,7 +213,9 @@ function broughtBy({ embedded }: DocumentFonts): Map<string, Brought> {
         if (glyph && code > 0x20) probe += String.fromCodePoint(code);
         if (probe.length > 20) break;
       }
-      brought.set(faces[0]!.family, { probe, faces: fonts.map(({ sfnt, ...rest }) => ({ ...rest, measures: readMeasures(sfnt) })) });
+      brought.set(
+        faces[0]!.family, { probe, faces: fonts.map(({ sfnt, ...rest }) => ({ ...rest, measures: readMeasures(sfnt) })) },
+      );
     } catch (error) {
       if (!(error instanceof FontError || error instanceof RangeError)) throw error; // damaged: as if it were not there
     }

@@ -267,7 +267,9 @@ function embeddedFaces({ embedded }: DocumentFonts): Map<string, FaceSource[]> {
   for (const faces of embedded.values()) {
     const sources = faces.flatMap(({ family, weight, style, data }): FaceSource[] => {
       const file = readBorrowed(data);
-      return file ? [{ families: [family], weight: weight === 'bold' ? 700 : 400, italic: style === 'italic', load: () => file }] : [];
+      return file
+        ? [{ families: [family], weight: weight === 'bold' ? 700 : 400, italic: style === 'italic', load: () => file }]
+        : [];
     });
     if (sources.length) families.set(faces[0]!.family.toLowerCase(), sources);
   }

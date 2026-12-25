@@ -76,6 +76,7 @@ describe('changing a table', () => {
     expect(columns(enterText(on, at('B4'), '=1+1'))[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: '1+1' });
     expect(columns(enterText(on, at('A4'), 'All'))[0]).toEqual({ name: 'n', totalsLabel: 'All' });
     expect(columns(clear(on, at('A4:B4')))).toEqual([{ name: 'n' }, { name: 'v' }]);
+    expect(columns(enterText(on, at('C4'), '=1+1'))[2]).toEqual({ name: 'Column1', totalsFunction: 'custom', totalsFormula: '1+1' });
   });
   test('only where there is room', () => {
     const merged = workbook([sheet('S', { ...list, A4: 'x' }, { tables: [table], merges: ['A4:C4'] })]);

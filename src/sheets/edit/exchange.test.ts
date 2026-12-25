@@ -48,6 +48,10 @@ describe('from other applications', () => {
     });
     expect(pasteText(book, at('D1'), 'a\tb\nc').selection.ranges).toBe('D1:E2');
   });
+  test('a page changes nothing that it says nothing about', () => {
+    const own = createWorkbook(), page = '<table><tr><td>x</td><td></td></tr></table>';
+    expect(pasteHtml(own, at('A1'), page).ops).toEqual([{ path: ['sheets', 0, 'grid'], edit: { cells: [[0, 0, { value: 'x' }]] } }]);
+  });
   test('formulas of a page stay out', () => {
     const page = '<table><tr><td x:fmla="=A1">5</td><td><b>x</b></td></tr></table>';
     expect(cellsOf(after(book, pasteHtml(book, at('D1'), page, { what: 'values' })).sheets[0]!)).toMatchObject({ D1: 5, E1: 'x' });

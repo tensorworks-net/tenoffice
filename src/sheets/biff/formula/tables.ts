@@ -9,8 +9,12 @@ export interface FoundTable { readonly table: SheetTable; readonly range: CellRa
 
 const LOST: Node = { type: 'error', value: '#REF!' };
 
-export function tableNode({ parts, from, to = from }: Pick<TableNode, 'parts' | 'from' | 'to'>, { table, range, sheet }: FoundTable, here: Cell | undefined): Node {
-  const has = (part: TableNode['parts'][number]): boolean => parts.includes(part), hasHeader = table.header !== false, hasTotals = table.totals === true;
+export function tableNode(
+  { parts, from, to = from }: Pick<TableNode, 'parts' | 'from' | 'to'>, { table, range, sheet }: FoundTable,
+  here: Cell | undefined,
+): Node {
+  const has = (part: TableNode['parts'][number]): boolean => parts.includes(part), hasHeader = table.header !== false;
+  const hasTotals = table.totals === true;
   let { top, bottom, left, right } = range;
   if (from !== undefined && to !== undefined) {
     const ends = [from, to].map((name) => table.columns.findIndex((column) => sameName(column.name, name)));
@@ -29,6 +33,10 @@ export function tableNode({ parts, from, to = from }: Pick<TableNode, 'parts' | 
     if (!has('#Totals')) bottom = has('#Headers') && !has('#Data') ? range.top : last;
     if (!isPart && top > bottom) return LOST;
   }
-  const isRow = has('#This Row'), place = (row: number, column: number) => ({ row, column, fixedColumn: true, ...(!isRow && { fixedRow: true }) });
-  return { type: 'area', from: place(top, left), ...((top !== bottom || left !== right) && { to: place(bottom, right) }), ...(sheet && { sheet }) };
+  const isRow = has('#This Row');
+  const place = (row: number, column: number) => ({ row, column, fixedColumn: true, ...(!isRow && { fixedRow: true }) });
+  return {
+    type: 'area', from: place(top, left), ...((top !== bottom || left !== right) && { to: place(bottom, right) }),
+    ...(sheet && { sheet }),
+  };
 }

@@ -12,11 +12,13 @@ import { type HeadingSizes, headingSizes, paintHeadings } from '../headings.ts';
 import { measureRows } from '../heights.ts';
 import { looksOf } from '../look.ts';
 import { paintNotes } from '../notes.ts';
-import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage } from './breaks.ts';
+import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage, type Room } from './breaks.ts';
 import { commentPages } from './comments.ts';
 import { SheetContents } from './contents.ts';
 import { type HeaderFacts, type HeaderParts, layoutHeader, parseHeader } from './header-footer.ts';
 import { type PageSize, pageSize, printAreas, printTitles } from './setup.ts';
+
+type Margins = PageSize['margins'];
 
 // A page before it is painted. Its number is known only when those of the sheets before it are counted.
 interface Plan {
@@ -97,7 +99,7 @@ const partsOf = (text: string): HeaderParts => {
 function planSheet(workbook: Workbook, index: number, environment: SheetEnvironment): Plan[] {
   const sheet = workbook.sheets[index]!, { page = {} } = sheet;
   if (isChartSheet(sheet)) return [planChart(workbook, index, environment)];
-  const size = pageSize(page, environment.locale), { margins, width, height } = size;
+  const paper = pageSize(page, environment.locale), { width, height } = paper;
   const geometry = geometryOf(workbook, sheet, environment.fonts);
   const chosen = printAreas(workbook, sheet);
   const { used } = sheet.grid;
@@ -110,21 +112,35 @@ function planSheet(workbook: Workbook, index: number, environment: SheetEnvironm
 
   // Headings take a little of the room, in proportion.
   const heads = page.headings ? headingSizes(workbook, environment.fonts, Math.max(0, ...ranges.map(({ bottom }) => bottom))) : { width: 0, height: 0 };
-  const inner = { width: Math.max(1, width - margins.left - margins.right), height: Math.max(1, height - margins.top - margins.bottom) };
-  const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined;
-  const roomAt = (scale: number) => ({ width: inner.width - heads.width * scale, height: inner.height - heads.height * scale });
-  const scale = isFitted ? fittingScale(areas, roomAt(1), page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
+  const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined, shrinks = isFitted && workbook.dialect === 'opendocument';
+  const marginsAt = (scale: number): Margins => (shrinks ? withSmallerHeader(paper.margins, page, scale) : paper.margins);
+  const innerAt = (scale: number): Room => {
+    const { left, right, top, bottom } = marginsAt(scale);
+    return { width: Math.max(1, width - left - right), height: Math.max(1, height - top - bottom) };
+  };
+  const roomAt = (scale: number): Room => ({ width: innerAt(scale).width - heads.width * scale, height: innerAt(scale).height - heads.height * scale });
+  const scale = isFitted ? fittingScale(areas, roomAt, page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
+  const margins = marginsAt(scale), size = { ...paper, margins };
 
   const all = areas.flatMap((area) => pagesOfArea(area, roomAt(scale), scale, isFitted, page.order, contents));
   const plans = all.map((cells, i): Plan => ({
     sheet, size, scale, first: i === 0, paint: () => paintPage(workbook, index, cells, size, scale, geometry, environment, heads),
   }));
   if (page.comments === 'atEnd' && sheet.comments?.length) {
-    for (const scene of commentPages(workbook, sheet, inner, scale, environment)) {
+    for (const scene of commentPages(workbook, sheet, innerAt(scale), scale, environment)) {
       plans.push({ sheet, size, scale, first: false, paint: () => [{ type: 'group', items: scene, transform: [scale, 0, 0, scale, margins.left, margins.top] }] });
     }
   }
   return plans;
+}
+
+// In an OpenDocument the header and the footer have areas of their own, which are fitted together with the cells.
+function withSmallerHeader(margins: Margins, { headerFooter = {} }: PageSetup, scale: number): Margins {
+  const { top, bottom, header, footer } = margins, has = (kind: 'Header' | 'Footer'): boolean => Boolean(headerFooter[`odd${kind}`] ?? headerFooter[`even${kind}`] ?? headerFooter[`first${kind}`]);
+  return {
+    ...margins, ...(has('Header') && top > header && { top: header + (top - header) * scale }),
+    ...(has('Footer') && bottom > footer && { bottom: footer + (bottom - footer) * scale }),
+  };
 }
 
 const paintedPrint = (page: PageSetup) => ({

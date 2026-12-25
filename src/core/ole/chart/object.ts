@@ -67,17 +67,21 @@ interface Book {
 }
 
 const CHART_SHEET = 2, BOLD = 550, FIRST_COLOR = 8, MOST_COLORS = 56;
-const UNDERLINES: Readonly<Record<number, CharacterProps['underline']>> = { 1: 'single', 2: 'double', 0x21: 'single', 0x22: 'double' };
+const UNDERLINES: Readonly<Record<number, CharacterProps['underline']>> = {
+  1: 'single', 2: 'double', 0x21: 'single', 0x22: 'double',
+};
 const SCRIPTS = ['normal', 'super', 'sub'] as const;
 // Numbers of formats that are not spelled out.
 const CODES: Readonly<Record<number, string>> = {
-  1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm',
+  1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'm/d/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm',
+  17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm',
   21: 'h:mm:ss', 22: 'm/d/yyyy h:mm', 49: '@',
 };
 
 function readBook(records: Records, biff: Biff): Book {
   let text = biff === 8 ? UNICODE : inCodePage(1252), palette = INDEXED_COLORS, active = 0;
-  const fonts: CharacterProps[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code])), sheets: Book['sheets'][number][] = [], references: Book['references'][number][] = [], pictures: Uint8Array[] = [];
+  const fonts: CharacterProps[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code]));
+  const sheets: Book['sheets'][number][] = [], references: Book['references'][number][] = [], pictures: Uint8Array[] = [];
   const readers: Readonly<Record<number, (reader: Reader) => void>> = {
     [RECORD.CodePage]: (reader) => { if (biff < 8) text = inCodePage(reader.u16()); },
     [RECORD.Font]: (reader) => fonts.push(readFont(reader, text)),
@@ -88,7 +92,9 @@ function readBook(records: Records, biff: Biff): Book {
       const start = reader.u32(), isChart = reader.skip(1).u8() === CHART_SHEET;
       if (start) sheets.push({ start, isChart, name: text.short(reader) });
     },
-    [RECORD.ExternSheet]: (reader) => { if (biff === 8) for (let left = reader.u16(); left > 0; left--) references.push([reader.skip(2).i16(), reader.i16()]); },
+    [RECORD.ExternSheet]: (reader) => {
+      if (biff === 8) for (let left = reader.u16(); left > 0; left--) references.push([reader.skip(2).i16(), reader.i16()]);
+    },
     [RECORD.MsoDrawingGroup]: ({ data, at, end }) => pictures.push(data.subarray(at, end)),
   };
   while (records.move() && records.type !== RECORD.EOF) attempt(() => readers[records.type]?.(records.reader()));
@@ -101,7 +107,8 @@ function readPalette(reader: Reader, usual: readonly string[]): readonly string[
   return colors;
 }
 
-const readRgb = (reader: Reader): string => Array.from(reader.bytes(3), (byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join('');
+const readRgb = (reader: Reader): string =>
+  Array.from(reader.bytes(3), (byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join('');
 
 // What is damaged is left out.
 function attempt(read: () => void): void {
@@ -113,26 +120,41 @@ function attempt(read: () => void): void {
 }
 
 function readFont(reader: Reader, text: TextFormat): CharacterProps {
-  const size = reader.u16() / 20, flags = reader.u16(), color = reader.u16(), weight = reader.u16(), script = SCRIPTS[reader.u16()] ?? 'normal', underline = UNDERLINES[reader.u8()] ?? 'none';
-  const name = text.short(reader.skip(3)).replace(/\0.*$/s, ''), indexed = color >= FIRST_COLOR && color < FIRST_COLOR + MOST_COLORS ? color : AUTOMATIC;
+  const size = reader.u16() / 20, flags = reader.u16(), color = reader.u16(), weight = reader.u16();
+  const script = SCRIPTS[reader.u16()] ?? 'normal', underline = UNDERLINES[reader.u8()] ?? 'none';
+  const name = text.short(reader.skip(3)).replace(/\0.*$/s, '');
+  const indexed = color >= FIRST_COLOR && color < FIRST_COLOR + MOST_COLORS ? color : AUTOMATIC;
   return {
-    ...(name && { font: { latin: name } }), ...(size && { size }), bold: weight > BOLD, italic: (flags & 2) !== 0, underline, strike: flags & 8 ? 'single' : 'none', script,
+    ...(name && { font: { latin: name } }), ...(size && { size }), bold: weight > BOLD, italic: (flags & 2) !== 0, underline,
+    strike: flags & 8 ? 'single' : 'none', script,
     color: { indexed },
   };
 }
 
 // ---- the chart ----
 
-const WINDOW: Readonly<Record<number, string>> = { 64: '000000', 65: 'FFFFFF', 77: '000000', 78: 'FFFFFF', 79: '000000', 80: 'FFFFE1', 81: '000000' }, AUTOMATIC = 77;
+const WINDOW: Readonly<Record<number, string>> = {
+  64: '000000', 65: 'FFFFFF', 77: '000000', 78: 'FFFFFF', 79: '000000', 80: 'FFFFE1', 81: '000000',
+}, AUTOMATIC = 77;
 
 function readChart(records: Records, book: Book, { media, text: textColor, background }: Around): SizedChart | undefined {
-  const { biff, text, fonts, codes, pictures: parts } = book, group = parts.length ? recordAt(joined(parts), 0) : undefined, sheet = new Datasheet(text, codes);
+  const { biff, text, fonts, codes, pictures: parts } = book, group = parts.length ? recordAt(joined(parts), 0) : undefined;
+  const sheet = new Datasheet(text, codes);
   let window = WINDOW, { palette } = book;
-  const outside = (index: number): Color | undefined => (index === AUTOMATIC + 1 ? background : index === AUTOMATIC || index === AUTOMATIC + 2 ? textColor : undefined);
-  const scheme = (index: number): Color | undefined => { const rgb = palette[index] ?? window[index]; return rgb === undefined ? undefined : { rgb }; };
+  const outside = (index: number): Color | undefined =>
+    (index === AUTOMATIC + 1 ? background : index === AUTOMATIC || index === AUTOMATIC + 2 ? textColor : undefined);
+  const scheme = (index: number): Color | undefined => {
+    const rgb = palette[index] ?? window[index];
+    return rgb === undefined ? undefined : { rgb };
+  };
   const needs: ChartNeeds = {
     // There is no font with the number 4.
-    font: (index) => { const font = index === 4 ? undefined : fonts[index > 4 ? index - 1 : index], color = font?.color && 'indexed' in font.color ? outside(font.color.indexed) ?? scheme(font.color.indexed) : undefined; return font && color ? { ...font, color } : font; },
+    font: (index) => {
+      const font = index === 4 ? undefined : fonts[index > 4 ? index - 1 : index];
+      const color = font?.color && 'indexed' in font.color ? outside(font.color.indexed) ?? scheme(font.color.indexed)
+        : undefined;
+      return font && color ? { ...font, color } : font;
+    },
     code: (id) => codeOf(codes, id), art: { pictures: new ArtPictures(group, undefined, undefined, media), scheme },
     formula: (tokens, size) => readReference(tokens, size, book), sheet: (of, at) => sheet.data(of, at), window: outside,
   };
@@ -140,7 +162,8 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
   records.move();                          // to the beginning of its own records
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();
-    else if (records.type === RECORD.Palette) attempt(() => { palette = readPalette(records.reader(), palette); }); // Graph's is here
+    // Graph's is here
+    else if (records.type === RECORD.Palette) attempt(() => { palette = readPalette(records.reader(), palette); });
     else if (records.type === C.ClrtClient) attempt(() => { window = { ...window, ...readWindow(records.reader()) }; });
     else attempt(() => { if (!sheet.read(records)) reader.read(records); });
   }
@@ -172,11 +195,15 @@ function scaled<T>(value: T, scale: number): T {
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) return value.map((one: unknown) => scaled(one, scale)) as T;
   const isLine = 'fill' in value && 'width' in value;
-  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, typeof one !== 'number' ? scaled(one as unknown, scale)
-    : key === 'size' ? Math.max(1, Math.round(one * scale * 10) / 10) : key === 'width' && isLine ? one * scale : one])) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) =>
+    [key, typeof one !== 'number' ? scaled(one as unknown, scale)
+      : key === 'size' ? Math.max(1, Math.round(one * scale * 10) / 10) : key === 'width' && isLine ? one * scale : one])) as T;
 }
 
-const codeOf = (codes: ReadonlyMap<number, string>, id: number): string | undefined => { const code = codes.get(id); return !code || /^general$/i.test(code) ? undefined : code; };
+const codeOf = (codes: ReadonlyMap<number, string>, id: number): string | undefined => {
+  const code = codes.get(id);
+  return !code || /^general$/i.test(code) ? undefined : code;
+};
 
 function joined(parts: readonly Uint8Array[]): Uint8Array {
   const all = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
@@ -222,7 +249,9 @@ class Datasheet {
       return true;
     }
     if (type !== RECORD.Number && type !== RECORD.Label) return false;
-    const reader = records.reader(), row = reader.u16(), column = reader.u16(), format = codeOf(this.#codes, reader.skip(1).u16()), value = type === RECORD.Number ? reader.f64() : this.#text.short(reader);
+    const reader = records.reader(), row = reader.u16(), column = reader.u16();
+    const format = codeOf(this.#codes, reader.skip(1).u16());
+    const value = type === RECORD.Number ? reader.f64() : this.#text.short(reader);
     if (this.#count++ >= MOST_CELLS) return true;
     if (!this.#cells.has(row)) this.#cells.set(row, new Map());
     this.#cells.get(row)!.set(column, { value, ...(format && { format }) });
@@ -239,10 +268,13 @@ class Datasheet {
   // Of one row or column: its name or its values.
   data(of: number, line: number): ChartData | undefined {
     if (!this.#isGraph) return undefined;
-    const cell = (at: number): Cell | undefined => (this.#inRows ? this.#cells.get(line)?.get(at) : this.#cells.get(at)?.get(line));
-    const last = this.#last[this.#inRows ? 1 : 0], [along, across] = this.#inRows ? (['columns', 'rows'] as const) : (['rows', 'columns'] as const);
+    const cell = (at: number): Cell | undefined =>
+      (this.#inRows ? this.#cells.get(line)?.get(at) : this.#cells.get(at)?.get(line));
+    const last = this.#last[this.#inRows ? 1 : 0];
+    const [along, across] = this.#inRows ? (['columns', 'rows'] as const) : (['rows', 'columns'] as const);
     if (of === VALUES && !this.#isShown(across, line)) return undefined;
-    const cells = of === NAME ? [cell(0)] : Array.from({ length: last }, (_, i) => i + 1).filter((at) => this.#isShown(along, at)).map(cell);
+    const cells = of === NAME ? [cell(0)]
+      : Array.from({ length: last }, (_, i) => i + 1).filter((at) => this.#isShown(along, at)).map(cell);
     const format = cells.find((one) => typeof one?.value === 'number')?.format, values = cells.map((one) => one?.value ?? null);
     if (values.every((value) => value === null) && (of !== VALUES || cell(0)?.value === undefined)) return undefined;
     return { values, ...(format && { format }) };
@@ -256,10 +288,15 @@ const REF = 0x1a, AREA = 0x1b;             // tokens for a cell and a range of a
 // Only plain references: what is computed has its values with the chart.
 function readReference(tokens: Reader, size: number, { biff, sheets, references }: Book): string {
   if (biff !== 8 || size < 7) return '';
-  const type = tokens.u8() & 0x1f, [first, last] = references[tokens.u16()] ?? [], from = sheets[first ?? -1]?.name, to = sheets[last ?? -1]?.name;
+  const type = tokens.u8() & 0x1f, [first, last] = references[tokens.u16()] ?? [], from = sheets[first ?? -1]?.name;
+  const to = sheets[last ?? -1]?.name;
   if (from === undefined || to === undefined || (type !== REF && type !== AREA) || size !== (type === REF ? 7 : 11)) return '';
-  const rows = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])], columns = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])];
-  const name = first === last ? from : `${from}:${to}`, quoted = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !/^[A-Z]{1,3}\d+$/i.test(name) ? name : `'${name.replaceAll("'", "''")}'`;
+  const rows = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])];
+  const columns = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])];
+  const name = first === last ? from : `${from}:${to}`;
+  const quoted = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !/^[A-Z]{1,3}\d+$/i.test(name) ? name
+    : `'${name.replaceAll("'", "''")}'`;
   return `${quoted}!${rows.map((row, i) => `$${letters(columns[i]! & 0xff)}$${row + 1}`).join(':')}`;
 }
-const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
+const letters = (column: number): string =>
+  (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));

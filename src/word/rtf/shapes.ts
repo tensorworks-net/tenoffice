@@ -235,8 +235,9 @@ export function background(reader: Reader): Destination {
       const [raw] = holder.children!;
       if (!raw) return;
       const { fill } = readLook(toArt(raw, reader, new Map()), { ...hostOf(reader), box: () => undefined });
-      if (fill?.type === 'solid') reader.background = { color: fill.color };
-      else if (fill && fill.type !== 'none') reader.background = { fill };
+      // For those who know nothing but a color, that is the first of several.
+      const color = fill?.type === 'solid' ? fill.color : fill?.type === 'gradient' ? fill.stops[0]?.color : fill?.type === 'pattern' ? fill.foreground : undefined;
+      if (fill && fill.type !== 'none') reader.background = { ...(color && { color }), ...(fill.type !== 'solid' && { fill }) };
     },
   };
 }

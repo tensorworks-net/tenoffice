@@ -8,29 +8,43 @@ import { numberIn, writeFormula, type Targets, type WriteFormulaOptions } from '
 
 const names = ['total'];
 const targets = (biff: 8 | 12): Targets => ({
-  biff, sheet: ({ sheet }) => (sheet === 'Two' ? 1 : undefined), number: (name) => numberIn(biff, name), table: () => ({ type: 'error', value: '#REF!' }),
-  name: ({ name }) => ({ index: names.indexOf(name) + 1 }), addIn: (name) => ({ index: (names.includes(name) ? names.indexOf(name) : names.push(name) - 1) + 1 }),
+  biff, sheet: ({ sheet }) => (sheet === 'Two' ? 1 : undefined), number: (name) => numberIn(biff, name),
+  table: () => ({ type: 'error', value: '#REF!' }),
+  name: ({ name }) => ({ index: names.indexOf(name) + 1 }),
+  addIn: (name) => ({ index: (names.includes(name) ? names.indexOf(name) : names.push(name) - 1) + 1 }),
 });
 const links = (biff: 8 | 12): Links => ({
-  biff, text: (tokens) => (biff === 12 ? tokens.utf16(tokens.u16()) : ((length, wide) => (wide ? tokens.utf16(length) : tokens.latin(length)))(tokens.u8(), tokens.u8())),
-  sheet: (tokens) => (tokens.u16() === 1 ? 'Two!' : '#REF!'), name: (tokens) => names[tokens.u32() - 1] ?? '#NAME?', externalName: () => '#NAME?',
+  biff,
+  text: (tokens) =>
+    (biff === 12 ? tokens.utf16(tokens.u16())
+      : ((length, wide) => (wide ? tokens.utf16(length) : tokens.latin(length)))(tokens.u8(), tokens.u8())),
+  sheet: (tokens) => (tokens.u16() === 1 ? 'Two!' : '#REF!'), name: (tokens) => names[tokens.u32() - 1] ?? '#NAME?',
+  externalName: () => '#NAME?',
 });
-const write = (text: string, biff: 8 | 12 = 8, options: WriteFormulaOptions = { as: 'V' }) => writeFormula(parse(text), targets(biff), options);
-const hex = (text: string, options?: WriteFormulaOptions): string => [...write(text, 8, options).tokens].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+const write = (text: string, biff: 8 | 12 = 8, options: WriteFormulaOptions = { as: 'V' }) =>
+  writeFormula(parse(text), targets(biff), options);
+const hex = (text: string, options?: WriteFormulaOptions): string =>
+  [...write(text, 8, options).tokens].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
 test('formulas are the same text again', () => {
   const formulas = [
-    'A1+$B$2*2', 'SUM(A1:C3,5)', 'IF(A1>1,"yes","no")', 'IF(A1,B1)', 'CHOOSE(2,A1,B1,C1)', '-A1^2%', '+A1', '{1,2;"a",TRUE;#N/A,-3}', 'Two!A1&"x"', 'Two!$A$1:B2', '(A1,B2:C3)', 'A1:C3 B2', 'OFFSET(A1,1,1):B5',
-    'A:$C', '$2:5', 'total*2', 'mine(1,A1)', 'IF(A1,,2)', 'SUM((A1:A2,B1))', '"say ""hi"""', '1E+300', '0.1', 'TRUE', '#N/A', '#REF!', 'NOW()', 'A1=B1<>C1',
+    'A1+$B$2*2', 'SUM(A1:C3,5)', 'IF(A1>1,"yes","no")', 'IF(A1,B1)', 'CHOOSE(2,A1,B1,C1)', '-A1^2%', '+A1',
+    '{1,2;"a",TRUE;#N/A,-3}', 'Two!A1&"x"', 'Two!$A$1:B2', '(A1,B2:C3)', 'A1:C3 B2', 'OFFSET(A1,1,1):B5',
+    'A:$C', '$2:5', 'total*2', 'mine(1,A1)', 'IF(A1,,2)', 'SUM((A1:A2,B1))', '"say ""hi"""', '1E+300', '0.1', 'TRUE', '#N/A',
+    '#REF!', 'NOW()', 'A1=B1<>C1',
     ' A1', 'A1 +2', 'SUM( A1, 2 )', '( 1 + 1 )', 'SUM(A1) & "."', '1&mine(A1) &2', '  {2}', '  PI(  )', 'A1+ #N/A', 'A1\n+2',
   ];
   for (const biff of [8, 12] as const) {
-    expect(formulas.map((formula) => { const { tokens, extra } = write(formula, biff); return readFormula(new Reader(tokens), new Reader(extra), links(biff)); })).toEqual(formulas);
+    expect(formulas.map((formula) => {
+      const { tokens, extra } = write(formula, biff);
+      return readFormula(new Reader(tokens), new Reader(extra), links(biff));
+    })).toEqual(formulas);
   }
 });
 
 test('what a function does with a reference is in its token', () => {
-  expect(hex('SUM(A1:A3)')).toBe('250000020000c000c019100000');         // a reference, and a SUM of one argument has a token of its own
+  // a reference, and a SUM of one argument has a token of its own
+  expect(hex('SUM(A1:A3)')).toBe('250000020000c000c019100000');
   expect(hex('ABS(A1)')).toBe('44000000c0411800');                      // a value
   expect(hex('SUMPRODUCT(A1:A3)')).toBe('650000020000c000c04201e400');  // an array
   expect(hex('A1', { as: 'R' })).toBe('24000000c0');
@@ -57,7 +71,9 @@ test('damaged tokens are an error, and never more', () => {
     for (const byte of [0, 0x19, 0x20, 0x42, 0xff]) {
       const broken = tokens.slice();
       broken[i] = byte;
-      try { readFormula(new Reader(broken), new Reader(new Uint8Array(0)), links(8)); } catch (error) { expect(error).toBeInstanceOf(RangeError); }
+      try {
+        readFormula(new Reader(broken), new Reader(new Uint8Array(0)), links(8));
+      } catch (error) { expect(error).toBeInstanceOf(RangeError); }
     }
   }
 });

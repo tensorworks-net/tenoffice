@@ -128,16 +128,16 @@ test('a sheet answers for its own shapes, whatever kind it is', () => {
   expect(sheets.map((sheet) => sheet.path)).toEqual([['layouts', id], ['masters', blank.masterOrder[0]], ['notesMaster']]);
   for (const sheet of sheets) {
     const { x, y, width, height } = boundsOf(sheet, [...sheet.path, 'shapes', 0])!;
-    expect(hitTest(sheet, x + width / 2, y + height / 2, environment)?.path).toEqual([...sheet.path, 'shapes', 0]);
+    expect(hitTest(sheet, x + width / 2, y + height / 2, { ...environment, prompts: true })?.path).toEqual([...sheet.path, 'shapes', 0]);
   }
   // A slide that is being changed is not yet in the presentation.
   expect(sheetOf(presentation, { ...slideOf(presentation), shapes: [] }).path).toEqual(['slides', 0]);
 });
 
-test('from line to line, and to the ends of one', () => { // 22 letters to a line
+test('from line to line, and to the ends of one', () => { // 22 letters and a space to a line
   const sheet = sheetWith(text('a wide line that wraps here\ni\na third paragraph')), path = [...FIRST, 'text'], seen: number[] = [];
   let at: PlacedPosition & { readonly x?: number } | undefined = { path, offset: 10, side: 1 };
-  expect(lineEdges(sheet, at, environment)).toEqual({ start: { path, offset: 0, side: 1 }, end: { path, offset: 22, side: -1 } });
+  expect(lineEdges(sheet, at, environment)).toEqual({ start: { path, offset: 0, side: 1 }, end: { path, offset: 23, side: -1 } });
   for (; at; at = moveLine(sheet, at, 1, environment, at.x)) seen.push(at.offset);
   expect(seen).toEqual([10, 27, 29, 40]);
   expect(moveLine(sheet, { path, offset: 40, side: 1 }, -1, environment, 90)).toMatchObject({ offset: 29, x: 90 });

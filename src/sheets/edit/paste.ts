@@ -33,7 +33,7 @@ export interface Parts {
   readonly links?: boolean;
   readonly comments?: boolean;
   readonly tables?: boolean;
-  readonly widths?: boolean;
+  readonly widths?: boolean | 'given';     // only those that are not the usual one
 }
 
 const ALL: Parts = {
@@ -43,7 +43,7 @@ const ALL: Parts = {
 export const FILL: Parts = { content: 'formulas', format: 'all', merges: true, conditions: true, validations: true, widths: false };
 const WHAT = {
   all: ALL,
-  page: { content: 'values', format: 'all', merges: true, links: true, widths: true }, // from and for other applications
+  page: { content: 'values', format: 'all', merges: true, links: true, widths: 'given' }, // from and for other applications
   fill: FILL,                              // what goes along when cells are filled from others
   allWithWidths: { ...ALL, widths: true },
   allButBorders: { ...ALL, format: 'noBorders' },
@@ -268,6 +268,7 @@ function linesFor(index: number, clip: CellClip, at: Place, parts: Parts, whole:
     for (const [first, last] of clip.columns) {
       for (let column = first; column <= last; column++, to++) {
         const { width, custom, format } = grid.column(column) ?? {}, size = sizes && { width: width ?? null, custom: custom ?? null };
+        if (parts.widths === 'given' && width === undefined) continue;
         const columns = { ...size, ...(isAll && { format: format ?? null }) };
         ops.push({ path, edit: { columns, at: to, count: 1 } satisfies GridEdit });
       }

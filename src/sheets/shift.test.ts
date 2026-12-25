@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { applyAll, type Op } from '../core/document/op.ts';
-import { gridOf } from './grid.ts';
+import { gridOf, MAX_ROWS } from './grid.ts';
 import type { Cell, Sheet, Workbook } from './model.ts';
 import { parseCell, parseRange } from './refs.ts';
 import { renameInFormula, shiftReferences, type SheetEdit } from './shift.ts';
@@ -149,6 +149,7 @@ test('drawings stretch with the cells under them, or only move', () => {
   const anchor = { from: { cell: 'B2', dx: 1, dy: 1 }, to: { cell: 'D6', dx: 0, dy: 0 } }, drawing = { type: 'shape', id: '1' } as const;
   const book = workbook([sheet('S', {}, { drawings: [{ anchor, drawing }, { anchor, drawing, move: 'oneCell' }, { anchor, drawing, move: 'absolute' }] })]);
   const cells = (edit: SheetEdit) => edited(book, edit).sheets[0]!.drawings!.map(({ anchor: a }) => ('to' in a ? `${a.from.cell}:${a.to.cell}` : ''));
+  expect(cells({ insert: 'rows', at: 0, count: MAX_ROWS - 4 })).toEqual([`B${MAX_ROWS - 2}:D${MAX_ROWS}`, `B${MAX_ROWS - 2}:D${MAX_ROWS}`, 'B2:D6']);
   expect(cells({ insert: 'rows', at: 3, count: 2 })).toEqual(['B2:D8', 'B2:D6', 'B2:D6']);
   expect(cells({ insert: 'rows', at: 0, count: 2 })).toEqual(['B4:D8', 'B4:D8', 'B2:D6']);
   expect(cells({ delete: 'rows', at: 0, count: 9 })).toEqual(['B1:D5', 'B2:D6']);
@@ -174,6 +175,14 @@ test('array formulas and sparklines', () => {
   const after = edited(book, { insert: 'rows', at: 0, count: 1 }).sheets[0]!;
   expect(after.grid.cell(1, 0)).toEqual({ formula: 'B2:B4*2', array: 'A2:A4' });
   expect(after.sparklines![0]!.lines).toEqual([{ source: 'S!A2:A4', cell: 'D2' }, { source: 'S!A2', cell: 'D3' }]);
+});
+
+test('what spills is as large wherever its first cell goes', () => {
+  const cell: Cell = { formula: 'C1:C3', array: 'A5:A7', dynamic: true };
+  const book = workbook([{ ...sheet('S'), grid: gridOf({ cells: [[4, 0, cell]] }) }]);
+  const ops = shiftReferences(book, 'S', { move: parseRange('A5:B5')!, to: { row: 0, column: 1 } });
+  expect(ops).toEqual([{ path: ['sheets', 0, 'grid'], edit: { cells: [[0, 1, { ...cell, array: 'B1:B3' }]] } }]);
+  expect(shiftReferences(book, 'S', { move: parseRange('A6:B7')!, to: { row: 0, column: 1 } })).toEqual([]);
 });
 
 test('an edit that nothing refers to asks for no operations', () => {

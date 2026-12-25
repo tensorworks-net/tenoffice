@@ -41,6 +41,15 @@ test('all columns on one page', () => {
   expect(wordsIn(page!.scene)).toEqual(['1', '8']);
 });
 
+test('fitted to a page, the header of an OpenDocument shrinks too', () => {
+  const page = { fitWidth: 1, fitHeight: 1, margins: { ...MARGINS, top: 50, header: 10 }, headerFooter: { oddHeader: 'x' } }, cells = rowsOf(12);
+  const firstCell = (dialect: Pick<Workbook, 'dialect'>, setup = page) => textsIn(print({ cells, page: setup }, dialect)[0]!.scene).find(({ text }) => text === '1')!;
+  const [excel, open] = [firstCell({}), firstCell({ dialect: 'opendocument' })];
+  expect(open.y).toBeLessThan(excel.y - 10);
+  const { headerFooter: _, ...bare } = page;
+  expect(firstCell({ dialect: 'opendocument' }, bare as typeof page).y).toBe(firstCell({}, bare as typeof page).y);
+});
+
 test('a scale of nothing is none', () => {
   const at = (scale: number) => textsIn(print({ cells: { B1: 1 }, page: { scale } })[0]!.scene)[0]!.x - MARGINS.left;
   expect(at(0)).toBe(at(1));

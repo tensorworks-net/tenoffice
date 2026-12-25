@@ -55,8 +55,8 @@ export async function readSlides(data: Uint8Array): Promise<PlainSlide[]> {
     fonts, theme, presets, colors: { theme: theme.colors },
     images: (id) => { const image = images.get(id); return image && { width: image.width * 0.75, height: image.height * 0.75 }; },
     tableStyle: (id) => tables[id],
-    paragraphs: (text, { drawing, defaults: own, box }) => shapeParagraphs(text, {
-      styles: [defaults, asListStyle(own), drawing.type === 'shape' ? drawing.listStyle : undefined], box, field: (field: TextField) => field.text,
+    paragraphs: (text, { drawing, defaults: own, box, width }) => shapeParagraphs(text, {
+      styles: [defaults, asListStyle(own), drawing.type === 'shape' ? drawing.listStyle : undefined], box, ...(width !== undefined && { width }), field: (field: TextField) => field.text,
     }, environment),
   };
   return slides.map((drawings) => ({ width: emu('cx'), height: emu('cy'), drawings, environment, images }));

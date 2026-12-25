@@ -2,6 +2,7 @@
 import { equal } from '../../equal.ts';
 import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
+import { chooseAlternates } from '../../package/opc.ts';
 import { attribute, child, elements, parseXml, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../text/properties.ts';
 import { embedded, isEmpty, isParagraph, LINE_BREAK, paragraph, run, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
@@ -22,8 +23,11 @@ export interface ShapeText {
   readonly listStyle?: ListStyle;
 }
 
-export function readText(element: XmlElement, context: ReadContext): ShapeText {
-  const paragraphs = [...elements(element, 'a:p')].map((p) => readParagraph(p, context));
+// PowerPoint offers a whole shape again without its formulas; others do it with the formula alone, inside of the text.
+const FORMULAS: ReadonlySet<string> = new Set(['a14']);
+
+export function readText(written: XmlElement, context: ReadContext): ShapeText {
+  const element = chooseAlternates(written, FORMULAS), paragraphs = [...elements(element, 'a:p')].map((p) => readParagraph(p, context));
   const listStyle = readListStyle(child(element, 'a:lstStyle'), context);
   return {
     text: { blocks: paragraphs.length ? paragraphs : [paragraph()] },

@@ -5,37 +5,43 @@ import { spawn } from 'node:child_process';
 import { buffer } from 'node:stream/consumers';
 import { type Images, imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
+import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
-import { canvas, decodeImage, fonts, newCanvas, paintOptions } from '../environment.ts';
+import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
 import { parseBoxes } from '../reference/render.ts';
 import type { Pixels } from './pictures.ts';
 import { wordsIn } from './reference.ts';
 import type { Word } from './words.ts';
 
+// A page is painted with the fonts it was laid out with, which know what its document says about them.
+const ofPages = new WeakMap<Page, Fonts>();
+export const fontsOfPage = (page: Page | undefined): Fonts => (page && ofPages.get(page)) ?? fonts;
+
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
 export async function layOut(opened: OpenedDocument, most: number, more: Pick<PageEnvironment, 'fileName' | 'now'> = {}): Promise<Page[]> {
-  const pages: Page[] = [];
-  for (const page of await pagesOf(opened, { fonts, fileName: `doc.${opened.format}`, ...more })) {
+  const pages: Page[] = [], own = fontsOf(opened.document);
+  for (const page of await pagesOf(opened, { fonts: own, fileName: `doc.${opened.format}`, ...more })) {
     pages.push(page);
+    ofPages.set(page, own);
     if (pages.length >= most) break;
   }
   return pages;
 }
 
 export const picturesOf = ({ document }: OpenedDocument, pages: readonly Page[]): Promise<Images> =>
-  loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { decode: decodeImage, fonts });
+  loadImages(document.media, new Set(pages.flatMap(({ scene }) => [...imagesIn(scene)])), { decode: decodeImage, fonts: fontsOf(document) });
 
-export function painted({ width, height, scene }: Page, images: Images, dpi: number): Pixels {
-  const scale = dpi / 72, { canvas: sheet, context } = canvas(Math.round(width * scale), Math.round(height * scale));
+export function painted(page: Page, images: Images, dpi: number): Pixels {
+  const { width, height, scene } = page, scale = dpi / 72, { canvas: sheet, context } = canvas(Math.round(width * scale), Math.round(height * scale));
   context.scale(scale, scale);
-  paintScene(context, scene, { ...paintOptions, images });
+  paintScene(context, scene, { ...paintOptions, fonts: fontsOfPage(page), images });
   return context.getImageData(0, 0, sheet.width, sheet.height);
 }
 
-export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { createCanvas: newCanvas, ...more, images, fonts });
+export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { createCanvas: newCanvas, ...more, images, fonts: fontsOfPage(pages[0]) });
 
 export const rasterized = async (pdf: Uint8Array, dpi: number): Promise<Pixels[]> => pictures(await poppler('pdftoppm', ['-r', String(dpi), '-'], pdf));
 

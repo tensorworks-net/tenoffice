@@ -82,6 +82,11 @@ const cos = ({ re, im }: Complex): Complex => c(Math.cos(re) * Math.cosh(im), -M
 const sin = ({ re, im }: Complex): Complex => c(Math.sin(re) * Math.cosh(im), Math.cos(re) * Math.sinh(im));
 const cosh = ({ re, im }: Complex): Complex => c(Math.cosh(re) * Math.cos(im), Math.sinh(re) * Math.sin(im));
 const sinh = ({ re, im }: Complex): Complex => c(Math.sinh(re) * Math.cos(im), Math.cosh(re) * Math.sin(im));
+// The tangent and the cotangent. To divide sine and cosine by each other would cost digits.
+const slope = ({ re, im }: Complex, under: number, sign: 1 | -1): Complex => {
+  const size = under * under + Math.sinh(im) ** 2;
+  return c((Math.sin(re) * Math.cos(re)) / size, (sign * Math.sinh(im) * Math.cosh(im)) / size);
+};
 const log = (z: Complex, scale = 1): Complex => c(Math.log(size(z)) / scale, angle(z) / scale);
 
 const complex = (work: (z: Complex) => Complex | CellError) => fn([any], (value) => {
@@ -131,8 +136,8 @@ export const functions: Functions = {
   BITLSHIFT: shift(true),
   BITRSHIFT: shift(false),
   CONVERT_OOO: fn([number, text, text], convert),
-  IMTAN: complex((z) => over(sin(z), cos(z))),
-  IMCOT: complex((z) => (size(z) === 0 ? NUM : over(cos(z), sin(z)))),
+  IMTAN: complex((z) => slope(z, Math.cos(z.re), 1)),
+  IMCOT: complex((z) => (size(z) === 0 ? NUM : slope(z, Math.sin(z.re), -1))),
   IMSEC: complex((z) => over(ONE, cos(z))),
   IMCSC: complex((z) => (size(z) === 0 ? NUM : over(ONE, sin(z)))),
   IMSINH: complex(sinh),

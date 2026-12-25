@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
-import type { Drawing, Group, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
+import type { Drawing, Group, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
 import { readZip } from '../../core/package/zip.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
-import type { Presentation, Slide } from '../model.ts';
+import type { Presentation, Slide, TimeNode, Timing } from '../model.ts';
 import { openFile } from './file.ts';
 import { read } from './read.ts';
 import { mergeText } from './merge.ts';
@@ -67,6 +67,19 @@ test('a shape that the old records can describe has no DrawingML beside it', () 
   for (const more of [{ effects: { glow: { radius: 5, color: { rgb: 'FF0000' } } } }, { title: 'a title' }, { frame: { ...frame, x: 72.01 } }, { text: richText([paragraph([{ text: 'a', props: { strike: 'single' } }])]) }, { body: { columns: 2 } }, { text: richText([paragraph('a', { indentStart: 36 })]) }] as const) {
     expect(twins({ ...plain, ...more })).toEqual([true]);
   }
+});
+
+test('a picture that the old records can describe has no DrawingML beside it', () => {
+  const media = { a: { type: 'image/png', data: Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (character) => character.charCodeAt(0)) } };
+  const picture: Picture = { type: 'picture', id: '2', name: 'Sky', frame, image: { type: 'image', media: 'a', crop: { left: 0.25, top: 0, right: 0.125, bottom: 0 }, changes: [{ type: 'luminance', brightness: 0.2, contrast: -0.5 }] } };
+  const twin = (drawing: Picture): boolean => {
+    const [slide] = openFile(write(withSlide({ shapes: [drawing] }, { media })), {}).all(T.Slide);
+    return readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!).shapes[0]!.props.metroBlob !== undefined;
+  };
+  expect([picture, { ...picture, image: { ...picture.image, opacity: 0.5 } }, { ...picture, title: 'a title' }].map(twin)).toEqual([false, true, true]);
+  const [found] = back(withSlide({ shapes: [picture] }, { media })).slides[0]!.shapes as [Picture];
+  expect(found.image.crop).toEqual(picture.image.crop);
+  expect(found.image.changes?.[0]).toMatchObject({ type: 'luminance', contrast: -0.5 });
 });
 
 test('the text is only in the old records: in the DrawingML beside them it is blotted out', () => {
@@ -160,4 +173,50 @@ test('a layout keeps shapes and a background of its own, before the master\'s an
     expect([found.background, found.showMasterShapes ?? true]).toEqual([{ fill }, showMasterShapes]);
     expect(Object.values(read.layouts).filter(({ background }) => background)).toHaveLength(1);
   }
+});
+
+test('animations: what happens on a click, by paragraph, along a path, with a color, a formula and a sound', () => {
+  const on = (shape: string, more: object = {}) => ({ target: { shape, ...more } });
+  const effect = (type: 'clickEffect' | 'withEffect', id: number, children: readonly TimeNode[], more: Partial<TimeNode> = {}): TimeNode => ({
+    type: 'parallel', nodeType: type, preset: { class: 'entr', id, subtype: 0 }, group: 0, fill: 'hold', start: [{ delay: 0 }], children, ...more,
+  });
+  const effects = [
+    effect('clickEffect', 10, [
+      { type: 'set', duration: 0.001, fill: 'hold', start: [{ delay: 0 }], attribute: ['style.visibility'], to: 'visible', ...on('2', { paragraphs: [1, 1] }) },
+      { type: 'effect', duration: 0.5, transition: 'in', effect: 'fade', ...on('2', { paragraphs: [1, 1] }) },
+    ], { followers: [{ type: 'audio', follows: 'sameClick', start: [{ event: 'onBegin', delay: 0 }], target: { sound: { media: 'bell.wav', name: 'bell.wav' } } }] }),
+    effect('withEffect', 2, [
+      { type: 'animate', duration: 1, steps: 'linear', valueType: 'number', attribute: ['ppt_x'], keyframes: [{ at: 0, value: '#ppt_x-.2' }, { at: 1, value: '#ppt_x' }], ...on('3') },
+      { type: 'motion', duration: 2, path: 'M 0 0 L 0.25 0.5 E', origin: 'layout', attribute: ['ppt_x', 'ppt_y'], ...on('3') },
+      { type: 'color', duration: 2, colorSpace: 'rgb', attribute: ['fillcolor'], to: { color: { theme: 'accent2' } }, ...on('3') },
+      { type: 'rotate', duration: 2, by: 360, attribute: ['r'], ...on('3') },
+    ]),
+  ];
+  const root: TimeNode = { type: 'parallel', nodeType: 'tmRoot', duration: 'indefinite', restart: 'never', children: [{
+    type: 'sequence', nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, next: [{ event: 'onNext', delay: 0, target: { slide: true } }], previous: [{ event: 'onPrev', delay: 0, target: { slide: true } }],
+    children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 'indefinite' }], children: effects }],
+  }] };
+  const timing: Timing = { root, builds: [{ type: 'text', shape: '2', group: 0, by: 'p' }] };
+  const text = box('2', { text: richText([paragraph('one'), paragraph('two')]) }), media = { 'bell.wav': { type: 'audio/wav', data: new TextEncoder().encode('RIFF....WAVE') } };
+  const read = back(withSlide({ shapes: [text, box('3')], timing }, { media })), [slide] = read.slides, [first, second] = slide!.shapes.map(({ id }) => id);
+  const named = JSON.parse(JSON.stringify(timing).replaceAll('"shape":"2"', `"shape":"${first}"`).replaceAll('"shape":"3"', `"shape":"${second}"`)) as Timing;
+  const [sound] = Object.keys(read.media);
+  expect(slide!.timing).toMatchObject(JSON.parse(JSON.stringify(named).replaceAll('"media":"bell.wav"', `"media":"${sound}"`)) as object);
+});
+
+test('a sound that is somewhere else has no place in an animation, and that is said', () => {
+  const messages: string[] = [], play: TimeNode = { type: 'audio', target: { sound: { url: 'http://example.com/bell.wav' } } };
+  write(withSlide({ timing: { root: { type: 'parallel', children: [play] } } }), { onWarning: ({ message }) => messages.push(message) });
+  expect(messages).toEqual([expect.stringContaining('A sound of an animation was left out')]);
+});
+
+test('deeper levels of the master say only what differs from the level above, as PowerPoint has it', () => {
+  const [id, master] = Object.entries(blank.masters)[0]!, level = (indentStart: number, size: number) => ({ paragraph: { indentStart, indentFirst: 0 }, character: { size } });
+  const levels = [level(0, 32), level(36, 28), level(72, 28), level(108, 20), level(144, 20)];
+  const file = write({ ...blank, masters: { ...blank.masters, [id]: { ...master, bodyStyle: { levels } } } });
+  const found = read(file).masters, style = Object.values(found)[0]!.bodyStyle!;
+  expect(style.levels.slice(0, 5)).toMatchObject(levels);
+  const [part] = openFile(file, {}).all(T.MainMaster), body = records(part!).find(({ type, instance }) => type === T.TextMasterStyle && instance === 1)!;
+  const third = new DataView(body.data.buffer, body.data.byteOffset); // how much there is for all five: whole levels take more than 60 bytes each
+  expect([third.getUint16(0, true), body.data.length < 5 * 60]).toEqual([5, true]);
 });

@@ -31,13 +31,18 @@ export function readWorkbook(data: Uint8Array, options: ReadOptions = {}): Workb
   const storage = isCfb(data) ? readCfb(data) : undefined, stream = storage ? mainStream(storage) : data;
   if (!stream || !isBof(new Records(stream).following)) throw new DocumentError('unsupported', 'This is not an Excel workbook');
   const decrypt = openWorkbook(stream, options.password);
-  return { ...new WorkbookReader(decrypt ? decrypt(stream) : stream, storage, options).read(), properties: storage ? propertiesOf(storage, decrypt?.cipher) : {} };
+  return {
+    ...new WorkbookReader(decrypt ? decrypt(stream) : stream, storage, options).read(),
+    properties: storage ? propertiesOf(storage, decrypt?.cipher) : {},
+  };
 }
 
 // Those of a file with a password are in a stream of their own, unless they were not to be hidden.
 function propertiesOf(storage: CfbStorage, cipher: Rc4Cipher | undefined): Workbook['properties'] {
-  const hidden = cipher && readStream(storage, HIDDEN_PROPERTIES), found = hidden && cipher ? readEncryptedSummary(hidden, cipher) : undefined;
-  return readOleProperties(...([SUMMARY, DOCUMENT_SUMMARY] as const).map((name) => found?.get(name) ?? readStream(storage, name)) as [Uint8Array | undefined, Uint8Array | undefined]);
+  const hidden = cipher && readStream(storage, HIDDEN_PROPERTIES);
+  const found = hidden && cipher ? readEncryptedSummary(hidden, cipher) : undefined;
+  return readOleProperties(...([SUMMARY, DOCUMENT_SUMMARY] as const).map((name) =>
+    found?.get(name) ?? readStream(storage, name)) as [Uint8Array | undefined, Uint8Array | undefined]);
 }
 
 function mainStream(storage: CfbStorage): Uint8Array | undefined {
@@ -77,7 +82,9 @@ class WorkbookReader {
   constructor(data: Uint8Array, storage: CfbStorage | undefined, { onWarning }: ReadOptions) {
     this.#storage = storage;
     this.#records = new Records(data);
-    this.#context = { biff: 8, text: UNICODE, warn: (message, where) => onWarning?.({ message, ...(where !== undefined && { where }) }) };
+    this.#context = {
+      biff: 8, text: UNICODE, warn: (message, where) => onWarning?.({ message, ...(where !== undefined && { where }) }),
+    };
     this.#styles = new StyleReader(this.#context);
     this.#links = new LinkReader(this.#context, this.#sheetNames);
     const settings = this.#calculation;
@@ -111,7 +118,8 @@ class WorkbookReader {
   // Takes the version from a BOF, and gives the kind of what it begins.
   #open(records: Records): number {
     const { view, at, end, number } = records, context = this.#context, version = end - at >= 2 ? view.getUint16(at, true) : 0;
-    const biff: Biff = number === 0x09 ? 2 : number === 0x209 ? 3 : number === 0x409 ? 4 : VERSIONS[version] ?? (end - at < 16 ? 5 : 8);
+    const biff: Biff = number === 0x09 ? 2 : number === 0x209 ? 3 : number === 0x409 ? 4
+      : VERSIONS[version] ?? (end - at < 16 ? 5 : 8);
     if (biff !== context.biff) {
       context.biff = biff;
       context.text = biff === 8 ? UNICODE : inCodePage(1252);
@@ -125,7 +133,8 @@ class WorkbookReader {
       if (this.#context.biff < 8) this.#context.text = inCodePage(CODE_PAGES[page] ?? page);
     },
     [RECORD.BoundSheet]: (reader) => {
-      const { biff, text } = this.#context, at = biff < 5 ? 0 : reader.u32(), state = biff < 5 ? 0 : reader.u8(), type = biff < 5 ? 0 : reader.u8(), name = text.short(reader), hidden = STATES[state & 3];
+      const { biff, text } = this.#context, at = biff < 5 ? 0 : reader.u32(), state = biff < 5 ? 0 : reader.u8();
+      const type = biff < 5 ? 0 : reader.u8(), name = text.short(reader), hidden = STATES[state & 3];
       if (type === MODULE_TYPE) this.#modules.add(this.#sheetNames.length);
       this.#sheetNames.push(name);
       this.#bounds.push({ at, name, ...(hidden && { state: hidden }) });
@@ -159,7 +168,9 @@ class WorkbookReader {
     const art = this.#art.length ? recordAt(concat(this.#art), 0) : undefined, styles = this.#styles;
     this.#pictures = new ArtPictures(art, undefined, ({ message }) => this.#context.warn(message));
     const { palette } = styles.finish(), font = (index: number) => drawnProps(styles.font(index), palette);
-    return { pictures: this.#pictures, defaults: readDefaults(art), palette, font, code: (id) => styles.code(id), storage: this.#storage };
+    return {
+      pictures: this.#pictures, defaults: readDefaults(art), palette, font, code: (id) => styles.code(id), storage: this.#storage,
+    };
   }
 
   #readGlobals(): void {
@@ -171,15 +182,19 @@ class WorkbookReader {
         return;
       }
       if (this.#context.biff === 8 && this.#keeper.take(records)) continue;
-      for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) handle(records, handlers, this.#context);
+      for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) {
+        handle(records, handlers, this.#context);
+      }
     }
   }
 
   #shared(): Shared {
     const { formats } = this.#styles.finish();
     return {
-      context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings, phonetics: this.#phonetics, differentials: this.#styles.differentials,
-      filterRange: (sheet) => this.#links.filterRange(sheet), also: this.#sheetCalculation, kept: this.#kept, headerPictures: this.#headerPictures, drawings: this.#drawingNeeds(),
+      context: this.#context, links: this.#links, styles: this.#styles, formats, strings: this.#strings,
+      phonetics: this.#phonetics, differentials: this.#styles.differentials,
+      filterRange: (sheet) => this.#links.filterRange(sheet), also: this.#sheetCalculation, kept: this.#kept,
+      headerPictures: this.#headerPictures, drawings: this.#drawingNeeds(),
     };
   }
 
@@ -187,7 +202,8 @@ class WorkbookReader {
     const shared = this.#shared(), sheets: Sheet[] = [], first = this.#records.next;
     let next = first;
     this.#bounds.forEach(({ at, name, state }, i) => {
-      const records = new Records(this.#records.data, isBofAt(this.#records, at) ? at : next), base = { id: String(i + 1), name, ...(state && { state }) };
+      const records = new Records(this.#records.data, isBofAt(this.#records, at) ? at : next);
+      const base = { id: String(i + 1), name, ...(state && { state }) };
       if (!records.move() || !isBof(records.number)) {
         this.#context.warn('The sheet is missing', name);
         return;
@@ -205,7 +221,9 @@ class WorkbookReader {
     const start = records.at - 4, all = new Records(records.data, start);
     this.#sheetNames.push(name);
     all.move();
-    while (all.move() && all.type !== RECORD.EOF && !isBof(all.number)) for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) handle(all, handlers, this.#context);
+    while (all.move() && all.type !== RECORD.EOF && !isBof(all.number)) {
+      for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) handle(all, handlers, this.#context);
+    }
     return readSheet(records, kind, this.#sheetNames.length - 1, { id: String(this.#sheetNames.length), name }, this.#shared());
   }
 
@@ -226,14 +244,22 @@ class WorkbookReader {
   }
 
   #finish(read: readonly Sheet[]): Omit<Workbook, 'properties'> {
-    const active = Math.max(0, read.findIndex(({ id }) => id === String(this.#active + 1))), sheets = read.map((sheet, i) => (i === active ? unselected(sheet) : sheet));
-    for (const [name, part] of [...this.#keeper.parts(), ...(this.#context.biff === 8 ? keptStreams(this.#storage) : [])]) this.#kept[name] = part;
+    const active = Math.max(0, read.findIndex(({ id }) => id === String(this.#active + 1)));
+    const sheets = read.map((sheet, i) => (i === active ? unselected(sheet) : sheet));
+    for (const [name, part] of [...this.#keeper.parts(), ...(this.#context.biff === 8 ? keptStreams(this.#storage) : [])]) {
+      this.#kept[name] = part;
+    }
     const pivotCaches = readPivotCaches(this.#keeper.get('caches'), this.#storage, this.#context);
-    const { styles: own, palette, tableStyles, defaultTableStyle } = this.#styles.finish(), styles = Object.assign({}, ...this.#others.map((one) => one.finish().styles), own) as Workbook['styles'], names = this.#links.names(sheets), { externals } = this.#links;
+    const { styles: own, palette, tableStyles, defaultTableStyle } = this.#styles.finish();
+    const styles = Object.assign({}, ...this.#others.map((one) => one.finish().styles), own) as Workbook['styles'];
+    const names = this.#links.names(sheets), { externals } = this.#links;
     return {
-      kind: 'sheets', sheets, names, styles, theme: this.#theme ?? readThemeRecord(undefined), calculation: this.#calculation, media: this.#pictures.media,
-      ...(palette && { palette }), ...(tableStyles && { tableStyles }), ...(defaultTableStyle && { defaultTableStyle }), ...(externals.length && { externals }),
-      ...(active > 0 && { activeSheet: active }), ...(Object.keys(pivotCaches).length && { pivotCaches }), ...(Object.keys(this.#kept).length && { kept: { format: FORMAT, parts: this.#kept } }),
+      kind: 'sheets', sheets, names, styles, theme: this.#theme ?? readThemeRecord(undefined), calculation: this.#calculation,
+      media: this.#pictures.media,
+      ...(palette && { palette }), ...(tableStyles && { tableStyles }), ...(defaultTableStyle && { defaultTableStyle }),
+      ...(externals.length && { externals }),
+      ...(active > 0 && { activeSheet: active }), ...(Object.keys(pivotCaches).length && { pivotCaches }),
+      ...(Object.keys(this.#kept).length && { kept: { format: FORMAT, parts: this.#kept } }),
       ...(Object.keys(this.#protection).length && { protection: this.#protection }),
     };
   }
@@ -249,4 +275,5 @@ const VERSIONS: Readonly<Record<number, Biff>> = { 0x0200: 2, 0x0300: 3, 0x0400:
 const CODE_PAGES: Readonly<Record<number, number>> = { 0x8000: 10000, 0x8001: 1252 };
 
 const kindOf = ({ view, at, end }: Records): number => (end - at >= 4 ? view.getUint16(at + 2, true) : GLOBALS);
-const isBofAt = ({ view, data }: Records, at: number): boolean => at > 0 && at + 4 <= data.length && isBof(view.getUint16(at, true));
+const isBofAt = ({ view, data }: Records, at: number): boolean =>
+  at > 0 && at + 4 <= data.length && isBof(view.getUint16(at, true));

@@ -24,8 +24,10 @@ import { writeCells } from './cells.ts';
 import { LinkWriter } from './links.ts';
 
 const BINARY: Readonly<Record<string, string>> = Object.fromEntries(([
-  ['worksheet', 'worksheet'], ['chartsheet', 'chartsheet'], ['dialog', 'dialogsheet'], ['macro', 'macrosheet'], ['styles', 'styles'], ['sharedStrings', 'sharedStrings'], ['metadata', 'sheetMetadata'],
-  ['table', 'table'], ['comments', 'comments'], ['external', 'externalLink'], ['pivotTable', 'pivotTable'], ['pivotCache', 'pivotCacheDefinition'], ['pivotRecords', 'pivotCacheRecords'],
+  ['worksheet', 'worksheet'], ['chartsheet', 'chartsheet'], ['dialog', 'dialogsheet'], ['macro', 'macrosheet'],
+  ['styles', 'styles'], ['sharedStrings', 'sharedStrings'], ['metadata', 'sheetMetadata'],
+  ['table', 'table'], ['comments', 'comments'], ['external', 'externalLink'], ['pivotTable', 'pivotTable'],
+  ['pivotCache', 'pivotCacheDefinition'], ['pivotRecords', 'pivotCacheRecords'],
 ] as const).map(([name, type]) => [TYPES[name], `application/vnd.ms-excel.${type}`]));
 
 const EXTERNAL = '/xl/externalLinks/externalLink';
@@ -39,8 +41,10 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
   const definitions = new Map<string, XmlElement>();           // of pivot tables' data, by the part that has the data
   const externals: { readonly part: string; readonly root: XmlElement }[] = [];
   let sheets = 0, styles: { readonly part: string; readonly root: XmlElement } | undefined;
-  const fonts: XmlElement[] = [], looks: XmlElement[] = [], fontNumbers = new Map<string, number>(), lookNumbers = new Map<string, number>();
-  const date1904 = workbook.calculation.date1904 === true, { palette, theme } = workbook, colors = { ...(palette && { palette }), theme: theme.colors };
+  const fonts: XmlElement[] = [], looks: XmlElement[] = [], fontNumbers = new Map<string, number>();
+  const lookNumbers = new Map<string, number>();
+  const date1904 = workbook.calculation.date1904 === true, { palette, theme } = workbook;
+  const colors = { ...(palette && { palette }), theme: theme.colors };
 
   const bookOf = (sheet: number, where: string): Book => ({
     writeFormula(text: string, ranges?: string, as: TokenClass = 'V') {
@@ -81,23 +85,37 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
     const styleRoot = styles?.root;
     fonts.push(...elements(child(styleRoot, 'x:fonts'), 'x:font'));
     looks.push(...elements(child(extensionOf(styleRoot), LOOKS_14)));
-    for (const [list, numbers] of [[fonts, fontNumbers], [looks, lookNumbers]] as const) list.forEach((one, i) => { if (!numbers.has(serialize(one))) numbers.set(serialize(one), i); });
+    for (const [list, numbers] of [[fonts, fontNumbers], [looks, lookNumbers]] as const) {
+      list.forEach((one, i) => { if (!numbers.has(serialize(one))) numbers.set(serialize(one), i); });
+    }
     for (const { part, type, write: how } of waiting) write(file, part, type, how);
-    const names = links.names((name) => warn({ message: `The formula of the name ${name} cannot be written in this format` })), others = externalsOf(root), { books } = links.registry;
+    const names = links.names((name) => warn({ message: `The formula of the name ${name} cannot be written in this format` }));
+    const others = externalsOf(root), { books } = links.registry;
     books.slice(others.length).forEach(({ target = '' }, i) => {
       const own = `${EXTERNAL}${externals.length + 1}.bin`;
-      externals.push({ part: own, root: xml('x:externalLink', null, xml('x:externalBook', { 'r:id': file.relate(own, 'externalLinkPath', target, { external: true }) })) });
+      externals.push({
+        part: own,
+        root: xml('x:externalLink', null,
+          xml('x:externalBook', { 'r:id': file.relate(own, 'externalLinkPath', target, { external: true }) })),
+      });
       others.push(file.relate(part, 'externalLink', own));
     });
-    externals.forEach(({ part, root }, i) => write(file, part, BINARY[TYPES.external]!, (records) => writeExternalPart(records, withPlacesOf(root, books[i]))));
-    if (styles) write(file, styles.part, BINARY[TYPES.styles]!, tree(withLists(styles.root, fonts, looks), bookOf(-1, styles.part)));
-    const parts = (name: string): boolean => name !== 'x:externalReferences' && name !== 'x:definedNames', shapes = shapesOf(root.name)!;
-    write(file, part, type, (records) => writeTree(records, { ...root, children: withPlaceFor(root.children.filter((node) => !isElement(node) || parts(node.name))) }, shapes, bookOf(-1, part), (element) => {
-      if (element.name !== LINKS) return false;
-      links.places(records, others);
-      names(records);
-      return true;
-    }));
+    externals.forEach(({ part, root }, i) =>
+      write(file, part, BINARY[TYPES.external]!, (records) => writeExternalPart(records, withPlacesOf(root, books[i]))));
+    if (styles) {
+      write(file, styles.part, BINARY[TYPES.styles]!, tree(withLists(styles.root, fonts, looks), bookOf(-1, styles.part)));
+    }
+    const parts = (name: string): boolean => name !== 'x:externalReferences' && name !== 'x:definedNames';
+    const shapes = shapesOf(root.name)!;
+    write(file, part, type,
+      (records) => writeTree(records, {
+        ...root, children: withPlaceFor(root.children.filter((node) => !isElement(node) || parts(node.name))),
+      }, shapes, bookOf(-1, part), (element) => {
+        if (element.name !== LINKS) return false;
+        links.places(records, others);
+        names(records);
+        return true;
+      }));
   }
 
   return {
@@ -111,7 +129,9 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
       } else if (type === TYPES.external) {
         file.set(part, own, '');
         externals.push({ part, root: element });
-      } else if (type === TYPES.pivotRecords) later(file, part, own, (records) => writeRecords(records, element, columnsOf(definitions.get(part) ?? element)));
+      } else if (type === TYPES.pivotRecords) {
+        later(file, part, own, (records) => writeRecords(records, element, columnsOf(definitions.get(part) ?? element)));
+      } 
       else if (type === TYPES.pivotCache) {
         const data = file.relationship(part, element.attributes['r:id'] ?? '')?.target;
         if (data !== undefined) definitions.set(data, element);
@@ -119,8 +139,16 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
       } else later(file, part, own, tree(element, bookOf(sheet, part)));
     },
     sheet(file, part, type, element, source: CellSource) {
-      const sheet = sheets++, records = new RecordWriter(1 << 16), height = Number(child(element, 'x:sheetFormatPr')?.attributes['defaultRowHeight']) || USUAL_HEIGHT;
-      writeCells({ records, links, sheet, height, failed: (count) => warn({ message: `${count} formulas cannot be written in this format; their results are kept`, where: workbook.sheets[sheet]?.name ?? part }) }, source);
+      const sheet = sheets++, records = new RecordWriter(1 << 16);
+      const height = Number(child(element, 'x:sheetFormatPr')?.attributes['defaultRowHeight']) || USUAL_HEIGHT;
+      writeCells({
+        records, links, sheet, height,
+        failed: (count) =>
+          warn({
+            message: `${count} formulas cannot be written in this format; their results are kept`,
+            where: workbook.sheets[sheet]?.name ?? part,
+          }),
+      }, source);
       later(file, part, BINARY[type] ?? type, tree(element, bookOf(sheet, part), records.out.copy()));
     },
     strings(file, part, type, strings: readonly SharedString[], count) {
@@ -128,7 +156,13 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
         const book = bookOf(-1, part);
         records.record(RECORD.BeginSst, (out) => out.u32(count).u32(strings.length));
         for (const { value, phonetics } of strings) {
-          records.record(RECORD.SSTItem, (out) => { if (typeof value === 'string' && phonetics === undefined) writeString(out.u8(0), value); else writeRich(out, writeText(value, 'x:si', phonetics), book); });
+          records.record(RECORD.SSTItem, (out) => {
+            if (typeof value === 'string' && phonetics === undefined) {
+              writeString(out.u8(0), value);
+            } else {
+              writeRich(out, writeText(value, 'x:si', phonetics), book);
+            }
+          });
         }
         records.record(RECORD.EndSst);
       });
@@ -149,17 +183,24 @@ function numberOf(element: XmlElement, list: XmlElement[], numbers: Map<string, 
 
 // A run of text need not say its font and size, but a font has both.
 const whole = (font: XmlElement, usual: XmlElement | undefined): XmlElement => {
-  const missing = ['x:sz', 'x:name'].flatMap((name) => { const found = child(font, name) ? undefined : child(usual, name); return found ? [found] : []; });
+  const missing = ['x:sz', 'x:name'].flatMap((name) => {
+    const found = child(font, name) ? undefined : child(usual, name);
+    return found ? [found] : [];
+  });
   return missing.length ? { ...font, children: [...font.children, ...missing] } : font;
 };
 
-const extensionOf = (styles: XmlElement | undefined): XmlElement | undefined => [...elements(child(styles, 'x:extLst'), 'x:ext')].find(({ attributes: { uri } }) => uri === LOOKS_URI);
+const extensionOf = (styles: XmlElement | undefined): XmlElement | undefined =>
+  [...elements(child(styles, 'x:extLst'), 'x:ext')].find(({ attributes: { uri } }) => uri === LOOKS_URI);
 
 function withLists(root: XmlElement, fonts: readonly XmlElement[], looks: readonly XmlElement[]): XmlElement {
   const old = child(root, 'x:extLst'), extension = extensionOf(root);
-  const children = root.children.map((node) => (isElement(node) && node.name === 'x:fonts' ? { ...node, attributes: { ...node.attributes, count: String(fonts.length) }, children: fonts } : node));
+  const children = root.children.map((node) =>
+    (isElement(node) && node.name === 'x:fonts'
+      ? { ...node, attributes: { ...node.attributes, count: String(fonts.length) }, children: fonts } : node));
   if (!looks.length) return { ...root, children };
-  const list = xml('x:ext', { uri: LOOKS_URI }, xml(LOOKS_14, { count: looks.length }, looks.map((look) => ({ ...look, name: 'x14:dxf' }))));
+  const list = xml('x:ext', { uri: LOOKS_URI },
+    xml(LOOKS_14, { count: looks.length }, looks.map((look) => ({ ...look, name: 'x14:dxf' }))));
   const extensions = xml('x:extLst', null, list, [...elements(old)].filter((one) => one !== extension));
   return { ...root, children: [...children.filter((node) => node !== old), extensions] };
 }
@@ -167,31 +208,43 @@ function withLists(root: XmlElement, fonts: readonly XmlElement[], looks: readon
 // ---- other workbooks ----
 
 const LINKS = 'links';                     // where the records for other workbooks and names go
-const BEFORE_LINKS = new Set(['x:fileVersion', 'x:fileSharing', 'x:workbookPr', 'mc:AlternateContent', 'xr:revisionPtr', 'x:workbookProtection', 'x:bookViews', 'x:sheets', 'x:functionGroups']);
+const BEFORE_LINKS = new Set([
+  'x:fileVersion', 'x:fileSharing', 'x:workbookPr', 'mc:AlternateContent', 'xr:revisionPtr', 'x:workbookProtection',
+  'x:bookViews', 'x:sheets', 'x:functionGroups',
+]);
 
 function withPlaceFor(children: readonly XmlNode[]): XmlNode[] {
   const at = children.findLastIndex((node) => isElement(node) && BEFORE_LINKS.has(node.name)) + 1;
   return [...children.slice(0, at), { name: LINKS, attributes: {}, children: [] }, ...children.slice(at)];
 }
 
-const externalsOf = (root: XmlElement): string[] => [...elements(child(root, 'x:externalReferences'))].map(({ attributes }) => attributes['r:id'] ?? '');
+const externalsOf = (root: XmlElement): string[] =>
+  [...elements(child(root, 'x:externalReferences'))].map(({ attributes }) => attributes['r:id'] ?? '');
 
 // With the sheets and names that formulas refer to and the part did not have.
 function withPlacesOf(root: XmlElement, book: LinkWriter['registry']['books'][number] | undefined): XmlElement {
   const outer = child(root, 'x:externalBook');
   if (!outer || !book) return root;
-  const longer = (name: string, item: string, all: readonly { readonly name: string; readonly sheet?: string }[], key: string): XmlElement | undefined => {
-    const old = [...elements(child(outer, name))], homeOf = (sheet: string | undefined): number => book.sheets.findIndex((one) => one.name === sheet);
-    return all.length ? xml(name, null, old, all.slice(old.length).map((one) => xml(item, { [key]: escape(one.name), sheetId: homeOf(one.sheet) < 0 ? undefined : homeOf(one.sheet) }))) : undefined;
+  const longer = (
+    name: string, item: string, all: readonly { readonly name: string; readonly sheet?: string }[], key: string,
+  ): XmlElement | undefined => {
+    const old = [...elements(child(outer, name))];
+    const homeOf = (sheet: string | undefined): number => book.sheets.findIndex((one) => one.name === sheet);
+    return all.length
+      ? xml(name, null, old,
+        all.slice(old.length).map((one) =>
+          xml(item, { [key]: escape(one.name), sheetId: homeOf(one.sheet) < 0 ? undefined : homeOf(one.sheet) }))) : undefined;
   };
-  const sheets = longer('x:sheetNames', 'x:sheetName', book.sheets, 'val'), names = longer('x:definedNames', 'x:definedName', book.names, 'name');
+  const sheets = longer('x:sheetNames', 'x:sheetName', book.sheets, 'val');
+  const names = longer('x:definedNames', 'x:definedName', book.names, 'name');
   const rest = outer.children.filter((node) => isElement(node) && node.name !== 'x:sheetNames' && node.name !== 'x:definedNames');
   return { ...root, children: [{ ...outer, children: [...(sheets ? [sheets] : []), ...(names ? [names] : []), ...rest] }] };
 }
 
 // ---- lists that are too long for a formula ----
 
-// The words of a list of choices, of which a formula has only the first. In front of it stands all of it, for programs that know that.
+// The words of a list of choices, of which a formula has only the first. In front of it stands all of it, for programs that
+// know that.
 const isLongList = (text: string): boolean => text.length > LONGEST_TEXT + 2 && /^"(?:[^"]|"")*"$/.test(text);
 
 function shortened(text: string): string {

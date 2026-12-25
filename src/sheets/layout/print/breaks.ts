@@ -66,9 +66,9 @@ function stretches({ rows, columns, range, titles, breaks }: Area, room: Room, s
 }
 
 // The largest whole percentage at which everything takes no more pages than asked for. It never enlarges.
-export function fittingScale(areas: readonly Area[], room: Room, { fitWidth = 0, fitHeight = 0 }: Pick<PageSetup, 'fitWidth' | 'fitHeight'>): number {
+export function fittingScale(areas: readonly Area[], roomAt: (scale: number) => Room, { fitWidth = 0, fitHeight = 0 }: Pick<PageSetup, 'fitWidth' | 'fitHeight'>): number {
   const fits = (percent: number): boolean => areas.every((area) => {
-    const { down, across } = stretches(area, room, percent / 100, false);
+    const { down, across } = stretches(area, roomAt(percent / 100), percent / 100, false);
     return (!fitWidth || across.length <= fitWidth) && (!fitHeight || down.length <= fitHeight);
   });
   let low = 10, high = 100;

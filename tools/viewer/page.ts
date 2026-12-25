@@ -3,6 +3,7 @@
 // `document.body.dataset`, for test/viewer.browser.ts.
 import type { Format, OfficeDocument } from '../../src/core/document/document.ts';
 import { canvasFonts } from '../../src/core/fonts/canvas-fonts.ts';
+import { documentFonts, fontsFor } from '../../src/core/fonts/document-fonts.ts';
 import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import { paintScene } from '../../src/core/paint/canvas.ts';
 import { type Images, imagesIn, loadImages } from '../../src/core/paint/images.ts';
@@ -53,8 +54,19 @@ async function loadFonts(): Promise<boolean> {
   return wanted.length > 0;
 }
 
+// Those in the document's file have to be there before anything is measured.
+async function loadOwnFonts(opened: OfficeDocument): Promise<void> {
+  const faces = [...documentFonts(opened)?.embedded.values() ?? []].flat();
+  await Promise.all(faces.map(async ({ family, data, weight, style }) => {
+    try {
+      document.fonts.add(await new FontFace(family, data, { weight, style }).load());
+    } catch { /* The browser refuses it: another stands in. */ }
+  }));
+}
+
 // ---- documents ----
 
+let own = fonts;                            // with what the document says about them
 let pages: Page[] = [];
 let imagesOf: (page: Page) => Promise<Images>;
 let current = 0;
@@ -68,9 +80,13 @@ async function open(data: Uint8Array, name: string, page = 0): Promise<void> {
     const format = Object.values(await read()).find((value): value is Format<OfficeDocument> => typeof (value as Format<OfficeDocument>)?.read === 'function')!;
     const opened = await format.read!(data);
     const module = await layout();
-    imagesOf = ({ scene }) => loadImages(opened.media, imagesIn(scene), { fonts });
+    imagesOf = ({ scene }) => loadImages(opened.media, imagesIn(scene), { fonts: own });
+    await loadOwnFonts(opened);
     // Which fonts it takes is known when it is laid out, and with them it is laid out again.
-    do pages = [...await layOutWith(module, opened, { fonts }) ?? []]; while (await loadFonts());
+    do {
+      own = fontsFor(opened, fonts);
+      pages = [...await layOutWith(module, opened, { fonts: own }) ?? []];
+    } while (await loadFonts());
     if (!pages.length) throw new Error(`${name} has no pages`);
     await show(Math.min(page, pages.length - 1));
   } catch (error) {
@@ -92,7 +108,7 @@ async function show(number: number): Promise<void> {
   const context = canvas.getContext('2d')!;
   context.scale(scale, scale);
   const start = performance.now();
-  paintScene(context, page.scene, { images, fonts, crisp: true });
+  paintScene(context, page.scene, { images, fonts: own, crisp: true });
   say(`Page ${number + 1} of ${pages.length}, painted in ${(performance.now() - start).toFixed(1)} ms`);
   Object.assign(state, { status: 'ready', page: number + 1, pages: pages.length });
 }
@@ -105,6 +121,7 @@ async function openScenes(): Promise<void> {
   pages = Object.values(SCENES);
   for (const { scene } of pages) for (const family of familiesIn(scene)) fonts.resolve(family);
   await loadFonts();
+  own = fonts;
   const number = Number(query.get('page') ?? 1) - 1;
   await (query.has('worker') ? showFromWorker(number) : show(number));
 }

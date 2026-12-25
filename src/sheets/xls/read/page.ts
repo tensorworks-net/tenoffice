@@ -5,14 +5,16 @@ import type { Context, Handlers } from './context.ts';
 import type { SheetDraft } from './view.ts';
 
 const ERRORS = ['displayed', 'blank', 'dash', 'NA'] as const;
-const OVER_THEN_DOWN = 1, PORTRAIT = 2, NOTHING_SET = 4, NO_COLOR = 8, DRAFT = 0x10, NOTES = 0x20, NO_ORIENTATION = 0x40, FIRST_PAGE = 0x80, AT_END = 0x200;
+const OVER_THEN_DOWN = 1, PORTRAIT = 2, NOTHING_SET = 4, NO_COLOR = 8, DRAFT = 0x10, NOTES = 0x20, NO_ORIENTATION = 0x40;
+const FIRST_PAGE = 0x80, AT_END = 0x200;
 
 type Margins = { -readonly [K in keyof NonNullable<PageSetup['margins']>]: number };
 type HeaderFooter = { -readonly [K in keyof NonNullable<PageSetup['headerFooter']>]: NonNullable<PageSetup['headerFooter']>[K] };
 
 export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { readonly end: () => void } {
   const { page } = sheet, { biff } = context, margins: Partial<Margins> = {}, words: HeaderFooter = {};
-  const text = (put: (text: string) => void): Handlers[number] => (reader) => { if (reader.left) put(biff === 8 ? context.text.long(reader) : context.text.short(reader)); };
+  const text = (put: (text: string) => void): Handlers[number] =>
+    (reader) => { if (reader.left) put(biff === 8 ? context.text.long(reader) : context.text.short(reader)); };
   const breaks = (put: (at: number[]) => void): Handlers[number] => (reader) => {
     const at: number[] = [];
     for (let count = reader.u16(); count > 0 && reader.left >= 2; count--) {
@@ -26,13 +28,15 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     [RECORD.Header]: text((text) => { if (text) words.oddHeader = text; }),
     [RECORD.Footer]: text((text) => { if (text) words.oddFooter = text; }),
     [RECORD.HeaderFooter]: (reader) => {
-      const isOwn = reader.skip(12).bytes(16).every((byte) => byte === 0), flags = reader.u16(), lengths = [reader.u16(), reader.u16(), reader.u16(), reader.u16()];
+      const isOwn = reader.skip(12).bytes(16).every((byte) => byte === 0), flags = reader.u16();
+      const lengths = [reader.u16(), reader.u16(), reader.u16(), reader.u16()];
       if (!isOwn) return;                  // a custom view's
       (['evenHeader', 'evenFooter', 'firstHeader', 'firstFooter'] as const).forEach((name, i) => {
         const text = lengths[i] ? context.text.long(reader) : '';
         if (text) words[name] = text;
       });
-      Object.assign(words, flags & 1 && { differentOddEven: true }, flags & 2 && { differentFirst: true }, !(flags & 4) && { scaleWithDocument: false }, !(flags & 8) && { alignWithMargins: false });
+      Object.assign(words, flags & 1 && { differentOddEven: true }, flags & 2 && { differentFirst: true },
+        !(flags & 4) && { scaleWithDocument: false }, !(flags & 8) && { alignWithMargins: false });
     },
     [RECORD.LeftMargin]: (reader) => { margins.left = reader.f64() * 72; },
     [RECORD.RightMargin]: (reader) => { margins.right = reader.f64() * 72; },
@@ -46,10 +50,12 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     [RECORD.VerticalPageBreaks]: breaks((at) => { page.columnBreaks = at; }),
     [RECORD.WsBool]: (reader) => { fits = (reader.u16() & 0x100) !== 0; },
     [RECORD.Setup]: (reader) => {
-      const paper = reader.u16(), scale = reader.u16(), first = reader.i16(), wide = reader.u16(), high = reader.u16(), flags = reader.u16();
+      const paper = reader.u16(), scale = reader.u16(), first = reader.i16(), wide = reader.u16(), high = reader.u16();
+      const flags = reader.u16();
       fitWidth = wide;
       fitHeight = high;
-      Object.assign(page, flags & OVER_THEN_DOWN && { order: 'overThenDown' }, flags & NO_COLOR && { blackAndWhite: true }, flags & DRAFT && { draft: true },
+      Object.assign(page, flags & OVER_THEN_DOWN && { order: 'overThenDown' }, flags & NO_COLOR && { blackAndWhite: true },
+        flags & DRAFT && { draft: true },
         flags & NOTES && { comments: flags & AT_END ? 'atEnd' : 'asDisplayed' }, flags & FIRST_PAGE && { firstPage: first });
       const errors = ERRORS[(flags >> 10) & 3];
       if (errors && errors !== 'displayed') page.errors = errors;
@@ -68,7 +74,9 @@ export function pageHandlers(sheet: SheetDraft, context: Context): Handlers & { 
     },
     end: () => {
       if (Object.keys(words).length) page.headerFooter = words;
-      if (Object.keys(margins).length) page.margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36, ...margins };
+      if (Object.keys(margins).length) {
+        page.margins = { left: 54, right: 54, top: 72, bottom: 72, header: 36, footer: 36, ...margins };
+      }
       if (fits) Object.assign(page, { fitWidth, fitHeight });
     },
   };

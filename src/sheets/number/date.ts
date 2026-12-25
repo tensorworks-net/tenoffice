@@ -52,7 +52,10 @@ export function formatDate(value: number, section: Section, locale: string, date
         return section.firstYear && shown === 1 ? '元' : String(shown).padStart(Math.min(text.length, 2), '0');
       }
       case 'g': return calendar === 'japanese' ? japaneseEra(asDate()).names[Math.min(text.length, 3) - 1] : calendar === 'taiwanese' ? (text.length > 2 ? '中華民國' : '民國') : '';
-      case 'b': return text.length < 3 ? String((date.year + 543) % 100).padStart(2, '0') : String(date.year + 543);
+      case 'b': { // Buddhist years are counted from those of the calendar if that is the Hijri, too
+        const shown = (calendar?.startsWith('islamic') ? year : date.year) + 543;
+        return text.length < 3 ? String(shown % 100).padStart(2, '0') : String(shown);
+      }
       case 'm': {
         if (text.length < 3) return two(month);
         const width = text.length === 3 ? 'short' : 'long', name = ownName?.(width, locale) || monthName(month, width, locale, hasDay);

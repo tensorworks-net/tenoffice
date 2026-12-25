@@ -31,10 +31,15 @@ export function readRuns(reader: Reader, count: number): (readonly [at: number, 
 }
 
 // Text whose parts have a font each, by its number, as their properties.
-export function textWithFonts(text: string, runs: readonly (readonly [at: number, font: number])[], font: (index: number) => CharacterProps | undefined): RichText {
+export function textWithFonts(
+  text: string, runs: readonly (readonly [at: number, font: number])[], font: (index: number) => CharacterProps | undefined,
+): RichText {
   const parts: Inline[] = [], first = runs[0]?.[0] ?? text.length;
   if (first > 0) parts.push(run(text.slice(0, first)));
-  runs.forEach(([at, index], i) => { const part = text.slice(at, runs[i + 1]?.[0]); if (part) parts.push(run(part, font(index) ?? {})); });
+  runs.forEach(([at, index], i) => {
+    const part = text.slice(at, runs[i + 1]?.[0]);
+    if (part) parts.push(run(part, font(index) ?? {}));
+  });
   return richOf(parts);
 }
 
@@ -46,7 +51,8 @@ export interface TextFormat {
 }
 
 // Some programs leave out the flags of a text that is empty.
-const flagged = (reader: Reader, count: number): string => (count || reader.left ? readCharacters(reader, count, reader.u8()) : '');
+const flagged = (reader: Reader, count: number): string =>
+  (count || reader.left ? readCharacters(reader, count, reader.u8()) : '');
 
 export const UNICODE: TextFormat = {
   short: (reader) => flagged(reader, reader.u8()),
@@ -62,6 +68,8 @@ export const inCodePage = (codepage: number): TextFormat => {
 // ---- writing ----
 
 export const isLatin = (text: string): boolean => !/[^\0-\xff]/.test(text);
-export const writeCharacters = (out: Writer, text: string): Writer => (isLatin(text) ? out.u8(0).latin(text) : out.u8(1).utf16(text));
-export const writeShort = (out: Writer, text: string): Writer => writeCharacters(out.u8(Math.min(text.length, 255)), text.slice(0, 255));
+export const writeCharacters = (out: Writer, text: string): Writer =>
+  (isLatin(text) ? out.u8(0).latin(text) : out.u8(1).utf16(text));
+export const writeShort = (out: Writer, text: string): Writer =>
+  writeCharacters(out.u8(Math.min(text.length, 255)), text.slice(0, 255));
 export const writeLong = (out: Writer, text: string): Writer => writeCharacters(out.u16(text.length), text);

@@ -53,9 +53,13 @@ function collect(fonts: Readonly<Record<string, FontInfo>>, media: Source['media
 
 // ---- hints ----
 
-const KINDS: Readonly<Partial<Record<NonNullable<FontInfo['family']>, FontKind>>> = { roman: 'serif', swiss: 'sans', script: 'script' };
+const KINDS: Readonly<Partial<Record<NonNullable<FontInfo['family']>, FontKind>>> = {
+  roman: 'serif', swiss: 'sans', script: 'script',
+};
 const SYMBOLS = 0x02;
-const SCRIPTS: Readonly<Record<number, EastAsianScript>> = { 0x80: 'Jpan', 0x81: 'Hang', 0x82: 'Hang', 0x86: 'Hans', 0x88: 'Hant' };
+const SCRIPTS: Readonly<Record<number, EastAsianScript>> = {
+  0x80: 'Jpan', 0x81: 'Hang', 0x82: 'Hang', 0x86: 'Hans', 0x88: 'Hant',
+};
 
 function hintOf(name: string, { alternative, panose = '', charset, family, pitch }: FontInfo): FontHint | undefined {
   const characters = Number.parseInt(charset ?? '', 16), script = SCRIPTS[characters];
@@ -63,7 +67,9 @@ function hintOf(name: string, { alternative, panose = '', charset, family, pitch
     .filter((other) => other && canonicalName(other) !== canonicalName(name));
   // Fonts of East Asia are of one width, or say so, without looking like a typewriter's.
   const isMono = !script && (pitch === 'fixed' || (family === 'modern' && pitch !== 'variable'));
-  const kind = characters === SYMBOLS ? 'symbol' : kindByPanose((panose.match(/../g) ?? []).map((byte) => Number.parseInt(byte, 16)))
+  const kind = characters === SYMBOLS
+    ? 'symbol'
+    : kindByPanose((panose.match(/../g) ?? []).map((byte) => Number.parseInt(byte, 16)))
     ?? (isMono ? 'mono' : family && KINDS[family]);
   return alternatives.length || kind || script
     ? { ...(alternatives.length && { alternatives }), ...(kind && { kind }), ...(script && { script }) } : undefined;

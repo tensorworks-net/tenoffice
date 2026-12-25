@@ -130,6 +130,14 @@ test('the end of a line within the text is a line break', () => { // as PowerPoi
   expect(readParagraph(element('<a:p><a:r><a:t>Linux \r\n</a:t></a:r><a:r><a:t>Platform</a:t></a:r></a:p>'), contexts().read).content).toMatchObject([{ text: 'Linux \vPlatform' }]);
 });
 
+test('a formula in the middle of a text may have a version without it beside it', () => { // powerpoint_run_hyperlink.pptx
+  const text = (needs: string): string => `<p:txBody><a:p><a:r><a:t>It is </a:t></a:r><mc:AlternateContent><mc:Choice Requires="${needs}"><a14:m><m:oMath/></a14:m></mc:Choice>`
+    + '<mc:Fallback><a:r><a:t>E</a:t></a:r></mc:Fallback></mc:AlternateContent></a:p></p:txBody>';
+  const read = (needs: string) => readText(element(text(needs)), contexts().read).text.blocks[0];
+  expect(read('a14')).toMatchObject({ content: [{ text: 'It is ' }, { embed: { type: 'math', omml: '<m:oMath/>' } }] });
+  expect(read('later')).toMatchObject({ content: [{ text: 'It is E' }] });
+});
+
 test('defaults for all levels mean nothing in a file, so ours are written into each', () => {
   const xml = '<a:lstStyle><a:defPPr indent="12700"/><a:lvl1pPr algn="ctr"/></a:lstStyle>', { read, write } = contexts(), style = readListStyle(element(xml), read);
   expect(style).toEqual({ levels: [{ paragraph: { align: 'center' } }], extra: '<a:defPPr indent="12700"/>' });

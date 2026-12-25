@@ -8,9 +8,13 @@ import { BACKGROUND, FOREGROUND, rgbValue } from '../../biff/look.ts';
 import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const FIRST = 8, COUNT = 56;
-const OF_WINDOWS: ReadonlySet<number> = new Set([FOREGROUND, BACKGROUND, 77, 78, 79, 80, 81]); // what charts and tips are drawn with
+// what charts and tips are drawn with
+const OF_WINDOWS: ReadonlySet<number> = new Set([FOREGROUND, BACKGROUND, 77, 78, 79, 80, 81]);
 // In which order to give up places: those for the lines and areas of charts last.
-const PLACES = [...Array.from({ length: 24 }, (_, i) => 63 - i), ...Array.from({ length: 16 }, (_, i) => 23 - i), ...Array.from({ length: 16 }, (_, i) => 39 - i)];
+const PLACES = [
+  ...Array.from({ length: 24 }, (_, i) => 63 - i), ...Array.from({ length: 16 }, (_, i) => 23 - i),
+  ...Array.from({ length: 16 }, (_, i) => 39 - i),
+];
 
 export class Palette {
   readonly context: ColorContext;

@@ -43,7 +43,8 @@ export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts):
   const { width = 0, height = 0 } = drawing.frame ?? {};
   if (drawing.type !== 'shape' || !drawing.text || drawing.textFlow || drawing.body?.fit?.type !== 'shape'
     || turnOf(drawing.body) !== 'across') return { width, height };
-  const { top, right, bottom, left } = insets(context, drawing), room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
+  const { top, right, bottom, left } = insets(context, drawing),
+    room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
   const { fragment } = context.cell(context.source.story(drawing.text), Math.max(room.width - left - right, 1), facts);
   return { width, height: fragment.height + top + bottom + (height - room.height) };
 }

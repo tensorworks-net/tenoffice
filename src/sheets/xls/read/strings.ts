@@ -17,7 +17,9 @@ export function runProps(font: CellFont | undefined): CharacterProps {
 export function cellText({ text, runs }: RichString, fontOf: FontList): CellValue {
   if (!runs?.length || !text) return text;
   const parts: Inline[] = [];
-  const add = (from: number, to: number, props?: CharacterProps): void => { if (to > from) parts.push(run(text.slice(from, to), props)); };
+  const add = (from: number, to: number, props?: CharacterProps): void => {
+    if (to > from) parts.push(run(text.slice(from, to), props));
+  };
   add(0, Math.min(runs[0]![0], text.length));
   runs.forEach(([at, font], i) => add(at, Math.min(runs[i + 1]?.[0] ?? text.length, text.length), propsOf(fontOf(font))));
   return parts.length ? richOf(parts) : text;
@@ -36,5 +38,12 @@ function propsOf(font: CellFont | undefined): CharacterProps {
 export function drawnProps(font: CellFont | undefined, palette: Workbook['palette']): CharacterProps {
   const { color, ...props } = runProps(font);
   if (!color || 'auto' in color) return props;
-  return { ...props, color: 'indexed' in color ? { rgb: toHex(resolveColor({ indexed: color.indexed }, palette && { palette })), ...(color.changes && { changes: color.changes }) } : color };
+  return {
+    ...props,
+    color: 'indexed' in color
+      ? {
+        rgb: toHex(resolveColor({ indexed: color.indexed }, palette && { palette })),
+        ...(color.changes && { changes: color.changes }),
+      } : color,
+  };
 }

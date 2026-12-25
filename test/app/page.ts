@@ -30,6 +30,10 @@ function canvasOf(name: string, width: number, height: number): CanvasRenderingC
 
 const images = async (media: Parameters<typeof loadImages>[0], scene: Scene): Promise<Images> => loadImages(media, imagesIn(scene), { fonts });
 
+// What a document says, whatever order the properties of its objects have.
+const said = (value: unknown): string => JSON.stringify(value, (_, inner: unknown) =>
+  (typeof inner === 'object' && inner && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1))) : inner));
+
 // Two people with the same file, whose changes reach each other when `meet` is called.
 function pair<D, S>(open: () => Editor<D, S>): { ann: Editor<D, S>; bob: Editor<D, S>; meet: () => void } {
   const ann = open(), bob = open();
@@ -46,6 +50,7 @@ const run = <D, S>(editor: Editor<D, S>, command: (document: D, selection: S) =>
 
 async function word(url: string): Promise<object> {
   const opened = await timed('word: open', async () => read(await bytes(url), { name: url })) as WordDocument;
+  if (opened.kind !== 'word') return { skipped: opened.kind };
   const [layouts, edits] = await timed('word: load', () => Promise.all([import('@tensorworks-net/tenoffice/word/layout'), import('@tensorworks-net/tenoffice/word/edit')]));
   const { ann, bob, meet } = pair(() => edits.editDocument(opened));
   const painters = await layouts.loadPainters(ann.document);
@@ -71,7 +76,7 @@ async function word(url: string): Promise<object> {
   run(bob, (document, selection) => edits.typeText(document, selection, 'Bob was here.'));
   run(bob, (document, selection) => edits.insertTable(document, selection, 2, 3));
   await timed('word: meet', meet);
-  const same = JSON.stringify(ann.document.body) === JSON.stringify(bob.document.body);
+  const same = said(ann.document.body) === said(bob.document.body);
   await timed('word: after the other', async () => { await show(); layout.finish(); });
   ann.undo();
   await show();
@@ -84,6 +89,7 @@ async function word(url: string): Promise<object> {
 
 async function sheets(url: string): Promise<object> {
   const opened = await timed('sheets: open', async () => read(await bytes(url), { name: url })) as Workbook;
+  if (opened.kind !== 'sheets') return { skipped: opened.kind };
   const [layouts, edits, { Calculation }] = await timed('sheets: load', () => Promise.all([
     import('@tensorworks-net/tenoffice/sheets/layout'), import('@tensorworks-net/tenoffice/sheets/edit'), import('@tensorworks-net/tenoffice/sheets/formula')]));
   const { ann, bob, meet } = pair(() => edits.editWorkbook<import('@tensorworks-net/tenoffice/sheets/edit').SheetSelection>(opened));
@@ -117,12 +123,13 @@ async function sheets(url: string): Promise<object> {
   await timed('sheets: after the other', show);
   const cell = (row: number, column: number) => ({ ...ann.document.sheets[0]!.grid.cell(row, column), shown: calculation.value(0, row, column) });
   const saved = await timed('sheets: save', () => write(ann.document, 'xlsx')), again = await read(saved) as Workbook;
-  return { product: cell(4, 6), sum: cell(5, 6), date: cell(6, 6), same: JSON.stringify(cellsOf(ann.document)) === JSON.stringify(cellsOf(bob.document)), saved: saved.length, kept: again.sheets[0]!.grid.cell(4, 6)?.formula };
+  return { product: cell(4, 6), sum: cell(5, 6), date: cell(6, 6), same: said(cellsOf(ann.document)) === said(cellsOf(bob.document)), saved: saved.length, kept: again.sheets[0]!.grid.cell(4, 6)?.formula };
 }
 const cellsOf = ({ sheets }: Workbook): unknown => sheets.map(({ grid }) => Array.from({ length: 20 }, (_, row) => Array.from({ length: 10 }, (_, column) => grid.cell(row, column) ?? null)));
 
 async function slides(url: string): Promise<object> {
   const opened = await timed('slides: open', async () => read(await bytes(url), { name: url })) as Presentation;
+  if (opened.kind !== 'slides' || !opened.slides.length) return { skipped: `${opened.kind} without slides` };
   const [layouts, edits, text, { sheetOf }] = await timed('slides: load', () => Promise.all([import('@tensorworks-net/tenoffice/slides/layout'), import('@tensorworks-net/tenoffice/slides/edit'), import('@tensorworks-net/tenoffice/core/text/edit'), import('@tensorworks-net/tenoffice/slides/resolve')]));
   type Selection = import('@tensorworks-net/tenoffice/core/text/edit').TextSelection;
   const { ann, bob, meet } = pair(() => edits.editPresentation<Selection>(opened)), environment = { fonts, ...await layouts.loadPainters(opened) }, fitting = layouts.fitting(environment);
@@ -143,7 +150,7 @@ async function slides(url: string): Promise<object> {
   bob.apply(ops);
   await timed('slides: meet', meet);
   const saved = await timed('slides: save', () => write(ann.document, 'pptx')), again = await read(saved) as Presentation;
-  return { slides: ann.document.slides.length, same: JSON.stringify(ann.document.slides) === JSON.stringify(bob.document.slides), saved: saved.length, kept: JSON.stringify(again.slides[0]).includes('Ann was here'), all: again.slides.length };
+  return { slides: ann.document.slides.length, same: said(ann.document.slides) === said(bob.document.slides), saved: saved.length, kept: JSON.stringify(again.slides[0]).includes('Ann was here'), all: again.slides.length };
 }
 
 async function pdf(url: string): Promise<object> {
