@@ -41,6 +41,12 @@ test('all columns on one page', () => {
   expect(wordsIn(page!.scene)).toEqual(['1', '8']);
 });
 
+test('a scale of nothing is none', () => {
+  const at = (scale: number) => textsIn(print({ cells: { B1: 1 }, page: { scale } })[0]!.scene)[0]!.x - MARGINS.left;
+  expect(at(0)).toBe(at(1));
+  expect(at(0.5)).toBeCloseTo(at(1) / 2);
+});
+
 test('only the print area, with titles from outside of it', () => {
   const names = (name: string, formula: string) => ({ name, formula, sheet: 'sheet1' });
   const [page] = print({ cells: { A1: 'head', A5: 'in', A6: 'out' } }, { names: [names('_xlnm.Print_Area', 'Sheet1!$A$5:$A$5'), names('_xlnm.Print_Titles', 'Sheet1!$1:$1')] });
@@ -86,7 +92,7 @@ test('pages with nothing on them are left out, however many there are', () => {
 
 test('text that goes on beyond the last cell is printed, on the next page too', () => {
   const long = { A1: 'word '.repeat(20).trim() };
-  expect(print({ cells: long })).toHaveLength(3);
+  expect(print({ cells: long })).toHaveLength(4);      // 544 points, and three columns to a page
   expect(print({ cells: { ...long, B1: 1 } })).toHaveLength(1);
   expect(print({ cells: long, page: { fitWidth: 1, fitHeight: 0 } })).toHaveLength(1);
 });
@@ -96,4 +102,10 @@ test('what gives empty cells a look makes a page of them', () => {
   expect(print({ cells })).toHaveLength(2);
   expect(print({ cells, rows: { 12: { format: internFormat(yellow) } } })).toHaveLength(3);
   expect(print({ cells, conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toHaveLength(3);
+});
+
+test('merged whole columns do not make a million rows of pages', () => {
+  const merged = (vertical?: 'top') => print({ cells: { A1: { value: 'word', ...(vertical && { format: { align: { vertical } } }) } }, merges: ['A:B'] });
+  expect(merged('top').map(({ scene }) => wordsIn(scene))).toEqual([['word']]);
+  expect(merged().map(({ scene }) => wordsIn(scene))).toEqual([['word']]); // at the bottom, as text is unless one says otherwise
 });

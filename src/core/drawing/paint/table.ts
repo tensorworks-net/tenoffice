@@ -3,7 +3,7 @@ import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableStyle, Fi
 import { rectPath, translation, type Effect, type Item, type Rect, type Scene } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { innerEffects, outerEffects } from './effects.ts';
-import type { DrawingEnvironment } from './environment.ts';
+import type { DrawingEnvironment, PaintEnvironment } from './environment.ts';
 import { fillItem } from './fill.ts';
 import { fontOf, forReference, resolveLook, themeFill, type Styled } from './look.ts';
 import { lineItems } from './outline.ts';
@@ -73,9 +73,13 @@ const styleOf = ({ style, ownStyle }: DrawingTable, { tableStyle }: Pick<Drawing
   (style === undefined ? ownStyle : tableStyle?.(style) ?? builtInTableStyle(style)) ?? NO_STYLE;
 
 type Side = keyof CellBorders;
-interface CellLook {
-  readonly fill?: Styled<Fill>;
-  readonly borders: Partial<Record<Side, Styled<Line> & { readonly rank: number }>>; // of the four sides, and who has the say where cells meet
+type StyleEnvironment = PaintEnvironment & Pick<DrawingEnvironment, 'theme' | 'tableStyle'>;
+export interface CellLook {
+  readonly fill?: Styled<Fill, PaintEnvironment>;
+  readonly borders: Partial<Record<Side, Border>>;
+}
+interface Border extends Styled<Line, PaintEnvironment> {
+  readonly rank: number;                   // where two cells meet, the border of the higher one shows
 }
 
 interface PartOfTable {
@@ -106,10 +110,11 @@ function partsAt({ parts = {}, rows, columns }: DrawingTable, row: number, colum
 
 const OWN = 100;                           // a cell's own borders win over those of any part
 
-function cellLook(table: DrawingTable, style: DrawingTableStyle, row: number, column: number, environment: DrawingEnvironment): CellLook {
+// The fill and the borders of a cell that is not covered by another, after the table's style and its own formatting.
+export function cellLook(table: DrawingTable, row: number, column: number, environment: StyleEnvironment, style = styleOf(table, environment)): CellLook {
   const { rowSpan = 1, columnSpan = 1, borders: own = {}, fill: ownFill } = table.rows[row]!.cells[column]!;
   const bottom = row + Math.max(1, rowSpan) - 1, right = column + Math.max(1, columnSpan) - 1;
-  let fill: Styled<Fill> | undefined;
+  let fill: CellLook['fill'];
   const borders: CellLook['borders'] = {};
   for (const [rank, { part, rows, columns }] of partsAt(table, row, column).entries()) {
     const look = style.parts[part];
@@ -149,7 +154,7 @@ export function paintTable(frame: TableFrame, environment: DrawingEnvironment, a
   const reference = style.background?.style?.fill, behind = table.fill ?? style.background?.fill;
   const background = behind ? fillItem(rectPath(whole), behind, whole, environment)
     : reference && fillItem(rectPath(whole), themeFill(reference, environment), whole, forReference(reference, environment));
-  const looks = cells.map(({ row, column }) => cellLook(table, style, row, column, environment));
+  const looks = cells.map(({ row, column }) => cellLook(table, row, column, environment, style));
   const look = [
     background,
     ...cells.map(({ box }, i) => {
@@ -171,8 +176,6 @@ function effectsOf({ effects: own }: DrawingTable, { background = {} }: DrawingT
   const effects = own ?? background.effects, look = resolveLook({ ...(background.style && { style: background.style }), ...(effects && { effects }) }, environment).effects;
   return look ? [...innerEffects(look.value, box, look.environment), ...outerEffects(look.value, box, look.environment)] : [];
 }
-
-type Border = NonNullable<CellLook['borders'][Side]>;
 
 // Between two cells there is one line. Lines that go on over several cells are drawn in one, for the sake of dashes.
 function borderItems({ rtl }: DrawingTable, { columns, rows, cells }: TableLayout, looks: readonly CellLook[]): Item[] {

@@ -228,3 +228,15 @@ test('a document that is only typed in is the canonical one, and nothing is made
   me!.commit([put({ B1: 1 })]);
   expect(me!.document.sheets[0]!.grid.cell(0, 0)).toBe(book.sheets[0]!.grid.cell(0, 0));
 });
+
+test('references that make no sense are #REF!', () => {
+  const [ann, bob] = people(workbook([sheet('S', { A1: 1 }), sheet('T')]));
+  ann!.commit(structural(ann!.document, { insert: 'rows', at: 0, count: 1 }));
+  const marked = ['[', '{}', '[0]', '["/sheets#7",0,0,[0,0,0]]', '["@8.8",0]', '[0,0,0,["x",0,0]]', '[0,0,0,[[7,7],0,0]]', '[0,0,0,[-1,0,0]]', '[0,"/sheets#0",0,[0,0,0]]', '[0,0,0,[0,0,0]]'];
+  const formula = `\uffff${marked.map((json) => `\uffff${json}\ufffe`).join('+')}`;
+  bob!.commit([put({ B1: 2 })]);
+  const [change] = bob!.changes(), sent = JSON.parse(JSON.stringify(change).replace('{"value":2}', JSON.stringify({ formula })));
+  ann!.merge([sent]);
+  expect(cellsOf(ann!.document.sheets[0]!)['B2']).toBe(`=${['#REF!', '#REF!', '#REF!', '#REF!A1', '#REF!', '#REF!', '#REF!', '#REF!', '#REF!', 'A2'].join('+')}`);
+  expect(() => ann!.commit([put({ C1: '=B2' })])).not.toThrow();
+});

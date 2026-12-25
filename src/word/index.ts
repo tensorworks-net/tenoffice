@@ -25,6 +25,7 @@ const FORMATS = {
   html: async () => (await import('./html/index.ts')).html,
   mht: async () => (await import('./html/index.ts')).mht,
   txt: async () => (await import('./text/index.ts')).text,
+  md: async () => (await import('./markdown/index.ts')).markdown,
 } satisfies Record<string, () => Promise<Format<WordDocument>>>;
 
 export type WordFormat = keyof typeof FORMATS;

@@ -11,14 +11,15 @@ import { unitName, within, type Arrangement } from './arrange.ts';
 import { categoryLabels, NO_LABELS, valueLabels, type AxisLabels } from './axis-labels.ts';
 import { axisFont, axisFormat, axisUses, crossing, groundOf, places, scaleOf, seriesNames, spaceOf, tickReach, type AxisUse, type Space } from './axes.ts';
 import { slots } from './bars.ts';
-import { isStackedPlot, type PlotView, type SeriesView } from './data.ts';
+import { isStackedPlot, type Categories, type PlotView, type SeriesView } from './data.ts';
+import { layoutTable, type TableBox } from './data-table.ts';
 import type { ChartElement } from './elements.ts';
 import { polygon } from './lines.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
 import { project, USUAL_VIEW, type Point3, type Projection } from './projection.ts';
 import { surfaceScale } from './surface.ts';
-import { paintTurned, turnedSize, type Label } from './text.ts';
-import { axisTitleFont, moved, paintTitle, titleBox } from './titles.ts';
+import { lineHeight, paintTurned, textWidth, turnedSize, type Label } from './text.ts';
+import { axisTitleFont, moved, paintTitle, titleBox, titleRoom } from './titles.ts';
 
 // Series that share a place in the depth: all of them, or one.
 export interface Row {
@@ -34,9 +35,16 @@ export interface Cube {
   readonly wall: number;                   // and the place of the one at the side
   readonly floor: number;                  // how high it is
   readonly depth?: Scale;
+  readonly table?: PlacedTable;
   readonly axes: readonly CubeAxis[];
   space(plot: PlotView): Space;            // flat, as seen from the front, from (0, 0) to the box' size
   lift(point: Point, depth: number): Point; // from there onto the page
+}
+
+interface PlacedTable {
+  readonly table: TableBox;
+  readonly plot: Rect;                     // the edge it hangs from
+  readonly box: Rect;                      // around all of it
 }
 
 interface CubeAxis {
@@ -79,7 +87,8 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
   if (set && layout.inner) return cube;
   let sides = { left: margin, right: margin, top: margin, bottom: margin };
   for (let round = 0; round < 3; round++) { // the box is as large as its labels let it be
-    const box = boxOf(cube), all = drawCubeAxes(cube, kit).reduce((bounds, { box: of }) => union(bounds, of), box);
+    const box = boxOf(cube.projection), around = cube.table ? union(box, cube.table.box) : box;
+    const all = drawCubeAxes(cube, kit).reduce((bounds, { box: of }) => union(bounds, of), around);
     sides = {
       left: margin + Math.max(0, box.x - all.x), top: margin + Math.max(0, box.y - all.y),
       right: margin + Math.max(0, all.x + all.width - box.x - box.width), bottom: margin + Math.max(0, all.y + all.height - box.y - box.height),
@@ -90,10 +99,18 @@ export function layoutCube(plots: readonly PlotView[], { free }: Arrangement, ki
 }
 const MARGIN = 9;
 
-function boxOf({ projection: { at, size: [width, height, depth] } }: Cube): Rect {
+function boxOf({ at, size: [width, height, depth] }: Projection): Rect {
   const corners = [0, width].flatMap((x) => [0, height].flatMap((y) => [0, depth].map((z) => at([x, y, z]))));
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+// The table of values hangs below the front edge.
+function tableBelow(projection: Projection, front: number, plots: readonly PlotView[], kit: Kit): PlacedTable | undefined {
+  const { at, size: [across] } = projection, { y, height } = boxOf(projection), [a] = at([0, 0, front]), [b] = at([across, 0, front]);
+  const plot: Rect = { x: Math.min(a, b), y: y + height, width: Math.abs(b - a), height: 0 };
+  const table = kit.chart.dataTable && layoutTable(kit.chart.dataTable, plots.filter((one) => !one.plot.horizontal), plot.width, kit);
+  return table && { table, plot, box: { x: plot.x - table.header, y: plot.y, width: table.header + plot.width, height: table.height } };
 }
 
 function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
@@ -106,7 +123,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   const projection = project(view, depth, area), { size: [width, height, back], eye, at } = projection;
 
   const edge = (from: Point3, to: Point3): number => { const [a, b] = [at(from), at(to)]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-  const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]), z: edge([0, 0, 0], [0, 0, back]) };
+  const lengths = { x: edge([0, 0, 0], [width, 0, 0]), y: edge([0, 0, 0], [0, height, 0]) };
   const scales = new Map(uses.map((use) => [use.axis.id, (surface && !use.x && surfaceScale(first, kit)) || scaleOf(use, use.vertical ? lengths.y : lengths.x, axisFont(use.axis, kit), kit)]));
   const spaces = new Map(plots.map((plot) => {
     const value = scales.get(plot.valueAxis!.id)!;
@@ -115,7 +132,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   const space = (plot: PlotView): Space => spaces.get(plot.plot.id)!, main = space(first);
 
   const far = eye[2] <= 0 ? back : 0, wall = eye[0] >= 0 ? 0 : width, floor = lying ? 0 : main.value.at(main.ground) * height;
-  const { depthAxis } = first;
+  const table = tableBelow(projection, back - far, plots, kit), { depthAxis } = first;
   const depthScale = depthAxis && isDeep(first) ? categoryScale(depthAxis, { count: rows.length, between: !surface, ...(depthAxis.tickEvery !== undefined && { every: depthAxis.tickEvery }) }) : undefined;
   const placeOf = (i: number): number => (depthScale ? depthScale.at(i) : surface ? i / deep : (i + 0.5) / deep) * back;
 
@@ -123,7 +140,7 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
     const { axis, vertical } = use, scale = scales.get(axis.id)!, other = uses.find((one) => one.vertical !== vertical);
     const line = crossing(axis, other && { ...other, scale: scales.get(other.axis.id)! }), low = other?.axis.reversed ? 1 : 0;
     const side = axis.labels === 'low' ? low : axis.labels === 'high' ? 1 - low : line, font = axisFont(axis, kit);
-    const labels = labelsOf(use, scale, vertical ? lengths.y : lengths.x, font, kit);
+    const labels = table && use.x && !vertical ? NO_LABELS : labelsOf(use, scale, vertical ? lengths.y : lengths.x, font, kit);
     if (vertical) { // the edges of the box that nothing is behind of
       const x = side < 0.5 ? 0 : width, z = x === wall ? back - far : far;
       return { axis, scale, labels, along: 1, from: [x, 0, z], to: [x, height, z] };
@@ -134,17 +151,23 @@ function cubeIn(area: Rect, plots: readonly PlotView[], kit: Kit): Cube {
   if (depthAxis && depthScale) {
     const font = axisFont(depthAxis, kit), names = seriesNames({ series: rows.map(({ plot }) => plot.series[0]!) }), x = width - wall;
     const labels = depthAxis.hidden || depthAxis.labels === 'none' ? NO_LABELS
-      : categoryLabels(depthAxis, depthScale, names, { vertical: true, length: lengths.z, font }, kit);
+      : categoryLabels(depthAxis, depthScale, names, { vertical: true, length: depthForLabels(at([x, floor, 0]), at([x, floor, back]), names, font, kit), font }, kit);
     axes.push({ axis: depthAxis, scale: depthScale, labels, along: 2, from: [x, floor, 0], to: [x, floor, back] });
   }
   return {
-    projection, far, wall, floor, axes, space, ...(depthScale && { depth: depthScale }),
+    projection, far, wall, floor, axes, space, ...(depthScale && { depth: depthScale }), ...(table && { table }),
     rows: rows.map(({ plot, gap }, i): Row => {
       const middle = isDeep(plot) ? placeOf(i) : back / 2, half = surface ? 0 : back / (isDeep(plot) ? deep : 1) / (1 + gap) / 2;
       return { plot, from: middle - half, to: middle + half };
     }),
     lift: ([x, y], z) => at([x, height - y, z]),
   };
+}
+
+// The names of series stand beside an edge that may lie flat: how high it would be if they stood on top of each other.
+function depthForLabels([x1, y1]: Point, [x2, y2]: Point, { data }: Categories, font: CharacterProps, { environment }: Kit): number {
+  const widest = Math.max(1, ...(data?.values ?? []).map((name) => textWidth(String(name), font, environment)));
+  return Math.max(Math.abs(y1 - y2), (Math.abs(x1 - x2) * lineHeight(font, environment)) / widest);
 }
 
 function labelsOf(use: AxisUse, scale: Scale, length: number, font: CharacterProps, kit: Kit): AxisLabels {
@@ -216,10 +239,10 @@ export function drawCubeAxes(cube: Cube, kit: Kit): Placed[] {
     }
     // Titles go on the far side of the labels.
     const line: Rect = { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]), height: Math.abs(a[1] - b[1]) };
-    const reach = written.reduce((bounds, { box }) => union(bounds, box), line);
+    const reach = written.reduce((bounds, { box }) => union(bounds, box), cube.table && along === 0 ? union(line, cube.table.box) : line);
     const upright = along === 1, half: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const titled = (title: ChartTitle | undefined, words: string, element: 'axisTitle' | 'axisUnits', near: Rect): Placed[] => {
-      const found = title && titleBox(title, words, axisTitleFont(kit), (upright ? kit.height : kit.width) * 0.8, upright ? -90 : 0, kit);
+      const found = title && titleBox(title, words, axisTitleFont(kit), titleRoom(title, upright, kit), upright ? -90 : 0, kit);
       if (!found) return [];
       const { width, height } = found.label, left = out[0] < 0, [x, y] = along === 0 ? [half[0] - width / 2, near.y + near.height + TITLE_GAP]
         : [left ? near.x - TITLE_GAP - width : near.x + near.width + TITLE_GAP, half[1] - height / 2];

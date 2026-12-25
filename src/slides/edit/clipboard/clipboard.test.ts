@@ -1,23 +1,24 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { expect, test } from 'vitest';
-import { loadPresets } from '../../core/drawing/geometry/presets.ts';
-import { picture, table, textBox } from '../../core/drawing/edit/index.ts';
-import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
-import { toBase64 } from '../../core/base64.ts';
-import { applyAll, type Edit } from '../../core/document/op.ts';
-import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import { decodePng, encodePng } from '../../core/image/png.ts';
-import type { NewCanvas } from '../../core/paint/canvas/layer.ts';
-import { caret, select } from '../../core/text/edit/index.ts';
-import { isParagraph, paragraph, plainText, richText, run, type RichText } from '../../core/text/text.ts';
-import { createPresentation } from '../create.ts';
-import type { SlideEnvironment } from '../layout/index.ts';
-import type { Presentation } from '../model.ts';
-import { copyDrawings, copySlides } from './clip.ts';
-import { selectSlides } from './context.ts';
+import { loadPresets } from '../../../core/drawing/geometry/presets.ts';
+import { picture, table, textBox } from '../../../core/drawing/edit/index.ts';
+import type { Drawing, Shape, TableFrame } from '../../../core/drawing/model.ts';
+import { toBase64 } from '../../../core/base64.ts';
+import { applyAll, type Edit } from '../../../core/document/op.ts';
+import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
+import { decodePng, encodePng } from '../../../core/image/png.ts';
+import type { NewCanvas } from '../../../core/paint/canvas/layer.ts';
+import { caret, select } from '../../../core/text/edit/index.ts';
+import { isParagraph, paragraph, plainText, richText, run, type RichText } from '../../../core/text/text.ts';
+import { createPresentation } from '../../create.ts';
+import type { SlideEnvironment } from '../../layout/index.ts';
+import type { Presentation } from '../../model.ts';
+import { copyDrawings, copySlides } from '../clip.ts';
+import { selectSlides } from '../context.ts';
 import { piecesOfHtml, textOfHtml } from './html-in.ts';
 import { clipHtml, clipPages, clipSvg, pagePng } from './html-out.ts';
-import { copyText, pasteHtml, pasteIntoText, pasteText } from './paste-in.ts';
+import { copyText, pasteIntoText, pasteText } from '../paste-in.ts';
+import { pasteHtml, pasteHtmlIntoText } from './paste-html.ts';
 
 const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
 const blank = createPresentation(), after = <D>(document: D, { ops }: Pick<Edit<unknown>, 'ops'>): D => applyAll(document, ops);
@@ -78,8 +79,8 @@ test('text and pages become shapes on a slide', () => {
 
 test('text goes into a text, a line into the line', () => {
   const document = on('Blank', box('2', 'one two')), path = [...list, 0, 'text'], says = (edit: Edit<unknown>) => read((after(document, edit).slides[0]!.shapes[0] as Shape).text!);
-  expect(says(pasteIntoText(document, select(path, 0, 3), { html: '<p>a <b>b</b></p>' }))).toBe('a <b> two');
-  expect(says(pasteIntoText(document, caret(path, 7), { html: '<ul><li>a<li>b</ul>' }))).toBe('one twoa\n* b\n');
+  expect(says(pasteHtmlIntoText(document, select(path, 0, 3), '<p>a <b>b</b></p>'))).toBe('a <b> two');
+  expect(says(pasteHtmlIntoText(document, caret(path, 7), '<ul><li>a<li>b</ul>'))).toBe('one twoa\n* b\n');
   expect(says(pasteIntoText(document, caret(path, 3), { text: '\r\nx' }))).toBe('one\nx two');
   expect(says(pasteIntoText(document, caret(path, 0), { fragment: copyText(document, select(path, 0, 4)) }))).toBe('one one two');
   expect(copyText(document, select(path, 0, 3), true).blocks[0]).toMatchObject({ content: [{ text: 'one', props: { size: 18, font: { latin: 'Aptos' }, color: { rgb: '000000' } } }] });

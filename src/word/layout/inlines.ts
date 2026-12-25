@@ -18,6 +18,7 @@ export interface InlineContext {
   readonly fieldCodes: boolean;
   style(props: CharacterProps): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
+  readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined; // what fields that number say, by where they start in its content
   readonly indents: number;                // what they take off the width of the column
 }
 
@@ -30,7 +31,8 @@ export interface BuiltInlines {
   readonly depends: Dependence;
 }
 
-export const isShown = ({ inserted, deleted, movedFrom, movedTo }: CharacterProps, markup: Markup): boolean =>
+type Changes = Pick<CharacterProps, 'inserted' | 'deleted' | 'movedFrom' | 'movedTo'>;
+export const isShown = ({ inserted, deleted, movedFrom, movedTo }: Changes, markup: Markup): boolean =>
   markup === 'all' || (markup === 'original' ? !(inserted ?? movedTo) : !(deleted ?? movedFrom));
 export const isChanged = ({ inserted, deleted, movedFrom, movedTo, formatChange }: CharacterProps): boolean => (inserted ?? deleted ?? movedFrom ?? movedTo ?? formatChange) !== undefined;
 
@@ -41,7 +43,10 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
   const { markup } = context;
 
   for (const [index, { content, mark }] of paragraphs.entries()) {
+    const numbers = context.numbers?.(index);
+    let place = -1;
     for (const inline of content) {
+      place++;
       const { props } = inline, { style: plain, hidden: unseen } = context.style(props);
       const style = markup === 'all' && isChanged(props) ? markedStyle(plain, props) : plain;
       const hidden = unseen || !isShown(props, markup) || covered > 0;
@@ -51,7 +56,7 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       }
       const embed = inline.embed as WordEmbed;
       if (embed.type === 'fieldStart') {
-        const shown = hidden ? undefined : fieldText(embed, context, facts);
+        const shown = hidden ? undefined : fieldText(embed, context, facts, numbers?.get(place));
         open.push(shown?.replaces === true);
         if (shown?.replaces) covered++;
         if (shown?.depends && RANK[shown.depends] > RANK[depends]) depends = shown.depends;
@@ -101,9 +106,10 @@ interface FieldText {
   readonly depends?: Dependence;
 }
 
-function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts): FieldText | undefined {
+function fieldText(field: FieldStart, context: InlineContext, facts: PageFacts, number: string | undefined): FieldText | undefined {
   if (context.fieldCodes) return { text: `{ ${field.instruction.trim()} }`, replaces: true };
   if (field.form && field.form.type !== 'text') return { text: formText(field.form), replaces: true };
+  if (number !== undefined) return { text: number, replaces: true };
   const depends = PAGED[fieldName(field.instruction)];
   if (!depends || (depends === 'text' && !facts.styled)) return undefined;
   const text = pageField(field.instruction, facts);

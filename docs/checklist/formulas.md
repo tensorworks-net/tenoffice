@@ -1,0 +1,88 @@
+# Formulas and calculation
+
+ECMA-376 part 1, 18.17, OpenFormula 1.3 and what Excel does beyond them. `sheets/formula/`. `test/formulas.corpus.ts` calculates the spreadsheets of the corpus again
+and compares with the results that Excel or LibreOffice left in them.
+
+## Reading and printing (`tokens.ts`, `parse.ts`, `print.ts`, `ast.ts`)
+
+- [x] Operators with their precedence: `-2^2` is 4, `2^3^2` goes from left to right, percent, intersection by a space, unions, ranges between expressions (`INDEX(…):B5`)
+- [x] Cells, whole rows and columns, other sheets, several sheets (`Jan:Dec!A1`), other workbooks, names, errors, arrays, arguments left out
+- [x] Tables: `Table1[[#Totals],[Price]]`, `[@Price]`, columns from one to another, signs behind `'`
+- [x] `@` and `#`, LET, LAMBDA, calling what an expression gives (`LAMBDA(x,x+1)(2)`)
+- [x] A formula that is read and printed is the same to the letter, white space included. What is wrong is said with its place (`FormulaError`)
+- [x] `_xlfn.`, `_xlws.` and `_xlpm.` in front of names are understood. Files are read without them, by the reader
+- [x] R1C1, in INDIRECT and ADDRESS
+- [ ] Formulas typed in another language: function names, separators and decimal commas are Excel's English ones
+
+## OpenFormula (`openformula.ts`)
+
+- [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
+- [x] Table references, which it does not have, are written as the places they are now
+- [-] `AND` and `OR` written between two values, as old StarOffice files have them: `#NAME?`
+
+## Values (`values.ts`, `coerce.ts`, `input.ts`)
+
+- [x] Text to numbers as Excel does it: percent, currency, thousands, fractions, dates and times. Not in ranges, where only numbers count
+- [x] Order of values of different kinds, text without regard to case, numbers by their first 15 digits (`0.1+0.2=0.3`)
+- [x] A last addition that leaves next to nothing gives 0, in `+`, `-` and SUM
+- [x] Errors go through, the first one counting. Those that came later: `#SPILL!`, `#CALC!`, `#BLOCKED!`
+- [x] Dates from 1900, with its 29 February, and from 1904
+- [~] Dates in text are read in the American order, whatever language the workbook has
+- [-] "Transition formula evaluation" of Lotus 1-2-3 (text counts as 0, a blank is equal to a space). Files that ask for it get Excel's usual results
+
+## Compiling (`compile.ts`, `signature.ts`, `key.ts`)
+
+- [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
+- [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
+- [x] Formulas filled down share one program
+- [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
+- [x] Recursion with LAMBDA; too deep gives `#NUM!`
+- [x] Other workbooks: the values that the file has of them
+- [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` as soon as they are calculated again. Until then the result in the file is shown
+
+## Calculating (`calculation.ts`, `formulas.ts`, `graph.ts`, `schedule.ts`)
+
+- [x] What the file has is shown until something changes that a formula depends on. `fullOnLoad` calculates everything
+- [x] An edit calculates what it reaches, in order. A range is one node of the graph, however many cells it has
+- [x] Branches that are not taken, OFFSET, INDIRECT and ranges found while calculating
+- [x] Spilling: `#SPILL!` where something is in the way, and its end when that goes; what spills because of a spill
+- [~] If two formulas want the same cells, the one calculated first has them. Excel's order can be another
+- [x] Circles: 0, and known in `circular`; or calculated again and again if the workbook says so (`maxIterations`, `maxChange`)
+- [~] Circles that do not settle depend on the order in a round, which is by rows here. Excel's may give another number
+- [x] What-if tables with one and two inputs, MULTIPLE.OPERATIONS
+- [x] Volatile functions with every edit; those that count hidden rows when rows are hidden or shown
+- [x] Precision as displayed, also with formats from named styles
+- [x] Work in slices of some milliseconds, values from before meanwhile. No DOM and no timers of its own: it runs in a worker
+- [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
+- [x] 100,000 formulas are calculated again in 0.03 to 0.7 seconds, 1 second for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
+- [ ] More than one worker for one workbook
+
+## Functions (`functions/`, `numeric/`)
+
+576 of them: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
+
+- [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
+- [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY
+- [x] LAMBDA and what goes with it: MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY. Functions without parentheses count as one (`BYROW(A1:B2,SUM)`)
+- [x] Distributions and their inverses to about 12 digits, where Excel has fewer digits as well
+- [~] GAMMALN beside 1 and 2, where it is 0: right to 16 decimals, not to 12 digits
+- [x] Regressions with several columns, with or without a constant, columns that depend on others
+- [~] For columns that almost depend on others the noise in the last digits is not the same as Excel's
+- [x] Payments, rates, depreciation, bonds and coupons in all five ways of counting days
+- [~] FORECAST.ETS and the like: start values and weights are found in another way than Excel's, results can differ in the third digit
+- [~] GETPIVOTDATA reads what the pivot table shows in its cells. What it does not show, or shows in groups, is `#REF!`
+- [x] TEXT with all number formats, TEXTSPLIT, REGEXTEST, REGEXEXTRACT, REGEXREPLACE
+- [~] Regular expressions are JavaScript's, not PCRE2: possessive quantifiers and recursion are missing. A bad pattern can take long
+- [-] Regular expressions in criteria, which LibreOffice allows if a document says so
+- [~] CELL("filename") has the title of the document, INFO says what Excel for Windows would
+- [-] PHONETIC gives the text itself: the reading is not among the values
+- [-] WEBSERVICE, STOCKHISTORY, IMAGE, TRANSLATE, COPILOT, FILTERXML, CALL: `#BLOCKED!`. CUBE functions, RTD, DDE, SQL.REQUEST: `#N/A`. Nothing here asks the outside world
+
+## For editors (`index.ts`, `typing.ts`, `several.ts`, `metadata/`)
+
+- [x] `evaluate` for a formula in no cell: conditional formats, validations, names. Its places move with the cell
+- [x] What a cell uses and what uses it (`precedents`, `dependents`), cells that a formula fills (`filled`), cells that changed (`takeChanges`)
+- [x] In a half-typed formula: the function and argument at the cursor, what a name could go on with (functions, names, tables, columns), the places to be colored
+- [x] Whether a formula that was typed gives several values, and has to be marked as one that spills
+- [x] Names, arguments and a few words about each function, without loading the functions. English only
+- [ ] Following a calculation step by step

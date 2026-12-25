@@ -227,7 +227,15 @@ export const functions: Functions = {
     const cut = Math.floor((list.length * share) / 2 + 1e-12);
     return series.mean(series.ascending(list).slice(cut, list.length - cut));
   }),
-  FREQUENCY: fn([arrayNumbers, arrayNumbers], (list, limits) => {
+  FREQUENCY: fn([arrayNumbers, matrix], (list, given) => {
+    const limits: number[] = [];
+    for (let row = 0; row < given.rows; row++) {
+      for (let column = 0; column < given.columns; column++) {
+        const limit = given.at(row, column) ?? 0; // empty cells are limits of 0, while text is none
+        if (isError(limit)) return limit;
+        if (typeof limit === 'number') limits.push(limit);
+      }
+    }
     const bins = series.ascending(limits);
     const counts = new Array<number>(bins.length + 1).fill(0);
     let bin = 0;

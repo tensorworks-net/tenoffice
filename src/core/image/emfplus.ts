@@ -8,7 +8,7 @@ import { EVERYTHING, exclude, intersect, intersectAll, isNothing, NOTHING, remai
 import { isEmf, readEmfHeader } from './emf-header.ts';
 import { playEmf } from './emf.ts';
 import { brushPaint } from './emfplus-brush.ts';
-import { lineEnds } from './emfplus-caps.ts';
+import { commandsInCaps, lineEnds } from './emfplus-caps.ts';
 import {
   color, matrix, pointF, points, polygon, readObject, rectanglePath, rectF, utf16,
   type Point, type PlusBrush, type PlusImage, type PlusObject, type PlusPen, type PlusRegion, type RectF,
@@ -16,7 +16,7 @@ import {
 import { drawDriverString, drawString } from './emfplus-text.ts';
 import type { Target } from './gdi.ts';
 import { Reader } from './reader.ts';
-import { UNIT } from './recorder.ts';
+import { UNIT, type Picture, type Recorder } from './recorder.ts';
 import { readWmfHeader } from './wmf-header.ts';
 import { playWmf } from './wmf.ts';
 
@@ -39,8 +39,10 @@ export class PlusPlayer {
   state: State;
   readonly #objects = new Map<number, PlusObject>();
   readonly #saved = new Map<number, State>();
+  readonly #played = new WeakMap<PlusImage, Picture>(); // the metafiles in this one
   #dpi: Point = [96, 96];
   #parts: Uint8Array[] = [];               // of an object that is spread over records
+  #collected = 0;                          // their length
 
   constructor(target: Target) {
     this.target = target;
@@ -68,11 +70,13 @@ export class PlusPlayer {
   #define(flags: number, reader: Reader): void {
     if (flags & CONTINUES) {
       const total = reader.u32();
+      this.#collected += reader.left;
       this.#parts.push(reader.bytes(reader.left));
-      if (this.#parts.reduce((length, part) => length + part.length, 0) < total) return;
+      if (this.#collected < total) return;
     } else if (this.#parts.length) this.#parts.push(reader.bytes(reader.left));
     const whole = this.#parts.length ? new Reader(concat(this.#parts)) : reader;
     this.#parts = [];
+    this.#collected = 0;
     this.#objects.delete(flags & 255);
     const object = readObject((flags >> 8) & 127, whole);
     if (object) this.#objects.set(flags & 255, object);
@@ -128,7 +132,7 @@ export class PlusPlayer {
   }
 
   clipTo(mode: number, region: PlusRegion): void {
-    this.state.clip = combine(mode, this.state.clip, clipOf(region, this.matrix));
+    this.state.clip = combine(mode, this.state.clip, clipOf(region, this.matrix, this.target.recorder), this.target.recorder);
   }
 
   // ---- drawing, in world units ----
@@ -139,26 +143,28 @@ export class PlusPlayer {
 
   fill(path: PathData, brush: PlusBrush, rule: ClipPath['rule'] = 'evenodd'): void {
     if (!path.length) return;
+    this.target.recorder.spendPath(path.length);
     const shape = transformPath(path, this.matrix), fill = brushPaint(brush, this.matrix, shape, this.target.recorder);
     if (fill) this.target.recorder.add({ type: 'path', path: shape, fill, rule }, this.clip);
   }
 
   fillRegion(region: PlusRegion, brush: PlusBrush): void {
     const { width, height, recorder } = this.target;
-    const parts = clipOf(region, this.matrix), shape = parts.at(-1) ?? { path: rectanglePath([0, 0, width, height]), rule: 'nonzero' as const };
+    const parts = clipOf(region, this.matrix, recorder), shape = parts.at(-1) ?? { path: rectanglePath([0, 0, width, height]), rule: 'nonzero' as const };
     const fill = !isNothing(parts) && brushPaint(brush, this.matrix, shape.path, recorder);
     if (fill) recorder.add({ type: 'path', ...shape, fill }, [...this.clip, ...parts.slice(0, -1)]);
   }
 
   draw(path: PathData, pen: PlusPen): void {
     if (!path.length) return;
+    const { recorder } = this.target;
+    recorder.spendPath(path.length + (pen.dash?.length ?? 0) + commandsInCaps(pen) * path.filter(([kind]) => kind === 'M').length);
     const matrix = this.matrix, [a, b, c, d] = pen.unit === 0 ? matrix : this.state.base;
     const scale = Math.sqrt(Math.abs(a * d - b * c)), [across, , , down] = this.target.device, exact = pen.width * this.unit(pen.unit) * scale;
     const width = exact < 0.99 * Math.sqrt(Math.abs(across * down)) ? 0 : exact; // thinner than a pixel: one wide, at any size
-    const shape = transformPath(path, matrix), paint = brushPaint(pen.brush, matrix, shape, this.target.recorder);
+    const shape = transformPath(path, matrix), paint = brushPaint(pen.brush, matrix, shape, recorder);
     if (!paint) return;
     const { path: line, ends } = lineEnds(shape, pen, width || 0.75 * scale);
-    const { recorder } = this.target;
     recorder.add({ type: 'path', path: line, stroke: strokeOf(pen, paint, width) }, this.clip);
     for (const { path, filled } of ends) recorder.add({ type: 'path', path, ...(filled ? { fill: paint } : { stroke: { paint, width, join: 'miter' } }) }, this.clip);
   }
@@ -173,7 +179,8 @@ export class PlusPlayer {
     const off = Math.abs(crop.x) + Math.abs(crop.y) + Math.abs(crop.width - 1) + Math.abs(crop.height - 1), whole = off < (image.type === 'image' ? 0.001 : 0.05);
     if (image.type === 'image') return recorder.image(image.picture, place, this.clip, whole ? {} : { crop });
     if (depth === MOST_DEPTH) return;      // a picture in a picture in a picture…
-    const picture = (isEmf(image.data) ? playEmf : playWmf)(image.data, fonts, depth + 1), { x, y, width, height } = whole ? UNIT : crop;
+    const picture = this.#played.get(image) ?? (isEmf(image.data) ? playEmf : playWmf)(image.data, fonts, depth + 1), { x, y, width, height } = whole ? UNIT : crop;
+    this.#played.set(image, picture);
     recorder.include(picture, multiply(place, [1 / width / picture.width, 0, 0, 1 / height / picture.height, -x / width, -y / height]), this.clip, whole ? UNIT : crop);
   }
 }
@@ -205,22 +212,24 @@ function strokeOf(pen: PlusPen, paint: Paint, width: number): Stroke {
 
 // ---- clipping ----
 
-function combine(mode: number, clip: Clip, added: Clip): Clip {
+function combine(mode: number, clip: Clip, added: Clip, recorder: Recorder): Clip {
   const REPLACE = 0, INTERSECT = 1, UNION = 2, XOR = 3, EXCLUDE = 4;
   if (mode === REPLACE) return added;
   if (mode === INTERSECT) return intersectAll(clip, added);
+  recorder.spendPath([...clip, ...added].reduce((sum, { path }) => sum + path.length, 0));
   const [first] = added;                   // regions within regions are more than one can be exact about
   if (!first) return mode === UNION ? EVERYTHING : mode === EXCLUDE ? NOTHING : clip;
   if (mode === UNION) return clip.length ? union(clip, first) : EVERYTHING;
   return mode === XOR ? symmetricDifference(clip, first) : mode === EXCLUDE ? exclude(clip, first) : remainder(clip, first);
 }
 
-export function clipOf(region: PlusRegion, matrix: Matrix): Clip {
+export function clipOf(region: PlusRegion, matrix: Matrix, recorder: Recorder): Clip {
+  if (region.type === 'inside') recorder.spendPath(region.path.length);
   switch (region.type) {
     case 'everything': return EVERYTHING;
     case 'nothing': return NOTHING;
     case 'inside': return intersect(EVERYTHING, { path: transformPath(region.path, matrix), rule: 'evenodd' });
-    case 'combined': return combine(region.mode, clipOf(region.left, matrix), clipOf(region.right, matrix));
+    case 'combined': return combine(region.mode, clipOf(region.left, matrix, recorder), clipOf(region.right, matrix, recorder), recorder);
   }
 }
 

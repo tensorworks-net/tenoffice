@@ -1,5 +1,5 @@
 // How the results of fields are written: numbers by \# and dates by \@ pictures, and either or text by \* (§17.16.4).
-import { formatNumber } from '../resolve/index.ts';
+import { formatNumber } from '../resolve/number-format.ts';
 import type { Instruction } from './instruction.ts';
 
 export interface Locale {

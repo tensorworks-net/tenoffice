@@ -66,7 +66,7 @@ export function valueRange({ plots, x }: AxisUse): Range | undefined {
       const floating = !x && isFloating(plot.plot);
       for (const { at, from, to } of view.points) { yield x ? at : to; if (floating) yield from; }
       if (sizes) { // bubbles are larger than their middle
-        const room = (sizes.max - sizes.min || Math.abs(sizes.max) || 1) / 10;
+        const room = (sizes.max - sizes.min) / 10;
         yield sizes.max + room;
         if (sizes.min < 0) yield sizes.min - room;
       }

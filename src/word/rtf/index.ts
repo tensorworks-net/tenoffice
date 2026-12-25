@@ -6,7 +6,7 @@ import type { WordDocument } from '../model.ts';
 export const rtf: Format<WordDocument> = {
   id: 'rtf', extensions: ['rtf'], type: 'application/rtf',
   read: async (data, options) => (await import('./read.ts')).read(data, options),
-  write: async (document) => (await import('./write.ts')).write(document),
+  write: async (document, options) => (await import('./write.ts')).write(document, options),
 };
 
 // A piece of a document for the clipboard, whose styles, lists, comments and media are those of `document`.

@@ -97,9 +97,11 @@ export function roomForLabels(shown: readonly SeriesView[], room: number, kit: K
 interface PlacedLabel {
   readonly slice: Slice;
   readonly found: PointLabel;
+  readonly outside: boolean;
+  readonly angle: number;                  // where the middle of its slice is
   x: number;
   y: number;
-  readonly outside: boolean;
+  turned: number;                          // how far it went from there, in degrees
 }
 
 export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
@@ -111,20 +113,26 @@ export function sliceLabels(slices: readonly Slice[], kit: Kit): Item[] {
     const fits = isInside(slice, label.width * 0.8, label.height * 0.7);
     const wanted = ring ? 'center' : (look.position ?? 'bestFit') === 'bestFit' ? (fits ? 'insideEnd' : 'outsideEnd') : look.position;
     if (wanted === 'outsideEnd') {
-      const [x, y] = onSlice(slice, slice.outer + 1, angle), [dx, dy] = onCircle([0, 0], 1, angle);
-      placed.push({ slice, found, x: x + ((dx - 1) * label.width) / 2, y: y + ((dy - 1) * label.height) / 2, outside: true });
+      const [x, y] = beyond(slice, label, angle);
+      placed.push({ slice, found, outside: true, angle, x, y, turned: 0 });
       continue;
     }
     const middle = ring ? (slice.inner + slice.outer) / 2 : wanted === 'center' ? slice.outer / 2 : slice.outer - reachOf(label, angle);
     const [x, y] = onSlice(slice, Math.max(middle, slice.outer * 0.3), angle);
-    placed.push({ slice, found, x: x - label.width / 2, y: y - label.height / 2, outside: false });
+    placed.push({ slice, found, outside: false, angle, x: x - label.width / 2, y: y - label.height / 2, turned: 0 });
   }
-  spread(placed.filter(({ outside, found }) => outside && !found.look.layout), kit);
-  return placed.flatMap(({ slice, found, x, y, outside }) => {
-    const edge = onSlice(slice, slice.outer, (slice.from + slice.to) / 2), leader = labelsOf(slice.view)?.leaderLines;
+  spread(placed.filter(({ outside, found: { look } }) => outside && !look.layout && (look.position ?? 'bestFit') === 'bestFit'), kit);
+  return placed.flatMap(({ slice, found, x, y, outside, angle }) => {
+    const edge = onSlice(slice, slice.outer, angle), leader = labelsOf(slice.view)?.leaderLines;
     const usual = found.look.layout || !outside || leader === false ? [] : leaderLine({ x, y, width: found.label.width, height: found.label.height }, edge, leader ?? {}, kit);
     return [...usual, ...paintLabel(found, [x, y], slice, (box) => (isOver(slice, box) ? undefined : edge), kit)];
   });
+}
+
+// Where a label is that touches the pie from outside.
+function beyond(slice: Slice, { width, height }: PointLabel['label'], angle: number): Point {
+  const [x, y] = onSlice(slice, slice.outer + 1, angle), [dx, dy] = onCircle([0, 0], 1, angle);
+  return [x + ((dx - 1) * width) / 2, y + ((dy - 1) * height) / 2];
 }
 
 // Whether the middle of a label is on the pie.
@@ -144,24 +152,29 @@ function isInside({ outer, from, to }: Slice, width: number, height: number): bo
   return middle > 0 && 2 * middle * Math.tan(Math.min(half, 1.5)) >= Math.min(Math.hypot(width, height), Math.max(width, height) * 1.1);
 }
 
-// Labels outside that lie over one another move apart, up and down, on each side of the pie for itself.
+const STEP = 1, FARTHEST = 60, ROUNDS = 120;  // degrees
+
+// Labels that may be where they fit best move along the rim until none lies on the next ones.
 function spread(labels: readonly PlacedLabel[], kit: Kit): void {
-  for (const side of [labels.filter((one) => isRight(one)), labels.filter((one) => !isRight(one))]) {
-    const sorted = side.toSorted((a, b) => a.y - b.y);
-    for (let round = 0; round < 20; round++) {
-      let moved = false;
-      for (let i = 1; i < sorted.length; i++) {
-        const a = sorted[i - 1]!, b = sorted[i]!, over = a.y + a.found.label.height * 0.8 - b.y;
-        if (over <= 0.01 || a.x + a.found.label.width < b.x || b.x + b.found.label.width < a.x) continue;
-        a.y = Math.max(a.y - over / 2, 0);
-        b.y = Math.min(b.y + over / 2, kit.height - b.found.label.height);
-        moved = true;
-      }
-      if (!moved) break;
-    }
+  const turn = (one: PlacedLabel, by: number): void => {
+    const { label } = one.found;
+    one.turned = Math.min(Math.max(one.turned + by, -FARTHEST), FARTHEST);
+    const [x, y] = beyond(one.slice, label, one.angle + one.turned);
+    one.x = Math.max(Math.min(x, kit.width - label.width), 0);
+    one.y = Math.max(Math.min(y, kit.height - label.height), 0);
+  };
+  const pairs = labels.flatMap((one, i) => [1, 2].filter((next) => next < labels.length - (next === 1 ? 0 : 1)).map((next) => [one, labels[(i + next) % labels.length]!] as const));
+  for (let round = 0; round < ROUNDS; round++) {
+    const crowded = pairs.filter(([a, b]) => touch(a, b));
+    if (!crowded.length) break;
+    for (const [a, b] of crowded) { turn(a, -STEP); turn(b, STEP); }
   }
 }
-const isRight = ({ slice }: PlacedLabel): boolean => Math.sin(radians((slice.from + slice.to) / 2)) >= 0;
+
+const touch = (a: PlacedLabel, b: PlacedLabel): boolean => {
+  const { width, height } = a.found.label, other = b.found.label;
+  return a.x < b.x + other.width && b.x < a.x + width && a.y < b.y + other.height * 0.9 && b.y < a.y + height * 0.9;
+};
 
 // ---- a pie with some of its slices taken apart ----
 
@@ -179,9 +192,11 @@ export function secondPoints({ splitBy = 'auto', splitAt, splitPoints = [] }: Pl
   }
 }
 
-function drawOfPie(plot: PlotView, area: Rect, kit: Kit): Item[] {
+function drawOfPie(plot: PlotView, room: Rect, kit: Kit): Item[] {
   const [view] = plot.series;
   if (!view) return [];
+  const outside = roomForLabels([view], Math.min(room.width, room.height) / 2, kit);
+  const area: Rect = { x: room.x + outside, y: room.y + outside, width: room.width - 2 * outside, height: room.height - 2 * outside };
   const { gapWidth = 100, secondSize = 75, second: kind = 'pie', seriesLines } = plot.plot;
   const taken = secondPoints(plot.plot, view.points), first = view.points.filter((point) => !taken.includes(point));
   const scale = Math.min(Math.max(secondSize, 5), 200) / 100;
@@ -209,8 +224,8 @@ function drawOfPie(plot: PlotView, area: Rect, kit: Kit): Item[] {
       items.push(...draw(kit, rectPath(box), fillLook(view, point.index, kit), { box, source: { element: 'series', series: view.index, point: point.index } }));
       const found = pointLabel(view, point, kit, share);
       if (found) {
-        const outside = found.look.position === 'outsideEnd';
-        labels.push(...paintLabel(found, [outside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2], { view, point }, () => [x + small, box.y + box.height / 2], kit));
+        const beside = found.look.position === 'outsideEnd';
+        labels.push(...paintLabel(found, [beside ? x + small + 2 : x + (small - found.label.width) / 2, box.y + (box.height - found.label.height) / 2], { view, point }, () => [x + small, box.y + box.height / 2], kit));
       }
     }
   }

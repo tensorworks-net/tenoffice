@@ -1,7 +1,7 @@
 // Collects the pictures inside the corpus's documents that browsers cannot show, once each, and has LibreOffice draw
 // them, for images.corpus.ts to compare with. Goes on where it stopped.
 //
-//   ./dev long node test/images.reference.ts
+//   ./dev long node test/images.reference.ts [parts of paths] [--every=N] [--render]
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -43,7 +43,10 @@ async function* picturesIn(file: string): AsyncGenerator<[name: string, data: Ui
 async function collect(): Promise<void> {
   const seen = new Set(globSync('media/*/*', { cwd: root }).map((file) => /([0-9a-f]{12})\.\w+$/.exec(file)?.[1]));
   const origins = join(root, 'origin.json'), origin: Record<string, string> = existsSync(origins) ? JSON.parse(readFileSync(origins, 'utf8')) : {};
-  for (const file of globSync('**/*.{docx,docm,dotx,xlsx,xlsm,pptx,pptm,potx,ppsx,odt,ods,odp,odg,ott,otp,ots,doc,ppt,xls,rtf}', { cwd: corpus })) {
+  const every = Number(process.argv.find((argument) => argument.startsWith('--every='))?.slice(8) ?? 1), parts = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
+  const files = globSync('**/*.{docx,docm,dotx,xlsx,xlsm,pptx,pptm,potx,ppsx,odt,ods,odp,odg,ott,otp,ots,doc,ppt,xls,rtf}', { cwd: corpus }).filter((file) => !parts.length || parts.some((part) => file.includes(part)));
+  for (const [i, file] of files.entries()) {
+    if (i % every) continue;
     try {
       for await (const [name, data] of picturesIn(file)) {
         const extension = EXTENSIONS[sniff(data)?.type ?? ''], hash = createHash('sha1').update(data).digest('hex').slice(0, 12);

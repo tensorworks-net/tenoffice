@@ -364,7 +364,7 @@ export interface Axis extends ChartLook, TextLook {
   readonly labelOffset?: number;                    // percent of the usual distance
   readonly labelEvery?: number;                     // Absent: as many as fit
   readonly tickEvery?: number;
-  readonly singleLevel?: boolean;                   // do not show the outer levels of the categories
+  readonly singleLevel?: boolean;                   // the outer levels of the categories in front of the names, not as groups below them
   readonly baseTimeUnit?: TimeUnit;
   readonly majorTimeUnit?: TimeUnit;
   readonly minorTimeUnit?: TimeUnit;

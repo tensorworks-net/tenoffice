@@ -36,6 +36,16 @@ export function fitShape(shape: Shape, sheet: Sheet, environment: SlideEnvironme
   return grownFrame(resolved, environmentOf(shape, sheet, environment)) ?? resolved.frame ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
+// Both for `settled` and `fitEverything` of slides/edit, which do not bring layout along by themselves.
+export interface Fitting {
+  readonly presets?: SlideEnvironment['presets'];
+  readonly text: (shape: Shape, sheet: Sheet) => Fit;
+  readonly shape: (shape: Shape, sheet: Sheet) => Frame;
+}
+export const fitting = (environment: SlideEnvironment): Fitting => ({
+  ...(environment.presets && { presets: environment.presets }), text: (shape, sheet) => fitText(shape, sheet, environment), shape: (shape, sheet) => fitShape(shape, sheet, environment),
+});
+
 // ---- where a text is on the slide ----
 
 // A text by what holds it: a shape, or the cell of a table. `groups` are those the drawing is in, from the outermost.

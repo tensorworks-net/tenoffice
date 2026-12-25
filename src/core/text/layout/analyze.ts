@@ -70,7 +70,8 @@ const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
 // that open, there is an empty half too much.
 const CLOSES = /[、。，．」』）〕］｝〉》】〗〙〛]/, OPENS = /[「『（〔［｛〈《【〖〘〚]/;
 const HALF = 0.5;
-const STACKED = 0.2;                       // of the size: what stacked letters on slides have around them, beside and below each other
+// of the size: what stacked letters on slides have around them, beside and below each other
+const STACKED = 0.2;
 // Lines on slides go by the size of the font, these by its own height (from the sizes of text boxes that PowerPoint fitted).
 const loosened = ({ ascent, descent, size: _, ...metrics }: FontMetrics, size: number): FontMetrics =>
   ({ ...metrics, ascent: ascent + (STACKED / 2) * size, descent: descent + (STACKED / 2) * size, lineGap: 0 });
@@ -274,7 +275,8 @@ class Analyzer {
     this.items.push({
       kind, start, end, inline, style, level, font, options, eastAsian: role === 'eastAsian',
       upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian')),
-      metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides' ? loosened(metrics, font.size) : metrics,
+      metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
+        ? loosened(metrics, font.size) : metrics,
       ...(shows !== undefined && { shows }),
     });
   }
@@ -332,9 +334,8 @@ class Analyzer {
     if (a > '\u02ff' || b > '\u02ff') return 0;                // East Asian text and marks: no pairs, and many edges
     let kern = pairs.get(pair);
     if (kern === undefined) {
-      const { fonts } = this;
-      kern = (fonts.width(pair, font, options) - fonts.width(a, font, options) - fonts.width(b, font, options)) * (style.scale
-        ?? 1);
+      const { fonts } = this, apart = fonts.width(a, font, options) + fonts.width(b, font, options);
+      kern = (fonts.width(pair, font, options) - apart) * (style.scale ?? 1);
       if (Math.abs(kern) < 1e-6) kern = 0;
       pairs.set(pair, kern);
     }

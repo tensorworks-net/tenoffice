@@ -20,7 +20,7 @@ export interface RawRow {
   readonly cell: Mutable<CellProps>;       // of all cells, in table styles
   readonly cells: RawCell[];
   edges: number[];                         // where the cells begin, and at the end where the last one ends, in twips
-  left?: number;                           // where the row begins: at the text in its first cell
+  left?: number;                           // where the row begins, at the text in its first cell, if the edges do not say it
   gap: number;                             // from there to the edge of the cell
   isLogical?: boolean;                     // `align` counts from where text starts
   anchors?: number;
@@ -30,7 +30,7 @@ export interface RawRow {
   nesting?: number;                        // of web pages: rows with different ones are different tables
 }
 
-export const newRow = (): RawRow => ({ table: {}, row: {}, cell: {}, cells: [], edges: [0], gap: 0 });
+export const newRow = (): RawRow => ({ table: {}, row: {}, cell: {}, cells: [], edges: [0], left: 0, gap: 0 });
 
 // ---- parts of rows ----
 
@@ -66,11 +66,17 @@ const stretch = (apply: (cell: RawCell, value: Reader, index: number, context: R
 });
 
 const SIDES = [['top', 1], ['start', 2], ['bottom', 4], ['end', 8], ['diagonalDown', 16], ['diagonalUp', 32]] as const;
-const setBorder = (props: Mutable<{ readonly borders?: TableBorders }>, side: keyof TableBorders, line: BorderLine): void => {
-  props.borders = { ...props.borders, [side]: line };
+const setBorder = (props: Mutable<{ readonly borders?: TableBorders }>, side: keyof TableBorders, line: BorderLine | undefined): void => {
+  const { [side]: _, ...others } = props.borders ?? {}, borders = line ? { ...others, [side]: line } : others;
+  if (Object.keys(borders).length) props.borders = borders;
+  else delete props.borders;
 };
-const borders = (read: (value: Reader) => BorderLine): Codec<RawRow> => stretch((cell, value) => {
-  const sides = value.u8(), line = read(value);
+// A cell without a line is said with ones in all bits (NilBrc). Zeros say nothing: it is as the table has it. `typeAt`: where
+// the kind of line stands.
+const borders = (read: (value: Reader) => BorderLine, typeAt: number): Codec<RawRow> => stretch((cell, value) => {
+  const sides = value.u8(), { at } = value, kind = value.skip(typeAt).u8();
+  value.at = at;
+  const line = kind ? read(value) : undefined;
   for (const [side, bit] of SIDES) if (sides & bit) setBorder(cell, side, line);
 });
 
@@ -291,8 +297,8 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
       }
     },
   }],
-  [0xd620, borders(readBorder80)],
-  [0xd62f, borders(readBorder)],
+  [0xd620, borders(readBorder80, 1)],
+  [0xd62f, borders(readBorder, 5)],
   [0x7629, stretch((cell, value) => { const direction = TEXT_FLOWS.read(value.u16()); if (direction) cell.direction = direction; })],
   [0xd62b, {
     read(value, { cells }) {

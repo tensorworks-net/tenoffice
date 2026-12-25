@@ -17,7 +17,7 @@ const { values: { every = '1', kind, examples = '3' }, positionals: [wanted = ''
 });
 const documents = (await corpus()).filter(({ format, path }) => format in formats && path.includes(wanted)).filter((_, index) => index % Number(every) === 0);
 
-const PAGED = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF', 'INDEX', 'NUMWORDS', 'NUMCHARS']), CONTENTS = 'TOC';
+const PAGED = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF', 'INDEX', 'TOA', 'NUMWORDS', 'NUMCHARS']), CONTENTS = 'TOC';
 const kinds = new Map<string, { same: number; different: number; readonly examples: string[] }>();
 const failures = new Map<string, string>();
 let files = 0, slow = '', slowest = 0;

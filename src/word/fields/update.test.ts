@@ -145,3 +145,14 @@ test('an index', () => {
   const more = [entry('b'), entry('b:x'), entry('b:y'), entry('c:z'), entry('b \\t "See c"'), entry('"10 a"'), entry('"9 a"')];
   expect(contents('INDEX \\r', more).lines).toEqual(['10 a, 3', '9 a, 3', 'b, 2, See c; x, 2; y, 2', 'c: z, 2']);
 });
+
+test('a table of authorities', () => {
+  const cite = (text: string): Block => p('x', field(`TA ${text}`));
+  const body = [cite('\\l "Hotels v. Leisure Time" \\c 2'), cite('\\l "Baldwin v. Alberti, 58 Wn. 2d 243 (1961)" \\s "Baldwin" \\c 1 \\b'), ...Array.from({ length: 5 }, () => p('y')), cite('\\s "Baldwin"'), cite('\\s "nowhere"'), cite('\\l "Able v. Baker" \\c 1')];
+  const { lines, blocks } = contents('TOA \\h \\c 1', body);
+  expect(lines).toEqual(['Cases', 'Able v. Baker\t3', 'Baldwin v. Alberti, 58 Wn. 2d 243 (1961)\t2, 3']);
+  expect(blocks.map(({ props }) => props.style)).toEqual(['TOAHeading', 'TableofAuthorities', 'TableofAuthorities']);
+  expect(contents('TOA \\c 2 \\e ": "', body).lines).toEqual(['Hotels v. Leisure Time: 1']);
+  expect(contents('TOA \\c 1 \\p', [cite('\\l A \\c 1'), ...Array.from({ length: 25 }, () => cite('\\s A'))]).lines).toEqual(['A\tpassim']);
+  expect(said([p(field('TOA \\c 3', 'x'))], { paginate })).toBe('No table of authorities entries found.');
+});

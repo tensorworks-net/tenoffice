@@ -1,15 +1,17 @@
 // Writes a page: headings, lists, tables and links as the elements that HTML has for them, and how it looks as inline
 // styles, which every program understands that the page is pasted into. Pictures are in the page itself.
-import type { WriteOptions } from '../../core/document/document.ts';
+import type { Media, WriteOptions } from '../../core/document/document.ts';
 import { resolveColor, toHex, type ColorContext } from '../../core/color.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
 import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
+import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { FieldStart, Note, SectionProps, WordDocument } from '../model.ts';
 import { linkOf } from '../fields/instruction.ts';
 import { formatNumber, resolveParagraph, resolveRun, styleSheet } from '../resolve/index.ts';
-import { embedsIn } from '../walk.ts';
+import { tellLosses } from '../text/losses.ts';
+import { embedsIn, textsIn } from '../walk.ts';
 import { BlockWriter } from './write-blocks.ts';
 import { InlineWriter } from './write-inline.ts';
 import { characterCss, inheritedCss, points, written, type Css } from './write-look.ts';
@@ -18,6 +20,7 @@ import { PictureWriter } from './write-pictures.ts';
 export interface WriteHtmlOptions extends WriteOptions {
   readonly plain?: boolean;                // what things are, but not how they look
   readonly fonts?: Fonts;                  // with them shapes, charts and old pictures are shown too: they have to be painted
+  readonly picture?: (id: string, media: Media) => string; // the address of one that is kept elsewhere, and not in the page
 }
 
 // What all parts of the writer share.
@@ -33,13 +36,13 @@ export class Page {
   readonly #notes: { readonly note: Note; readonly number: number }[] = [];
   readonly #counts = { footnote: 0, endnote: 0 };
 
-  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean) {
+  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean, picture?: WriteHtmlOptions['picture']) {
     [this.document, this.isPlain] = [document, isPlain];
     this.colors = styleSheet(document).colors;
     this.language = document.defaults.character.language;
     this.inline = new InlineWriter(this);
     this.blocks = new BlockWriter(this, around);
-    this.pictures = new PictureWriter(document, isPlain, (inner) => this.blocks.text(inner));
+    this.pictures = new PictureWriter(document, isPlain, (inner) => this.blocks.text(inner), picture);
     this.#linked = linkedIn([text, ...notesIn(text)]);
   }
 
@@ -69,18 +72,28 @@ export class Page {
 
 // ---- pages and pieces ----
 
-export async function write(document: WordDocument, { plain = false, fonts }: WriteHtmlOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
-  const { body, properties, background, defaults: { character: { language } } } = document, base = plain ? {} : baseCss(document), page = new Page(document, body, base, plain);
-  if (fonts) await page.pictures.prepare([body, ...notesIn(body)], fonts);
-  const nodes = page.blocks.text(body), notes = page.notes(), title = properties.title || headingIn(document) || 'Document', color = background && !('auto' in background) ? { 'background-color': `#${toHex(resolveColor(background, page.colors)).toLowerCase()}` } : {};
+export async function write(document: WordDocument, { plain = false, fonts, picture, onWarning }: WriteHtmlOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+  tellLosses(document, onWarning, [...(plain ? ['looks'] as const : []), ...(fonts ? [] : ['shapes'] as const), 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'objects', 'unknown', 'parts']);
+  const { body, properties, background, defaults: { character: { language } } } = document, base = plain ? {} : baseCss(document), page = new Page(document, body, base, plain, picture), nodes = await nodesOf(page, body, { fonts, onWarning });
+  const title = properties.title || headingIn(document) || 'Document', color = background && !('auto' in background) ? { 'background-color': `#${toHex(resolveColor(background, page.colors)).toLowerCase()}` } : {};
   const named = (name: string, content: string | undefined): XmlNode[] => (content ? [html('meta', { name, content })] : []);
   const root = html('html', language && language !== 'x-none' ? { lang: language } : null, '\n',
     html('head', null, [
       html('meta', { charset: 'utf-8' }), html('meta', { name: 'viewport', content: 'width=device-width' }), html('title', null, title), ...named('author', properties.author), ...named('description', properties.description), ...named('keywords', properties.keywords),
       ...(plain ? [] : [html('style', null, `\n${pageRule(document.section)}\nbody { max-width: ${points(document.section.width - document.section.marginLeft - document.section.marginRight)}; margin: 0 auto; padding: 1em }\nimg { max-width: 100% }\n`)]),
     ].flatMap((each) => ['\n', each]), '\n'), '\n',
-    html('body', plain ? null : { style: written({ ...base, ...color }) }, [...nodes, ...notes].flatMap((node) => ['\n', node]), '\n'), '\n');
+    html('body', plain ? null : { style: written({ ...base, ...color }) }, nodes.flatMap((node) => ['\n', node]), '\n'), '\n');
   return new TextEncoder().encode(`<!DOCTYPE html>\n${writeHtml(root)}\n`);
+}
+
+// What the text says, as elements without any looks.
+export const plainNodes = (document: WordDocument, options: WriteHtmlOptions = {}): Promise<XmlNode[]> => nodesOf(new Page(document, document.body, {}, true, options.picture), document.body, options);
+
+async function nodesOf(page: Page, text: RichText, { fonts, onWarning }: { readonly fonts?: Fonts | undefined; readonly onWarning?: WriteOptions['onWarning'] | undefined }): Promise<XmlNode[]> {
+  if (fonts) await page.pictures.prepare([text, ...notesIn(text)], fonts);
+  const nodes = [...page.blocks.text(text), ...page.notes()], { missing } = page.pictures;
+  if (missing) onWarning?.({ message: `Pictures of a kind that browsers cannot show: ${missing}` });
+  return nodes;
 }
 
 // What the clipboard gets. Every paragraph says all about itself, for it is not known what will be around it.
@@ -109,18 +122,16 @@ function* notesIn(text: RichText): Generator<RichText> {
   for (const { embed } of embedsIn(text)) if (embed.type === 'footnote' || embed.type === 'endnote') { yield (embed as Note).content; yield* notesIn((embed as Note).content); }
 }
 
-function linkedIn(texts: readonly RichText[]): Set<string> {
-  const names = new Set<string>(), add = (name: string | undefined): void => { if (name) names.add(name); };
-  const visit = (text: RichText): void => {
-    for (const block of text.blocks) if (isParagraph(block)) for (const { props } of block.content) if (props.link && props.link.url === undefined) add(props.link.anchor);
-    for (const { embed, props } of embedsIn(text)) {
-      if (props.link && props.link.url === undefined) add(props.link.anchor);
-      if (embed.type === 'fieldStart') { const link = linkOf((embed as FieldStart).instruction); if (link && link.url === undefined) add(link.anchor); }
-      if (embed.type === 'table') for (const row of (embed as unknown as { readonly rows: readonly { readonly cells: readonly { readonly content: RichText }[] }[] }).rows) for (const { content } of row.cells) visitParagraphs(content);
+function linkedIn(texts: readonly RichText[]): ReadonlySet<string> {
+  const names = new Set<string>(), add = (link: Hyperlink | undefined): void => { if (link?.anchor && link.url === undefined) names.add(link.anchor); };
+  for (const outer of texts) {
+    for (const { blocks } of textsIn(outer)) {
+      for (const { props, embed } of blocks.filter(isParagraph).flatMap(({ content }) => content)) {
+        add(props.link);
+        if (embed?.type === 'fieldStart') add(linkOf((embed as FieldStart).instruction));
+      }
     }
-  };
-  const visitParagraphs = (text: RichText): void => { for (const block of text.blocks) if (isParagraph(block)) for (const { props } of block.content) if (props.link && props.link.url === undefined) add(props.link.anchor); };
-  texts.forEach(visit);
+  }
   return names;
 }
 

@@ -36,6 +36,9 @@ SCHEMAS = [(re.compile(pattern), schema(file)) for pattern, file in [
 ]]
 
 def as_seen(root):
+    # Word writes this value, which the schemas have forgotten.
+    for fonts in root.iter(W + 'rFonts'):
+        if fonts.get(W + 'hint') == 'cs': del fonts.attrib[W + 'hint']
     ignorable = tuple('{%s}' % root.nsmap[prefix] for prefix in (root.get(MC + 'Ignorable') or '').split() if prefix in root.nsmap)
     root.attrib.pop(MC + 'Ignorable', None)
     for alternate in list(root.iter(MC + 'AlternateContent')):
@@ -85,8 +88,8 @@ def problems(path):
                     if to not in names and not target.startswith('#'): yield f'relationship to a missing part ({re.sub(r"[0-9]+", "#", to)})', name
         for element in root.iter(etree.Element):
             for key, value in element.attrib.items():
-                if key.startswith(R) and value not in targets:
-                    yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
+                if key.startswith(R) and value and value not in targets: # empty: the layouts of diagrams say that they have no picture
+                    yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "rId#" leads nowhere', name
         if name.startswith('word/') and schema:
             for problem in word_minds(root): yield problem, name
         if schema and not schema.validate(as_seen(root)):

@@ -94,6 +94,7 @@ class ParagraphLayouter {
       const segments: Segment[] = [];
       let at = cursor, label: readonly Placement[] = [], ended = false;
       for (const [i, span] of spans.entries()) {
+        const goesOn = i < spans.length - 1;
         const indent = (paragraph.indentStart ?? 0) + (first ? paragraph.indentFirst ?? 0 : 0);
         // An indent may be negative and lead out of the text area, where nothing else is in the way.
         const right = width - (paragraph.indentEnd ?? 0), spanEnd = span.x + span.width;
@@ -101,8 +102,9 @@ class ParagraphLayouter {
         const limit = right > width && spanEnd >= width ? right : Math.min(spanEnd, right);
         if (first && !segments.length) { label = this.placeLabel(start, limit); start = label.at(-1)?.end ?? start; }
         const filled = this.filler.fill(at,
-          { start, limit, edge: span.x + span.width, first, mayFail: canMove || i < spans.length - 1 || segments.length > 0 });
-        if (!filled.placed.length && !filled.ends && (canMove || i < spans.length - 1 || segments.length)) continue;
+          { start, limit, edge: span.x + span.width, first, goesOn, mayHyphenate: this.mayHyphenate(),
+            mayFail: canMove || goesOn || segments.length > 0 });
+        if (!filled.placed.length && !filled.ends && (canMove || goesOn || segments.length)) continue;
         segments.push({ filled, start, limit });
         at = filled.next;
         if (filled.ends) { ended = true; break; }
@@ -112,6 +114,12 @@ class ParagraphLayouter {
       if (region && box.height > height + TOLERANCE && tries++ < 4) { height = box.height; continue; }
       return { segments, top, next: at, label };
     }
+  }
+
+  // Not after as many lines with a broken word in a row as the paragraph wants at most.
+  private mayHyphenate(): boolean {
+    const { consecutive } = this.paragraph.hyphenation ?? {};
+    return !consecutive || this.lines.length < consecutive || !this.lines.slice(-consecutive).every(endsWithHyphen);
   }
 
   private expectedHeight({ index }: Cursor): number {
@@ -184,7 +192,8 @@ class ParagraphLayouter {
       }
     }
     if (!some) add(fontExtent(this.analysis.mark, this.mode));
-    for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
+    // On slides a bullet may be larger than the text and does not make its line higher.
+    if (this.mode !== 'slides') for (const { extent, part } of label) if (extent !== NOTHING) add(extent, part.raise);
     // Letters that do not stand on one baseline need only as much room as the highest of them.
     if (!ON_BASELINE.has(this.paragraph.verticalAlign ?? 'auto')) descent = Math.max(0, highest - ascent);
     return { ...lineBox({ ascent, descent }, this.paragraph, Math.min(upper + lower, ascent + descent)),
@@ -340,8 +349,9 @@ class ParagraphLayouter {
     const { piece, x, width, ...rest } = placed[index]!,
       letters = [...graphemes(this.analysis.shown.slice(piece.start, piece.end))];
     if (letters.length < 2) return placed;
-    const at = piece.end - letters.at(-1)!.length, last = this.analysis.measure(piece.item, at, piece.end);
-    const before = { ...rest, piece: { ...piece, end: at }, x, width: width - last };
+    const at = piece.end - letters.at(-1)!.length, hyphen = rest.hyphen ? this.filler.hyphenWidth(piece.item) : 0;
+    const last = this.analysis.measure(piece.item, at, piece.end) + hyphen;
+    const before = { ...rest, hyphen: false, piece: { ...piece, end: at }, x, width: width - last };
     return placed.toSpliced(index, 1, before, { ...rest, piece: { ...piece, start: at }, x: x + width - last, width: last });
   }
 
@@ -392,6 +402,10 @@ function extentOf(item: Item, mode: 'word' | 'slides' | 'cells'): Extent {
   return item.kind === 'object' && 'width' in inline ? { ascent: inline.ascent, descent: inline.descent }
     : fontExtent(item.metrics, mode);
 }
+
+// One that the layout has put there: it stands for no character of the text.
+const endsWithHyphen = ({ fragments, end }: Line): boolean =>
+  fragments.some(({ kind, start, end: to, text }) => kind === 'text' && start === end && to === end && text === '-');
 
 const barAt = ({ mark }: LayoutParagraph, start: number): Part =>
   ({ fragment: { kind: 'mark', bar: true, start, end: start, style: mark, width: 0 }, level: 0, extent: NOTHING, raise: 0 });

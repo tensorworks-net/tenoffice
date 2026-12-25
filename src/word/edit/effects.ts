@@ -2,7 +2,9 @@
 import { newId, setProps } from '../../core/document/patch.ts';
 import type { Op } from '../../core/document/op.ts';
 import type { Media } from '../../core/document/document.ts';
-import { addMedia, Draft, newNumber, sizeOf } from '../../core/drawing/edit/index.ts';
+import { Draft } from '../../core/drawing/edit/draft.ts';
+import { newNumber } from '../../core/drawing/edit/ids.ts';
+import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, ImageFill } from '../../core/drawing/model.ts';
 import { edited, insertion, mapSelection, newMark, newParagraph, omit, paragraphsIn, stepFrom, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';

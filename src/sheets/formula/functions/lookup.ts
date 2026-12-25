@@ -6,7 +6,7 @@ import {
   any, type At, type Functions, fn, fnAt, integer, logical, matrix, omittable, optional, type Param, raw, rawArray, reference, text, toMatrix, variadicAt,
 } from '../signature.ts';
 import { type Area, isError, Matrix, NA, Reference, REF, type Result, VALUE, type Value } from '../values.ts';
-import { compareAll, findDescending, findExact, findNearest, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
+import { compareAll, findDescending, findExact, findNearest, findNothing, findSorted, type Line, lineOf, scan, type Table, tableOf } from './finding.ts';
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
@@ -27,19 +27,13 @@ function inTable(at: At, value: Value, table: Table, index: number, sorted: Valu
 const onlyLine = (table: Table): Line | undefined => (table.columns === 1 ? lineOf(table, true) : table.rows === 1 ? lineOf(table, false) : undefined);
 
 // For XLOOKUP and XMATCH an empty cell is a value like others, and the greatest of all.
-function placeOfNothing(line: Line, last: boolean): number {
-  if (last && line.filled < line.length) return line.length - 1;
-  const place = scan(line, (other) => other === null, last);
-  return place < 0 && line.filled < line.length ? line.filled : place;
-}
-
 function placeOf(at: At, value: Value, line: Line, match = 0, search = 1): number | CellError {
   if (isError(value)) return value;
   if (![-1, 0, 1, 2, 3].includes(match) || ![-2, -1, 1, 2].includes(search)) return VALUE;
   const last = search === -1;
   const halving = Math.abs(search) === 2;
   if (match >= 2 && halving) return VALUE;
-  const empty = value === null ? placeOfNothing(line, last) : -1;
+  const empty = value === null ? findNothing(line, last) : -1;
   if (empty >= 0) return empty;
   if (match === 2) return value === null ? -1 : findExact(line, value, at, { last });
   if (match === 3) {

@@ -25,7 +25,7 @@ describe('finding', () => {
 describe('replacing', () => {
   const replaced = (query: CellQuery, by: Replacement) => cellsOf(after(book, replaceInCells(book, at('A1'), findCells(book, at('A1'), query), query, by)).sheets[0]!);
   test('gives what would have been typed', () => {
-    expect(replaced({ text: '1' }, { text: '2' })).toMatchObject({ C1: 22, A2: { formula: 'SUM(C2:C9)' } });
+    expect(replaced({ text: '1' }, { text: '2' })).toMatchObject({ C1: 22, A2: '=SUM(C2:C9)' });
     expect(replaced({ text: '(\\w+) pie', regex: true }, { text: 'pie of $1' })).toMatchObject({ A1: 'pie of Apple' });
     expect(replaced({ text: 'apple' }, { text: '$1' })).toMatchObject({ A1: '$1 pie' });
   });

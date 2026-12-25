@@ -63,7 +63,7 @@ export function setRanges(index: number, sheet: Sheet, key: Conditional, item: n
 }
 
 export function rebased(value: object, path: readonly (string | number)[], rows: number, columns: number): Op[] {
-  return [...textsIn(value, path)].filter(({ kind }) => kind === 'relative').map(({ path: at, text }) => ({ path: at, set: copyFormula(text, rows, columns) }));
+  return [...textsIn(value, path)].filter(({ kind }) => kind === 'relative').map(({ path: at, text }) => ({ path: at, set: copyFormula(text, rows, columns, true) }));
 }
 
 // Links that are only partly in the ranges stay on the cells beside them.

@@ -90,8 +90,8 @@ describe('what is attached to cells', () => {
   test('a copy of a whole table is a table with another name', () => {
     const table = { id: '1', name: 'T', range: 'A1:B2', columns: [{ name: 'a' }, { name: 'b', formula: 'T[@a]' }] };
     const result = copied(workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=T[@a]' }, { tables: [table] })]), at('A1:B2'), at('D1'));
-    expect(result.tables![1]).toMatchObject({ name: 'T1', range: 'D1:E2', columns: [{ name: 'a' }, { name: 'b', formula: 'T1[@a]' }] });
-    expect(cellsOf(result)['E2']).toBe('=T1[@a]');
+    expect(result.tables![1]).toMatchObject({ name: 'T2', range: 'D1:E2', columns: [{ name: 'a' }, { name: 'b', formula: 'T2[@a]' }] });
+    expect(cellsOf(result)['E2']).toBe('=T2[@a]');
   });
 });
 

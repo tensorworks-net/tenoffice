@@ -20,7 +20,7 @@ function bare(node: Node): string {
     case 'postfix': return print(node.operand) + node.operator;
     case 'binary': return print(node.left) + node.operator + print(node.right);
     case 'parentheses': return `(${print(node.inner)})`;
-    case 'call': return `${node.callee ? print(node.callee) : (node.prefix ?? '') + node.name!}(${node.args.map(print).join(',')})`;
+    case 'call': return `${node.callee ? print(node.callee) : (node.prefix ?? '') + node.name!}(${node.inside ?? node.args.map(print).join(',')})`;
   }
 }
 

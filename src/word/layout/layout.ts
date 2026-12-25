@@ -80,7 +80,7 @@ export class WordLayout {
     if (at < 0) return false;
     for (const page of pages.slice(at)) {
       const index = this.#pages.length, taken = shiftedPage(page, shift, index);
-      this.#pages.push(this.#quotesRight(taken) ? taken : layPage(this.context, this.context.source.sections, taken.start, index, this.#totals));
+      this.#pages.push(this.#quotesRight(taken) && this.#numberRight(taken) ? taken : layPage(this.context, this.context.source.sections, taken.start, index, this.#totals));
     }
     return true;
   }
@@ -89,6 +89,9 @@ export class WordLayout {
   #quotesRight({ quoted, start, next }: LaidPage): boolean {
     return !quoted || quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next ?? { ...start, at: { block: Infinity } }));
   }
+
+  // The number of a page may hold that of a chapter, which has changed.
+  #numberRight({ number, section, start }: LaidPage): boolean { return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text; }
 
   // Now that the number of pages is known, those that say it are made again if they said something else.
   #count(): void {

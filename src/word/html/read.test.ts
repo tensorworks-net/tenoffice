@@ -1,0 +1,236 @@
+import { expect, test } from 'vitest';
+import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { InlineDrawing, Note, Ruby, Table, WordDocument } from '../model.ts';
+import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
+import { read } from './read.ts';
+
+const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const paragraphs = ({ blocks }: RichText): Paragraph[] => blocks.filter(isParagraph);
+const textOf = ({ content }: Paragraph): string => content.map(({ text, embed }) => text ?? `<${embed!.type}>`).join('');
+const texts = (source: string): string[] => paragraphs(read(source).body).map(textOf);
+const first = (source: string): Paragraph => paragraphs(read(source).body)[0]!;
+const tableIn = ({ body }: WordDocument): Table => body.blocks.find(({ type }) => type === 'table') as unknown as Table;
+const cells = (table: Table): string[][] => table.rows.map((row) => row.cells.map(({ props: { span, merge }, content }) => `${paragraphs(content).map(textOf).join('/')}${span ? `:${span}` : ''}${merge === 'continue' ? '^' : ''}`));
+const signs = (source: string): (string | undefined)[] => { const document = read(source), labels = labelsOf(document, document.body).paragraphs; return document.body.blocks.map((_, i) => labels.get(i)?.text); };
+
+// ---- text ----
+
+test('white space that only shapes the source is not text', () => {
+  expect(texts('<p>  a\n  b <b> c </b> d </p>\n<p>e<br> f<br></p>')).toEqual(['a b c d', 'e\vf']);
+  expect(texts('<div>a</div> <div><br></div><p></p><p>&nbsp;</p>b')).toEqual(['a', '', '', 'b']);
+});
+
+test('preformatted text keeps its lines, each a paragraph', () => {
+  const [one, two] = paragraphs(read('<pre>\na\n  b\n</pre>').body);
+  expect([textOf(one!), textOf(two!)]).toEqual(['a', '  b']);
+  expect(one!.props.style).toBe('HTMLPreformatted');
+  expect(one!.content[0]!.props).toEqual({});
+});
+
+test('formatting that a style has already is not said again', () => {
+  const { content, props } = first('<h1>a <i>b</i></h1>');
+  expect(props).toEqual({ style: 'Heading1' });
+  expect(content.map(({ props }) => props)).toEqual([{}, { italic: true, italicComplex: true }]);
+});
+
+test('what the page says of itself is its usual style', () => {
+  const document = read('<style>body { font: 14px/1.5 Arial } p { margin: 0 0 8px }</style><p>a');
+  expect(document.styles['Normal']!.character).toMatchObject({ font: { latin: 'Arial' }, size: 10.5 });
+  expect(document.styles['Normal']!.paragraph).toEqual({ lineSpacing: { multiple: 1.25 } });
+  expect(paragraphs(document.body)[0]).toEqual({ type: 'paragraph', props: { spaceAfter: 6 }, content: [{ text: 'a', props: {} }] });
+});
+
+test('colors, sizes and lines of CSS', () => {
+  const [{ props } = { props: {} }] = first('<p><span style="color:rgb(255,0,0);font-size:20px;text-decoration:underline wavy blue;background:yellow;letter-spacing:1pt;vertical-align:super">a</span>').content;
+  expect(props).toEqual({ color: { rgb: 'FF0000' }, size: 15, sizeComplex: 15, underline: 'wave', underlineColor: { rgb: '0000FF' }, highlight: { rgb: 'FFFF00' }, spacing: 1, script: 'super' });
+});
+
+test('a link has its style, even in red text', () => {
+  const { content } = first('<p style="color:red">a <a href="b.html" title="t">b</a>');
+  expect(content[1]!.props).toEqual({ style: 'Hyperlink', link: { url: 'b.html', tooltip: 't' } });
+  expect(first('<base href="https://a.org/x/"><p><a href="../b">b</a>').content[0]!.props.link).toEqual({ url: 'https://a.org/b' });
+});
+
+test('places that links lead to are bookmarks', () => {
+  const [one, two] = paragraphs(read('<p><a href="#x">a</a><h2 id="x">b</h2><p id="y">c').body);
+  expect(one!.content[0]!.props.link).toEqual({ anchor: 'x' });
+  expect(two!.content.map(({ embed, text }) => embed?.type ?? text)).toEqual(['bookmarkStart', 'bookmarkEnd', 'b']);
+});
+
+test('misnested elements and hidden ones', () => {
+  expect(texts('<p>a<b>b<i>c</b>d</i>e<script>x</script><span hidden>y</span><span style="display:none">z</span>')).toEqual(['abcde']);
+});
+
+// ---- paragraphs ----
+
+test('margins that meet are the larger one, not their sum', () => {
+  const [, two] = paragraphs(read('<p style="margin:0 0 10pt">a<p style="margin:16pt 0 0">b').body);
+  expect(two!.props.spaceBefore).toBe(6);
+});
+
+test('what is around paragraphs is on each of them', () => {
+  const [one, two] = paragraphs(read('<div style="border:1px solid red;padding:4pt;margin-left:20pt"><div>a</div><div>b</div></div>').body);
+  expect(one!.props).toMatchObject({ indentStart: 24.75, borderTop: { style: 'single', width: 0.75, color: { rgb: 'FF0000' }, space: 4 } });
+  expect(two!.props).toEqual(one!.props);
+});
+
+test('a line across the page is a paragraph with a border', () => {
+  expect(read('a<hr>b').body.blocks[1]).toMatchObject({ content: [], props: { borderBottom: { style: 'single' } } });
+});
+
+test('page breaks', () => {
+  const [, two, three] = paragraphs(read('<p>a<p style="page-break-before:always">b<div style="break-after:page">c</div>d').body);
+  expect([two!.props.pageBreakBefore, three!.props.pageBreakBefore]).toEqual([true, undefined]);
+  expect(paragraphs(read('<div style="break-after:page">c</div>d').body)[1]!.props.pageBreakBefore).toBe(true);
+});
+
+test('text from right to left', () => {
+  expect(first('<p dir="rtl" style="text-align:left">a').props).toMatchObject({ rtl: true, align: 'end' });
+});
+
+// ---- lists ----
+
+test('lists count, start where they say, and begin again within an item', () => {
+  expect(signs('<ol start="3"><li>a<ol type="a"><li>b<li>c</ol><li>d<ol type="a"><li>e</ol><li value="9">f</ol>')).toEqual(['3.', 'a.', 'b.', '4.', 'a.', '9.']);
+  expect(signs('<ul><li>a<ul><li>b</ul></ul><ul><li>c</ul>')).toEqual(['\uf0b7', 'o', '\uf0b7']);
+  expect(signs('<ol reversed><li>a<li>b</ol>')).toEqual(['2.', '1.']);
+});
+
+test('an item has its number once, and even if it is empty', () => {
+  expect(signs('<ol><li><p>a<p>b<li><li>c</ol>')).toEqual(['1.', undefined, '2.', '3.']);
+  const [, two] = paragraphs(read('<ol><li><p>a<p>b</ol>').body);
+  expect(two!.props.indentStart).toBe(36);
+});
+
+test('a list without signs is only text', () => {
+  expect(read('<ul style="list-style:none;padding:0"><li>a<li>b</ul>').lists).toEqual({});
+});
+
+// ---- tables ----
+
+test('cells that span others', () => {
+  const table = tableIn(read('<table><tr><td rowspan=2>a<td colspan=2>b<tr><td>c<td>d</table>'));
+  expect(cells(table)).toEqual([['a', 'b:2'], ['^', 'c', 'd']]);
+  expect(table.columns.length).toBe(3);
+});
+
+test('a table that has more rows and columns than cells', () => {
+  expect(cells(tableIn(read('<table><tr><td rowspan=9 colspan=1000>a<tr></table>')))[0]).toEqual(['a:63']);
+  expect(tableIn(read('<table><tr><td>a<td>b<tr><td>c</table>')).rows[1]!.props.columnsAfter).toBe(1);
+});
+
+test('lines and room that all cells have are the table\'s', () => {
+  const table = tableIn(read('<style>td { border: 1px solid #ccc; padding: 4px 8px } table { border-collapse: collapse }</style><table width=400><tr><td>a<td>b</table>')), line = { style: 'single', width: 0.75, color: { rgb: 'CCCCCC' } };
+  expect(table.props).toMatchObject({ width: 300, borders: { top: line, insideVertical: line }, cellMargins: { top: 3, start: 6 } });
+  expect(table.rows[0]!.cells[0]!.props).toEqual({ verticalAlign: 'center' });
+});
+
+test('columns are as wide as they say, and else share by their text', () => {
+  expect(tableIn(read('<table width=400><col width=100><tr><td>a<td>b</table>')).columns).toEqual([75, 225]);
+  const [narrow, wide] = tableIn(read(`<table width=400><tr><td>a<td>${'word '.repeat(20)}</table>`)).columns;
+  expect(narrow! < wide!).toBe(true);
+});
+
+test('two tables one after the other stay two', () => {
+  expect(read('<table><tr><td>a</table><table><tr><td>b</table>').body.blocks.map(({ type }) => type)).toEqual(['table', 'paragraph', 'table', 'paragraph']);
+});
+
+// ---- pictures and others ----
+
+test('pictures come with the page, or are only their address', () => {
+  const document = read(`<img src="${DOT}" width=20 alt="dot"><img src="${DOT}"><img src="https://a.org/b.png">`), drawings = paragraphs(document.body)[0]!.content.map(({ embed }) => (embed as InlineDrawing).drawing);
+  expect(Object.keys(document.media)).toEqual(['image1']);
+  expect(drawings[0]).toMatchObject({ type: 'picture', description: 'dot', frame: { width: 15, height: 15 }, image: { media: 'image1' } });
+  expect(drawings[1]!.frame).toMatchObject({ width: 0.75, height: 0.75 });
+  expect(drawings[2]).toMatchObject({ image: { url: 'https://a.org/b.png' } });
+});
+
+test('a floating picture has the text beside it', () => {
+  expect(first(`<p><img src="${DOT}" style="float:right;margin:4pt">a`).content[0]!.embed).toMatchObject({ anchor: { x: { align: 'right' }, wrap: 'square' }, margin: { top: 4, left: 4 } });
+});
+
+test('ruby, formulas and check boxes', () => {
+  const { content } = first('<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby><math><mi>x</mi></math><input type=checkbox checked> a'), ruby = content[0]!.embed as Ruby;
+  expect([ruby.base, ruby.text].map((text) => textOf(paragraphs(text)[0]!))).toEqual(['漢', 'kan']);
+  expect(content[1]!.embed).toMatchObject({ type: 'math' });
+  expect(content[2]!.text).toBe('☒ a');
+});
+
+test('notes of the web', () => {
+  const { content } = first('<p>a<sup><a href="#fn1" id="r1">1</a></sup><section class="footnotes"><ol><li id="fn1"><p>note <a href="#r1">↩</a></ol></section>'), note = content[1]!.embed as Note;
+  expect(note.type).toBe('footnote');
+  expect(paragraphs(note.content).map(textOf)).toEqual(['<noteMark> note']);
+});
+
+// ---- from programs ----
+
+const word = (body: string, style = ''): string => `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><style><!--
+p.MsoNormal, li.MsoNormal { margin:0in 0in 8.0pt; line-height:107%; font-size:11.0pt; font-family:"Calibri",sans-serif; }
+p.MsoListParagraph { mso-style-priority:34; margin:0in 0in 8.0pt .5in; line-height:107%; font-size:11.0pt; font-family:"Calibri",sans-serif; }
+p.Own { mso-style-name:"My Own"; mso-style-parent:Normal; margin:0in; font-size:14.0pt; color:red; }
+${style}--></style></head><body lang=EN-US>${body}</body></html>`;
+
+test('Word: styles, tabs and spaces', () => {
+  const document = read(word('<p class=MsoNormal>a<span style="mso-tab-count:2">      </span>b<span style="mso-spacerun:yes">&nbsp;  </span>c<o:p></o:p></p><p class=Own>d</p><p class=MsoNormal><o:p>&nbsp;</o:p></p>')), [one, two, three] = paragraphs(document.body);
+  expect(textOf(one!)).toBe('a\t\tb   c');
+  expect([one!.props, two!.props, three!.props]).toEqual([{}, { style: 'MyOwn' }, {}]);
+  expect(document.styles['MyOwn']).toMatchObject({ name: 'My Own', character: { size: 14, color: { rgb: 'FF0000' } } });
+  expect(resolveRun(document, {}, resolveParagraph(document, {})).props).toMatchObject({ size: 11, font: { latin: 'Calibri' } });
+  expect(three!.content).toEqual([]);
+});
+
+test('Word: lists, whose signs are text for others', () => {
+  const list = '@list l0:level1 { mso-level-number-format:bullet; mso-level-text:\\F0B7; text-indent:-.25in; font-family:Symbol; } @list l1:level1 { mso-level-text:"%1\\)"; margin-left:.75in; text-indent:-.25in; }';
+  const item = (use: string, sign: string, text: string): string => `<p class=MsoListParagraph style='text-indent:-.25in;mso-list:${use}'><![if !supportLists]><span style='mso-list:Ignore'>${sign}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span><![endif]>${text}</p>`;
+  const source = word(item('l0 level1 lfo1', '·', 'a') + item('l1 level1 lfo2', '1)', 'b') + item('l1 level1 lfo2', '2)', 'c'), list);
+  expect(texts(source)).toEqual(['a', 'b', 'c']);
+  expect(signs(source)).toEqual(['\uf0b7', '1)', '2)']);
+  // Without the definitions, the signs say what kind of list it is.
+  expect(signs(word(item('l0 level1 lfo1', 'b.', 'a')))).toEqual(['a.']);
+});
+
+test('Word: fields, tracked changes and notes', () => {
+  const document = read(word(`<p class=MsoNormal>a<!--[if supportFields]><span style='mso-element:field-begin'></span> PAGE <span style='mso-element:field-separator'></span><![endif]-->3<!--[if supportFields]><span style='mso-element:field-end'></span><![endif]--><ins cite="mailto:Ann" datetime="2020-02-03T10:11">b</ins><a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1">[1]</a></p>
+<div style='mso-element:footnote-list'><div style='mso-element:footnote' id=ftn1><p class=MsoFootnoteText><a style='mso-footnote-id:ftn1' href="#_ftnref1">[1]</a> note</p></div></div>`));
+  const [{ content } = { content: [] }, ...rest] = paragraphs(document.body);
+  expect(rest).toEqual([]);
+  expect(content.map(({ text, embed }) => text ?? embed!.type)).toEqual(['a', 'fieldStart', '3', 'fieldEnd', 'b', 'footnote']);
+  expect(content[1]!.embed).toMatchObject({ instruction: 'PAGE' });
+  expect(content[4]!.props.inserted).toEqual({ author: 'Ann', date: '2020-02-03T10:11:00' });
+  expect(paragraphs((content[5]!.embed as Note).content).map(textOf)).toEqual(['<noteMark> note']);
+});
+
+test('Word: sections, with headers from the page', () => {
+  const style = '@page S1 { size:8.5in 11.0in; margin:1.0in 1.0in 1.0in 1.0in; mso-header:h1; } @page S2 { size:11.0in 8.5in; mso-page-orientation:landscape; mso-columns:2 even .5in; } div.S1 { page:S1; } div.S2 { page:S2; }';
+  const document = read(word("<div class=S1><p class=MsoNormal>a</p></div><br clear=all style='page-break-before:always;mso-break-type:section-break'><div class=S2><p class=MsoNormal>b</p></div><div style='mso-element:header' id=h1><p class=MsoNormal>top</p></div>", style)), [one, two] = paragraphs(document.body);
+  expect(paragraphs(document.body).map(textOf)).toEqual(['a', 'b']);
+  expect(one!.props.section).toMatchObject({ width: 612, headers: { default: 'h1' } });
+  expect(two!.props.section).toBeUndefined();
+  expect(document.section).toMatchObject({ width: 792, height: 612, landscape: true, columns: { count: 2, gap: 36 } });
+  expect(paragraphs(document.headers['h1']!).map(textOf)).toEqual(['top']);
+});
+
+test('Google Docs: a bold element around everything that is not bold', () => {
+  const [one, , three, four] = paragraphs(read('<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p style="margin-top:0pt;margin-bottom:0pt"><span style="font-weight:400;white-space:pre-wrap">a  b </span></p><br><ul style="margin-top:0;margin-bottom:0"><li style="list-style-type:disc"><p style="margin-top:0pt;margin-bottom:0pt">c</p></li><ul><li style="list-style-type:circle"><p style="margin-top:0pt;margin-bottom:0pt">d</p></li></ul></ul></b><br class="Apple-interchange-newline">').body);
+  expect(one!.content).toEqual([{ text: 'a  b ', props: {} }]);
+  expect([three!.props, four!.props]).toEqual([{ list: { id: '1', level: 0 } }, { list: { id: '1', level: 1 } }]);
+});
+
+test('LibreOffice: notes', () => {
+  const { content } = first('<p>a<a class="sdfootnoteanc" name="sdfootnote1anc" href="#sdfootnote1sym"><sup>1</sup></a></p><div id="sdfootnote1"><p class="sdfootnote"><a class="sdfootnotesym" name="sdfootnote1sym" href="#sdfootnote1anc">1</a>note</p></div>');
+  expect(paragraphs((content[1]!.embed as Note).content).map(textOf)).toEqual(['<noteMark>note']);
+});
+
+test('an archive has its pictures with it', () => {
+  const mail = ['MIME-Version: 1.0', 'Content-Type: multipart/related; boundary="b"', '', '--b', 'Content-Type: text/html; charset="utf-8"', 'Content-Location: file:///C:/a.htm', '', '<p>a<img src="a_files/1.png">', '--b', 'Content-Type: image/png', 'Content-Transfer-Encoding: base64', 'Content-Location: file:///C:/a_files/1.png', '', DOT.slice(22), '--b--', ''].join('\r\n');
+  const document = read(new TextEncoder().encode(mail));
+  expect(texts('')).toEqual(['']);
+  expect(Object.values(document.media).map(({ type }) => type)).toEqual(['image/png']);
+});
+
+test('what is damaged or nested without end is read in time', () => {
+  const start = performance.now();
+  for (const source of ['', '<', '<table><tr>', '<ul>'.repeat(3000), '<div>'.repeat(5000), '<table><tr><td>'.repeat(300), '<b>'.repeat(3000), '<p>a'.repeat(5000), '<li>'.repeat(2000)]) expect(read(`${source}x`).body.blocks.length).toBeGreaterThan(0);
+  expect(performance.now() - start).toBeLessThan(8000);
+});

@@ -7,6 +7,7 @@ import { unmultiply } from './dib.ts';
 import { createRaster, type Raster } from './raster.ts';
 import type { Reader } from './reader.ts';
 import { sniff } from './sniff.ts';
+import { average } from './triangles.ts';
 
 export type Point = readonly [x: number, y: number];
 export type RectF = readonly [x: number, y: number, width: number, height: number];
@@ -95,10 +96,6 @@ function readStops(reader: Reader, flags: number, from: Rgba, to: Rgba): Blend[]
 }
 
 export const mix = (from: Rgba, to: Rgba, share: number): Rgba => from.map((value, i) => value + (to[i]! - value) * share) as unknown as Rgba;
-
-// For where one color has to do for the whole edge.
-const average = (colors: readonly Rgba[]): Rgba =>
-  [0, 1, 2, 3].map((i) => colors.reduce((sum, color) => sum + color[i]!, 0) / (colors.length || 1)) as unknown as Rgba;
 
 export const polygon = (corners: readonly Point[]): PathCommand[] => (corners.length ? [...corners.map(([x, y], i): PathCommand => [i ? 'L' : 'M', x, y]), ['Z']] : []);
 

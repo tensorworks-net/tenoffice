@@ -36,6 +36,12 @@ test('rows go on on the next page, header rows are repeated there', () => {
   expect(textsOf(layBlocks([table([100], [header, ...rowsOf(12)]), end]))).toEqual([['head', ...rowsOf(9).flat()], ['head', ...rowsOf(3, 9).flat(), 'end']]);
 });
 
+test('header rows go to the next page together, also if there are no others', () => {
+  const headers = Array.from({ length: 4 }, (_, i) => ({ cells: [`h${i}`], props: { header: true } })), before = paragraph('1\v2\v3\v4\v5\v6\v7');
+  expect(textsOf(layBlocks([before, table([100], headers), end]))[1]).toEqual(['h0', 'h1', 'h2', 'h3', 'end']);
+  expect(textsOf(layBlocks([before, table([100], [...headers, ['row']]), end]))[1]).toEqual(['h0', 'h1', 'h2', 'h3', 'row', 'end']);
+});
+
 test('a row breaks across pages, unless it is told not to', () => {
   const tall = 'one two three four five six seven eight', before = rowsOf(8);
   expect(textsOf(layBlocks([table([50], [...before, [tall]]), end]))[1]).toEqual(['five six', 'seven', 'eight', 'end']);
@@ -126,6 +132,12 @@ test('a floating table goes on at the top of the next page, and the text after i
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
 });
 
+test('a table that floats does not repeat its header rows', () => {
+  const header = { cells: ['head'], props: { header: true } }, heads = (props: TableProps) => places([paragraph(lines(7)), table([40], [header, ...rowsOf(4)], props), end]).map((page) => page.some((line) => line.endsWith('head')));
+  expect(heads({ floating: IN_TEXT })).toEqual([true, false]);
+  expect(heads({})).toEqual([true, true]);
+});
+
 test('a floating table of which not even a row fits goes to the next page whole, unless it has a place on the page', () => {
   const pages = (floating: TableProps['floating']) => places([paragraph(lines(10)), table([40], rowsOf(2), { floating }), paragraph('one')]).map((page) => page.filter((line) => /[re]\d?$/.test(line)));
   expect(pages(IN_TEXT)).toEqual([[], ['10,10 one', '70,15 r0', '70,25 r1']]);
@@ -148,4 +160,15 @@ test('text goes around a floating table in the footer', () => {
   const footer = richText([table([100], [['f']], { floating: { y: { relativeTo: 'page', offset: 90 } } }), paragraph('')]);
   const pages = places([paragraph(lines(10))], { headers: { f: footer }, section: { footers: { default: 'f' }, marginBottom: 10 } });
   expect(pages.map((page) => page.length)).toEqual([8, 2]);
+});
+
+test('rows that were inserted or deleted: colored, or left out of the view they do not belong to', () => {
+  const revision = { author: 'a' }, blocks = [table([100], [['a'], { cells: ['new'], props: { inserted: revision } }, { cells: ['old'], props: { deleted: revision } }]), end];
+  const seen = (markup: 'all' | 'final' | 'original') => {
+    const layout = lay(wordDocument(blocks), { markup }), found = layout.pages[0]!.bands[0]!.columns[0]!.blocks[0]!;
+    return found.type === 'table' && found.rows.map(({ row, height }) => (height ? found.format.rows[row]!.cells[0]!.shading !== undefined : undefined));
+  };
+  expect(seen('all')).toEqual([false, true, true]);
+  expect(seen('final')).toEqual([false, false, undefined]);
+  expect(seen('original')).toEqual([false, undefined, false]);
 });

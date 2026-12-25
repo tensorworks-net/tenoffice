@@ -8,10 +8,13 @@ Checked by unit tests beside the code, and on the lab machine by
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
 - `test/text-against-word.corpus.ts`: where lines begin against Word's own marks in files it saved
 - `test/text.speed.ts`: paragraphs a second, and a keystroke
+- `src/core/text/layout/layout.fuzz.test.ts`: random paragraphs (`FUZZ=20000` for more): nothing is lost or on top of each other, the caret finds its way back
 
 ## Fonts
 
 - [x] Measuring with a canvas: window, worker, Node. Remembers words
+- [~] Whether a browser has a font is found out with Latin letters. One without them has to say its script in its name, as `Noto Sans Thai` does
+- [-] Kerning that a browser refuses: it leaves out a damaged `kern` table (Open Sans 1.10), so text there is wider than in the PDF
 - [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT without compression
 - [-] WOFF2: its packing needs a Brotli decoder. The browser reads those itself, PDF needs the TrueType file
 - [-] CFF2 and variable fonts at other than their default instance; bitmap and color glyphs (a browser draws them; PDF is without)
@@ -37,14 +40,14 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Letters as a reader counts them; words for moving and for a double click
 - [x] Which of a style's fonts sets a character, with `hint`, right to left and complex runs
 - [x] Hyphenation by Liang's method, with patterns the application brings (TeX's and LibreOffice's files)
-- [~] Hyphenation zone, limit of hyphens in a row, no hyphens in capitals: not in the contract; the function given may leave out words
+- [x] Hyphenation zone and how many lines in a row may end with a hyphen (`hyphenation`); no hyphens in capitals: the function given may leave out words
 
 ## Lines
 
 - [x] Words, spaces that hang, words that are too long, no-break space and hyphen, optional hyphens, zero-width space
 - [x] Tab stops: start, center, end, decimal (by language), bar; leaders; regular ones; the hanging indent as a stop; beyond the margin; absolute tabs (`w:ptab`)
 - [x] Indents, first line, hanging, negative; labels of lists with tab, space or nothing after them, aligned about their place
-- [x] Line heights: single, multiple, at least, exactly; as in Word, PowerPoint and Excel; the document grid; more room in fonts of East Asia
+- [x] Line heights: single, multiple, at least, exactly; as in Word, PowerPoint (1.2 times the size, whatever the font) and Excel; the document grid; more room in fonts of East Asia
 - [x] Alignment: start, end, center, justified, distributed, Thai; lines that end in a break
 - [x] Justified lines that squeeze their spaces for one more word (Word 2013). The limits are LibreOffice's, tried out, not Word's own
 - [-] Kashida in justified Arabic (`lowKashida`…): the spaces are stretched, which Word does too for `both`
@@ -54,7 +57,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Superscript and subscript, raised text, letter spacing, scaled letters, small and all capitals by language
 - [x] Objects in the line; letters of several sizes aligned at the top, middle, baseline or bottom
 - [x] Breaks of line, page and column; laying out only the rest of a paragraph
-- [x] Lines around what floats: several stretches on a line, moving down where nothing fits
+- [x] Lines around what floats: several stretches on a line, moving down where nothing fits; a tab to a stop beyond it goes on behind it
 - [x] Lines with text of both directions; paragraphs from right to left
 - [~] The result of a field that stands for one character (`shows`) is not broken across lines
 - [x] Text that runs down, with letters of East Asia or all upright

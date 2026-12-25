@@ -1,6 +1,8 @@
 // What a cell or a value is. Also the functions that would have to ask somebody else: what stands in for the outside
 // world is a value that says so, never a request.
 import { toNumber } from '../coerce.ts';
+import { formatAt } from '../../format.ts';
+import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadic, variadicAt, toolPak } from '../signature.ts';
 import { BLOCKED, errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
@@ -44,17 +46,17 @@ const CELL_INFO: Readonly<Record<string, (at: At, area: { sheet: number; top: nu
     return sheet === at.sheet ? cell : `'${at.book.workbook.sheets[sheet]?.name}'!${cell}`;
   },
   col: (_, { left }) => left + 1,
-  color: (at, area) => (/\[(?:red|blue|green|color ?\d+)\]/i.test(formatAt(at, area)?.number?.split(';')[1] ?? '') ? 1 : 0),
+  color: (at, area) => (/\[(?:red|blue|green|color ?\d+)\]/i.test(lookOf(at, area)?.number?.split(';')[1] ?? '') ? 1 : 0),
   contents: (at, { sheet, top, left }) => at.book.read(sheet, top, left) ?? 0,
   filename: (at, { sheet }) => `[${at.book.workbook.properties.title ?? 'Book1'}]${at.book.workbook.sheets[sheet]?.name ?? ''}`,
-  format: (at, area) => formatCode(formatAt(at, area)?.number),
-  parentheses: (at, area) => (/^[^;]*\([^;]*\)/.test(formatAt(at, area)?.number ?? '') ? 1 : 0),
+  format: (at, area) => formatCode(lookOf(at, area)?.number),
+  parentheses: (at, area) => (/^[^;]*\([^;]*\)/.test(lookOf(at, area)?.number ?? '') ? 1 : 0),
   prefix: (at, area) => {
     if (typeof at.book.read(area.sheet, area.top, area.left) !== 'string') return '';
-    const { horizontal = 'general' } = formatAt(at, area)?.align ?? {};
+    const { horizontal = 'general' } = lookOf(at, area)?.align ?? {};
     return ({ general: "'", left: "'", right: '"', center: '^', fill: '\\' } as Record<string, string>)[horizontal] ?? '';
   },
-  protect: (at, area) => (formatAt(at, area)?.locked === false ? 0 : 1),
+  protect: (at, area) => (lookOf(at, area)?.locked === false ? 0 : 1),
   row: (_, { top }) => top + 1,
   type: (at, { sheet, top, left }) => {
     const value = at.book.read(sheet, top, left);
@@ -68,7 +70,8 @@ const CELL_INFO: Readonly<Record<string, (at: At, area: { sheet: number; top: nu
   sheet: (_, { sheet }) => sheet + 1,
   coord: (at, { sheet, top, left }) => `$${at.book.workbook.sheets[sheet]?.name}.$${cellName(top, left).replace(/(\d+)$/, '$$$1')}`,
 };
-const formatAt = (at: At, { sheet, top, left }: { sheet: number; top: number; left: number }) => at.book.workbook.sheets[sheet]?.grid.cell(top, left)?.format;
+const lookOf = ({ book: { workbook } }: At, { sheet, top, left }: { sheet: number; top: number; left: number }): CellFormat | undefined =>
+  workbook.sheets[sheet] && formatAt(workbook, workbook.sheets[sheet], top, left);
 
 const INFO: Readonly<Record<string, (at: At) => Value>> = {
   directory: () => '/',

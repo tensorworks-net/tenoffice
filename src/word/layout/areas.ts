@@ -5,7 +5,7 @@ import type { Path } from '../../core/document/op.ts';
 import { frameInParent, frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import { textBox } from '../../core/drawing/paint/text.ts';
-import { multiply, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { IDENTITY, multiply, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import { blockStarts } from '../../core/text/text.ts';
 import type { InlineDrawing } from '../model.ts';
 import type { Context } from './context.ts';
@@ -51,7 +51,7 @@ function* inside(context: Context, page: LaidPage, area: TextArea): Generator<Te
 
 // Those that are in no other.
 export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> {
-  const { header, footer, body, bands, notes } = page, own = ({ width, height }: Size): Rect => ({ x: 0, y: 0, width, height });
+  const { header, footer, body, bands, notes, turn = IDENTITY } = page, own = ({ width, height }: Size): Rect => ({ x: 0, y: 0, width, height });
   for (const [kind, part] of [['header', header], ['footer', footer]] as const) {
     if (part) yield { kind, path: ['headers', part.id], fragment: part.content, matrix: translation(part.content.x, part.content.y), box: own(part.content) };
   }
@@ -59,12 +59,12 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
     const last = i === bands.length - 1;
     for (const column of columns) {
       const height = last ? Math.max(body.y + body.height - column.y, column.height) : column.height;
-      yield { kind: 'body', path: ['body'], fragment: column, matrix: translation(column.x, column.y), box: { x: 0, y: 0, width: column.width, height } };
+      yield { kind: 'body', path: ['body'], fragment: column, matrix: multiply(turn, translation(column.x, column.y)), box: { x: 0, y: 0, width: column.width, height } };
     }
   }
   const starts = notes.length ? blockStarts(context.document.body) : undefined;
   for (const { place: { block, path }, content } of notes) {
-    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content, matrix: translation(content.x, content.y), box: own(content) };
+    yield { kind: 'note', path: ['body', starts![block]! + (path[0] as number), ...path.slice(1), 'content'], fragment: content, matrix: multiply(turn, translation(content.x, content.y)), box: own(content) };
   }
 }
 

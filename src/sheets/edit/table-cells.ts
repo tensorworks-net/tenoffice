@@ -5,7 +5,7 @@ import { compareText, sameText } from '../formula/coerce.ts';
 import { parseTable } from '../formula/parse.ts';
 import { copyFormula } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
+import type { CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
 import type { Sheet, SheetTable, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
@@ -36,13 +36,12 @@ export function freeName(wanted: string, taken: readonly string[]): string {
   return name;
 }
 
-// For a table, whose name nothing else in the workbook may have: 'Table1', 'Table2'.
-export function freeTableName({ sheets, names }: Pick<Workbook, 'sheets' | 'names'>, wanted?: string): string {
-  const taken = [...sheets.flatMap(({ tables = [] }) => tables.map(({ name }) => name)), ...names.map(({ name }) => name)], base = wanted ?? 'Table';
-  for (let n = wanted === undefined ? 1 : 0; ; n++) {
-    const name = n ? `${base}${n}` : base;
-    if (!taken.some((other) => sameText(other, name))) return name;
-  }
+// For a table, whose name nothing else in the workbook may have: 'Table1', 'Table2', or 'Sales4' where 'Sales3' is taken.
+export function freeTableName({ sheets, names }: Pick<Workbook, 'sheets' | 'names'>, wanted = 'Table1', also: readonly string[] = []): string {
+  const taken = [...sheets.flatMap(({ tables = [] }) => tables), ...names].map(({ name }) => name).concat(also), base = wanted.replace(/\d+$/, '');
+  let name = wanted;
+  for (let n = Number(wanted.slice(base.length)) || 1; taken.some((other) => sameText(other, name));) name = `${base}${++n}`;
+  return name;
 }
 
 // 'Column1', 'Column2', … for a column that has no name.
@@ -222,5 +221,3 @@ export function rewriteFormulas(workbook: Workbook, change: (formula: string, at
   });
   return ops;
 }
-
-export const isInSheet = ({ top, left, bottom, right }: CellRange): boolean => top >= 0 && left >= 0 && bottom < MAX_ROWS && right < MAX_COLUMNS;

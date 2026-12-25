@@ -11,6 +11,10 @@ test('looking up', () => check({
   'LOOKUP(2,1/(B2:B6>39),A2:A6)': 'Pear', 'MATCH(39,B2:B6,1)': 2, 'MATCH(41,B2:B6,0)': 4, 'MATCH(40,B2:B6,-1)': '#N/A', 'MATCH("?ear",A2:A6,0)': 5, 'MATCH(2.5,{3,2,1},-1)': 1,
 }, FRUIT));
 
+test('looking up what is in an empty cell', () => check({
+  'VLOOKUP(Z1,A1:B4,2,FALSE)': 'none', 'VLOOKUP(Z1,A1:B2,2,FALSE)': '#N/A', 'MATCH(Z1,A1:A3,0)': 3, 'MATCH(Z1,A1:A9,0)': 3, 'MATCH(Z1,{1,0,2},0)': 2, 'MATCH(0,A1:A9,0)': '#N/A', 'VLOOKUP(Z1,A1:B9,2)': '#N/A',
+}, { A1: 7, B1: 'seven', A2: 8, B2: 'eight', B3: 'none', B4: 'four' }));
+
 test('looking up in the ways of 365', () => check({
   'XLOOKUP("Cherry",A2:A6,B2:B6)': 40, 'XLOOKUP("Cherry",A2:A6,B2:C6)': [[40, 0.55]], 'XLOOKUP("Fig",A2:A6,B2:B6,"none")': 'none', 'XLOOKUP("Fig",A2:A6,B2:B6)': '#N/A', 'XLOOKUP(39,B2:B6,A2:A6,,-1)': 'Banana', 'XLOOKUP(39,B2:B6,A2:A6,,1)': 'Cherry',
   'XLOOKUP("*an*",A2:A6,B2:B6,,2,-1)': 41, 'XLOOKUP(41,B2:B6,A2:A6,,0,2)': 'Orange', 'XLOOKUP(41,B2:B6,A2:A6,,0,-1)': 'Pear', 'XMATCH(39,B2:B6,1)': 3, 'XMATCH("ch*",A2:A6,2)': 3, 'XMATCH("a",A2:B6)': '#VALUE!',

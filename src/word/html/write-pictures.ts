@@ -24,9 +24,11 @@ export class PictureWriter {
   readonly #urls = new Map<string, string | undefined>();      // of media
   readonly #painted = new Map<Drawing, string | undefined>();  // drawings that are no pictures
   readonly #text: (text: RichText) => XmlNode[];
+  readonly #address: ((id: string, media: Media) => string) | undefined;
+  missing = 0;                             // pictures for which there was only their description
 
-  constructor(document: WordDocument, isPlain: boolean, text: (text: RichText) => XmlNode[]) {
-    [this.#document, this.#isPlain, this.#text] = [document, isPlain, text];
+  constructor(document: WordDocument, isPlain: boolean, text: (text: RichText) => XmlNode[], address?: (id: string, media: Media) => string) {
+    [this.#document, this.#isPlain, this.#text, this.#address] = [document, isPlain, text, address];
   }
 
   // Converts what has to be, and paints shapes and charts.
@@ -43,7 +45,7 @@ export class PictureWriter {
     const others = [...drawings].filter((drawing) => !this.#isPicture(drawing));
     if (!others.length) return;
     const [{ paintDrawing }, { paintChart }, { loadPresets }, { sniff, naturalSize }, { styleSheet }] = await Promise.all([
-      import('../../core/drawing/paint/drawing.ts'), import('../../core/chart/index.ts'), import('../../core/drawing/geometry/presets.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
+      import('../../core/drawing/paint/drawing.ts'), import('../../core/chart/paint/paint.ts'), import('../../core/drawing/geometry/presets.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
     ]);
     const environment = {
       fonts, theme, colors: styleSheet(this.#document).colors, chart: paintChart, presets: await loadPresets(),
@@ -64,7 +66,7 @@ export class PictureWriter {
   }
   #urlOf({ media, url }: ImageFill): string | undefined {
     if (media === undefined) return url;
-    if (!this.#urls.has(media)) { const source = this.#document.media[media]; this.#urls.set(media, source && SHOWN.has(source.type) ? dataUrl(source) : undefined); }
+    if (!this.#urls.has(media)) { const source = this.#document.media[media]; this.#urls.set(media, source && (this.#address ? this.#address(media, source) : SHOWN.has(source.type) ? dataUrl(source) : undefined)); }
     return this.#urls.get(media) ?? url;
   }
 
@@ -74,6 +76,7 @@ export class PictureWriter {
     const texts = [...drawingsIn(drawing)].flatMap((each) => (each.type === 'shape' && each.text ? this.#text(each.text) : []));
     // Text is worth more than a picture of it. A box in a line of text can only be a span.
     if (texts.length && !(url && description)) return [html('span', this.#isPlain ? null : { style: written({ display: 'inline-block', ...(width > 0 && { width: points(width) }), ...floating(anchor, margin), 'vertical-align': 'top' }) }, texts.map(inLine))];
+    if (url === undefined && image?.media !== undefined) this.missing++;
     if (url === undefined && !description) return [];
     const css: Css = this.#isPlain ? {} : { ...(drawing.frame?.rotation && image && !this.#painted.has(drawing) && { transform: `rotate(${Math.round(drawing.frame.rotation)}deg)` }), ...floating(anchor, margin) };
     return [html('img', {

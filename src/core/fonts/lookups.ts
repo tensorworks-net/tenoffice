@@ -230,8 +230,9 @@ export abstract class Applier {
     if (!found) {
       const { view, context } = this;
       found = subtables.filter((at) => {
-        const byCoverage = view.getUint16(at) === 3, start = byCoverage && type === context ? 6 : byCoverage
-          && type === context + 1 ? 6 + 2 * view.getUint16(at + 2) : 2;
+        // Where it says which glyphs it is for: rules by coverage (format 3) list those before and after, too.
+        const byCoverage = view.getUint16(at) === 3 && (type === context || type === context + 1);
+        const start = !byCoverage ? 2 : type === context ? 6 : 6 + 2 * view.getUint16(at + 2);
         return this.coverage(at + view.getUint16(at + start))(glyph) >= 0;
       });
       ofGlyph.set(glyph, found);

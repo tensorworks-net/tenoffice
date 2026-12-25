@@ -3,15 +3,17 @@
 // ([MS-DOC] 2.4.3 PlcfSpa, 2.9.192 PICFAndOfficeArtData, 2.9.253 Spa).
 import { sniff } from '../../core/image/sniff.ts';
 import { Reader } from '../../core/image/reader.ts';
-import type { Drawing, ImageFill, Line, ObjectFrame } from '../../core/drawing/model.ts';
+import type { Drawing, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import {
   ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDefaults, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
 import { Bytes } from './bytes.ts';
 import { recordAt, records, type OleRecord } from '../../core/ole/records.ts';
-import { findStorage, hasStream, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
+import { DamagedError } from '../../core/error.ts';
+import { findStorage, hasStream, isCfb, readCfb, readStream, writeCfb, type CfbStorage } from '../../core/package/cfb.ts';
+import { unzlib } from '../../core/package/inflate.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
-import type { RichText } from '../../core/text/text.ts';
+import { isParagraph, type RichText } from '../../core/text/text.ts';
 import { emu } from '../../core/units.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { lastBefore, type Plc } from './plc.ts';
@@ -163,10 +165,11 @@ export class Drawings {
       pictures: this.pictures, scheme: () => undefined, defaults: this.#defaults, box,
       id: () => this.#newId(),
       finish: (drawing, shape) => {
-        if (drawing.type !== 'shape') return drawing;
+        if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;
         const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : -1, part = (chained ?? 0) & 0xffff;
         if (story < 0) return drawing;
         const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, isChain = part > 0 || (shape.props.hspNext ?? 0) > 0;
+        if (drawing.type === 'picture') return objectOf(drawing, text);
         return { ...drawing, ...(text && { text }), ...(isChain && { textFlow: { id: `${isHeader ? 'header' : 'text'}${story}`, part } }) };
       },
     };
@@ -183,7 +186,7 @@ export class Drawings {
 
   // Each is a storage of its own, with a number for a name. What it looks like is the picture in the text.
   object(instruction: string, number: number, picture: InlineDrawing | undefined): InlineDrawing | undefined {
-    const { file } = this.#sources, storage = file && findStorage(file, `ObjectPool/_${number}`);
+    const { file, data: stream } = this.#sources, storage = file && (findStorage(file, `ObjectPool/_${number}`) ?? lockedObject(stream, number));
     if (!storage || !picture) return undefined;
     const program = /^\w+\s+(\S+)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
@@ -195,6 +198,26 @@ export class Drawings {
       ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }),
     };
     return { ...picture, drawing: object };
+  }
+}
+
+// An embedded document with a place of its own is a picture, whose text is the field with the document.
+function objectOf(picture: Picture, text: RichText | undefined): Drawing {
+  const [block] = text?.blocks ?? [], inside = block && isParagraph(block) ? block.content.find(({ embed }) => embed?.type === 'drawing')?.embed as InlineDrawing | undefined : undefined;
+  return inside?.drawing.type === 'object' ? { ...picture, ...inside.drawing, id: picture.id, ...(picture.frame && { frame: picture.frame }), image: picture.image } : picture;
+}
+
+// FOBJH (2.9.94): in a file with a password, an object is a file in the Data stream.
+function lockedObject(stream: Uint8Array, at: number): CfbStorage | undefined {
+  if (at < 0 || at + 8 > stream.length) return undefined;
+  const reader = new Reader(stream, at), head = reader.u16(), isCompressed = (reader.u16() & 1) !== 0, size = reader.u32() - 8;
+  if (head !== 8 || size <= 0 || size > reader.left) return undefined;
+  try {
+    const data = reader.bytes(size), file = isCompressed ? unzlib(data) : data;
+    return isCfb(file) ? readCfb(file) : undefined;
+  } catch (error) {
+    if (error instanceof DamagedError) return undefined;
+    throw error;
   }
 }
 

@@ -1,142 +1,189 @@
 // What of a sheet is printed if nobody chose: from the first cell to the last that has something to see, a drawing's end
 // included, and as far as text goes on over empty cells; without the pages in between that have nothing on them. One cell
 // at the very end of a sheet makes millions of those, and so a page is painted to find out only if there is no other way.
-import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
-import type { Cell, CellFormat, ConditionalRule, Workbook } from '../../model.ts';
-import { parseCell, parseRange, parseRanges } from '../../refs.ts';
+import type { Rect } from '../../../core/paint/scene.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET } from '../../grid.ts';
+import type { Cell, CellFormat, CellValue, ConditionalRule, RowInfo, Sheet, Workbook } from '../../model.ts';
+import { parseCell, parseRanges } from '../../refs.ts';
 import { paintCells } from '../cells.ts';
 import { drawingsIn, placedDrawings } from '../drawings.ts';
 import { cellsOf, type SheetEnvironment } from '../environment.ts';
 import { columnAt, rangeRect, type SheetGeometry } from '../geometry.ts';
 import { charactersWidth, lineOf } from '../line.ts';
 import type { Look } from '../look.ts';
-import { sideOf } from '../place.ts';
+import { placeText, sideOf } from '../place.ts';
 import { RangeIndex } from '../ranges.ts';
 import { PIXEL } from '../sizes.ts';
-import { mergesOf, viewOf } from '../view.ts';
+import { type AreaView, mergesOf, viewOf } from '../view.ts';
 import type { ShownPages } from './breaks.ts';
-
-export interface Contents extends ShownPages {
-  readonly range: CellRange | undefined;
-}
 
 const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'center', 'right']); // over the cells beside it
 const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell', 'text', 'blanks', 'noErrors']); // rules that may hold there
-const LONG = 1000;                         // characters. Such text is not measured to the point
+const LONG = 1000;                         // characters
 const LEANING = 16;                        // columns that slanted text may reach over
+const BARE = { pixel: 0, marks: false, gridLines: false };
 
-export function contentsOf(workbook: Workbook, index: number, geometry: SheetGeometry, environment: SheetEnvironment): Contents {
-  const sheet = workbook.sheets[index]!, { grid } = sheet, { rows, columns, rtl } = geometry, cells = cellsOf(workbook, environment);
-  const inRows = new Uint8Array(MAX_ROWS), inColumns = new Uint8Array(MAX_COLUMNS); // 1: there may be something in it
-  const surely: CellRange[] = [], perhaps: CellRange[] = [];
-  let bottom = -1, right = -1;
-  const mark = (list: CellRange[], range: CellRange): void => {
+export class SheetContents implements ShownPages {
+  readonly #workbook: Workbook;
+  readonly #index: number;
+  readonly #sheet: Sheet;
+  readonly #geometry: SheetGeometry;
+  readonly #environment: SheetEnvironment;
+  readonly #view: AreaView;
+  readonly #rows = new Uint8Array(MAX_ROWS); // 1: there may be something in it
+  readonly #columns = new Uint8Array(MAX_COLUMNS);
+  readonly #surely: CellRange[] = [];
+  readonly #perhaps: CellRange[] = [];
+  readonly #sure: RangeIndex<undefined>;
+  readonly #possible: RangeIndex<undefined>;
+  readonly #shown = new Map<CellFormat | undefined, boolean>();
+  #bottom = -1;
+  #right = -1;
+
+  constructor(workbook: Workbook, index: number, geometry: SheetGeometry, environment: SheetEnvironment) {
+    this.#workbook = workbook;
+    this.#index = index;
+    this.#sheet = workbook.sheets[index]!;
+    this.#geometry = geometry;
+    this.#environment = environment;
+    this.#view = viewOf(workbook, index, this.#sheet.grid.used ?? { top: 0, left: 0, bottom: 0, right: 0 }, environment);
+    this.#addCells();
+    this.#addMerges();
+    for (const { frame } of placedDrawings(this.#sheet, geometry)) this.#add(this.#perhaps, this.#cellsIn(frame));
+    for (const { cell } of (this.#sheet.sparklines ?? []).flatMap(({ lines }) => lines)) {
+      const at = parseCell(cell);
+      if (at) this.#add(this.#perhaps, { top: at.row, left: at.column, bottom: at.row, right: at.column });
+    }
+    this.#markStyles();
+    [this.#sure, this.#possible] = [indexOf(this.#surely), indexOf(this.#perhaps)];
+  }
+
+  get range(): CellRange | undefined {
+    return this.#bottom < 0 || this.#right < 0 ? undefined : { top: 0, left: 0, bottom: this.#bottom, right: this.#right };
+  }
+
+  hasRows(from: number, to: number): boolean {
+    return this.#rows.subarray(from, to + 1).includes(1);
+  }
+  hasColumns(from: number, to: number): boolean {
+    return this.#columns.subarray(from, to + 1).includes(1);
+  }
+  hasPage(page: CellRange): boolean {
+    const { grid } = this.#sheet, geometry = this.#geometry;
+    if (this.#sure.in(page).length || drawingsIn(this.#sheet, geometry, rangeRect(geometry, page)).length) return true;
+    for (const [row, column, cell] of grid.cells(page)) if (this.#isSeen(row, column, cell)) return true;
+    return this.#possible.in(page).length > 0 && paintCells(this.#workbook, this.#index, page, this.#environment, BARE, geometry).length > 0;
+  }
+
+  // ---- collecting ----
+
+  // Something that is there if there is a page for it.
+  #mark(list: CellRange[], range: CellRange): void {
     list.push(range);
-    inRows.fill(1, Math.max(0, range.top), range.bottom + 1);
-    inColumns.fill(1, Math.max(0, range.left), range.right + 1);
-  };
-  const extend = (range: Pick<CellRange, 'bottom' | 'right'>): void => {
-    bottom = Math.max(bottom, range.bottom);
-    right = Math.max(right, range.right);
-  };
+    this.#rows.fill(1, Math.max(0, range.top), range.bottom + 1);
+    this.#columns.fill(1, Math.max(0, range.left), range.right + 1);
+  }
+  // Something that asks for pages.
+  #add(list: CellRange[], range: CellRange): void {
+    this.#mark(list, range);
+    this.#bottom = Math.max(this.#bottom, range.bottom);
+    this.#right = Math.max(this.#right, range.right);
+  }
 
-  const view = viewOf(workbook, index, grid.used ?? { top: 0, left: 0, bottom: 0, right: 0 }, environment), { looks } = view;
-  const known = new Map<CellFormat | undefined, boolean>();
-  const shows = (format: CellFormat | undefined): boolean => {
-    let does = known.get(format);
+  #addCells(): void {
+    const { grid } = this.#sheet, { rows, columns } = this.#geometry, cells = cellsOf(this.#workbook, this.#environment);
+    for (const [row, column, cell] of grid.cells()) {
+      const seen = this.#isSeen(row, column, cell);
+      if (seen) this.#rows[row] = this.#columns[column] = 1;
+      if (!seen && cell.formula === undefined) continue; // a formula counts whatever it gives
+      if (rows.size(row)) this.#bottom = Math.max(this.#bottom, row);
+      if (columns.size(column)) this.#right = Math.max(this.#right, column);
+      const spilled = cell.dynamic ? cells.filled(this.#index, row, column) : undefined;
+      if (spilled) this.#add(this.#perhaps, spilled);
+      const value = this.#valueAt(row, column, cell);
+      if (typeof value === 'string' && seen) this.#addText(row, column, value, grid.used!.right);
+    }
+  }
+
+  // The text of a cell where it goes over others.
+  #addText(row: number, column: number, value: string, last: number): void {
+    const { look } = this.#view.at(row, column), line = { top: row, bottom: row };
+    if (look.rotation !== 0) return this.#mark(this.#perhaps, { ...line, left: column - LEANING, right: column + LEANING });
+    if (look.horizontal === 'centerContinuous') return this.#mark(this.#perhaps, { ...line, left: column, right: last });
+    if (look.wrap || look.shrink || !GOES_ON.has(look.horizontal)) return;
+    const [left, right] = this.#reachOf(row, column, value, look);
+    if (left < right) this.#add(this.#surely, { ...line, left, right });
+  }
+
+  // The first and the last column that a text covers.
+  #reachOf(row: number, column: number, value: string, look: Look): readonly [number, number] {
+    const { looks, options, isEmpty, isMerged } = this.#view, { columns, rtl } = this.#geometry, side = sideOf({ value, look });
+    const isFree = (at: number): boolean => at >= 0 && at < MAX_COLUMNS && isEmpty(row, at) && !isMerged(row, at);
+    const goesOn = side !== (rtl ? 'left' : 'right') && isFree(column + 1), goesBack = side !== (rtl ? 'right' : 'left') && isFree(column - 1);
+    if (!goesOn && !goesBack) return [column, column];
+    const covered = (width: number): readonly [number, number] => {
+      const over = (width + look.indent + 2 * PIXEL - columns.size(column)) / (side === 'center' ? 2 : 1);
+      let from = column, to = column;
+      if (goesOn) while (columns.end(to) < columns.end(column) + over && isFree(to + 1)) to++;
+      if (goesBack) while (columns.start(from) > columns.start(column) - over && isFree(from - 1)) from--;
+      return [from, to];
+    };
+    // It is measured to the point only if the column that it ends in depends on that.
+    const rough = charactersWidth(value, look, looks.fonts), least = covered(0.9 * rough), most = covered(1.1 * rough);
+    const isClear = value.length > LONG || (least[0] === most[0] && least[1] === most[1]);
+    return covered(isClear ? rough : lineOf(value, look, looks, options).width);
+  }
+
+  // Of merged cells what is filled counts, or else where the text is: whole columns may be merged.
+  #addMerges(): void {
+    const { merges, grid } = this.#sheet, { rows, columns } = this.#geometry, { looks, options, at } = this.#view;
+    if (!merges?.length || !grid.used) return;
+    for (const { value: merge } of mergesOf(merges).in(grid.used)) {
+      const { top, left } = merge;
+      if (this.#shows(grid.cell(top, left)?.format)) {
+        this.#add(this.#surely, { top, left, bottom: rows.visible(merge.bottom, -1) ?? 0, right: columns.visible(merge.right, -1) ?? 0 });
+      } else {
+        const text = placeText(at(top, left), rangeRect(this.#geometry, merge), looks, options);
+        if (text) this.#add(this.#surely, this.#cellsIn(text));
+      }
+    }
+  }
+
+  // What gives a look to cells that are not in the grid.
+  #markStyles(): void {
+    const { grid, tables = [], pivots = [], conditions = [] } = this.#sheet;
+    const shown = ({ info }: { readonly info: Pick<RowInfo, 'hidden' | 'format'> }): boolean => !info.hidden && info.format !== undefined && this.#shows(info.format);
+    for (const { at, count } of grid.rowInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, top: at, bottom: at + count - 1 });
+    for (const { at, count } of grid.columnInfos.filter(shown)) this.#mark(this.#surely, { ...WHOLE_SHEET, left: at, right: at + count - 1 });
+    const styled = [...tables, ...pivots].map(({ range }) => range), judged = conditions.filter(({ rule }) => ON_EMPTY.has(rule.type)).map(({ ranges }) => ranges);
+    for (const range of [...styled, ...judged].flatMap(parseRanges)) this.#mark(this.#perhaps, range);
+  }
+
+  // ---- cells ----
+
+  #shows(format: CellFormat | undefined): boolean {
+    let does = this.#shown.get(format);
     if (does === undefined) {
-      const { fill, borders } = looks.of(looks.resolved(format));
-      known.set(format, (does = fill !== undefined || borders !== undefined));
+      const { looks } = this.#view, { fill, borders } = looks.of(looks.resolved(format));
+      this.#shown.set(format, (does = fill !== undefined || borders !== undefined));
     }
     return does;
-  };
-  const valueAt = (row: number, column: number, { value, formula }: Cell) => (formula === undefined ? value : cells.value(index, row, column));
-  const isSeen = (row: number, column: number, cell: Cell): boolean => {
-    const value = valueAt(row, column, cell);
-    return rows.size(row) > 0 && columns.size(column) > 0 && (value !== undefined && value !== '' || shows(cell.format));
-  };
-
-  // The columns that the text of a cell goes over, if they are more than its own.
-  const reachOf = (row: number, column: number, value: string): CellRange | undefined => {
-    const { look } = view.at(row, column);
-    if (look.wrap || look.shrink || !GOES_ON.has(look.horizontal)) return undefined;
-    const isFree = (at: number): boolean => at >= 0 && at < MAX_COLUMNS && view.isEmpty(row, at) && !view.isMerged(row, at);
-    const side = sideOf({ value, look }), onward = side !== (rtl ? 'left' : 'right'), back = side !== (rtl ? 'right' : 'left');
-    if (!(onward && isFree(column + 1)) && !(back && isFree(column - 1))) return undefined;
-    const width = (value.length > LONG ? charactersWidth(value, look, looks.fonts) : lineOf(value, look, looks, view.options).width) + look.indent + 2 * PIXEL;
-    const over = (width - columns.size(column)) / (side === 'center' ? 2 : 1);
-    let from = column, to = column;
-    if (onward) while (columns.end(to) < columns.end(column) + over && isFree(to + 1)) to++;
-    if (back) while (columns.start(from) > columns.start(column) - over && isFree(from - 1)) from--;
-    return from < to ? { top: row, left: from, bottom: row, right: to } : undefined;
-  };
-
-  for (const [row, column, cell] of grid.cells()) {
-    const seen = isSeen(row, column, cell);
-    if (seen) inRows[row] = inColumns[column] = 1;
-    if (!seen && cell.formula === undefined) continue; // a formula counts whatever it gives
-    if (rows.size(row)) bottom = Math.max(bottom, row);
-    if (columns.size(column)) right = Math.max(right, column);
-    const area = cell.dynamic ? cells.filled(index, row, column) : undefined;
-    if (area) {
-      mark(perhaps, area);
-      extend(area);
-    }
-    const value = valueAt(row, column, cell);
-    if (typeof value !== 'string' || !seen) continue;
-    const { look } = view.at(row, column);
-    if (look.rotation !== 0) mark(perhaps, { top: row, left: column - LEANING, bottom: row, right: column + LEANING });
-    else if (look.horizontal === 'centerContinuous') mark(perhaps, { top: row, left: column, bottom: row, right: grid.used!.right });
-    const reach = look.rotation === 0 ? reachOf(row, column, value) : undefined;
-    if (reach) {
-      mark(surely, reach);
-      extend({ bottom: row, right: reach.right });
-    }
   }
-  // Merged cells count as far as they reach if there is something in them.
-  if (sheet.merges?.length && bottom >= 0) {
-    for (const { value } of mergesOf(sheet.merges).in({ top: 0, left: 0, bottom, right })) {
-      mark(perhaps, value);
-      extend({ bottom: rows.visible(value.bottom, -1) ?? 0, right: columns.visible(value.right, -1) ?? 0 });
-    }
+  #valueAt(row: number, column: number, { value, formula }: Cell): CellValue | undefined {
+    return formula === undefined ? value : cellsOf(this.#workbook, this.#environment).value(this.#index, row, column);
   }
-  for (const { frame } of placedDrawings(sheet, geometry)) {
-    const ends = [columnAt(geometry, frame.x + 0.01), columnAt(geometry, frame.x + frame.width - 0.01)];
-    const area = { top: rows.at(frame.y), left: Math.min(...ends), bottom: rows.at(frame.y + frame.height - 0.01), right: Math.max(...ends) };
-    mark(perhaps, area);
-    extend(area);
+  #isSeen(row: number, column: number, cell: Cell): boolean {
+    const { rows, columns } = this.#geometry;
+    if (rows.size(row) === 0 || columns.size(column) === 0) return false;
+    if (this.#shows(cell.format)) return true;
+    const value = this.#valueAt(row, column, cell);
+    return value !== undefined && value !== '' && !this.#view.isMerged(row, column); // that text is wherever it is in the merged cells
   }
-  for (const { lines } of sheet.sparklines ?? []) for (const { cell } of lines) {
-    const at = parseCell(cell);
-    if (!at) continue;
-    mark(perhaps, { top: at.row, left: at.column, bottom: at.row, right: at.column });
-    extend({ bottom: at.row, right: at.column });
+  // Where a box on the sheet is.
+  #cellsIn({ x, y, width, height }: Rect): CellRange {
+    const { rows } = this.#geometry, ends = [columnAt(this.#geometry, x + 0.01), columnAt(this.#geometry, x + width - 0.01)];
+    return { top: rows.at(y), left: Math.min(...ends), bottom: rows.at(y + height - 0.01), right: Math.max(...ends) };
   }
-
-  // What gives cells a look that are not in the grid. It counts only where there is a page already.
-  for (const { at, count, info } of grid.rowInfos) if (!info.hidden && info.format && shows(info.format)) mark(surely, { top: at, left: 0, bottom: at + count - 1, right: MAX_COLUMNS - 1 });
-  for (const { at, count, info } of grid.columnInfos) if (!info.hidden && info.format && shows(info.format)) mark(surely, { top: 0, left: at, bottom: MAX_ROWS - 1, right: at + count - 1 });
-  for (const { range } of [...sheet.tables ?? [], ...sheet.pivots ?? []]) {
-    const area = parseRange(range);
-    if (area) mark(perhaps, area);
-  }
-  for (const { rule, ranges } of sheet.conditions ?? []) if (ON_EMPTY.has(rule.type)) for (const range of parseRanges(ranges)) mark(perhaps, range);
-
-  const sure = indexOf(surely), possible = indexOf(perhaps);
-  const isIn = (marks: Uint8Array, from: number, to: number): boolean => {
-    const at = marks.indexOf(1, from);
-    return at >= 0 && at <= to;
-  };
-  return {
-    range: bottom < 0 || right < 0 ? undefined : { top: 0, left: 0, bottom, right },
-    hasRows: (from, to) => isIn(inRows, from, to),
-    hasColumns: (from, to) => isIn(inColumns, from, to),
-    hasPage(page) {
-      if (sure.in(page).length || drawingsIn(sheet, geometry, rangeRect(geometry, page)).length) return true;
-      for (const [row, column, cell] of grid.cells(page)) if (isSeen(row, column, cell)) return true;
-      return possible.in(page).length > 0 && paintCells(workbook, index, page, environment, { pixel: 0, marks: false, gridLines: false }, geometry).length > 0;
-    },
-  };
 }
 
 const indexOf = (ranges: readonly CellRange[]): RangeIndex<undefined> => new RangeIndex(ranges.map((range) => ({ range, value: undefined })));

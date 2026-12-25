@@ -1,15 +1,15 @@
 // What other programs put on the clipboard as HTML, as what a slide can hold: texts, tables and pictures, in the order
 // in which they stand on the page. Word and PowerPoint write lists as paragraphs with a sign in front; those are lists
 // again.
-import type { Media } from '../../core/document/document.ts';
-import { newNumber, pictureFrom } from '../../core/drawing/edit/index.ts';
-import type { DrawingTable, DrawingTableCell } from '../../core/drawing/model.ts';
-import { openPage, type Resource } from '../../core/html/page.ts';
-import { Styles, type Styled } from '../../core/html/style.ts';
-import { cssColor, cssFonts, cssLength } from '../../core/html/values.ts';
-import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
-import type { Bullet, CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import type { Media } from '../../../core/document/document.ts';
+import { newNumber, pictureFrom } from '../../../core/drawing/edit/index.ts';
+import type { DrawingTable, DrawingTableCell } from '../../../core/drawing/model.ts';
+import { openPage, type Resource } from '../../../core/html/page.ts';
+import { Styles, type Styled } from '../../../core/html/style.ts';
+import { cssColor, cssFonts, cssLength } from '../../../core/html/values.ts';
+import { elements, isElement, textContent, type XmlElement } from '../../../core/package/xml.ts';
+import type { Bullet, CharacterProps, Hyperlink, ParagraphProps } from '../../../core/text/properties.ts';
+import { isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../../../core/text/text.ts';
 
 export type HtmlPiece =
   | { readonly text: RichText }

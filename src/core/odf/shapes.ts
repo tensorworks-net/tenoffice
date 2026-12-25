@@ -12,6 +12,7 @@ import { readEnhanced } from './enhanced.ts';
 import { pictureSize } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
 import { fillOf, graphicOf, lineOf, readEffects, type Graphic } from './look.ts';
+import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
 import { keepElement } from './kept.ts';
@@ -354,5 +355,5 @@ export function repack(file: OdfFile): Uint8Array {
     const data = file.data(name);
     return data ? [{ name, type: file.type(name) || (name.endsWith('.xml') ? 'text/xml' : ''), data }] : [];
   });
-  return pack(MIME + (file.kind || 'text'), files);
+  return writeZip(pack(MIME + (file.kind || 'text'), files));
 }

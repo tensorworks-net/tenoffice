@@ -135,10 +135,14 @@ export interface CategoryScaleOptions {
 export function categoryScale(axis: Axis, { count, between, every = 1 }: CategoryScaleOptions): Scale {
   const length = Math.max(count, 1), steps = between ? length : Math.max(length - 1, 1);
   const step = Math.max(1, Math.round(every));
-  const ticks: number[] = [];
-  for (let i = 0; i < length; i += step) ticks.push(i);
+  const ticks: number[] = [], minorTicks: number[] = []; // the latter halfway between the others, too
+  for (let i = 0; i < length; i += step) {
+    ticks.push(i);
+    minorTicks.push(i);
+    if (i + step / 2 < (between ? length : length - 1)) minorTicks.push(i + step / 2);
+  }
   return {
-    min: 0, max: length - 1, major: step, minor: step, band: 1 / steps, ticks, minorTicks: ticks,
+    min: 0, max: length - 1, major: step, minor: step / 2, band: 1 / steps, ticks, minorTicks,
     at: placed(axis, (value) => (between ? value + 0.5 : length === 1 ? 0.5 : value) / steps),
   };
 }

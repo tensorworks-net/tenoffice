@@ -101,6 +101,8 @@ test('copies have ids of their own, and the connectors among them join the copie
   expect(shapes[3]!.frame).toEqual({ x: 18, y: 18, width: 10, height: 10 });
   expect(edit.selection).toEqual(select(3, 4));
   expect(edit.ids.get('a')).toBe(shapes[3]!.id);
+  const diagram = on({ type: 'diagram', id: '9', frame: { x: 0, y: 0, width: 9, height: 9 }, parts: {}, shapes: [shape('9/2')] }), [, copy] = after(diagram, duplicate(diagram, select(0))).shapes;
+  expect(copy).toMatchObject({ shapes: [{ id: `${copy!.id}/2` }] });
 });
 
 const lefts = (document: { shapes: readonly Drawing[] }) => document.shapes.map(({ frame }) => frame!.x);

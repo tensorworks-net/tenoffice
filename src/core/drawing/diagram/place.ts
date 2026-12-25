@@ -20,9 +20,12 @@ const get = ({ values }: Box, type: string): number => values.get(type) ?? 0;
 // Makes a box smaller, and what is in it with it.
 export function shrink(box: Box, by: number): void {
   if (by === 1) return;
-  for (const one of [box, ...within(box)]) scaleValues(one, by);
-  box.width *= by;
-  box.height *= by;
+  for (const one of [box, ...within(box)]) {
+    scaleValues(one, by);
+    one.width *= by;
+    one.height *= by;
+    if (one.inner) one.inner = { width: one.inner.width * by, height: one.inner.height * by };
+  }
 }
 
 // 0 at the start, 0.5 in the middle, 1 at the end of the room that is left.
@@ -52,29 +55,39 @@ function composite(box: Box): Overflow {
     one.width += get(one, 'wOff');
     one.height += get(one, 'hOff');
   }
-  if (box.parameters['horzAlign'] || box.parameters['vertAlign']) align(box);
+  align(box);
   return 1;
 }
 
 // ---- in a row ----
 
-function linear(box: Box): Overflow {
-  const { children, parameters: { linDir = 'fromL', nodeHorzAlign, nodeVertAlign, fallback = '2D' } } = box, down = linDir === 'fromT' || linDir === 'fromB';
-  const lengths = (): number => children.reduce((sum, one) => sum + (down ? one.height : one.width), 0), across = (): number => Math.max(0, ...children.map((one) => (down ? one.width : one.height)));
-  const [room, wide] = down ? [box.height, box.width] : [box.width, box.height], fits = Math.min(1, room / Math.max(lengths(), 1e-6), fallback === '2D' ? wide / Math.max(across(), 1e-6) : 1);
-  if (fits < 1) for (const one of children) {
-    const { width, height } = one;
-    shrink(one, fits);
-    if (fallback === '1D') { if (down) one.width = width; else one.height = height; }
+const isDown = ({ parameters: { linDir } }: Box): boolean => linDir === 'fromT' || linDir === 'fromB';
+
+// What the boxes of a row take, along it and across.
+export function rowSize(box: Box): { readonly width: number; readonly height: number } {
+  let long = 0, wide = 0;
+  for (const one of box.children) {
+    const [along, across] = isDown(box) ? [one.height, one.width] : [one.width, one.height];
+    long += along;
+    if (one.algorithm !== 'sp' || one.shape?.attributes['type']) wide = Math.max(wide, across);
   }
-  const back = linDir === 'fromR' || linDir === 'fromB', widest = across();
+  return isDown(box) ? { width: wide, height: long } : { width: long, height: wide };
+}
+
+function linear(box: Box): Overflow {
+  const { children, parameters: { linDir = 'fromL', nodeHorzAlign, nodeVertAlign } } = box, down = isDown(box), taken = rowSize(box);
+  // The solver has made them smaller as far as constraints go. What is left is done to all alike.
+  const fits = Math.min(1, box.width / Math.max(taken.width, 1e-6), box.height / Math.max(taken.height, 1e-6));
+  if (fits < 1 - 1e-6) for (const one of children) shrink(one, fits);
+  const { width, height } = rowSize(box);
   let at = 0;
-  for (const one of back ? [...children].reverse() : children) {
-    one.x = down ? share(nodeHorzAlign) * (widest - one.width) : at;
-    one.y = down ? at : share(nodeVertAlign) * (widest - one.height);
+  for (const one of linDir === 'fromR' || linDir === 'fromB' ? [...children].reverse() : children) {
+    one.x = down ? share(nodeHorzAlign) * (width - one.width) : at;
+    one.y = down ? at : share(nodeVertAlign) * (height - one.height);
     at += down ? one.height : one.width;
   }
-  align(box, children.filter((one) => one.algorithm !== 'sp' || one.width > 0 || one.height > 0));
+  const { horzAlign, vertAlign } = box.parameters, x = share(horzAlign) * (box.width - width), y = share(vertAlign) * (box.height - height);
+  for (const one of children) { one.x += x; one.y += y; }
   return fits;
 }
 

@@ -21,7 +21,7 @@ interface Item {
   readonly block: Paragraph;
   readonly paragraph: ResolvedParagraph;
   readonly label?: Label;
-  readonly before: number | 'auto';        // the space above, as the document has it
+  readonly before: number | 'auto';        // the space above, see `together`
   readonly after: number | 'auto';
 }
 
@@ -46,7 +46,7 @@ export class BlockWriter {
       for (let next: Block | undefined = block; isParagraph(next); next = blocks[++i]) items.push(this.#item(next, place, labels?.paragraphs.get(i)));
       // The empty paragraph that a document has to have after a table is nothing on a page.
       const isRest = i === blocks.length && items.length === 1 && blocks.length > 1 && !items[0]!.block.content.length;
-      if (!isRest) result.push(...this.#boxes(items, around));
+      if (!isRest) result.push(...this.#boxes(together(items), around));
     }
     return result;
   }
@@ -77,74 +77,61 @@ export class BlockWriter {
     return result;
   }
 
-  #kinds(items: readonly Item[], around: Css): XmlNode[] {
-    const result: XmlNode[] = [];
-    for (let i = 0; i < items.length;) {
-      const from = i, kind = this.#kind(items[i]!);
-      while (++i < items.length && this.#kind(items[i]!) === kind);
-      const part = items.slice(from, i), above = items[from - 1], below = items[i];
-      result.push(...(kind === 'code' && !part.some(({ label }) => label) ? this.#code(part, around) : kind === 'quote' ? this.#quote(part, around) : this.#lists(part, around, above, below)));
-    }
-    return result;
-  }
-
-  #code(items: readonly Item[], around: Css): XmlNode[] {
-    const { document, isPlain, colors } = this.#page, { paragraph } = items[0]!, base = isPlain ? NOTHING : characterCss(resolveRun(document, {}, paragraph), colors), css = { ...around, ...base };
-    const lines = items.flatMap(({ block, paragraph }, i): XmlNode[] => [...(i ? ['\n'] : []), ...this.#page.inline.write(block.content, paragraph, { around: css, isCode: true })]);
-    // The first line end after <pre> does not count.
-    if (typeof lines[0] === 'string' && lines[0].startsWith('\n')) lines.unshift('\n');
-    const { before, after } = this.#ends(items), style = isPlain ? NOTHING : { ...different({ ...base, ...inheritedCss(paragraph.props) }, around), ...margins(before, 0, after, paragraph.props.indentStart ?? 0), ...boxCss(paragraph.props, this.#page) };
-    return [html('pre', attributesOf(style), html('code', null, lines))];
-  }
-  #ends(items: readonly Item[]): { readonly before: number | 'auto'; readonly after: number | 'auto' } {
-    return { before: items[0]!.before, after: items.at(-1)!.after };
-  }
-
-  #quote(items: readonly Item[], around: Css): XmlNode[] {
-    if (this.#page.isPlain) return [html('blockquote', null, this.#lists(items, around))];
-    // As far in as all of its paragraphs are.
-    const start = Math.min(...items.map(({ paragraph: { props } }) => props.indentStart ?? 0)), end = Math.min(...items.map(({ paragraph: { props } }) => props.indentEnd ?? 0));
-    const inner = items.map((item): Item => { const { indentStart = 0, indentEnd = 0, ...props } = item.paragraph.props; return { ...item, paragraph: { ...item.paragraph, props: { ...props, indentStart: indentStart - start, indentEnd: indentEnd - end } } }; });
-    const isRtl = items[0]!.paragraph.props.rtl;
-    return [html('blockquote', { style: written(sides('margin', ['0', points(isRtl ? start : end), '0', points(isRtl ? end : start)])) }, this.#lists(inner, around))];
-  }
-
-  // ---- lists ----
-
-  #lists(items: readonly Item[], around: Css, above?: Item, below?: Item): XmlNode[] {
+  // Lists, and quotations and code with each its own element. What begins where the text of an item does belongs to it.
+  #kinds(items: readonly Item[], around: Css, isQuote = false): XmlNode[] {
     const result: XmlNode[] = [], open: OpenList[] = [];
-    const close = (to: number): void => {
-      while (open.length > to) {
-        const list = open.pop()!;
-        (open.at(-1)?.items.at(-1)?.nodes ?? result).push(this.#listElement(list));
+    const close = (to: number): void => { while (open.length > to) { const list = open.pop()!; (open.at(-1)?.items.at(-1)!.nodes ?? result).push(this.#listElement(list)); } };
+    for (let i = 0; i < items.length;) {
+      const item = items[i]!, { label, paragraph: { props } } = item, kind = isQuote ? undefined : this.#kind(item);
+      if (label && kind !== 'quote') {
+        const list = this.#listFor(item, label, open, close, around), line = this.#paragraph(item, list.around, list.indent);
+        list.items.push({ label, nodes: [line], first: line });
+        i++;
+        continue;
       }
-    };
-    items.forEach((item, i) => {
-      const { label, paragraph: { props } } = item, neighbors: Neighbors = { above: items[i - 1] ?? above, below: items[i + 1] ?? below };
-      if (!label) {
-        // One that begins where the text of an item does belongs to it.
-        const at = open.findLastIndex(({ indent }) => Math.abs(indent - (props.indentStart ?? 0)) < 1 && !props.indentFirst);
-        close(at + 1);
-        const list = open.at(-1);
-        if (list) list.items.at(-1)!.nodes.push(this.#paragraph(item, list.around, neighbors, list.indent));
-        else result.push(this.#paragraph(item, around, neighbors));
-        return;
-      }
-      const { level = 0 } = props.list ?? {}, keep = open.findIndex((list) => list.level >= level);
-      if (keep >= 0) close(open[keep]!.level === level && isSame(open[keep]!, label) ? keep + 1 : keep);
-      let list = open.at(-1);
-      if (!list || list.level < level) {
-        const outer = list, indent = props.indentStart ?? 0, inherited = { ...(outer?.around ?? around) };
-        open.push((list = { level, label, indent, step: indent - (outer?.indent ?? 0), items: [], around: inherited, isRtl: props.rtl ?? false }));
-      }
-      const line = this.#paragraph(item, list.around, neighbors, list.indent);
-      list.items.push({ label, nodes: [line], first: line });
-    });
+      const start = (props.indentStart ?? 0) - (kind === 'quote' ? props.indentEnd ?? 0 : 0);
+      close(open.findLastIndex(({ indent }) => Math.abs(indent - start) < 1 && !props.indentFirst) + 1);
+      const list = open.at(-1), nodes = list?.items.at(-1)!.nodes ?? result, css = list?.around ?? around, inset = list?.indent ?? 0;
+      const from = i++;
+      if (!kind) { nodes.push(this.#paragraph(item, css, inset)); continue; }
+      while (i < items.length && this.#kind(items[i]!) === kind && (kind === 'quote' || !items[i]!.label)) i++;
+      nodes.push(kind === 'code' ? this.#code(items.slice(from, i), css, inset) : this.#quote(items.slice(from, i), css, inset));
+    }
     close(0);
     return result;
   }
 
-  #listElement({ label, items, step, isRtl }: OpenList): XmlElement {
+  #code(items: readonly Item[], around: Css, inset: number): XmlElement {
+    const { document, isPlain, colors } = this.#page, { paragraph } = items[0]!, base = isPlain ? NOTHING : characterCss(resolveRun(document, {}, paragraph), colors), css = { ...around, ...base };
+    const lines = items.flatMap(({ block, paragraph }, i): XmlNode[] => [...(i ? ['\n'] : []), ...this.#page.inline.write(block.content, paragraph, { around: css, isCode: true })]);
+    // The first line end after <pre> does not count.
+    if (typeof lines[0] === 'string' && lines[0].startsWith('\n')) lines.unshift('\n');
+    const { before } = items[0]!, { after } = items.at(-1)!, style = isPlain ? NOTHING : { ...different({ ...base, ...inheritedCss(paragraph.props) }, around), ...margins(before, 0, after, (paragraph.props.indentStart ?? 0) - inset), ...boxCss(paragraph.props, this.#page) };
+    return html('pre', attributesOf(style), html('code', null, lines));
+  }
+
+  #quote(items: readonly Item[], around: Css, inset: number): XmlElement {
+    // As far in as all of its paragraphs are.
+    const start = Math.min(...items.map(({ paragraph: { props } }) => props.indentStart ?? 0)), end = Math.min(...items.map(({ paragraph: { props } }) => props.indentEnd ?? 0));
+    const inner = items.map((item): Item => { const { indentStart = 0, indentEnd = 0, ...props } = item.paragraph.props; return { ...item, paragraph: { ...item.paragraph, props: { ...props, indentStart: indentStart - start, indentEnd: indentEnd - end } } }; });
+    const { rtl } = items[0]!.paragraph.props, near = points(start - inset), far = points(end);
+    return html('blockquote', this.#page.isPlain ? null : { style: written(sides('margin', ['0', rtl ? near : far, '0', rtl ? far : near])) }, this.#kinds(inner, around, true));
+  }
+
+  // ---- lists ----
+
+  // The list that an item stands in, begun if there is none yet.
+  #listFor({ block, paragraph: { props } }: Item, label: Label, open: OpenList[], close: (to: number) => void, around: Css): OpenList {
+    const { level = 0 } = props.list ?? {}, keep = open.findIndex((list) => list.level >= level);
+    if (keep >= 0) close(open[keep]!.level === level && isSame(open[keep]!, label) ? keep + 1 : keep);
+    const outer = open.at(-1), indent = props.indentStart ?? 0;
+    if (outer && outer.level >= level) return outer;
+    const list: OpenList = { level, label, indent, step: indent - (outer?.indent ?? 0), items: [], around: outer?.around ?? around, isRtl: props.rtl ?? false, isLoose: block.props.contextualSpacing === false };
+    open.push(list);
+    return list;
+  }
+
+  #listElement({ label, items, step, isRtl, isLoose }: OpenList): XmlElement {
     const { isPlain } = this.#page, { level: { format } } = label, sign = signOf(label), isOrdered = format !== 'bullet' && format !== 'none', first = label.numbers.at(-1) ?? 1, css: Record<string, string> = {}, type = isOrdered ? TYPES[format] : undefined;
     if (!isPlain) {
       Object.assign(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step)) });
@@ -154,7 +141,7 @@ export class BlockWriter {
       const number = own.numbers.at(-1) ?? 1, before = i ? items[i - 1]!.label.numbers.at(-1) ?? 1 : first === undefined ? 0 : number - 1, value = isOrdered && number !== before + 1 ? { value: String(number) } : {};
       const isUsual = !isOrdered || isPlain || (type !== undefined && own.text === `${own.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')}.` && !/[.)\s]\S/.test(own.text));
       // An item with one paragraph is that paragraph.
-      const only = first && isTight(nodes, first), { style: said = '', ...rest } = only ? first.attributes : {}, style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only && said !== '' ? said : ''].filter(Boolean).join(';');
+      const only = first && isTight(nodes, first) && !(isPlain && isLoose), { style: said = '', ...rest } = only ? first.attributes : {}, style = [isUsual ? '' : `list-style-type:'${own.text.replace(/['\\]/g, '\\$&')} '`, only && said !== '' ? said : ''].filter(Boolean).join(';');
       return html('li', { ...value, ...rest, ...(style && { style }) }, only ? [...first.children, ...nodes.slice(1)] : nodes);
     });
     return html(isOrdered ? 'ol' : 'ul', { ...(isOrdered && first !== 1 && { start: String(first) }), ...(type && type !== '1' && { type }), ...attributesOf(css) }, elements);
@@ -163,21 +150,18 @@ export class BlockWriter {
   // ---- paragraphs ----
 
   // `inset`: how far in the text is already.
-  #paragraph({ block, paragraph, before, after, label }: Item, around: Css, { above, below }: Neighbors, inset = 0): XmlElement {
+  #paragraph({ block, paragraph, before, after, label }: Item, around: Css, inset = 0): XmlElement {
     const page = this.#page, { document, colors, isPlain } = page, { props } = paragraph, name = paragraph.style === undefined ? '' : document.styles[paragraph.style]?.name ?? '';
     const outline = props.outlineLevel ?? 9, heading = /^heading ([1-6])$/i.exec(name)?.[1] ?? (outline < 6 && /^(?:title|toc)/i.test(name) === false ? String(outline + 1) : undefined);
     if (isRule(block, props)) return html('hr', isPlain ? null : { style: written({ border: 'none', 'border-top': lineText(props.borderBottom!, colors), ...margins(before, 0, after, 0) }) });
     const tag = heading !== undefined ? `h${heading}` : 'p', role = heading === undefined && outline < 9 && outline > 5 ? { role: 'heading', 'aria-level': String(outline + 1) } : {}, content = page.inline;
     const id = firstBookmark(block, page), inlines = id === undefined ? block.content : block.content.filter(({ embed }) => embed?.type !== 'bookmarkStart' || (embed as BookmarkStart).name !== id);
-    if (isPlain) return html(tag, { ...role, ...(id !== undefined && { id }) }, content.write(inlines, paragraph, { around: heading === undefined ? NOTHING : { 'font-weight': 'bold' } }));
+    if (isPlain) return html(tag, { ...role, ...(id !== undefined && { id }) }, content.write(inlines, paragraph, { around: heading === undefined ? around : { ...around, 'font-weight': 'bold' } }));
 
     const run = resolveRun(document, {}, paragraph), keepsSpaces = SPACES.test(block.content.map(({ text, embed }) => text ?? (embed?.type === 'positionedTab' ? '\t' : 'x')).join(''));
     const base = { ...characterCss(run, colors, block.content.map(({ text = '' }) => text).join('')), ...inheritedCss(label ? { ...props, indentFirst: 0 } : props), ...(keepsSpaces && { 'white-space': 'pre-wrap' }) }, usual: Css = heading === undefined ? around : { ...around, 'font-weight': 'bold', 'font-size': '' };
-    // Below one paragraph and above the next are both, in a document. In a page it is the larger one.
-    const isClose = (other: Item | undefined): boolean => props.contextualSpacing === true && other !== undefined && other.paragraph.style === paragraph.style;
-    const own = isClose(above) ? 0 : before, over = above && !(above.paragraph.props.contextualSpacing && above.paragraph.style === paragraph.style) ? above.after : 0, top = typeof own === 'number' && own > 0 && typeof over === 'number' ? own + over : own, bottom = isClose(below) ? 0 : after;
     const start = (props.indentStart ?? 0) - inset, css: Css = {
-      ...different(base, usual), ...margins(top, props.indentEnd ?? 0, bottom, start, props.rtl), ...boxCss(props, page), ...(props.pageBreakBefore && { 'page-break-before': 'always' }), ...(props.keepWithNext && heading === undefined && { 'page-break-after': 'avoid' }),
+      ...different(base, usual), ...margins(before, props.indentEnd ?? 0, after, start, props.rtl), ...boxCss(props, page), ...(props.pageBreakBefore && { 'page-break-before': 'always' }), ...(props.keepWithNext && heading === undefined && { 'page-break-after': 'avoid' }),
       ...(props.keepLines && { 'page-break-inside': 'avoid' }),
     };
     const nodes = content.write(inlines, paragraph, { around: { ...around, ...base } });
@@ -189,18 +173,30 @@ export class BlockWriter {
 
   // A paragraph alone in a cell is the cell's text, as far as a cell can look like it.
   #cell(content: RichText, place: Place, labels: TextLabels | undefined, own: Css, around: Css): CellText {
-    const { isPlain } = this.#page, nodes = this.text(content, place, labels, { ...around, ...(isPlain ? {} : own) }), [only] = nodes;
+    const { isPlain } = this.#page, nodes = this.text(content, place, labels, { ...around, ...own }), [only] = nodes;
     if (nodes.length === 1 && typeof only === 'object' && 'name' in only && only.name === 'p' && !('role' in only.attributes)) {
       const { style = '', ...rest } = only.attributes, css = Object.fromEntries(style.split(';').filter(Boolean).map((each) => [each.slice(0, each.indexOf(':')), each.slice(each.indexOf(':') + 1)]));
       const { margin, ...said } = css, isBare = isPlain || (margin === '0' && !Object.keys(said).some((name) => /^(?:margin|border|padding|background|page-break)/.test(name)));
-      if (isBare && !Object.keys(rest).length) return { css: said, nodes: only.children.length === 1 && isBreak(only.children[0]) ? [] : only.children };
+      if (isBare && !Object.keys(rest).length) return { css: said, ...(isPlain && alignOf(this.#page, content, place, own === HEADER)), nodes: only.children.length === 1 && isBreak(only.children[0]) ? [] : only.children };
     }
-    return { css: NOTHING, nodes };
+    return { css: NOTHING, nodes, ...(isPlain && alignOf(this.#page, content, place, own === HEADER)) };
   }
+}
+
+function alignOf(page: Page, { blocks: [first] }: RichText, place: Place, isHeader: boolean): { readonly align?: string } {
+  const align = isParagraph(first) ? inheritedCss(resolveParagraph(page.document, first.props, place).props)['text-align'] : undefined;
+  return align && align !== 'justify' && !(isHeader && align === 'center') ? { align } : {};
 }
 const HEADER: Css = { 'font-weight': 'bold', 'text-align': 'center' };
 
-interface Neighbors { readonly above: Item | undefined; readonly below: Item | undefined }
+// In a document the space below one paragraph and that above the next are both there, and in a page only the larger one.
+function together(items: readonly Item[]): Item[] {
+  const isClose = ({ paragraph }: Item, other: Item | undefined): boolean => paragraph.props.contextualSpacing === true && other !== undefined && other.paragraph.style === paragraph.style;
+  return items.map((item, i) => {
+    const above = items[i - 1], over = above && !isClose(above, item) ? above.after : 0, { before, after } = item;
+    return { ...item, before: isClose(item, above) ? 0 : typeof before === 'number' && before > 0 && typeof over === 'number' ? before + over : before, after: isClose(item, items[i + 1]) ? 0 : after };
+  });
+}
 
 // ---- lists ----
 
@@ -212,9 +208,13 @@ interface OpenList {
   readonly items: { readonly label: Label; readonly nodes: XmlNode[]; readonly first: XmlElement }[];
   readonly around: Css;
   readonly isRtl: boolean;
+  readonly isLoose: boolean;               // with space between its items, though the style of lists has none: Markdown's
 }
 
-const isSame = (list: OpenList, label: Label): boolean => list.label.list === label.list || equal(list.label.level, label.level);
+// Lists of the same looks are one, if their numbers go on.
+function isSame({ label: { list, level }, items }: OpenList, label: Label): boolean {
+  return list === label.list || (equal(level, label.level) && (level.format === 'bullet' || label.numbers.at(-1) === (items.at(-1)?.label.numbers.at(-1) ?? 0) + 1));
+}
 const TYPES: Readonly<Record<string, string>> = { decimal: '1', lowerLetter: 'a', upperLetter: 'A', lowerRoman: 'i', upperRoman: 'I' };
 
 const SHAPES: Readonly<Record<string, string>> = { '•': 'disc', '●': 'disc', '\u00b7': 'disc', '': 'none', '▪': 'square', '■': 'square', '\u25aa': 'square', o: 'circle', '○': 'circle', '◦': 'circle' };

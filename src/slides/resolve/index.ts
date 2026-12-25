@@ -6,6 +6,7 @@ import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import { textLength } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../create.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { remember } from './remember.ts';
@@ -123,6 +124,9 @@ function withChildren(group: Group, sheet: Sheet): Group {
   const children = group.children.map((child) => resolveDrawing(child, sheet));
   return children.some((child, i) => child !== group.children[i]) ? { ...group, children } : group;
 }
+
+export const isEmptyPlaceholder = (drawing: Drawing): drawing is Shape & { readonly placeholder: Placeholder } =>
+  drawing.type === 'shape' && drawing.placeholder !== undefined && (!drawing.text || textLength(drawing.text) <= 1);
 
 // ---- text ----
 

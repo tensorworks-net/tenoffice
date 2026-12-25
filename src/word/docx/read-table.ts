@@ -56,9 +56,9 @@ function partsOf<P extends Part>(container: XmlElement, name: string, reader: Te
         parts.push(starts.length ? { ...part, props: { ...part.props, controls: { start: starts } } } : part);
         starts = [];
       } else if (isControl(element.name)) {
-        const before = parts.length;
-        starts.push(readControl(element, reader.context));
-        visit(element.name === 'w:sdt' ? child(element, 'w:sdtContent') ?? element : element);
+        const before = parts.length, { control, content } = readControl(element, reader.context);
+        starts.push(control);
+        visit(content ?? element);
         if (parts.length === before) starts.pop(); // around nothing
         else {
           const last = parts.at(-1)!, { controls } = last.props;

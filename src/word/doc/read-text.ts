@@ -12,6 +12,7 @@ import type { ReadContext } from './context.ts';
 import { readParagraph, type ReadParagraph } from './paragraph.ts';
 import { lastBefore } from './plc.ts';
 import { readTables, type RowParts } from './read-table.ts';
+import { readRuby } from './ruby.ts';
 import type { Prl } from './sprm.ts';
 import type { StyleSheet } from './styles.ts';
 
@@ -337,7 +338,11 @@ export class TextReader {
       this.#content(code, line.start, line.mark, line.style);
       if (i < lines.length - 1) code.end(line.props);
     });
-    const { instruction, code: more } = instructionOf(code.piece());
+    const whole = code.piece(), { instruction, code: more } = instructionOf(whole), ruby = field.end < end ? readRuby(whole) : undefined;
+    if (ruby) {
+      flow.embed(ruby, props);
+      return field.end + 1;
+    }
 
     if (field.separator !== undefined && /^(EMBED|SHAPE)\b/i.test(instruction) && field.end < end) {
       const object = this.#object(instruction, field.separator, field.end, paragraph);

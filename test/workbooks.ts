@@ -12,6 +12,8 @@ import type { Cell, DefinedName, ErrorCode, ExternalBook, Scalar, Sheet, SheetTa
 import { cellName, parseCell } from '../src/sheets/refs.ts';
 import { readFormula } from '../src/sheets/xlsx/formula.ts';
 
+const FILTERED = { columns: { 0: { type: 'values', values: [] } } } as const; // by what is not of interest here
+
 const workbook = (parts: Pick<Workbook, 'sheets' | 'names' | 'calculation'> & Partial<Workbook>): Workbook =>
   ({ kind: 'sheets', media: {}, properties: {}, styles: {}, theme: {} as Workbook['theme'], ...parts });
 
@@ -45,7 +47,7 @@ function readXlsx(source: Package): Workbook | undefined {
     const filter = child(sheet, 'x:autoFilter');
     sheets.push({
       id: `${sheets.length}`, name: attr(one, 'name') ?? '', grid: grid.build(), tables,
-      ...(filter && { filter: { range: attr(filter, 'ref') ?? '', ...(child(filter, 'x:filterColumn') && { columns: {} }) } }),
+      ...(filter && { filter: { range: attr(filter, 'ref') ?? '', ...(child(filter, 'x:filterColumn') && FILTERED) } }),
     });
   }
   const names = [...elements(child(root, 'x:definedNames'), 'x:definedName')].map((name): DefinedName => ({
@@ -111,7 +113,7 @@ function readTable(table: XmlElement | undefined): SheetTable[] {
   if (!table) return [];
   const filter = child(table, 'x:autoFilter');
   return [{
-    ...(filter && { filter: { range: attr(filter, 'ref') ?? '', ...(child(filter, 'x:filterColumn') && { columns: {} }) } }),
+    ...(filter && { filter: { range: attr(filter, 'ref') ?? '', ...(child(filter, 'x:filterColumn') && FILTERED) } }),
     id: attr(table, 'id') ?? '', name: attr(table, 'displayName') ?? attr(table, 'name') ?? '', range: attr(table, 'ref') ?? '', header: attr(table, 'headerRowCount') !== '0',
     totals: Number(attr(table, 'totalsRowCount') ?? 0) > 0, columns: [...elements(child(table, 'x:tableColumns'), 'x:tableColumn')].map((one) => ({ name: (attr(one, 'name') ?? '').replace(/_x000a_/gi, '\n') })),
   }];
@@ -151,7 +153,7 @@ function readOds(root: XmlElement): Workbook | undefined {
     readOdsRows(table, grid, date1904);
     names.push(...readOdsNames(child(table, 'table:named-expressions'), id));
     const isFiltered = [...odsRows(table)].some((row) => attr(row, 'table:visibility') === 'filter');
-    sheets.push({ id, name: attr(table, 'table:name') ?? '', grid: grid.build(), ...(isFiltered && { filter: { range: 'A1:A1048576', columns: {} } }) });
+    sheets.push({ id, name: attr(table, 'table:name') ?? '', grid: grid.build(), ...(isFiltered && { filter: { range: 'A1:A1048576', ...FILTERED } }) });
   }
   names.push(...readDatabases(child(spreadsheet, 'table:database-ranges')), ...readOdsNames(child(spreadsheet, 'table:named-expressions')));
   return workbook({
@@ -164,7 +166,7 @@ function readOds(root: XmlElement): Workbook | undefined {
 // What databases are called can be used like a name.
 const readDatabases = (list: XmlElement | undefined): DefinedName[] => [...elements(list, 'table:database-range')].flatMap((one) => {
   const name = attr(one, 'table:name'), range = attr(one, 'table:target-range-address');
-  return name === undefined || range === undefined ? [] : [{ name, formula: fromOpenFormula(`of:=[${range}]`) }];
+  return name === undefined || range === undefined ? [] : [{ name, formula: fromOpenFormula(`of:=[${range.replace(/\.([A-Z]+)(\d+)(?=:|$)/g, '.$$$1$$$2')}]`) }]; // it does not move with the cell
 });
 const readOdsNames = (list: XmlElement | undefined, sheet?: string): DefinedName[] => [...elements(list)].flatMap((one) => {
   const name = attr(one, 'table:name'), range = attr(one, 'table:cell-range-address'), expression = attr(one, 'table:expression');

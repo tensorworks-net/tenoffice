@@ -67,7 +67,7 @@ export function axisLabels(view: AxisView, box: Rect, kit: Kit): Item[] {
 }
 
 export function axisTitles(one: AxisTitleView, plotting: Plotting, kit: Kit): Item[] {
-  const places = titlePlaces(one, plotting), { view: { axis } } = one;
+  const places = titlePlaces(one, plotting, kit), { view: { axis } } = one;
   return [
     ...(one.title ? paintTitle(one.title, ...places.title, { element: 'axisTitle', axis: axis.id }, kit).scene : []),
     ...(one.units ? paintTitle(one.units, ...places.units, { element: 'axisUnits', axis: axis.id }, kit).scene : []),

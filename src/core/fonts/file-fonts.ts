@@ -196,15 +196,17 @@ class FontFiles implements FileFonts {
   // The parts of a text that one font can show: the chosen one wherever it has the characters.
   private split(text: string, font: Font, { file }: Chosen): { readonly face: FontFile; readonly from: number; to: number }[] {
     let whole = true;
-    for (let i = 0; whole && i < text.length; i++) { const code = text.charCodeAt(i); whole = code < 0x300
-      && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code)); }
+    for (let i = 0; whole && i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      whole = code < 0x300 && (file.glyph(code) !== 0 || code < 0x20 || isIgnorable(code));
+    }
     if (whole) return [{ face: file, from: 0, to: text.length }];
     const parts: { face: FontFile; from: number; to: number }[] = [];
     let from = 0;
     for (const char of graphemes(text)) {
       const last = parts.at(-1), to = from + char.length;
-      const face = !char.trim() && last ? last.face : hasAll(file, char) && !wantsPicture(char) ? file : this.standIn(char, font)
-        ?? file;
+      const face = !char.trim() && last ? last.face
+        : hasAll(file, char) && !wantsPicture(char) ? file : this.standIn(char, font) ?? file;
       if (last?.face === face) last.to = to;
       else parts.push({ face, from, to });
       from = to;

@@ -46,8 +46,8 @@ const ALIGN: Readonly<Record<string, ParagraphProps['align']>> = { l: 'start', c
 const ANCHOR: Readonly<Record<string, TextBody['anchor']>> = { t: 'top', mid: 'center', b: 'bottom' };
 
 export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly text: RichText; readonly body: TextBody } {
-  const { parameters: { stBulletLvl = '2', parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values, written } = box;
-  const below = text.paragraphs.some(({ level }) => level > 0), bulleted = Number(stBulletLvl) || 2, own = ['1', 'true'].includes(written?.settings['custT'] ?? '');
+  const { parameters: { stBulletLvl = '2', parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values } = box;
+  const below = text.paragraphs.some(({ level }) => level > 0), bulleted = Number(stBulletLvl) || 2;
   const blocks = text.paragraphs.map(({ paragraph, level }): Paragraph => {
     const size = level > 0 ? sizes.secondary : sizes.primary, bullet = level > 0 && level + (text.nested ? 1 : 0) >= bulleted, by = hang(size);
     const props: ParagraphProps = {
@@ -56,7 +56,7 @@ export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly te
       lineSpacing: { multiple: (Number(level > 0 ? lnSpCh : lnSpPar) || 90) / 100 }, spaceBefore: 0, spaceAfter: { lines: (Number(level > 0 ? lnSpAfChP : lnSpAfParP) || 0) / 100 },
       ...paragraph.props,
     };
-    const sized = <T extends { readonly size?: number } | undefined>(character: T) => (own && character?.size ? character : { ...character, size });
+    const sized = <T extends { readonly size?: number } | undefined>(character: T) => (character?.size ? character : { ...character, size });
     return { ...paragraph, props, content: paragraph.content.map((inline) => ({ ...inline, props: sized(inline.props) })), mark: sized(paragraph.mark) };
   });
   const margin = (name: string): number | undefined => values.get(name), middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';

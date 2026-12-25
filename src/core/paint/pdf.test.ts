@@ -94,6 +94,13 @@ test('a drawing that is transparent fades as one', () => {
   expect(shown(0.5)).toContain('/S /Transparency');
 });
 
+test('a shadow is a mask over one color, and is there once for all pages', () => {
+  const group = { type: 'group', effects: [{ type: 'shadow', dx: 2, dy: 2, blur: 4, color: [200, 0, 0, 0.5] }], items: [{ type: 'path', path: box, fill: solid(BLACK) }] } as const;
+  const text = read([page([group]), page([group])], { createCanvas: (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas });
+  expect(text.match(/\/Subtype \/Image/g)).toHaveLength(2);
+  expect(text).toMatch(/\/Subtype \/Image\/Width 1\/Height 1[^\n]*\/SMask/);
+});
+
 test('an outline counts the lines that are open', () => {
   const text = read([page([])], { outline: [{ title: 'A', page: 0, children: [{ title: 'A1', page: 0 }, { title: 'A2', page: 0 }] }, { title: 'B', page: 0, closed: true, children: [{ title: 'B1', page: 0 }] }] });
   expect(text).toMatch(/\/Type \/Outlines\/First \d+ 0 R\/Last \d+ 0 R\/Count 4/);

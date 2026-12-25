@@ -2,7 +2,8 @@
 // (tags, controls, embedded objects, printer settings), and parts that only a relationship leads to (macros, custom
 // XML). Kept XML goes through `keep` when read and `restore` when written, because ids of relationships mean something
 // only in the part they were read from: core/package/references.ts.
-import type { KeptPart } from './document.ts';
+import type { KeptPart, Warning } from './document.ts';
+import { DamagedError } from '../error.ts';
 import type { Package } from '../package/opc.ts';
 import { keepReferences, restoreReferences } from '../package/references.ts';
 import { serialize, type XmlElement } from '../package/xml.ts';
@@ -12,13 +13,16 @@ export class Keeper {
   readonly #from: Package;
   readonly #modeled: (part: string) => boolean;
   readonly #name: (part: string) => string | undefined;
+  readonly #warn: (warning: Warning) => void;
 
   // `modeled` says which parts the model has a place for, so that they are not kept a second time. If the writer gives
-  // such a part another name than this file did, `name` says which: what refers to it is kept with that.
-  constructor(from: Package, modeled: (part: string) => boolean = () => false, name: (part: string) => string | undefined = () => undefined) {
+  // such a part another name than this file did, `name` says which: what refers to it is kept with that. `warn` hears of
+  // parts that are damaged, which are lost.
+  constructor(from: Package, modeled: (part: string) => boolean = () => false, name: (part: string) => string | undefined = () => undefined, warn: (warning: Warning) => void = () => {}) {
     this.#from = from;
     this.#modeled = modeled;
     this.#name = name;
+    this.#warn = warn;
   }
 
   // An element of the part `source` as text to keep, together with the parts it refers to.
@@ -34,12 +38,22 @@ export class Keeper {
   // A part, and those it leads to in turn. Its bytes stay as they are, so its relationships keep their ids.
   part(name: string, from?: KeptPart['from']): void {
     if (this.parts[name] || this.#modeled(name)) return;
-    const data = this.#from.data(name);
+    const data = this.#data(name);
     if (!data) return;
     const own = this.#from.relationships(name);
     const relationships = own.map((one) => ({ ...one, target: one.external ? one.target : this.#name(one.target) ?? one.target }));
     this.parts[name] = { type: this.#from.type(name), data, ...(relationships.length && { relationships }), ...(from && { from }) };
     for (const { target, external } of own) if (!external) this.part(target);
+  }
+
+  #data(name: string): Uint8Array | undefined {
+    try {
+      return this.#from.data(name);
+    } catch (error) {
+      if (!(error instanceof DamagedError)) throw error;
+      this.#warn({ message: `A part is damaged and lost: ${error.message}`, where: name });
+      return undefined;
+    }
   }
 }
 

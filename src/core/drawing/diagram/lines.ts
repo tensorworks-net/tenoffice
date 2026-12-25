@@ -20,13 +20,16 @@ export function connect(box: Box): Connection | undefined {
   const [from, to] = ends, [start, end] = nearest(pointsOf(from, to, begPts, dim === '1D'), pointsOf(to, from, endPts, dim === '1D'));
   const apart = Math.hypot(end.at[0] - start.at[0], end.at[1] - start.at[1]);
   box.values.set('connDist', apart);
-  constrain(box);
+  box.sayers.set('connDist', box);
+  constrain(box, ({ type, from }) => type !== 'connDist' && (from?.type === 'connDist' || !box.values.has(type) || from !== undefined));
   const before = box.values.get('begPad') ?? apart * PADDING[0], after = box.values.get('endPad') ?? apart * PADDING[1], long = Math.max(0, apart - before - after);
   if (apart < 1e-6) return undefined;
   const along: Point = [(end.at[0] - start.at[0]) / apart, (end.at[1] - start.at[1]) / apart], at = (distance: number): Point => [start.at[0] + along[0] * distance, start.at[1] + along[1] * distance];
 
   if (dim !== '1D') {
-    const height = valueOf(box, 'h') ?? long, [x, y] = at(before + long / 2), angle = (Math.atan2(along[1], along[0]) * 180) / Math.PI;
+    // Down a column, how wide the arrow is is its width.
+    const isColumn = /^from[TB]$/.test(box.parent?.parameters['linDir'] ?? '') || box.parent?.parameters['flowDir'] === 'col';
+    const height = valueOf(box, isColumn ? 'w' : 'h') ?? long, [x, y] = at(before + long / 2), angle = (Math.atan2(along[1], along[0]) * 180) / Math.PI;
     const stem = box.values.get('stemThick'), head = box.values.get('wArH');
     const preset = begSty === 'arr' && endSty === 'arr' ? 'leftRightArrow' : begSty === 'arr' ? 'leftArrow' : endSty === 'arr' ? 'rightArrow' : 'rect';
     return {

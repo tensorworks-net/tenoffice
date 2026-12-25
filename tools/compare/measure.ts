@@ -36,13 +36,14 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     times.push(computed());
     const pages = await layOut(opened, MOST_PAGES);
     times.push(computed());
-    const images = await picturesOf(opened, pages), compared = Math.min(pictures, expected.length), start = computed();
-    for (const page of pages.slice(0, compared)) painted(page, images, 96);
+    const images = await picturesOf(opened, pages), compared = pages.slice(0, Math.min(pictures, expected.length)), start = computed();
+    for (const page of compared) painted(page, images, 96);
     const painting = computed() - start;
-    const pdf = pages.length ? pdfOf(pages, images) : undefined;
-    const ours = pdf && compared ? await rasterized(pdf, meta.dpi ?? 96, compared) : [];
+    // Shadows and the like take long to put in a PDF and have no words, so that of all pages goes without.
+    const found = pages.length ? await wordsOfPdf(pdfOf(pages, images, { createCanvas: undefined })) : [];
+    const ours = compared.length ? await rasterized(pdfOf(compared, images), meta.dpi ?? 96) : [];
     const looks: number[] = [];
-    for (let i = 0; i < compared; i++) {
+    for (let i = 0; i < Math.min(pictures, expected.length); i++) {
       const theirs = await referencePicture(sha256, i);
       if (!theirs) break;
       const our = ours[i];
@@ -55,7 +56,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
       pages: pages.length,
       expectedPages,
       size: expected.every(({ width, height }, i) => !pages[i] || (Math.abs(pages[i].width - width) < 1 && Math.abs(pages[i].height - height) < 1)),
-      text: rounded(compareWords(pdf ? await wordsOfPdf(pdf) : [], words)),
+      text: rounded(compareWords(found, words)),
       looks,
       time: { open: Math.round(times[1]! - times[0]!), layout: Math.round(times[2]! - times[1]!), paint: Math.round(painting) },
       warnings: opened.warnings.length ? [...new Set(opened.warnings.map(({ message }) => message))].slice(0, 20) : undefined,

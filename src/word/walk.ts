@@ -17,6 +17,14 @@ export function* embedsIn(text: RichText): Generator<{ readonly embed: WordEmbed
   }
 }
 
+// A text and every text within it.
+export function* textsIn(text: RichText): Generator<RichText> {
+  yield text;
+  for (const block of text.blocks) {
+    for (const embed of isParagraph(block) ? block.content.map(({ embed }) => embed) : [block]) if (embed) for (const inner of textsOf(embed as WordEmbed)) yield* textsIn(inner);
+  }
+}
+
 function* textsOf(embed: WordEmbed): Generator<RichText> {
   switch (embed.type) {
     case 'table':

@@ -32,7 +32,7 @@ interface Result {
   readonly breaks?: number;                // pages after the first that Word marked
   readonly right?: number;                 // of those: how many begin with the same text for us
   readonly first?: string;                 // where the first difference is
-  readonly time?: number;                  // milliseconds for the layout
+  readonly time?: number;                  // milliseconds of the processor for the layout
   readonly update?: string;                // an edit after which following it and starting anew differ
 }
 
@@ -41,7 +41,7 @@ interface Result {
 const MOST_ON_A_PAGE = 6000;               // letters. With more than that after the last mark Word was not done yet
 
 async function check(path: string, { all, marked, edits }: Options): Promise<Result> {
-  const { fonts } = await import('../tools/environment.ts');
+  const { labFonts } = await import('../tools/lab-fonts.ts'), fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // it is Word's pages that we compare with
   const { docx } = await import('../src/word/docx/index.ts');
   const data = new Uint8Array(readFileSync(path));
   const word = wordPages(data);
@@ -55,7 +55,7 @@ async function check(path: string, { all, marked, edits }: Options): Promise<Res
   const strange = all ? undefined : fontsOf(word.xml).find((name) => !sameMetrics(name));
   if (strange) return { path, skipped: 'other fonts' };
 
-  const start = performance.now(), layout = layoutDocument(document, { fonts, markup: 'final' }).finish(), time = performance.now() - start;
+  const start = process.threadCpuUsage(), layout = layoutDocument(document, { fonts, markup: 'final' }).finish(), { user, system } = process.threadCpuUsage(start), time = (user + system) / 1000;
   const text = textOf(document.body), ours = startsOf(layout);
   let right = 0, first: string | undefined;
   for (const [i, at] of word.starts.entries()) {

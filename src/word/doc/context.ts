@@ -17,4 +17,5 @@ export interface WriteContext {
   readonly list: (id: string) => number | undefined;
   readonly rgb: (color: Color) => string;            // 'RRGGBB', whatever the color is made of
   readonly defaults?: CharacterProps;
+  readonly lost: (what: string) => void;             // the file has no way to say this
 }

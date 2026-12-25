@@ -160,12 +160,14 @@ export class Gdi {
 
   combineClip(mode: number, added: ClipPath): void {
     const { clip } = this.state;
+    if (mode === OR || mode === XOR || mode === DIFFERENCE) this.target.recorder.spendPath(commandsIn([...clip, added]));
     this.state.clip = mode === AND ? intersect(clip, added) : mode === OR ? union(clip, added) : mode === XOR ? symmetricDifference(clip, added)
       : mode === DIFFERENCE ? exclude(clip, added) : added.path.length ? [added] : NOTHING;
   }
 
   // Regions are rectangles in device units.
   regionPath(rects: readonly (readonly number[])[], matrix = this.target.device): ClipPath {
+    this.target.recorder.spendPath(rects.length * 5);
     return { path: rects.flatMap(([left, top, right, bottom]) => transformPath(box(left!, top!, right!, bottom!), matrix)), rule: 'nonzero' };
   }
 
@@ -175,6 +177,7 @@ export class Gdi {
 
   moveClip(x: number, y: number): void {
     const [a, b, c, d] = this.matrix;
+    this.target.recorder.spendPath(commandsIn(this.state.clip));
     this.state.clip = transformClip(this.state.clip, translation(a * x + c * y, b * x + d * y));
   }
 
@@ -357,7 +360,10 @@ export class Gdi {
     const { opaque, backColor, brushOrigin, mixMode } = this.state;
     // A pattern of black dots that leaves the rest alone is how shapes were made transparent.
     if ('pattern' in brush && brush.mono && 'width' in brush.pattern) brush = { ...brush, pattern: this.tinted(brush.pattern) };
-    if (mixMode === MASK_PEN && 'pattern' in brush && 'width' in brush.pattern) return solid([0, 0, 0, darkness(brush.pattern)]);
+    if (mixMode === MASK_PEN && 'pattern' in brush && 'width' in brush.pattern) {
+      this.target.recorder.spend(brush.pattern.width * brush.pattern.height);
+      return solid([0, 0, 0, darkness(brush.pattern)]);
+    }
     return brushPaint(brush, opaque ? backColor : undefined, transformPoint(this.target.device, ...brushOrigin), (picture) => this.target.recorder.keep(picture));
   }
 
@@ -365,6 +371,7 @@ export class Gdi {
   tinted(raster: Raster): Raster {
     const { textColor, backColor } = this.state, last = this.#tint;
     if (last && last.from === raster && last.textColor === textColor && last.backColor === backColor) return last.to;
+    this.target.recorder.spend(raster.width * raster.height);
     const to = createRaster(raster.width, raster.height);
     for (let at = 0; at < raster.data.length; at += 4) to.data.set([...(raster.data[at] ? backColor : textColor).slice(0, 3), 255], at);
     this.#tint = { from: raster, textColor, backColor, to };
@@ -457,6 +464,7 @@ export class Gdi {
 
   invertRegion(rects: readonly (readonly number[])[]): void {
     const INVERT = 0x55;
+    this.target.recorder.spendPath(rects.length * 20);
     for (const [left, top, right, bottom] of rects) this.blit([left!, top!, right! - left!, bottom! - top!], INVERT);
   }
 
@@ -486,6 +494,7 @@ export class Gdi {
 
 // ---- helpers ----
 
+const commandsIn = (clip: Clip): number => clip.reduce((sum, { path }) => sum + path.length, 0);
 const darkness = ({ data }: Raster): number => data.reduce((sum, value, i) => sum + (i % 4 < 3 ? 255 - value : 0), 0) / ((data.length / 4) * 3 * 255);
 const mixed = (paint: Paint, mode: number): Paint => (paint.type === 'solid' ? solid(mixedColor(mode, paint.color)) : paint);
 

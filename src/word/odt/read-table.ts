@@ -4,6 +4,7 @@ import { readShading } from '../../core/odf/shading.ts';
 import type { OdfStyle } from '../../core/odf/styles.ts';
 import { defined, integer, length, percent, round, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import type { Shading } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow, TextDirection } from '../model.ts';
 import type { OdtInput } from './context.ts';

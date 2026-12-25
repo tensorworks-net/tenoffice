@@ -32,9 +32,11 @@ export class Axis {
     return [client, counter + index - first];
   }
 
-  // The index, or ~n if it is not there and n are before it: a hundred thousand formulas ask this at once.
+  // The index, or ~n if it is not there and n are before it: a hundred thousand formulas ask this at once. What nobody
+  // has ever heard of is as if it had been deleted at the beginning.
   find(client: number, counter: number): number {
-    const own = this.#clients.get(client) ?? none();
+    const own = this.#clients.get(client);
+    if (!own) return ~0;
     let low = 0, high = own.length - 1;
     while (low < high) {
       const middle = (low + high + 1) >> 1;
@@ -42,7 +44,7 @@ export class Axis {
       else high = middle - 1;
     }
     const { counter: first, length, index, shown } = own[low]!;
-    if (counter < first || counter >= first + length) none();
+    if (counter < first || counter >= first + length) return ~0;
     return shown ? index + counter - first : ~index;
   }
 }

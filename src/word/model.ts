@@ -155,7 +155,9 @@ export interface ControlStart extends Embed {
   readonly multiline?: boolean;
   readonly appearance?: 'box' | 'tags' | 'none';
   readonly color?: Color;
-  readonly binding?: { readonly path: string; readonly store?: string; readonly prefixes?: string; readonly version?: 15 }; // what it shows is in a custom XML part
+  // What it shows is in a custom XML part, or is a property of the document. `shown` is what it showed when it was read:
+  // if it shows something else now, that is written there too.
+  readonly binding?: { readonly path: string; readonly store?: string; readonly prefixes?: string; readonly version?: 15; readonly shown?: string };
   readonly character?: CharacterProps;     // for what is typed into it
   readonly date?: { readonly value?: string; readonly format?: string; readonly language?: string; readonly calendar?: string; readonly stored?: string };
   readonly extra?: string;

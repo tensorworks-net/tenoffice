@@ -67,14 +67,14 @@ export function* readTables(reader: TextReader, flow: Flow, lines: readonly Line
 const isSameTable = (a: Row, b: Row): boolean => a.raw.nesting === b.raw.nesting && a.props.style === b.props.style && (a.props.rtl ?? false) === (b.props.rtl ?? false)
   && equal(a.props.floating, b.props.floating);
 
-function tableProps({ table, anchors, x, y, edges, gap, isLogical }: RawRow): TableProps {
+export function tableProps({ table, anchors, x, y, edges, left, gap, isLogical }: RawRow): TableProps {
   const props: Mutable<TableProps> = { ...table }, { floating, align } = props;
   props.layout ??= 'fixed';
   props.cellMargins = { start: gap / 20, end: gap / 20, ...props.cellMargins };
   if (align && !isLogical && props.rtl && align !== 'center') props.align = align === 'start' ? 'end' : 'start';
   if (align === 'start') delete props.align;
   if (props.indent === undefined && !props.align) {
-    const indent = (edges[0]! + gap) / 20;
+    const indent = (left ?? edges[0]! + gap) / 20;
     if (indent) props.indent = indent;
   }
   if (props.width === undefined || props.width === 0) delete props.width;

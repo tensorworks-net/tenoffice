@@ -26,14 +26,14 @@ export function playWmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
 
   // The device is the scene itself, and the picture is as large as it says.
   const header = readWmfHeader(data), { width = 0, height = 0 } = header ?? {};
-  const recorder = new Recorder();
+  const recorder = new Recorder(data.length);
   const gdi = new Gdi({ recorder, fonts, device: [1, 0, 0, 1, 0, 0], perMillimeter: [72 / 25.4, 72 / 25.4], screen: [width, height], width, height, depth });
   stretch(gdi);
   if (header) {
     gdi.state.windowOrigin = header.origin;
     gdi.state.windowExtent = header.extent;
   }
-  const slots: Slots = [];
+  const slots: Slots = { objects: [], taken: 0 };
   for (const { type, reader } of records(data)) {
     try {
       RECORDS[type]?.(gdi, reader, slots);
@@ -93,17 +93,28 @@ function color(gdi: Gdi, reader: Reader): Rgba {
 // ---- objects: they go into the first free slot, so each has to be counted, also those that nothing is done with ----
 
 interface Region { readonly type: 'region'; readonly rects: readonly (readonly number[])[] }
-type Slots = (Tool | Region | 'unknown' | undefined)[];
+interface Slots {
+  readonly objects: (Tool | Region | 'unknown' | undefined)[];
+  taken: number;                           // there is no free one before this
+}
+const MOST_OBJECTS = 10_000;               // Windows has no more for a program
 
 function create(slots: Slots, make: () => Tool | Region | undefined): void {
-  let slot = slots.indexOf(undefined);
-  if (slot < 0) slot = slots.length;
-  slots[slot] = 'unknown';                 // it is taken even if what is in the record cannot be read
-  slots[slot] = make() ?? 'unknown';
+  const { objects } = slots, free = objects.indexOf(undefined, slots.taken), slot = free < 0 ? objects.length : free;
+  if (slot >= MOST_OBJECTS) return;
+  slots.taken = slot + 1;
+  objects[slot] = 'unknown';               // it is taken even if what is in the record cannot be read
+  objects[slot] = make() ?? 'unknown';
+}
+
+function remove(slots: Slots, slot: number): void {
+  if (slot >= slots.objects.length) return;
+  slots.objects[slot] = undefined;
+  slots.taken = Math.min(slots.taken, slot);
 }
 
 function at<T extends (Tool | Region)['type']>(slots: Slots, slot: number, ...types: T[]): Extract<Tool | Region, { type: T }> | undefined {
-  const found = slots[slot];
+  const found = slots.objects[slot];
   return typeof found === 'object' && (types as string[]).includes(found.type) ? (found as Extract<Tool | Region, { type: T }>) : undefined;
 }
 
@@ -285,7 +296,7 @@ const RECORDS: Readonly<Record<number, Play>> = {
     const palette = at(slots, reader.u16(), 'palette');
     if (palette) gdi.select(palette);
   },
-  0x01f0: (gdi, reader, slots) => { slots[reader.u16()] = undefined; },
+  0x01f0: (_, reader, slots) => remove(slots, reader.u16()),
   0x02fa: (gdi, reader, slots) => create(slots, () => {
     const style = reader.u16(), [width] = point(reader);
     return createPen(style, Math.abs(width), { type: 'brush', color: color(gdi, reader) });

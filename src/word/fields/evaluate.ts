@@ -5,6 +5,7 @@ import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
 import { blockStarts, isParagraph } from '../../core/text/text.ts';
 import type { Note, Table } from '../model.ts';
 import { formatNumber, resolveParagraph } from '../resolve/index.ts';
+import { authoritiesOf } from './authorities.ts';
 import { contentsOf, indexOf } from './contents.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
@@ -38,7 +39,7 @@ export const textOf = (result: Result | undefined): string | undefined =>
 const OTHERS: ReadonlySet<string> = new Set([
   '', 'ADDIN', 'ADDRESSBLOCK', 'ADVANCE', 'AUTOTEXT', 'AUTOTEXTLIST', 'BARCODE', 'BIBLIOGRAPHY', 'CITATION', 'CONTROL', 'DATA', 'DATABASE', 'DDE', 'DDEAUTO', 'DISPLAYBARCODE', 'DISPLAYNFC', 'EDITTIME', 'EMBED',
   'FORMCHECKBOX', 'FORMDROPDOWN', 'FORMTEXT', 'FTNREF', 'GLOSSARY', 'GOTOBUTTON', 'GREETINGLINE', 'HTMLCONTROL', 'HYPERLINK', 'IMPORT', 'INCLUDE', 'INCLUDEPICTURE', 'INCLUDETEXT', 'INFO', 'LINK', 'LISTNUM',
-  'MACROBUTTON', 'MERGEBARCODE', 'NEXT', 'NEXTIF', 'PRINT', 'PRIVATE', 'RD', 'SHAPE', 'SKIPIF', 'SUBSCRIBER', 'TA', 'TC', 'TOA', 'XE',
+  'MACROBUTTON', 'MERGEBARCODE', 'NEXT', 'NEXTIF', 'PRINT', 'PRIVATE', 'RD', 'SHAPE', 'SKIPIF', 'SUBSCRIBER', 'TA', 'TC', 'XE',
 ]);
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
@@ -97,6 +98,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   SEQ: sequence,
   TOC: (field, here) => contentsOf(field, here),
   INDEX: (field, here) => indexOf(field, here),
+  TOA: (field, here) => authoritiesOf(field, here),
 
   // Conditions and formulas
   '=': ({ formula = '', switches }, here) => {

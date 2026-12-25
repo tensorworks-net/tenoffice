@@ -28,6 +28,9 @@ function endOf(cap: number | PlusCap): End | undefined {
   return { path: polygon([[0, 0], [-side, back], [0, back + cap.inset * scale], [side, back]]), filled: true, inset: Math.max(0, (cap.height - cap.inset) * scale - 0.5) };
 }
 
+export const commandsInCaps = ({ start, end }: PlusPen): number =>
+  [start, end].reduce<number>((sum, cap) => sum + (typeof cap === 'object' && cap.type === 'cap' ? (cap.fill ?? cap.line ?? []).length : 5), 0);
+
 // The path, a little shorter where something stands at its end, and what stands there.
 export function lineEnds(path: PathData, pen: PlusPen, width: number): { readonly path: PathData; readonly ends: { readonly path: PathData; readonly filled: boolean }[] } {
   const start = endOf(pen.start), end = endOf(pen.end), ends: { path: PathData; filled: boolean }[] = [];

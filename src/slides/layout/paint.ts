@@ -8,9 +8,11 @@ import type { Pages } from '../../core/paint/pages.ts';
 import { rectPath, type GroupItem, type Item, type Scene } from '../../core/paint/scene.ts';
 import { richText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
-import { ancestorsOf, behind, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import { ancestorsOf, behind, isEmptyPlaceholder, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
 import { environmentFor, isNumbered, sizeOfSheet, type SlideEnvironment } from './environment.ts';
+
+export { isEmptyPlaceholder };
 
 // What a painted drawing is, as the `source` of its item in the scene.
 export interface DrawingSource {
@@ -77,9 +79,6 @@ function visible(drawing: Drawing, sheet: Sheet, { prompts }: SlideEnvironment):
   if (!isEmptyPlaceholder(drawing) || (!sheet.slide && !sheet.notesMaster)) return drawing;
   return prompts ? prompted(drawing, ancestorsOf(drawing, sheet)[0]) : drawing;
 }
-
-export const isEmptyPlaceholder = (drawing: Drawing): drawing is Shape & { readonly placeholder: Placeholder } =>
-  drawing.type === 'shape' && drawing.placeholder !== undefined && (!drawing.text || textLength(drawing.text) <= 1);
 
 const PROMPTS: Readonly<Record<Placeholder['type'], string>> = {
   title: 'Click to add title', centeredTitle: 'Click to add title', subtitle: 'Click to add subtitle', body: 'Click to add text', object: 'Click to add text',

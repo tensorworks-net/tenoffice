@@ -32,3 +32,27 @@ test.for(Object.keys(SAMPLES))('%s', { timeout: 30_000 }, async (kind) => {
   }
   expect(performance.now() - start).toBeLessThan(15_000);
 });
+
+// Something large that short records ask for again and again. All are some hundred kilobytes.
+const many = <T>(count: number, make: (i: number) => T): T[] => Array.from({ length: count }, (_, i) => make(i));
+const zigzag = many(60_000, (i) => i % 100);
+const AGAIN: Readonly<Record<string, () => Uint8Array>> = {
+  'a path': () => emfPlus([8, 0x300, u32(0xdbc01002, 30_000, 0x4000), u16(...zigzag), new Uint8Array(30_000).fill(1)], ...many(10_000, () => [0x14, 0x8000, u32(0xffff0000)] as const)),
+  'a region': () => wmf([0x6ff, u16(0, 6, 0, 0, 0, 1, 0, 0, 0, 99, 99, 60_000, 0, 9), u16(...zigzag), u16(60_000)], ...many(10_000, () => [0x12c, u16(0)] as const)),
+  'an inverted region': () => wmf([0x6ff, u16(0, 6, 0, 0, 0, 1, 0, 0, 0, 99, 99, 60_000, 0, 9), u16(...zigzag), u16(60_000)], ...many(10_000, () => [0x12a, u16(0)] as const)),
+  'a clip that grows': () => emf(...many(10_000, (i) => [29, u32(i, i, i + 5, i + 7)] as const)),
+  'a polygon': () => big(u16(0, 0, 0, 100, 100, 0x0011, 0x02ff, 0x0c00), new Uint8Array(24), u16(0x71, 60_010, 0, 0, 99, 99, ...zigzag.slice(0, 30_000)), u16(...many(50_000, () => 0x79)), u16(0xff)),
+  'a bitmap': () => emf([81, u32(0, 0, 9, 9, 0, 0, 0, 0, 2048, 1024, 80, 40, 120, 262_144, 0, 0x660046, 9, 9), dib(2048, 1024, 1, [0, 0xffffff], many(262_144, (i) => i & 255))],
+    ...many(5000, () => [76, u32(0, 0, 9, 9, 0, 0, 9, 9, 0x5a0049), new Uint8Array(60)] as const)),
+  'a text': () => emf([96, u32(0, 0, 0, 0, 1, 0, 0, 5000), ...many(5000, () => u32(0, 0, 50_000, 200_032 + 8, 0, 0, 0, 0, 0, 0)), new Uint8Array(50_000).fill(65)]),
+  'a metafile': () => {
+    const inner = emf(...many(5000, () => [43, u32(0, 0, 9, 9)] as const));
+    return emfPlus([8, 0x500, u32(0xdbc01002, 2, 3, inner.length), inner], ...many(10_000, () => [0x1a, 0, u32(0, 2), f32(0, 0, 100, 100, 0, 0, 100, 100)] as const));
+  },
+};
+
+test.for(Object.keys(AGAIN))('%s used again', { timeout: 30_000 }, async (what) => {
+  const data = AGAIN[what]!(), start = performance.now();
+  await toDisplayable({ type: '', data }, fixedFonts());
+  expect(performance.now() - start).toBeLessThan(15_000);
+});

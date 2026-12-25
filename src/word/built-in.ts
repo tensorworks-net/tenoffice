@@ -90,6 +90,8 @@ export const BUILT_IN_STYLES: Readonly<Record<string, Style>> = {
     { basedOn: 'Heading1', next: 'Normal', priority: 39, unhideWhenUsed: true, quick: true }),
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((level) => [`TOC${level}`, contents(level)])),
   TableofFigures: paragraph('table of figures', { spaceAfter: 0 }, {}, { next: 'Normal', priority: 99, unhideWhenUsed: true }),
+  TableofAuthorities: paragraph('table of authorities', { spaceAfter: 0, indentStart: 12, indentFirst: -12 }, {}, { next: 'Normal', priority: 99, hidden: true, unhideWhenUsed: true }),
+  TOAHeading: paragraph('toa heading', { spaceBefore: 6 }, { bold: true, boldComplex: true }, { next: 'Normal', priority: 99, hidden: true, unhideWhenUsed: true }),
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((level) => [`Index${level}`, paragraph(`index ${level}`, { spaceAfter: 0, lineSpacing: { multiple: 1 }, indentStart: 12 * level, indentFirst: -12 }, {},
     { next: 'Normal', priority: 99, hidden: true, unhideWhenUsed: true })])),
   IndexHeading: paragraph('index heading', {}, { bold: true, boldComplex: true }, { next: 'Index1', priority: 99, hidden: true, unhideWhenUsed: true }),

@@ -273,6 +273,18 @@ function inOneTable(document: WordDocument, path: Path, list: readonly RevisionA
   for (const [row, its] of cells.entries()) if (its.size && its.size === table.rows[row]!.cells.length) rows.add(row);
   if (rows.size === table.rows.length) return undefined;
 
+  // A merged cell whose beginning goes begins in the first row that stays. By column: whether it has begun.
+  const begun = new Map<number, boolean>();
+  for (const [row, places] of gridCells(table).entries()) {
+    for (const [cell, { column, rows: height }] of places.entries()) {
+      const stays = !rows.has(row) && !cells[row]!.has(cell);
+      if (height) begun.set(column, stays);
+      else if (stays && !begun.get(column)) {
+        ops.push(...setCell(document, path, row, cell, { merge: 'start' }));
+        begun.set(column, true);
+      }
+    }
+  }
   if (cells.some(({ size }) => size)) ops.push(...withoutColumns(document, path, table, rows, cells));
   for (let row = table.rows.length - 1; row >= 0; row--) {
     if (rows.has(row)) ops.push({ path: [...path, 'rows'], at: row, remove: 1, insert: [] });

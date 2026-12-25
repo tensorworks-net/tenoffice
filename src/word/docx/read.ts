@@ -37,7 +37,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
 
   const parts = new Map(Object.entries(PARTS).map(([key, kind]) => [key as keyof typeof PARTS, loader.partOf(kind)]));
   const read = new Set([main, ...parts.values()].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
-  const context = readContext(file, main, read, options);
+  const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options);
   // One of the parts beside the main one: its root, and the context for reading it.
   const beside = (key: keyof typeof PARTS, load: (name: string | undefined) => XmlElement | undefined = (name) => loader.definitions(name)): [XmlElement | undefined, ReadContext] =>
     [load(parts.get(key)), forPart(context, parts.get(key) ?? main)];
@@ -53,6 +53,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
   const [comments, commentContext] = beside('comments', text), notes: Partial<Record<Note['type'], NoteReader>> = {};
   const shared: Shared = {
     comments: new Set([...elements(comments, 'w:comment')].map(({ attributes }) => attributes['w:id'] ?? '')),
+    commentSides: new Set(),
     note: (type, id) => notes[type]?.note(id),
     count: { next: 0 },
     bookmarks: new Set(),
@@ -84,7 +85,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
   return {
     kind: 'word', body: content, section: section as SectionProps, headers, ...styles, ...numbering, comments: allComments, settings, theme,
     ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }),
-    media: context.media.media, properties: readProperties(file, options.onWarning), ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
+    media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
   };
 }
 

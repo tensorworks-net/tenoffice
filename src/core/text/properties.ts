@@ -40,6 +40,7 @@ export interface Hyperlink {
   readonly tooltip?: string;
   readonly action?: string;    // slides: 'nextslide', 'firstslide'…
   readonly target?: string;    // the window or frame to open it in: '_blank'
+  readonly color?: 'text';     // slides: in the color of the text, not in the theme's for links
 }
 
 export interface Revision {

@@ -60,11 +60,24 @@ test('the encoding is found out', () => {
 
 test('cells are written as they are shown, or in full', () => {
   const workbook = readCsv('a,,0.25%\n\n"x,y",TRUE');
-  expect(writeCsv(workbook)).toBe('a,,0.25%\r\n\r\n"x,y",TRUE\r\n');
-  expect(writeCsv(workbook, { values: 'full', lineEnd: '\n' })).toBe('a,,0.0025\n\n"x,y",TRUE\n');
+  expect(writeCsv(workbook)).toBe('a,,0.25%\r\n,,\r\n"x,y",TRUE,\r\n');
+  expect(writeCsv(workbook, { values: 'full', lineEnd: '\n' })).toBe('a,,0.0025\n,,\n"x,y",TRUE,\n');
 });
 
 test('a mark goes before what is more than ASCII', () => {
   expect(writeCsv(readCsv('é'))).toBe('\ufeffé\r\n');
   expect(writeCsv(readCsv('é'), { mark: false })).toBe('é\r\n');
+});
+
+test('a single column with other delimiters in it stays one', () => {
+  const text = writeCsv(readCsv('"a\tb"\n"c\td"\n"e;f"', { delimiter: ',' }));
+  expect(values(readCsv(text))).toEqual([[0, 0, 'a\tb'], [1, 0, 'c\td'], [2, 0, 'e;f']]);
+});
+
+test('a file with tabs is taken apart at tabs, whatever else is in it', () => {
+  expect(findDelimiter('id\twhere\twhat\n1\trow 1, column 1\n2\trow 1, column 2\n', '\t')).toBe('\t');
+});
+
+test('there is no negative zero', () => {
+  for (const column of [0, 1, 2]) expect(Object.is(readCsv('-0,-0.0,-0%').sheets[0]!.grid.cell(0, column)?.value, 0)).toBe(true);
 });

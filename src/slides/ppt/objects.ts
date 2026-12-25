@@ -93,9 +93,11 @@ function readTips(document: readonly OleRecord[]): Map<number, string> {
 
 // ---- actions (2.6.10) ----
 
-const JUMPS = [undefined, 'nextslide', 'previousslide', 'firstslide', 'lastslide', 'lastslideviewed', 'endshow'];
-const TO = { next: 0, previous: 1, first: 2, last: 3, customShow: 6, slide: 7, url: 8, presentation: 9, file: 10 } as const;
-const LINKED_JUMPS: Readonly<Record<number, string>> = { [TO.next]: 'nextslide', [TO.previous]: 'previousslide', [TO.first]: 'firstslide', [TO.last]: 'lastslide' };
+export const JUMPS = [undefined, 'nextslide', 'previousslide', 'firstslide', 'lastslide', 'lastslideviewed', 'endshow'];
+export const TO = { next: 0, previous: 1, first: 2, last: 3, customShow: 6, slide: 7, url: 8, presentation: 9, file: 10 } as const;
+export const LINKED_JUMPS: Readonly<Record<number, string>> = { [TO.next]: 'nextslide', [TO.previous]: 'previousslide', [TO.first]: 'firstslide', [TO.last]: 'lastslide' };
+
+const NAME = 2;                            // of a macro, a program or a show
 
 export interface Places {
   slide(id: number): string | undefined;   // the slide's id in the model
@@ -106,7 +108,7 @@ export function readAction(interactive: OleRecord, { links }: Objects, places: P
   const parts = records(interactive), atom = findRecord(parts, T.InteractiveAtom);
   if (!atom || atom.data.length < 13) return undefined;
   const link = links.get(u32(atom, 4)), action = atom.data[8]!, verb = atom.data[9]!, jump = JUMPS[atom.data[10]!], flags = atom.data[11]!, to = atom.data[12]!;
-  const name = stringAt(parts, 0), { slide: number, ...plain } = link ?? {};
+  const name = stringAt(parts, NAME) ?? stringAt(parts, 0), { slide: number, ...plain } = link ?? {};
   switch (action) {
     case 1: return name ? { action: `ppaction://macro?name=${encodeURI(name)}` } : undefined;
     case 2: return name ? { url: name, action: 'ppaction://program' } : undefined;
@@ -132,7 +134,7 @@ export function readAction(interactive: OleRecord, { links }: Objects, places: P
 
 // ---- embedded documents ----
 
-const ICON = 4;
+export const ICON = 4;
 const OLE = 'application/vnd.openxmlformats-officedocument.oleObject';
 // Programs whose files are compound files themselves, so that what is embedded is such a file.
 const DOCUMENTS: readonly (readonly [program: RegExp, type: string, extension: string])[] = [

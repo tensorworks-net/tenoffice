@@ -8,6 +8,7 @@ import type { Block, Inline, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
+import { doc } from './index.ts';
 import { LONGEST_PARAGRAPH } from './pages.ts';
 import { read } from './read.ts';
 import { write } from './write.ts';
@@ -210,6 +211,14 @@ it('writes embedded documents, old and new, with their picture', () => {
   expect(document.media[made[1]!.data]!.data).toEqual(new Uint8Array([80, 75, 3, 4]));
   expect(document.media[made[0]!.image.media]!.data).toEqual(PIXEL);
 });
+it('writes embedded documents beside the text as pictures whose text they are', () => {
+  const old = writeCfb({ entries: [['Workbook', new Uint8Array([1, 2, 3])]] }), frame = { x: 0, y: 0, width: 40, height: 30 };
+  const drawing = { type: 'object', id: '1', frame, program: 'Excel.Sheet.8', data: 'o', image: { type: 'image', media: 'p' } }, anchor = { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' };
+  const document = trip([paragraph([run('a'), embed({ type: 'drawing', drawing, anchor })])], { media: { ...(media as object), o: { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: old } } as never });
+  const made = inlines(document)[1]!.embed as unknown as { drawing: { data: string }; anchor: object };
+  expect(made).toMatchObject({ drawing: { type: 'object', program: 'Excel.Sheet.8', frame: { width: 40, height: 30 } }, anchor: { wrap: 'square' } });
+  expect(readStream(readCfb(document.media[made.drawing.data]!.data), 'Workbook')).toEqual(new Uint8Array([1, 2, 3]));
+});
 it('keeps macros, also those of .docm', () => {
   const project = writeCfb({ entries: [['PROJECT', new Uint8Array([7])]] }), { kept } = trip(['a'], { kept: { format: 'docx', parts: { 'word/vbaProject.bin': { type: VBA, data: project } } } });
   expect(readStream(readCfb(kept!.parts[MACROS]!.data), 'PROJECT')).toEqual(new Uint8Array([7]));
@@ -231,4 +240,44 @@ it('writes smart tags, in each other too', () => {
   const start = (name: string, extra?: string): Inline => embed({ type: 'controlStart', kind: 'smartTag', element: { name, uri: 'urn:x' }, ...(extra && { extra }) }), end = embed({ type: 'controlEnd' });
   const content = [start('address'), start('Street', '<w:attr w:name="ProductID" w:val="1 &amp; 2"/>'), run('Main St'), end, run(', '), start('City'), run('Rome'), end, end, run('.')];
   expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
+});
+
+it('protects everything with a password but macros, of which it warns', async () => {
+  const image = { type: 'image', media: 'p' }, book = writeCfb({ entries: [['Workbook', new TextEncoder().encode('secret sheet')]] }), vba = writeCfb({ entries: [['VBA', { entries: [['dir', new Uint8Array(4)]] }]] });
+  const object = embed({ type: 'drawing', drawing: { type: 'object', id: '1', frame: { x: 0, y: 0, width: 40, height: 30 }, program: 'Excel.Sheet.8', data: 'o', image } });
+  const document = createDocument(text('secret text', paragraph([object])), {
+    properties: { title: 'secret title' }, media: { ...(media as object), o: { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: book } }, kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: vba } } },
+  } as never), told: string[] = [];
+  const data = await doc.write!(document, { password: 'pass', onWarning: ({ message }) => told.push(message) }), bytes = Buffer.from(data);
+  for (const word of ['secret text', 'secret sheet', 'secret title']) expect([bytes.includes(word), bytes.includes(Buffer.from(word, 'utf16le'))]).toEqual([false, false]);
+  expect(told).toEqual([expect.stringMatching(/^Macros/)]);
+  expect(() => read(data)).toThrow(expect.objectContaining({ reason: 'password' }));
+  expect(() => read(data, { password: 'other' })).toThrow(expect.objectContaining({ reason: 'password' }));
+
+  const opened = read(data, { password: 'pass' }), [found] = inlines(opened, 1);
+  expect([words(opened.body)[0], opened.properties.title]).toEqual(['secret text', 'secret title']);
+  const { drawing } = found!.embed as unknown as { drawing: { type: string; data: string } };
+  expect(drawing.type).toBe('object');
+  expect(new TextDecoder().decode(readStream(readCfb(opened.media[drawing.data]!.data), 'Workbook'))).toBe('secret sheet');
+});
+it('writes phonetic guides as the fields that Word has for them', () => {
+  const open = (own: string): RichText => ({ blocks: [{ type: 'paragraph', props: {}, content: [run(own)], open: true }] });
+  const ruby = { type: 'ruby', base: open('漢字'), text: open('かんじ'), align: 'distributeSpace', raise: 9, size: 5 };
+  expect(inlines(trip([paragraph([run('a'), embed(ruby), run('b')])]))).toMatchObject([{ text: 'a' }, { embed: ruby }, { text: 'b' }]);
+});
+it('says what it cannot write, each thing once', () => {
+  const told: string[] = [], note = embed({ type: 'footnote', content: text(paragraph([embed({ type: 'footnote', content: text('b') }), embed({ type: 'footnote', content: text('c') })])) });
+  const math = embed({ type: 'math', omml: '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>' });
+  write(createDocument(text(paragraph([note, math, math]))), false, { onWarning: ({ message }) => told.push(message) });
+  expect(told).toEqual(['Notes on anything but the main text cannot be written in this format', 'Equations, but for their letters, cannot be written in this format']);
+});
+it('says that tracked changes are shown, unless they are not', () => {
+  const extra = '<w:revisionView w:markup="0"/>';
+  expect(trip(['a']).settings.extra).toBeUndefined();
+  expect(trip(['a'], { settings: { ...createDocument().settings, extra } }).settings.extra).toBe(extra);
+});
+it('writes cells without a line in a table with lines', () => {
+  const none = { style: 'none', width: 0 } as const, cell = (borders: object): TableCell => ({ props: { borders }, content: text('a') });
+  const { rows: [row] } = trip([table([[cell({ bottom: none }), cell({ top: RED })]], { props: { borders: { bottom: RED } } })]).body.blocks[0] as unknown as Table;
+  expect(row!.cells.map(({ props }) => props.borders)).toEqual([{ bottom: none }, { top: expect.objectContaining(RED) as unknown }]);
 });

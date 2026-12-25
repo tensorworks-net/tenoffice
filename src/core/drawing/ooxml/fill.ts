@@ -3,7 +3,7 @@ import type { Fill, GradientFill, ImageChange, ImageFill, Insets } from '../mode
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { readColor, readColors, writeColor } from './color.ts';
 import { readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
-import { leftover, withExtra } from './extra.ts';
+import { extension, leftover, withExtra, writeExtension } from './extra.ts';
 import { angle, bool, defined, fraction, length, localName, number, toAngle, toFraction, toLength } from './values.ts';
 
 const READERS: Readonly<Record<string, (element: XmlElement, context: ReadContext) => Fill | undefined>> = {
@@ -110,13 +110,12 @@ const CHANGES: Readonly<Record<string, (element: XmlElement) => ImageChange | un
 export function readImageFill(element: XmlElement, context: ReadContext): ImageFill {
   const blip = child(element, 'a:blip'), tile = child(element, 'a:tile');
   const embedded = readTarget(attribute(blip, 'r:embed'), context), linked = readTarget(attribute(blip, 'r:link'), context);
-  const svg = [...elements(child(blip, 'a:extLst'))].find((extension) => attribute(extension, 'uri') === SVG);
   const changes = [...elements(blip)].flatMap((change) => CHANGES[localName(change)]?.(change) ?? []);
   return defined<ImageFill>({
     type: 'image',
     media: embedded.media ?? linked.media,
     url: linked.url ?? embedded.url,
-    svg: readTarget(attribute(child(svg, 'asvg:svgBlip'), 'r:embed'), context).media,
+    svg: readTarget(attribute(child(extension(blip, SVG), 'asvg:svgBlip'), 'r:embed'), context).media,
     crop: readInsets(child(element, 'a:srcRect')),
     stretch: readInsets(child(element, 'a:stretch', 'a:fillRect')),
     tile: tile && defined<NonNullable<ImageFill['tile']>>({
@@ -140,7 +139,7 @@ export function writeImageFill(fill: ImageFill, name: string, context: WriteCont
   const blip = xml('a:blip', { 'r:embed': relateMedia(fill.media, context), 'r:link': relateUrl(fill.url, context) },
     fill.opacity !== undefined && xml('a:alphaModFix', { amt: toFraction(fill.opacity) }),
     fill.changes?.map(writeChange),
-    svg && xml('a:extLst', null, xml('a:ext', { uri: SVG }, xml('asvg:svgBlip', { 'r:embed': svg }))));
+    svg && writeExtension(SVG, xml('asvg:svgBlip', { 'r:embed': svg })));
   const { tile } = fill;
   return xml(name, { dpi: fill.dpi, rotWithShape: fill.rotateWithShape },
     withExtra(blip, fill.extra, context),

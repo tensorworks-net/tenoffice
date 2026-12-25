@@ -5,7 +5,8 @@ import type { WordDocument } from '../model.ts';
 const kind = (id: 'doc' | 'dot'): Format<WordDocument> => ({
   id, extensions: [id], type: 'application/msword',
   read: async (data, options) => (await import('./read.ts')).read(data, options),
-  write: async (document) => (await import('./write.ts')).write(document, id === 'dot'),
+  write: async (document, options) => (await import('./write.ts')).write(document, id === 'dot', options),
+  encrypts: true,
 });
 
 export const doc = kind('doc');

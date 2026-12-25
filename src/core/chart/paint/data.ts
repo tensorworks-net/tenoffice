@@ -148,7 +148,17 @@ export const nameOf = ({ name, index }: Series): string => {
   return text ? text : `Series${index + 1}`;
 };
 
-export function categoryText({ data }: Categories, index: number, axis: Axis | undefined, environment: Formatter, date1904?: boolean): string {
+// The name of a category, and before it those of the groups it is in.
+export function categoryText(categories: Categories, index: number, axis: Axis | undefined, environment: Formatter, date1904?: boolean): string {
+  const groups = (categories.data?.levels ?? []).toReversed().map((level) => {
+    let first = index;
+    while (first > 0 && (level[first] ?? null) === null) first--; // named where they begin
+    return level[first] ?? '';
+  });
+  return [...groups, innerCategoryText(categories, index, axis, environment, date1904)].filter((name) => name !== '').join(' ');
+}
+
+export function innerCategoryText({ data }: Categories, index: number, axis: Axis | undefined, environment: Formatter, date1904?: boolean): string {
   if (!data) return String(index + 1);
   const format = axis?.formatLinked || !axis?.format || axis.format === GENERAL ? undefined : axis.format;
   return valueText(data, index, format, environment, date1904);

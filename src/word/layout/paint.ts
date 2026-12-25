@@ -3,7 +3,7 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
-import { IDENTITY, multiply, rectPath, solid, translation, type GroupItem, type Item, type Page, type Rect, type Scene, type Tag } from '../../core/paint/scene.ts';
+import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect, type Scene, type Tag } from '../../core/paint/scene.ts';
 import { paintLines } from '../../core/text/layout.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { SectionProps, WordEmbed } from '../model.ts';
@@ -14,6 +14,7 @@ import { paintBorders, paintShading } from './paint-table.ts';
 import { framed } from './shapes.ts';
 import { drawnStyle, isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import { cellMatrix } from './tables.ts';
+import { turnedRect } from './turn.ts';
 import type { CellFragment, FloatFragment, LaidPage, ParagraphFragment, StoryFragment, TableFragment } from './types.ts';
 
 const painted = new WeakMap<LaidPage, Page>();
@@ -43,21 +44,27 @@ class Painter implements DrawingPainter {
   }
 
   page(): Page {
-    const { width, height, section, header, footer, bands, notes, separators: above, lineNumbers, blank } = this.#page;
-    const behind = section.props.borders?.behind === true, borders = blank ? [] : this.#pageBorders(section.props);
-    const scene: Item[] = [...this.#background(), ...(behind ? borders : [])];
-    const aside = (items: Scene): void => { if (items.length) scene.push({ type: 'group', items, tag: { role: 'Artifact' } }); };
-    for (const part of [header, footer]) if (part) aside(this.story(part.content));
+    const { width, height, section, header, footer, blank, turn } = this.#page;
+    const behind = section.props.borders?.behind === true, borders = blank ? [] : this.#pageBorders(section.props), text = this.#body();
+    const scene = [
+      ...this.#background(), ...(behind ? borders : []), ...[header, footer].flatMap((part) => (part ? aside(this.story(part.content)) : [])),
+      ...(turn && text.length ? [{ type: 'group', items: text, transform: turn } as const] : text), ...(behind ? [] : borders),
+    ];
+    return { width, height, scene, ...(Object.keys(this.#anchors).length && { anchors: this.#anchors }) };
+  }
+
+  // The text between header and footer, with its notes and what is beside it.
+  #body(): Scene {
+    const { bands, notes, separators: above, lineNumbers } = this.#page, scene: Item[] = [];
     const columns = bands.flatMap((band) => band.columns);
     for (const column of columns) scene.push(...this.#floats(column, true));
-    for (const { section: { props }, columns: own, y } of bands) if (props.columns?.separator) aside(columnLines(own, y));
+    for (const { section: { props }, columns: own, y } of bands) if (props.columns?.separator) scene.push(...aside(columnLines(own, y)));
     for (const column of columns) scene.push(...this.#text(column, true));
-    for (const separator of above) aside(this.story(separator));
+    for (const separator of above) scene.push(...aside(this.story(separator)));
     for (const { content } of notes) scene.push({ type: 'group', items: this.story(content), tag: { role: 'Note' } });
-    aside([...this.#lineNumbers(lineNumbers), ...columns.flatMap(changeBars)]);
+    scene.push(...aside([...this.#lineNumbers(lineNumbers), ...columns.flatMap(changeBars)]));
     for (const column of columns) scene.push(...this.#floats(column, false));
-    if (!behind) scene.push(...borders);
-    return { width, height, scene, ...(Object.keys(this.#anchors).length && { anchors: this.#anchors }) };
+    return scene;
   }
 
   // A text by itself, with all that floats in it.
@@ -92,7 +99,7 @@ class Painter implements DrawingPainter {
     for (const line of lines) {
       for (const { embed, kind, style, x: left, y: down, width, height } of line.fragments) {
         if (kind === 'object' && embed) items.push(...paintObject(this, embed as WordEmbed, style, { x: x + left, y: top + line.top + down, width, height }));
-        else if (body && embed?.type === 'bookmarkStart') this.#anchors[(embed as { readonly name?: string }).name ?? ''] ??= [x + left, top + line.top];
+        else if (body && embed?.type === 'bookmarkStart') this.#anchors[(embed as { readonly name?: string }).name ?? ''] ??= transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top);
       }
     }
     const box = this.#box(paragraph, paragraph.joinsBelow && following ? following.gapAbove ?? 0 : 0, x, y);
@@ -151,7 +158,7 @@ class Painter implements DrawingPainter {
   }
 
   #pageBorders({ borders, headerDistance, footerDistance }: SectionProps): Scene {
-    const { width, height, body, start, header, footer } = this.#page, first = start.fresh === true;
+    const { width, height, turn, start, header, footer } = this.#page, first = start.fresh === true, body = turn ? turnedRect(turn, this.#page.body) : this.#page.body;
     if (!borders || (borders.display === 'first' && !first) || (borders.display === 'notFirst' && first)) return [];
     const { top, bottom, left, right, offsetFrom = 'text' } = borders;
     // Measured from the page's edge inwards, or from the text (headers and footers included) outwards.
@@ -180,6 +187,9 @@ class Painter implements DrawingPainter {
     });
   }
 }
+
+// What is no part of the text for those who have it read to them.
+const aside = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
 
 const tagOf = ({ props: { outlineLevel } }: ParagraphFormat): Tag => ({ role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P' });
 

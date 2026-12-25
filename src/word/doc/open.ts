@@ -8,6 +8,7 @@ import { DOCUMENT_SUMMARY, readOleProperties, SUMMARY } from '../../core/documen
 import type { DocumentProperties } from '../../core/document/document.ts';
 import type { Streams } from './characters.ts';
 import { readFib, type Fib } from './fib.ts';
+import { HIDDEN_PROPERTIES } from './protect.ts';
 
 export interface Opened {
   readonly file: CfbStorage | undefined;
@@ -28,7 +29,7 @@ export function open(data: Uint8Array, { password }: ReadOptions): Opened {
   let summary = file && readStream(file, SUMMARY), more = file && readStream(file, DOCUMENT_SUMMARY);
   if (!isEncryptedWord(main)) return { file, fib, streams, properties: readOleProperties(summary, more) };
 
-  const opened = decryptWord({ main, table, data: stream }, password), hidden = file && readStream(file, 'encryption');
+  const opened = decryptWord({ main, table, data: stream }, password), hidden = file && readStream(file, HIDDEN_PROPERTIES);
   if (hidden && opened.cipher) {
     const found = readEncryptedSummary(hidden, opened.cipher);
     summary = found.get(SUMMARY) ?? summary;

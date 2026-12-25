@@ -5,6 +5,7 @@ import { namespaces } from '../../package/namespaces.ts';
 import { child, parseXml, serialize, type XmlElement } from '../../package/xml.ts';
 import type { Drawing } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
+import { withTextColors } from './diagram-text.ts';
 import { readDrawing, readDrawings, readGraphic, writeDrawing, writeGraphic, type Vocabulary } from './drawing.ts';
 import { ShapeIds, ShapeNumbers } from './ids.ts';
 import { readTableStyles, writeTableStyles } from './table.ts';
@@ -132,6 +133,13 @@ test('groups in groups keep only what is not known of them', () => {
   expect(serialize(writeGraphic(group, write([group])).graphic).match(/Group 6/g)).toHaveLength(1);
 });
 
+test('what is not known about the text of a Word shape is kept once, and its settings also without a text', () => {
+  const graphic = element(`<a:graphic><a:graphicData uri="u"><wps:wsp><wps:cNvSpPr/><wps:spPr>${LOOK}</wps:spPr><wps:bodyPr anchor="ctr"><a:own/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`);
+  const { read, write } = open(), shape = readGraphic(graphic, read(graphic), { width: 10, height: 20 })!;
+  expect(shape).toMatchObject({ type: 'shape', body: { anchor: 'center' } });
+  expect(serialize(writeGraphic(shape, write([shape])).graphic)).toContain('<wps:bodyPr anchor="ctr"><a:own/></wps:bodyPr>');
+});
+
 test('text in the shapes of a locked canvas', () => {
   const [shape] = readDrawings(element('<x><a:sp><a:nvSpPr><a:cNvPr id="2" name="S"/><a:cNvSpPr/></a:nvSpPr><a:spPr/><a:txSp><a:txBody><a:bodyPr/><a:p><a:r><a:t>In it</a:t></a:r></a:p></a:txBody><a:useSpRect/></a:txSp></a:sp></x>'), open().read(element('<x/>')));
   expect(shape).toMatchObject({ type: 'shape', name: 'S', text: { blocks: [{ content: [{ text: 'In it' }] }] } });
@@ -148,6 +156,21 @@ test('a diagram is drawn from the shapes that PowerPoint saved with it', () => {
   const frame = element('<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="D"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></p:xfrm>'
     + '<a:graphic><a:graphicData uri="u"><dgm:relIds r:dm="rId1"/></a:graphicData></a:graphic></p:graphicFrame>');
   expect(readDrawing(frame, read(frame))).toMatchObject({ type: 'diagram', shapes: [{ type: 'shape', frame: { width: 10 } }] });
+});
+
+test('the texts of a diagram have the colors that its color part has for their boxes', () => {
+  const point = (id: string, name: string, label: string): string =>
+    `<dgm:pt modelId="${id}" type="pres"><dgm:prSet presAssocID="${name.slice(0, 5)}" presName="${name}" presStyleLbl="${label}" presStyleIdx="1"/></dgm:pt>`;
+  const label = (name: string, colors: string): string => `<dgm:styleLbl name="${name}"><dgm:txFillClrLst meth="repeat">${colors}</dgm:txFillClrLst></dgm:styleLbl>`;
+  const style = '<dsp:style><a:lnRef idx="0"/><a:fillRef idx="0"/><a:effectRef idx="0"/><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style>';
+  const drawing = element(`<dsp:spTree>${['{1}', '{2}', '{3}'].map((id) => `<dsp:sp modelId="${id}">${style}</dsp:sp>`).join('')}</dsp:spTree>`);
+  const read = withTextColors(drawing, {
+    data: element(`<dgm:dataModel><dgm:ptLst>${point('{1}', 'gear', 'node1')}${point('{2}', 'level', 'node1')}${point('{4}', 'levelText', 'plain')}${point('{3}', 'gear', 'other')}</dgm:ptLst></dgm:dataModel>`),
+    layout: element('<dgm:layoutDef><dgm:layoutNode name="gear"><dgm:choose><dgm:if><dgm:alg type="tx"/></dgm:if></dgm:choose></dgm:layoutNode><dgm:layoutNode name="level"><dgm:alg type="sp"/>'
+      + '<dgm:layoutNode name="levelText"><dgm:alg type="tx"/></dgm:layoutNode></dgm:layoutNode></dgm:layoutDef>'),
+    colors: element(`<dgm:colorsDef>${label('node1', '<a:schemeClr val="dk1"/><a:schemeClr val="dk2"/>')}${label('plain', '<a:schemeClr val="tx1"/>')}${label('other', '')}</dgm:colorsDef>`),
+  });
+  expect(read.children.map((shape) => /fontRef idx="minor"><a:schemeClr val="(\w+)"/.exec(serialize(shape as XmlElement))?.[1])).toEqual(['dk2', 'tx1', 'lt1']);
 });
 
 test('table styles', () => {

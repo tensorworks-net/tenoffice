@@ -69,6 +69,6 @@ export function writePackage(document: WordDocument, { type, macros }: Target): 
   add(PARTS.fontTable, (own) => document.fonts && writeFonts(document.fonts, document.media, own));
   file.set(PARTS.theme.name, PARTS.theme.type, writeTheme(document.theme, forPart(context, PARTS.theme.name)));
   file.relate(MAIN, 'theme', PARTS.theme.name);
-  writeProperties(file, document.properties);
+  writeProperties(file, context.stores.properties); // the last, for controls in the text may have changed them
   return file;
 }

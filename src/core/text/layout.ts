@@ -79,6 +79,9 @@ export interface LayoutParagraph {
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
   readonly grid?: { readonly pitch: number }; // lines are as many pitches high as they need: Word's document grid
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
+  // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
+  // otherwise), and after so many lines in a row that end with a broken word.
+  readonly hyphenation?: { readonly zone?: number; readonly consecutive?: number };
   readonly compatibility?: LineCompatibility;
 }
 

@@ -12,6 +12,7 @@
 // left waits for others, they are followed one by one; whoever comes back to where it began is a circle.
 import type { Op } from '../../core/document/op.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
+import { formatAt } from '../format.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { CellValue, Scalar, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
@@ -267,15 +268,13 @@ export class Calculation implements Book, Context, WhatIfHost {
     return formula?.kind === 'cell' ? undefined : formula?.area;
   }
   formulaAt(sheet: number, row: number, column: number): string | undefined {
-    return this.#formulas.at(sheet, row, column)?.text;
+    const formula = this.#formulas.at(sheet, row, column);
+    return formula?.kind === 'spill' && formula !== this.#formulas.in(sheet, row, column) ? undefined : formula?.text;
   }
   hidden(sheet: number, row: number, filtered: boolean): boolean {
     const { grid, filter, tables = [] } = this.workbook.sheets[sheet] ?? {};
-    if (!grid?.row(row)?.hidden) return false;
-    return !filtered || [filter, ...tables.map((table) => table.filter)].some((one) => {
-      const range = one?.columns && parseRange(one.range);
-      return range !== undefined && row > range.top && row <= range.bottom;
-    });
+    // Once something on a sheet is filtered, all of its hidden rows count as hidden by a filter.
+    return grid?.row(row)?.hidden === true && (!filtered || [filter, ...tables.map((table) => table.filter)].some((one) => Object.values(one?.columns ?? {}).some(({ type }) => type !== 'none')));
   }
 
   // ---- following edits ----
@@ -592,7 +591,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   #shown({ sheet, row, column }: Formula, value: Value): Value {
     if (value === null) return 0;
     if (typeof value !== 'number' || !this.workbook.calculation.precisionAsDisplayed) return value;
-    return roundAsShown(value, this.workbook.sheets[sheet]!.grid.cell(row, column)?.format?.number);
+    return roundAsShown(value, formatAt(this.workbook, this.workbook.sheets[sheet]!, row, column).number);
   }
 
   #spill(formula: Formula, result: Result): void {

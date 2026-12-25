@@ -1,5 +1,6 @@
 // Writes a Word document as OpenDocument text: the body first, for what it uses, then the page styles with headers and
 // footers, then the styles and what else the file says about itself.
+import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOdfProperties } from '../../core/document/odf-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
@@ -23,7 +24,7 @@ import { writeStory } from './write-text.ts';
 
 export interface OdtKind { readonly kind: string; readonly flat: boolean } // 'text', 'text-template', 'text-master'
 
-export function write(document: WordDocument, { kind, flat }: OdtKind): Uint8Array<ArrayBuffer> {
+export async function write(document: WordDocument, { kind, flat }: OdtKind, { password }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { theme, settings, media } = document, fromOdf = document.kept?.format === 'odf', map = settings.colorMap;
   const fonts = Object.fromEntries(['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'].flatMap((role) => {
     const name = themeFont(role, document);
@@ -53,7 +54,7 @@ export function write(document: WordDocument, { kind, flat }: OdtKind): Uint8Arr
   const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
   return out.write({
     kind, meta: writeOdfProperties(document.properties), settings: settingsOf(document, fromOdf), scripts: keptPart(document, 'office:scripts'), styles, master: masters, body: text,
-  } as Parameters<OdfOutput['write']>[0], keptParts(document));
+  } as Parameters<OdfOutput['write']>[0], keptParts(document), password);
 }
 
 // ---- what is in the document ----

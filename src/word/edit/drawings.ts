@@ -4,9 +4,11 @@
 import { applyAll, chain, get, mapPath, samePath, type Edit, type Op, type Path, type TextPosition } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import type { Media } from '../../core/document/document.ts';
-import {
-  addMedia, Draft, insert as insertInto, picture, shape, sizeOf, textBox, type DrawingSelection, type NewDrawing,
-} from '../../core/drawing/edit/index.ts';
+// Not from its index.ts, which brings along what a page that only edits text has no use for.
+import { Draft } from '../../core/drawing/edit/draft.ts';
+import { insert as insertInto, picture, shape, textBox, type NewDrawing } from '../../core/drawing/edit/insert.ts';
+import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
+import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Geometry } from '../../core/drawing/model.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import { caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';

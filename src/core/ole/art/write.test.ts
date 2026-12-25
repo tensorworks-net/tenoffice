@@ -101,7 +101,7 @@ test('with DrawingML beside the shapes nothing is lost', () => {
     ...full, frame: FRAME, geometry: { preset: 'heptagon' }, style: { line: { index: 0 }, fill: { index: 2, color: { theme: 'accent3' } }, effect: { index: 0 }, font: { role: 'none' } }, effects: { glow: { radius: 5, color: { theme: 'accent6' } } },
     text: richText([paragraph('Text')]), locks: ['aspect'],
   };
-  expect(again([rich], { metro: true, plain: false }).drawings).toEqual([rich]);
+  expect(again([rich], { metro: (drawing) => drawing, plain: false }).drawings).toEqual([rich]);
 });
 
 test('numbers of shapes go on in another cluster when one is full', () => {

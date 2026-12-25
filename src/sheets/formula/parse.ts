@@ -2,7 +2,7 @@
 // %, ^, * and /, + and -, &, comparisons. A sign binds tighter than ^, so -2^2 is 4. All of them go from left to right.
 import type { ErrorCode } from '../model.ts';
 import { parseArea, scanPrefix, type SheetPrefix } from '../refs.ts';
-import type { BinaryOperator, Constant, Node, TableNode, TablePart } from './ast.ts';
+import type { BinaryOperator, CallNode, Constant, Node, TableNode, TablePart } from './ast.ts';
 import { tokenize, type Token, type TokenizeOptions } from './tokens.ts';
 
 export class FormulaError extends Error {
@@ -95,7 +95,7 @@ class Parser {
         continue;
       }
       if (token?.type === '(' && !space && (left.type === 'call' || left.type === 'parentheses')) {
-        left = { type: 'call', callee: left, args: this.#args() };
+        left = { type: 'call', callee: left, ...this.#args() };
         continue;
       }
       const power = token?.type === 'operator' ? POWERS[token.text] : token?.type === ',' && union ? UNION : undefined;
@@ -131,7 +131,7 @@ class Parser {
       case 'table': return parseTable(text);
       case 'function': {
         const { name, prefix } = split(text);
-        return { type: 'call', name, ...(prefix && { prefix }), args: this.#args() };
+        return { type: 'call', name, ...(prefix && { prefix }), ...this.#args() };
       }
       case '(': {
         const inner = this.#expression(0, true);
@@ -147,7 +147,7 @@ class Parser {
     return this.#fail(`'${text}' is not expected here`);
   }
 
-  #args(): Node[] {
+  #args(): Pick<CallNode, 'args' | 'inside'> {
     this.#expect('(');
     const args: Node[] = [];
     for (;;) {
@@ -162,7 +162,9 @@ class Parser {
       this.#index++;
     }
     this.#index++;
-    return args.length === 1 && args[0]!.type === 'missing' && !args[0]!.before ? [] : args;
+    const [first] = args;
+    if (args.length > 1 || first!.type !== 'missing') return { args };
+    return { args: [], ...(first!.before && { inside: first!.before }) };
   }
 
   #array(): Node {

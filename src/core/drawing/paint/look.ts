@@ -2,7 +2,7 @@
 import { resolveColor, type Rgba } from '../../color.ts';
 import type { Effects, Fill, Line, ShapeLook, StyleReference } from '../model.ts';
 import type { CharacterProps } from '../../text/properties.ts';
-import { withPlaceholder, type DrawingEnvironment } from './environment.ts';
+import { withPlaceholder, type DrawingEnvironment, type PaintEnvironment } from './environment.ts';
 
 // Each part with the environment to paint it in: 'phClr' in the theme's looks is the color the style gives.
 export interface ResolvedLook {
@@ -12,15 +12,15 @@ export interface ResolvedLook {
   readonly scene3d?: string;
   readonly text: CharacterProps;           // the style's font and color
 }
-export interface Styled<T> {
+export interface Styled<T, E extends PaintEnvironment = DrawingEnvironment> {
   readonly value: T;
-  readonly environment: DrawingEnvironment;
+  readonly environment: E;
 }
 
 // Counted as files do: from 1, and from 1001 for the fills of backgrounds.
-export const themeFill = ({ index }: StyleReference, { theme }: DrawingEnvironment): Fill | undefined => (index > 1000 ? theme?.backgrounds[index - 1001] : theme?.fills[index - 1]);
+export const themeFill = ({ index }: StyleReference, { theme }: Pick<DrawingEnvironment, 'theme'>): Fill | undefined => (index > 1000 ? theme?.backgrounds[index - 1001] : theme?.fills[index - 1]);
 
-export const forReference = (reference: StyleReference | undefined, environment: DrawingEnvironment): DrawingEnvironment =>
+export const forReference = <E extends PaintEnvironment>(reference: StyleReference | undefined, environment: E): E =>
   withPlaceholder(environment, reference?.color && resolveColor(reference.color, environment.colors));
 
 export function resolveLook({ style, fill, line, effects, scene3d }: ShapeLook, environment: DrawingEnvironment): ResolvedLook {

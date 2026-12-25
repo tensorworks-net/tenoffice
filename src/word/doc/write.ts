@@ -1,8 +1,11 @@
 // Writes a document as Word 2003 does. The texts come first, for they decide what the tables have in them; then styles and
 // lists; then all of it is put into the streams, with the FIB at the start saying what is where ([MS-DOC] 2.5).
 import { resolveColor, type ColorContext } from '../../core/color.ts';
+import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import { readCfb, writeCfb } from '../../core/package/cfb.ts';
+import { newRc4 } from '../../core/package/crypto/binary.ts';
+import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/run.ts';
@@ -13,6 +16,7 @@ import { ASSOCIATED, ASSOCIATED_STRINGS, MACROS, PARTS, STORIES, VBA, type Part,
 import { writeFonts } from './fonts.ts';
 import { writePages, type Formatted } from './pages.ts';
 import { writePlc, writeStrings } from './plc.ts';
+import { HIDDEN_PROPERTIES, lockStreams } from './protect.ts';
 import { writeSection } from './section.ts';
 import { writeSettings } from './settings.ts';
 import { writeSmartTags } from './smart-tags.ts';
@@ -25,13 +29,18 @@ import { TextWriter, type Place } from './write-text.ts';
 
 const PAGE = 512, TEXT = 0x600, WORDS = 14, LONGS = 22, PAIRS = 0xa4;
 const VERSION = 0xc1, VERSION_2003 = 0x10c, BACK = 0xbf, ENGLISH = 0x409;
-const TEMPLATE = 1, HAS_PICTURES = 8, NO_QUICK_SAVES = 0xf0, IN_1TABLE = 0x200, UNICODE = 0x1000;
+const TEMPLATE = 1, HAS_PICTURES = 8, NO_QUICK_SAVES = 0xf0, ENCRYPTED = 0x100, IN_1TABLE = 0x200, UNICODE = 0x1000;
 const CLASS = '00020906-0000-0000-C000-000000000046';
 const USUAL_FONT = 'Times New Roman', USUAL_BULLET = { width: 9, height: 9 };
 const NOTHING: RichText = { blocks: [] };
 
-export function write(document: WordDocument, isTemplate = false): Uint8Array<ArrayBuffer> {
-  const { body, section, headers, settings, properties } = document;
+export function write(document: WordDocument, isTemplate = false, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  const { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
+  const losses = new Set<string>(), lost = (what: string): void => {
+    if (!losses.has(what)) onWarning?.({ message: `${what} cannot be written in this format` });
+    losses.add(what);
+  };
+  if (Object.values(document.comments).some(({ resolved }) => resolved)) lost('Which comments are resolved');
   const colors: ColorContext = { theme: document.theme.colors, ...(settings.colorMap && { map: settings.colorMap }) };
 
   // ---- what formatting refers to ----
@@ -44,13 +53,14 @@ export function write(document: WordDocument, isTemplate = false): Uint8Array<Ar
   const context: WriteContext = {
     font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: (id) => listNumbers.get(id),
     rgb: (color) => resolveColor(color, colors).slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, '0')).join('').toUpperCase(),
+    lost,
   };
   // The first ones are where every document has them.
   for (const name of [USUAL_FONT, 'Symbol', 'Arial']) context.font(name);
 
   // ---- the texts ----
   const stories = Object.fromEntries(STORIES.map((name) => [name, new Story()])) as Record<StoryName, Story>, data = new Bytes();
-  const drawings = new DrawingWriter(document.media, colors), writer = new TextWriter(context, data, stories, drawings);
+  const drawings = new DrawingWriter(document.media, colors, lock !== undefined), writer = new TextWriter(context, data, stories, drawings);
   drawings.writer = writer;
   // The pictures of lists are hidden at the end of the text, for a list to refer to by their number.
   const bullets = bulletsOf(document);
@@ -93,7 +103,7 @@ export function write(document: WordDocument, isTemplate = false): Uint8Array<Ar
     word.u16(look.length).bytes(look.take());
     return at;
   });
-  const table = new Bytes(), parts = new Map<Part, readonly [number, number]>();
+  const table = new Bytes().bytes(lock?.header ?? []), parts = new Map<Part, readonly [number, number]>();
   const put = (part: Part, content: Uint8Array | undefined, length = content?.length ?? 0): void => {
     if (!content?.length) return;
     table.align(4);
@@ -152,7 +162,7 @@ export function write(document: WordDocument, isTemplate = false): Uint8Array<Ar
   }
 
   // ---- the start of the file ----
-  const fib = new Bytes().u16(0xa5ec, VERSION, 0, ENGLISH, 0, (isTemplate ? TEMPLATE : 0) | (data.length || drawn.group ? HAS_PICTURES : 0) | IN_1TABLE | UNICODE | NO_QUICK_SAVES, BACK).u32(0).u8(0, 0x10).u16(0, 0).u32(TEXT, textEnd);
+  const fib = new Bytes().u16(0xa5ec, VERSION, 0, ENGLISH, 0, (isTemplate ? TEMPLATE : 0) | (data.length || drawn.group ? HAS_PICTURES : 0) | (lock ? ENCRYPTED : 0) | IN_1TABLE | UNICODE | NO_QUICK_SAVES, BACK).u32(lock?.header.length ?? 0).u8(0, 0x10).u16(0, 0).u32(TEXT, textEnd);
   fib.u16(WORDS).zeros((WORDS - 1) * 2).u16(ENGLISH).u16(LONGS);
   const lengths = [stories.main, stories.footnotes, stories.headers, stories.macros, stories.comments, stories.endnotes, stories.textBoxes, stories.headerTextBoxes].map((story) => story.length);
   fib.u32(word.length, 0, 0, ...lengths).zeros((LONGS - 11) * 4).u16(PAIRS);
@@ -163,10 +173,13 @@ export function write(document: WordDocument, isTemplate = false): Uint8Array<Ar
   stream.set(fib.take());
 
   const macros = Object.values(document.kept?.parts ?? {}).find(({ type }) => type === VBA);
+  if (macros && lock) onWarning?.({ message: 'Macros cannot be encrypted in this format: they can be read without the password' });
+  const plain = { main: stream, table: table.take(), data: data.take() }, streams = lock ? lockStreams(plain, lock) : plain;
   return writeCfb({
     clsid: CLASS,
     entries: [
-      ['WordDocument', stream], ['1Table', table.take()], ...(data.length ? [['Data', data.take()] as const] : []), ...writeOleProperties(properties),
+      ['WordDocument', streams.main], ['1Table', streams.table], ...(streams.data.length ? [['Data', streams.data] as const] : []),
+      ...(lock ? writeHiddenProperties(properties, HIDDEN_PROPERTIES, lock.cipher) : writeOleProperties(properties)),
       ...(drawings.objects.size ? [['ObjectPool', { entries: drawings.objects }] as const] : []), ...(macros ? [[MACROS, readCfb(macros.data)] as const] : []),
     ],
   });

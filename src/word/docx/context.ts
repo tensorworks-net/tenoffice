@@ -2,11 +2,12 @@
 // part one is in, the media) with what is Word's own. `forPart` of drawing/ooxml/context.ts gives the one of another part.
 import { resolveColor, toHex, type Color } from '../../core/color.ts';
 import { keepXml, MediaReader, MediaWriter, type ReadContext as DrawingReader, type WriteContext as DrawingWriter } from '../../core/drawing/ooxml/context.ts';
-import type { ReadOptions } from '../../core/document/document.ts';
+import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
 import { Keeper, restore } from '../../core/document/kept.ts';
 import type { Package } from '../../core/package/opc.ts';
 import { parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { WordDocument } from '../model.ts';
+import { Stores } from './bindings.ts';
 import { NONE } from './flow.ts';
 import { integer } from './values.ts';
 
@@ -15,6 +16,7 @@ export interface ReadContext extends DrawingReader {
   readonly shared: <P extends object>(props: P) => P;
   readonly stories: Map<string, string>;   // parts of headers and footers, and the ids they get
   readonly keeper: Keeper;                 // of the parts that the model has no place for
+  readonly stores: Stores;
 }
 
 export interface WriteContext extends DrawingWriter {
@@ -24,10 +26,11 @@ export interface WriteContext extends DrawingWriter {
   readonly listNumber: (id: string) => number; // the w:numId of a list
   readonly linePitch: number;              // how high a line is, where spaces are counted in lines
   readonly place: (part: string) => string | undefined;
+  readonly stores: Stores;
 }
 
 // `read` holds the parts, in small letters, that the model has a place for.
-export function readContext(file: Package, source: string, read: ReadonlySet<string>, options: ReadOptions): ReadContext {
+export function readContext(file: Package, source: string, read: ReadonlySet<string>, properties: DocumentProperties, options: ReadOptions): ReadContext {
   const known = new Map<string, object>([['{}', NONE]]);
   const media = new MediaReader(file), keeper = new Keeper(file, (part) => read.has(part.toLowerCase()) || Object.values(media.media).some(({ name }) => name === part));
   return {
@@ -47,6 +50,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
       return (same ?? props) as typeof props;
     },
     stories: new Map(),
+    stores: new Stores(file, source, properties),
   };
 }
 
@@ -67,6 +71,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     stories: new Map(),
     listNumber: (list) => lists.get(list) ?? integer(list) ?? 0, // even if there is no such list
     linePitch: type && linePitch ? linePitch : 12,
+    stores: new Stores(file, source, document.properties),
   };
 }
 

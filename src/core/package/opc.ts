@@ -86,7 +86,7 @@ export class Package {
     const key = source.toLowerCase();
     let found = this.#relationships.get(key);
     if (!found) {
-      found = [];
+      this.#relationships.set(key, (found = [])); // before they are read: if they are damaged, that is said once, and then there are none
       for (const element of elements(this.xml(relationshipsOf(source)), 'rel:Relationship')) {
         const { Id = '', Type = '', Target = '', TargetMode } = element.attributes;
         const type = Type.slice(Type.lastIndexOf('/') + 1);
@@ -100,7 +100,6 @@ export class Package {
           ...(!common && { uri: Type }),
         });
       }
-      this.#relationships.set(key, found);
     }
     return found;
   }

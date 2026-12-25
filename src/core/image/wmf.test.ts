@@ -1,7 +1,7 @@
 import { concat } from '../package/bytes.ts';
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
-import type { Item, TextItem } from '../paint/scene.ts';
+import type { Item, PathItem, TextItem } from '../paint/scene.ts';
 import { decodePng } from './png.ts';
 import { dib, drawn, emf, flat, little, u16, u32, u8, wmf } from './testing.ts';
 import { playWmf } from './wmf.ts';
@@ -10,6 +10,7 @@ type Records = Parameters<typeof wmf>;
 const items = (...records: Records): Item[] => flat(playWmf(wmf(...records), fixedFonts()).scene);
 
 // Objects go into the first free slot. Arguments come last to first.
+const RED = 0x0000ff;
 const NO_PEN: Records = [[0x2fa, u16(5, 0, 0), u32(0)], [0x12d, u16(0)]];
 const rectangle = (left: number, top: number, right: number, bottom: number): Records[0] => [0x41b, u16(bottom, right, top, left)];
 const font = (charset: number, family = 'Arial'): Records => [[0x2fb, u16(-10, 0, 0, 0, 400), u8(0, 0, 0, charset, 0, 0, 0, 0), family + '\0'], [0x12d, u16(0)], [0x12e, u16(24)], [0x102, u16(1)]];
@@ -31,6 +32,12 @@ test('objects take the first slot that is free, also unknown ones', () => {
   const brush = (color: number): Records[0] => [0x2fc, u16(0), u32(color), u16(0)];
   const found = items(...NO_PEN, [0x2fd], brush(0xff), brush(0xff00), [0x1f0, u16(2)], brush(0xff0000), [0x12d, u16(2)], rectangle(0, 0, 9, 9), [0x12d, u16(3)], rectangle(0, 0, 9, 9));
   expect(found).toMatchObject([{ fill: { color: [0, 0, 255, 1] } }, { fill: { color: [0, 255, 0, 1] } }]);
+});
+
+test('removing what was never there leaves the slots as they are', () => {
+  const [item] = items([0x1f0, u16(5)], ...NO_PEN, [0x2fc, u16(0), u32(RED), u16(0)], [0x12d, u16(1)], rectangle(0, 0, 9, 9)) as PathItem[];
+  expect(item).toMatchObject({ fill: { color: [255, 0, 0, 1] } });
+  expect(item!.stroke).toBeUndefined();
 });
 
 test('text is in the character set of its font, with places for every byte', () => {

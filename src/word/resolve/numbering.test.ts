@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { NO_LIST } from '../../core/text/properties.ts';
-import { paragraph, richText, type Block } from '../../core/text/text.ts';
+import { embedded, paragraph, richText, run, type Block, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { ListLevel, Table, WordDocument } from '../model.ts';
+import type { FieldStart, ListLevel, Table, WordDocument } from '../model.ts';
 import { labelsOf, type TextLabels } from './numbering.ts';
 
 const level = (text: string, more: Partial<ListLevel> = {}): ListLevel => ({ start: 1, format: 'decimal', text, ...more });
@@ -104,4 +104,30 @@ test('numbers are carried over an edit that does not touch them, and counted aga
     const [carried, counted] = replaced(from, count, ...blocks);
     expect(carried).toEqual(counted);
   }
+});
+
+const field = (instruction: string): Inline[] => [embedded({ type: 'fieldStart', instruction } as FieldStart), embedded({ type: 'fieldEnd' })];
+function fieldsOf(blocks: readonly (string | Paragraph)[], more: Partial<WordDocument> = {}): string[] {
+  const made = blocks.map((block) => (typeof block === 'string' ? paragraph(block.split(/(\{[^}]*\})/).filter(Boolean).flatMap((part) => (part.startsWith('{') ? field(part.slice(1, -1)) : [run(part)]))) : block));
+  const document = createDocument(made, more), { fields } = labelsOf(document, document.body);
+  return made.map((_, index) => [...fields.get(index)?.values() ?? []].join(' '));
+}
+
+test('LISTNUM: the examples of the standard', () => {
+  expect(fieldsOf(['following functions: {LISTNUM NumberDefault \\l 3 \\s 1} Get approval. {LISTNUM} Arrange. {LISTNUM} Hire.'])).toEqual(['i) ii) iii)']);
+  expect(fieldsOf(['{LISTNUM} {LISTNUM} test {LISTNUM} test2 {LISTNUM} {LISTNUM}'])).toEqual(['1) a) i) ii) iii)']);
+  expect(fieldsOf(['{LISTNUM LegalDefault}', '{LISTNUM LegalDefault} {LISTNUM LegalDefault} x', '{LISTNUM LegalDefault \\l 2}', '{LISTNUM OutlineDefault}'])).toEqual(['1.', '2. 2.1.', '2.2.', 'I.']);
+});
+
+test('LISTNUM goes on with the list of its paragraph, or one that has the name', () => {
+  const lists = { listDefinitions: { ...DEFINITIONS, named: { levels: [level('(%1)')], name: 'Mine' } }, lists: { a: { definition: 'legal' }, b: { definition: 'named' } } };
+  const numbered = (...content: Inline[]): Paragraph => paragraph(content, { list: { id: 'a', level: 0 } });
+  expect(fieldsOf([numbered(run('x '), ...field('LISTNUM'), run(' y '), ...field('LISTNUM')), numbered(...field('LISTNUM')), '{LISTNUM}', '{LISTNUM Mine}'], lists)).toEqual(['1.1 1.2', '2.1', '2.2', '(1)']);
+});
+
+test('AUTONUM and its kin count by headings', () => {
+  const heading = (level: number, instruction: string): Paragraph => paragraph([...field(instruction), run('x')], { style: `Heading${level}` });
+  expect(fieldsOf(['{AUTONUM}', '{AUTONUM \\* Arabic \\s :}', '{AUTONUM \\* ROMAN}', '{AUTONUMLGL \\e}'])).toEqual(['1.', '2:', 'III.', '4']);
+  expect(fieldsOf([heading(1, 'AUTONUMLGL'), heading(2, 'AUTONUMLGL'), heading(2, 'AUTONUMLGL'), '{AUTONUMLGL}', heading(1, 'AUTONUMLGL')])).toEqual(['1.', '1.1.', '1.2.', '1.2.1.', '2.']);
+  expect(fieldsOf([heading(1, 'AUTONUMOUT'), heading(2, 'AUTONUMOUT'), heading(2, 'AUTONUMOUT'), heading(1, 'AUTONUMOUT')])).toEqual(['I.', 'A.', 'B.', 'II.']);
 });

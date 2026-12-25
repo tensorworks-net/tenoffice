@@ -206,6 +206,8 @@ const drafts: Readonly<Record<string, string>> = {
   'http://www.w3.org/2001/SMIL20': 'smil',
   'http://www.w3.org/2001/SMIL20/': 'smil',
   'urn:openoffice:names:experimental:ooxml-odf-interop:xmlns:field:1.0': 'field',
+  'http://schemas.openxmlformats.org/spreadsheetml/2006/5/main': 'x', // betas of Office 2007
+  'http://schemas.microsoft.com/office/excel/2006/2': 'x',
 };
 const own = (table: Readonly<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 

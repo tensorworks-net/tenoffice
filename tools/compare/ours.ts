@@ -34,11 +34,9 @@ export function painted({ width, height, scene }: Page, images: Images, dpi: num
   return context.getImageData(0, 0, sheet.width, sheet.height);
 }
 
-export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { ...more, images, fonts, createCanvas: newCanvas });
+export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { createCanvas: newCanvas, ...more, images, fonts });
 
-// The first pages of it, or all.
-export const rasterized = async (pdf: Uint8Array, dpi: number, count?: number): Promise<Pixels[]> =>
-  pictures(await poppler('pdftoppm', ['-r', String(dpi), ...count ? ['-l', String(count)] : [], '-'], pdf));
+export const rasterized = async (pdf: Uint8Array, dpi: number): Promise<Pixels[]> => pictures(await poppler('pdftoppm', ['-r', String(dpi), '-'], pdf));
 
 export const wordsOfPdf = async (pdf: Uint8Array): Promise<Word[]> =>
   wordsIn(parseBoxes((await poppler('pdftotext', ['-bbox-layout', '-', '-'], pdf)).toString()).pages);

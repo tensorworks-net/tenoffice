@@ -13,6 +13,8 @@ const CORE: Readonly<Record<string, TextKey>> = {
   'cp:category': 'category', 'cp:contentStatus': 'status',
 };
 const APP: Readonly<Record<string, TextKey>> = { 'ep:Template': 'template', 'ep:Manager': 'manager', 'ep:Company': 'company', 'ep:Application': 'application' };
+// The property that an element of core.xml or app.xml holds.
+export const propertyOf = (element: string): TextKey | undefined => CORE[element] ?? APP[element];
 const COUNTED: ReadonlySet<string> = new Set([
   'Pages', 'Words', 'Characters', 'CharactersWithSpaces', 'Lines', 'Paragraphs', 'Slides', 'Notes', 'HiddenSlides', 'MMClips', 'PresentationFormat', 'HeadingPairs',
   'TitlesOfParts', 'HLinks', 'HyperlinksChanged', 'LinksUpToDate', 'ScaleCrop', 'SharedDoc', 'DocSecurity', 'DigSig', 'AppVersion',

@@ -59,6 +59,7 @@ export interface CallNode {
   readonly callee?: Node;                  // instead of a name: LAMBDA(x,x)(1)
   readonly prefix?: string;                // '_xlfn.', or a sheet or workbook the function is in
   readonly args: readonly Node[];
+  readonly inside?: string;                // white space between the parentheses when there are no arguments
 }
 
 export const children = (node: Node): readonly Node[] => {

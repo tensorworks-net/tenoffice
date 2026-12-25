@@ -17,14 +17,12 @@ const known = (color: Color | undefined): color is Color => color !== undefined 
 export const written = (css: Css): string => Object.entries(css).map(([name, value]) => `${name}:${value}`).join(';');
 
 // What is said where it applies: text takes all of this over from around it, and so has to take back what is not its own.
-const USUAL: Css = {
-  'font-weight': 'normal', 'font-style': 'normal', color: '#000000', 'letter-spacing': 'normal', 'text-transform': 'none', 'font-variant': 'normal', 'text-align': 'start', 'text-indent': '0', 'line-height': 'normal', direction: 'ltr',
-  'white-space': 'normal',
-};
-export function different(css: Css, around: Css): Css {
+export const USUAL_TEXT: Css = { 'font-weight': 'normal', 'font-style': 'normal', color: '#000000', 'letter-spacing': 'normal', 'text-transform': 'none', 'font-variant': 'normal' };
+const USUAL: Css = { ...USUAL_TEXT, 'text-align': 'start', 'text-indent': '0', 'line-height': 'normal', direction: 'ltr', 'white-space': 'normal' };
+export function different(css: Css, around: Css, usual = USUAL): Css {
   const result: Record<string, string> = {};
   for (const name in css) if (css[name] !== (around[name] ?? USUAL[name])) result[name] = css[name]!;
-  for (const name in around) if (css[name] === undefined && USUAL[name] !== undefined && around[name] !== USUAL[name]) result[name] = USUAL[name]!;
+  for (const name in around) if (css[name] === undefined && usual[name] !== undefined && around[name] !== usual[name]) result[name] = usual[name]!;
   return result;
 }
 

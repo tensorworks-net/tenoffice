@@ -6,6 +6,7 @@ import type { ThemeFont } from '../theme.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
+import { graphemes } from '../../text/layout/characters.ts';
 import { isParagraph, type Embed, type Paragraph, type RichText } from '../../text/text.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment } from './environment.ts';
@@ -75,7 +76,7 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   const { colors, theme } = environment, color = (value: Color): Paint => solid(resolveColor(value, colors));
   const size = props.size ?? DEFAULT_SIZE, around = box ?? { x: 0, y: 0, width: 1, height: 1 };
   const { fill: filled } = props, own = filled && (filled.type === 'none' ? solid([0, 0, 0, 0]) : fillPaint(filled, around, environment));
-  const fill = own ?? color(props.link && !props.color?.changes ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
+  const fill = own ?? color(props.link && props.link.color !== 'text' ? { theme: 'hlink' } : props.color ?? DEFAULT_COLOR);
   const raised = props.baseline ?? (props.script === 'super' ? 0.3 : props.script === 'sub' ? -0.25 : 0);
   const underline = props.underline ?? (props.link ? 'single' : 'none');
   const outline = props.outline === true ? { fill: { type: 'solid', color: props.color ?? DEFAULT_COLOR } } as const satisfies Line : props.outline;
@@ -157,7 +158,7 @@ function numbers(): (level: number, bullet: Bullet | undefined) => number {
   };
 }
 
-function labelOf(props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>, { colors, theme }: DrawingEnvironment): LayoutLabel | undefined {
+function labelOf(props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>, { colors, theme, images }: DrawingEnvironment): LayoutLabel | undefined {
   const { bullet } = props;
   if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
   const number = count(level, bullet);
@@ -169,6 +170,11 @@ function labelOf(props: ParagraphProps, level: number, { content }: Paragraph, t
     ...(bullet.font && { font: { ...themeFonts({ latin: bullet.font }, theme), symbol: bullet.font } }),
     ...(bullet.color && bullet.color !== 'text' && { fill: solid(resolveColor(bullet.color, colors)) }),
   };
-  if (bullet.type === 'picture') return bullet.picture === undefined ? undefined : { image: bullet.picture, style, width: size * 0.8, height: size * 0.8 };
-  return { style, text: bullet.type === 'number' ? bulletNumber(bullet.scheme ?? 'arabicPeriod', number) : bullet.text ?? '•' };
+  if (bullet.type === 'picture') {
+    const own = bullet.picture === undefined ? undefined : images?.(bullet.picture), height = size * 0.8;
+    return bullet.picture === undefined ? undefined : { image: bullet.picture, style, width: own?.height ? (height * own.width) / own.height : height, height };
+  }
+  // Of a bullet's text the first character shows: in the drawings of diagrams Office writes most bullets twice.
+  const [first = ''] = graphemes(bullet.text ?? '•');
+  return { style, text: bullet.type === 'number' ? bulletNumber(bullet.scheme ?? 'arabicPeriod', number) : first };
 }

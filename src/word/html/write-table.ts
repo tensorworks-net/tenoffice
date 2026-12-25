@@ -11,6 +11,7 @@ import { cellBorders, points, sides, written, type Css } from './write-look.ts';
 export interface CellText {
   readonly css: Css;                       // for the cell, from its text
   readonly nodes: readonly XmlNode[];
+  readonly align?: string;                 // where there is no CSS
 }
 export type WriteCell = (content: RichText, place: Place, labels: TextLabels | undefined, isHeader: boolean) => CellText;
 
@@ -34,8 +35,8 @@ export function writeTable(page: Page, table: Table, place: Place, labels: reado
     const elements = row.cells.flatMap((cell, c): XmlElement[] => {
       const { props: own, place } = cells[c]!;
       if (cell.props.merge === 'continue' && goesOn(starts, table, r, starts[r]![c]!)) return [];
-      const from = starts[r]![c]!, span = cell.props.span ?? 1, covered = cell.props.merge === 'start' ? rowsOf(r, from) : 1, { css, nodes } = write(cell.content, place, labels?.[r]?.[c], isHeader);
-      return [html(isHeader ? 'th' : 'td', attributes({ colspan: span > 1 && String(span), rowspan: covered > 1 && String(covered), scope: isHeader && (span > 1 ? 'colgroup' : 'col') }, { ...cellCss(own, isRtl, page), ...css }), nodes)];
+      const from = starts[r]![c]!, span = cell.props.span ?? 1, covered = cell.props.merge === 'start' ? rowsOf(r, from) : 1, { css, nodes, align } = write(cell.content, place, labels?.[r]?.[c], isHeader);
+      return [html(isHeader ? 'th' : 'td', attributes({ colspan: span > 1 && String(span), rowspan: covered > 1 && String(covered), align, scope: isHeader && (span > 1 ? 'colgroup' : 'col') }, { ...cellCss(own, isRtl, page), ...css }), nodes)];
     });
     return { isHeader, element: html('tr', attributes({}, { ...(height && { height: points(height.points) }), ...(rowProps.cantSplit && { 'break-inside': 'avoid' }) }), gap(row.props.columnsBefore ?? 0), elements, gap(row.props.columnsAfter ?? 0)) };
   });

@@ -5,10 +5,11 @@ import { DocumentError } from '../../core/error.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
-import { formatAt, internFormat, mergeFormat } from '../format.ts';
+import { formatAt, internFormat, mergeFormat, NORMAL, resolveFormat } from '../format.ts';
+import { equal } from '../../core/equal.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellFormat, CellValue, DefinedName, ErrorCode, Workbook } from '../model.ts';
+import type { Cell, CellFont, CellFormat, CellValue, DefinedName, ColumnInfo, ErrorCode, Workbook } from '../model.ts';
 import { cellName, rangeName } from '../refs.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -32,6 +33,7 @@ const decodeText = (text: string): string => (!text.includes('\x1b') ? text : te
 const KINDS: Readonly<Record<string, (digits: number) => string | undefined>> = {
   F: (digits) => fixed('0', digits), E: (digits) => `${fixed('0', digits)}E+00`, $: (digits) => `$#,##${fixed('0', digits)}`, '%': (digits) => `${fixed('0', digits)}%`,
 };
+const PLAIN: CellFormat = internFormat({});
 const isGeneral = (code: string | undefined): boolean => code === undefined || /^general$/i.test(code);
 const fixed = (whole: string, digits: number): string => (digits > 0 ? `${whole}.${'0'.repeat(digits)}` : whole);
 const ALIGN: Readonly<Record<string, NonNullable<CellFormat['align']>['horizontal']>> = { C: 'center', L: 'left', R: 'right', X: 'fill' };
@@ -40,6 +42,8 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
   const text = typeof data === 'string' ? data : decodeFile(data).text;
   if (!/^\s*(?:ID|[A-Z]{1,2};)/.test(text)) throw new DocumentError('damaged', 'This is not a SYLK file');
   const cells = new Map<number, Mutable<Cell>>(), codes: string[] = [], fonts: CellFormat[] = [], names: DefinedName[] = [], grid = new GridBuilder();
+  const ofRows = new Map<number, CellFormat>(), ofColumns = new Map<number, CellFormat>(); // for cells that say nothing of their own
+  const widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [];
   let row = 0, column = 0, usual: CellFormat | undefined, date1904 = false, isProtected = false;
   const cellAt = (at: number, across: number): Mutable<Cell> => {
     const key = at * MAX_COLUMNS + across;
@@ -86,14 +90,17 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
       else if (name === 'C') forColumn = Number(value) - 1;
       else if (name === 'W') {
         const [from = 1, to = 1, width = 0] = value.split(' ').map(Number);
-        if (from >= 1 && to >= from) grid.columns(from - 1, to - from + 1, width > 0 ? { width, custom: true } : { hidden: true });
+        if (from >= 1 && to >= from) widths.push([from - 1, to - from + 1, width > 0 ? { width, custom: true } : { hidden: true }]);
       }
     }
     if (!isGeneral(number)) format = { ...format, number: number! };
     const shared = Object.keys(format).length ? internFormat(format) : undefined;
-    if (forRow !== undefined && forRow >= 0 && (shared || height !== undefined)) grid.rows(forRow, 1, { ...(height ? { height, custom: true } : height === 0 && { hidden: true }), ...(shared && { format: shared }) });
-    else if (forColumn !== undefined && forColumn >= 0 && shared) grid.columns(forColumn, 1, { format: shared });
-    else if (isPlaced && shared) cellAt(row, column).format = shared;
+    if (forRow !== undefined && forRow >= 0 && (shared || height !== undefined)) {
+      grid.rows(forRow, 1, { ...(height ? { height, custom: true } : height === 0 && { hidden: true }), ...(shared && { format: shared }) });
+      if (shared) ofRows.set(forRow, shared);
+    } else if (forColumn !== undefined && forColumn >= 0 && shared) {
+      ofColumns.set(forColumn, shared);
+    } else if (isPlaced && (shared || fields.some(([name]) => name === 'F' || name === 'P'))) cellAt(row, column).format = shared ?? PLAIN;
   };
 
   for (const line of text.split(/\r\n?|\n/)) {
@@ -114,7 +121,15 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
       }
     } else if (record === 'E') break;
   }
-  for (const [key, cell] of cells) grid.cell(Math.floor(key / MAX_COLUMNS), key % MAX_COLUMNS, usual && !cell.format && cell.value !== undefined && Object.keys(usual).length ? { ...cell, format: internFormat(usual) } : cell);
+  for (const [key, { format, ...cell }] of cells) {
+    const at = Math.floor(key / MAX_COLUMNS), across = key % MAX_COLUMNS, own = format ?? ofRows.get(at) ?? ofColumns.get(across) ?? (cell.value === undefined ? undefined : usual);
+    grid.cell(at, across, own && Object.keys(own).length ? { ...cell, format: internFormat(own) } : cell);
+  }
+  for (const [at, count, info] of widths) {
+    if (![...ofColumns.keys()].some((column) => column >= at && column < at + count)) grid.columns(at, count, info);
+    else for (let column = at; column < Math.min(at + count, MAX_COLUMNS); column++) { grid.columns(column, 1, { ...info, ...(ofColumns.has(column) && { format: ofColumns.get(column)! }) }); ofColumns.delete(column); }
+  }
+  for (const [column, format] of ofColumns) grid.columns(column, 1, { format });
   const workbook = createWorkbook({ sheets: [{ name: 'Sheet1', grid: grid.build(), ...(isProtected && { protection: { allowed: [] } }) }] });
   return { ...workbook, names, calculation: { ...(date1904 && { date1904 }) } };
 }
@@ -147,23 +162,36 @@ const encodeText = (text: string): string => text.replaceAll(';', ';;').replace(
 
 // The active sheet, for there is room for one.
 export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0): string {
-  const sheet = workbook.sheets[index], codes = ['General'], cells: string[] = [];
-  const codeOf = (code: string): number => { const at = codes.indexOf(code); return at < 0 ? codes.push(code) - 1 : at; };
+  const sheet = workbook.sheets[index], codes = ['General'], fonts: string[] = [], cells: string[] = [];
+  const numberIn = (list: string[], one: string): number => { const at = list.indexOf(one); return at < 0 ? list.push(one) - 1 : at; };
+  const { font: usual } = workbook.styles[NORMAL]?.format.font ?? {}, usualSize = workbook.styles[NORMAL]?.format.font?.size;
+  const fontOf = ({ font, size, bold, italic, underline }: CellFont): string | undefined => ((!font || equal(font, usual)) && (size === undefined || size === usualSize) && !underline ? undefined
+    : `P;F${encodeText(font?.latin ?? usual?.latin ?? '')};M${Math.round((size ?? usualSize ?? 10) * TWIPS)}${bold || italic || underline ? `;S${bold ? 'B' : ''}${italic ? 'I' : ''}${underline ? 'U' : ''}` : ''}`);
+  const look = ({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
+    const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', own = fontOf(font), { top, bottom, left, right } = borders;
+    const letters = [font.bold && 'D', font.italic && 'I', top && 'T', bottom && 'B', left && 'L', right && 'R', fill && fill.type === 'pattern' && fill.pattern === 'gray125' && 'S', own && `M${numberIn(fonts, own) + 1}`].filter(Boolean).join('');
+    return `;P${numberIn(codes, number)};FG0${horizontal}${letters && `;S${letters}`}`;
+  };
+  const plain = look({}), rows = [...(sheet?.grid.rows() ?? [])], columns = [...(sheet?.grid.columns() ?? [])];
   let last = -1;
   for (const [row, column, cell] of sheet?.grid.cells() ?? []) {
-    const { number = 'General', font, align } = formatAt(workbook, sheet!, row, column), place = `${row === last ? '' : `;Y${row + 1}`};X${column + 1}`;
+    const place = `${row === last ? '' : `;Y${row + 1}`};X${column + 1}`, own = look(formatAt(workbook, sheet!, row, column)), around = sheet!.grid.row(row)?.format ?? sheet!.grid.column(column)?.format;
     last = row;
-    const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', style = (font?.bold ? 'D' : '') + (font?.italic ? 'I' : '');
-    if (number !== 'General' || horizontal !== 'G' || style) cells.push(`F;P${codeOf(number)};FG0${horizontal}${style && `;S${style}`}${place}`);
+    if (own !== (around ? look(resolveFormat(workbook, around)) : plain)) cells.push(`F${own}${place}`);
     const { value, formula, array } = cell, text = isRichText(value) ? plainText(value) : value;
     const shown = text === undefined ? '' : typeof text === 'string' ? `;K"${encodeText(text)}"` : `;K${typeof text === 'object' ? text.error : typeof text === 'boolean' ? String(text).toUpperCase() : text}`;
     const source = formula === undefined ? '' : `;${array === undefined ? 'E' : 'M'}${encodeText(toR1C1(formula, { row, column }))}`;
     if (shown || source) cells.push(`C${place}${shown}${source}`);
   }
-  const heights = [...(sheet?.grid.rows() ?? [])].flatMap(([at, count, { height, hidden }]) => (height === undefined && !hidden ? [] : Array.from({ length: Math.min(count, 10_000) }, (_, i) => `F;M${hidden ? 0 : Math.round(height! * TWIPS)};R${at + i + 1}`)));
-  const widths = [...(sheet?.grid.columns() ?? [])].flatMap(([at, count, { width, hidden }]) => (width === undefined && !hidden ? [] : [`F;W${at + 1} ${at + count} ${hidden ? 0 : Math.round(width!)}`]));
+  // The format has no way to say something of many rows or columns at once, but for widths
+  const each = (at: number, count: number, record: (number: number) => string): string[] => Array.from({ length: Math.min(count, 10_000) }, (_, i) => record(at + i + 1));
+  const heights = rows.flatMap(([at, count, { height, hidden, format }]) => (height === undefined && !hidden && !format ? []
+    : each(at, count, (row) => `F${format ? look(resolveFormat(workbook, format)) : ''}${hidden ? ';M0' : height === undefined ? '' : `;M${Math.round(height * TWIPS)}`};R${row}`)));
+  const widths = columns.flatMap(([at, count, { width, hidden, format }]) => [
+    ...(width === undefined && !hidden ? [] : [`F;W${at + 1} ${at + count} ${hidden ? 0 : Math.round(width!)}`]), ...(format ? each(at, count, (column) => `F${look(resolveFormat(workbook, format))};C${column}`) : []),
+  ]);
   const used = sheet?.grid.used, names = workbook.names.filter((name) => !name.hidden && !name.name.startsWith('_xlnm.')).map(({ name, formula }) => `NN;N${encodeText(name)};E${encodeText(toR1C1(formula, { row: 0, column: 0 }))}`);
-  return ['ID;PWXL;N;E', ...codes.map((code) => `P;P${encodeText(code)}`), ...(used ? [`B;Y${used.bottom + 1};X${used.right + 1};D0 0 ${used.bottom} ${used.right}`] : []),
+  return ['ID;PWXL;N;E', ...codes.map((code) => `P;P${encodeText(code)}`), ...fonts, ...(used ? [`B;Y${used.bottom + 1};X${used.right + 1};D0 0 ${used.bottom} ${used.right}`] : []),
     `O;V${workbook.calculation.date1904 ? 4 : 0}`, ...widths, ...heights, ...names, ...cells, 'E', ''].join('\r\n');
 }
 

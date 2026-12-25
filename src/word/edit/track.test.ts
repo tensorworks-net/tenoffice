@@ -87,6 +87,14 @@ test('rows and columns', () => {
   check(start, on, deleteTable(start, on));
 });
 
+test('a merged cell begins in the first row that is left when its beginning goes', () => {
+  const start = document([table([
+    { cells: [{ text: 'a', props: { merge: 'start' } }, 'b'], props: { inserted: ann } }, [{ props: { merge: 'continue' } }, 'c'], [{ props: { merge: 'continue' } }, 'd'],
+  ])]);
+  const after = applyAll(start, rejectRevisions(start, at(start, '|b')).ops);
+  expect([shown(after), validate(after)]).toEqual(['[|c / ^|d]\n', []]);
+});
+
 test('cells that are merged are not recorded', () => {
   const start = document([table([['a', 'b']])]), selection = at(start, '[a', 'b]'), edit = mergeCells(start, selection);
   expect(track(start, selection, edit).document).toEqual(done(start, edit).document);

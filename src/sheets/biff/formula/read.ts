@@ -255,6 +255,7 @@ function arrayText(extra: Reader, biff: number, links: Links): string {
     rows = extra.u16();
     if (biff === 8) { columns++; rows++; } else if (!columns) columns = 256;
   }
+  if (!columns || rows * columns > extra.left) throw new RangeError('An array is larger than its values');
   const lines: string[] = [];
   for (let row = 0; row < rows; row++) {
     const line: string[] = [];

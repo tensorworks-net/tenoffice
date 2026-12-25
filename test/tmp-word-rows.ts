@@ -1,6 +1,7 @@
 // Temporary: how the rows of a page come to their height, and what is left below the last one.
 import { readFileSync } from 'node:fs';
-import { fonts } from '../tools/environment.ts';
+import { labFonts } from '../tools/lab-fonts.ts';
+const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // as Word has them
 import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
 for (const spec of process.argv.slice(2)) {

@@ -1,6 +1,7 @@
 // How long it takes to lay out a long Word document, to show its first page, and to follow a keystroke:
 //   ./dev node test/word-layout.speed.ts [pages] [fixed]
-// `fixed` leaves out what measuring real fonts takes, so that only layout itself is seen.
+// `fixed` leaves out what measuring real fonts takes, so that only layout itself is seen. Times are those of the processor, for
+// other programs may be running.
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block } from '../src/core/text/text.ts';
 import { layoutDocument, paintPage } from '../src/word/layout/index.ts';
@@ -35,9 +36,10 @@ function book(pages: number): WordDocument {
   } as unknown as WordDocument;
 }
 
+const clock = (): number => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
 const time = <T>(what: string, run: () => T): T => {
-  const start = performance.now(), result = run();
-  console.log(`${what.padEnd(44)}${(performance.now() - start).toFixed(1).padStart(9)} ms`);
+  const start = clock(), result = run();
+  console.log(`${what.padEnd(44)}${(clock() - start).toFixed(1).padStart(9)} ms`);
   return result;
 };
 const typed = (document: WordDocument, index: number, text: string): WordDocument => {
@@ -59,12 +61,12 @@ for (const [name, share] of [['at the start', 0.01], ['in the middle', 0.5], ['a
   const times: number[] = [];
   for (let i = 0; i < KEYSTROKES; i++) {
     const next = typed(layout.document as WordDocument, index, `${words(30)} ${'typed'.slice(0, i % 6)}`), page = layout.pages.findLast(({ start }) => start.at.block <= index)!.index;
-    const start = performance.now();
+    const start = clock();
     layout = layout.update(next);
     const laid = layout.pageAt(page);
     if (laid) paintPage(layout.context, laid);
     layout.finish();
-    times.push(performance.now() - start);
+    times.push(clock() - start);
   }
   times.sort((a, b) => a - b);
   console.log(`a keystroke ${name}`.padEnd(44) + `${times[KEYSTROKES >> 1]!.toFixed(1).padStart(9)} ms (worst ${times.at(-1)!.toFixed(1)})`);

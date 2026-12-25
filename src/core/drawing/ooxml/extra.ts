@@ -3,7 +3,7 @@
 // that is written for the object, so everything ends up in its place again:
 //
 //   <a:rPr b="1" kumimoji="1"><a:solidFill/><a:extLst>…</a:extLst></a:rPr>  leaves  <a:rPr kumimoji="1"><a:extLst>…</a:extLst></a:rPr>
-import { isElement, parseXml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { attribute, elements, isElement, parseXml, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { localName } from './values.ts';
 
@@ -18,7 +18,7 @@ const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEdit
 const UNDERSTOOD: Readonly<Record<string, string>> = {
   // drawings
   sp: '@useBgFill @textlink >nvSpPr >spPr style txBody txXfrm txSp',
-  wsp: '>cNvPr >cNvSpPr >cNvCnPr >spPr style txbx linkedTxbx >bodyPr',
+  wsp: '>cNvPr >cNvSpPr >cNvCnPr >spPr style txbx linkedTxbx bodyPr',
   cxnSp: '>nvCxnSpPr >spPr style',
   pic: '>nvPicPr blipFill >spPr style',
   grpSp: '>nvGrpSpPr >cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
@@ -75,7 +75,13 @@ const EXTENSIONS: ReadonlySet<string> = new Set([
   '{C183D7F6-B498-43B3-948B-1728B52AA6E4}', // adec:decorative
   '{96DAC541-7B7A-43D3-8B79-37D633B846F1}', // asvg:svgBlip
   '{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}', // p14:media
+  '{A12FA001-AC4F-418D-AE19-62706E023703}', // a18hc:hlinkClr
 ]);
+
+// The one with this uri among an element's extensions, and the list with one that holds this.
+export const extension = (parent: XmlElement | undefined, uri: string): XmlElement | undefined =>
+  [...elements(parent)].filter((node) => localName(node) === 'extLst').flatMap((list) => [...elements(list)]).find((element) => attribute(element, 'uri') === uri);
+export const writeExtension = (uri: string, content: XmlElement): XmlElement => xml('a:extLst', null, xml('a:ext', { uri }, content));
 
 const EMPTY: ReadonlySet<string> = new Set(['extLst', 'custDataLst', 'objectDefaults', 'extraClrSchemeLst']); // say nothing when they are
 

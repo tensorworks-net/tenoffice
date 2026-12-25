@@ -91,3 +91,10 @@ test('below notes that go on there may be a notice', () => {
   expect(second!.above.join()).not.toContain('turn over');
   expect(first!.notes.length + second!.notes.length).toBe(12);
 });
+
+test('and below endnotes', () => {
+  const long = Array.from({ length: 12 }, (_, i) => `w${i}`).join('\v'), notice = { endnote: { notice: richText('turn over') } };
+  const pagesOf = (content: string) => lay(wordDocument([withNote('ref', note(content, 'endnote'))], { noteSeparators: notice })).pages.map(({ separators }) => separators.flatMap((story) => linesOf(story)).at(-1));
+  expect(pagesOf(long)).toEqual(['10,100 turn over', expect.not.stringContaining('turn')]);
+  expect(pagesOf('short')).toEqual([expect.not.stringContaining('turn')]);
+});

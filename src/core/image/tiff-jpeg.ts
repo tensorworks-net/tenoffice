@@ -10,6 +10,7 @@ const TABLES = 347, OLD_STREAM = 513, OLD_LENGTH = 514, OLD_RESTART = 515, OLD_T
 const START = Uint8Array.of(0xff, 0xd8), END = Uint8Array.of(0xff, 0xd9);
 const RESTART = 0xd0, SCAN = 0xda, QUANTIZATION = 0xdb, HUFFMAN = 0xc4, FRAME = 0xc0, INTERVAL = 0xdd, APP14 = 0xee;
 const RGB = 2;
+const MOST_BYTES = 1 << 28;
 const OLD = 6;
 
 const segment = (marker: number, ...body: number[]): Uint8Array => Uint8Array.of(0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255, ...body);
@@ -25,6 +26,8 @@ export function tiffJpeg(data: Uint8Array, directory: Directory, layout: Layout)
   if (layout.compression === OLD && !isStream(parts[0]!)) return [{ jpeg: jpeg(old(data, directory, layout, parts)), block: whole }];
 
   const shared = Uint8Array.from(directory.values(TABLES)), tables = isStream(shared) ? shared.subarray(2, ends(shared)) : new Uint8Array();
+  // All strips may be the same piece of the file.
+  if (parts.reduce((sum, part) => sum + part.length + tables.length, 0) > MOST_BYTES) throw new RangeError('More strips than there is time for');
   const streams = parts.map((part) => concat([START, ...(photometric === RGB && layout.samples === 3 ? [AS_THEY_ARE] : []), tables, isStream(part) ? part.subarray(2) : part]));
   const merged = streams.length > 1 && blocks.every((block) => block.x === 0 && block.width === width) ? merge(streams, width, height, blocks[0]!.height) : undefined;
   if (merged) return [{ jpeg: jpeg(merged), block: whole }];

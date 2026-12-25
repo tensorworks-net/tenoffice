@@ -190,6 +190,8 @@ describe('found by comparing with LibreOffice', () => {
     expect(layoutParagraph(para('a', { compatibility }), { fonts: tall, width: 100 }).lines[0]).toMatchObject({ height: 12,
       baseline: 9 });
     expect(layoutParagraph(para('a'), { fonts: tall, width: 100 }).lines[0]).toMatchObject({ height: 19 });
+    const label = { text: '•', style: { ...style, size: 40 } };
+    expect(layoutParagraph(para('a', { compatibility, label }), { fonts, width: 100 }).lines[0]).toMatchObject({ height: 12 });
   });
 });
 
@@ -302,6 +304,28 @@ describe('what is shown', () => {
   });
 });
 
+describe('hyphenation', () => {
+  const hyphenate = (word: string) => Array.from({ length: Math.max(0, word.length - 3) }, (_, i) => i + 2);
+  test('breaks a word where the dictionary allows', () => {
+    expect(texts(layout('one wonderful', 45, { hyphenate }))).toEqual(['one wond-', 'erful']);
+  });
+  test('leaves it whole if little stays empty', () => {
+    const at = (zone: number) => texts(layout('one wonderful', 45, { hyphenate, hyphenation: { zone } }));
+    expect(at(30)).toEqual(['one wond-', 'erful']);                 // 'one' ends 30 before the end
+    expect(at(31)).toEqual(['one', 'wonderful']);
+    expect(texts(layout('wonderful', 30, { hyphenate, hyphenation: { zone: 100 } }))).toEqual(['wonde-', 'rful']);
+  });
+  test('breaks at most so many in a row', () => {
+    const hyphens = (consecutive: number) => texts(layout('abcdefgh '.repeat(8), 60, { hyphenate, hyphenation: { consecutive } }))
+      .map((line) => (line.endsWith('-') ? '-' : '.')).join('');
+    expect(hyphens(0)).toContain('---');
+    expect(hyphens(2)).toContain('--');
+    expect(hyphens(2)).not.toContain('---');
+    expect(hyphens(1)).toContain('-');
+    expect(hyphens(1)).not.toContain('--');
+  });
+});
+
 describe('from right to left', () => {
   test('words of the other direction are turned', () => {
     expect(places(layout('ab אבג cd'))).toEqual([['ab', 0], ['אבג', 15], [' cd', 30]]);
@@ -363,5 +387,46 @@ describe('justified lines that squeeze their spaces', () => {
     expect(words(115, 'aaaa bbbb cccc dddd eeee').lines[0]!.end).toBe(20);
     expect(words(115, undefined, { align: 'start' }).lines[0]!.end).toBe(20);
     expect(words(115, undefined, { compatibility: {} }).lines[0]!.end).toBe(20);
+  });
+});
+
+describe('found by trying at random (layout.fuzz.test.ts)', () => {
+  const beside = (top: number) =>
+    (top < 20 ? { spans: [{ x: 0, width: 40 }, { x: 60, width: 40 }] } : { spans: [{ x: 0, width: 100 }] });
+  test('what does not wrap takes no notice of what floats', () => {
+    const paragraph = para('one two', { wrap: false, rtl: true, align: 'justify' });
+    const [free, line] = [undefined,
+      beside].map((region) => layoutParagraph(paragraph, { fonts, width: 100, ...(region && { region }) }).lines[0]!);
+    expect(line!.fragments).toEqual(free!.fragments);
+  });
+  test('a last letter wider than the line is the end of the paragraph', () => {
+    const region = () => ({ spans: [{ x: 0, width: 2 }] });
+    expect(layoutParagraph(para('ab'), { fonts, width: 2, region }).lines.map(({ start, end }) => [start, end])).toEqual([[0, 1],
+      [1, 2]]);
+  });
+  test('an accent stays with its small capital', () => {
+    const { fragments } = layout([{ text: 'e\u0301', style: { ...style, caps: 'small' } }]).lines[0]!;
+    expect(fragments).toMatchObject([{ text: 'E\u0301', start: 0, end: 2, font: { size: 8 } }]);
+  });
+  test('letter spacing leaves out what is not seen', () => {
+    expect(layout([{ text: 'a\u00adb\u200bc', style: { ...style, spacing: 2 } }]).lines[0]!.width).toBe(3 * 7);
+  });
+  test('a label on the right comes last', () => {
+    const { fragments } = layout('אב', 100,
+      { rtl: true, indentStart: 20, indentFirst: -20, label: { text: '1.', style } }).lines[0]!;
+    expect(fragments.map(({ x }) => x)).toEqual(fragments.map(({ x }) => x).sort((a, b) => a - b));
+    expect(fragments.findLast(({ text }) => text)).toMatchObject({ kind: 'label', text: '1.' });
+  });
+  test('a spread line has one hyphen at its end', () => {
+    const { fragments, width } = layout('wonder\u00adful', 50, { align: 'distribute', indentEnd: 10 }).lines[0]!;
+    expect(fragments.filter(({ text }) => text === '-')).toHaveLength(1);
+    expect(fragments.every((fragment) => fragment.width >= 0)).toBe(true);
+    expect(width).toBe(40);
+  });
+  test('text at the middle or the end of a stop beyond what floats goes there', () => {
+    for (const align of ['center', 'end'] as const) {
+      const [line] = layoutParagraph(para('a\tb', { tabs: [{ at: 90, align }] }), { fonts, width: 100, region: beside }).lines;
+      expect(line!.fragments.find(({ text }) => text === 'b')!.x).toBe(align === 'end' ? 85 : 87.5);
+    }
   });
 });

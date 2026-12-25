@@ -4,12 +4,19 @@ import { fromBase64 } from '../base64.ts';
 import type { ReadOptions } from '../document/document.ts';
 import { DocumentError } from '../error.ts';
 import { unlockOdf } from '../package/unlock.ts';
-import { decodeXml, elements, isElement, parseXml, type XmlElement } from '../package/xml.ts';
+import { decodeXml, elements, isElement, parseXml, type XmlElement, type XmlPieces } from '../package/xml.ts';
 import { isZip, readZip, type ZipEntry } from '../package/zip.ts';
 
 export type OdfPart = 'content.xml' | 'styles.xml' | 'settings.xml' | 'meta.xml';
 
 export const MIME = 'application/vnd.oasis.opendocument.';
+
+// Elements of the content that are not kept in its tree, but handed over one by one while it is read: the rows of sheets.
+// What comes before them, the styles among it, can be read from the file by then.
+export interface OdfPieces {
+  readonly isPiece: XmlPieces['isPiece'];
+  readonly take: (piece: XmlElement, parents: readonly XmlElement[], file: OdfFile) => void;
+}
 
 export class OdfFile {
   readonly #entries: ReadonlyMap<string, ZipEntry>;
@@ -18,8 +25,10 @@ export class OdfFile {
   readonly #parts = new Map<string, XmlElement | undefined>();
   readonly #flat: XmlElement | undefined;
   readonly #warn: NonNullable<ReadOptions['onWarning']>;
+  readonly #pieces: OdfPieces | undefined;
 
-  private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>) {
+  private constructor(entries: ReadonlyMap<string, ZipEntry>, types: ReadonlyMap<string, string>, base: string, flat: XmlElement | undefined, warn: NonNullable<ReadOptions['onWarning']>, pieces?: OdfPieces) {
+    this.#pieces = pieces;
     this.#entries = entries;
     this.#types = types;
     this.#base = base;
@@ -28,17 +37,19 @@ export class OdfFile {
   }
 
   // With a password, if it has one. The encryption is only loaded for files that are encrypted.
-  static async open(data: Uint8Array, options: ReadOptions = {}): Promise<OdfFile> {
-    if (!isZip(data)) return OdfFile.flat(parseXml(data), options.onWarning);
-    return OdfFile.#of(await unlockOdf(readZip(data), options.password), options);
+  static async open(data: Uint8Array, options: ReadOptions = {}, pieces?: OdfPieces): Promise<OdfFile> {
+    if (isZip(data)) return OdfFile.#of(await unlockOdf(readZip(data), options.password), options, pieces);
+    let file: OdfFile | undefined;
+    const root = parseXml(data, pieces && { isPiece: pieces.isPiece, take: (piece, parents) => pieces.take(piece, parents, (file ??= OdfFile.flat(parents[0]!, options.onWarning))) });
+    return file ?? OdfFile.flat(root, options.onWarning);
   }
 
   static read(data: Uint8Array, options: ReadOptions = {}): OdfFile {
     return isZip(data) ? OdfFile.#of(readZip(data), options) : OdfFile.flat(parseXml(data), options.onWarning);
   }
 
-  static #of(entries: ReadonlyMap<string, ZipEntry>, { onWarning = () => {} }: ReadOptions): OdfFile {
-    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), onWarning), '', undefined, onWarning);
+  static #of(entries: ReadonlyMap<string, ZipEntry>, { onWarning = () => {} }: ReadOptions, pieces?: OdfPieces): OdfFile {
+    const file = new OdfFile(entries, readManifest(entries.get('META-INF/manifest.xml'), onWarning), '', undefined, onWarning, pieces);
     if (!entries.has('content.xml') && !entries.has('styles.xml')) throw new DocumentError('unsupported', 'There is no OpenDocument content in the archive');
     return file;
   }
@@ -69,8 +80,14 @@ export class OdfFile {
     if (!this.#parts.has(name)) {
       let root: XmlElement | undefined;
       try {
-        const data = this.data(name);
-        root = data?.length ? parseXml(data) : undefined;
+        const data = this.data(name), pieces = name === 'content.xml' ? this.#pieces : undefined;
+        root = data?.length ? parseXml(data, pieces && {
+          isPiece: pieces.isPiece,
+          take: (piece, parents) => {
+            if (!this.#parts.has(name)) this.#parts.set(name, parents[0]);
+            pieces.take(piece, parents, this);
+          },
+        }) : undefined;
       } catch (error) {
         if (!(error instanceof DocumentError) || name === 'content.xml') throw error;
         this.#warn({ message: `The part could not be read: ${error.message}`, where: this.#base + name });

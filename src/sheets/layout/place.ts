@@ -5,7 +5,7 @@ import { isRichText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import type { Scalar } from '../model.ts';
 import { type BlockOptions, stackedBlock, type TextBlock, textBlock } from './block.ts';
-import { fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
+import { charactersWidth, fittedLine, lineOf, type LineOptions, paintLine, readsRightToLeft, type TextLine } from './line.ts';
 import type { Look, Looks } from './look.ts';
 import { iconSize } from './marks.ts';
 import { PIXEL } from './sizes.ts';
@@ -196,12 +196,22 @@ function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, s
 
 // ---- how much room text needs ----
 
-// The height that a row needs for one of its cells, whose column is so wide.
-export function neededHeight(cell: CellView, width: number, looks: Looks, options: LineOptions = {}): number {
+// How many lines a text can take at most: any two that follow each other are longer than one, or they would be one.
+const mostLines = (text: string, look: Look, { fonts }: Looks, room: number): number => {
+  const width = 1.1 * charactersWidth(text, look, fonts), breaks = text.match(/[\r\n]/g)?.length ?? 0;
+  return width <= room && !breaks ? 1 : Math.floor((2 * width) / room) + 1 + 2 * breaks;
+};
+
+// The height that a row needs for one of its cells, whose column is so wide. Not told exactly if it is no more than `known`.
+export function neededHeight(cell: CellView, width: number, looks: Looks, options: LineOptions = {}, known = 0): number {
   const { look, value } = cell, { rotation } = look;
   if (value === undefined || value === '' || (!look.wrap && rotation === 0 && !richOf(cell))) return look.line.height;
   const side = sideOf(cell), room = Math.max(1, width - 2 * looks.padding - PIXEL - (side === 'center' ? 0 : look.indent));
   if (rotation === 'stacked') return stackedBlock(lineOf(value, look, looks, options).shown.text, look, looks, Infinity).height;
+  if (rotation === 0 && isWord(value) && !richOf(cell)) {
+    const most = mostLines(value, look, looks, room) * look.line.height;
+    if (most <= Math.max(known, look.line.height)) return most;
+  }
   const content = contentOf(cell, look, looks, side, rotation === 0 ? room : Infinity, Infinity, options);
   if (!content) return look.line.height;
   if (rotation === 0) return content.height;

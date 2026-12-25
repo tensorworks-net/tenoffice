@@ -21,7 +21,9 @@ import { rewrite } from './content.ts';
 // text         nothing but the text
 export type PasteMode = 'keepLook' | 'useStyles' | 'merge' | 'text';
 
-export function paste(document: WordDocument, selection: TextSelection, fragment: WordDocument, mode: PasteMode = 'useStyles'): TextEdit {
+// A fragment, or a text without any looks, which is as if it were typed.
+export function paste(document: WordDocument, selection: TextSelection, fragment: WordDocument | string, mode: PasteMode = 'useStyles'): TextEdit {
+  if (typeof fragment === 'string') return typeText(document, selection, fragment);
   if (mode === 'text') return typeText(document, selection, plain(fragment.body));
   return chain(document, selection, takePlaceholder,
     (document, selection) => {

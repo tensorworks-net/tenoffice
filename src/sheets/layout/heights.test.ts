@@ -3,7 +3,9 @@ import type { CellFormat } from '../model.ts';
 import { geometryOf } from './geometry.ts';
 import { paintCells } from './cells.ts';
 import { fittingWidth, measureRows } from './heights.ts';
+import { neededHeight } from './place.ts';
 import { environment, sheetOf, type SheetInput, wordsIn, workbookOf } from './testing.ts';
+import { viewOf } from './view.ts';
 
 const WRAP: CellFormat = { align: { wrap: true } }, LINE = 12.75;
 const heightsOf = (input: SheetInput, rows = 3) => {
@@ -16,6 +18,18 @@ test('rows are as high as their lines, unless a height is given or they are hidd
   const text = { value: 'one two three four five', format: WRAP }; // 8 characters fit into a line, so `four five` does not
   expect(heightsOf({ cells: { A1: text, A2: text, A3: text }, rows: { 2: { height: 20 }, 3: { hidden: true } } })).toEqual([4 * LINE, 20, 0]);
   expect(heightsOf({ cells: { A1: { value: 'a\nb', format: WRAP }, A2: 'a\nb' } })).toEqual([2 * LINE, LINE, LINE]);
+});
+
+test('text is left unmeasured only if it cannot be higher than what the row has', () => {
+  const words = ['a', 'bb ', 'ccc ', 'dddddd ', 'eeeeeeeeeeeeeeee ', '\n', ' ', '-'];
+  const texts = Array.from({ length: 60 }, (_, i) => Array.from({ length: 1 + (i % 9) }, (_, j) => words[(i * 7 + j * (i % 5 + 1)) % words.length]).join(''));
+  const workbook = workbookOf({ cells: Object.fromEntries(texts.map((value, i) => [`A${i + 1}`, { value, format: WRAP }])) });
+  const view = viewOf(workbook, 0, { top: 0, left: 0, bottom: 59, right: 0 }, environment);
+  for (const width of [12, 30, 64]) for (let row = 0; row < texts.length; row++) {
+    const height = (known: number): number => neededHeight(view.at(row, 0), width, view.looks, {}, known), exact = height(0);
+    expect(height(exact - 1)).toBe(exact);
+    expect(height(1000)).toBeLessThanOrEqual(1000);
+  }
 });
 
 test('merged cells do not make their row higher', () => {

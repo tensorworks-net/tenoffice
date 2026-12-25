@@ -1,12 +1,14 @@
 // Text inside shapes and cells: the room it has, how it is anchored, turned and shrunk there, and how far a shape has to
 // grow for it.
 import type { Frame, Shape, TextBody } from '../model.ts';
+import { isNowhere, NOWHERE, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, rectPath, rotation, translation, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
 import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type TextStyle } from '../../text/layout.ts';
 import type { LineSpacing, Spacing } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways } from '../geometry/transform.ts';
+import { cameraMatrix } from './camera.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
 import { resolveLook } from './look.ts';
 
@@ -29,7 +31,7 @@ const ANCHORS: Readonly<Record<string, NonNullable<BlockOptions['align']>>> = { 
 // The box for the text of a shape, 0, 0 to its size, and the way from there to what the shape is in. Text is never
 // mirrored: in a shape that is flipped upside down it is turned around instead.
 export function textBox({ geometry, body = {}, textFrame }: Shape, frame: Frame, { presets }: DrawingEnvironment): { readonly width: number; readonly height: number; readonly matrix: Matrix } {
-  if (textFrame) return { width: textFrame.width, height: textFrame.height, matrix: frameMatrix(textFrame) };
+  if (textFrame) return { width: textFrame.width, height: textFrame.height, matrix: frameMatrix({ ...textFrame, rotation: turnInDiagram(textFrame, frame) }) };
   const { x, y, width: shapeWidth, height: shapeHeight, rotation: turned = 0, flipH, flipV } = frame;
   const rect = resolveGeometry(geometry, shapeWidth, shapeHeight, presets).textRect;
   const left = flipH ? shapeWidth - rect.x - rect.width : rect.x, top = flipV ? shapeHeight - rect.y - rect.height : rect.y;
@@ -39,6 +41,13 @@ export function textBox({ geometry, body = {}, textFrame }: Shape, frame: Frame,
   const placed = translation(left + (rect.width - width) / 2, top + (rect.height - height) / 2);
   const inShape = own ? multiply(rotation(own, left + rect.width / 2, top + rect.height / 2), placed) : placed;
   return { width, height, matrix: multiply(translation(x, y), turned ? multiply(rotation(turned, shapeWidth / 2, shapeHeight / 2), inShape) : inShape) };
+}
+
+// The angle of such a text counts from its shape's. Some files leave it out where the shape was turned on its side and the
+// text was not: that box then lies the other way than its shape.
+function turnInDiagram({ width, height, rotation: own }: Frame, shape: Frame): number {
+  const { rotation: turned = 0 } = shape;
+  return own === undefined && isSideways(turned) && (width > height) !== (shape.width > shape.height) ? 0 : turned + (own ?? 0);
 }
 
 export function textLayout(shape: Shape, environment: DrawingEnvironment, frame = shape.frame, fit = fitOf(shape.body)): TextLayout | undefined {
@@ -54,12 +63,18 @@ interface Fit {
 }
 const fitOf = (body: TextBody | undefined): Fit => (body?.fit?.type === 'text' ? { scale: body.fit.scale ?? 1, spacing: body.fit.spacing ?? 1 } : { scale: 1, spacing: 1 });
 
+// What two insets leave of a length: where it starts, and how much. Insets that are too wide leave the place between them.
+function within(length: number, before: number, after: number): readonly [start: number, length: number] {
+  const left = length - before - after;
+  return left > 0 ? [before, left] : [before + left / 2, 0];
+}
+
 export function layoutText(
   text: RichText, body: TextBody, box: { readonly width: number; readonly height?: number; readonly matrix: Matrix },
   owner: Omit<TextOwner, 'box'>, environment: DrawingEnvironment, fit: Fit = fitOf(body),
 ): TextLayout | undefined {
   const { left, top, right, bottom } = insetsOf(body);
-  const width = Math.max(1, box.width - left - right), height = box.height === undefined ? undefined : Math.max(0, box.height - top - bottom);
+  const [startX, width] = within(box.width, left, right), [startY, height] = box.height === undefined ? [top] : within(box.height, top, bottom);
   const room = { x: 0, y: 0, width, height: height ?? 0 };
   let paragraphs = environment.paragraphs?.(text, { ...owner, box: room, ...(environment.colors && { colors: environment.colors }) });
   if (!paragraphs?.length) return undefined;
@@ -68,26 +83,24 @@ export function layoutText(
 
   const direction = DIRECTIONS[body.direction ?? ''], first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
   const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
-    fonts: environment.fonts, width, ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
+    fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
     ...(direction && { direction }), ...(body.columns && body.columns > 1 && { columns: { count: body.columns, gap: body.columnGap ?? 0 } }),
   });
   let block = lay();
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
   if (body.anchorCenter) block = centered(block, direction ? height ?? 0 : width);
-  return { block, matrix: multiply(box.matrix, translation(left, top + above)), room };
+  return { block, matrix: multiply(box.matrix, translation(startX, startY + above)), room };
 }
 
 // The text as a whole in the middle, though its lines may start at the left.
 function centered(block: BlockLayout, along: number): BlockLayout {
-  let from = Infinity, to = -Infinity;
-  for (const { x, lines } of block.parts) for (const line of lines) {
-    from = Math.min(from, x + line.x);
-    to = Math.max(to, x + line.x + line.width);
-  }
-  const by = from <= to ? (along - from - to) / 2 : 0;
+  const { x, width } = linesOf(block), by = width >= 0 ? (along - width) / 2 - x : 0;
   return by ? { ...block, parts: block.parts.map((part) => ({ ...part, x: part.x + by })) } : block;
 }
+
+const linesOf = ({ parts }: BlockLayout): Rect =>
+  parts.flatMap(({ x, y, lines }) => lines.map((line) => ({ x: x + line.x, y: y + line.top, width: line.width, height: line.height }))).reduce(union, NOWHERE);
 
 const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 'clip' || overflow === 'ellipsis';
 
@@ -99,7 +112,14 @@ export function paintText(layout: TextLayout | undefined, body: TextBody = {}): 
   const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';
   const [across, down] = isVertical(body) ? [lines, letters] : [letters, lines];
   const clip = down || across ? rectPath({ x: across ? 0 : -1e5, y: down ? 0 : -1e5, width: across ? width : 2e5, height: down ? height : 2e5 }) : undefined;
-  return [{ type: 'group', items, transform: layout.matrix, ...(clip && { clip }) }];
+  return [{ type: 'group', items, transform: seenText(layout, body), ...(clip && { clip }) }];
+}
+
+// A text may have a camera of its own, which turns it about its middle.
+function seenText({ block, matrix }: TextLayout, { scene3d }: TextBody): Matrix {
+  if (!scene3d) return matrix;
+  const lines = linesOf(block), camera = isNowhere(lines) ? undefined : cameraMatrix(scene3d, transformRect(multiply(matrix, block.transform ?? IDENTITY), lines));
+  return camera ? multiply(camera, matrix) : matrix;
 }
 
 // ---- fitting text into a shape ----

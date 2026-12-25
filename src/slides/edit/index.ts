@@ -2,7 +2,8 @@
 // selected afterwards; see "Editing" in docs/architecture.md. Those on shapes and pictures, tables and lines are in
 // core/drawing/edit, and take `onSlides(presentation)` as their options; those on text that need no more than a selection
 // are in core/text/edit. Run what any of them gives through `settled`: it adds what has to follow, such as text that is
-// fitted anew and animations that go with their shapes.
+// fitted anew, given `fitting(environment)` of slides/layout, and animations that go with their shapes. HTML and pictures
+// for other programs are in slides/edit/clipboard.
 export {
   addAnimation, animationsOf, lengthOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation, type Trigger,
 } from './animations.ts';
@@ -18,11 +19,9 @@ export { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, release
 export { CLASSES, EFFECTS, type Effect, type EffectClass, type EffectOptions } from './effects.ts';
 export { explicit } from './explicit.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
-export { piecesOfHtml, textOfHtml, type HtmlOptions, type HtmlPiece } from './html-in.ts';
-export { clipHtml, clipPages, clipSvg, pagePng } from './html-out.ts';
 export { notesOf, notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';
-export { copyText, pasteHtml, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
+export { copyText, pasteIntoText, pastePicture, pasteText } from './paste-in.ts';
 export { applyDesign, pasteDrawings, pasteSlides, type PasteOptions } from './paste.ts';
 export { shapesFor } from './placeholders.ts';
 export { addSection, moveSection, removeAllSections, removeSection, renameSection, sectionOf } from './sections.ts';
@@ -32,4 +31,3 @@ export { setSlideSize, type Refit } from './size.ts';
 export { addSlide, duplicateSlides, hideSlides, moveSlides, nextLayout, removeSlides, renameSlide, resetSlides, setSlideLayout, showMasterShapes } from './slides.ts';
 export { clearFormatting, find, findNext, formatParagraphs, formatText, formattingOf, indent, onTexts, openText, replaceAll, stepSize, toggleBullets, toggleText, type Where } from './text.ts';
 export { setTransition, transitionForAll } from './transitions.ts';
-export type { SlideEnvironment } from '../layout/index.ts';

@@ -26,7 +26,7 @@ import type { Mutable } from './sprm.ts';
 import { paragraphPrls, readStyleHeads, readStyles, styleIds } from './styles.ts';
 import { readDate } from './values.ts';
 import { readStyles2, upgradeFonts, WORD_2 } from './word2.ts';
-import { WORD_95 } from './word6.ts';
+import { HEADERS_THERE, WORD_95 } from './word6.ts';
 
 const DATES = { created: 20, modified: 24, printed: 28 } as const;
 
@@ -75,7 +75,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const reader = new TextReader(characters, context, sheet, attached);
 
   // The texts. Headers come first, for the sections say which are theirs.
-  const headers: Record<string, RichText> = {}, noteSeparators = readHeaders(readPlc(part('headers'), 0).positions, starts.headers, lengths.headers, sections, headers, reader, characters.text);
+  const headers: Record<string, RichText> = {}, noteSeparators = readHeaders(fib.isWord97 ? undefined : part('settings')?.[1] ?? 0, readPlc(part('headers'), 0).positions, starts.headers, lengths.headers, sections, headers, reader, characters.text);
   const body = reader.text(0, lengths.main), comments: Record<string, Comment> = {}, extras = readPlc18(part('commentExtras'));
   commented.comments.forEach(({ id, start, end, author, initials }, i) => {
     const { date, parent } = extras[i] ?? {}, written = date ? readDate(date) : undefined;
@@ -103,6 +103,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
 
 interface Section {
   readonly end: number;
+  readonly headers: number;                // before Word 97: a bit for each that it has
   props: SectionProps;
 }
 
@@ -110,19 +111,23 @@ function readSections({ positions, entries }: Plc, main: Uint8Array, length: num
   const sections = entries.flatMap((entry, i): Section[] => {
     const at = new Reader(entry).skip(2).u32(), size = at < main.length - 1 ? main[at]! | (sectionHead === 2 ? main[at + 1]! << 8 : 0) : 0;
     const end = Math.min(length, positions[i + 1]!);
-    return end > positions[i]! ? [{ end, props: readSection(prls(main.subarray(at + sectionHead, at + sectionHead + size)), context, DEFAULT_SECTION) }] : [];
+    if (end <= positions[i]!) return [];
+    const own = prls(main.subarray(at + sectionHead, at + sectionHead + size));
+    return [{ end, headers: own.findLast(({ code }) => code === HEADERS_THERE)?.value[0] ?? 0, props: readSection(own, context, DEFAULT_SECTION) }];
   });
-  return sections.length ? sections : [{ end: length, props: DEFAULT_SECTION }];
+  return sections.length ? sections : [{ end: length, headers: 0, props: DEFAULT_SECTION }];
 }
 
 const KINDS = [['headers', 'even'], ['headers', 'default'], ['footers', 'even'], ['footers', 'default'], ['headers', 'first'], ['footers', 'first']] as const;
 const SEPARATORS = [['footnote', 'first'], ['footnote', 'continued'], ['footnote', 'notice'], ['endnote', 'first'], ['endnote', 'continued'], ['endnote', 'notice']] as const;
 
 // First what stands between the text and the notes, then six for each section. Empty ones are as in the section before.
-function readHeaders(positions: readonly number[], from: number, length: number, sections: readonly Section[], headers: Record<string, RichText>, reader: TextReader, text: string): WordDocument['noteSeparators'] {
+// `there`: which of the first there are if not all are in the list, as before Word 97.
+function readHeaders(there: number | undefined, positions: readonly number[], from: number, length: number, sections: readonly Section[], headers: Record<string, RichText>, reader: TextReader, text: string): WordDocument['noteSeparators'] {
+  const known = there === undefined ? undefined : [there, ...sections.map((section) => section.headers)].flatMap((bits, i) => [0, 1, 2, 3, 4, 5].flatMap((k) => ((bits >> k) & 1 ? [i * 6 + k] : [])));
   // Every one of them has one more paragraph mark than it needs.
-  const story = (index: number): RichText | undefined => {
-    const start = positions[index], end = positions[index + 1];
+  const story = (wanted: number): RichText | undefined => {
+    const index = known ? known.indexOf(wanted) : wanted, start = positions[index], end = positions[index + 1];
     return start === undefined || end === undefined || end > length || end - start < 2 ? undefined : reader.text(from + start, from + end - (text[from + end - 1] === '\r' ? 1 : 0));
   };
   sections.forEach((section, i) => {

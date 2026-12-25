@@ -1,10 +1,12 @@
 // Lays out the diagrams (SmartArt) of presentations that have PowerPoint's own drawing of them, and says how near ours come
-// to it: `./dev node test/diagrams.corpus.ts [part of a path] [--only orgChart1] [--shapes]`. Of the places and sizes, a box
+// to it: `./dev node test/diagrams.corpus.ts [part of a path] [--only orgChart1] [--shapes] [--boxes]`. Of the places and sizes, a box
 // is right that is within a hundredth of the diagram's size; of the sizes of letters, one within a point.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { diagramShapes } from '../src/core/drawing/diagram/index.ts';
+import type { Box } from '../src/core/drawing/diagram/boxes.ts';
+import { diagramShapes, diagramSource } from '../src/core/drawing/diagram/index.ts';
+import { placeBoxes } from '../src/core/drawing/diagram/layout.ts';
 import type { DiagramFrame, Drawing, Shape } from '../src/core/drawing/model.ts';
 import { child, elements, parseXml, type XmlElement } from '../src/core/package/xml.ts';
 import { isParagraph } from '../src/core/text/text.ts';
@@ -16,8 +18,8 @@ import { corpus } from '../tools/documents.ts';
 import { labFonts } from '../tools/lab-fonts.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { only, shapes: showsShapes, files }, positionals: [wanted = ''] } = parseArgs({
-  allowPositionals: true, options: { only: { type: 'string' }, shapes: { type: 'boolean', default: false }, files: { type: 'string' } },
+const { values: { only, shapes: showsShapes, boxes: showsBoxes, files }, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true, options: { only: { type: 'string' }, shapes: { type: 'boolean', default: false }, boxes: { type: 'boolean', default: false }, files: { type: 'string' } },
 });
 const among = files === undefined ? undefined : new Set(readFileSync(files, 'utf8').split('\n').filter(Boolean));
 const documents = (await corpus()).filter(({ format, path }) => format in formats && path.includes(wanted) && (!among || among.has(path)));
@@ -50,6 +52,14 @@ for (const { path, format } of documents) {
       results.set(name, result);
       result.count++;
       if (showsShapes) console.log(`${name}  ${path}  ${round(frame.width)} × ${round(frame.height)}`);
+      if (showsBoxes) {
+        const show = (box: Box, depth: number): void => {
+          console.log(`${'  '.repeat(depth)}${box.name} ${box.algorithm} [${[box.x, box.y, box.width, box.height].map(round).join(' ')}] ×${round(box.scaleX * 100)} ${round(box.scaleY * 100)}  ${[...box.values].map(([type, value]) => `${type}=${round(value)}`).join(' ')}`);
+          for (const one of box.children) show(one, depth + 1);
+        };
+        const placed = placeBoxes(diagramSource(diagram, presentation.media)!, frame.width, frame.height, environmentFor(sheetOf(presentation, slide), environment));
+        if (placed) show(placed.root, 1);
+      }
       const near = Math.max(frame.width, frame.height) / 100;
       let right = 0;
       shapes.forEach((shape, i) => {

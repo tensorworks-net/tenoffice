@@ -7,7 +7,8 @@ const kind = (extension: string, type: string, flat = false): Format<WordDocumen
   extensions: [extension],
   type: `application/vnd.oasis.opendocument.${type}${flat ? '-flat-xml' : ''}`,
   read: async (data, options) => (await import('./read.ts')).read(data, options),
-  write: async (document) => (await import('./write.ts')).write(document, { kind: type, flat }),
+  write: async (document, options) => (await import('./write.ts')).write(document, { kind: type, flat }, options),
+  ...(!flat && { encrypts: true }),
 });
 
 export const odt = kind('odt', 'text');

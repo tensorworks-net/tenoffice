@@ -94,7 +94,9 @@ export function shown(text: string, kind: Kind, where: Where, structure: Structu
   const origin = originOf(kind, where) ?? (kind === 'relative' ? NOWHERE : undefined);
   if (isMarked) {
     return text.slice(1).replace(REFERENCE, (_, json: string, error = '') => {
-      const { sheet, last, area } = unpack(json);
+      const marked = unpack(json);
+      if (!marked) return LOST;
+      const { sheet, last, area } = marked;
       const prefix = last !== undefined ? threeDimensional(sheet!, last, structure) : sheet === undefined ? '' : prefixOf(sheet, structure);
       const place = area ? shownArea(area, sheet ?? where.sheet, structure, origin) : undefined;
       const rest = area ? (place ? areaName(place) : LOST) : error;
@@ -214,7 +216,7 @@ function shownRanges(text: string, kind: RangeKind, sheet: ObjectId | undefined,
   let isSame = !isMarked;
   const names: string[] = [];
   for (const part of isMarked ? text.slice(1).split(' ') : isList(kind) ? text.split(/[\s,]+/) : [text]) {
-    const area = part.startsWith(MARK) ? unpack(part.slice(1, -1)).area! : rangeArea(part);
+    const area = part.startsWith(MARK) ? unpack(part.slice(1, -1))?.area : rangeArea(part);
     const place = area && shownArea(area, sheet, structure, undefined, isLoose);
     if (!area) names.push(part);
     else if (place) names.push(place === area ? part : rangeName(rangeOf(place)));
@@ -338,12 +340,26 @@ const pack = ({ sheet, last, area }: Marked): string => {
   return MARK + JSON.stringify([sheet ?? 0, last ?? 0, ...(area ? [area.whole ?? 0, corner(area.from), ...(area.to ? [corner(area.to)] : [])] : [])]) + END;
 };
 
-function unpack(json: string): Marked {
-  type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
-  const [sheet, last, whole, from, to] = JSON.parse(json) as [ObjectId | 0, ObjectId | 0, ('rows' | 'columns' | 0)?, Packed?, Packed?];
+type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
+
+const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+const isPacked = (value: unknown): value is Packed =>
+  Array.isArray(value) && value.slice(0, 2).every((at) => isCount(at) || (typeof at === 'string' && /^-?\d+$/.test(at)) || (Array.isArray(at) && at.length === 2 && at.every(isCount)));
+
+// Undefined if it is not what `pack` makes: it comes from someone else.
+function unpack(json: string): Marked | undefined {
+  let packed: unknown;
+  try {
+    packed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(packed)) return undefined;
+  const [sheet, last, whole, from, to] = packed as unknown[];
+  if ([sheet, last].some((id) => id !== 0 && typeof id !== 'string') || (last && !sheet) || (packed.length > 2 && !isPacked(from)) || (to !== undefined && !isPacked(to))) return undefined;
   const corner = ([row, column, fixed]: Packed): Corner => ({ row, column, ...(fixed & 1 && { fixedRow: true }), ...(fixed & 2 && { fixedColumn: true }) });
   return {
-    ...(sheet && { sheet }), ...(last && { last }),
-    ...(from && { area: { from: corner(from), ...(to && { to: corner(to) }), ...(whole && { whole }) } }),
+    ...(typeof sheet === 'string' && { sheet }), ...(typeof last === 'string' && { last }),
+    ...(isPacked(from) && { area: { from: corner(from), ...(isPacked(to) && { to: corner(to) }), ...((whole === 'rows' || whole === 'columns') && { whole }) } }),
   };
 }

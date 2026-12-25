@@ -3,12 +3,14 @@
 import { resolveColor, type Color, type ColorContext } from '../../color.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
+import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
 import type { ArtPictureStore } from './blips.ts';
 import { writeMetro } from './metro-write.ts';
 import { propertiesOf } from './properties-of.ts';
 import { TERTIARY, writeProperties, type ArtProps } from './properties.ts';
+import { withoutStyle } from './themed.ts';
 import { CHILD_ANCHOR, CONNECTOR_RULE, DG, DG_CONTAINER, DGG, DGG_CONTAINER, SOLVER_CONTAINER, SP, SP_CONTAINER, SPGR, SPGR_CONTAINER, SPLIT_COLORS, type ArtRect, type ShapeFlag } from './shapes.ts';
 
 export interface ArtWriteHost {
@@ -21,7 +23,8 @@ export interface ArtWriteHost {
   records(drawing: Drawing, frame: Frame, child: boolean): readonly Uint8Array[];
   replace?(drawing: Drawing): Drawing | undefined;             // what to write instead of tables, charts and the like
   props?(drawing: Drawing): ArtProps | undefined;              // more properties
-  readonly metro?: boolean;                                    // puts DrawingML beside the shapes
+  readonly theme?: Theme;                                      // for the looks that styles take from it
+  metro?(drawing: Drawing): Drawing;                           // puts DrawingML beside the shapes, and says of what
 }
 
 // ---- numbers of shapes ----
@@ -127,17 +130,18 @@ const NOWHERE: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
 function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array | undefined {
   const { host, numbers, ids } = writing;
-  const drawing = host.replace ? host.replace(given) : given;
-  if (!drawing) return undefined;
+  const shown = host.replace ? host.replace(given) : given;
+  if (!shown) return undefined;
+  const drawing = host.theme ? withoutStyle(shown, host.theme) : shown;
   const id = numbers.next();
   ids.set(given.id, id);
   const frame = drawing.frame ?? NOWHERE;
-  if (drawing.type === 'group') return writeGroup(drawing, frame, id, writing, child);
+  if (drawing.type === 'group') return writeGroup(drawing, given, frame, id, writing, child);
   const { type, props, upsideDown } = propertiesOf(drawing, host, writing.groupFill);
   const flipV = upsideDown ? !frame.flipV : frame.flipV, anchor = toAnchor(frame);
   const connector = drawing.type === 'shape' ? drawing.connector : undefined;
   if (connector) writing.joined.push({ connector: id, ...connector });
-  const metro = host.metro ? writeMetro(given, host.pictures.media) : undefined;
+  const metro = host.metro && writeMetro(host.metro(given), host.pictures.media);
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, [child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole']),
     ...writeTables({ ...turn(frame, flipV), ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
@@ -145,13 +149,15 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   ]);
 }
 
-function writeGroup(group: Group, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {
+// `given` is what is shown as a group, when that is something else.
+function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writing: Writing, child: boolean): Uint8Array {
   const { host } = writing, { type: _, props } = propertiesOf(group, host), anchor = toAnchor(frame), { inner } = group;
+  const metro = given.type !== 'group' && host.metro && writeMetro(host.metro(given), host.pictures.media);
   const own = writeContainer(SP_CONTAINER, [
     writeRecord(SPGR, bytes('i4', ...sides(inner.width && inner.height ? inner : frame)), { version: 1 }),
     shapeRecord(id, 0, ['group', child && 'child', frame.flipH && 'flipH', frame.flipV && 'flipV', 'anchored']),
-    ...writeTables({ ...turn(frame, frame.flipV), ...props, ...host.props?.(group) }),
-    child && writeAnchor(anchor), ...host.records(group, anchor, child),
+    ...writeTables({ ...turn(frame, frame.flipV), ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
+    child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
   const within: Writing = { ...writing, ...(group.fill && group.fill.type !== 'group' && { groupFill: group.fill }) };
   return writeContainer(SPGR_CONTAINER, [own, ...group.children.map((each) => writeOne(each, within, true))]);

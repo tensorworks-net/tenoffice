@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
+import { resolveColor } from '../../color.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { pathBounds } from '../../paint/bounds.ts';
-import { IDENTITY, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
+import { IDENTITY, solid, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
@@ -194,6 +195,44 @@ test('text that is cut off begins at the top, and vertical text at its side', ()
   expect(at({})).toMatchObject({ first: -27, width: undefined });
   expect(at({ verticalOverflow: 'clip' })).toMatchObject({ first: 0, height: 30 });
   expect(at({ verticalOverflow: 'clip', direction: 'rotated90' })).toMatchObject({ width: 30 });
+});
+
+test('a text with a camera of its own turns about its middle', () => { // measured in PowerPoint's picture of tdf128213
+  const body: TextBody = { wrap: false, scene3d: '<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="5400000"/></a:camera></a:scene3d>' };
+  const group = paint(shape({ text: richText('abcd'), body }, { x: 0, y: 0, width: 50, height: 80 })).find((item): item is GroupItem => item.type === 'group' && item.transform !== undefined);
+  // 20 wide and 12 high from 7.2, 3.6: its beginning is now below the middle
+  expect(transformPoint(group!.transform!, 0, 6).map((value) => Math.round(value * 10) / 10)).toEqual([17.2, 19.6]);
+});
+
+test('insets wider than the shape leave the place midway between them', () => {
+  const { matrix } = textLayout(shape({ text: richText('a'), body: { insetLeft: 0, insetRight: 120, insetTop: 3 } }, { x: 0, y: 0, width: 100, height: 50 }), environment)!;
+  expect(matrix.slice(4)).toEqual([-10, 3]);
+});
+
+test('links have their own color, or that of the text', () => {
+  const link = (color?: 'text') => shapeParagraphs(richText([paragraph([run('x', { color: { rgb: 'FF0000' }, link: { url: 'https://example.com', ...(color && { color }) } })])]), { styles: [] }, environment)[0]!.paragraph.inlines[0]!;
+  expect([link(), link('text')].map((inline) => 'style' in inline && inline.style.fill)).toEqual([solid(resolveColor({ theme: 'hlink' }, environment.colors)), solid([255, 0, 0, 1])]);
+});
+
+test('a picture for a bullet keeps its shape', () => {
+  const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'picture', picture: 'a' } })]), { styles: [asListStyle({ size: 10 })] }, { ...environment, images: () => ({ width: 5, height: 20 }) });
+  expect(first!.paragraph.label).toMatchObject({ width: 2, height: 8 });
+});
+
+test('of a bullet the first character shows', () => { // Office writes '••' for one into the drawings of diagrams
+  const [first] = shapeParagraphs(richText([paragraph([run('x')], { bullet: { type: 'character', text: '••' } })]), { styles: [] }, environment);
+  expect(first!.paragraph.label).toMatchObject({ text: '•' });
+});
+
+test('the text of a diagram counts its angle from that of its shape', () => {
+  const at = (rotation: number, textFrame: Frame): number[] => {
+    const { matrix } = textLayout({ ...shape({ text: richText('a'), textFrame }), frame: { x: 10, y: -10, width: 20, height: 40, rotation } }, environment)!;
+    return [matrix[0], matrix[1]].map((value) => Math.round(value) + 0); // and no -0
+  };
+  const box = { x: 0, y: 0, width: 40, height: 20 };
+  expect(at(270, { ...box, rotation: 90 })).toEqual([1, 0]);
+  expect(at(90, box)).toEqual([1, 0]);                       // lies across its shape, and says nothing
+  expect(at(90, { ...box, width: 15 })).toEqual([0, 1]);
 });
 
 test('letters are not drawn where text is only hidden', () => {

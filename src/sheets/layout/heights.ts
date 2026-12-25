@@ -34,7 +34,7 @@ export function measureRows(workbook: Workbook, index: number, geometry: SheetGe
     if (!automatic) continue;
     const width = geometry.columns.size(column);
     if (width === 0 || mergeAt(sheet, row, column)) continue;
-    height = Math.max(height, neededHeight(view.at(row, column), width, view.looks, view.options));
+    height = Math.max(height, neededHeight(view.at(row, column), width, view.looks, view.options, height));
   }
   finish();
   return changed;

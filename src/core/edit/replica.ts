@@ -211,13 +211,26 @@ export class Replica<D> {
     this.#log.length = this.#done.length = this.#clock = 0;
     this.#root.value = this.#origin;
     this.#begin();
-    this.merge(changes);
+    this.#mergeAll(changes);
     this.#root.value = document; // equal, and what was made from it can go on being used
     this.#done.length = 0;
   }
 
   // Takes in the changes of others, which wait until those they build on have come. Returns what they did to the document.
+  // If one makes no sense, none of them is taken, nor any that was waiting.
   merge(changes: Iterable<Change>): Op[] {
+    const before = this.document, { length } = this.#log;
+    try {
+      this.#mergeAll(changes);
+    } catch (error) {
+      this.#waiting.clear();
+      this.#restart(length, before);
+      throw error;
+    }
+    return this.done();
+  }
+
+  #mergeAll(changes: Iterable<Change>): void {
     for (const change of changes) {
       if (change.seq <= this.#known(change.client)) continue;
       let queue = this.#waiting.get(change.client);
@@ -235,7 +248,6 @@ export class Replica<D> {
       }
     }
     this.#update();
-    return this.done();
   }
 
   #isReady({ after }: Change): boolean {
@@ -681,7 +693,7 @@ export class Replica<D> {
       if (visible) shown.push(run);
     }
     for (const op of elements.ops(steps, value)) this.#apply(location, op);
-    for (const run of shown) sequence.join(run);
+    for (const run of shown.reverse()) sequence.join(run); // from the end, where a list is cut quickly
     if (wasAbsent && (get(location.holder.value, location.path) === undefined) !== !order.insertions) this.#apply(location, { path: [], set: order.insertions ? [] : undefined });
   }
 

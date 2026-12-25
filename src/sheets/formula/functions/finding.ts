@@ -56,8 +56,20 @@ const keyOf = (value: Value): string | number | boolean | undefined =>
 const sameKind = (a: Value, b: Value): boolean => typeof a === typeof b && a !== null && b !== null && !isError(a);
 
 // The first place of a value, or -1. Asked again, a range has an index of its values.
-export function findExact(line: Line, wanted: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
-  const value = wanted ?? 0;
+export function findExact(line: Line, wanted: Value, at: At, options: { readonly wild?: boolean; readonly last?: boolean } = {}): number {
+  if (wanted !== null) return findValue(line, wanted, at, options);
+  const zero = findValue(line, 0, at, options); // an empty cell is found as 0, or else as another empty cell
+  return zero >= 0 ? zero : findNothing(line, options.last);
+}
+
+// The first empty cell, or the last.
+export function findNothing(line: Line, last = false): number {
+  if (last && line.filled < line.length) return line.length - 1;
+  const place = scan(line, (other) => other === null, last);
+  return place < 0 && line.filled < line.length ? line.filled : place;
+}
+
+function findValue(line: Line, value: Value, at: At, { wild = true, last = false }: { readonly wild?: boolean; readonly last?: boolean }): number {
   if (isError(value)) return -1;
   if (wild && typeof value === 'string' && hasWildcards(value)) {
     const pattern = wildcards(value);

@@ -32,7 +32,8 @@ export function copies(drawings: readonly Drawing[]): { readonly drawings: Drawi
   return {
     ids,
     drawings: mapDrawings(drawings, (drawing) => {
-      const copy = { ...drawing, id: ids.get(drawing.id)! };
+      const id = ids.get(drawing.id)!, copy = { ...drawing, id };
+      if (copy.type === 'diagram' && copy.shapes) return { ...copy, shapes: mapDrawings(copy.shapes, (shape) => ({ ...shape, id: shape.id.replace(/^[^/]+(?=\/)/, id) })) }; // they are called after it
       if (copy.type !== 'shape' || !copy.connector) return copy;
       const { start, end } = copy.connector;
       const glued = (to: typeof start) => (to && ids.has(to.shape) ? { ...to, shape: ids.get(to.shape)! } : undefined);

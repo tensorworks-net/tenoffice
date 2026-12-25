@@ -6,7 +6,7 @@ import { rectPath, type Rect, type Scene } from '../../paint/scene.ts';
 import type { ChartTitle, ManualLayout } from '../model.ts';
 import type { ChartElement } from './elements.ts';
 import { draw, type Kit, together } from './look.ts';
-import { angleOf, fontOf, isStacked, layoutLabel, turned, type Label } from './text.ts';
+import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
 const PADDING = 1.4;                       // around the text of a title
@@ -22,14 +22,18 @@ export interface TitleBox {
 // `automatic` is what it says if it does not say anything itself.
 export function titleBox(title: ChartTitle, automatic: string, base: CharacterProps, width: number, angle: number, kit: Kit): TitleBox | undefined {
   const text = hasText(title.text) ? title.text : title.source?.values.filter((value) => value !== null).join(' ') || automatic;
-  const degrees = angleOf(title) ?? angle;
+  const degrees = angleOf(title) ?? (stackingOf(title) ? 0 : angle);
   const inner = layoutLabel(text, fontOf(base, title.font), kit.environment, {
-    width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: isStacked(title),
+    width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
   if (!inner.width) return undefined;
   const padded: Label = { width: inner.width + 2 * PADDING, height: inner.height + 2 * PADDING, paint: (x, y) => inner.paint(x + PADDING, y + PADDING) };
   return { title, label: turned(padded, degrees) };
 }
+
+// How long the lines of an axis' title may be: those that lie beside an upright axis soon break.
+export const titleRoom = (title: ChartTitle, vertical: boolean, { width, height }: Kit): number =>
+  (stackingOf(title) || Math.abs(Math.sin(((angleOf(title) ?? (vertical ? -90 : 0)) * Math.PI) / 180)) > 0.5 ? height * 0.8 : width * (vertical ? 0.2 : 0.8));
 
 const hasText = (text: RichText | undefined): text is RichText =>
   text?.blocks.some((block) => isParagraph(block) && block.content.some((inline) => Boolean(inline.text ?? (inline.embed as (Embed & Partial<TextField>) | undefined)?.text))) ?? false;

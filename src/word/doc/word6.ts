@@ -39,6 +39,9 @@ export function defineTable(value: Uint8Array): readonly Prl[] {
   return [{ code: 0xd608, value: result }];
 }
 
+// A bit for each header and footer that a section has. In Word 97 they are all in the list, some empty.
+export const HEADERS_THERE = 0x3014;
+
 export const WORD_6: ReadonlyMap<number, Entry> = new Map<number, Entry>([
   // Paragraphs
   [2, [2, 0x4600]], [4, [1, 0x2602]], [5, [1, 0x2403]], [7, [1, 0x2405]], [8, [1, 0x2406]], [9, [1, 0x2407]],
@@ -56,7 +59,7 @@ export const WORD_6: ReadonlyMap<number, Entry> = new Map<number, Entry>([
   [121, border(0x6c02)], [122, border(0x6c03)], [123, border(0x6c04)], [124, border(0x6c05)],
   // Sections
   [131, [1, 0x3000]], [132, [1, 0x3001]], [136, [3, 0xf203]], [137, [3, 0xf204]], [138, [1, 0x3005]], [139, [1, 0x3006]], [140, [2, 0x5007]], [141, [2, 0x5008]], [142, [1, 0x3009]], [143, [1, 0x300a]],
-  [144, [2, 0x500b]], [145, [2, 0x900c]], [146, [1, 0x300d]], [147, [1, 0x300e]], [148, [2, 0xb00f]], [149, [2, 0xb010]], [150, [1, 0x3011]], [151, [1, 0x3012]], [152, [1, 0x3013]],
+  [144, [2, 0x500b]], [145, [2, 0x900c]], [146, [1, 0x300d]], [147, [1, 0x300e]], [148, [2, 0xb00f]], [149, [2, 0xb010]], [150, [1, 0x3011]], [151, [1, 0x3012]], [152, [1, 0x3013]], [153, [1, HEADERS_THERE]],
   [154, [2, 0x5015]], [155, [2, 0x9016]], [156, [2, 0xb017]], [157, [2, 0xb018]], [158, [1, 0x3019]], [159, [1, 0x301a]], [160, [2, 0x501b]], [161, [2, 0x501c]], [162, [1, 0x301d]],
   [164, [2, 0xb01f]], [165, [2, 0xb020]], [166, [2, 0xb021]], [167, [2, 0xb022]], [168, [2, 0x9023]], [169, [2, 0x9024]], [170, [2, 0xb025]], [171, [2, 0x5026]],
   // Tables
@@ -69,7 +72,7 @@ export const WORD_6: ReadonlyMap<number, Entry> = new Map<number, Entry>([
   [3, ['counted']], [30, [2]], [31, [2]], [32, [2]], [33, [2]], [34, [2]], [35, [2]], [36, [2]], [52, ['counted']], [72, [2]], [73, [3]], [81, ['counted']], [95, [3]],
   [103, ['counted']], [105, ['counted']], [106, ['counted']], [108, ['counted']], [109, [2]], [111, [2]], [112, [2]], [113, [2]], [114, [2]], [115, [2]], [116, [2]],
   [120, ['counted']], [133, ['counted']], [188, ['word + 1']], [192, [4]], [199, [5]], [200, [4]],
-  ...[6, 10, 11, 100, 102, 110, 119, 153, 163].map((code): [number, Entry] => [code, [1]]),
+  ...[6, 10, 11, 100, 102, 110, 119, 163].map((code): [number, Entry] => [code, [1]]),
 ]);
 const CHANGE_TABS = 23;
 

@@ -14,6 +14,8 @@ export class RangeIndex<T> {
   readonly #buckets = new Map<number, number[]>();
   readonly #tall: number[] = [];
   readonly #entries: readonly RangeEntry<T>[];
+  #row = -1;
+  #inRow: RangeEntry<T>[] = [];
 
   constructor(entries: readonly RangeEntry<T>[]) {
     this.#entries = entries;
@@ -43,8 +45,10 @@ export class RangeIndex<T> {
     return [...found].sort((a, b) => a - b).map((i) => this.#entries[i]!);
   }
 
+  // Cells are asked for one after the other along a row, and so those of the last row are kept.
   at(row: number, column: number): RangeEntry<T>[] {
-    return this.in({ top: row, left: column, bottom: row, right: column });
+    if (row !== this.#row) [this.#row, this.#inRow] = [row, this.in({ top: row, left: 0, bottom: row, right: Infinity })];
+    return this.#inRow.length ? this.#inRow.filter(({ range }) => range.left <= column && range.right >= column) : this.#inRow;
   }
 }
 

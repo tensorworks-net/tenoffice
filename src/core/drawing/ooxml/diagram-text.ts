@@ -1,0 +1,53 @@
+// What Office's own drawing of a diagram does not say: the color of its texts. The style of a shape there has the color
+// that its kind of box has in general, white as a rule; the one that shows is in the diagram's colors, under the label of
+// the box that holds the text. So it is in the pictures that PowerPoint saved of such slides.
+import { child, elements, isElement, type XmlElement } from '../../package/xml.ts';
+
+export interface DiagramColors {
+  readonly data: XmlElement | undefined;
+  readonly layout: XmlElement | undefined;
+  readonly colors: XmlElement | undefined;
+}
+type Settings = Readonly<Record<string, string>>;
+
+// The tree of shapes, each with the color of its text in its style. `a:solidFill` in the text still has the last word.
+export function withTextColors(shapes: XmlElement, { data, layout, colors }: DiagramColors): XmlElement {
+  const boxes = new Map<string, Settings>(), byNode = new Map<string, Settings[]>(), lists = new Map<string, readonly XmlElement[]>();
+  for (const point of elements(child(data, 'dgm:ptLst'), 'dgm:pt')) {
+    const settings = child(point, 'dgm:prSet')?.attributes;
+    if (point.attributes['type'] !== 'pres' || !settings) continue;
+    const node = settings['presAssocID'] ?? '', others = byNode.get(node);
+    boxes.set(point.attributes['modelId'] ?? '', settings);
+    if (others) others.push(settings); else byNode.set(node, [settings]);
+  }
+  for (const label of elements(colors, 'dgm:styleLbl')) lists.set(label.attributes['name'] ?? '', [...elements(child(label, 'dgm:txFillClrLst'))]);
+  if (!boxes.size || !lists.size) return shapes;
+
+  // A shape may be drawn with the text of another box that belongs to the same node and has no shape of its own.
+  const withText = textBoxes(layout), holds = ({ presName = '' }: Settings): boolean => withText.has(presName);
+  const colorOf = (id: string): XmlElement | undefined => {
+    const own = boxes.get(id), box = own && !holds(own) ? byNode.get(own['presAssocID'] ?? '')?.find(holds) ?? own : own;
+    const list = lists.get(box?.['presStyleLbl'] ?? '');
+    return list?.[Number(box?.['presStyleIdx'] ?? 0) % list.length];
+  };
+  return changed(shapes, 'dsp:sp', (shape) => {
+    const color = colorOf(shape.attributes['modelId'] ?? '');
+    return color ? changed(shape, 'dsp:style', (style) => changed(style, 'a:fontRef', (font) => ({ ...font, children: [color] }))) : shape;
+  });
+}
+
+const changed = (parent: XmlElement, name: string, change: (element: XmlElement) => XmlElement): XmlElement =>
+  ({ ...parent, children: parent.children.map((node) => (isElement(node) && node.name === name ? change(node) : node)) });
+
+// The names of the boxes that a layout fills with text.
+function textBoxes(layout: XmlElement | undefined): ReadonlySet<string> {
+  const names = new Set<string>();
+  const walk = (parent: XmlElement, box: string): void => {
+    for (const element of elements(parent)) {
+      if (element.name === 'dgm:alg' && element.attributes['type'] === 'tx') names.add(box);
+      walk(element, element.name === 'dgm:layoutNode' ? element.attributes['name'] ?? '' : box);
+    }
+  };
+  if (layout) walk(layout, '');
+  return names;
+}

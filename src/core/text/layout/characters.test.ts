@@ -28,6 +28,7 @@ describe('letters and words', () => {
   test('letters are what a reader counts', () => {
     expect([...graphemes('e\u0301👨‍👩‍👧a')]).toEqual(['e\u0301', '👨‍👩‍👧', 'a']);
     expect(letterCount('e\u0301a')).toBe(2);
+    expect(letterCount('a\u00adb\u200b')).toBe(2);              // and nothing is seen of these
   });
   test('steps over them in both directions', () => {
     const text = 'a👨‍👩‍👧e\u0301b';

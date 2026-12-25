@@ -24,12 +24,13 @@ export const isCube = ({ plot }: PlotView): boolean => Boolean(plot.threeD) && (
 export function drawCube(plots: readonly PlotView[], arrangement: Arrangement, kit: Kit): Scene {
   const cube = layoutCube(plots, arrangement, kit);
   if (!cube) return [];
-  const { rows, far } = cube, ordered = rows.toSorted((a, b) => (far > 0 ? b.from - a.from : a.from - b.from));
+  const { rows, far, table } = cube, ordered = rows.toSorted((a, b) => (far > 0 ? b.from - a.from : a.from - b.from));
   return [
     ...drawWalls(cube, kit),
     ...plots.filter(({ plot }) => plot.type === 'surface').flatMap((plot) => drawSurface(plot, cube, kit)),
     ...ordered.flatMap((row) => DRAWERS[row.plot.plot.type]?.(row, cube, kit) ?? []),
     ...drawCubeAxes(cube, kit).flatMap(({ items }) => items),
+    ...(table?.table.paint(table.plot) ?? []),
     ...drawLabels(ordered.flatMap((row) => marksOf(row, cube)), kit),
   ];
 }

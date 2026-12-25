@@ -66,15 +66,27 @@ function png(data: Uint8Array): Ready | undefined {
 
 // Colors and alpha are two pictures, the second the mask of the first. PNG has the more compact ways to write both.
 export function addRaster(file: PdfFile, { width, height, data }: Raster): Ref {
-  const colors = data.slice(), alpha = new Uint8Array(data.length);
+  const alpha = new Uint8Array(data.length).fill(255);
   let opaque = true;
   for (let at = 0; at < data.length; at += 4) {
     const value = data[at + 3]!;
     if (value !== 255) opaque = false;
     alpha[at] = alpha[at + 1] = alpha[at + 2] = value;
-    alpha[at + 3] = colors[at + 3] = 255;
   }
-  const mask = opaque ? undefined : png(encodePng({ width, height, data: alpha }))!;
-  const picture = png(encodePng({ width, height, data: colors }))!;
-  return file.stream({ ...picture.dictionary, SMask: mask && file.stream(mask.dictionary, mask.data) }, picture.data);
+  const mask = opaque ? undefined : png(encodePng({ width, height, data: alpha }))!, color = mask && onlyColor(data);
+  const picture = png(encodePng(color ? { width: 1, height: 1, data: color } : { width, height, data: data.map((value, i) => (i % 4 === 3 ? 255 : value)) }))!;
+  const more = { Interpolate: true };       // they are only as fine as what is on them needs
+  return file.stream({ ...picture.dictionary, ...more, SMask: mask && file.stream({ ...mask.dictionary, ...more }, mask.data) }, picture.data);
+}
+
+// The color of a picture that has but one, as shadows do: a single pixel behind the mask is enough for it. The less
+// opaque a pixel is, the less exactly a canvas knows its color, and the less it matters.
+function onlyColor(data: Uint8Array): Uint8Array<ArrayBuffer> | undefined {
+  let most = 0;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > data[most + 3]!) most = at;
+  const color = Uint8Array.of(data[most]!, data[most + 1]!, data[most + 2]!, 255);
+  for (let at = 0; at < data.length; at += 4) {
+    for (let i = 0; i < 3; i++) if (Math.abs(data[at + i]! - color[i]!) * data[at + 3]! > 2 * 255) return undefined;
+  }
+  return color;
 }

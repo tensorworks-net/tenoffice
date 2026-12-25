@@ -31,3 +31,12 @@ test('what is written is read again', () => {
 test('what is no SYLK is refused', () => {
   expect(() => readSlk('hello')).toThrow('not a SYLK');
 });
+
+test('fonts, borders and the formats of columns come back', () => {
+  const text = ['ID;PWXL;N;E', 'P;PGeneral', 'P;P0.00', 'P;FArial;M200;SB', 'F;W1 3 20', 'F;P1;FG0C;C2', 'F;P0;FG0G;SDM1TL;Y1;X1', 'C;K1', 'C;X2;K2', 'F;P0;FG0G;X3', 'C;K3', 'E'].join('\r\n');
+  const first = readSlk(text), [sheet] = first.sheets;
+  expect(sheet!.grid.cell(0, 0)?.format).toEqual({ font: { font: { latin: 'Arial' }, size: 10, bold: true }, borders: { top: { style: 'thin' }, left: { style: 'thin' } } });
+  expect(sheet!.grid.cell(0, 1)?.format).toEqual({ align: { horizontal: 'center' }, number: '0.00' }); // its column's
+  expect(sheet!.grid.cell(0, 2)?.format).toBeUndefined();
+  expect(readSlk(writeSlk(first))).toEqual(first);
+});

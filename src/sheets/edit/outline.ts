@@ -1,5 +1,6 @@
 // Groups of rows and columns that can be folded away, and rows with subtotals between them.
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
+import { setProps } from '../../core/document/patch.ts';
 import { sameText } from '../formula/coerce.ts';
 import { outlineGroups, type OutlineGroup } from '../layout/headings.ts';
 import { plainValue } from '../layout/environment.ts';
@@ -124,7 +125,7 @@ export function addSubtotals(workbook: Workbook, selection: SheetSelection, opti
       return { ops: linesFrom(first, bottom - 1, (row) => (isFirst ? (news.has(row) ? 1 : 2) : news.has(row) ? levelOf(now, row - 1) : levelOf(now, row) + (isTotal(row - groups.filter(({ to }, i) => to + i + 1 < row).length) ? 0 : 1)))
         .flatMap(([lines, level]) => changeLines(index, now.grid, 'rows', lines, () => ({ level: Math.min(DEEPEST, level) }))), selection };
     },
-    (book) => (pages ? { ops: [{ path: ['sheets', index, 'page', 'rowBreaks'], set: [...new Set([...(book.sheets[index]!.page?.rowBreaks ?? []), ...groups.slice(0, -1).map(({ to }, i) => to + i + 2)])].sort((a, b) => a - b) }], selection } : nothing(selection)));
+    (book) => (pages ? { ops: setProps(book, ['sheets', index, 'page'], { rowBreaks: [...new Set([...(book.sheets[index]!.page?.rowBreaks ?? []), ...groups.slice(0, -1).map(({ to }, i) => to + i + 2)])].sort((a, b) => a - b) }), selection } : nothing(selection)));
   return { ops: [...start.ops, ...ops], selection: select(index, { ...range, bottom }) };
 }
 

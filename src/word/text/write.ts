@@ -5,6 +5,7 @@ import { symbolText } from '../../core/fonts/symbols.ts';
 import { child, elements, parseXml, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { isWide } from '../../core/text/unicode/line-break.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { tellLosses } from './losses.ts';
 import type { InlineDrawing, MathEmbed, Note, Ruby, Table, WordDocument } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun, resolveTable, type Label, type Place, type TextLabels } from '../resolve/index.ts';
 import { drawingsIn } from '../walk.ts';
@@ -18,7 +19,8 @@ export interface WriteTextOptions extends WriteOptions {
 
 const WIDTH = 96, INDENT = 4, NARROWEST = 3, NOWHERE: Place = {};
 
-export function write(document: WordDocument, { lineEnd = '\n', encoding = 'utf-8', mark = encoding === 'utf-16le', width = WIDTH }: WriteTextOptions = {}): Uint8Array<ArrayBuffer> {
+export function write(document: WordDocument, { lineEnd = '\n', encoding = 'utf-8', mark = encoding === 'utf-16le', width = WIDTH, onWarning }: WriteTextOptions = {}): Uint8Array<ArrayBuffer> {
+  tellLosses(document, onWarning, ['looks', 'pictures', 'shapes', 'objects', 'comments', 'headers', 'sections', 'revisions', 'controls', 'fields', 'parts']);
   const text = `${mark ? '\ufeff' : ''}${plainLines(document, document.body, width).join(lineEnd)}${lineEnd}`;
   if (encoding === 'utf-8') return new TextEncoder().encode(text);
   const units = new Uint8Array(text.length * 2), view = new DataView(units.buffer);
@@ -64,7 +66,7 @@ class PlainWriter {
     }
     const written = text.replace(/\u00ad/g, '').replace(/\x0e/g, '\f').split('\v');
     if (label && label.text + text) {
-      const { font } = label.level.character ?? {}, sign = label.picture !== undefined ? '•' : symbolText(font?.symbol ?? font?.latin ?? '', label.text), indent = ' '.repeat(INDENT * (paragraph.props.list?.level ?? 0));
+      const { font } = label.level.character ?? {}, sign = label.picture !== undefined ? '•' : label.level.format === 'bullet' && label.text === 'o' ? '◦' : symbolText(font?.symbol ?? font?.latin ?? '', label.text), indent = ' '.repeat(INDENT * (paragraph.props.list?.level ?? 0));
       const start = sign ? `${indent}${sign} ` : indent;
       return [...written.map((line, i) => (i ? ' '.repeat(start.length) : start) + line), ...boxes];
     }

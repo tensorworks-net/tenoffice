@@ -3,6 +3,7 @@
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type ListDefinition, type ListLevel, type Table, type WordDocument } from '../model.ts';
 import { formatNumber } from './number-format.ts';
+import { AutoNumbers, numberFields, placeOf, type NumberField, type Place } from './number-fields.ts';
 import { listOf } from './paragraph.ts';
 import { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
 
@@ -18,6 +19,8 @@ export interface Label {
 // The labels of a text by the index of the block. Of a table: by row and cell.
 export interface TextLabels {
   readonly paragraphs: ReadonlyMap<number, Label>;
+  // What fields say that number (LISTNUM, AUTONUM…): by the paragraph, and the index in its content where the field starts.
+  readonly fields: ReadonlyMap<number, ReadonlyMap<number, string>>;
   readonly tables: ReadonlyMap<number, readonly (readonly (TextLabels | undefined)[])[]>;
 }
 
@@ -45,7 +48,7 @@ export function labelsOf(document: WordDocument, text: RichText): TextLabels {
   return labels;
 }
 
-const NONE: TextLabels = { paragraphs: new Map(), tables: new Map() };
+const NONE: TextLabels = { paragraphs: new Map(), fields: new Map(), tables: new Map() };
 
 // ---- after an edit ----
 
@@ -66,12 +69,13 @@ function carryOver(document: WordDocument, { text, labels }: Counted, { blocks }
   if (!moved && before.every(({ index }, i) => index === after[i]!.index)) return labels;
   const places = new Map(before.map(({ index }, i) => [index, after[i]!.index]));
   const move = <T>(all: ReadonlyMap<number, T>): Map<number, T> => new Map([...all].map(([index, label]) => [index < from ? index : index >= until ? index + moved : places.get(index)!, label]));
-  return { paragraphs: move(labels.paragraphs), tables: move(labels.tables) };
+  return { paragraphs: move(labels.paragraphs), fields: move(labels.fields), tables: move(labels.tables) };
 }
 
 // The blocks that have a say in the numbers of others, and what it is.
 function counting(document: WordDocument, blocks: readonly Block[], from: number, until: number): { readonly index: number; readonly what: unknown }[] {
-  return blocks.slice(from, until).flatMap((block, i) => {
+  return blocks.slice(from, until).flatMap((block, i): { readonly index: number; readonly what: unknown }[] => {
+    if (isParagraph(block) && numberFields(block).length) return [{ index: from + i, what: block }];
     const list = isParagraph(block) ? countedList(document, block) : undefined, section = isParagraph(block) && sectionOf(block.props) !== undefined;
     const what = list || section ? `${list?.id} ${list?.level} ${!!(block as Paragraph).mark?.deleted} ${section}` : block.type === 'table' && hasLists(document, block as Table) ? block : undefined;
     return what === undefined ? [] : [{ index: from + i, what }];
@@ -92,6 +96,8 @@ class Numbering {
   readonly #sheet: StyleSheet;
   readonly #counters = new Map<ListDefinition, Counters>();
   readonly #started = new Set<string>();   // lists whose own starting numbers have been taken
+  readonly #auto = new AutoNumbers();
+  #last: Place | undefined;                // that something has counted in
 
   constructor(document: WordDocument) {
     this.#document = document;
@@ -99,11 +105,12 @@ class Numbering {
   }
 
   number(text: RichText): TextLabels {
-    let paragraphs: Map<number, Label> | undefined, tables: Map<number, (TextLabels | undefined)[][]> | undefined;
+    let paragraphs: Map<number, Label> | undefined, fields: Map<number, Map<number, string>> | undefined, tables: Map<number, (TextLabels | undefined)[][]> | undefined;
     text.blocks.forEach((block, index) => {
       if (isParagraph(block)) {
-        const label = this.#paragraph(block);
+        const label = this.#paragraph(block), inside = numberFields(block);
         if (label) (paragraphs ??= new Map()).set(index, label);
+        if (inside.length) (fields ??= new Map()).set(index, this.#fields(block, inside, label && this.#last));
         if (sectionOf(block.props)) for (const definition of this.#counters.keys()) if (definition.restartAfterBreak) this.#counters.delete(definition);
       } else if (block.type === 'table') {
         const cells = (block as Table).rows.map((row) => row.cells.map((cell) => {
@@ -113,12 +120,29 @@ class Numbering {
         if (cells.some((row) => row.some(Boolean))) (tables ??= new Map()).set(index, cells);
       }
     });
-    return paragraphs || tables ? { paragraphs: paragraphs ?? NONE.paragraphs, tables: tables ?? NONE.tables } : NONE;
+    return paragraphs || fields || tables ? { paragraphs: paragraphs ?? NONE.paragraphs, fields: fields ?? NONE.fields, tables: tables ?? NONE.tables } : NONE;
   }
 
   #paragraph(block: Paragraph): Label | undefined {
     const list = countedList(this.#document, block);
-    if (!list) return undefined;
+    return list ? this.#next(list, !block.mark?.deleted) : undefined;
+  }
+
+  #fields({ props: { style } }: Paragraph, inside: readonly NumberField[], own: Place | undefined): Map<number, string> {
+    let before: (Place & { readonly after: boolean }) | undefined;
+    return new Map(inside.map((one) => {
+      if (one.field.name !== 'LISTNUM') {
+        const [, heading] = /^heading ([1-9])$/i.exec(this.#document.styles[style ?? '']?.name ?? '') ?? [];
+        return [one.index, this.#auto.next(one.field, heading ? Number(heading) : undefined, this.#document.defaults.character.language)];
+      }
+      const place = placeOf(one, this.#document, own, before, this.#last), start = one.field.switches.get('s');
+      before = { ...place, after: one.after };
+      return [one.index, this.#next({ id: place.list, level: place.level }, true, start && /^\d+$/.test(start) ? Number(start) : undefined)?.text ?? ''];
+    }));
+  }
+
+  // The next number of a list at some level, or the one it is told to have.
+  #next(list: { readonly id: string; readonly level: number }, counts: boolean, given?: number): Label | undefined {
     const definition = definitionOf(this.#document, list.id), level = this.#sheet.level(list);
     if (!definition || !level) return undefined;
     const known = this.#counters.get(definition), counters: (number | undefined)[] = [...known?.numbers ?? []], labels = (known?.labels ?? []).slice(0, list.level);
@@ -129,7 +153,7 @@ class Numbering {
     this.#started.add(start);
 
     const now = counters[list.level];
-    counters[list.level] = now === undefined ? own ?? level.start ?? 0 : now + 1;
+    counters[list.level] = given ?? (now === undefined ? own ?? level.start ?? 0 : now + 1);
     // Levels above that have not been met count as begun.
     for (let above = 0; above < list.level; above++) counters[above] ??= this.#sheet.level({ id: list.id, level: above })?.start ?? 0;
     // Levels below start again, unless they are told to go on.
@@ -141,7 +165,8 @@ class Numbering {
     const under = labels.findLast(Boolean), parts = { list: list.id, level, numbers, ...(under && { under }), ...(level.picture !== undefined && { picture: level.picture }) };
     const label: Label = { text: writeLabel(this.#document, parts), ...parts };
     // One whose mark has been deleted is a part of the next, and does not count.
-    if (!block.mark?.deleted) {
+    if (counts) {
+      this.#last = { list: list.id, level: list.level };
       labels[list.level] = label;
       this.#counters.set(definition, { numbers: counters, labels });
     }

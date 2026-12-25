@@ -10,6 +10,8 @@ LAB=${LAB:-$HOME/tenoffice}
 UNIT=${UNIT:-tenoffice-reference}
 JOBS=${JOBS:-2}
 MEMORY=${MEMORY:-4G}
+CPU=${CPU:-400%}
+TOOLS=$LAB/opt/bin:$LAB/opt/node/bin:/usr/local/bin:/usr/bin:/bin
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOG=$LAB/logs/reference.log
 WORK=$LAB/tmp/$UNIT
@@ -20,19 +22,21 @@ start)
 	mkdir -p "$LAB/logs" "$LAB/reference"
 	exec systemd-run --user --unit="$UNIT" --collect \
 		-p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
-		--setenv=LAB="$LAB" --setenv=UNIT="$UNIT" --setenv=JOBS="$JOBS" --setenv=MEMORY="$MEMORY" --setenv=PATH=/usr/local/bin:/usr/bin:/bin \
+		--setenv=LAB="$LAB" --setenv=UNIT="$UNIT" --setenv=JOBS="$JOBS" --setenv=MEMORY="$MEMORY" --setenv=CPU="$CPU" --setenv=PATH="$TOOLS" \
 		bash "$HERE/../queue.sh" bash "$HERE/service.sh" run "$@"
 	;;
 run) # what start puts into the queue: it keeps the place until the rendering has ended
 	shift
 	rm -rf "$WORK" # what a stopped run left behind
 	mkdir -p "$WORK"
-	# A system unit, since in a user unit systemd silently leaves the network in place. Priorities as in queue.sh.
+	# A system unit, since in a user unit systemd silently leaves the network in place. It gets the priorities that queue.sh
+	# has given this script: "idle" or "best-effort: prio 7".
+	read -r class _ priority <<<"$(ionice)"
 	sudo systemd-run --wait --unit="$UNIT" --collect --uid="$(id -u)" --gid="$(id -g)" \
-		-p Nice=15 -p IOSchedulingClass=idle -p MemoryMax="$MEMORY" -p MemorySwapMax=0 -p OOMPolicy=continue \
+		-p Nice="$(nice)" -p IOSchedulingClass="${class%:}" -p IOSchedulingPriority="${priority:-7}" -p MemoryMax="$MEMORY" -p MemorySwapMax=0 -p CPUQuota="$CPU" -p CPUWeight=10 -p OOMPolicy=continue \
 		-p PrivateNetwork=yes -p PrivateTmp=yes -p NoNewPrivileges=yes -p ProtectSystem=strict -p ReadWritePaths="$LAB" \
 		-p StandardOutput="append:$LOG" -p StandardError="append:$LOG" \
-		--setenv=HOME="$HOME" --setenv=LAB="$LAB" --setenv=PATH=/usr/local/bin:/usr/bin:/bin \
+		--setenv=HOME="$HOME" --setenv=LAB="$LAB" --setenv=PATH="$TOOLS" \
 		node "$HERE/render.ts" --jobs "$JOBS" --temporary "$WORK" "$@"
 	;;
 stop)
@@ -42,7 +46,7 @@ stop)
 status)
 	echo "in the queue or running: $(systemctl --user is-active "$UNIT"), rendering: $(systemctl is-active "$UNIT")"
 	tail -n 3 "$LOG"
-	node "$HERE/render.ts" status
+	PATH=$TOOLS node "$HERE/render.ts" status
 	;;
 log) tail -n "${2:-40}" -f "$LOG" ;;
 *) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;

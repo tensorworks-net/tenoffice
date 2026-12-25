@@ -34,6 +34,8 @@ const OTHERS: Bits = [
   ...names(598, '- - removeDateAndTime'),
 ];
 const EVEN_AND_ODD = 0, AUTO_HYPHENATION = 4 * 8 + 12, HYPHENATE_CAPS = 4 * 8 + 11, TRACK = 4 * 8 + 15, LOCK_COMMENTS = 4 * 8 + 20, MIRROR = 4 * 8 + 21, FORMS = 4 * 8 + 25;
+// Whether tracked changes are shown, on the screen and in print. That they are not is kept as an element, too.
+const SHOW_CHANGES = 4 * 8 + 27, PRINT_CHANGES = 4 * 8 + 28, WITHOUT_CHANGES = '<w:revisionView w:markup="0"/>', IS_WITHOUT_CHANGES = /<w:revisionView\b[^>]*\bw:markup="(?:0|false|off)"/;
 const LOCK_TRACKING = 4 * 8 + 30, GUTTER_AT_TOP = 82 * 8 + 15, BOOK_FOLD = 548 * 8 + 6, COMMENTS_ARE_READ_ONLY = 594 * 8, ENFORCED = 598 * 8 + 3, BACKGROUND = 598 * 8 + 7;
 const TYPOGRAPHY = 90, NOTE_FORMATS = 492, SIZE_2003 = 616, SIZE_2000 = 544, SIZE_97 = 500;
 // Notes, up to Word 97, are the same in all sections.
@@ -79,7 +81,8 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
   }
   if (latentStyles !== undefined) settings.latentStyles = latentStyles;
   const others = isOn(OTHERS).filter((name) => size >= SIZE_2003 || name !== 'embedSystemFonts' && name !== 'doNotEmbedSmartTags');
-  if (others.length) settings.extra = others.map((name) => `<w:${name}/>`).join('');
+  const extra = others.map((name) => `<w:${name}/>`).join('') + (size >= SIZE_97 && !bit(SHOW_CHANGES) ? WITHOUT_CHANGES : '');
+  if (extra) settings.extra = extra;
 
   const position = POSITIONS[(data[0]! >> 5) & 3], footnote = word(2), endnote = word(52);
   const note = (bits: number, format: number, usual: string): NoteProps => {
@@ -114,6 +117,9 @@ export function writeSettings({ settings, dates }: { readonly settings: Settings
   set(MIRROR, settings.mirrorMargins);
   set(GUTTER_AT_TOP, settings.gutterAtTop);
   set(TRACK, settings.trackChanges);
+  const areShown = !IS_WITHOUT_CHANGES.test(settings.extra ?? '');
+  set(SHOW_CHANGES, areShown);
+  set(PRINT_CHANGES, areShown);
   set(BOOK_FOLD, settings.bookFold);
   set(BACKGROUND, settings.showBackground);
   const { auto, zone = 18, consecutive = 0, caps = true } = settings.hyphenation ?? {};

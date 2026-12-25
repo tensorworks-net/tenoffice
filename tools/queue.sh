@@ -12,7 +12,7 @@ while :; do
     exec 9>>"$places/$place"  # whoever has the lock has the place, until the last process of the job has ended
     if flock -n 9; then
       [ -z "$waiting" ] || echo "started after $((SECONDS - waiting)) s" >&2
-      exec nice -n 15 ionice -c 3 systemd-run --user --scope --quiet --slice=tenoffice -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" "$@"
+      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --quiet --slice=tenoffice -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" "$@"
     fi
   done
   [ -n "$waiting" ] || { waiting=$SECONDS; echo "all places for long jobs are taken, waiting" >&2; }

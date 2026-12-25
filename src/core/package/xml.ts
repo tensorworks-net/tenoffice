@@ -193,7 +193,8 @@ function declareNamespaces(source: string, at: number, around: Scope, entities: 
     let ours = prefixOf(uri);
     if (ours === undefined) {
       ours = Object.hasOwn(namespaces, theirs) ? `${theirs}_` : theirs; // never let an unknown namespace pass for one of ours
-      if (uri) unknown[ours ? `xmlns:${ours}` : 'xmlns'] = uri;
+      // That there is no namespace has to be said where one that is unknown would be the default.
+      if (uri || (!theirs && around.prefixes.get('') === '')) unknown[ours ? `xmlns:${ours}` : 'xmlns'] = uri;
     }
     prefixes.set(theirs, ours);
   }
@@ -270,23 +271,36 @@ function entity(name: string, entities: Entities | undefined): string | undefine
   return value;
 }
 
+// Elements that are handed over as soon as each is complete, and are not in the tree then: the rows of a large table. Their
+// parents go with them, from the root, as far as they have been read.
+export interface XmlPieces {
+  isPiece(name: string, parents: readonly XmlElement[]): boolean;
+  take(piece: XmlElement, parents: readonly XmlElement[]): void;
+}
+
 // The root element. Text comes back whole, whitespace included: whether it means anything is for the reader to say.
-export function parseXml(source: string | Uint8Array): XmlElement {
+export function parseXml(source: string | Uint8Array, pieces?: XmlPieces): XmlElement {
   type Building = { name: string; attributes: Record<string, string>; children: XmlNode[] };
   let root: Building | undefined;
-  let current: Building | undefined;
-  const stack: Building[] = [];
+  let current: Building | undefined, piece: Building | undefined;
+  const parents: Building[] = [];          // of the current one
   scanXml(typeof source === 'string' ? source : decodeXml(source), {
     open(name, attributes) {
       const element: Building = { name, attributes, children: [] };
       if (current) {
-        current.children.push(element);
-        stack.push(current);
+        parents.push(current);
+        if (pieces && !piece && pieces.isPiece(name, parents)) piece = element;
+        else current.children.push(element);
       } else root ??= element;
       current = element;
     },
     close() {
-      current = stack.pop();
+      const element = current;
+      current = parents.pop();
+      if (piece && element === piece) {
+        piece = undefined;
+        pieces!.take(element, current ? [...parents, current] : parents);
+      }
     },
     text(text) {
       if (!current) return;
@@ -416,7 +430,7 @@ function write(node: XmlNode, out: string[], strip: string | undefined, used: Se
     return;
   }
   if ('raw' in node) {
-    for (const match of node.raw.matchAll(/[<\s]\/?([\w-]+):[\w.-]+/g)) used.add(match[1]!);
+    for (const [, element, declared, attribute] of node.raw.matchAll(/<\/?([\w-]+):|\s(xmlns:[\w.-]+)\s*=|\s([\w-]+):[\w.-]+\s*=/g)) used.add((element ?? declared ?? attribute)!);
     out.push(node.raw);
     return;
   }

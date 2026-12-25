@@ -198,7 +198,7 @@ function open(node: Node, place: FormulaPlace | undefined): string {
       case 'postfix': return node.operator === '#' ? `COM.MICROSOFT.ANCHORARRAY(${inner(node.operand)})` : `${inner(node.operand)}%`;
       case 'binary': return inner(node.left) + (node.operator === ',' ? '~' : node.operator === ' ' ? '!' : node.operator) + inner(node.right);
       case 'parentheses': return `(${inner(node.inner)})`;
-      case 'call': return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.args.map(inner).join(';')})`;
+      case 'call': return `${node.callee ? inner(node.callee) : openName(node.name!)}(${node.inside ?? node.args.map(inner).join(';')})`;
       default: return print({ ...node, before: '', after: '' });
     }
   })();

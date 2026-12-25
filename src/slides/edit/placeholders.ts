@@ -5,8 +5,7 @@ import type { Path } from '../../core/document/op.ts';
 import { formatParagraphRanges, formatRanges, plainCharacter, plainParagraph } from '../../core/text/edit/index.ts';
 import { EMPTY_TEXT, textLength } from '../../core/text/text.ts';
 import type { HeaderFooter, Presentation, Slide } from '../model.ts';
-import { isEmptyPlaceholder } from '../layout/index.ts';
-import { frameOf, onLayout, sheetOf, sheetOfLayout } from '../resolve/index.ts';
+import { frameOf, isEmptyPlaceholder, onLayout, sheetOf, sheetOfLayout } from '../resolve/index.ts';
 
 export type Holder = Drawing & { readonly placeholder: Placeholder };
 export const isHolder = (drawing: Drawing): drawing is Holder => drawing.placeholder !== undefined;

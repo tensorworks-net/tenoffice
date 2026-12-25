@@ -3,6 +3,7 @@ import type { Op } from '../document/op.ts';
 import { applyAll } from '../document/op.ts';
 import type { Delta } from '../text/delta.ts';
 import { paragraph, plainText, richText, run, type RichText } from '../text/text.ts';
+import type { Change } from './change.ts';
 import { Replica } from './replica.ts';
 
 interface Doc {
@@ -222,4 +223,15 @@ test('anchors stay with their character', () => {
   expect(bob!.place(anchor)).toEqual({ path: ['body'], offset: 8 });
   bob!.commit([body({ retain: 7 }, { delete: 1 })]);
   expect(bob!.place(anchor)).toEqual({ path: ['body'], offset: 7 });
+});
+
+test('a change that makes no sense leaves everything as it was', () => {
+  const [ann, bob] = people();
+  ann!.commit([{ path: ['title'], set: 'mine' }]);
+  bob!.commit([body({ insert: 'xyz' })]);
+  const before = ann!.document, good = bob!.changes(), bad: Change = { client: 9, seq: 1, start: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
+  expect(() => ann!.merge([...good, bad])).toThrow(RangeError);
+  expect([ann!.document, ann!.version, ann!.incomplete]).toEqual([before, { 1: 1 }, false]);
+  ann!.merge(good);
+  expect(sync(ann!, bob!).title).toBe('mine');
 });

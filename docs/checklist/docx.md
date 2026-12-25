@@ -10,9 +10,10 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] Strict files (ISO 29500) are read. They are written as transitional ones
 - [x] Flat OPC (one XML file with all parts), read and written
 - [x] Word 2003 XML (`w:wordDocument`), read. `[-]` written: Word itself offers it only for old programs
-- [x] Files with a password are opened with it. `[-]` saved with one: the package layer can, but `write` has no option for it yet
+- [x] Files with a password are opened and saved with it
 - [x] Parts nothing here knows of are kept with everything they lead to: custom XML, glossary, macros, key maps, web extensions, people
 - [x] Damaged parts beside the text are passed over with a warning; without the text itself there is an error
+- [x] Damaged XML, with anything missing, doubled or out of place, is read without a crash and is stable from then on (`fuzz.test.ts`, 2,000 files)
 - [x] Markup compatibility: the choice that is understood, by its namespace and not by its prefix; the others are kept beside it
 - [x] Core, application and custom properties (shared: `core/document/ooxml-properties.ts`)
 - [-] Digital signatures: any change breaks them, so they are left out
@@ -47,7 +48,10 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 ## Content controls and forms (§17.5, §17.16)
 
 - [x] Controls around blocks, runs, rows and cells, of all kinds, with binding, lock, placeholder, list, date, checkbox, repeating sections
-- [~] Data binding is kept, but a change of the text is not carried over into the custom XML part, nor the other way
+- [x] Controls bound to custom XML parts or document properties show what is said there when a file is read, as in Word; a text that has been
+  changed is written back there. Paths as Word writes them (names, positions, attributes); with any other the control keeps its text
+- [~] Two controls bound to the same place agree again when the file is opened next, not while one of them is edited
+- [-] Rich text bound by `w15:dataBinding`, a whole document within the custom XML: kept as it is
 - [x] Old form fields: text, checkbox, list, with all of their properties
 - [x] Fields, simple and complex, nested, with paragraphs in their code, locked, dirty, with data
 - [~] The data of a simple field (`w:fldSimple/w:fldData`) is left out, with a warning. No program is known to write any
@@ -70,6 +74,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] VML (`w:pict`, `w:object`): shapes, text boxes, groups, WordArt, lines across the column, and their place. Compared with the DrawingML twins that
   many files have beside them
 - [x] VML that has not been changed is written as it was; changed shapes become DrawingML, and changed objects new VML
+- [-] The copy in VML that Word puts beside each new shape (`mc:Fallback`), for Word 2007 alone: it is read where nothing better is there, but not written
 - [x] ActiveX controls and movies are kept with their picture
 - [x] Page backgrounds: colors, gradients, patterns, pictures
 - [~] A few details of drawings that nothing here has a name for (3-D scenes in groups…) are kept as XML, not modeled
@@ -92,7 +97,8 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] Lists that begin again in each section (`w15:restartNumberingAfterBreak`)
 - [x] Paragraphs whose mark is deleted do not count; the numbers go through tables and content controls
 - [x] After an edit that changes nothing about the lists the numbers are carried over (10,000 paragraphs: 1 ms); otherwise the text is counted again (50 ms)
-- [ ] `LISTNUM` and the `AUTONUM` fields, which are lists of their own within the text. They keep their last result, if the file has one
+- [x] `LISTNUM` in the lists of the document or its own three, by the examples of the standard; `AUTONUM`, `AUTONUMLGL` and `AUTONUMOUT` by headings.
+  Word saves no result for these, so the layout shows what `labelsOf` says
 
 ## Fields (`fields`, §17.16)
 
@@ -107,6 +113,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] TOC and tables of figures: from headings, styles, outline levels, TC entries, bookmarks; with pages and links
 - [~] INDEX: entries, sub-entries, ranges, cross references, headings by letter. `[ ]` the section breaks for its columns
 - [~] SYMBOL is computed, where Word shows the character without storing it
-- [ ] TOA (tables of authorities), CITATION and BIBLIOGRAPHY, NEXT, NEXTIF and SKIPIF of mail merges: the last result stays
+- [x] TOA (tables of authorities) from TA entries: categories, short citations, ranges, passim
+- [ ] CITATION and BIBLIOGRAPHY, which would need the citation styles; NEXT, NEXTIF and SKIPIF of mail merges: the last result stays
 - [-] INCLUDETEXT, INCLUDEPICTURE, LINK, DDE, DATABASE: they would load other files. The last result stays
 - [-] MACROBUTTON, GOTOBUTTON, PRINT, ADVANCE, BARCODE…: nothing to compute

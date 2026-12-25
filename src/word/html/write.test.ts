@@ -1,0 +1,84 @@
+import { expect, test } from 'vitest';
+import type { ParagraphProps } from '../../core/text/properties.ts';
+import { isParagraph, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { Table, WordDocument } from '../model.ts';
+import { read } from './read.ts';
+import { write, writeFragment } from './write.ts';
+
+const run = (text: string, props: Inline['props'] = {}): Inline => ({ text, props });
+const paragraph = (content: string | Inline[], props: ParagraphProps = {}): Paragraph => ({ type: 'paragraph', props, content: typeof content === 'string' ? [run(content)] : content });
+const documentOf = (...blocks: Paragraph[]): WordDocument => createDocument(blocks);
+const plain = (document: WordDocument): string => writeFragment(document, undefined, { plain: true });
+const page = async (document: WordDocument): Promise<string> => new TextDecoder().decode(await write(document));
+const again = (source: string): string => plain(read(source));
+
+test('a page has a title, a language and its text', async () => {
+  const text = await page({ ...documentOf(paragraph('a')), properties: { title: 'T & U' } });
+  expect(text).toMatch(/^<!DOCTYPE html>\n<html lang="[a-z]+-[A-Z]+">/);
+  expect(text).toContain('<title>T &amp; U</title>');
+  expect(text).toMatch(/<p[^>]*>a<\/p>/);
+});
+
+test('things are the elements that they are', () => {
+  for (const source of [
+    '<h1>a</h1><p>b <strong>c <em>d</em></strong> <code>e</code></p>', '<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>', '<ol start="3"><li>a</li></ol><ol start="9"><li>b</li></ol>', '<ol type="a"><li>a</li></ol>',
+    '<blockquote><p>a</p><p>b</p></blockquote>', '<pre><code>a\n  b</code></pre>', '<p>a</p><hr><p>b</p>', '<p>H<sub>2</sub>O <s>x</s> <u>y</u></p>', '<p><a href="https://a.org/" title="t">a</a></p>',
+    '<table><thead><tr><th scope="col">a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>', '<table><tbody><tr><td rowspan="2">a</td><td colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr></tbody></table>',
+    '<p>a<br>b</p>', '<p><ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>', '<p><a href="#x">a</a></p><h2 id="x">b</h2>',
+  ]) expect(again(source).replace(/\n(?=<)/g, ''), source).toBe(source);
+});
+
+test('elements that go on for longer are outside', () => {
+  expect(plain(documentOf(paragraph([run('a', { italic: true }), run('b', { italic: true, bold: true }), run('c', { bold: true })])))).toBe('<p><em>a<strong>b</strong></em><strong>c</strong></p>');
+});
+
+test('only what is different from around is said', () => {
+  const text = writeFragment(documentOf(paragraph([run('a'), run('b', { color: { rgb: 'FF0000' } })]), paragraph('c', { align: 'center' })));
+  expect(text).toMatch(/a<span style="color:#ff0000">b<\/span>/);
+  expect(text.match(/text-align/g)).toHaveLength(1);
+});
+
+test('code and quotations stand in the items that they belong to', () => {
+  const source = '<ul><li><p>a</p><pre><code>x\ny</code></pre><p>b</p></li><li><p>c</p><blockquote><p>d</p></blockquote></li></ul><pre><code>z</code></pre>';
+  expect(again(source)).toBe(source);
+});
+
+test('text is escaped', () => {
+  expect(plain(documentOf(paragraph('<b> & "c"')))).toBe('<p>&lt;b&gt; &amp; "c"</p>');
+});
+
+test('a note is where it is called and at the end', () => {
+  const text = again('<p>a<sup><a href="#fn1" id="r1">1</a></sup></p><section class="footnotes"><ol><li id="fn1"><p>note</p></li></ol></section>');
+  expect(text).toMatch(/<p>a<sup><a [^>]*href="#footnote1"[^>]*role="doc-noteref"[^>]*>1<\/a><\/sup><\/p>/);
+  expect(text).toMatch(/<section [^>]*role="doc-endnotes"[^>]*><hr><ol><li id="footnote1">/);
+});
+
+test('looks go out and come back', async () => {
+  const props: ParagraphProps = { align: 'justify', indentStart: 20, indentFirst: -10, spaceBefore: 6, spaceAfter: 12, lineSpacing: { multiple: 1.5 }, borderTop: { style: 'double', width: 2.25, color: { rgb: '00FF00' }, space: 3 }, shading: { fill: { rgb: 'EEEEEE' } }, keepWithNext: true, pageBreakBefore: true };
+  const look = { bold: true, boldComplex: true, size: 15, sizeComplex: 15, font: { latin: 'Arial', other: 'Arial', complex: 'Arial', eastAsian: 'Arial' }, color: { rgb: '123456' }, underline: 'dotted', highlight: { rgb: 'FFFF00' }, spacing: 1.5, caps: 'small' } as Inline['props'];
+  const document = read(await write(documentOf(paragraph('first'), paragraph([run('a', look), run(' b')], props)))), [, second] = document.body.blocks.filter(isParagraph);
+  const { pageBreakBefore, ...rest } = second!.props;
+  expect(pageBreakBefore).toBe(true);
+  expect(rest).toMatchObject({ align: 'justify', indentStart: 20, indentFirst: -10, spaceAfter: 12, lineSpacing: { multiple: 1.5 }, borderTop: props.borderTop!, keepWithNext: true });
+  expect(second!.content[0]!.props).toMatchObject({ bold: true, size: 15, color: { rgb: '123456' }, underline: 'dotted', highlight: { rgb: 'FFFF00' }, spacing: 1.5, caps: 'small' });
+  expect(second!.content[1]!.props).toEqual({});
+});
+
+test('a border around several paragraphs is one box', () => {
+  const line = { style: 'single', width: 1, color: { rgb: '000000' }, space: 1 } as const, props: ParagraphProps = { borderTop: line, borderBottom: line, borderStart: line, borderEnd: line };
+  expect(writeFragment(documentOf(paragraph('a', props), paragraph('b', props), paragraph('c'))).match(/border/g)).toHaveLength(1);
+});
+
+test('tables keep their columns and lines', () => {
+  const source = '<table style="border-collapse:collapse;width:300pt"><colgroup><col style="width:100pt"><col style="width:200pt"></colgroup><tr><td style="border:1pt solid #ff0000;background:#eeeeee">a</td><td>b</td></tr></table>';
+  const table = read(writeFragment(read(source))).body.blocks[0] as unknown as Table, [one] = table.rows[0]!.cells;
+  expect(table.columns).toEqual([100, 200]);
+  expect(one!.props).toMatchObject({ borders: { top: { style: 'single', width: 1, color: { rgb: 'FF0000' } } }, shading: { fill: { rgb: 'EEEEEE' } } });
+});
+
+test('what cannot be written is told', async () => {
+  const messages: string[] = [];
+  await write({ ...documentOf(paragraph('a')), headers: { h: { blocks: [paragraph('top')] } } }, { onWarning: ({ message }) => messages.push(message) });
+  expect(messages.join()).toMatch(/[Hh]eaders/);
+});

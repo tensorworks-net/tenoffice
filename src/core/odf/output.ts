@@ -4,6 +4,7 @@
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
 import type { KeptPart, Media } from '../document/document.ts';
 import { serialize, writeXml, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { lockOdf } from '../package/unlock.ts';
 import { writeZip, type ZipFile } from '../package/zip.ts';
 import { writeFontFace } from './character.ts';
 import { OdfMediaWriter } from './media.ts';
@@ -154,7 +155,7 @@ export class OdfOutput {
     return xml('office:font-face-decls', null, [...this.#fonts.values()].map(({ name, attributes, children }) => writeFontFace(name, name, attributes, children)));
   }
 
-  write({ kind, meta, settings, scripts, styles = [], master = [], body }: OdfParts, kept: Readonly<Record<string, KeptPart>> = {}): Uint8Array<ArrayBuffer> {
+  async write({ kind, meta, settings, scripts, styles = [], master = [], body }: OdfParts, kept: Readonly<Record<string, KeptPart>> = {}, password?: string): Promise<Uint8Array<ArrayBuffer>> {
     const common = xml('office:styles', null, [...this.#definitions.values()], styles), version = { 'office:version': VERSION };
     const metadata = meta ?? xml('office:meta'), masters = xml('office:master-styles', null, master), inBody = xml('office:body', null, body);
     if (this.flat) {
@@ -174,21 +175,20 @@ export class OdfOutput {
     });
     const names = new Set(files.map(({ name }) => name));
     for (const [name, { type, data }] of Object.entries(kept)) if (!names.has(name) && !name.startsWith('office:') && name !== 'mimetype') files.push({ name, type, data });
-    return pack(MIME + kind, files, directories);
+    return writeZip(await lockOdf(pack(MIME + kind, files, directories), password));
   }
 }
 
-// The zip of a package: its type first, readable without unpacking, and the list of its files last.
-export function pack(type: string, files: readonly { readonly name: string; readonly type: string; readonly data: Uint8Array }[], directories: readonly { readonly path: string; readonly type: string }[] = []): Uint8Array<ArrayBuffer> {
+// All files of a package: its type first, readable without unpacking, and the list of its files last.
+export function pack(type: string, files: readonly { readonly name: string; readonly type: string; readonly data: Uint8Array }[], directories: readonly { readonly path: string; readonly type: string }[] = []): ZipFile[] {
   const entry = (path: string, media: string): XmlElement => xml('manifest:file-entry', { 'manifest:full-path': path, 'manifest:version': path === '/' ? VERSION : undefined, 'manifest:media-type': media });
   const manifest = xml('manifest:manifest', { 'manifest:version': VERSION },
     entry('/', type), directories.map(({ path, type: inner }) => entry(path, inner)), files.filter(({ name }) => !name.startsWith('META-INF/')).map(({ name, type: media }) => entry(name, media)));
-  const all: ZipFile[] = [
+  return [
     { name: 'mimetype', data: encode(type), store: true },
     ...files.filter(({ name }) => name !== 'META-INF/manifest.xml'),
     { name: 'META-INF/manifest.xml', data: encodeXml(manifest) },
   ];
-  return writeZip(all);
 }
 
 // Values of attributes may name prefixes too: formulas have 'of:', and links to scripts 'ooo:'.

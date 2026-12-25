@@ -4,6 +4,7 @@ import type { ChartFrame, DiagramFrame, Drawing, Frame, ObjectFrame, TableFrame 
 import { isExtended, readChart, writeChart } from '../../chart/chartml/part.ts';
 import { attribute, child, elements, isElement, parseXml, xml, type XmlElement } from '../../package/xml.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
+import { withTextColors } from './diagram-text.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
 import { leftover } from './extra.ts';
 import { readFill, readImageFill, writeImageFill } from './fill.ts';
@@ -118,7 +119,10 @@ function readDiagram(element: XmlElement, id: string, context: ReadContext): Pic
     : context.package.relationships(context.source).find(({ type, target }) => type === 'diagramDrawing' && lastNumber(target) === lastNumber(source ?? ''))?.target;
   const drawing = drawn === undefined ? undefined : tryXml(drawn, context);
   if (drawn !== undefined && drawing) parts['drawing'] = context.media.add(drawn);
-  const shapes = drawing && readDrawings(child(drawing, 'dsp:spTree'), { ...forPart(context, drawn!), ids: new ShapeIds(drawing, `${id}/`) });
+  const [layout, colors] = ['r:lo', 'r:cs'].map((name) => context.package.relationship(context.source, attribute(element, name))?.target)
+    .map((part) => (drawing && part !== undefined ? tryXml(part, context) : undefined));
+  const tree = child(drawing, 'dsp:spTree');
+  const shapes = drawing && readDrawings(tree && withTextColors(tree, { data, layout, colors }), { ...forPart(context, drawn!), ids: new ShapeIds(drawing, `${id}/`) });
   const inData = source === undefined ? context : forPart(context, source);
   const fill = readFill(child(data, 'dgm:bg'), inData), whole = readLook(child(data, 'dgm:whole'), inData);
   const background = defined<NonNullable<DiagramFrame['background']>>({ fill, line: whole.line, effects: whole.effects });

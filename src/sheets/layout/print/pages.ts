@@ -14,7 +14,7 @@ import { looksOf } from '../look.ts';
 import { paintNotes } from '../notes.ts';
 import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch, rangeOfPage } from './breaks.ts';
 import { commentPages } from './comments.ts';
-import { contentsOf } from './contents.ts';
+import { SheetContents } from './contents.ts';
 import { type HeaderFacts, type HeaderParts, layoutHeader, parseHeader } from './header-footer.ts';
 import { type PageSize, pageSize, printAreas, printTitles } from './setup.ts';
 
@@ -97,7 +97,7 @@ function planSheet(workbook: Workbook, index: number, environment: SheetEnvironm
   const { used } = sheet.grid;
   const [from, to] = chosen.length ? [Math.min(...chosen.map(({ top }) => top)), Math.max(...chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
   if (used) measureRows(workbook, index, geometry, from, to, environment);
-  const contents = chosen.length ? undefined : contentsOf(workbook, index, geometry, environment);
+  const contents = chosen.length ? undefined : new SheetContents(workbook, index, geometry, environment);
   const ranges = chosen.length ? chosen : contents?.range ? [contents.range] : [];
   const titles = printTitles(workbook, sheet), breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks }));
@@ -107,7 +107,7 @@ function planSheet(workbook: Workbook, index: number, environment: SheetEnvironm
   const inner = { width: Math.max(1, width - margins.left - margins.right), height: Math.max(1, height - margins.top - margins.bottom) };
   const isFitted = page.fitWidth !== undefined || page.fitHeight !== undefined;
   const roomAt = (scale: number) => ({ width: inner.width - heads.width * scale, height: inner.height - heads.height * scale });
-  const scale = isFitted ? fittingScale(areas, roomAt(1), page) : Math.min(4, Math.max(0.1, page.scale ?? 1));
+  const scale = isFitted ? fittingScale(areas, roomAt(1), page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
 
   const all = areas.flatMap((area) => pagesOfArea(area, roomAt(scale), scale, isFitted, page.order, contents));
   const plans = all.map((cells, i): Plan => ({

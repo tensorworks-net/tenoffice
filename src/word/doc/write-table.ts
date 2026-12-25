@@ -10,6 +10,8 @@ import { writePrl, writeProps } from './sprm.ts';
 import { writeBorder, writeBorder80, writeChange, writeShading } from './values.ts';
 import type { TextWriter } from './write-text.ts';
 
+// In a cell zeros say nothing, so this is how there is no line.
+const NO_LINE = Array<number>(8).fill(255);
 const MOST_CELLS = 63, USUAL_MARGIN = 5.4, TWIPS = 20;
 const SIDES = [['top', 1], ['start', 2], ['bottom', 4], ['end', 8], ['diagonalDown', 16], ['diagonalUp', 32]] as const;
 const MERGES = { continue: 1, start: 3 } as const, ALIGNS = { top: 0, center: 1, bottom: 2, justify: 0 } as const;
@@ -21,6 +23,7 @@ export function writeTable(writer: TextWriter, name: StoryName, table: Table, de
   for (const row of table.rows) {
     const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name], isInner = depth > 1;
     if (!cells.length) continue;
+    if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
     for (const { content } of cells) writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }));
     const { inserted, deleted } = row.props;
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
@@ -47,14 +50,14 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
     cellBytes.u16(((TEXT_FLOWS.write(direction) ?? 0) << 2) | ((merge ? MERGES[merge] : 0) << 5) | (ALIGNS[verticalAlign] << 7) | (unit! << 9)
       | (cell.fitText ? FIT_TEXT : 0) | (cell.noWrap ? NO_WRAP : 0) | (cell.hideMark ? HIDE_MARK : 0)).bytes(width);
     // Nothing: as the table has it. None at all is another thing.
-    for (const [side] of SIDES.slice(0, 4)) cellBytes.bytes(!borders?.[side] ? [0, 0, 0, 0] : borders[side].style === 'none' ? [255, 255, 255, 255] : writeBorder80(borders[side], context));
+    for (const [side] of SIDES.slice(0, 4)) cellBytes.bytes(!borders?.[side] ? [0, 0, 0, 0] : borders[side].style === 'none' ? NO_LINE.slice(4) : writeBorder80(borders[side], context));
   }
   writePrl(to, 0xd608, cellBytes.take());
 
   cells.forEach(({ props: cell }, i) => {
     for (const [side, bit] of SIDES) {
       const line = cell.borders?.[side as keyof TableBorders];
-      if (line) writePrl(to, 0xd62f, [i, i + 1, bit, ...writeBorder(line, context)]);
+      if (line) writePrl(to, 0xd62f, [i, i + 1, bit, ...(line.style === 'none' ? NO_LINE : writeBorder(line, context))]);
     }
     writeMargins(to, 0xd632, i, cell.margins);
   });

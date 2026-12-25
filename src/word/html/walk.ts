@@ -192,7 +192,7 @@ export class PageWalker {
     this.#children(element, next);
     flow.around = next.around;
     // An item of a list has its number even if there is nothing else.
-    flow.end(name === 'li' && !next.around.item!.used);
+    flow.end(name === 'li' && next.around.item?.used === false);
     if (!isRoot) this.#space(styled, state, from, isWord);
     flow.around = state.around;
   }
@@ -206,14 +206,14 @@ export class PageWalker {
   }
 
   // The style that its paragraphs have: '' for the usual one, undefined if this element has no say in it.
-  #styleOf(styled: Styled, { isQuote, around: { item } }: State): string | undefined {
+  #styleOf(styled: Styled, { isQuote }: State): string | undefined {
     const { element: { name }, own } = styled, word = this.named.word(styled);
     if (word !== undefined && this.named.styles[word]?.type === 'paragraph') return word === 'Normal' ? '' : word;
     if (/^h[1-6]$/.test(name)) return this.named.use(`Heading${name[1]}`);
     if (PREFORMATTED.has(name)) return this.named.use('HTMLPreformatted');
     if (name === 'blockquote') return this.named.use('BlockText');
     if (name === 'caption' || name === 'figcaption') return this.named.use('Caption');
-    if (name === 'p') return isQuote && !item ? this.named.use('BlockText') : marginOf(own, 'top') !== undefined && marginOf(own, 'bottom') !== undefined ? '' : this.named.use('NormalWeb');
+    if (name === 'p') return isQuote ? this.named.use('BlockText') : marginOf(own, 'top') !== undefined && marginOf(own, 'bottom') !== undefined ? '' : this.named.use('NormalWeb');
     return name === 'li' || name === 'dt' || name === 'dd' || name === 'td' || name === 'th' ? '' : undefined;
   }
 
@@ -269,7 +269,7 @@ export class PageWalker {
     const character = this.#character({ ...styled, own: withoutBox(own) }, state.character);
     let countdown = 'reversed' in numbers ? Number.parseInt(numbers.start ?? '', 10) || items.length : undefined;
     for (const node of element.children) {
-      const inner: State = { ...state, styled, character, list, around: { ...state.around, props: plain } };
+      const inner: State = { ...state, styled, character, list, isQuote: false, around: { ...state.around, props: plain } };
       if (typeof node === 'string' || !('name' in node) || node.name !== 'li') { this.#node(node, inner); continue; }
       const item = this.styles.of(node, styled), value = Number.parseInt(node.attributes.value ?? '', 10), number = Number.isNaN(value) ? countdown : value;
       if (item.own.display === 'none' || 'hidden' in node.attributes) continue;

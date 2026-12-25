@@ -38,6 +38,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Text: ExtTextOut in both widths, PolyTextOut, SmallTextOut; alignment, current position, escapement, spacing for each character,
   characters that rise (ETO_PDY), opaque and clipped rectangles, justification, underline and strikeout, right to left, symbol fonts
 - [~] Text by the numbers of its glyphs: right for ASCII in fonts made like Microsoft's, a replacement character for others
+- [~] Text with both directions in one record goes from left to right
 - [~] Text turned glyph by glyph (orientation other than escapement) and vertical `@` fonts are drawn as lines of ordinary text
 - [x] BitBlt, StretchBlt, MaskBlt, PlgBlt, StretchDIBits, SetDIBitsToDevice in bands, AlphaBlend, TransparentBlt
 - [~] Raster operations are exact among pictures on the same place, and as if on white where they meet anything else
@@ -45,7 +46,8 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [~] Pen modes (ROP2): the color they give on white
 - [x] GradientFill: rectangles and triangles
 - [x] Palettes: create, select, set entries
-- [-] SetPixel is drawn, ExtFloodFill is not: it would need to know what is there already
+- [x] SetPixel
+- [-] ExtFloodFill: it would need to know what is there already
 - [ ] SetLayout (mirrored devices)
 - [-] Color profiles, color adjustment, OpenGL records, escapes, printer data
 
@@ -93,6 +95,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [-] EPS without a preview: that would take a PostScript interpreter
 - [-] JPEG XR: nothing is shown. Office always keeps a PNG or JPEG of the same picture
 - [-] HEIF and AVIF are passed on: some browsers show them
+- [ ] StarView metafiles (`.svm`), the previews of objects in old OpenDocument files: nothing is shown
 
 ## PICT
 
@@ -113,5 +116,6 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 ## Bounds
 
 - [x] No picture larger than 2^26 pixels, 2^28 for all in a metafile, nor much larger than its data can fill
+- [x] What short records can use again and again (paths, regions, text, metafiles inside) is drawn up to a million commands more than the
+  file has bytes
 - [x] A damaged record is left out, the rest is drawn
-- [ ] StarView metafiles (`.svm`), the previews of objects in old OpenDocument files

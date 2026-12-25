@@ -1,23 +1,23 @@
 // What was copied, for other programs: as pictures of it, and as a page with its texts, tables and pictures, which can be
 // edited where they are pasted.
-import { toBase64 } from '../../core/base64.ts';
-import { resolveColor, toHex, type Color } from '../../core/color.ts';
-import type { Drawing, DrawingTableCell, Fill, TableFrame } from '../../core/drawing/model.ts';
-import { html, writeHtml } from '../../core/html/write.ts';
-import { encodePng } from '../../core/image/png.ts';
-import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
-import { sceneBounds } from '../../core/paint/bounds.ts';
-import { paintScene, type Context, type PaintOptions } from '../../core/paint/canvas.ts';
-import type { Page } from '../../core/paint/scene.ts';
-import { toSvg, type SvgOptions } from '../../core/paint/svg.ts';
-import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { isEmptyPlaceholder, paintShapes, paintSlide, type SlideEnvironment } from '../layout/index.ts';
-import { resolveDrawing, sheetOf, type Sheet } from '../resolve/index.ts';
-import type { Presentation, Slide } from '../model.ts';
-import type { Clip } from './clip.ts';
-import { TEXT } from './context.ts';
-import { isEdge, isTitle } from './placeholders.ts';
+import { toBase64 } from '../../../core/base64.ts';
+import { resolveColor, toHex, type Color } from '../../../core/color.ts';
+import type { Drawing, DrawingTableCell, Fill, TableFrame } from '../../../core/drawing/model.ts';
+import { html, writeHtml } from '../../../core/html/write.ts';
+import { encodePng } from '../../../core/image/png.ts';
+import type { XmlElement, XmlNode } from '../../../core/package/xml.ts';
+import { sceneBounds } from '../../../core/paint/bounds.ts';
+import { paintScene, type Context, type PaintOptions } from '../../../core/paint/canvas.ts';
+import type { Page } from '../../../core/paint/scene.ts';
+import { toSvg, type SvgOptions } from '../../../core/paint/svg.ts';
+import type { CharacterProps, ParagraphProps } from '../../../core/text/properties.ts';
+import { isParagraph, type Paragraph, type RichText } from '../../../core/text/text.ts';
+import { isEmptyPlaceholder, paintShapes, paintSlide, type SlideEnvironment } from '../../layout/index.ts';
+import { resolveDrawing, sheetOf, type Sheet } from '../../resolve/index.ts';
+import type { Presentation, Slide } from '../../model.ts';
+import type { Clip } from '../clip.ts';
+import { TEXT } from '../context.ts';
+import { isEdge, isTitle } from '../placeholders.ts';
 
 // ---- pictures ----
 

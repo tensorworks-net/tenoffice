@@ -51,7 +51,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Pivot table styles: 84 built-in ones, custom ones; headings, subheadings, subtotals, grand totals, stripes, filters above
 - [~] Pivot tables whose definition is missing or damaged have only a heading and a body
 - [x] Built-in cell styles come from the file; the usual style lies under tables, the cell's own format over them
-- [x] Checkboxes in cells. The readers do not set `checkbox` yet
+- [~] Checkboxes in cells: painted and found under the pointer, but no reader sets `checkbox` yet
 - [ ] Pictures in cells (`IMAGE()`, "Place in Cell"), data types with icons: `#VALUE!` or the text
 
 ## Conditional formats (`conditions/`)
@@ -88,6 +88,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] The parts of a range in each pane, with the edges that can be seen
 - [x] Ctrl+arrow, the region around a cell, the last cell, Tab and Enter in a selection, ranges grown to whole merged cells
 - [x] Tooltips of links, filters and drawings; sizes while a heading is dragged
+- [x] A sheet that is a chart (`chart-sheet.ts`): in the shape of its page, as large as the window or at a zoom, and what is at a point of it
 
 ## On paper (`print/`)
 
@@ -99,4 +100,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Notes at the end of the sheet, or where they show
 - [x] Sheets that are charts; links in PDF
 - [-] Dialog and macro sheets are not printed
-- [x] Without a print area: up to the last cell that shows something, also what text and drawings reach. Pages without anything are left out
+- [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
+  without anything are left out, without painting them: one cell at the end of the sheet costs nothing
+- [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of
+  thousands of wrapped cells come without the heights of their rows: 67,000 took 18 s, nearly all of it for long web addresses

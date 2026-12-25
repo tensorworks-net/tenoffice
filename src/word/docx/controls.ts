@@ -1,6 +1,7 @@
 // Content controls: w:sdtPr (§17.5.2) with Microsoft's additions (w14, w15), and the properties of custom XML and smart tags.
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ControlStart, ControlSymbol } from '../model.ts';
+import { fill, fullDate, store } from './bindings.ts';
 import { readCharacter, writeCharacter } from './character.ts';
 import { flag, isOn, property, readProps, text, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
@@ -49,7 +50,7 @@ const date: Codec<Control> = {
       ...(when && { value: when }), ...(format !== undefined && { format }), ...(language && { language }), ...(calendar && { calendar }), ...(stored && stored !== 'dateTime' && { stored }),
     };
   },
-  write: ({ kind, date: { value: when, format, language, calendar, stored } = {} }, name) => (kind === 'date' ? xml(name, { 'w:fullDate': when },
+  write: ({ kind, date: { value: when, format, language, calendar, stored } = {} }, name) => (kind === 'date' ? xml(name, { 'w:fullDate': when && fullDate(when) },
     format !== undefined && xml('w:dateFormat', { 'w:val': format }), language && xml('w:lid', { 'w:val': language }),
     xml('w:storeMappedDataAs', { 'w:val': stored ?? 'dateTime' }), calendar && xml('w:calendar', { 'w:val': calendar })) : undefined),
 };
@@ -127,8 +128,13 @@ const CONTROL: Codecs<Control> = {
 const CONTAINERS: Readonly<Record<string, 'customXml' | 'smartTag'>> = { 'w:customXml': 'customXml', 'w:smartTag': 'smartTag' };
 export const isControl = (name: string): boolean => name === 'w:sdt' || name in CONTAINERS;
 
-// w:sdt, w:customXml or w:smartTag, whose content is for the caller to read.
-export function readControl(element: XmlElement, context: ReadContext): Control {
+// w:sdt, w:customXml or w:smartTag, and its content, which is for the caller to read.
+export function readControl(element: XmlElement, context: ReadContext): { readonly control: Control; readonly content: XmlElement | undefined } {
+  if (element.name !== 'w:sdt') return { control: readProperties(element, context), content: element };
+  return fill(readProperties(element, context), child(element, 'w:sdtContent'), child(child(element, 'w:sdtPr'), 'w:rPr'), context.stores);
+}
+
+function readProperties(element: XmlElement, context: ReadContext): Control {
   const kind = CONTAINERS[element.name];
   if (kind) {
     const { 'w:element': name = '', 'w:uri': uri } = element.attributes;
@@ -146,6 +152,7 @@ export function writeControl(control: Control, content: readonly XmlElement[], c
     const name = `w:${kind}`, props = extra ? restoreRaw(extra, context) : [];
     return xml(name, { 'w:uri': element?.uri, 'w:element': element?.name ?? 'tag' }, props.length > 0 && xml(`${name}Pr`, null, props), content);
   }
+  store(control, content, context.stores);
   return xml('w:sdt', null, xml('w:sdtPr', null, writeChildren(control, CONTROL, context)), xml('w:sdtContent', null, content));
 }
 

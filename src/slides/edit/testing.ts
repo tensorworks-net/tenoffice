@@ -13,6 +13,8 @@ import type { TextSelection } from '../../core/text/edit/index.ts';
 import { paragraph, richText, run, textLength, type RichText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide } from '../model.ts';
+import { fitting, type SlideEnvironment } from '../layout/index.ts';
+import { pasteHtml, pasteHtmlIntoText } from './clipboard/index.ts';
 import * as slides from './index.ts';
 
 // ---- presentations ----
@@ -261,8 +263,8 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
 
   // Animations and comments
   addAnimation: onDrawings((document, selection, roll) => slides.addAnimation(document, selection, { name: pick(roll, ['fade', 'fly', 'wipe']), trigger: pick(roll, ['click', 'with', 'after']), paragraphs: roll(2) === 0 })),
-  clickedAnimation: onDrawings((document, selection) => (selection.drawings.length > 1 ? slides.addAnimation(document, { drawings: selection.drawings.slice(1) }, { name: 'zoom', clicked: selection.drawings[0]! }) : { ops: [], selection })),
-  paintAnimations: onDrawings((document, selection) => slides.paintAnimations(document, selection.drawings[0]!, { drawings: selection.drawings.slice(1) })),
+  clickedAnimation: onDrawings((document, { drawings: [clicked, ...drawings] }) => (drawings.length ? slides.addAnimation(document, { drawings }, { name: 'zoom', clicked: clicked! }) : undefined)),
+  paintAnimations: onDrawings((document, { drawings: [from, ...drawings] }) => from && slides.paintAnimations(document, from, { drawings })),
   removeAnimations: onAnimations((document, at) => slides.removeAnimations(document, at)),
   moveAnimations: onAnimations((document, at, roll) => slides.moveAnimations(document, at, roll(5))),
   setAnimations: onAnimations((document, at, roll) => slides.setAnimations(document, at, pick(roll, [{ duration: 1 + roll(3) }, { delay: roll(3) }, { trigger: 'after' }]))),
@@ -281,16 +283,16 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
     return clip && slides.pasteDrawings(document, listFor(document, roll), clip, { formatting: pick(roll, ['source', 'destination']) });
   },
   applyDesign: (document, roll) => slides.applyDesign(document, slideChoice(document, roll), OTHER),
-  pasteHtml: (document, roll) => slides.pasteHtml(document, ['slides', roll(document.slides.length), 'shapes'], pick(roll, HTML), roll(2) ? { looks: true } : {}),
+  pasteHtml: (document, roll) => pasteHtml(document, ['slides', roll(document.slides.length), 'shapes'], pick(roll, HTML), roll(2) ? { looks: true } : {}),
   pasteText: (document, roll) => slides.pasteText(document, listFor(document, roll), pick(roll, WORDS), { at: [roll(500), roll(500)] }),
   pastePicture: (document, roll) => slides.pastePicture(document, listFor(document, roll), { type: 'image/png', data: PNG(roll(3)) }),
   copyText: onText((document, at, roll) => slides.pasteIntoText(document, at, { fragment: slides.copyText(document, textAt(document, roll) ?? at, roll(2) === 0) })),
-  pasteIntoText: onText((document, at, roll) => slides.pasteIntoText(document, at, { html: pick(roll, HTML) })),
+  pasteIntoText: onText((document, at, roll) => pasteHtmlIntoText(document, at, pick(roll, HTML))),
 };
 
-export function randomEdit(document: Presentation, roll: Dice, environment?: slides.SlideEnvironment): { readonly name: string; readonly edit: Edit<unknown> } | undefined {
+export function randomEdit(document: Presentation, roll: Dice, environment?: SlideEnvironment): { readonly name: string; readonly edit: Edit<unknown> } | undefined {
   const name = pick(roll, Object.keys(COMMANDS));
   if (!document.slides.length) return { name: 'addSlide', edit: slides.addSlide(document, slides.selectSlides()) };
   const edit = COMMANDS[name]!(document, roll, environment?.presets);
-  return edit && { name, edit: slides.settled(document, edit, environment) };
+  return edit && { name, edit: slides.settled(document, edit, environment && fitting(environment)) };
 }

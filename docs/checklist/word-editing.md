@@ -75,8 +75,8 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] A copy is a small document with the styles, lists, pictures and comments that it needs, as JSON of our own
 - [x] Paste: keep the look, use the styles here, merge, text only; ids, bookmarks' names, lists and styles remapped
 - [x] Cells into cells, with rows and columns added
-- [x] In: our own, HTML of Word, Google Docs, spreadsheets and web pages (`word/html`), RTF, plain text (`pasteFrom`)
-- [~] Out: our own and plain text, cells with tabs between them (`toClipboard`). No HTML yet: `word/html` does not write
+- [x] In: our own, HTML of Word, Google Docs, spreadsheets and web pages (`word/html`), RTF, plain text (`fromClipboard`, then `paste`)
+- [x] Out: our own, HTML, plain text, cells with tabs between them (`clipboardWriter`)
 - [ ] Pictures that HTML only links to, as Word's does to files of its own
 - [ ] Rows pasted as new rows between others
 

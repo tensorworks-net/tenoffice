@@ -50,7 +50,7 @@ function leftoverOf(root: XmlElement, columns: readonly XmlElement[]): XmlElemen
     const left = leftover(column, { attributes: [...attributesOf(COLUMN), ...Object.values(FORMATS), 'id'], children: { 'x:calculatedColumnFormula': true, 'x:totalsRowFormula': true } });
     if (!left && isCounted) return [];
     const { id = '', name = '' } = column.attributes; // a query refers to its columns by their ids
-    return [{ name: column.name, attributes: { name, ...(!isCounted && { id }), ...left?.attributes }, children: left?.children ?? [] }];
+    return [{ name: column.name, attributes: { name: escape(unescape(name)), ...(!isCounted && { id }), ...left?.attributes }, children: left?.children ?? [] }];
   });
   if (!ofColumns.length) return rest;
   return { name: root.name, attributes: rest?.attributes ?? {}, children: [...(rest?.children ?? []), xml('x:tableColumns', null, ofColumns)] };
@@ -62,7 +62,7 @@ export function writeTable(table: SheetTable, id: number, differential: (format:
   const used = new Set(keptColumns.map((column) => Number(attribute(column, 'id'))));
   let free = 0;
   const columns = table.columns.map((column) => {
-    const { name, formula, totalsFormula, formats = {} } = column, rest = keptColumns.find((one) => attribute(one, 'name') === escape(name));
+    const { name, formula, totalsFormula, formats = {} } = column, rest = keptColumns.find((one) => unescape(attribute(one, 'name') ?? '') === name);
     if (rest?.attributes['id'] === undefined) do free++; while (used.has(free));
     const numbers = Object.entries(FORMATS).map(([part, attributeName]) => { const format = formats[part as keyof typeof FORMATS]; return [attributeName, format && differential(format)]; });
     const element = xml('x:tableColumn', { id: rest?.attributes['id'] ?? free, ...writeFields(column, COLUMN), ...Object.fromEntries(numbers) },

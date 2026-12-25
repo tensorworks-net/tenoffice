@@ -82,6 +82,7 @@ test('gives categories bands, or puts the first and last at the ends', () => {
   expect([between.at(0), between.at(3), between.band]).toEqual([0.125, 0.875, 0.25]);
   expect([on.at(0), on.at(4)]).toEqual([0, 1]);
   expect(categoryScale(axis(), { count: 7, between: true, every: 3 }).ticks).toEqual([0, 3, 6]);
+  expect([between.minorTicks, on.minorTicks]).toEqual([[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5], [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]]);
 });
 
 test("knows Excel's days", () => {

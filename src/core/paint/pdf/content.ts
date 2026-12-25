@@ -165,7 +165,7 @@ export class Content {
     if (!fill && !stroke) return text.show(this, 3);
     const bounds = itemBounds(item);
     if (text.isPicture && this.#shared.createCanvas) {
-      this.#picture([item], bounds, state);
+      this.#picture(item, item, bounds, state);
       return text.show(this, 3);
     }
     if (stroke) this.#stroke(stroke);
@@ -183,7 +183,7 @@ export class Content {
     const image = this.#shared.images.get(item.image);
     const { bounds, crop = { x: 0, y: 0, width: 1, height: 1 }, filters = [] } = item;
     if (!image || !(crop.width > 0 && crop.height > 0)) return;
-    if (image.scene && filters.length) return this.#picture([item], bounds, state);
+    if (image.scene && filters.length) return this.#picture(item, item, bounds, state);
     const opacity = state.opacity * (item.opacity ?? 1), asOne = opacity < 1 ? IDENTITY : undefined;
     const ref = this.#once(`image ${item.image} ${image.scene ? !asOne : JSON.stringify(filters)}`, () => (image.scene
       ? this.#form(image.scene, { x: 0, y: 0, width: image.width, height: image.height }, asOne)
@@ -202,14 +202,15 @@ export class Content {
     this.add(`${numbers(...matrix)} cm ${this.resource('X', object)} Do`);
   }
 
-  // What PDF has no way to draw, as pixels.
-  #picture(items: Scene, bounds: Rect, { opacity, visible = bounds }: State, onlyBehind = false): void {
-    const picture = pictureOf(this.#shared, items, intersection(bounds, visible), onlyBehind);
-    if (!picture) return;
-    const { x, y, width, height } = picture.bounds;
+  // What PDF has no way to draw, as pixels. `source` is what it is a picture of: what several pages have is drawn once.
+  #picture(source: Item, item: Item, bounds: Rect, { opacity, visible = bounds }: State, onlyBehind = false): void {
+    const seen = intersection(bounds, visible), area = inflate(seen, 1), { x, y, width, height } = area;
+    if (!(seen.width > 0 && seen.height > 0)) return;
+    const ref = this.#once(`picture ${idOf(source)} ${numbers(x, y, width, height)}`, () => pictureOf(this.#shared, [item], area, onlyBehind));
+    if (!ref) return;
     this.#within(() => {
       this.#opacity(opacity);
-      this.#place(picture.ref, [width, 0, 0, -height, x, y + height]);
+      this.#place(ref, [width, 0, 0, -height, x, y + height]);
     });
   }
 
@@ -232,7 +233,7 @@ export class Content {
       const isPicture = createCanvas && !state.unseen && behind.length < effects.length;
       if (createCanvas && effects.length && !state.unseen) {
         this.#mark(isPicture ? element : undefined);
-        this.#picture([whole], itemBounds(whole), inner, !isPicture);
+        this.#picture(group, whole, itemBounds(whole), inner, !isPicture);
       }
       if (isPicture) return this.draw(items, { ...inner, unseen: true });
       const bounds = contentBounds(group);

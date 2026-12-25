@@ -47,12 +47,12 @@ export const isIdle = ({ keep, flip }: RasterOperation): boolean => keep.every((
 export function compose(first: RasterOperation, second: RasterOperation): RasterOperation {
   const width = Math.max(first.width, second.width), height = Math.max(first.height, second.height);
   checkSize(width, height);
-  const a = resize(first, width, height), b = resize(second, width, height);
+  const a = resize(first, width, height), one = second.keep.length === 1, b = one ? second : resize(second, width, height), each = one ? 0 : 1;
   return {
     width,
     height,
-    keep: a.keep.map((keep, at) => keep & b.keep[at]!),
-    flip: a.flip.map((flip, at) => (flip & b.keep[at]!) ^ b.flip[at]!),
+    keep: a.keep.map((keep, at) => keep & b.keep[at * each]!),
+    flip: a.flip.map((flip, at) => (flip & b.keep[at * each]!) ^ b.flip[at * each]!),
   };
 }
 

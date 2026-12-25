@@ -21,6 +21,7 @@ import { PictReader } from './vml.ts';
 // What the text of one part shares with that of the others.
 export interface Shared {
   readonly comments: ReadonlySet<string>;                          // the ids there are
+  readonly commentSides: Set<string>;                              // starts and ends that have been met
   readonly note: (type: Note['type'], id: string) => RichText | undefined;
   readonly count: { next: number };                                // for the ids of bookmarks and the like
   readonly bookmarks: Set<string>;                                 // names that are taken
@@ -181,13 +182,21 @@ export class TextReader {
 
   commentStart(element: XmlElement): void {
     const id = element.attributes['w:id'] ?? '';
-    if (this.shared.comments.has(id) && this.outline.ends.has(`w:commentRangeEnd ${id}`)) this.flow.marker({ type: 'commentStart', id } as WordEmbed);
+    if (this.outline.ends.has(`w:commentRangeEnd ${id}`) && this.#isFirst(`start ${id}`)) this.flow.marker({ type: 'commentStart', id } as WordEmbed);
   }
   // The mark that refers to the comment is right after its end, or stands alone.
   commentEnd(element: XmlElement, props?: CharacterProps): void {
     const id = element.attributes['w:id'] ?? '', reference = this.outline.references.get(id);
-    if (!this.shared.comments.has(id) || (props && this.outline.ends.has(`w:commentRangeEnd ${id}`))) return;
+    if ((props && this.outline.ends.has(`w:commentRangeEnd ${id}`)) || !this.#isFirst(`end ${id}`)) return;
     this.flow.marker({ type: 'commentEnd', id } as WordEmbed, props ?? (reference ? childProps(reference, this.context) : NONE));
+  }
+
+  // Whether the comment is one, and this has not been met before.
+  #isFirst(side: string): boolean {
+    const { comments, commentSides: known } = this.shared;
+    if (known.has(side) || !comments.has(side.slice(side.indexOf(' ') + 1))) return false;
+    known.add(side);
+    return true;
   }
 
   // ---- fields ----
@@ -270,8 +279,8 @@ const BLOCKS: Handlers = {
     if (table) reader.flow.block(table);
     for (const { embed, props } of waiting) reader.flow.marker(embed!, props);
   },
-  'w:sdt': (reader, element) => blockControl(reader, element, child(element, 'w:sdtContent')),
-  'w:customXml': (reader, element) => blockControl(reader, element, element),
+  'w:sdt': blockControl,
+  'w:customXml': blockControl,
   'w:altChunk': (reader, element) => reader.flow.block({ type: 'raw', xml: keepRaw(element, reader.context) } as WordEmbed),
   'mc:AlternateContent': (reader, element) => reader.blocks(chooseContent(element).content),
   'm:oMathPara': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMathPara']!(reader, element, NONE)); },
@@ -289,8 +298,9 @@ function paragraphOf(reader: TextReader, read: () => void): void {
   reader.flow.end(NONE as ParagraphProps);
 }
 
-function blockControl(reader: TextReader, element: XmlElement, content: XmlElement | undefined): void {
-  reader.flow.block(readControl(element, reader.context));
+function blockControl(reader: TextReader, element: XmlElement): void {
+  const { control, content } = readControl(element, reader.context);
+  reader.flow.block(control);
   // There is always a paragraph to write in.
   if (elements(content).next().done) reader.flow.end(NONE);
   else reader.blocks(content);
@@ -310,9 +320,9 @@ const INLINES: Handlers = {
     if (data) reader.context.warn?.({ message: 'The data of a simple field is left out', where: reader.context.source });
     reader.field(element.attributes['w:instr'] ?? '', props, element.attributes, () => reader.inlines(element));
   },
-  'w:sdt': (reader, element) => inlineControl(reader, element, child(element, 'w:sdtContent')),
-  'w:customXml': (reader, element) => inlineControl(reader, element, element),
-  'w:smartTag': (reader, element) => inlineControl(reader, element, element),
+  'w:sdt': inlineControl,
+  'w:customXml': inlineControl,
+  'w:smartTag': inlineControl,
   'w:ins': tracked((reader, element) => reader.inlines(element)),
   'w:del': tracked((reader, element) => reader.inlines(element)),
   'w:moveFrom': tracked((reader, element) => reader.inlines(element)),
@@ -337,8 +347,9 @@ function tracked(read: (reader: TextReader, element: XmlElement) => void): Handl
   return (reader, element) => reader.inside({ [revisionKind(element.name)!]: readRevision(element) }, () => read(reader, element));
 }
 
-function inlineControl(reader: TextReader, element: XmlElement, content: XmlElement | undefined): void {
-  reader.flow.marker(readControl(element, reader.context));
+function inlineControl(reader: TextReader, element: XmlElement): void {
+  const { control, content } = readControl(element, reader.context);
+  reader.flow.marker(control);
   reader.inlines(content);
   reader.flow.marker({ type: 'controlEnd' } as WordEmbed);
 }

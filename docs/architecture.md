@@ -130,11 +130,13 @@ of one text alone, such as that of a spreadsheet's cell, the document is the tex
   nested. Deleting never leaves half of a pair.
 
 **Tracked changes** (Word) are not the commands' concern. `tracked(document, selection, edit, revision)` turns what any
-command came to into the same with deletions marked and insertions signed.
+command came to into the same with deletions marked and insertions signed. A command that only says the same in another form,
+such as text into a table, has `untracked` in its edit, and is done as it is.
 
 **What people's combined edits leave behind** can be odd: a row that lacks a cell, a field without its end. Layouts and writers
 take it as it is, and `repair(document)` gives operations that put it right. They depend on the document alone, so everyone would do the
-same, and nearly all of them delete or set something, which does no harm if two people do it at once.
+same, and nearly all of them delete or set something, which does no harm if two people do it at once. What is read
+from a file is repaired before it is edited, and `applyAll(document, repair(document))` is what every editor of it begins with.
 
 ## Collaboration
 

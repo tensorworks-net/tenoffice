@@ -1,7 +1,7 @@
 // The footnotes at the bottom of a column. A line and the notes it refers to have to be on the same page, so before a
 // line goes in, its notes ask here for room. The last of them may be broken and go on on the next page.
 import type { Note } from '../model.ts';
-import type { Context } from './context.ts';
+import type { Context, Vertical } from './context.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { PageFacts } from './format.ts';
 import type { Cursor, NoteFragment, NotePlace, NoteRest, StoryFragment } from './types.ts';
@@ -24,14 +24,16 @@ export class NoteArea {
   readonly #room: number;                  // the height of the column, which text and notes share
   readonly #pieces: Piece[] = [];
   readonly #continued: boolean;
+  readonly #vertical: Vertical;
   #height = 0;                             // of the line above, the notes and the notice below
 
-  constructor(context: Context, facts: PageFacts, width: number, room: number, rests: readonly NoteRest[]) {
+  constructor(context: Context, facts: PageFacts, width: number, room: number, rests: readonly NoteRest[], vertical?: Vertical) {
     this.#context = context;
     this.#facts = facts;
     this.#width = width;
     this.#room = room;
     this.#continued = rests.length > 0;
+    this.#vertical = vertical;
     // What is left of the notes of the page before comes first. A line of text has to remain possible.
     for (const { note, place, from } of rests) this.#add({ note, place }, from, room - this.#height - this.#separator.height - 12, true);
   }
@@ -66,8 +68,8 @@ export class NoteArea {
 
   #add(reference: NoteReference, from: Cursor | undefined, height: number, forced: boolean): boolean {
     const story = this.#context.source.note(reference.note, this.#facts.noteNumber(reference.note));
-    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width, height: room, spaceAbove: true, ...(!from && { occupied: true }) }, story, from);
-    let flowed = from ? lay(Infinity) : this.#context.cell(story, this.#width, this.#facts);
+    const lay = (room: number): Flowed => layStory({ context: this.#context, facts: this.#facts, x: 0, y: 0, width: this.#width, height: room, spaceAbove: true, ...(!from && { occupied: true }), ...(this.#vertical && { vertical: this.#vertical }) }, story, from);
+    let flowed = from ? lay(Infinity) : this.#context.cell(story, this.#width, this.#facts, this.#vertical);
     if (flowed.bottom > height + 0.05) {
       const first = firstLineHeight(flowed);
       if (first > height + 0.05 && !forced) return false;

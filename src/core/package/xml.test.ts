@@ -15,6 +15,8 @@ test('an unknown namespace stays declared, and never passes for a known one', ()
   const root = parseXml('<w:p xmlns:w="urn:other"><q:r xmlns:q="urn:q"/></w:p>');
   expect(root.name).toBe('w_:p');
   expect(serialize(root)).toBe('<w_:p xmlns:w_="urn:other"><q:r xmlns:q="urn:q"/></w_:p>');
+  const none = '<a xmlns="urn:a"><b xmlns=""/></a>';
+  expect(serialize(parseXml(none))).toBe(none);
   expect(parseXml(serialize(root))).toEqual(root);
 });
 
@@ -88,6 +90,11 @@ test('building and writing', () => {
   expect(child(back, 'x:c')?.attributes['r:id']).toBe('a"<b');
   expect(child(back, 'x14:q')?.attributes['a14:z']).toBe('1');
   expect(textContent(child(back, 'x:c'))).toBe('x & y\r');
+});
+
+test('prefixes that nothing is known of are declared, for the text has to be well-formed', () => {
+  expect(writeXml(xml('a', { 'ex:one': 1 }), { declaration: false })).toBe('<a xmlns:ex="urn:unknown:ex" ex:one="1"/>');
+  expect(writeXml(xml('a', null, { raw: '<b xmlns:ex="urn:ex" ex:one="1"/> not: this' }), { declaration: false })).toBe('<a><b xmlns:ex="urn:ex" ex:one="1"/> not: this</a>');
 });
 
 test('characters XML cannot hold are dropped, surrogate pairs are kept', () => {

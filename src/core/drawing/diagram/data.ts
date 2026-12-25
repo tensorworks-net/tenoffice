@@ -67,6 +67,8 @@ const TYPES: Readonly<Record<string, (point: Point) => boolean>> = {
   doc: ({ type }) => type === 'doc', parTrans: ({ type }) => type === 'parTrans', sibTrans: ({ type }) => type === 'sibTrans', pres: ({ type }) => type === 'pres',
 };
 
+export const isType = (point: Point, wanted: string): boolean => (TYPES[wanted] ?? TYPES['all']!)(point);
+
 function* below({ children }: Point): Generator<Point> {
   for (const point of children) { yield point; yield* below(point); }
 }
@@ -86,10 +88,10 @@ const AXES: Readonly<Record<string, (point: Point) => readonly Point[]>> = {
 export function select(from: Point, { axis = 'none', ptType = 'all', cnt = '0', st = '1', step = '1', hideLastTrans = '1' }: Readonly<Record<string, string>>): Point[] {
   const [axes, types, counts, starts, steps, hides] = [axis, ptType, cnt, st, step, hideLastTrans].map((list) => list.trim().split(/\s+/)) as [string[], string[], string[], string[], string[], string[]];
   return axes.reduce<Point[]>((points, name, i) => {
-    const isWanted = TYPES[types[i] ?? 'all'] ?? TYPES['all']!, hides_ = !['0', 'false'].includes(hides[i] ?? hides[0]!);
+    const wanted = types[i] ?? 'all', hidesLast = !['0', 'false'].includes(hides[i] ?? hides[0]!);
     const start = Number(starts[i] ?? 1), count = Number(counts[i] ?? 0) || Infinity, by = Number(steps[i] ?? 1) || 1;
     return points.flatMap((point) => {
-      const found = (AXES[name]?.(point) ?? []).filter((one) => isWanted(one) && !(hides_ && one.type === 'sibTrans' && siblings(one).at(-1) === one)), result: Point[] = [];
+      const found = (AXES[name]?.(point) ?? []).filter((one) => isType(one, wanted) && !(hidesLast && one.type === 'sibTrans' && siblings(one).at(-1) === one)), result: Point[] = [];
       for (let at = start < 0 ? found.length + start : start - 1; at >= 0 && at < found.length && result.length < count; at += by) result.push(found[at]!);
       return result;
     });

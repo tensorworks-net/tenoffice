@@ -1,10 +1,12 @@
 // Writes a document as Rich Text Format, and a piece of one for the clipboard. The text comes first, for only then it is
 // known which fonts, colors, styles and lists it needs, which stand before it in the file.
+import type { WriteOptions } from '../../core/document/document.ts';
 import { equal } from '../../core/equal.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
+import { tellLosses } from '../text/losses.ts';
 import { characterChange, completeResolved, completeRun, paragraphDifference, PLAIN } from './absolute.ts';
 import { writeCharacter } from './character.ts';
 import { Numbers } from './numbers.ts';
@@ -17,7 +19,8 @@ import { writeInfo, writeLists, writeStyles, type Plain } from './write-header.t
 import { writeMath, writeMathSettings } from './write-math.ts';
 import { PLAIN_PARAGRAPH, TextWriter } from './write-text.ts';
 
-export function write(document: WordDocument): Uint8Array<ArrayBuffer> {
+export function write(document: WordDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
+  tellLosses(document, onWarning, ['resolved', 'controls', 'unknown', 'parts']);
   return writeFile(document, true, (writer) => writer.text(document.body, { section: document.section }));
 }
 

@@ -24,11 +24,18 @@ function against<T extends CharacterProps | ParagraphProps>(own: T, plain: T, be
 
 export const plainCharacter = (own: CharacterProps, below: Styles | undefined, level: number): CharacterProps => against(own, PLAIN_CHARACTER, below ? cascadeCharacter(below, level) : PLAIN_CHARACTER);
 
+// Where one style says that there is no bullet, the one that another had still stands beside that.
+function withoutOldBullet(props: ParagraphProps): ParagraphProps {
+  if (props.bullet?.type !== 'none') return props;
+  const { text: _, scheme: __, start: ___, picture: ____, ...bullet } = props.bullet;
+  return { ...props, bullet };
+}
+
 // All that several styles come to, level by level, so that it holds whatever is said `below`; if that is not known,
 // whatever could be.
 export const flat = (styles: Styles, below?: Styles): ListStyle => ({
   levels: Array.from({ length: 9 }, (_, level) => ({
-    paragraph: against(cascadeParagraph(styles, level, {}), PLAIN_PARAGRAPH, below ? cascadeParagraph(below, level, {}) : PLAIN_PARAGRAPH),
+    paragraph: withoutOldBullet(against(cascadeParagraph(styles, level, {}), PLAIN_PARAGRAPH, below ? cascadeParagraph(below, level, {}) : PLAIN_PARAGRAPH)),
     character: plainCharacter(cascadeCharacter(styles, level), below, level),
   })),
 });

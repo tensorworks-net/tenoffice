@@ -2,7 +2,7 @@
 // defaults and theme are the same objects, so an edit of the text costs nothing here.
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ColorContext } from '../../core/color.ts';
-import type { ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
+import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
 
 export interface StyleSheet {
@@ -24,6 +24,7 @@ export interface TableStyle extends StyleCondition {
 }
 
 const sheets = new WeakMap<WordDocument['styles'], StyleSheet>();
+const DEEPEST = 100;                       // styles based on each other. Word itself allows some ten
 const PARTS = ['defaults', 'theme', 'lists', 'listDefinitions', 'settings', 'fonts'] as const;
 
 export function styleSheet(document: WordDocument): StyleSheet {
@@ -45,7 +46,7 @@ function makeSheet(document: WordDocument): StyleSheet {
     let found = chains.get(id);
     if (!found) {
       const list: Style[] = [], seen = new Set<string>(), type = styles[id]?.type;
-      for (let next: string | undefined = id; next !== undefined && !seen.has(next); next = styles[next]?.basedOn) {
+      for (let next: string | undefined = id; next !== undefined && !seen.has(next) && list.length < DEEPEST; next = styles[next]?.basedOn) {
         seen.add(next);
         const style = styles[next];
         if (!style || style.type !== type) break;
@@ -105,12 +106,13 @@ function mergeTableStyle(below: TableStyle, style: Style): TableStyle {
 // The definition a list goes by. One may leave it to a list style, which has the list with the definition.
 export function definitionOf(document: WordDocument, id: string): ListDefinition | undefined {
   const { lists, listDefinitions, styles } = document;
+  if (!lists[id]) return STANDING_LISTS[id];
   const seen = new Set<string>();
-  for (let list = lists[id]; list && !seen.has(list.definition); ) {
+  for (let list: List | undefined = lists[id]; list && !seen.has(list.definition); ) {
     seen.add(list.definition);
-    const definition = listDefinitions[list.definition];
+    const definition: ListDefinition | undefined = listDefinitions[list.definition];
     if (!definition?.numberingStyle || definition.levels.length) return definition;
-    const linked = styles[definition.numberingStyle]?.paragraph?.list?.id;
+    const linked: string | undefined = styles[definition.numberingStyle]?.paragraph?.list?.id;
     const own = Object.values(listDefinitions).find((other) => other.styleLink === definition.numberingStyle);
     if (own?.levels.length) return own;
     if (linked === undefined) return definition;
@@ -127,3 +129,14 @@ function findLevel(document: WordDocument, id: string, index: number): ListLevel
   const { start: _start, restart: _restart, ...rest } = own;
   return { ...rest, ...(level?.start !== undefined && { start: level.start }), ...(level?.restart !== undefined && { restart: level.restart }) };
 }
+
+// The lists that fields count in without there being any in the document (§17.16.5.33), by their names.
+const FORMATS: Readonly<Record<string, string>> = { 1: 'decimal', a: 'lowerLetter', i: 'lowerRoman', A: 'upperLetter', I: 'upperRoman' };
+const standing = (labels: string): ListDefinition => ({
+  levels: labels.split(' ').map((label, level) => ({ start: 1, format: FORMATS[label.replace(/\W/g, '')]!, text: label.replace(/\w/, `%${level + 1}`) })),
+});
+export const STANDING_LISTS: Readonly<Partial<Record<string, ListDefinition>>> = {
+  NumberDefault: standing('1) a) i) (1) (a) (i) 1. a. i.'),
+  OutlineDefault: standing('I. A. 1. a) (1) (a) (i) (a) (i)'),
+  LegalDefault: { levels: Array.from({ length: 9 }, (_, level) => ({ start: 1, format: 'decimal', text: Array.from({ length: level + 1 }, (_, i) => `%${i + 1}.`).join('') })) },
+};

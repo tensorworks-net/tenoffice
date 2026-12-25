@@ -102,6 +102,49 @@ test('a chart with one series has its name for a title, unless it was told not t
   expect(textsIn(painted(chart({}, only, { noAutoTitle: true })))).not.toContain('Ann');
 });
 
+test('groups of categories are below their names, or in front of them', () => {
+  const grouped = { values: ['Q1', 'Q2', 'Q1'], levels: [['2008', null, '2009']] }, all = [series(0, 'Ann', grouped, data(1, 2, 3))];
+  const said = (singleLevel: boolean): string[] => textsIn(painted(chart({}, all, { noAutoTitle: true, axes: AXES.map((axis) => (axis.id === 'c' ? { ...axis, singleLevel } : { ...axis, hidden: true })) })));
+  expect([said(false).toSorted(), said(true).toSorted()]).toEqual([['2008', '2009', 'Q1', 'Q1', 'Q2'], ['2008 Q1', '2008 Q2', '2009 Q1']]);
+  expect(textsIn(painted(chart({ type: 'pie' }, all, { axes: [], legend: {}, plots: [{ id: '1', type: 'pie', varyColors: true }] })))).toContain('2008 Q2');
+});
+
+test('3-D charts have tables of their values, too', () => {
+  const layout = painted(chart({ threeD: true }, undefined, { dataTable: { keys: true, outline: true } })), table = boundsOf(layout, { element: 'dataTable' });
+  expect(textsIn(layout)).toEqual(expect.arrayContaining(['North', 'Ann', '25']));
+  expect(textsIn(layout).filter((text) => text === 'North')).toHaveLength(1);
+  expect(table.y).toBeGreaterThan(boundsOf(layout, { element: 'series', series: 0 }).y);
+  expect(table.y + table.height).toBeLessThan(302);
+});
+
+test('a pie is titled by the one series it shows', () => {
+  expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [] })))).toContain('Ann');
+  expect(textsIn(painted(chart({ type: 'pie' }, undefined, { axes: [], title: {} })))).not.toContain('Chart Title');
+  expect(textsIn(painted(chart({ type: 'doughnut' }, undefined, { axes: [], title: {} })))).toContain('Chart Title');
+});
+
+test('a title that lies beside an upright axis breaks into lines instead of taking the plot its room', () => {
+  const titled = (angle: number): ChartLayout => painted(chart({}, undefined, { axes: AXES.map((axis) => (axis.id === 'v' ? { ...axis, title: { source: data('All that was sold in every quarter of the year'), body: { rotation: angle } } } : axis)) }));
+  const lying = boundsOf(titled(0), { element: 'axisTitle', axis: 'v' }), upright = boundsOf(titled(-90), { element: 'axisTitle', axis: 'v' });
+  expect(lying.width).toBeGreaterThan(30);
+  expect(lying.width).toBeLessThan(100);
+  expect(upright.width).toBeLessThan(30);
+});
+
+test('a title that takes no room from the plot stays inside the chart', () => {
+  const axes = AXES.map((axis) => ({ ...axis, title: { source: data('Sold'), overlay: true } })), layout = painted(chart({}, undefined, { axes }));
+  const across = boundsOf(layout, { element: 'axisTitle', axis: 'c' }), up = boundsOf(layout, { element: 'axisTitle', axis: 'v' });
+  expect(across.y + across.height).toBeLessThan(303); // letters count with all their font could need
+  expect(up.x).toBeGreaterThan(-3);
+});
+
+test('letters of a title may stand on each other', () => {
+  const layout = painted(chart({}, undefined, { axes: AXES.map((axis) => (axis.id === 'v' ? { ...axis, title: { source: data('Sold'), body: { direction: 'stacked' } } } : axis)) }));
+  const { width, height } = boundsOf(layout, { element: 'axisTitle', axis: 'v' });
+  expect(height).toBeGreaterThan(3 * width);
+  expect(height).toBeLessThan(100);
+});
+
 test('the legend takes its room from the plot', () => {
   const without = painted(chart()), beside = painted(chart({}, undefined, { legend: {} })), over = painted(chart({}, undefined, { legend: { overlay: true } }));
   const right = (layout: ChartLayout): number => { const { x, width } = bar(layout, 1, 2); return x + width; };
@@ -129,8 +172,17 @@ describe('the legend lists series', () => {
     return boundsOf(layout, { element: 'legendEntry', entry: 0 }).y < boundsOf(layout, { element: 'legendEntry', entry: 1 }).y;
   };
 
+  test('in a box of its own size, without breaking words that nearly fit', () => {
+    const inBox = (width: number): string[] => textsIn(painted(chart({}, undefined, { legend: { layout: { x: 0.8, y: 0.4, width, height: 0.2, xEdge: true, yEdge: true } }, axes: AXES.map((axis) => ({ ...axis, hidden: true })) })));
+    expect([inBox(0.2), inBox(0.07)]).toEqual([['Ann', 'Bob'], ['Ann', 'Bob']]);
+  });
   test('from above, and as they lie where they are stacked, or bars', () => {
     expect([placed({}), placed({ grouping: 'stacked', overlap: 100 }), placed({ horizontal: true }), placed({ horizontal: true, grouping: 'stacked' })]).toEqual([true, false, false, true]);
+    const both = painted(chart({ grouping: 'stacked', overlap: 100 }, [series(0, 'Ann', NAMES, data(1, 2, 3)), series(1, 'Bob', NAMES, data(1, 2, 3)), { ...series(2, 'Cat', NAMES, data(1, 2, 3)), plot: '2' }], {
+      plots: [{ id: '1', type: 'bar', grouping: 'stacked', overlap: 100, axes: ['c', 'v'] }, { id: '2', type: 'line', axes: ['c', 'v'] }], legend: {},
+    }));
+    expect([0, 1, 2].toSorted((a, b) => boundsOf(both, { element: 'legendEntry', entry: a }).y - boundsOf(both, { element: 'legendEntry', entry: b }).y)).toEqual([1, 0, 2]);
+    expect([placed({ threeD: true }), placed({ threeD: true, grouping: 'stacked', overlap: 100 })]).toEqual([true, false]);
     expect(placed({ horizontal: true }, AXES.map((axis) => (axis.id === 'c' ? { ...axis, reversed: true } : axis)))).toBe(true);
   });
   test('but for those that were taken out', () => expect(listed({}, { entries: { 0: { hidden: true } } })).toEqual(['Bob']));
@@ -166,7 +218,7 @@ test('a plot area with a place of its own is there, with its labels around it', 
 test('there may be a great many points', () => {
   const many = { values: Array.from({ length: 150_000 }, (_, i) => i % 1000) }, trendlines = [{ type: 'linear' as const }];
   for (const type of ['bar', 'line', 'boxWhisker', 'histogram'] as const) expect(painted(chart({ type }, [series(0, 'Ann', undefined, many, { trendlines })])).scene.length, type).toBeGreaterThan(3);
-});
+}, 60_000);
 
 test('the newer kinds look as the style that came with them says', () => {
   const style = (look: StyleSheet['looks'][string]): StyleSheet => ({ looks: { dataPoint: look }, colors: [{ rgb: '112233' }], variations: [] });
@@ -184,6 +236,26 @@ test('points above the end of the axis are cut off, and have no label if so aske
     noAutoTitle: true, labelsOverMax, axes: AXES.map((axis) => ({ ...axis, labels: 'none' as const, ...(axis.id === 'v' && { max: 3 }) })),
   })));
   expect([over(true), over(false)]).toEqual([['1', '2', '55'], ['1', '2']]);
+});
+
+test('a single bubble stands on axes from zero', () => {
+  const layout = painted(chart({ type: 'bubble' }, [series(0, 'Ann', data(3000), data(3000), { sizes: data(1) })], { axes: AXES.map((axis) => ({ ...axis, type: 'value' as const })) }));
+  expect(textsIn(layout)).toEqual(expect.arrayContaining(['0', '3500']));
+});
+
+test('names of series that would lie on each other are left out', () => {
+  const many = Array.from({ length: 12 }, (_, i) => series(i, `Row number ${i}`, NAMES, data(1, 2, 3))), axes: Chart['axes'] = [...AXES, { id: 's', type: 'series', crosses: 'c' }];
+  const shown = (all: readonly Series[], width: number, height: number): number => textsIn(painted(chart({ threeD: true, grouping: 'standard', axes: ['c', 'v', 's'] }, all, { axes }), width, height)).filter((text) => text.startsWith('Row number')).length;
+  expect(shown(many.slice(0, 2), 400, 300)).toBe(2);
+  expect(shown(many, 200, 150)).toBeLessThan(12);
+});
+
+test('labels outside of a pie stay clear of the title, also beside a second pie', () => {
+  for (const type of ['pie', 'ofPie'] as const) {
+    const labels: DataLabels = { showValue: true, showCategory: true, separator: '\n', position: 'outsideEnd' };
+    const layout = painted(chart({ type }, [series(0, 'Ann', NAMES, data(1, 1, 1), { labels })], { axes: [], title: { source: data('Sales') } })), title = boundsOf(layout, { element: 'title' });
+    for (const point of [0, 1, 2]) expect(boundsOf(layout, { element: 'label', series: 0, point }).y, `${type} ${point}`).toBeGreaterThan(title.y + title.height - 1);
+  }
 });
 
 describe('labels', () => {

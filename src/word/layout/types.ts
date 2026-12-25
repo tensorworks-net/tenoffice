@@ -4,7 +4,7 @@
 // Fragments know nothing of where they are: their coordinates are those of the story fragment around them, and
 // blocks are numbered from the first one in it. So those of a page, a cell or a note can be used again when something
 // before them changes, and only the page has to learn where it begins now.
-import type { Rect } from '../../core/paint/scene.ts';
+import type { Matrix, Rect } from '../../core/paint/scene.ts';
 import type { ParagraphLayout } from '../../core/text/layout.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, Note } from '../model.ts';
@@ -97,6 +97,7 @@ export interface LaidPage {
   readonly height: number;
   readonly blank?: boolean;                // left empty so that a section starts on an odd or even page
   readonly body: Rect;                     // the room between header and footer
+  readonly turn?: Matrix;                  // where text runs down the page: from the coordinates of the body, its bands, notes and line numbers to the page's
   readonly bands: readonly Band[];         // from top to bottom
   readonly header?: HeaderFragment;
   readonly footer?: HeaderFragment;

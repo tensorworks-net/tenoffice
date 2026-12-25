@@ -42,6 +42,8 @@ export interface FillOptions {
   readonly limit: number;                 // where the text has to end
   readonly edge: number;                  // the end of the text area, which tab stops may reach
   readonly first: boolean;                // of the paragraph's lines
+  readonly goesOn?: boolean;              // the line does, beyond something that floats
+  readonly mayHyphenate?: boolean;        // default true
   readonly mayFail: boolean;              // there are other places to try before a word is divided
 }
 
@@ -70,7 +72,7 @@ export class Filler {
   }
 
   fill(from: Cursor, options: FillOptions): Filled {
-    const { pieces, shown } = this.analysis, { start, mayFail } = options;
+    const { pieces, shown } = this.analysis, { start } = options;
     const placed: Placed[] = [];
     let x = start, { limit } = options, squeezed = false;
     for (let index = from.index; index < pieces.length; index++) {
@@ -82,7 +84,8 @@ export class Filler {
       }
       if (item.kind === 'tab') {
         // One that leads past the end goes on the next line, but for the first of a line, which has to go somewhere.
-        const tab = this.nextTab(x, index, options) ?? (placed.length ? undefined : { x: Math.max(x, limit), stop: { at: limit } });
+        const tab = this.nextTab(x, index, options)
+          ?? (placed.length || options.goesOn ? undefined : { x: Math.max(x, limit), stop: { at: limit } });
         if (!tab) return { placed, end: endOf(placed, start), next: { index } };
         placed.push({ piece, index, x, width: tab.x - x, tab: tab.stop });
         x = tab.x;
@@ -109,7 +112,7 @@ export class Filler {
         if (previous) x -= piece.gap;
         continue;
       }
-      return { ...this.breakLine(placed, piece, index, x, limit, start, mayFail), ...(squeezed && { squeezed }) };
+      return { ...this.breakLine(placed, piece, index, x, limit, options), ...(squeezed && { squeezed }) };
     }
     return { placed, end: endOf(placed, start), next: { index: pieces.length }, ends: 'paragraph' };
   }
@@ -144,11 +147,13 @@ export class Filler {
   }
 
   // The piece does not fit after what is placed. Where the line ends instead.
-  private breakLine(placed: Placed[], piece: Piece, index: number, x: number, limit: number, start: number,
-    mayFail: boolean): Filled {
+  private breakLine(placed: Placed[], piece: Piece, index: number, x: number, limit: number,
+    { start, mayFail, mayHyphenate = true }: FillOptions): Filled {
     const done = (count: number, next: Cursor): Filled =>
       ({ placed: placed.slice(0, count), end: endOf(placed.slice(0, count), start), next });
-    const hyphenated = this.hyphenate(piece, x, limit);
+    const whole = piece.breakBefore ? placed.length : placed.findLastIndex(({ piece: { breakBefore } }) => breakBefore);
+    const empty = whole > 0 ? limit - endOf(placed.slice(0, whole), start) : Infinity;   // if the word goes to the next line
+    const hyphenated = mayHyphenate && empty >= (this.paragraph.hyphenation?.zone ?? 0) ? this.hyphenate(piece, x, limit) : undefined;
     if (hyphenated) {
       const width = hyphenated.width + this.hyphenWidth(piece.item);
       return { placed: [...placed, { piece: hyphenated, index, x, width, hyphen: true }], end: x + width,
@@ -239,11 +244,12 @@ export class Filler {
   // ---- tabs ----
 
   // Where the text after a tab at `x` goes, or undefined if that is on the next line.
-  private nextTab(x: number, index: number, { limit, edge, first }: FillOptions): NextTab | undefined {
+  private nextTab(x: number, index: number, { limit, edge, first, goesOn }: FillOptions): NextTab | undefined {
     const { inline } = this.analysis.pieces[index]!.item;
     const stop = 'tab' in inline ? inline.tab : this.stopAfter(x, first);
     const align = stop.align ?? 'start';
     const { compatibility, tabs } = this.paragraph;
+    if (goesOn && stop.at > Math.max(limit, edge) + TOLERANCE) return undefined;
     if (align === 'start' && stop.at > edge && compatibility?.tabsPastMargin && tabs?.includes(stop))
       return { x: stop.at, stop, end: stop.at + this.widthAfter(index + 1, false) };
     if (align === 'start') return stop.at > Math.max(limit, edge) + TOLERANCE ? undefined

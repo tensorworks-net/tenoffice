@@ -1,0 +1,121 @@
+import { expect, test } from 'vitest';
+import { isParagraph, type Paragraph } from '../../core/text/text.ts';
+import { createDocument } from '../create.ts';
+import type { Note, Table, WordDocument } from '../model.ts';
+import { labelsOf } from '../resolve/index.ts';
+import { markdownToHtml } from './html.ts';
+import { read } from './read.ts';
+import { write } from './write.ts';
+
+const paragraphs = ({ body }: WordDocument): Paragraph[] => body.blocks.filter(isParagraph);
+const textOf = ({ content }: Paragraph): string => content.map(({ text = '' }) => text).join('');
+const written = async (document: WordDocument): Promise<string> => new TextDecoder().decode(await write(document));
+const again = async (source: string): Promise<string> => written(read(source));
+
+// ---- to HTML. The examples of the specification are run by test/markdown.cases.ts ----
+
+test('a paragraph may leave out the marks of the quotation that it is in', () => {
+  expect(markdownToHtml('> a\nb\n\nc')).toBe('<blockquote>\n<p>a\nb</p>\n</blockquote>\n<p>c</p>\n');
+});
+
+test('a list is loose if there is an empty line between its items', () => {
+  expect(markdownToHtml('- a\n- b')).toBe('<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n');
+  expect(markdownToHtml('- a\n\n- b')).toBe('<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n');
+});
+
+test('an empty line of a quotation is not between the items around it', () => {
+  expect(markdownToHtml('* a\n  > b\n  >\n* c')).toContain('<li>a\n<blockquote>');
+});
+
+test('marks pair up by the rules of their neighbors', () => {
+  expect(markdownToHtml('***a** b* c_d_e **"f"**g')).toBe('<p><em><strong>a</strong> b</em> c_d_e **&quot;f&quot;**g</p>\n');
+});
+
+test('addresses in the text are links, without what ends the sentence', () => {
+  expect(markdownToHtml('see www.a.org/x_(y)). or a.b-c_d@e.org')).toBe('<p>see <a href="http://www.a.org/x_(y)">www.a.org/x_(y)</a>). or <a href="mailto:a.b-c_d@e.org">a.b-c_d@e.org</a></p>\n');
+  expect(markdownToHtml('www.a.org', { github: false })).toBe('<p>www.a.org</p>\n');
+});
+
+test('elements that would swallow the rest of the text are text', () => {
+  expect(markdownToHtml('a <title> b')).toBe('<p>a &lt;title> b</p>\n');
+});
+
+test('what is nested without end is read in time', () => {
+  const start = performance.now();
+  for (const text of ['> '.repeat(20_000), '['.repeat(20_000), 'a@'.repeat(20_000), '*a_ '.repeat(20_000)]) markdownToHtml(`${text}a`);
+  expect(performance.now() - start).toBeLessThan(3000);
+});
+
+// ---- reading ----
+
+test('headings, emphasis and code have styles of a Word document', () => {
+  const [title, text] = paragraphs(read('# One\n\ntwo **three** `four` ~~five~~'));
+  expect(title!.props).toEqual({ style: 'Heading1' });
+  expect(text!.props).toEqual({});
+  expect(text!.content).toEqual([
+    { text: 'two ', props: {} }, { text: 'three', props: { bold: true, boldComplex: true } }, { text: ' ', props: {} }, { text: 'four', props: { style: 'HTMLCode' } }, { text: ' ', props: {} }, { text: 'five', props: { strike: 'single' } },
+  ]);
+});
+
+test('lists are lists', () => {
+  const document = read('3. a\n   - b\n4. c'), labels = labelsOf(document, document.body).paragraphs;
+  expect(paragraphs(document).map(textOf)).toEqual(['a', 'b', 'c']);
+  expect([labels.get(0)!.text, labels.get(1)!.level.format, labels.get(2)!.text]).toEqual(['3.', 'bullet', '4.']);
+  expect(paragraphs(document).map(({ props }) => props.style)).toEqual(['ListParagraph', 'ListParagraph', 'ListParagraph']);
+});
+
+test('a table has lines and a head', () => {
+  const table = read('| a | b |\n|---|--:|\n| 1 | 2 |').body.blocks[0] as unknown as Table;
+  expect(table.props.style).toBe('TableGrid');
+  expect(table.rows.map(({ props }) => props.header)).toEqual([true, undefined]);
+  expect((table.rows[1]!.cells[1]!.content.blocks[0] as Paragraph).props).toEqual({ align: 'end' });
+  expect((table.rows[0]!.cells[0]!.content.blocks[0] as Paragraph).props).toEqual({});
+});
+
+test('a note is a footnote', () => {
+  const [text] = paragraphs(read('a[^x]\n\n[^x]: the *note*')), note = text!.content[1]!.embed as Note;
+  expect(note.type).toBe('footnote');
+  expect(note.content.blocks.length).toBe(1);
+  expect(textOf(note.content.blocks[0] as Paragraph)).toBe(' the note');
+});
+
+test('front matter says who wrote it', () => {
+  const document = read('---\ntitle: "A: b"\nauthor: Ann\ntags: [x, y]\n---\n\ntext');
+  expect(document.properties).toEqual({ title: 'A: b', author: 'Ann', keywords: 'x, y' });
+  expect(paragraphs(document).map(textOf)).toEqual(['text']);
+  expect(paragraphs(read('---\n\ntext\n\n---')).length).toBe(3);
+});
+
+// ---- writing ----
+
+test('what is read and written again is the same', async () => {
+  for (const source of [
+    '# One\n\n## Two *three*\n', 'a **b** *c* ***d*** ~~e~~ `f`\n', '- a\n- b\n  - c\n    1. d\n- e\n', '- a\n\n- b\n\n  c\n', '3. a\n4. b\n', '> a\n>\n> b\n', '```\nx = 1\n\n  y\n```\n', 'a[^1] b\n\n[^1]: note\n',
+    '| a | b |\n| --- | --: |\n| 1 | 2 |\n', 'a\n\n---\n\nb\n', '[a](https://b.org "c") <https://d.org/>\n', 'one\\\ntwo\n', '- [ ] a\n- [x] b\n', 'H<sub>2</sub>O and <u>line</u>\n', '![alt](https://a.org/b.png)\n', '- a\n\n  ```\n  x\n  ```\n\n- b\n', '1. a\n2. b\n\n1) c\n', '- a\n\n  > b\n\n- c\n', '1. a\n\n9) b\n',
+  ]) expect(await again(source), source).toBe(source);
+});
+
+test('text that looks like a sign stays text', async () => {
+  const texts = ['# a', '1. a', '- a', '+ a', '> a', '*a*', '_a_', 'a_b', '`a`', '[a](b)', '[a]: b', '[^1]', '<b>', '&amp;', '~~a~~', 'a*b*c', '\\*', '---', '===', '| a |', '``` x', '1) a', '![a](b)', '#', 'a!', '2 * 3 * 4', '~a~', '***', '[ ] a', '    a'];
+  for (const text of texts) {
+    const source = await written(createDocument(text));
+    expect(paragraphs(read(source)).map(textOf), source).toEqual([text.trim()]);
+    expect(read(source).body.blocks[0]!, source).toMatchObject({ props: {} });
+  }
+});
+
+test('marks go around words, not the spaces beside them', async () => {
+  const bold = { bold: true, boldComplex: true }, document = createDocument([{ type: 'paragraph', props: {}, content: [{ text: 'a', props: {} }, { text: ' b ', props: bold }, { text: 'c', props: {} }, { text: '"d"', props: bold }, { text: 'e', props: {} }] }]);
+  expect(await written(document)).toBe('a **b** c<strong>"d"</strong>e\n');
+});
+
+test('a table that Markdown cannot say is HTML', async () => {
+  const source = '<table><tbody><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></tbody></table>\n';
+  expect(await again(source)).toBe(source);
+});
+
+test('what is lost is told', async () => {
+  const messages: string[] = [], document = createDocument([{ type: 'paragraph', props: { align: 'center' }, content: [] }]);
+  await write(document, { onWarning: ({ message }) => messages.push(message) });
+  expect(messages).toEqual(['Fonts, colors and spacing cannot be written in this format']);
+});

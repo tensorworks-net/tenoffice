@@ -1,10 +1,12 @@
 // A diagram's layout is a small program (ECMA-376 part 1, 21.4.2): nested boxes, repeated for each of some points of the
 // data and chosen by conditions. This runs it, and gives the boxes, not yet placed.
 import { child, elements, type XmlElement } from '../../package/xml.ts';
+import type { Connection } from './lines.ts';
 import { DEFAULTS, depthOf, isNode, select, type DiagramData, type Point } from './data.ts';
 
 export interface Box {
   readonly name: string;
+  readonly depth: number;
   readonly point: Point;                   // that it is made for
   readonly written?: Point;                // what the file has for it: changes by hand, the label of its looks
   readonly parent?: Box;
@@ -16,10 +18,20 @@ export interface Box {
   readonly defaults: Record<string, string>; // of variables
   readonly values: Map<string, number>;    // what the constraints come to, in points
   readonly limits: Map<string, number>;    // of font sizes: larger ones were too large
+  readonly owners: Map<string, Box>;       // the boxes around it by whose size each value goes: when they give less, it is less
+  readonly absent: Map<string, number>;    // the same for boxes in it that there could be, by name: others may refer to them
+  readonly sayers: Map<string, Box>;       // whose constraint each value is from
+  readonly least: { w: number; h: number }; // as large as its text or its boxes need
   algorithm: string;
   parameters: Readonly<Record<string, string>>;
   shape?: XmlElement;
   texts: readonly Point[];
+  // How much smaller the boxes in it had to become.
+  scaleX: number;
+  scaleY: number;
+  // The room that a fixed ratio of its sides leaves to what is in it, in the middle.
+  inner?: { readonly width: number; readonly height: number };
+  connection?: Connection;                 // of those that connect others
   // The place, in the parent's box at first, in the diagram's in the end.
   x: number;
   y: number;
@@ -56,7 +68,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
     used.set(key, turn + 1);
     const box: Box = {
-      name, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), algorithm: '', parameters: {}, texts: [], x: 0, y: 0, width: 0, height: 0,
+      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), least: { w: 0, h: 0 }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);

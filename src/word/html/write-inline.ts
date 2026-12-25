@@ -10,7 +10,7 @@ import { linkOf } from '../fields/instruction.ts';
 import type { BookmarkStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby, WordEmbed } from '../model.ts';
 import { resolveRun, type ResolvedParagraph, type ResolvedRun } from '../resolve/index.ts';
 import type { Page } from './write.ts';
-import { behindCss, characterCss, different, underlineCss, written, type Css } from './write-look.ts';
+import { behindCss, characterCss, different, underlineCss, USUAL_TEXT, written, type Css } from './write-look.ts';
 
 interface Wrapper {
   readonly tag: string;
@@ -86,7 +86,7 @@ export class InlineWriter {
     const look = isPlain ? {} : different({
       ...(link ? rest : css), 'font-weight': isBoldAround && !isBold ? 'normal' : around['font-weight'] ?? 'normal', 'font-style': isItalicAround && !isItalic ? 'normal' : around['font-style'] ?? 'normal',
       ...(link && around['color'] !== undefined && { color: around['color'] }),
-    }, around);
+    }, around, USUAL_TEXT);
     const lines = isPlain ? {} : underlineCss(props, colors), behind = isPlain ? {} : behindCss(props, colors), language = props.language !== undefined && own.language !== undefined && own.language !== this.#page.language ? { lang: own.language } : {};
     const direction = style.rtl && !paragraphIsRtl(around) ? { dir: 'rtl' } : {}, all = { ...language, ...direction, ...styled({ ...look, ...behind }) };
     if (Object.keys(all).length) result.push(wrapper('span', all));

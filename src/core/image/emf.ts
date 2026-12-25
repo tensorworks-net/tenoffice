@@ -17,7 +17,7 @@ const EOF = 14, COMMENT = 70, PLUS = 0x2b464d45, FIRST_STOCK = 0x80000000;
 
 export function playEmf(data: Uint8Array, fonts: Fonts, depth = 0): Picture {
   const header = readEmfHeader(data), { width, height } = header;
-  const recorder = new Recorder();
+  const recorder = new Recorder(data.length);
   const player: Player = { gdi: new Gdi({ ...header, recorder, fonts, depth }), tools: new Map() };
   let plus: PlusPlayer | undefined;
   for (const { type, reader } of records(data)) {
@@ -107,6 +107,7 @@ function text(gdi: Gdi, reader: Reader, isWide: boolean, count = 1): void {
   if (count !== 1) count = reader.u32();
   for (const [x, y, length, offset, options, bounds, distances] of reader.list(count, 40, () =>
     [reader.i32(), reader.i32(), reader.u32(), reader.u32(), reader.u32(), rect(reader), reader.u32()] as const)) {
+    gdi.target.recorder.spendPath(length); // several may be the same piece of the record
     const bytes = length ? reader.seek(offset).bytes(isWide ? length * 2 : length) : new Uint8Array(0);
     const steps = options & WITH_Y ? length * 2 : length, spaced = distances > 0 && reader.start + distances + steps * 4 <= reader.end;
     const given = spaced ? reader.seek(distances).list(steps, 4, () => reader.i32()) : undefined;
@@ -219,7 +220,7 @@ const RECORDS: Readonly<Record<number, Play>> = {
   50: (gdi, reader, { tools }) => {
     const handle = reader.u32(), start = reader.u32(), old = tools.get(handle);
     if (old?.type !== 'palette') return;
-    const palette = { type: 'palette', colors: old.colors.toSpliced(start, reader.u32(), ...paletteColors(reader, (reader.left / 4) | 0)) } as const;
+    const palette = { type: 'palette', colors: old.colors.toSpliced(start, reader.u32(), ...paletteColors(reader, (reader.left / 4) | 0)).slice(0, MOST_COLORS) } as const;
     tools.set(handle, palette);
     if (gdi.state.palette === old) gdi.select(palette);
   },
@@ -271,7 +272,7 @@ const RECORDS: Readonly<Record<number, Play>> = {
   95: (gdi, reader, { tools }) => {
     const handle = reader.u32(), style = reader.skip(16).u32(), width = reader.u32();
     const brushStyle = reader.u32(), brushColor = color(gdi, reader), hatch = reader.u32();
-    const custom = reader.list(reader.u32(), 4, () => reader.u32());
+    const custom = reader.list(Math.min(16, reader.u32()), 4, () => reader.u32()); // Windows takes no more
     const geometric = (style & 0x10000) !== 0;
     tools.set(handle, createPen(style, geometric ? width : 0, createBrush(brushStyle, brushColor, hatch), custom));
   },
@@ -287,7 +288,8 @@ const RECORDS: Readonly<Record<number, Play>> = {
   },
 };
 
-const paletteColors = (reader: Reader, count: number) => reader.list(count, 4, () => {
+const MOST_COLORS = 1024;                  // no device had more
+const paletteColors = (reader: Reader, count: number) => reader.list(Math.min(count, MOST_COLORS), 4, () => {
   const [red, green, blue] = reader.bytes(4);
   return [red!, green!, blue!] as const;
 });

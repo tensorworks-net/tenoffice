@@ -1,6 +1,7 @@
 // Temporary: lines that stand in a narrow room beside something that floats.
 import { readFileSync } from 'node:fs';
-import { fonts } from '../tools/environment.ts';
+import { labFonts } from '../tools/lab-fonts.ts';
+const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' }); // as Word has them
 import { findDocuments } from '../tools/documents.ts';
 import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';

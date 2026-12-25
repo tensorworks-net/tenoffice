@@ -172,7 +172,7 @@ export function gradientFill(gdi: Gdi, reader: Reader): void {
     if (!a || !b) continue;
     if (mode === TRIANGLES) {
       const place = ({ x, y }: typeof a): Pair => transformPoint(matrix, x, y);
-      if (c) recorder.add(shadedTriangle([place(a), place(b), place(c)], [a.color, b.color, c.color], (raster) => recorder.keep(raster)), gdi.clip);
+      if (c) recorder.add(shadedTriangle([place(a), place(b), place(c)], [a.color, b.color, c.color], recorder), gdi.clip);
       continue;
     }
     const from = transformPoint(matrix, a.x, a.y), to = mode === ACROSS ? transformPoint(matrix, b.x, a.y) : transformPoint(matrix, a.x, b.y);

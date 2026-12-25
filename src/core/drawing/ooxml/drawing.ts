@@ -67,7 +67,7 @@ function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement
   const connector = specific && /^cNvCx?nS?p?Pr$/.test(localName(specific)) ? readConnector(specific, context) : undefined;
   const look = inner(element, 'spPr'), body = inner(element, 'txBody') ?? child(element, 'a:txSp', 'a:txBody'), box = child(element, 'wps:txbx'), linked = child(element, 'wps:linkedTxbx');
   const word = element.name === 'wps:wsp';
-  const contents = child(box, 'w:txbxContent');
+  const contents = child(box, 'w:txbxContent'), wordBody = word ? readBody(child(element, 'wps:bodyPr'), context) : undefined;
   const flow = attribute(linked ?? box, 'id');
   return defined<Shape>({
     type: 'shape',
@@ -78,7 +78,7 @@ function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement
     ...(body && readText(body, context)),
     ...(word && {
       text: contents ? context.textBox?.(contents) ?? plain(contents) : linked && EMPTY_TEXT,
-      body: contents || linked ? readBody(child(element, 'wps:bodyPr'), context) : undefined,
+      body: wordBody && Object.keys(wordBody).length ? wordBody : undefined,
       textFlow: flow === undefined ? undefined : { id: flow, part: number(attribute(linked, 'seq')) ?? 0 },
     }),
     textFrame: readFrame(child(element, 'dsp:txXfrm')),

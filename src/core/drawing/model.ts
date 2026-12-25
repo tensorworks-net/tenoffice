@@ -44,7 +44,7 @@ export interface Shape extends DrawingBase, ShapeLook {
   readonly textFlow?: { readonly id: string; readonly part: number }; // Word: the boxes of one id share a text, which the first (0) holds
   readonly formula?: string;               // sheets: the cell whose value is the text
   readonly backgroundFill?: boolean;       // slides: filled with the slide's background
-  readonly textFrame?: Frame;              // diagrams: where the text goes, if not in the shape's own box
+  readonly textFrame?: Frame;              // diagrams: where the text goes, if not in the shape's own box; its rotation counts from the shape's
 }
 
 export interface ShapeLook {

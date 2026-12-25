@@ -4,7 +4,7 @@ import { lastCharacter, writeText } from '../../core/odf/inline.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { writeDrawing } from '../../core/odf/shapes-write.ts';
 import { defined } from '../../core/odf/values.ts';
-import { parseXml, serialize, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { parseXml, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';

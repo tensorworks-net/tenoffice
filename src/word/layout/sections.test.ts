@@ -2,8 +2,10 @@ import { expect, test } from 'vitest';
 import { embedded, PAGE_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
 import type { SectionProps } from '../model.ts';
 import { areasOf } from './areas.ts';
+import { paintPage } from './paint.ts';
+import { caret, positionAt } from './positions.ts';
 import { columnBoxes, marginBox } from './sections.ts';
-import { bodiesOf, lay, linesOf, SECTION, textsOf, wordDocument } from './testing.ts';
+import { bodiesOf, lay, linesOf, SECTION, textsOf, wordDocument, type Parts } from './testing.ts';
 
 const settings = { defaultTabSize: 36, compatibility: {} };
 const lines = (count: number): string => Array.from({ length: count }, (_, i) => `l${i}`).join('\v');
@@ -99,4 +101,23 @@ test('the mark of a section break after a table that fills the page takes no pag
   const texts = (last: string) => textsOf(lay(wordDocument([table, paragraph(last, { section: SECTION }), paragraph('b')])));
   expect(texts('')).toEqual([['t', ''], ['b']]);
   expect(texts('x')).toEqual([['t'], ['x'], ['b']]);
+});
+
+test('a section whose text runs down the page: lines from right to left, headers as ever', () => {
+  const parts: Parts = { headers: { h: richText('head') }, section: { headers: { default: 'h' }, headerDistance: 0, direction: 'down', marginRight: 20 } };
+  const layout = lay(wordDocument(['one two three four five six', 'b'].map((text) => paragraph(text)), parts)), [page] = layout.pages;
+  expect(linesOf(page!.header!.content)).toEqual(['10,0 head']);
+  expect(page!.body).toEqual({ x: 10, y: 20, width: 100, height: 90 });
+  const at = (offset: number) => { const { x, y, angle } = caret(layout, { path: ['body'], offset })!; return [x, y, angle]; };
+  const right = 100;
+  expect(at(0)).toEqual([right, 10, 90]);
+  expect(at(4)).toEqual([right, 10 + 4 * 5, 90]);
+  expect(at(28)).toEqual([right - 20, 10, 90]);
+  expect(positionAt(layout, 0, right - 5, 10 + 4 * 5 + 1)).toMatchObject({ path: ['body'], offset: 4 });
+  expect(paintPage(layout.context, page!).scene.some((item) => item.type === 'group' && item.transform?.[1] === 1)).toBe(true);
+});
+
+test('a section that runs another way begins a page', () => {
+  const section = { ...SECTION, direction: 'down' } as const;
+  expect(lay(wordDocument([paragraph('a'), paragraph('b', { section }), paragraph('c')], { section: { start: 'continuous' } })).pages.map(({ turn }) => turn !== undefined)).toEqual([true, false]);
 });

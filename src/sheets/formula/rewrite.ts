@@ -4,8 +4,9 @@ import { areaName, parseArea, prefixName, r1c1Name, scanPrefix, scanR1C1, type A
 import { tokenize } from './tokens.ts';
 
 // A formula ready to be copied: gives what it says so many rows and columns further. What has a $ stays, and a place
-// that would leave the sheet is #REF!.
-export function copier(formula: string): (rows: number, columns: number) => string {
+// that would leave the sheet is #REF!, or comes in again on the other side if it `wraps`: so it is in names, conditional
+// formats and validations, whose formulas are written for one cell and meant for others.
+export function copier(formula: string, wraps = false): (rows: number, columns: number) => string {
   const parts: (string | Area)[] = [];
   let text = '';
   for (const token of tokenize(formula)) {
@@ -18,19 +19,20 @@ export function copier(formula: string): (rows: number, columns: number) => stri
   }
   parts.push(text);
   if (parts.length === 1) return () => formula;
-  return (rows, columns) => (rows || columns ? parts.map((part) => (typeof part === 'string' ? part : copiedArea(part, rows, columns))).join('') : formula);
+  return (rows, columns) => (rows || columns ? parts.map((part) => (typeof part === 'string' ? part : copiedArea(part, rows, columns, wraps))).join('') : formula);
 }
 
-export const copyFormula = (formula: string, rows: number, columns: number): string => copier(formula)(rows, columns);
+export const copyFormula = (formula: string, rows: number, columns: number, wraps = false): string => copier(formula, wraps)(rows, columns);
 
 const isRelative = ({ from, to, whole }: Area): boolean =>
   [from, to].some((place) => place && ((whole !== 'columns' && !place.fixedRow) || (whole !== 'rows' && !place.fixedColumn)));
 
-function copiedArea(area: Area, rows: number, columns: number): string {
+function copiedArea(area: Area, rows: number, columns: number, wraps: boolean): string {
+  const around = (index: number, size: number): number => (wraps ? ((index % size) + size) % size : index);
   const move = (place: Place): Place => ({
     ...place,
-    row: place.row + (place.fixedRow || area.whole === 'columns' ? 0 : rows),
-    column: place.column + (place.fixedColumn || area.whole === 'rows' ? 0 : columns),
+    row: around(place.row + (place.fixedRow || area.whole === 'columns' ? 0 : rows), MAX_ROWS),
+    column: around(place.column + (place.fixedColumn || area.whole === 'rows' ? 0 : columns), MAX_COLUMNS),
   });
   const isInside = ({ row, column }: Place): boolean => row >= 0 && row < MAX_ROWS && column >= 0 && column < MAX_COLUMNS;
   const from = move(area.from), to = area.to && move(area.to);

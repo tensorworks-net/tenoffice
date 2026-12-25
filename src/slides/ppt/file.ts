@@ -9,7 +9,7 @@ import { openRc4, readEncryptedSummary, type Rc4Cipher } from '../../core/packag
 import { DOCUMENT_SUMMARY, SUMMARY } from '../../core/document/ole-properties.ts';
 import { T } from './names.ts';
 
-export const MAIN = 'PowerPoint Document', PICTURES = 'Pictures', USER = 'Current User';
+export const MAIN = 'PowerPoint Document', PICTURES = 'Pictures', USER = 'Current User', HIDDEN = 'EncryptedSummary';
 
 export interface PptFile {
   readonly document: OleRecord;
@@ -50,11 +50,11 @@ export function openFile(data: Uint8Array, { password, onWarning: warn = () => {
     warn({ message: 'The list of the parts of the presentation is damaged' });
   }
   const pictures = readStream(storage, PICTURES);
-  const properties = once(() => (cipher ? readEncryptedSummary(readStream(storage, 'EncryptedSummary') ?? new Uint8Array(), cipher) : new Map<string, Uint8Array>()));
+  const properties = once(() => (cipher ? readEncryptedSummary(readStream(storage, HIDDEN) ?? new Uint8Array(), cipher) : new Map<string, Uint8Array>()));
   return {
     document, part, storage, encrypted: cipher !== undefined,
     all: (type) => top().filter((record) => record.type === type),
-    pictures: pictures && cipher ? decryptPictures(pictures, document, cipher) : pictures,
+    pictures: pictures && cipher ? cipherPictures(pictures, document, cipher) : pictures,
     stream: (name) => properties().get(name) ?? readStream(storage, name),
   };
 }
@@ -139,8 +139,9 @@ function decrypt(main: Uint8Array, directory: ReadonlyMap<number, number>, ciphe
 const STORE = 0xf001, ENTRY = 0xf007, FIRST_METAFILE = 0xf01a, LAST_METAFILE = 0xf01c;
 
 // In pictures it is every field: the header, one or two identifiers, a tag or the header of a metafile, and the data.
-function decryptPictures(pictures: Uint8Array, document: OleRecord, cipher: Rc4Cipher): Uint8Array {
-  const result = pictures.slice(), group = findRecord(records(document), T.DrawingGroup), container = group && records(group)[0];
+// Encrypting is the same, but that the headers, which tell what follows, can be read before and not after.
+export function cipherPictures(pictures: Uint8Array, document: OleRecord, cipher: Rc4Cipher, encrypting = false): Uint8Array {
+  const result = pictures.slice(), plain = encrypting ? pictures : result, group = findRecord(records(document), T.DrawingGroup), container = group && records(group)[0];
   const store = container && findRecord(records(container), STORE);
   for (const { type, data } of store ? records(store) : []) {
     if (type !== ENTRY || data.length < 36) continue;
@@ -151,7 +152,7 @@ function decryptPictures(pictures: Uint8Array, document: OleRecord, cipher: Rc4C
     };
     if (at + 8 > pictures.length) continue;
     open(8);
-    const record = recordAt(result, at - 8)!, end = at + record.data.length;
+    const record = recordAt(plain, at - 8)!, end = at + record.data.length;
     open(16, end);
     if (record.instance & 1 || record.instance === 0x46b || record.instance === 0x6e3) open(16, end);
     open(record.type >= FIRST_METAFILE && record.type <= LAST_METAFILE ? 34 : 1, end);

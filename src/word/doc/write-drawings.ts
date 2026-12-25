@@ -2,7 +2,7 @@
 // and one for the headers, with their places beside them ([MS-DOC] 2.9.190 PICF, 2.9.253 Spa, 2.9.104 FTXBXS).
 import type { ColorContext } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
-import { isCfb, readCfb, type CfbSource } from '../../core/package/cfb.ts';
+import { isCfb, readCfb, writeCfb, type CfbSource } from '../../core/package/cfb.ts';
 import type { Drawing, Fill, Shape } from '../../core/drawing/model.ts';
 import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
@@ -23,7 +23,7 @@ interface Part {
   readonly name: 'main' | 'headers';
   readonly boxes: 'textBoxes' | 'headerTextBoxes';
   readonly placed: Placed[];
-  readonly texts: { readonly start: number; readonly of: Shape }[];
+  readonly texts: { readonly start: number; readonly of: Drawing }[];
 }
 
 export interface WrittenDrawings {
@@ -39,6 +39,7 @@ export class DrawingWriter implements DrawingsWriter {
   writer: TextWriter | undefined;          // of the text in shapes; the two need each other
   readonly #media: WordDocument['media'];
   readonly #colors: ColorContext;
+  readonly #isLocked: boolean;             // the file gets a password
   readonly #pictures: ArtPictureStore;
   readonly #parts: readonly Part[] = [
     { name: 'main', boxes: 'textBoxes', placed: [], texts: [] }, { name: 'headers', boxes: 'headerTextBoxes', placed: [], texts: [] },
@@ -48,7 +49,8 @@ export class DrawingWriter implements DrawingsWriter {
   readonly #ids = new Set<string>();
   #inline = 0;
 
-  constructor(media: WordDocument['media'], colors: ColorContext) {
+  constructor(media: WordDocument['media'], colors: ColorContext, isLocked: boolean) {
+    this.#isLocked = isLocked;
     this.#media = media;
     this.#colors = colors;
     this.#pictures = new ArtPictureStore(media);
@@ -58,6 +60,7 @@ export class DrawingWriter implements DrawingsWriter {
   inline({ drawing }: InlineDrawing): number | undefined {
     const picture = asPicture(drawing), { frame } = drawing;
     if (picture?.type !== 'picture' || !picture.image.media || !frame) return undefined;
+    this.#tell(drawing);
     const host: ArtWriteHost = { pictures: new ArtPictureStore(this.#media), numbers: new ArtNumbers(), colors: this.#colors, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))] };
     const shape = writeSingle(picture, host, 1025 + this.#inline++), to = this.writer!.data, at = to.length;
     const size = [frame.width, frame.height].map((length) => Math.min(LARGEST, Math.round(length * TWIPS))) as [number, number];
@@ -69,9 +72,10 @@ export class DrawingWriter implements DrawingsWriter {
     if (drawing.type !== 'object' || !drawing.data || !drawing.frame) return undefined;
     const storage = storageOf(this.#media[drawing.data]), { program = 'Package', icon } = drawing;
     if (!storage) return undefined;
-    const number = FIRST_OBJECT + this.objects.size, entries = new Map(storage.entries);
+    const number = FIRST_OBJECT + this.objects.size, entries = new Map(storage.entries), object = { ...storage, entries };
     if (!entries.has(OBJECT_INFO)) entries.set(OBJECT_INFO, new Bytes().u16(icon ? ICON : 0, METAFILE, 0).take());
-    this.objects.set(`_${number}`, { ...storage, entries });
+    if (this.#isLocked) return { number: putObject(this.writer!.data, writeCfb(object)), program };
+    this.objects.set(`_${number}`, object);
     return { number, program };
   }
 
@@ -87,15 +91,23 @@ export class DrawingWriter implements DrawingsWriter {
     return true;
   }
   #write(part: Part, drawing: Drawing): void {
+    this.#tell(drawing);
     if (drawing.type === 'group') for (const child of drawing.children) this.#write(part, child);
+    if (drawing.type === 'object' && drawing.data) this.#text(part, drawing, embedded(drawing));
     if (drawing.type !== 'shape') return;
     const { textFlow: flow } = drawing;
     if (flow) this.#flows.set(flow.id, Object.assign(this.#flows.get(flow.id) ?? [], { [flow.part]: drawing }));
-    if (!drawing.text || flow?.part) return;
-    const story = this.writer!.stories[part.boxes];
-    part.texts.push({ start: story.length, of: drawing });
-    this.#texts.set(drawing, part.texts.length);
-    this.writer!.write(part.boxes, drawing.text as RichText);
+    if (drawing.text && !flow?.part) this.#text(part, drawing, drawing.text as RichText);
+  }
+  #text(part: Part, of: Drawing, text: RichText): void {
+    part.texts.push({ start: this.writer!.stories[part.boxes].length, of });
+    this.#texts.set(of, part.texts.length);
+    this.writer!.write(part.boxes, text);
+  }
+
+  // Newer kinds of drawings have a picture of what they look like, or are not in the file at all.
+  #tell({ type, ...drawing }: Drawing): void {
+    if (NEWER.has(type)) this.writer!.context.lost('image' in drawing && drawing.image ? 'Charts and diagrams, but for their pictures,' : 'Charts and diagrams');
   }
 
   // The text of a shape and which part of it, as one number.
@@ -116,7 +128,7 @@ export class DrawingWriter implements DrawingsWriter {
       if (!texts.length) return;
       const { length } = this.writer!.stories[part.boxes], positions = [...texts.map(({ start }) => start), length - 1, length];
       boxes[index] = writePlc(positions, [
-        ...texts.map(({ of }) => new Bytes().u32((of.textFlow && this.#flows.get(of.textFlow.id)?.length) || 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
+        ...texts.map(({ of }) => new Bytes().u32((of.type === 'shape' && of.textFlow && this.#flows.get(of.textFlow.id)?.length) || 1, 0).u16(0).u32(NONE, idOf(of), 0).take()), new Bytes().u32(0, 0).u16(1).u32(NONE, 0, 0).take(),
       ]);
       breaks[index] = writePlc(positions, [...texts.map((_, i) => new Bytes().u16(i, 0, 0).take()), new Bytes().u16(0xffff, 0, 0).take()]);
     });
@@ -155,6 +167,9 @@ export class DrawingWriter implements DrawingsWriter {
 
 // ---- embedded documents ----
 
+// One with a place of its own is a picture there, whose text is the field with the document.
+const embedded = (drawing: Drawing): RichText => ({ blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'drawing', drawing } as InlineDrawing, props: {} }] }] });
+
 const FIRST_OBJECT = 1000000001, OBJECT_INFO = '\x03ObjInfo', ICON = 0x40, METAFILE = 3;
 // Those of Office since 2007 are packages, which are in a stream of a storage with the class of the program.
 const CLASSES: readonly (readonly [type: RegExp, clsid: string])[] = [
@@ -174,6 +189,7 @@ function storageOf(media: Media | undefined): CfbSource | undefined {
 }
 
 // Objects, charts and the like show their picture.
+const NEWER: ReadonlySet<Drawing['type']> = new Set(['chart', 'diagram', 'ink', 'table']);
 function asPicture(drawing: Drawing): Drawing | undefined {
   if (drawing.type === 'picture' || drawing.type === 'shape' || drawing.type === 'group') return drawing;
   const image = 'image' in drawing ? drawing.image : undefined;
@@ -190,6 +206,13 @@ function spa({ drawing, anchor }: InlineDrawing, id: number, isHeader: boolean):
   const bits = (isHeader ? 1 : 0) | ((across < 0 ? 2 : across) << 1) | ((down < 0 ? 2 : down) << 3) | ((anchor ? WRAPS.lastIndexOf(anchor.wrap) : 3) << 5)
     | (numberOf(SIDES, anchor?.wrapSide ?? 'both') << 9) | (anchor?.behind ? 0x4000 : 0) | (anchor?.locked ? 0x8000 : 0);
   return new Bytes().u32(id, ...[left, top, left + width, top + height].map((length) => Math.round(length * TWIPS))).u16(bits).u32(0).take();
+}
+
+// FOBJH (2.9.94): storages are never encrypted, so in a file with a password an object is a file in the Data stream.
+function putObject(to: Bytes, file: Uint8Array): number {
+  const at = to.length;
+  to.u16(8, 0).u32(8 + file.length).bytes(file).align(4);
+  return at;
 }
 
 function anchorProps({ anchor, margin }: InlineDrawing): ArtProps {

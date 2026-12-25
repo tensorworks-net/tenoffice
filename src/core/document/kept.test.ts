@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { DamagedError } from '../error.ts';
 import { Package } from '../package/opc.ts';
 import { child, parseXml } from '../package/xml.ts';
 import { Keeper, restore, writeKeptParts } from './kept.ts';
@@ -62,4 +63,13 @@ test('what refers to a part that gets another name is kept with that name', () =
   const keeper = new Keeper(from, (part) => part === SHEET, (part) => (part === SHEET ? sheet : undefined));
   read(keeper);
   expect(keeper.parts[BINARY]?.relationships?.[0]?.target).toBe(sheet);
+});
+
+test('a part that is damaged is lost, with a warning, and nothing else is', () => {
+  const pkg = file(), lost: string[] = [];
+  pkg.data = (name) => { if (name === BINARY) throw new DamagedError('bad'); return Package.prototype.data.call(pkg, name); };
+  const keeper = new Keeper(pkg, undefined, undefined, ({ where }) => lost.push(where!));
+  read(keeper);
+  expect(Object.keys(keeper.parts)).toEqual([CONTROL]);
+  expect(lost).toEqual([BINARY]);
 });

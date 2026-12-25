@@ -29,7 +29,7 @@ export interface Updated {
 }
 
 const REPEATING = new Set(['REF', 'NOTEREF', 'STYLEREF', '=', 'IF', 'COMPARE', 'QUOTE']), CONTENTS = new Set(['TOC']);
-const PAGED = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF', 'INDEX', 'DOCPROPERTY']);
+const PAGED = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF', 'INDEX', 'TOA', 'DOCPROPERTY']);
 const ROUNDS = 4;
 
 // By the names of the field and of those in its code. A name that is none is that of a bookmark.
@@ -102,7 +102,7 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
   return [...first, ...inside.flatMap(({ path, splices }) => edited(path, splices))];
 }
 
-const isContents = (instruction: string): boolean => ['TOC', 'INDEX'].includes(parseInstruction(instruction).name);
+const isContents = (instruction: string): boolean => ['TOC', 'INDEX', 'TOA'].includes(parseInstruction(instruction).name);
 
 function isSame({ at: { text }, start, end }: FieldPlace, result: Result): boolean {
   if (typeof result === 'string') return textBetween(text, start + 1, end) === result;

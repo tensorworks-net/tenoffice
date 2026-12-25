@@ -1,5 +1,4 @@
 // What PDF cannot draw, drawn on a canvas and put in as a picture: blurs and all that is made with them.
-import { inflate } from '../bounds.ts';
 import { paintBehind, paintScene } from '../canvas.ts';
 import { contextOf } from '../canvas/layer.ts';
 import type { Effect, GroupItem, Rect, Scene } from '../scene.ts';
@@ -12,11 +11,17 @@ export const isBehind = ({ type }: Effect): boolean => type === 'shadow' || type
 
 const MOST_PIXELS = 1 << 22;               // a page of 200 dots to the inch
 
-export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: Scene, area: Rect, onlyBehind: boolean): { readonly ref: Ref; readonly bounds: Rect } | undefined {
-  if (!createCanvas || !(area.width > 0 && area.height > 0)) return undefined;
-  const bounds = inflate(area, 1);
-  // Shadows are soft and need few pixels; what has letters in it needs more.
-  const scale = Math.min(onlyBehind ? 2 : 4, Math.sqrt(MOST_PIXELS / (bounds.width * bounds.height)));
+// Pixels to a point. What is blurred needs few, what has letters or edges in it needs more.
+function finenessOf(items: Scene, onlyBehind: boolean): number {
+  const [group] = items;
+  if (!onlyBehind || group?.type !== 'group') return 4;
+  const blurs = (group.effects ?? []).filter(isBehind).map((effect) => ('blur' in effect ? effect.blur : 'radius' in effect ? effect.radius : 0));
+  return Math.max(1, Math.min(4, 6 / Math.min(...blurs)));
+}
+
+export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
+  if (!createCanvas) return undefined;
+  const scale = Math.min(finenessOf(items, onlyBehind), Math.sqrt(MOST_PIXELS / (bounds.width * bounds.height)));
   const canvas = createCanvas(Math.ceil(bounds.width * scale), Math.ceil(bounds.height * scale)), context = contextOf(canvas);
   context.scale(canvas.width / bounds.width, canvas.height / bounds.height);
   context.translate(-bounds.x, -bounds.y);
@@ -24,5 +29,5 @@ export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: 
   if (onlyBehind) paintBehind(context, items[0] as GroupItem, options);
   else paintScene(context, items, options);
   const { width, height, data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return { ref: addRaster(file, { width, height, data: new Uint8Array(data) }), bounds };
+  return addRaster(file, { width, height, data: new Uint8Array(data) });
 }

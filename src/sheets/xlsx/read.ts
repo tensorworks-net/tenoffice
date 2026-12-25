@@ -75,7 +75,12 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
       return undefined;
     }
   };
-  const load = (what: string, name: string | undefined): XmlElement | undefined => (name === undefined ? undefined : attempt(what, name, () => source.xml(file, name)));
+  const load = (what: string, name: string | undefined): XmlElement | undefined => {
+    if (name === undefined) return undefined;
+    attempt(`links of the ${what}`, name, () => file.relationships(name));
+    return attempt(what, name, () => source.xml(file, name));
+  };
+  file.relationships(part);                // without them there is nothing to read
   const workbook = load('workbook', part);
   if (workbook?.name !== 'x:workbook') throw new DocumentError('damaged', 'There is no workbook in the file');
 
@@ -88,7 +93,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   });
   const caches = listed('x:pivotCaches', 'x:pivotCache').flatMap((element) => { const target = targetOf(element)?.target; return target ? [{ id: claimCache(attribute(element, 'cacheId')), part: target }] : []; });
   const names = new Map([[part.toLowerCase(), WORKBOOK], ...sheets.flatMap((one) => (one.part ? [[one.part.toLowerCase(), sheetPart(one.type, one.basics.id)] as const] : [])), ...caches.map((one) => [one.part.toLowerCase(), cachePart(one.id)] as const)]);
-  const media = new MediaReader(file), keeper = new Keeper(file, (name) => names.has(name.toLowerCase()), (name) => names.get(name.toLowerCase()));
+  const media = new MediaReader(file), keeper = new Keeper(file, (name) => names.has(name.toLowerCase()), (name) => names.get(name.toLowerCase()), warn);
   const drawing: ReadContext = { package: file, source: part, media, warn, keep: (name) => { if (MEDIA.test(file.type(name))) media.add(name); else keeper.part(name); } };
 
   // What the sheets share
@@ -111,7 +116,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   }
 
   const context: SheetContext = {
-    source, drawing, keeper, attempt, differentials: styles.differentials,
+    source, drawing, keeper, attempt, load, differentials: styles.differentials,
     sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...(errors && { errors }), date1904 },
     code: builtinCode, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(),
   };

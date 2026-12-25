@@ -5,18 +5,21 @@ import { characterPrls, readStyles2, WORD_2 } from './word2.ts';
 
 const shown = (prls: ReturnType<typeof characterPrls>): readonly (readonly [string, readonly number[]])[] => prls.map(({ code, value }) => [code.toString(16), [...value]]);
 
-// A file with one paragraph for each text, all of the same formatting.
+// A file with one paragraph for each text, all of the same formatting, and one header or footer.
+const HEADER = 'Page\r\n\r\n';
 function file(texts: readonly string[], { character = [], paragraph = [], section = [] }: { readonly [K in 'character' | 'paragraph' | 'section']?: readonly number[] }): Uint8Array {
-  const text = texts.map((one) => `${one}\r\n`).join(''), start = 0x180, end = start + text.length, data = new Uint8Array(0xa00), view = new DataView(data.buffer);
+  const main = texts.map((one) => `${one}\r\n`).join(''), text = main + HEADER, start = 0x180, end = start + text.length, data = new Uint8Array(0xa00), view = new DataView(data.buffer);
   const parts: Record<number, readonly number[]> = {
-    6: [...new Bytes().u32(0, text.length).u16(0).u32(0x900).take()],
+    6: [...new Bytes().u32(0, main.length).u16(0).u32(0x900).take()],
+    11: [...new Bytes().u32(0, HEADER.length - 2, HEADER.length).take()], 31: [0, 0],
     12: [...new Bytes().u32(start, end).u16(3).take()], 13: [...new Bytes().u32(start, end).u16(2).take()],
     15: [9, 0, 7, 0x22, 0, ...new TextEncoder().encode('Arial\0')],
   };
   data.set([0xdb, 0xa5, 45, 0, 0, 0, 9, 4]);
   view.setUint32(24, start, true);
   view.setUint32(28, end, true);
-  view.setUint32(0x34, text.length, true);
+  view.setUint32(0x34, main.length, true);
+  view.setUint32(0x34 + 8, HEADER.length, true);
   data.set(new TextEncoder().encode(text), start);
   const page = (at: number, entry: readonly number[]): void => {
     data.set([...new Bytes().u32(start, end).take(), 100], at);
@@ -51,8 +54,9 @@ describe('Word 2', () => {
     expect([254, 255, 0, 1].map((index) => heads[index] && [heads[index].id, heads[index].base])).toEqual([['Heading1', 0], undefined, ['Normal', 0xfff], ['ABC', 254]]);
     expect(heads[254]!.formatting.map((data) => [...data])).toEqual([[0, 0, 5, 1], [1, 0]]);
   });
-  it('is read with its page, fonts and formatting', () => {
-    const { body, section } = read(file(['One', 'Two'], { character: [2, 0, 6, 0, 0, 0, 28, 0], paragraph: [5, 1], section: [139, 0xe0, 0x3d, 140, 0xd0, 0x2f] }));
+  it('is read with its page, fonts and formatting, and the footer that the section says it has', () => {
+    const { body, section, headers } = read(file(['One', 'Two'], { character: [2, 0, 6, 0, 0, 0, 28, 0], paragraph: [5, 1], section: [139, 0xe0, 0x3d, 140, 0xd0, 0x2f, 128, 8] }));
+    expect(headers[section.footers!.default!]!.blocks[0]).toMatchObject({ content: [{ text: 'Page' }] });
     expect(section).toMatchObject({ width: 792, height: 612 });
     expect(body.blocks).toHaveLength(2);
     expect(body.blocks[0]).toMatchObject({ props: { align: 'center' }, content: [{ text: 'One', props: { italic: true, size: 14, font: { latin: 'Arial' } } }] });

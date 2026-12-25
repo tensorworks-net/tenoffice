@@ -1,9 +1,11 @@
 // Links and actions: a:hlinkClick and a:hlinkHover of drawings and text.
-import { attribute, xml, type XmlElement } from '../../package/xml.ts';
+import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Hyperlink } from '../../text/properties.ts';
 import type { ReadContext, WriteContext } from './context.ts';
+import { extension, writeExtension } from './extra.ts';
 import { defined } from './values.ts';
 
+const COLOR = '{A12FA001-AC4F-418D-AE19-62706E023703}';
 const JUMP = 'ppaction://hlinkshowjump?jump=', TO_SLIDE = 'ppaction://hlinksldjump';
 
 export function readLink(element: XmlElement, context: ReadContext): Hyperlink {
@@ -16,14 +18,16 @@ export function readLink(element: XmlElement, context: ReadContext): Hyperlink {
     tooltip: attribute(element, 'tooltip') || undefined,
     action: action?.startsWith(JUMP) ? action.slice(JUMP.length) : action === TO_SLIDE ? undefined : action,
     target: attribute(element, 'tgtFrame') || undefined,
+    color: attribute(child(extension(element, COLOR), 'a18hc:hlinkClr'), 'val') === 'tx' ? 'text' : undefined,
   });
 }
 
 export function writeLink(link: Hyperlink, name: string, context: WriteContext): XmlElement {
-  const { url, anchor, tooltip, target } = link;
+  const { url, anchor, tooltip, target, color } = link;
   const relate = (type: string, to: string, external = false): string => context.package.relate(context.source, type, to, { external });
   const part = anchor === undefined ? undefined : context.part?.(anchor);
   const id = url !== undefined ? relate('hyperlink', url, true) : part ? relate('slide', part) : anchor !== undefined ? relate('hyperlink', `#${anchor}`) : '';
   const action = link.action === undefined ? (part ? TO_SLIDE : undefined) : link.action.includes(':') ? link.action : JUMP + link.action;
-  return xml(name, { 'r:id': id, action, tgtFrame: target, tooltip });
+  return xml(name, { 'r:id': id, action, tgtFrame: target, tooltip },
+    color && writeExtension(COLOR, xml('a18hc:hlinkClr', { val: 'tx' })));
 }

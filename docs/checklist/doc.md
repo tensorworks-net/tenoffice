@@ -7,11 +7,12 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## The file (2.1–2.5, 2.9.38)
 
 - [x] Compound file with `WordDocument`, `0Table` or `1Table`, `Data`; documents of Word 2 and 6 that have no compound file around them `[r]`
+- [~] Word 2: text, characters, paragraphs, tables, sections, styles, fonts `[r]`. Not pictures: the corpus has one sound file, and that has none
 - [x] FIB of all versions, its counts, and files whose newer parts are cut off
 - [x] Piece table: pieces of one and two bytes a character, in any order, with their own modifications (Prm), as fast saves leave them `[r]`. Written as one piece
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
-- [x] Encryption: XOR, RC4, RC4 with CryptoAPI, with the usual and the given password `[r]`. Encrypted properties too
-- [-] Encrypted files are written without encryption: nobody should trust these ciphers today
+- [x] Files with a password (2.2.6): XOR, RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
+  the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns
 - [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
 - [x] Macros are kept as a storage, and those of a `.docm` become one
 - [-] Toolbars, menus and keys that were changed (Tcg), AutoText (the glossary document of a template), saved undo, versions in one file, routing slips, selection,

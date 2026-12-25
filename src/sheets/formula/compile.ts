@@ -223,9 +223,9 @@ class Compiler {
   #unary(operator: '-' | '+' | '@', operand: Node, array: boolean): Run {
     if (operator === '+') return this.compile(operand, array);
     if (operator === '@') {
-      const run = this.compile(operand, array);
+      const run = this.compile(operand, true); // the first of all values, unless they are in a range
       return (at) => {
-        const result = run(at);
+        const result = run({ ...at, array: true });
         return result instanceof Reference ? crossing(result, at) : result instanceof Matrix ? result.at(0, 0) : result;
       };
     }

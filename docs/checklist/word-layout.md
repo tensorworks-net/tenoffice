@@ -12,22 +12,23 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Columns of equal length before a continuous break
 - [x] Vertical alignment: top, center, bottom, justified. Only on pages that hold one section
 - [x] Page numbers: start, format, going on from section to section
-- [ ] Page numbers with the chapter in them (`chapStyle`)
+- [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
 - [x] Headers and footers for the first page, even and other pages, from the section before if there are none; they push the text away when they grow
 - [x] Page borders, measured from the page or the text, on all, the first or all but the first page, before or behind the text
 - [-] Page borders made of pictures (apples, hearts…): the pictures are Microsoft's and not in the file. Nothing is drawn
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
 - [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph
 - [~] Document grid (`docGrid`): the height of lines. The number of characters in a line is not kept to
-- [ ] Sections whose text runs down the page (`textDirection` of a section): laid out as if it ran across
+- [~] Sections whose text runs down or up the page (`textDirection` of a section), with headers and footers as ever. What floats in such text is turned with it, where Word places it by the page
 - [-] Book fold, two pages on one sheet: a matter of printing
 
 ## Paragraphs (§17.3.1)
 
-- [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic; in lines; contextual
-- [x] Space above is dropped at the top of a page unless a break or the start of the document put the paragraph there
+- [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic (none between items of a list); in lines; contextual
+- [x] Space above is dropped at the top of a page unless a break or the start of the document put the paragraph there. After a break it is less by the space below the text before the break
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before
-- [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`
+- [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
+- [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`). [~] The zone and the most lines in a row are not kept to
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks
@@ -37,11 +38,13 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Column widths: fixed; from the saved grid; fitted to the content when words would be broken; percent; what cells ask for
 - [x] Spans, vertical merges (also across pages), columns left out before and after a row
-- [x] Row heights: at least, exact (what does not fit is cut off); hidden rows
+- [x] Row heights: at least (the border above comes on top, as Word does it), exact (what does not fit is cut off); hidden rows
 - [x] Cell margins, cell spacing, vertical alignment, shading, conditional formats
 - [x] Which border wins between two cells, by the corrected rules of [MS-OI29500] 2.1.169; diagonal borders as plain lines
-- [x] Header rows on every page; rows that break across pages, and that may not
-- [x] Tables in cells, tables that float, alignment, indents, right-to-left tables
+- [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
+- [x] Tables in cells, alignment, indents, right-to-left tables
+- [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
+- [ ] Text beside the first part of such a table (`allowTextAfterFloatingTableBreak`): it goes with the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`
 - [-] Pages of a table side by side: Word has none
 
@@ -51,9 +54,11 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap move down
+- [x] Gaps beside objects that are too narrow for text: under 54 points here. Word's own limit is between 48 and 58; empty paragraphs go into narrower ones
+- [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [~] `through`: text does not go into holes of the polygon, as with `tight`
-- [~] Shapes other than rectangles: see drawing.md for what is drawn. Their text goes into the whole box
+- [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes
 
 ## Notes (§17.11)
@@ -62,19 +67,20 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Endnotes at the end of the document or of each section
 - [x] Numbers by document, section and page, in any format, from any start, and marks of one's own
 - [x] The line above notes, and a document's own text in place of it
-- [ ] The notice that notes go on on the next page (`continuationNotice`)
+- [x] The notice that notes go on on the next page (`continuationNotice`)
 
 ## Fields
 
 - [x] PAGE, NUMPAGES, SECTION, SECTIONPAGES with their formats; pages that say how many there are are made again when that is known
 - [x] STYLEREF in headers and footers: the first or last on the page, or the one before; its text or its number
+- [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
 - [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated
 - [x] Field codes instead of results, as an option
 
 ## Views
 
 - [x] Tracked changes: all marked (colors by author, underlined, struck, moved in green, bars beside the lines), marked only by bars, as accepted, as before
-- [ ] Rows and cells of tables that were inserted or deleted: shown as if there were no change
+- [x] Rows of tables that were inserted or deleted: colored, or left out of the view they do not belong to. [~] Single cells are only colored
 - [x] What comments are on, as ranges and rectangles. The balloons are the application's
 - [~] Equations: their letters in a line. Setting them needs `core/math`
 - [x] Ruby

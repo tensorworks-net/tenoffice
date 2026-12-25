@@ -87,6 +87,16 @@ test('formulas of before arrays spilled take the value of their row or column', 
   expect(bench.range('D1', 'D4')).toEqual([[10], [20], [30], ['#N/A']]);
 });
 
+test('@ takes the value beside a range, and the first of an array', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 4, A2: 7, A3: 8, B2: '=@A1:A3', C2: '=@(A1:A3+0)', D2: '=@SEQUENCE(3)*2' } });
+  expect(bench.range('B2', 'D2')).toEqual([[7, 4, 2]]);
+});
+
+test('there is a formula only in the cell from which it spills', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(2)', B1: { formula: 'A1:A2*2', array: 'B1:B2' }, C1: '=ISFORMULA(A1)', C2: '=ISFORMULA(A2)', D2: '=ISFORMULA(B2)' } });
+  expect(bench.range('C1', 'D2')).toEqual([[true, undefined], [false, true]]);
+});
+
 test('names, also of one sheet, and with places relative to the cell', async () => {
   const sheets = { Sheet1: { A1: 5, B1: '=Rate*2', B2: '=Left', A2: 7, C1: '=Twice(4)', D1: '=Nothing' }, Sheet2: { A1: '=Rate' } };
   const names = [
@@ -151,6 +161,8 @@ test('precision as displayed', async () => {
   const cells = { A1: { formula: '1/3', format: { number: '0.00' } }, B1: '=A1*3' };
   expect((await Bench.of({ Sheet1: cells }, { calculation: { precisionAsDisplayed: true } })).at('B1')).toBe(0.99);
   expect((await Bench.of({ Sheet1: cells })).at('B1')).toBe(1);
+  const styles = { Price: { format: { number: '0.0' } } }; // a format can come from a named style
+  expect((await Bench.of({ Sheet1: { A1: { formula: '1/3', format: { style: 'Price' } } } }, { styles, calculation: { precisionAsDisplayed: true } })).at('A1')).toBe(0.3);
 });
 
 // A row in or out, with the formulas as the editor rewrites them.
@@ -210,6 +222,9 @@ test('hidden rows count or not', async () => {
   const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 4, B1: '=SUBTOTAL(9,A1:A3)', B2: '=SUBTOTAL(109,A1:A3)', B3: '=AGGREGATE(9,5,A1:A3)' } });
   await bench.apply({ path: ['sheets', 0, 'grid'], edit: { rows: { hidden: true }, at: 1, count: 1 } });
   expect(bench.range('B1', 'B3')).toEqual([[7], [5], [5]]);
+  // With a filter on the sheet, all hidden rows are taken for filtered ones.
+  await bench.apply({ path: ['sheets', 0, 'filter'], set: { range: 'D1:D9', columns: { 0: { type: 'values', values: ['x'] } } } });
+  expect(bench.range('B1', 'B3')).toEqual([[5], [5], [5]]);
 });
 
 test('work is done in slices', async () => {

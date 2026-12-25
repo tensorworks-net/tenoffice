@@ -163,8 +163,8 @@ const sameUnderline: Same = (a, b) => a.style.underline!.style === b.style.under
 const DEFAULT: Pick<FontMetrics, 'underlinePosition' | 'underlineThickness' | 'strikePosition'> = {
   underlinePosition: 0.11, underlineThickness: 0.06, strikePosition: 0.26,
 };
-const measureOf = (fragment: Fragment, name: keyof typeof DEFAULT): number => fragment.metrics?.[name]
-  ?? DEFAULT[name] * sizeOf(fragment);
+const measureOf = (fragment: Fragment, name: keyof typeof DEFAULT): number =>
+  fragment.metrics?.[name] ?? DEFAULT[name] * sizeOf(fragment);
 
 // One height and strength for the whole stretch, by the largest letters in it, however their fonts and colors change.
 function underline(group: readonly Fragment[], { baseline }: Line, x: number, y: number): Item[] {

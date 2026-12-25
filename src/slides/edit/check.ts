@@ -5,7 +5,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import type { Op, Path } from '../../core/document/op.ts';
 import { edited, textProblems, textsIn } from '../../core/text/edit/index.ts';
 import type { Presentation, SlideBase, SlideComment } from '../model.ts';
-import { isEmptyPlaceholder } from '../layout/index.ts';
+import { isEmptyPlaceholder } from '../resolve/index.ts';
 import { faultsOfTiming, idsIn, repairTiming } from './animations.ts';
 import { mapUses } from './carry.ts';
 import { follow } from './sections.ts';

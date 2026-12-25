@@ -14,7 +14,7 @@ export interface Operand { readonly text: string; readonly quoted: boolean; read
 
 // The switches of a field that have an argument behind them, besides those all fields have: \* \# \@
 const TAKING: Readonly<Record<string, string>> = {
-  ASK: 'd', FILLIN: 'd', HYPERLINK: 'lot', INCLUDEPICTURE: 'c', INCLUDETEXT: 'cntx', INDEX: 'bcdefghklopsz', MERGEFIELD: 'bf', REF: 'd', SEQ: 'rs', SYMBOL: 'fs', LISTNUM: 'ls',
+  ASK: 'd', FILLIN: 'd', HYPERLINK: 'lot', INCLUDEPICTURE: 'c', INCLUDETEXT: 'cntx', INDEX: 'bcdefghklopsz', MERGEFIELD: 'bf', REF: 'd', SEQ: 'rs', SYMBOL: 'fs', LISTNUM: 'ls', AUTONUM: 's', AUTONUMLGL: 's',
   TA: 'clrs', TC: 'fl', TOA: 'bcdegls', TOC: 'abcdflnopst', XE: 'frty', ADVANCE: 'dulrxy',
 };
 const COMPARING: ReadonlySet<string> = new Set(['IF', 'COMPARE', 'NEXTIF', 'SKIPIF']);

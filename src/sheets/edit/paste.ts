@@ -2,6 +2,7 @@
 // the source. Relative places in formulas move along.
 import { applyAll, chain, type Op, type Path } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
+import { newGuid } from '../../core/drawing/edit/ids.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { formatOf, formatOver, internFormat, resolveFormat } from '../format.ts';
 import { constantText } from '../formula/print.ts';
@@ -299,7 +300,7 @@ const rebasedItem = (item: object, key: 'conditions' | 'validations', rows: numb
 
 function copiedComments(comments: readonly CellComment[], places: readonly Place[], move: (range: CellRange, place: Place) => CellRange | undefined): CellComment[] {
   return places.flatMap((place) => {
-    const ids = new Map(comments.map(({ id }) => [id, newId('c')]));
+    const ids = new Map(comments.map(({ id }) => [id, newGuid()]));
     return comments.flatMap(({ box: _, ...comment }): CellComment[] => {
       const range = parseRange(comment.cell), to = range && move(range, place);
       return to ? [{ ...comment, id: ids.get(comment.id)!, cell: cellName(to.top, to.left), ...(comment.parent !== undefined && { parent: ids.get(comment.parent) ?? comment.parent }) }] : [];

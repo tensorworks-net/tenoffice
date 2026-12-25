@@ -29,7 +29,7 @@ export function parseInput(text: string, { locale = 'en-US', date1904 = false, n
   if (ERRORS.test(text)) return { value: { error: text.toUpperCase() as ErrorCode } };
   const found = readNumber(locale === 'en-US' ? text : americanized(text, locale), date1904);
   if (found) {
-    const { value, format } = found;
+    const value = found.value + 0, { format } = found; // no -0
     if (format === undefined && code?.includes('%') && Math.abs(value) >= 1) return { value: Number(`${value}e-2`) };
     return { value, ...(format && { number: isShortDate(format) ? 'm/d/yyyy' : format }) };
   }

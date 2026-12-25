@@ -9,14 +9,14 @@ import { caret, select, typeText } from '../../core/text/edit/index.ts';
 import { paragraph, plainText, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation } from '../model.ts';
-import type { SlideEnvironment } from '../layout/index.ts';
+import { fitting } from '../layout/index.ts';
 import { frameOf, paragraphOf, sheetOf } from '../resolve/index.ts';
 import { onSlides, textsOfDrawings } from './context.ts';
 import { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, removeDrawings } from './drawings.ts';
 import { fitEverything, settled } from './settle.ts';
 import { find, findNext, formattingOf, indent, onTexts, openText, replaceAll, stepSize, toggleBullets, toggleText } from './text.ts';
 
-const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
+const fit = fitting({ fonts: fixedFonts(), presets: await loadPresets() });
 const blank = createPresentation(), after = <D>(document: D, { ops }: Pick<Edit<unknown>, 'ops'>): D => applyAll(document, ops);
 const list = ['slides', 0, 'shapes'], at = (...indexes: number[]) => ({ drawings: indexes.map((index) => ({ path: [...list, index] })) });
 const layout = (name: string): string => Object.keys(blank.layouts).find((id) => blank.layouts[id]!.name === name)!;
@@ -76,20 +76,20 @@ test('pictures and tables go into empty places for them', () => {
 
 test('a text box grows with what is typed, and connectors and all follow', () => {
   const document = on('Blank', box('2', 'one')), typed = typeText(document, caret([...list, 0, 'text'], 3), ' and quite a bit more than fits');
-  const grown = shapesOf(after(document, settled(document, typed, environment)))[0]!.frame!;
+  const grown = shapesOf(after(document, settled(document, typed, fit)))[0]!.frame!;
   expect(grown.height).toBeGreaterThan(60);
   expect(grown).toMatchObject({ x: 100, y: 100, width: 100 });
-  expect(settled(document, move(document, at(0), [5, 5]), environment).ops).toHaveLength(2);
+  expect(settled(document, move(document, at(0), [5, 5]), fit).ops).toHaveLength(2);
 });
 
 test('text that has to stay in its shape shrinks, and is large again when there is less', () => {
   const lines = Array.from({ length: 14 }, (_, i) => `Line ${i}`).join('\n'), document = on('Title and Content', holder('3', 'object', 1, 'x'));
-  const path = [...list, 0, 'text'], full = after(document, settled(document, typeText(document, caret(path, 1), lines), environment));
+  const path = [...list, 0, 'text'], full = after(document, settled(document, typeText(document, caret(path, 1), lines), fit));
   expect(shapesOf(full)[0]!.body!.fit).toEqual({ type: 'text', scale: expect.any(Number) as number, spacing: 0.8 });
-  const empty = after(full, settled(full, typeText(full, select(path, 3, 80), ''), environment));
+  const empty = after(full, settled(full, typeText(full, select(path, 3, 80), ''), fit));
   expect(shapesOf(empty)[0]!.body).toEqual({ fit: { type: 'text' } });
-  expect(fitEverything(full, undefined, environment).ops).toEqual([]);
-  expect(shapesOf(after(full, settled(full, setBody(full, at(0), { fit: { type: 'none' } }), environment)))[0]!.body!.fit).toEqual({ type: 'none' });
+  expect(fitEverything(full, undefined, fit).ops).toEqual([]);
+  expect(shapesOf(after(full, settled(full, setBody(full, at(0), { fit: { type: 'none' } }), fit)))[0]!.body!.fit).toEqual({ type: 'none' });
 });
 
 // ---- text ----

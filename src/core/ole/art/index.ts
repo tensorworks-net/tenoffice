@@ -15,4 +15,5 @@ export {
 // drawing, and `writeGroupContainer` when all are done.
 export { ArtNumbers, rectOf, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost, type WrittenDrawing } from './write.ts';
 export { fillOf, lineOf, propertiesOf } from './properties-of.ts';
+export { withColor } from './themed.ts';
 export { writeMetro, writePart, type SmallPackage } from './metro-write.ts';

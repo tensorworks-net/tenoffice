@@ -1,7 +1,7 @@
 // Who gets which part of the chart: the title on top, the legend at a side, and the plot area with its axes in what is
 // left.
 import type { Rect } from '../../paint/scene.ts';
-import type { Legend } from '../model.ts';
+import type { ChartTitle, Legend } from '../model.ts';
 import type { Scale } from '../scale.ts';
 import { axisUses, axisView, scaleOf, axisFont, type AxisView } from './axes.ts';
 import { nameOf, type PlotView } from './data.ts';
@@ -11,7 +11,7 @@ import type { Kit } from './look.ts';
 import type { Measures } from './measures.ts';
 import { isNewer } from './newer.ts';
 import { scaleLegend } from './regions.ts';
-import { axisTitleFont, chartTitleFont, moved, titleBox, type TitleBox } from './titles.ts';
+import { axisTitleFont, chartTitleFont, moved, titleBox, titleRoom, type TitleBox } from './titles.ts';
 
 const TABLE_ROW = 19;                      // what the labels it replaces would take
 const AFTER_LABELS = 2;                    // between them and the title
@@ -63,9 +63,11 @@ export function arrange(plots: readonly PlotView[], kit: Kit): Arrangement {
 const along = (from: number, to: number, size: number, align: Legend['align'] = 'center'): number =>
   (align === 'start' ? from : align === 'end' ? to - size : (from + to - size) / 2);
 
-// A chart with a single, named series is titled with that name unless it was told not to be.
+const showsOne = ({ plot: { type } }: PlotView): boolean => type === 'pie' || type === 'ofPie';
+
+// A chart that shows a single, named series is titled with that name unless it was told not to be. Pies show one only.
 function titleOf(plots: readonly PlotView[], kit: Kit): TitleBox | undefined {
-  const { chart, width } = kit, series = plots.flatMap((plot) => plot.series), [only] = series;
+  const { chart, width } = kit, series = plots.flatMap((plot) => (showsOne(plot) ? plot.series.slice(0, 1) : plot.series)), [only] = series;
   const named = series.length === 1 && only!.series.name ? nameOf(only!.series) : undefined, newer = plots.some(({ plot }) => isNewer(plot));
   if (!chart.title && (chart.noAutoTitle || named === undefined || newer)) return undefined;
   return titleBox(chart.title ?? {}, (newer ? undefined : named) ?? 'Chart Title', chartTitleFont(kit), width * kit.auto.measures.titleWidth, 0, kit);
@@ -131,9 +133,9 @@ function plottingIn(inner: Rect, plots: readonly PlotView[], kit: Kit): Plotting
     const { axis, vertical } = use;
     const view = axisView(table && use.x && !vertical && axis.labels !== 'none' ? { ...use, axis: { ...axis, labels: 'none' } } : use, uses, inner, scales, kit);
     const side = vertical ? (view.outwards > 0 ? 'right' : 'left') : view.outwards > 0 ? 'top' : 'bottom';
-    const long = (vertical ? kit.height : kit.width) * 0.8, turn = vertical ? -90 : 0;
-    const title = !axis.hidden && axis.title && titleBox(axis.title, 'Axis Title', axisTitleFont(kit), long, turn, kit);
-    const units = !axis.hidden && axis.displayUnits?.label && titleBox(axis.displayUnits.label, unitName(axis.displayUnits.unit), axisTitleFont(kit), long, turn, kit);
+    const boxed = (one: ChartTitle, words: string): TitleBox | undefined => titleBox(one, words, axisTitleFont(kit), titleRoom(one, vertical, kit), vertical ? -90 : 0, kit);
+    const title = !axis.hidden && axis.title && boxed(axis.title, 'Axis Title');
+    const units = !axis.hidden && axis.displayUnits?.label && boxed(axis.displayUnits.label, unitName(axis.displayUnits.unit));
     const inside = (view.outwards > 0 ? 1 - view.labelsAt : view.labelsAt) * (vertical ? inner.width : inner.height);
     const reach = view.labels.room ? view.labels.room + gapOf(view, kit.auto.measures) : 0;
     return { view, side, labels: Math.max(0, reach - inside), ...(title && { title }), ...(units && { units }) };
@@ -164,15 +166,20 @@ function marginsOf({ axes, table }: Plotting, set: boolean, titled: boolean, mea
   return sides;
 }
 
-// Where an axis' title and the name of its units go. `title.layout` still has to be applied.
-export function titlePlaces(one: AxisTitleView, { inner, table }: Plotting): { readonly title: readonly [number, number]; readonly units: readonly [number, number] } {
+const inside = (at: number, size: number, most: number): number => Math.max(Math.min(at, most - size - EDGE), EDGE);
+const EDGE = 2;
+
+// Where an axis' title and the name of its units go: next to the labels, but inside of the chart. `title.layout` still
+// has to be applied.
+export function titlePlaces(one: AxisTitleView, { inner, table }: Plotting, kit: Kit): { readonly title: readonly [number, number]; readonly units: readonly [number, number] } {
   const { side, labels, title, units } = one, vertical = side === 'left' || side === 'right';
   const first = labels + (side === 'bottom' && table ? table.height : 0) + AFTER_LABELS, second = first + (units ? across(one, units) + AFTER_LABELS : 0);
   const at = (box: TitleBox | undefined, distance: number, along: 0.5 | 0 | 1): readonly [number, number] => {
     if (!box) return [0, 0];
     const { width, height } = box.label;
-    if (vertical) return [side === 'left' ? inner.x - distance - width : inner.x + inner.width + distance, inner.y + (inner.height - height) * along];
-    return [inner.x + (inner.width - width) * along, side === 'bottom' ? inner.y + inner.height + distance : inner.y - distance - height];
+    const x = !vertical ? inner.x + (inner.width - width) * along : side === 'left' ? inner.x - distance - width : inner.x + inner.width + distance;
+    const y = vertical ? inner.y + (inner.height - height) * along : side === 'bottom' ? inner.y + inner.height + distance : inner.y - distance - height;
+    return [inside(x, width, kit.width), inside(y, height, kit.height)];
   };
   return { title: at(title, second, 0.5), units: at(units, first, vertical ? 0 : 1) };
 }

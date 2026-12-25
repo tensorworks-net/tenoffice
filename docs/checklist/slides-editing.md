@@ -2,7 +2,8 @@
 
 What PowerPoint's own commands do, by its ribbon, its panes and its mouse, as functions that give operations ("Editing" in
 architecture.md). Drawings are edited alike on slides, on sheets and in texts. An application gives its `DrawingOptions`; for
-slides that is `onSlides(presentation)`, and what any command gives goes through `settled`, which adds what has to follow.
+slides that is `onSlides(presentation)`, and what any command gives goes through `settled`, which adds what has to follow;
+with `fitting(environment)` of `slides/layout` it also fits text.
 `slides/edit/edit.fuzz.test.ts` tries all commands at random on small presentations, alone and by two people at once;
 `test/slides-editing.corpus.ts` on the presentations of the corpus, which are then written and read again.
 
@@ -92,7 +93,7 @@ slides that is `onSlides(presentation)`, and what any command gives goes through
 - [~] Text by word or letter, charts by series: kept, not chosen
 - [x] Transitions with their options, time, sound and going on by itself; for all slides
 
-## Clipboard
+## Clipboard (HTML, SVG and PNG in `slides/edit/clipboard`, an entry point of its own, for it paints and reads pages)
 
 - [x] Slides and shapes with their pictures, files, table styles, layouts, masters, themes, links between slides, comments and authors
 - [x] Into the same presentation, another, one of another size; with the design there or their own
@@ -103,6 +104,6 @@ slides that is `onSlides(presentation)`, and what any command gives goes through
 
 ## Together
 
-- [x] Two people's random commands, undos and redos come to the same presentation, which `repair` makes valid whatever they did
+- [x] Two people's random commands and undos come to the same presentation, which `repair` makes valid whatever they did
 - [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
 - [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 20, mostly two empty placeholders for the same place

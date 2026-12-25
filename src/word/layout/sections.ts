@@ -3,6 +3,7 @@
 import type { Rect } from '../../core/paint/scene.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import { sectionOf, type PageVariants, type SectionProps, type Settings, type WordDocument } from '../model.ts';
+import { turnOf } from './turn.ts';
 
 export interface Section {
   readonly index: number;
@@ -45,7 +46,8 @@ const sameVariants = (a: PageVariants, b: PageVariants): boolean => a.default ==
 
 // Whether a section can begin in the middle of a page. One on other paper cannot, whatever it says.
 export const continues = (section: Section, before: Section): boolean =>
-  section.props.start === 'continuous' && section.props.width === before.props.width && section.props.height === before.props.height;
+  section.props.start === 'continuous' && section.props.width === before.props.width && section.props.height === before.props.height
+  && turnOf(section.props.direction) === turnOf(before.props.direction);
 
 // Which of a section's headers a page shows.
 export function variantOf(section: Section, first: boolean, number: number, settings: Settings): 'first' | 'even' | 'default' {

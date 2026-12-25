@@ -59,7 +59,7 @@ export function playPict(data: Uint8Array, fonts: Fonts): Picture {
   if (!(width > 0 && height > 0)) throw new RangeError('A PICT without a size');
   const across = width / (right - left), down = height / (bottom - top);
   const player: Player = {
-    recorder: new Recorder(), fonts, matrix: [across, 0, 0, down, -left * across, -top * down], families: { ...FAMILIES }, clip: EVERYTHING,
+    recorder: new Recorder(data.length), fonts, matrix: [across, 0, 0, down, -left * across, -top * down], families: { ...FAMILIES }, clip: EVERYTHING,
     pen: [1, 1], penMode: 8, penPattern: FILLED, fillPattern: FILLED, backPattern: EMPTY, foreground: BLACK, background: WHITE,
     position: [0, 0], corners: [0, 0], last: {}, textAt: [0, 0], font: 0, face: 0, size: 12, spacing: 0, wordSpacing: 0, movie: false,
   };
@@ -150,6 +150,7 @@ const KINDS: readonly (readonly [code: number, read: Kind])[] = [
 // What is done with a shape, by the last three bits of the instruction: frame, paint, erase, invert, fill.
 function draw(player: Player, verb: number, { path, inner, open }: Shape): void {
   const FRAME = 0, ERASE = 2, INVERT = 3, FILL = 4;
+  player.recorder.spendPath(path.length);  // it may be the last one again
   if (verb === FRAME) line(player, inner ?? path);
   else {
     const fill = verb === INVERT ? solid(BLACK) : paintOf(player, verb === ERASE ? player.backPattern : verb === FILL ? player.fillPattern : player.penPattern, verb === ERASE || verb === FILL ? 8 : player.penMode);

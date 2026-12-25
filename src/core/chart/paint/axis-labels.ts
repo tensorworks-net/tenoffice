@@ -4,10 +4,10 @@ import type { CharacterProps } from '../../text/properties.ts';
 import type { Scene } from '../../paint/scene.ts';
 import type { Axis, BuiltInUnit } from '../model.ts';
 import type { Scale } from '../scale.ts';
-import { categoryText, type Categories } from './data.ts';
+import { categoryText, innerCategoryText, type Categories } from './data.ts';
 import type { Kit } from './look.ts';
 import { numberText } from './number.ts';
-import { angleOf, isStacked, layoutLabel, lineHeight, paintTurned, textWidth, turnedSize, type Label } from './text.ts';
+import { angleOf, layoutLabel, lineHeight, paintTurned, stackingOf, textWidth, turnedSize, type Label } from './text.ts';
 
 export interface AxisLabels {
   readonly room: number;                   // across the axis, without the gap to it
@@ -57,7 +57,7 @@ export function valueLabels(axis: Axis, { ticks, at }: Scale, format: string | u
   const { font, vertical } = placement, factor = unitFactor(axis), angle = angleOf(axis) ?? 0;
   const step = Math.max(1, Math.ceil(ticks.length / 200));
   const placed = ticks.filter((_, i) => i % step === 0).map((tick): PlacedLabel => ({
-    at: at(tick), label: layoutLabel(numberText(tick / factor, format, kit.environment, kit.chart.date1904), font, kit.environment, { stacked: isStacked(axis) }),
+    at: at(tick), label: layoutLabel(numberText(tick / factor, format, kit.environment, kit.chart.date1904), font, kit.environment, { stacked: stackingOf(axis) }),
   }));
   return arranged(placed, angle, vertical, 1, placement.length);
 }
@@ -75,7 +75,8 @@ export function valueTextWidth(axis: Axis, ticks: readonly number[], format: str
 
 export function categoryLabels(axis: Axis, scale: Scale, categories: Categories, placement: Placement, kit: Kit): AxisLabels {
   const { font, vertical, length } = placement, { environment } = kit;
-  const text = (index: number): string => categoryText(categories, index, axis, environment, kit.chart.date1904);
+  const inGroups = !axis.singleLevel && !scale.timeUnit;
+  const text = (index: number): string => (inGroups ? innerCategoryText : categoryText)(categories, index, axis, environment, kit.chart.date1904);
   const texts = scale.timeUnit
     ? scale.ticks.map((tick) => numberText(tick, dateFormat(axis, categories), environment, kit.chart.date1904))
     : Array.from({ length: Math.max(categories.count, 1) }, (_, i) => (categories.count ? text(i) : '1'));
@@ -92,12 +93,12 @@ export function categoryLabels(axis: Axis, scale: Scale, categories: Categories,
     if (texts[i] === '') continue;
     const align = vertical ? 'right' : axis.labelAlign ?? 'center';
     const label = angle === 0 || vertical
-      ? layoutLabel(texts[i]!, font, environment, { align, width, stacked: isStacked(axis) })
+      ? layoutLabel(texts[i]!, font, environment, { align, width, stacked: stackingOf(axis) })
       : layoutLabel(shortened(texts[i]!, width, font, kit), font, environment);
     placed.push({ at: scale.at(places[i]!), label: angle === 0 && label.height > MOST_LINES * height ? layoutLabel(shortened(texts[i]!, width * MOST_LINES * 0.8, font, kit), font, environment, { align, width }) : label });
   }
   const labels = arranged(placed, angle, vertical, every, length);
-  const groups = axis.singleLevel || scale.timeUnit ? undefined : groupsOf(categories, scale, labels.room, placement, kit);
+  const groups = inGroups ? groupsOf(categories, scale, labels.room, placement, kit) : undefined;
   return groups ? { ...labels, groups, room: labels.room + groups.levels.reduce((sum, { room }) => sum + room, 0) } : labels;
 }
 
@@ -136,7 +137,7 @@ function along(axis: Axis, texts: readonly string[], { spacing, height, gap, wid
   const flat = (every: number): Way => ({ angle: 0, every, width: Math.max(spacing * every - gap / 2, 1) });
   const slanted = (angle: number, every: number): Way => ({ angle, every, width: longest / Math.max(Math.abs(Math.sin((angle * Math.PI) / 180)), 0.2) });
   if (given !== undefined && given !== 0) return slanted(given, set ?? (dates ? 1 : skip(needs(given, height, widest), spacing)));
-  if (isStacked(axis)) return { angle: 0, every: set ?? skip(height + gap, spacing), width: Infinity };
+  if (stackingOf(axis)) return { angle: 0, every: set ?? skip(height + gap, spacing), width: Infinity };
   if (set !== undefined && (given === 0 || words() <= spacing * set)) return flat(set);
   if (widest + gap <= spacing || texts.length === 1) return flat(1);
   if (!dates && words() + gap / 2 <= spacing) return flat(1);

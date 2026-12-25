@@ -10,9 +10,11 @@ import { writeCharacter, type RawCharacter } from './character.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
 import { fieldType } from './field-types.ts';
+import { linkCode } from '../rtf/fields-write.ts';
 import { wrapBinary, writeForm } from './forms.ts';
 import { LONGEST_CHARACTER, LONGEST_PARAGRAPH } from './pages.ts';
 import { firstStyle, writeParagraph, type RawParagraph } from './paragraph.ts';
+import { writeRuby } from './ruby.ts';
 import { Story } from './story.ts';
 import { writeTable } from './write-table.ts';
 
@@ -47,6 +49,7 @@ const SIDES = { left: 1, right: 2, all: 3 } as const;
 const REPLACED: Readonly<Record<string, string>> = { '\u2011': '\x1e', '\u00ad': '\x1f', '\n': '\v', '\r': '\v' };
 const TO_REPLACE = /[\u2011\u00ad\x00-\x08\n\r\x0f-\x1f]/g;
 const SYMBOLS = /([\uf000-\uf0ff])/;
+const DRAWINGS = 'Drawings in notes, comments and text boxes';
 const HUGE = 0x6646, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
 export class TextWriter {
@@ -169,8 +172,7 @@ export class TextWriter {
       if (link) story.endField(this.#special(NONE));
       link = next;
       if (!link) return;
-      const { url, anchor, tooltip, target } = link, quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
-      this.#field(name, `HYPERLINK${url === undefined ? '' : ` ${quoted(url)}`}${anchor === undefined ? '' : ` \\l ${quoted(anchor)}`}${tooltip === undefined ? '' : ` \\o ${quoted(tooltip)}`}${target === undefined ? '' : ` \\t ${quoted(target)}`}`);
+      this.#field(name, linkCode(link));
       story.separateField(this.#special(NONE));
     };
     content.forEach(({ text, embed, props }, i) => {
@@ -242,7 +244,7 @@ export class TextWriter {
         story.put('\t', this.look(props));
         return;
       case 'drawing': {
-        const drawing = embed as InlineDrawing, at = drawing.anchor ? undefined : this.drawings.inline(drawing), object = this.drawings.object(drawing.drawing);
+        const drawing = embed as InlineDrawing, isInLine = !drawing.anchor, at = isInLine ? this.drawings.inline(drawing) : undefined, object = isInLine ? this.drawings.object(drawing.drawing) : undefined;
         if (object) {
           // An embedded document: its number stands at the separator, its picture after it.
           this.#field(name, `EMBED ${object.program}`, {}, props);
@@ -251,13 +253,15 @@ export class TextWriter {
           else if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
           story.endField(this.#special(props));
         } else if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
-        else if (drawing.anchor) {
+        else if (!isInLine) {
           if (this.drawings.floating(drawing, place)) story.put('\x08', this.#special(props));
+          else this.context.lost(DRAWINGS);
         } else {
           // Only pictures can be in a line. Others are in a field that holds them there.
           this.#field(name, 'SHAPE  \\* MERGEFORMAT', {}, props);
           story.separateField(this.#special(props));
           if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
+          else this.context.lost(DRAWINGS);
           story.endField(this.#special(props));
         }
         return;
@@ -279,7 +283,11 @@ export class TextWriter {
       }
       // Of what surrounds text the file has only smart tags.
       case 'controlStart':
-        this.#controls.push((embed as ControlStart).kind === 'smartTag' ? { what: embed as ControlStart, start: place } : undefined);
+        if ((embed as ControlStart).kind === 'smartTag') this.#controls.push({ what: embed as ControlStart, start: place });
+        else {
+          this.#controls.push(undefined);
+          this.context.lost('Content controls and XML around text');
+        }
         return;
       case 'controlEnd': {
         const control = this.#controls.pop();
@@ -292,26 +300,35 @@ export class TextWriter {
       case 'commentEnd': {
         // Only comments on the main text have a place in the file.
         const id = (embed as { readonly id?: string }).id!, start = this.commentStarts.get(id);
+        if (name !== 'main') this.context.lost('Comments on anything but the main text');
         if (name !== 'main' || this.comments.has(id)) return;
         this.comments.set(id, { at: story.length, ...(start && { start, end: place }) });
         story.put('\x05', this.#special(props));
         return;
       }
       case 'ruby':
-        this.#piece(name, (embed as Ruby).base);
+        this.#field(name, 'EQ', { code: writeRuby(embed as Ruby) }, props);
+        story.endField(this.#special(props));
         return;
       case 'math':
         // Equations came with Word 2007. Their letters are better than nothing.
+        this.context.lost('Equations, but for their letters,');
         story.put((embed as MathEmbed).omml.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot);/g, (_, entity: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[entity]!), this.look(props));
         return;
-      default: // Moves are markers around what is written anyway, and what we do not understand has no place here.
+      case 'raw':
+        this.context.lost('XML that is not understood');
+        return;
+      default: // Moves are markers around what is written anyway.
     }
   }
 
   // Its text is put after those of the others.
   #note(name: StoryName, { type, content, mark }: Note, props: CharacterProps): void {
     const story = this.stories[name], texts = type === 'footnote' ? 'footnotes' : 'endnotes';
-    if (name !== 'main') return; // the file has a place only for those in the main text
+    if (name !== 'main') {
+      this.context.lost('Notes on anything but the main text');
+      return;
+    }
     this.notes[type].push({ at: story.length, isNumbered: mark === undefined, start: this.stories[texts].length });
     this.write(texts, content);
     if (mark === undefined) story.put('\x02', this.#special(props));

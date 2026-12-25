@@ -7,5 +7,5 @@ out/
 .DS_Store
 
 # What agents and people try out while they work
-test/scratch*/
-tools/scratch*/
+test/scratch*
+tools/scratch*

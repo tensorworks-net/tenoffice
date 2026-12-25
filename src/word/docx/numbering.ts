@@ -104,7 +104,7 @@ function find(element: XmlElement, name: string): XmlElement | undefined {
 // ---- writing ----
 
 export function writeNumbering({ listDefinitions, lists }: Numbering, context: WriteContext): XmlElement | undefined {
-  if (!Object.keys(listDefinitions).length && !Object.keys(lists).length) return undefined;
+  if (!Object.keys(listDefinitions).length) return undefined; // without one, a list is nothing
   const numbers = numbersFor(Object.keys(listDefinitions), 0), pictures = new Map<string, readonly [number: number, element: XmlElement]>();
   const pictureOf = ({ picture, pictureSize: { width, height } = { width: 9, height: 9 } }: ListLevel): number | undefined => {
     const id = picture === undefined ? undefined : relateMedia(picture, context);

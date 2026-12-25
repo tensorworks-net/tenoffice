@@ -33,6 +33,10 @@ describe('the caret', () => {
     expect(caretAt(layout([], 100, { align: 'end' }), 0, fonts).x).toBe(100);
     expect(caretAt(layout([], 100, { indentStart: 12 }), 0, fonts)).toMatchObject({ x: 12, height: 10 });
   });
+  test('is found between punctuation that moved closer', () => {
+    const result = layout('「中」、', 100, { compressPunctuation: true }), { x } = caretAt(result, 3, fonts, 1);
+    expect(offsetAt(result, x, 0, fonts)).toEqual({ offset: 3, side: 1 });
+  });
   test('in text from right to left it goes the other way', () => {
     const result = layout('אבג');
     expect(xs(result, [0, 1, 2])).toEqual([15, 10, 5]);

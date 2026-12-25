@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import { Package } from '../../core/package/opc.ts';
 import { decodeXml } from '../../core/package/xml.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
 import { richText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
@@ -188,9 +189,30 @@ test('a filter needs no name of its own', async () => {
   expect(await partOf(book, '/xl/workbook.xml')).toContain('<definedName name="_xlnm._FilterDatabase" hidden="1" localSheetId="0">One!$A$1:$B$9</definedName>');
 });
 
+test('links that are damaged cost only what they lead to', async () => {
+  const warnings: string[] = [];
+  const whole = readZip(pack({ sheet: '<sheetData><row><c><v>1</v></c></row></sheetData><drawing r:id="rId1"/>' }));
+  const data = writeZip([...[...whole].map(([name, entry]) => ({ name, data: entry.read() })), { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: new TextEncoder().encode('<Relationships<') }]);
+  expect((await xlsx.read!(data, { onWarning: ({ where }) => warnings.push(where ?? '') })).sheets[0]!.grid.cell(0, 0)?.value).toBe(1);
+  expect(warnings).toEqual(['/xl/worksheets/sheet1.xml']);
+});
+
 test('a sheet that is damaged costs only itself', async () => {
   const warnings: string[] = [];
   const book = await xlsx.read!(pack({ sheet: '<sheetData><row><c><v>1</v></c>' }), { onWarning: ({ where }) => warnings.push(where ?? '') });
   expect(book.sheets.map(({ name }) => name)).toEqual(['One']);
   expect(warnings).toContain('/xl/worksheets/sheet1.xml');
+});
+
+test('what a table says of a column beyond the model stays with it, however its name is escaped', async () => {
+  const book = await read({
+    sheet: '<sheetData/><tableParts count="1"><tablePart r:id="rId9"/></tableParts>',
+    more: (file) => {
+      file.set('/xl/tables/table1.xml', `${TYPE}.table+xml`, `<table ${MAIN} id="1" name="T" displayName="T" ref="A1:B3"><autoFilter ref="A1:B3"/><tableColumns count="2"><tableColumn id="1" name="a"/><tableColumn id="2" name="b_x000a_c" dataCellStyle="Date"/></tableColumns></table>`);
+      file.relate('/xl/worksheets/sheet1.xml', 'table', '/xl/tables/table1.xml', { id: 'rId9' });
+    },
+  });
+  expect(book.sheets[0]!.tables?.[0]?.columns.map(({ name }) => name)).toEqual(['a', 'b\nc']);
+  expect(await again(book)).toEqual(book);
+  expect(await partOf(book, '/xl/tables/table1.xml')).toContain('name="b_x000A_c" dataCellStyle="Date"');
 });

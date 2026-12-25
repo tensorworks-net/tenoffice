@@ -34,6 +34,7 @@ export interface SheetContext {
   readonly tableId: (wanted: string | undefined) => string;    // gives each table a number of its own
   // Reads something that may be damaged, which is then told and left out.
   readonly attempt: <T>(what: string, part: string, read: () => T) => T | undefined;
+  readonly load: (what: string, part: string | undefined) => XmlElement | undefined;
 }
 
 type Basics = Pick<Sheet, 'id' | 'name' | 'type' | 'state'>;
@@ -53,7 +54,8 @@ const KNOWN: Known = {
 const MODELED: ReadonlySet<string> = new Set(['comments', 'threadedComment', 'vmlDrawing', 'drawing', 'table', 'pivotTable', 'hyperlink', 'image', 'wsSortMap']);
 
 export function readSheet(basics: Basics, part: string, context: SheetContext): Sheet {
-  const { source, keeper, differentials, attempt } = context, { package: file } = context.drawing, drawing = forPart(context.drawing, part), grid = new GridBuilder();
+  const { source, keeper, differentials, attempt, load } = context, { package: file } = context.drawing, drawing = forPart(context.drawing, part), grid = new GridBuilder();
+  attempt('links of the sheet', part, () => file.relationships(part));
   const root = attempt('sheet', part, () => source.sheet(file, part, { ...context.sink, grid }));
   if (!root) return { ...basics, grid: EMPTY_GRID };
 
@@ -67,7 +69,6 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
 
   const related = (type: string): string[] => file.relationships(part).filter((one) => one.type === type && !one.external).map(({ target }) => target);
   const ofReference = (element: XmlElement | undefined): string | undefined => file.relationship(part, attribute(element, 'r:id'))?.target;
-  const load = (what: string, name: string | undefined): XmlElement | undefined => (name === undefined ? undefined : attempt(what, name, () => source.xml(file, name)));
 
   const tables = [...elements(child(root, 'x:tableParts'), 'x:tablePart')].flatMap((entry): SheetTable[] => {
     const name = ofReference(entry), table = load('table', name);

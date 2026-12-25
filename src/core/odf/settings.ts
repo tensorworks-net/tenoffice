@@ -44,7 +44,7 @@ export function writeSettings(own: Readonly<Record<string, SettingValue | undefi
 // ---- kept ----
 
 const encode = (element: XmlElement): KeptPart => ({ type: 'text/xml', data: new TextEncoder().encode(serialize(element)) });
-const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/manifest\.xml$|^(Thumbnails|Pictures|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$|^manifest\.rdf$/;
+const DROPPED = /^(content|styles|meta|settings)\.xml$|^mimetype$|^META-INF\/|^(Thumbnails|Pictures|ObjectReplacements|Media)\/|^layout-cache$|^(Object|Obj)\b|\/$|^manifest\.rdf$/;
 
 // What of the file has no place in the model. Elements of the document itself have names that begin with 'office:'.
 export function keepParts(file: OdfFile, used: ReadonlySet<string>, more: Readonly<Record<string, XmlElement | undefined>> = {}): OfficeDocument['kept'] {

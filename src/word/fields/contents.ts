@@ -67,7 +67,7 @@ const tidy = (text: string, switches: ReadonlyMap<string, string>): string =>
   text.replace(switches.has('w') ? /[\f\x0e\u00ad]/g : /[\f\x0e\u00ad\t]+/g, (found) => (found.includes('\t') ? ' ' : '')).replace(/\v/g, switches.has('x') ? '\v' : ' ');
 
 // The number of the chapter before that of the page, for \s.
-function chapter({ at, offset }: Entry, switches: ReadonlyMap<string, string>, here: Here): string {
+function chapter({ at, offset }: Pick<Entry, 'at' | 'offset'>, switches: ReadonlyMap<string, string>, here: Here): string {
   const name = switches.get('s');
   if (!name) return '';
   const last = here.survey.fields.findLast((other) => other.at.part === 'body' && isSequence(other.field, name) && isBefore(other, other.start, { at }, offset + 1));
@@ -130,14 +130,14 @@ function captions(name: string, withoutNumber: boolean, { survey }: Here): Entry
   });
 }
 
-function entryFields(name: string, { survey }: Here): (FieldPlace & { readonly field: Instruction })[] {
+export function entryFields(name: string, { survey }: Here): (FieldPlace & { readonly field: Instruction })[] {
   return survey.fields.flatMap((place) => {
     const field = parseInstruction(place.field.instruction);
     return place.at.part !== 'header' && field.name === name ? [{ ...place, field } as unknown as FieldPlace & { readonly field: Instruction }] : [];
   });
 }
 
-function isInside(bookmark: string | undefined, at: ParagraphPlace, offset: number, { survey }: Here): boolean {
+export function isInside(bookmark: string | undefined, at: ParagraphPlace, offset: number, { survey }: Here): boolean {
   if (!bookmark) return true;
   const mark = survey.bookmarks.get(bookmark.toLowerCase());
   if (!mark) return false;
@@ -149,23 +149,50 @@ function isInside(bookmark: string | undefined, at: ParagraphPlace, offset: numb
 // ---- paragraphs ----
 
 // The style's id. One that the document does not have is asked for.
-function styleFor({ document, memory }: Here, name: string, id: string): string {
+export function styleFor({ document, memory }: Here, name: string, id: string): string {
   const own = styleNamed(document, name);
   if (own === undefined) memory.styles.add(id);
   return own ?? id;
 }
 
 // Tabs, if the style does not have them: one at the right margin, and one behind the number.
-function tabs(document: WordDocument, style: string, width: number, numbered: boolean, level: number, paged: boolean): Pick<ParagraphProps, 'tabs'> {
+export function tabs(document: WordDocument, style: string, width: number, numbered: boolean, level: number, paged: boolean): Pick<ParagraphProps, 'tabs'> {
   const own = resolveParagraph(document, styleProps(style)).props.tabs ?? [], right = own.some(({ align }) => align === 'end');
   if (right || !(numbered || paged)) return {};
   return { tabs: [...(numbered ? [{ at: 22 * Math.min(level + (level > 1 ? 1 : 0), 6) }] : []), ...(paged ? [{ at: width, align: 'end', leader: 'dot' } as const] : [])] };
 }
 
-function columnWidth({ body, section }: WordDocument, number: number): number {
+export function columnWidth({ body, section }: WordDocument, number: number): number {
   const sections = [...body.blocks.flatMap((block) => (isParagraph(block) ? sectionOf(block.props) ?? [] : [])), section], own = sections[number - 1] ?? section;
   const { width, marginLeft, marginRight, gutter = 0, columns }: SectionProps = own, room = width - marginLeft - marginRight - gutter;
   return columns && columns.count > 1 ? columns.widths?.[0]?.width ?? (room - columns.gap * (columns.count - 1)) / columns.count : room;
+}
+
+// ---- pages that entries refer to ----
+
+export interface Reference {
+  readonly first: PageOfField;
+  readonly last?: PageOfField | undefined; // of the pages of a bookmark, if there is more than one
+  readonly before: string;                 // the number of its chapter
+  readonly look: CharacterProps;
+}
+
+// Where the field of an entry is, or the bookmark it names. `table`: the field of the index or table that it is for.
+export function referenceOf({ switches }: Instruction, { at, start }: FieldPlace, table: Instruction, here: Here): Reference | undefined {
+  const { survey, pagination } = here;
+  const range = survey.bookmarks.get((switches.get('r') ?? '').toLowerCase());
+  const first = range ? pagination?.pageOf(range.at.path, range.from) : pagination?.pageOf(at.path, start), last = range && pagination?.pageOf(range.at.path, range.to);
+  return first && { before: chapter({ at, offset: start }, table.switches, here), first, last: last && last.index > first.index ? last : undefined, look: { ...(switches.has('b') && { bold: true }), ...(switches.has('i') && { italic: true }) } };
+}
+
+// The pages in their order, each once.
+export function pagesOf(references: readonly Reference[], { formats, switches }: Instruction, here: Here): Insertion[] {
+  const pages = new Map<string, Insertion>();
+  for (const { first, last, before, look } of references.toSorted((a, b) => a.first.index - b.first.index)) {
+    const text = before + pageNumber({ formats }, first, here)! + (last ? `${switches.get('g') || '\u2013'}${pageNumber({ formats }, last, here)!}` : '');
+    if (!pages.has(text)) pages.set(text, insertion(text, look));
+  }
+  return [...pages.values()];
 }
 
 // ---- the index ----
@@ -173,16 +200,17 @@ function columnWidth({ body, section }: WordDocument, number: number): number {
 interface Term {
   readonly name: string;
   readonly key: string;                    // what it is sorted by
-  readonly pages: { readonly first: PageOfField; readonly last?: PageOfField | undefined; readonly look: CharacterProps }[];
+  readonly pages: Reference[];
   readonly others: string[];               // 'See …'
   readonly terms: Map<string, Term>;
 }
 
-export function indexOf({ switches, formats }: Instruction, here: Here): string | Insertion[] | undefined {
-  const { pagination, survey, document } = here;
-  if (!pagination) return undefined;
+export function indexOf(index: Instruction, here: Here): string | Insertion[] | undefined {
+  const { switches } = index, { document } = here;
+  if (!here.pagination) return undefined;
   const root = new Map<string, Term>(), letters = levelsOfLetters(switches.get('p')), type = (switches.get('f') ?? '').toLowerCase();
-  for (const { field, at, start } of entryFields('XE', here)) {
+  for (const entry of entryFields('XE', here)) {
+    const { field, at, start } = entry;
     const [whole = ''] = field.arguments, names = whole.split(/(?<!\\):/).map((name) => name.replaceAll('\\:', ':').trim()).filter(Boolean);
     if (!names.length || (field.switches.get('f') ?? '').toLowerCase() !== type || !letters(names[0]!) || !isInside(switches.get('b'), at, start, here)) continue;
     let terms = root, term: Term | undefined;
@@ -192,12 +220,9 @@ export function indexOf({ switches, formats }: Instruction, here: Here): string 
       if (!term) terms.set(name, (term = { name, key, pages: [], others: [], terms: new Map() }));
       ({ terms } = term);
     }
-    const other = field.switches.get('t'), range = survey.bookmarks.get((field.switches.get('r') ?? '').toLowerCase());
+    const other = field.switches.get('t'), reference = referenceOf(field, entry, index, here);
     if (other) term!.others.push(other);
-    else {
-      const first = range ? pagination.pageOf(range.at.path, range.from) : pagination.pageOf(at.path, start), last = range && pagination.pageOf(range.at.path, range.to);
-      if (first) term!.pages.push({ first, last: last && last.index > first.index ? last : undefined, look: { ...(field.switches.has('b') && { bold: true }), ...(field.switches.has('i') && { italic: true }) } });
-    }
+    else if (reference) term!.pages.push(reference);
   }
   if (!root.size) return 'No index entries found.';
 
@@ -223,13 +248,7 @@ export function indexOf({ switches, formats }: Instruction, here: Here): string 
   };
   // The pages, each once, and what else to look at.
   const places = ({ pages, others }: Term): Insertion[] => {
-    const seen = new Set<string>(), list: Insertion[] = [];
-    for (const { first, last, look } of pages.sort((a, b) => a.first.index - b.first.index)) {
-      const text = pageNumber({ formats }, first, here)! + (last ? `${switches.get('g') || '\u2013'}${pageNumber({ formats }, last, here)!}` : '');
-      if (seen.has(text)) continue;
-      seen.add(text);
-      list.push(insertion(list.length ? switches.get('l') || ', ' : between, {}), insertion(text, look));
-    }
+    const list = pagesOf(pages, index, here).flatMap((page, i) => [insertion(i ? switches.get('l') || ', ' : between, {}), page]);
     for (const other of others) list.push(insertion((switches.get('k') || (list.length ? switches.get('l') || ', ' : switches.get('e') || '. ')) + other, {}));
     return list;
   };

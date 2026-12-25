@@ -82,3 +82,20 @@ test('a header repeats the heading of the page, or the one before, also after th
   const edited = replaced(document, (blocks) => { blocks[13] = heading('New'); });
   expect(quoted(layout.update(edited).finish())).toEqual(['One', 'New', 'New', 'Three']);
 });
+
+test('page numbers with the number of the chapter, also after chapters have moved', () => {
+  const styles = { H: { type: 'paragraph', name: 'heading 1' } } as const, listed = { list: { id: '1', level: 0 }, style: 'H', pageBreakBefore: true };
+  const lists = { lists: { 1: { definition: 'a' } }, listDefinitions: { a: { levels: [{ start: 1, format: 'upperLetter', text: 'Part %1.' }] } } };
+  const section = { pageNumbers: { chapterStyle: 1, chapterSeparator: 'colon' } }, chapter = (text: string) => paragraph(text, listed);
+  const document = wordDocument([paragraph('before'), chapter('x'), chapter('y')], { styles, section, ...lists }), numbers = (layout: WordLayout) => layout.pages.map(({ number }) => number.text);
+  const layout = lay(document);
+  expect(numbers(layout)).toEqual(['1', 'A:2', 'B:3']);
+  const edited = replaced(document, (blocks) => { blocks[1] = paragraph('x', { pageBreakBefore: true }); });
+  expect(numbers(layout.update(edited).finish())).toEqual(['1', '2', 'A:3']);
+});
+
+test('fields that number their paragraphs show it, though the document has no result for them', () => {
+  const numbered = (text: string) => paragraph([...field(' AUTONUM ', ''), run(` ${text}`)]), document = wordDocument([numbered('a'), numbered('b')]), layout = lay(document);
+  expect(bodiesOf(layout)[0]).toEqual(['10,10 1. a', '10,20 2. b']);
+  expect(bodiesOf(layout.update(replaced(document, (blocks) => blocks.unshift(numbered('new')))).finish())[0]).toEqual(['10,10 1. new', '10,20 2. a', '10,30 3. b']);
+});

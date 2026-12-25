@@ -34,12 +34,15 @@ export function styleOf(font: CharacterProps, environment: Environment): TextSty
 
 const UNLIMITED = 1e5;                     // points: layout does its sums with it, which infinity would spoil
 
+// Letters upright, one below the other. The columns go to the right (`stackedLtr`) or to the left.
+export type Stacking = 'stackedLtr' | 'stacked';
+
 export interface LabelOptions {
   readonly width?: number;                 // the most there is; longer lines break
   readonly align?: Alignment;              // default center
   readonly paragraph?: ParagraphProps;
   readonly field?: ParagraphOptions['field'];
-  readonly stacked?: boolean;              // letters upright, one below the other
+  readonly stacked?: Stacking | undefined; // `width` is then how long its columns may be
 }
 
 export function layoutLabel(text: string | RichText, font: CharacterProps, environment: Environment, options: LabelOptions = {}): Label {
@@ -50,7 +53,8 @@ export function layoutLabel(text: string | RichText, font: CharacterProps, envir
     ? plain(text, styleOf(font, environment), { ...paragraph, align: paragraph?.align ?? align })
     : shapeParagraphs(text, { styles: [{ base: { character: font, paragraph: { align, ...paragraph } }, levels: [] }], ...(field && { field }) }, environment);
   if (stacked) {
-    const { width: across } = layoutBlock(paragraphs, { fonts, width: UNLIMITED, direction: 'stacked' }), block = layoutBlock(paragraphs, { fonts, width: across, direction: 'stacked' });
+    const { width: across, height } = layoutBlock(paragraphs.map(toLeft), { fonts, width: UNLIMITED, height: width, direction: stacked });
+    const block = layoutBlock(paragraphs, { fonts, width: across, height, direction: stacked });
     return { width: block.width, height: block.height, paint: (x, y) => paintBlock(block, x, y) };
   }
   // Measured from the left first: without a width there is nothing to center in.
@@ -90,7 +94,7 @@ export function angleOf({ body }: TextLook | { readonly body?: TextBody } = {}):
   return (turned ?? 0) + own;
 }
 
-export const isStacked = ({ body }: TextLook = {}): boolean => body?.direction === 'stacked' || body?.direction === 'stackedRtl';
+export const stackingOf = ({ body }: TextLook = {}): Stacking | undefined => (body?.direction === 'stacked' ? 'stackedLtr' : body?.direction === 'stackedRtl' ? 'stacked' : undefined);
 
 export function turnedSize({ width, height }: Pick<Label, 'width' | 'height'>, degrees: number): { readonly width: number; readonly height: number } {
   const angle = (degrees * Math.PI) / 180, cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));

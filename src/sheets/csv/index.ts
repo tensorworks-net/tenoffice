@@ -53,9 +53,9 @@ function fieldReader({ types = 'typed', locale = 'en-US', formulas = false }: Cs
   const isPoint = parseInput('1.5', { locale }).value === 1.5;
   return (field) => {
     if (types === 'text') return { value: field };
-    if (INTEGER.test(field)) return { value: Number(field) };
+    if (INTEGER.test(field)) return { value: Number(field) + 0 }; // no -0
     const decimals = isPoint ? DECIMAL.exec(field)?.[1] : undefined;
-    if (decimals !== undefined && field.length < 17) return withDigits(Number(field), decimals, field);
+    if (decimals !== undefined && field.length < 17) return withDigits(Number(field) + 0, decimals, field);
     if (CODE.test(field) && !/[/:.,\s-]/.test(field.slice(1))) return { value: field };
     const exact = /^="((?:[^"]|"")*)"$/.exec(field)?.[1]; // what Excel is told so that a field stays text
     if (exact !== undefined) return { value: exact.replaceAll('""', '"') };
@@ -78,17 +78,19 @@ export function writeCsv(workbook: Workbook, { sheet = workbook.activeSheet ?? 0
   const from = workbook.sheets[sheet], lines: string[] = [];
   if (!from) return '';
   const { date1904 = false } = workbook.calculation;
+  let last = 0;                            // all lines have as many fields
+  for (const [, column, { value }] of from.grid.cells()) if (value !== undefined && column > last) last = column;
   let row = 0, column = 0, line = '';
   for (const [at, across, { value }] of from.grid.cells()) {
     if (value === undefined) continue;
-    for (; row < at; row++, column = 0, line = '') lines.push(line);
+    for (; row < at; row++, column = 0, line = '') lines.push(line + delimiter.repeat(last - column));
     line += delimiter.repeat(across - column);
     column = across;
     const code = formatAt(workbook, from, at, across).number, isPlain = typeof value === 'number' && (values === 'full' || code === undefined || code === 'General');
     const text = isRichText(value) ? plainText(value) : typeof value === 'string' ? value : isPlain ? numberText(values === 'full' ? value : Number(value.toPrecision(15)), locale) : formatValue(value, code, { locale, date1904 }).text;
-    line += quoted(text, delimiter);
+    line += quoted(text, delimiter, last === 0);
   }
-  lines.push(line);
+  lines.push(line + delimiter.repeat(last - column));
   const text = lines.join(lineEnd) + lineEnd;
   // eslint-disable-next-line no-control-regex
   return (mark ?? /[^\0-\x7f]/.test(text) ? '\ufeff' : '') + text;

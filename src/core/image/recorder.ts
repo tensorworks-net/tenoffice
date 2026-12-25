@@ -36,15 +36,29 @@ function invertedColor(what: RasterOperation | Raster): Rgba | undefined {
   return color ? [color & 255, (color >> 8) & 255, color >> 16, 1] : undefined;
 }
 
+// Large ones are not worth a look at every point: if they are the same, there is only a group more.
+const isSame = (a: ClipPath, b: ClipPath): boolean => a === b || (a.path.length < 1000 && equal(a, b));
+
+// How many items there are, and commands in their paths.
+const sizeOf = (scene: Scene): number =>
+  scene.reduce((sum, item) => sum + 1 + (item.type === 'group' ? sizeOf(item.items) : item.type === 'path' ? item.path.length : 0), 0);
+
 export class Recorder {
+  triangles = 0;                           // how many with several colors there are, for `shadedTriangle`
   readonly #scene: Item[] = [];
   readonly #media: Record<string, Media> = {};
   readonly #ids = new WeakMap<Raster | Media, string>();
   readonly #groups: { readonly clip: ClipPath; readonly items: Item[] }[] = []; // the open ones, each inside the one before
   #pixels = 0;
+  #commands: number;
   #blit?: { what: RasterOperation | Raster; composed?: boolean; readonly place: Matrix; readonly clip: Clip };
   #stencil?: { readonly clip: Clip; readonly items: PathItem[]; readonly shown: PathItem[]; hole?: Filled; holeClip: Clip; again: number };
   #line?: { readonly look: unknown; readonly clip: Clip; readonly path: PathCommand[] };
+
+  // `size` is that of the file, which cannot have more commands than bytes, unless it uses some again.
+  constructor(size = 0) {
+    this.#commands = size + (1 << 20);
+  }
 
   add(item: Item, clip: Clip): void {
     const blit = this.#blit, color = blit && invertedColor(blit.what);
@@ -61,7 +75,7 @@ export class Recorder {
     this.#flush();
     if (isNothing(clip)) return;
     let depth = 0;
-    while (depth < clip.length && depth < this.#groups.length && equal(this.#groups[depth]!.clip, clip[depth])) depth++;
+    while (depth < clip.length && depth < this.#groups.length && isSame(this.#groups[depth]!.clip, clip[depth]!)) depth++;
     this.#groups.length = depth;
     for (const layer of clip.slice(depth)) {
       const items: Item[] = [];
@@ -114,8 +128,9 @@ export class Recorder {
 
   // `place` takes the other picture's points to ours. `part` of it is shown, in fractions.
   include(picture: Picture, place: Matrix, clip: Clip, part = UNIT): void {
-    Object.assign(this.#media, picture.media);
     const { width, height, scene } = picture;
+    this.spendPath(sizeOf(scene));
+    Object.assign(this.#media, picture.media);
     this.add({ type: 'group', transform: place, clip: rectPath({ x: part.x * width, y: part.y * height, width: part.width * width, height: part.height * height }), items: scene }, clip);
   }
 
@@ -145,6 +160,7 @@ export class Recorder {
       this.#flush();
       this.#blit = { what: operation, place, clip };
     } else {
+      this.spend(8 * ('keep' in before.what ? before.what.keep.length : before.what.data.length / 4));
       before.what = compose('keep' in before.what ? before.what : rasterOperation(COPY, 0, before.what), operation);
       before.composed = true;
     }
@@ -154,6 +170,12 @@ export class Recorder {
   spend(pixels: number): void {
     this.#pixels += pixels;
     if (this.#pixels > MOST_PIXELS) throw new RangeError('More pictures than there is time for');
+  }
+
+  // The same for paths and text, which short records can use again: by how many commands or characters there are.
+  spendPath(commands: number): void {
+    this.#commands -= commands;
+    if (this.#commands < 0) throw new RangeError('More to draw than there is time for');
   }
 
   finish(width: number, height: number): Picture {

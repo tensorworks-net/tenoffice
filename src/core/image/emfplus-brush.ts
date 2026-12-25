@@ -25,7 +25,7 @@ export function brushPaint(brush: PlusBrush, matrix: Matrix, shape: PathData, re
     case 'solid': return brush.color[3] > 0 ? solid(brush.color) : undefined;
     case 'hatch': return patternPaint(HATCHES[brush.style] ?? 'pct50', brush.fore, brush.back);
     case 'texture': return texture(brush, multiply(matrix, brush.transform), recorder);
-    case 'linear': return linear(brush, multiply(matrix, brush.transform), shape);
+    case 'linear': return linear(brush, multiply(matrix, brush.transform), shape, recorder);
     case 'path': return aroundCenter(brush, multiply(matrix, brush.transform), shape, recorder);
   }
 }
@@ -42,7 +42,7 @@ export function brushColor(brush: PlusBrush): Rgba {
 
 const inOrder = (stops: readonly Blend[]): GradientStop[] => stops.map(({ at, color }) => ({ at: Math.max(0, Math.min(1, at)), color })).sort((a, b) => a.at - b.at);
 
-function linear({ rect: [x, y, width], stops, wrap }: PlusBrush & { type: 'linear' }, matrix: Matrix, shape: PathData): Paint {
+function linear({ rect: [x, y, width], stops, wrap }: PlusBrush & { type: 'linear' }, matrix: Matrix, shape: PathData, recorder: Recorder): Paint {
   const from = transformPoint(matrix, x, y), end = transformPoint(matrix, x + width, y);
   // Lines of one color stay so when the matrix skews, which the direction across them does not.
   const [, , c, d] = matrix, length = Math.hypot(c, d) || 1, along: Point = [c / length, d / length];
@@ -63,12 +63,14 @@ function linear({ rect: [x, y, width], stops, wrap }: PlusBrush & { type: 'linea
     }
   }
   if (last - first > 100) return solid(stops[0]!.color);
+  recorder.spendPath((last - first) * stops.length);
   const count = last - first, once = inOrder(stops), back = inOrder(stops.map(({ at, color }) => ({ at: 1 - at, color })));
   const all = Array.from({ length: count }, (_, i) => ((i + first) % 2 && wrap & FLIP_ACROSS && wrap !== CLAMP ? back : once).map(({ at, color }) => ({ at: (i + at) / count, color })));
   return { type: 'linear', from: place(first), to: place(last), stops: all.flat() };
 }
 
 function aroundCenter(brush: PlusBrush & { type: 'path' }, matrix: Matrix, shape: PathData, recorder: Recorder): Paint {
+  recorder.spendPath(brush.boundary.length + brush.stops.length);
   const { boundary, wrap } = brush, triangles = trianglesOf(brush, recorder);
   if (triangles) return tiled({ type: 'group', items: triangles }, pathBounds(boundary), wrap, matrix);
   if (wrap === CLAMP || covers(pathBounds(transformPath(boundary, matrix)), pathBounds(shape))) return inside(brush, matrix);
@@ -78,11 +80,11 @@ function aroundCenter(brush: PlusBrush & { type: 'path' }, matrix: Matrix, shape
 // From the center to each side, if the corners have colors of their own.
 function trianglesOf({ center, boundary, around, stops }: PlusBrush & { type: 'path' }, recorder: Recorder): Item[] | undefined {
   const corners = boundary.filter((command) => command[0] === 'M' || command[0] === 'L').map(([, x, y]): Point => [x, y]);
-  if (around.length < 2 || corners.length > 1000 || corners.length + 1 < boundary.length || equal(around, around.map(() => around[0]))) return undefined;
+  if (around.length < 2 || corners.length < 3 || corners.length + 1 < boundary.length || equal(around, around.map(() => around[0]))) return undefined;
   const middle = stops.at(-1)!.color, color = (i: number): Rgba => around[Math.min(i, around.length - 1)]!;
   return corners.map((corner, i) => {
     const next = (i + 1) % corners.length;
-    return shadedTriangle([center, corner, corners[next]!], [middle, color(i), color(next)], (raster) => recorder.keep(raster));
+    return shadedTriangle([center, corner, corners[next]!], [middle, color(i), color(next)], recorder);
   });
 }
 

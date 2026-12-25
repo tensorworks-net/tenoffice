@@ -57,10 +57,17 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   }
 
   commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
-    const before = this.#shown, done: Op[] = [];
-    try {
-      const { change } = this.#replica.commit(this.#translate(ops, done));
+    return this.#whole(() => {
+      const done: Op[] = [], { change } = this.#replica.commit(this.#translate(ops, done));
       return { change, ops: done };
+    });
+  }
+
+  // If this fails, the replica is as it was, and so is all that was made from it.
+  #whole<T>(act: () => T): T {
+    const before = this.#shown;
+    try {
+      return act();
     } catch (error) {
       this.#axes.clear();
       this.#moved.clear();
@@ -78,8 +85,11 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   merge(changes: Iterable<Change>): Op[] {
     const all = [...changes];
     // Something may have come and gone again in one go, and what was written in between counts on it.
-    this.#isRearranged ||= all.some(({ ops }) => ops.some(rearranges));
-    return this.#follow(this.#replica.merge(all));
+    return this.#whole(() => {
+      const ops = this.#replica.merge(all);
+      this.#isRearranged ||= all.some((change) => change.ops.some(rearranges));
+      return this.#follow(ops);
+    });
   }
 
   // Cells are remembered too: any other text that a place in a sheet has is taken for ranges there.
@@ -115,7 +125,13 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       sheetNamed: (name) => byName.get(name.toLowerCase()),
       originally: (name) => original.byName.get(name.toLowerCase()),
       originalName: (sheet) => original.names.get(sheet),
-      position: (sheet) => replica.position(sheet),
+      position: (sheet) => {
+        try {
+          const place = replica.position(sheet);
+          if (!place.shown || ids[place.index] === sheet) return place;
+        } catch { /* nobody has ever heard of it */ }
+        return { index: 0, shown: false };
+      },
       axes: (sheet) => {
         let known = this.#axes.get(sheet);
         if (!known) {

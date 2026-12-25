@@ -3,6 +3,7 @@
 import type { Drawing, MediaPlayback, Placeholder } from '../model.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
+import { extension, writeExtension } from './extra.ts';
 import { readLink, writeLink } from './link.ts';
 import { bool, defined, localName, number, words } from './values.ts';
 
@@ -21,8 +22,6 @@ export function propertiesOf(element: XmlElement): { readonly common?: XmlElemen
 }
 
 const DECORATIVE = '{C183D7F6-B498-43B3-948B-1728B52AA6E4}';
-const extension = (parent: XmlElement | undefined, uri: string): XmlElement | undefined =>
-  [...elements(inner(parent, 'extLst'))].find((element) => attribute(element, 'uri') === uri);
 
 const LOCKS = words({
   noGrp: 'group', noUngrp: 'ungroup', noSelect: 'select', noRot: 'rotate', noChangeAspect: 'aspect', noMove: 'move', noResize: 'resize', noEditPoints: 'points',
@@ -57,7 +56,7 @@ export function writeCommon(name: string, drawing: Drawing, context: WriteContex
   },
     drawing.link && writeLink(drawing.link, 'a:hlinkClick', context),
     drawing.hoverLink && writeLink(drawing.hoverLink, 'a:hlinkHover', context),
-    drawing.decorative && xml('a:extLst', null, xml('a:ext', { uri: DECORATIVE }, xml('adec:decorative', { val: 1 }))));
+    drawing.decorative && writeExtension(DECORATIVE, xml('adec:decorative', { val: 1 })));
 }
 
 // The locks that make sense for a kind of drawing. The schema allows no others.
