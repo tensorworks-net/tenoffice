@@ -10,6 +10,7 @@ test('rectangles as large as the numbers say, as near to squares as can be', () 
   expect(found[1]).toEqual({ x: 10, y: 40, width: 30, height: 20 });
   for (const { x, y, width, height } of found) expect(x >= 10 && y >= 20 && x + width <= 70.001 && y + height <= 60.001).toBe(true);
   expect(squares([0, 0], area).every(({ width, height }) => width * height === 0)).toBe(true);
+  expect(squares([1e-300, 1e-300], area).map(({ width }) => width)).toEqual([30, 30]);
 });
 
 test('levels of names become branches, the largest first', () => {

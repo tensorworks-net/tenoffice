@@ -9,7 +9,7 @@ import type {
 } from '../model.ts';
 import { sectionOf } from '../model.ts';
 import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Place, type ResolvedParagraph, type TextLabels } from '../resolve/index.ts';
-import { characterChange, completeRun, PARD, paragraphDifference, wholeParagraph } from './absolute.ts';
+import { characterChange, completeRun, PARD, paragraphToSay, wholeParagraph } from './absolute.ts';
 import { fontWords, writeCharacter } from './character.ts';
 import { fromBase64 } from '../../core/base64.ts';
 import { linkCode, rubyCode, splitInstruction, writeFormField } from './fields-write.ts';
@@ -107,9 +107,17 @@ export class TextWriter {
     return { resolved, base, begin };
   }
   #words(props: ParagraphProps, place: Place): { readonly words: string; readonly resolved: ResolvedParagraph } {
-    const { resolved, paragraph } = wholeParagraph(this.document, props, place), { style: _, list: _1, ...rest } = paragraphDifference(paragraph, PLAIN_PARAGRAPH);
-    const { style } = resolved, { list } = resolved.props, number = list ? this.numbers.list(list.id) : undefined, isNamed = style !== undefined && !this.document.styles[style]?.default;
+    const { resolved, paragraph } = wholeParagraph(this.document, props, place), { style } = resolved, { style: _, list: _1, ...rest } = paragraphToSay(paragraph, PLAIN_PARAGRAPH, this.#styled(style));
+    const { list } = resolved.props, number = list ? this.numbers.list(list.id) : undefined, isNamed = style !== undefined && !this.document.styles[style]?.default;
     return { resolved, words: `${writeParagraph({ ...rest, ...(isNamed && { style }) }, this.numbers)}${number === undefined ? '' : `\\ls${number}\\ilvl${list!.level}`}` };
+  }
+
+  // What paragraphs of a style look like.
+  readonly #styles = new Map<string | undefined, ParagraphProps>();
+  #styled(style: string | undefined): ParagraphProps {
+    let found = this.#styles.get(style);
+    if (!found) this.#styles.set(style, (found = wholeParagraph(this.document, style === undefined ? {} : { style }, NOWHERE).paragraph));
+    return found;
   }
 
   #paragraph(block: Paragraph, { place, depth, end, label }: { readonly place: Place; readonly depth: number; readonly end: string; readonly label: Label | undefined }): void {

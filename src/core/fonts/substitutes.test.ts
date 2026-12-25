@@ -57,6 +57,11 @@ describe('measures of the fonts of Office', () => {
   // How high Word makes a line in them.
   test.each([['Calibri', 1.2207], ['Cambria', 1.1724], ['Times New Roman', 1.1499], ['Arial', 1.1499], ['Verdana', 1.2153],
     ['Segoe UI', 1.33]])('%s', (family, expected) => expect(height(family)).toBeCloseTo(expected, 2));
+  test('Arial has measures of its own, not those of Arial Narrow', () => {
+    const heights = (family: string) => officeFont({ family })!.heights.slice(0, 3);
+    expect(heights('Arial')).toEqual([0.9053, 0.2119, 0.0327]);
+    expect(heights('Arial Narrow')).toEqual([0.9219, 0.2104, 0.0151]);
+  });
   test('widths where there is no replacement with the same', () => {
     expect(officeFont({ family: 'Verdana' })!.width('Hello')).toBeCloseTo((1539 + 1220 + 562 + 562 + 1243) / 2048, 2);
     expect(officeFont({ family: 'Verdana' })!.width('é')).toBe(officeFont({ family: 'Verdana' })!.width('e'));

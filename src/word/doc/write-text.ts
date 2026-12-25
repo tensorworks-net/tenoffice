@@ -38,8 +38,9 @@ export interface DrawingsWriter {
   inline(drawing: InlineDrawing): number | undefined;
   // An embedded document is kept under a number.
   object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined;
-  // Whether there can be one at that place.
-  floating(drawing: InlineDrawing, place: Place): boolean;
+  // Only the main text and headers can have drawings that are not in a line.
+  canFloat(drawing: InlineDrawing, story: StoryName): boolean;
+  floating(drawing: InlineDrawing, place: Place): void;
 }
 
 const NONE: CharacterProps = {};
@@ -96,6 +97,12 @@ export class TextWriter {
     return look;
   }
   #special(props: CharacterProps, more: RawCharacter = {}): Uint8Array { return this.look({ ...props, ...SPECIAL, ...more }); }
+
+  #float(name: StoryName, drawing: InlineDrawing, props: CharacterProps): void {
+    const story = this.stories[name];
+    this.drawings.floating(drawing, { story: name, at: story.length });
+    story.put('\x08', this.#special(props));
+  }
 
   // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables.
   endParagraph(story: Story, props: ParagraphProps, more: Partial<RawParagraph> = {}, prls: Uint8Array = NO_PRLS): void {
@@ -244,24 +251,24 @@ export class TextWriter {
         story.put('\t', this.look(props));
         return;
       case 'drawing': {
-        const drawing = embed as InlineDrawing, isInLine = !drawing.anchor, at = isInLine ? this.drawings.inline(drawing) : undefined, object = isInLine ? this.drawings.object(drawing.drawing) : undefined;
+        // Where nothing can stand beside the text, pictures stand in it.
+        const drawing = embed as InlineDrawing, canFloat = this.drawings.canFloat(drawing, name), isInLine = !drawing.anchor || !canFloat;
+        const at = isInLine ? this.drawings.inline(drawing) : undefined, object = isInLine ? this.drawings.object(drawing.drawing) : undefined;
         if (object) {
           // An embedded document: its number stands at the separator, its picture after it.
           this.#field(name, `EMBED ${object.program}`, {}, props);
           story.separateField(this.#special(props, { data: object.number, isObject: true }));
           if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
-          else if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
+          else if (canFloat) this.#float(name, drawing, props);
           story.endField(this.#special(props));
         } else if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
-        else if (!isInLine) {
-          if (this.drawings.floating(drawing, place)) story.put('\x08', this.#special(props));
-          else this.context.lost(DRAWINGS);
-        } else {
+        else if (!canFloat) this.context.lost(DRAWINGS);
+        else if (!isInLine) this.#float(name, drawing, props);
+        else {
           // Only pictures can be in a line. Others are in a field that holds them there.
           this.#field(name, 'SHAPE  \\* MERGEFORMAT', {}, props);
           story.separateField(this.#special(props));
-          if (this.drawings.floating(drawing, { story: name, at: story.length })) story.put('\x08', this.#special(props));
-          else this.context.lost(DRAWINGS);
+          this.#float(name, drawing, props);
           story.endField(this.#special(props));
         }
         return;

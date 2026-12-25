@@ -7,6 +7,7 @@ import type { FieldStart, InlineDrawing, Note, Table, WordDocument } from '../sr
 
 export interface OutlineOptions {
   readonly props?: boolean;                // say how things are formatted
+  readonly newer?: boolean;                // say what .doc has not: content controls, headers with names
 }
 
 // Properties by their names, so that two that say the same look the same.
@@ -14,7 +15,7 @@ const sorted = (value: unknown): unknown => (value && typeof value === 'object' 
 const json = (value: unknown): string => JSON.stringify(value, (key, inner: unknown) => (key === 'section' || key === 'extra' ? undefined : typeof inner === 'number' ? Math.round(inner * 100) / 100 : sorted(inner)));
 
 export function outline(document: WordDocument, options: OutlineOptions = {}): string {
-  const lines: string[] = [], { props = true } = options;
+  const lines: string[] = [], { props = true, newer = true } = options;
   const character = (own: CharacterProps): string => (props && Object.keys(own).length ? json(own) : '');
 
   const drawing = (shape: Drawing, indent: string): string => {
@@ -29,6 +30,7 @@ export function outline(document: WordDocument, options: OutlineOptions = {}): s
     return `\n${lines.splice(from).join('\n')}\n${indent}`;
   };
   const embed = (inner: Embed, indent: string): string => {
+    if (!newer && inner.type.startsWith('control')) return '';
     switch (inner.type) {
       case 'fieldStart': return `[${(inner as FieldStart).instruction.replace(/[\x13-\x15]/g, '|')}: `;
       case 'fieldEnd': return ']';
@@ -54,13 +56,16 @@ export function outline(document: WordDocument, options: OutlineOptions = {}): s
           }
         }
         lines.push(`${indent}</table>`);
-      } else lines.push(indent + embed(block, indent));
+      } else {
+        const object = embed(block, indent);
+        if (object) lines.push(indent + object);
+      }
     }
   }
 
   write(document.body);
   if (props) lines.push(`=== ${json(document.section)}`);
-  for (const [id, text] of Object.entries(document.headers)) { lines.push(`-- ${id}`); write(text, '  '); }
+  for (const [id, text] of Object.entries(document.headers)) { lines.push(newer ? `-- ${id}` : '-- header'); write(text, '  '); }
   for (const [id, { author, content }] of Object.entries(document.comments)) { lines.push(`-- comment ${id} by ${author}`); write(content, '  '); }
   if (props) {
     for (const [id, style] of Object.entries(document.styles)) lines.push(`-- style ${id} ${json(style)}`);

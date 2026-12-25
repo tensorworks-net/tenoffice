@@ -159,13 +159,10 @@ test('a floating table goes on at the top of the next page, and the text after i
   expect(second).toEqual(['10,10 one two', '10,20 three four', '70,10 r2', '70,20 r3']);
 });
 
-test('header rows are not repeated if text goes around the table', () => {
+test('header rows are repeated in tables that float too', () => {
   const header = { cells: ['head'], props: { header: true } };
-  const heads = (width: number, props: TableProps) => places([paragraph(lines(7)), table([width], [header, ...rowsOf(4)], props), end])
-    .map((page) => page.some((line) => line.endsWith('head')));
-  expect(heads(40, { floating: IN_TEXT })).toEqual([true, false]);
-  expect(heads(80, { floating: IN_TEXT })).toEqual([true, true]);
-  expect(heads(40, {})).toEqual([true, true]);
+  const [, second] = places([paragraph(lines(7)), table([40], [header, ...rowsOf(4)], { floating: IN_TEXT }), end]);
+  expect(second!.filter((line) => line.startsWith('70,'))).toEqual(['70,10 head', '70,20 r1', '70,30 r2', '70,40 r3']);
 });
 
 test('a floating table of which not even a row fits goes to the next page whole, unless it has a place on the page', () => {

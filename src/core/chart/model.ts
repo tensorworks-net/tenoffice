@@ -34,13 +34,21 @@ export interface Chart extends TextLook {           // the text's look here is t
   readonly date1904?: boolean;
   readonly language?: string;
   readonly colorMap?: ColorMap;                     // instead of the document's
-  readonly workbook?: { readonly media?: string; readonly url?: string; readonly autoUpdate?: boolean }; // where the data is, outside sheets
+  readonly workbook?: ChartWorkbook;                // where the data is, outside sheets
   readonly shapes?: readonly ChartShape[];          // drawn on top
   readonly theme?: Partial<Theme>;                  // what it has instead of the document's theme
   readonly parts?: { readonly style?: string; readonly colors?: string }; // ids of the media that hold them (cs:chartStyle, cs:colorStyle)
   readonly styleSheet?: StyleSheet;                 // what these say. Only read, and only for the newer kinds: the others repeat it in their own looks
   readonly pivot?: { readonly name: string; readonly format: number; readonly extra?: string };
   readonly extra?: Extra;
+}
+
+export interface ChartWorkbook {
+  readonly media?: string;
+  readonly url?: string;
+  readonly autoUpdate?: boolean;
+  readonly edited?: boolean;                        // the values here are newer: writing brings the workbook in step, or makes one
+  readonly dropped?: readonly string[];             // then: the cells of series that are gone
 }
 
 // XML that is not modeled, for writing back: by the name of its element, or for an extension by its uri.

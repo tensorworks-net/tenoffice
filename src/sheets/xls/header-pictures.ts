@@ -5,8 +5,8 @@ import type { Picture } from '../../core/drawing/model.ts';
 import { CLIENT_ANCHOR, ArtNumbers, ArtPictures, ArtPictureStore, readDrawings, readShapes, writeDrawings, writeGroupContainer } from '../../core/ole/art/index.ts';
 import { concat, recordAt, writeRecord } from '../../core/ole/records.ts';
 import type { HeaderPicture } from '../model.ts';
-import { bytesOf, Reader } from '../biff/bytes.ts';
-import { MOST, RECORD, type RecordWriter } from './records.ts';
+import { bytesOf, Reader } from '../../core/ole/biff/bytes.ts';
+import { MOST, RECORD, type RecordWriter } from '../../core/ole/biff/records.ts';
 
 const HEADER = 14, CONTINUES = 4, PIXEL = 0.75;
 export const OF_SHEET = 1, OF_BOOK = 2;

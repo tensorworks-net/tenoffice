@@ -207,8 +207,15 @@ export interface ConditionTarget {
 }
 
 export function writeConditions(conditions: readonly ConditionalFormat[] = [], { sheet, place, rgb, style }: ConditionTarget): XmlElement | undefined {
-  const groups = Map.groupBy([...conditions].sort((a, b) => a.priority - b.priority), ({ ranges }) => ranges);
-  const written = [...groups].flatMap(([ranges, list]) => {
+  // What another condition is to come on top of ends its element, in which only the first that is true counts.
+  const groups: { readonly ranges: string; readonly list: ConditionalFormat[] }[] = [], open = new Map<string, ConditionalFormat[]>();
+  for (const condition of [...conditions].sort((a, b) => a.priority - b.priority)) {
+    const { ranges } = condition, list = open.get(ranges) ?? [];
+    if (!list.length) groups.push({ ranges, list });
+    list.push(condition);
+    open.set(ranges, condition.stop || isVisual(condition.rule) ? list : []);
+  }
+  const written = groups.flatMap(({ ranges, list }) => {
     const { row, column } = firstCell(ranges), first = cellName(row, column), base = `${quoteSheet(sheet)}.${first}`;
     const formula = (text: string): string => toOpenFormula(text, { ...place, row, column }).replace(/^(?:of|msoxl):=/, '');
     const entries = list.flatMap(({ rule, format }) => {

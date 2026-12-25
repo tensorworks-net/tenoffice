@@ -1,0 +1,169 @@
+// Whole workbooks as xlsb. What is in one is to be what an xlsx of the same workbook says, so that is what most tests ask.
+import { expect, test } from 'vitest';
+import type { Warning } from '../../core/document/document.ts';
+import { Package } from '../../core/package/opc.ts';
+import { paragraph, richText, run } from '../../core/text/text.ts';
+import { DocumentError } from '../../core/error.ts';
+import { createWorkbook } from '../create.ts';
+import { GridBuilder } from '../grid.ts';
+import type { Sheet, Workbook } from '../model.ts';
+import { xlsx } from '../xlsx/index.ts';
+import { xlsb } from './index.ts';
+import { RECORD, Records, RecordWriter } from './records.ts';
+
+const strict = { onWarning: ({ message, where }: Warning) => { throw new Error(`${message} ${where}`); } };
+const again = async (workbook: Workbook): Promise<Workbook> => xlsb.read!(await xlsb.write!(workbook, strict), strict);
+const asXlsx = async (workbook: Workbook): Promise<Workbook> => xlsx.read!(await xlsx.write!(workbook, strict), strict);
+const book = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}, more: Partial<Workbook> = {}): Workbook => {
+  const grid = new GridBuilder();
+  fill(grid);
+  return { ...createWorkbook({ sheets: [{ ...rest, name: 'One', grid: grid.build() }, { name: 'Two' }] }), ...more };
+};
+const cellsOf = ({ sheets }: Workbook) => sheets.map(({ grid }) => ({ cells: [...grid.cells()], rows: [...grid.rows()], columns: [...grid.columns()] }));
+
+// Both ways, without where the binary parts were.
+async function expectSame(workbook: Workbook): Promise<Workbook> {
+  const [ours, theirs] = await Promise.all([again(workbook), asXlsx(workbook)]), plain = ({ kept, sheets, ...rest }: Workbook) => ({ ...rest, sheets: sheets.map(({ grid, ...sheet }) => sheet) });
+  expect(cellsOf(ours)).toEqual(cellsOf(theirs));
+  expect(plain(ours)).toEqual(plain(theirs));
+  return ours;
+}
+const recordsOf = (file: Uint8Array, part: string): number[] => {
+  const records = new Records(Package.read(file).data(part)!), found: number[] = [];
+  while (records.move()) found.push(records.type);
+  return found;
+};
+
+test('values of every kind, and how rows and columns are', async () => {
+  const values = [1, 80.5, 1 / 3, -7, 1e300, 'text', 'žluťoučký', '', true, false, { error: '#N/A' }, 'text'] as const;
+  await expectSame(book((grid) => {
+    values.forEach((value, i) => grid.cell(i, i * 700, { value }));
+    grid.cell(3, 0, { value: 3 });
+    grid.rows(1, 2, { height: 30, custom: true });
+    grid.rows(5, 3, { hidden: true, level: 2 });
+    grid.rows(40, 2, { format: { font: { bold: true } }, collapsed: true, height: 21 });
+    grid.columns(1, 3, { width: 20, custom: true, format: { number: '0.0' } });
+  }));
+});
+
+test('formulas', async () => {
+  const formulas = [
+    'A1+$B$2*2', 'SUM(A1:C3,5)', 'IF(A1>1,"yes","no")', 'Two!A1&"x"', 'SUM(One:Two!B2)', '-A1^2%', '{1,2;"a",TRUE}', 'VLOOKUP(A1,$A:$B,2,FALSE)', 'IFERROR(A1,0)', '#REF!', 'Two!#REF!',
+    'SUMIFS(A1:A5,B1:B5,">1")', 'CHOOSE(2,A1,B1,C1)', 'SQRT( A1 )', 'NETWORKDAYS(A1,B1)', 'OFFSET(A1,1,1):B5', 'total*2', 'XLOOKUP(A1,B1:B5,C1:C5)', 'STDEV.S(A1:A5)', 'LET(x,A1,x*2)',
+    'XFD1048576', 'SUM(Sales[Price])', 'Sales[[#Totals],[Price]]', '[1]Sheet9!A1', '[1]!rate', 'MyFunction(1)', '@A1:A9', 'SUM(A1#)', 'LAMBDA(x,x+1)',
+  ];
+  const tables: Sheet['tables'] = [{ id: '4', name: 'Sales', range: 'K1:L4', totals: true, columns: [{ name: 'Name' }, { name: 'Price' }] }];
+  const workbook = book((grid) => {
+    formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula }));
+    grid.cell(1, 12, { value: 1, formula: 'Sales[@Price]' });
+  }, { tables }, { names: [{ name: 'total', formula: 'One!$A$1' }], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] });
+  const { sheets: [sheet], names, externals } = await again(workbook);
+  expect(formulas.map((_, i) => sheet!.grid.cell(i, 5)?.formula)).toEqual(formulas);
+  expect(sheet!.grid.cell(1, 12)?.formula).toBe('Sales[[#This Row],[Price]]');
+  expect(names).toMatchObject([{ name: 'total', formula: 'One!$A$1' }, { name: 'MyFunction', macro: true, hidden: true }]);
+  expect(externals).toMatchObject([{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }, { name: 'Sheet9' }], names: [{ name: 'rate' }] }]);
+});
+
+test('a formula without its result, results of every kind, arrays and data tables', async () => {
+  await expectSame(book((grid) => {
+    for (let i = 0; i < 3; i++) grid.cell(i, 0, { value: i, ...(i === 0 && { formula: 'B1:B3*2', array: 'A1:A3' }) });
+    grid.cell(1, 5, { value: 5, table: { range: 'F2:G3', rowInput: 'A9', columnInput: 'A10' } });
+    [undefined, 'a', '', true, { error: '#DIV/0!' } as const, 1.5].forEach((value, i) => grid.cell(9, i, { formula: 'A1', ...(value !== undefined && { value }) }));
+    grid.cell(12, 0, { value: 1, formula: 'SORT(B1:B3)', array: 'A13:A15', dynamic: true });
+  }));
+});
+
+test('texts with fonts, and how they are pronounced', async () => {
+  const extra = '<x:rPh sb="0" eb="2"><x:t>トウキョウ</x:t></x:rPh><x:phoneticPr fontId="0"/>';
+  const { sheets: [sheet] } = await again(book((grid) => {
+    grid.cell(0, 0, { value: richText([paragraph([run('plain '), run('bold', { bold: true, size: 9 })]), paragraph('next')]) });
+    grid.cell(1, 0, { value: '東京', extra });
+  }, { comments: [{ id: '1', cell: 'B2', author: 'Me', text: richText([paragraph([run('A note', { italic: true })])]) }] }));
+  expect(sheet!.grid.cell(0, 0)?.value).toMatchObject({ blocks: [{ content: [{ text: 'plain ' }, { text: 'bold', props: { bold: true, size: 9 } }] }, { content: [{ text: 'next' }] }] });
+  expect(sheet!.grid.cell(1, 0)).toMatchObject({ value: '東京', extra: expect.stringContaining('<x:rPh sb="0" eb="2"><x:t>トウキョウ</x:t></x:rPh>') });
+  expect(sheet!.comments).toMatchObject([{ cell: 'B2', author: 'Me', text: { blocks: [{ content: [{ text: 'A note', props: { italic: true } }] }] } }]);
+});
+
+test('formats, styles and conditions, validations and what else a sheet has', async () => {
+  const bold = { font: { bold: true, color: { theme: 'accent1' as const, tint: 0.4 } }, number: '0.0000', align: { horizontal: 'center' as const, wrap: true } };
+  await expectSame(book((grid) => {
+    grid.cell(0, 0, { value: 1, format: bold });
+    grid.cell(0, 1, { format: { fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } }, borders: { bottom: { style: 'double', color: { rgb: '123456' } } }, locked: false } });
+  }, {
+    merges: ['A1:B2', 'D4:D9'], view: { frozenRows: 1, frozenColumns: 2, paneTopLeft: 'C2', zoom: 0.75, gridLines: false }, tabColor: { rgb: 'FF0000' },
+    links: [{ range: 'A5', link: { url: 'https://example.org/', tooltip: 'there' } }, { range: 'A6', link: { anchor: 'Two!A1' } }],
+    validations: [
+      { ranges: 'C1:C9', type: 'list', formulas: ['"a,b"'], allowBlank: true }, { ranges: 'D1:D9 F1', type: 'whole', operator: 'between', formulas: ['1', 'D1+1'], error: { title: 'No', message: 'Not that' } },
+      { ranges: 'E1', type: 'list', formulas: ['Two!$A$1:$A$3'] },
+    ],
+    conditions: [
+      { ranges: 'A1:A9', priority: 1, format: { font: { bold: true } }, rule: { type: 'cell', operator: 'greaterThan', formulas: ['B1'] } },
+      { ranges: 'B1:B9', priority: 2, format: { fill: { type: 'pattern', pattern: 'solid', color: { rgb: '00FF00' } } }, rule: { type: 'top', rank: 3 } },
+      { ranges: 'C1:C9', priority: 3, rule: { type: 'scale', stops: [{ at: { type: 'min' }, color: { rgb: 'FF0000' } }, { at: { type: 'max' }, color: { rgb: '0000FF' } }] } },
+    ],
+    filter: { range: 'A1:B9', columns: { 0: { type: 'values', values: ['1', 'x'] } } },
+    page: { landscape: true, margins: { left: 1, right: 1, top: 1, bottom: 1, header: 0.5, footer: 0.5 }, headerFooter: { oddHeader: '&LLeft' }, rowBreaks: [5] },
+    protection: { allowed: ['formatCells'] },
+  }));
+});
+
+test('a list of choices that is too long for a formula stands in front of it', async () => {
+  const list = `"${Array.from({ length: 60 }, (_, i) => `choice ${i}`).join(',')}"`, file = await xlsb.write!(book(() => {}, { validations: [{ ranges: 'C1', type: 'list', formulas: [list] }] }), strict);
+  expect(recordsOf(file, '/xl/worksheets/sheet1.bin')).toContain(RECORD.DValList);
+  expect((await xlsb.read!(file)).sheets[0]!.validations![0]!.formulas).toEqual([list]);
+});
+
+test('sheets that are no worksheets, and macros', async () => {
+  const kept = { format: 'xlsb', parts: { '/xl/vbaProject.bin': { type: 'application/vnd.ms-office.vbaProject', data: new Uint8Array([1, 2, 3]), from: { source: '/xl/workbook.xml', id: 'rId9', type: 'vbaProject' } } } };
+  const workbook = book((grid) => grid.cell(0, 0, { formula: 'RETURN()', value: true }), { type: 'macro' }, { kept });
+  const { sheets, kept: found } = await again({ ...workbook, sheets: [workbook.sheets[0]!, { ...workbook.sheets[1]!, type: 'dialog' }] });
+  expect(sheets.map(({ type }) => type)).toEqual(['macro', 'dialog']);
+  expect(sheets[0]!.grid.cell(0, 0)?.formula).toBe('RETURN()');
+  expect(Object.values(found?.parts ?? {}).some(({ type }) => type === 'application/vnd.ms-office.vbaProject')).toBe(true);
+});
+
+const DEFINITION = '<x:pivotCacheDefinition refreshedDate="45000.5" recordCount="2"><x:cacheSource type="worksheet"><x:worksheetSource ref="A1:C3" sheet="One"/></x:cacheSource><x:cacheFields>'
+  + '<x:cacheField name="Name" numFmtId="0"><x:sharedItems count="2"><x:s v="a"/><x:s v="b &amp; c"/></x:sharedItems></x:cacheField>'
+  + '<x:cacheField name="On" numFmtId="14"><x:sharedItems containsSemiMixedTypes="0" containsNonDate="0" containsDate="1" containsString="0" minDate="2024-01-02T00:00:00" maxDate="2024-01-03T06:00:00"/></x:cacheField>'
+  + '<x:cacheField name="Unit price" numFmtId="0"><x:sharedItems containsSemiMixedTypes="0" containsString="0" containsNumber="1" minValue="1.5" maxValue="2"/></x:cacheField>'
+  + '<x:cacheField name="Twice" numFmtId="0" formula="\'Unit price\'*2+Name" databaseField="0"/></x:cacheFields></x:pivotCacheDefinition>';
+const ROWS = '<x:r><x:x v="0"/><x:d v="2024-01-02T00:00:00"/><x:n v="1.5"/></x:r><x:r><x:x v="1"/><x:m/><x:n v="2"/></x:r>';
+
+test('the data of a pivot table, with a field that is calculated', async () => {
+  const records = `<pivotCacheRecords xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="2">${ROWS}</pivotCacheRecords>`;
+  const { pivotCaches: { 1: cache } = {} } = await again(book(() => {}, {}, { pivotCaches: { 1: { fields: [], xml: DEFINITION, records } } }));
+  for (const part of DEFINITION.match(/<x:(?:s|sharedItems|worksheetSource) [^>]*>/g)!) expect(cache!.xml).toContain(part.split(' ')[0]);
+  expect(cache!.xml).toContain(`formula="'Unit price'*2+Name"`);
+  expect(cache!.xml).toContain('minDate="2024-01-02T00:00:00" maxDate="2024-01-03T06:00:00"');
+  expect(cache!.records).toContain(ROWS);
+});
+
+test('a password', async () => {
+  const file = await xlsb.write!(book((grid) => grid.cell(0, 0, { value: 1 })), { password: 'secret' });
+  await expect(xlsb.read!(file)).rejects.toMatchObject({ reason: 'password' });
+  expect((await xlsb.read!(file, { password: 'secret' })).sheets[0]!.grid.cell(0, 0)?.value).toBe(1);
+});
+
+test('the length of a record takes as many bytes as it needs', () => {
+  const out = new RecordWriter(), records = (out.record(1), out.record(700, (one) => one.zeros(300)), new Records(out.out.copy()));
+  expect([records.move(), records.type, records.end - records.at, records.move(), records.type, records.end - records.at, records.move()]).toEqual([true, 1, 0, true, 700, 300, false]);
+});
+
+test('any damage is a refusal or a warning', async () => {
+  const file = Package.read(await xlsb.write!(book((grid) => { for (let i = 0; i < 40; i++) grid.cell(i, i % 5, { value: `text ${i}`, ...(i % 3 === 0 && { formula: `SUM(A1:A${i + 1})&"x"` }) }); }, { merges: ['A1:B2'] })));
+  let seed = 7;
+  const next = (most: number): number => (seed = (seed * 48271) % 0x7fffffff) % most;
+  for (let round = 0; round < 60; round++) {
+    const broken = Package.read(file.write());
+    for (const part of ['/xl/workbook.bin', '/xl/worksheets/sheet1.bin', '/xl/styles.bin', '/xl/sharedStrings.bin']) {
+      const data = broken.data(part)!.slice();
+      for (let i = 0; i < 3; i++) data[next(data.length)] = next(256);
+      broken.set(part, broken.type(part), round % 4 ? data : data.slice(0, next(data.length)));
+    }
+    try {
+      await xlsb.read!(broken.write());
+    } catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+    }
+  }
+});

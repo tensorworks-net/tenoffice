@@ -8,6 +8,10 @@ import { bitsOfPattern, patternBitmap, presetOfPattern } from './patterns.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
+import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
+import { xml } from '../../package/xml.ts';
+import { writePart } from './metro-write.ts';
+import type { ArtProps } from './properties.ts';
 import { PATTERNS } from '../../drawing/paint/patterns.ts';
 import type { Media } from '../../document/document.ts';
 
@@ -102,6 +106,17 @@ test('with DrawingML beside the shapes nothing is lost', () => {
     text: richText([paragraph('Text')]), locks: ['aspect'],
   };
   expect(again([rich], { metro: (drawing) => drawing, plain: false }).drawings).toEqual([rich]);
+});
+
+// Word has one for a whole group, and says no size in that of a shape.
+test('the DrawingML of a group is for the shapes in it too, and what it does not say stays', () => {
+  const inside: Shape = { ...full, id: '1026', frame: { x: 10, y: 20, width: 50, height: 40 }, geometry: { preset: 'heptagon' }, effects: { glow: { radius: 5, color: { theme: 'accent1' } } } };
+  const group: Drawing = { type: 'group', id: '1025', frame: FRAME, inner: FRAME, children: [inside] }, turned: Shape = { ...full, frame: { ...FRAME, rotation: 30 } };
+  const word = (drawing: Drawing): ArtProps => ({
+    metroBlob: writePart({ part: '/drs/e2oDoc.xml', relationship: 'graphicFrameDoc', uri: 'http://schemas.microsoft.com/office/2006/relationships/graphicFrameDoc' }, media, (context) => xml('wp:e2oholder', null, writeGraphic(drawing, context).graphic)),
+  });
+  expect(again([group], { plain: false, props: (drawing) => (drawing === group ? word(group) : undefined) }).drawings).toMatchObject([{ children: [{ geometry: inside.geometry, effects: inside.effects }] }]);
+  expect(again([turned], { plain: false, props: word }).drawings).toMatchObject([{ frame: turned.frame, geometry: turned.geometry }]);
 });
 
 test('numbers of shapes go on in another cluster when one is full', () => {

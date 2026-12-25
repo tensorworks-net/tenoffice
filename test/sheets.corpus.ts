@@ -1,10 +1,10 @@
 // Reads every workbook of some formats in the corpus, writes it and reads it again:
 //
-//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--out <dir>] [--log]
+//   ./dev node test/sheets.corpus.ts [part of a path] [--formats xlsx,xlsm] [--read] [--shard 1/4] [--every 10] [--below <MB>] [--skip <files>] [--out <dir>] [--log]
 //
 // Says how many came back the same, and shows the first difference of the others. With --out the written files are kept,
 // for LibreOffice, openpyxl and test/xlsx.validate.py to look at. --read only reads. --log tells of each file and finding
-// as it goes, --below leaves out larger files.
+// as it goes, --below leaves out larger files, --skip the first ones.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -20,7 +20,7 @@ import { LAB } from '../tools/corpus/source.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' }, read: { type: 'boolean' }, shard: { type: 'string', default: '1/1' }, every: { type: 'string', default: '1' }, below: { type: 'string', default: 'Infinity' }, log: { type: 'boolean' } },
+  options: { out: { type: 'string' }, formats: { type: 'string', default: 'xlsx,xlsm,xltx,xltm' }, read: { type: 'boolean' }, shard: { type: 'string', default: '1/1' }, every: { type: 'string', default: '1' }, below: { type: 'string', default: 'Infinity' }, skip: { type: 'string', default: '0' }, log: { type: 'boolean' } },
 });
 const DIRECTORIES: Readonly<Record<string, string>> = { xlsm: 'xlsx', xltx: 'xlsx', xltm: 'xlsx', tsv: 'csv', 'xml-excel2003': 'spreadsheetml' };
 const [shard = 1, shards = 1] = values.shard.split('/').map(Number), names = values.formats.split(',');
@@ -30,7 +30,7 @@ for (const name of names) {
   formats.set(name, module[name.replace(/\W/g, '')] ?? Object.values(module).find((one) => typeof one.read === 'function')!);
 }
 const documents = (await corpus()).filter(({ format, path, copies = [] }) => formats.has(format) && [path, ...copies].some((name) => name.includes(wanted)))
-  .filter(({ path }, i) => i % (shards * Number(values.every)) === shard - 1 && (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6));
+  .filter(({ path }, i) => i % (shards * Number(values.every)) === shard - 1 && (values.below === 'Infinity' || statSync(join(LAB, 'corpus', path)).size < Number(values.below) * 1e6)).slice(Number(values.skip));
 if (values.out) mkdirSync(values.out, { recursive: true });
 
 const counts = { files: 0, same: 0, different: 0, refused: 0, crashed: 0, slow: 0, warnings: 0, megabytes: 0, seconds: 0 };

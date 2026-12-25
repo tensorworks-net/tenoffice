@@ -3,9 +3,9 @@ import type { Axis, ChartLook, ChartTitle, Wall } from '../../../core/chart/mode
 import type { ShapeLook } from '../../../core/drawing/model.ts';
 import type { Automatic } from '../../../core/chart/paint/automatic.ts';
 import type { StyleTable } from '../write/styles.ts';
-import { DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from './axes.ts';
-import { C } from './records.ts';
-import { UNITS } from './titles.ts';
+import { DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
+import { C } from '../../../core/ole/chart/records.ts';
+import { UNITS } from '../../../core/ole/chart/titles.ts';
 import { over, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNode } from './write-looks.ts';
 import { chartFont, writeText, type TextTarget } from './write-titles.ts';
 

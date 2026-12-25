@@ -112,7 +112,7 @@ ECMA-376 part 1 §17 with Microsoft's additions ([MS-DOCX]), as Word does it acc
 - [x] NOTEREF, STYLEREF, SEQ, QUOTE, SET, IF, COMPARE, FILLIN, ASK, MERGEFIELD, MERGEREC, MERGESEQ
 - [x] Formulas: operators, functions, cells and ranges of tables, bookmarks, ABOVE, BELOW, LEFT, RIGHT; number formats of the result
 - [x] TOC and tables of figures: from headings, styles, outline levels, TC entries, bookmarks; with pages and links
-- [~] INDEX: entries, sub-entries, ranges, cross references, headings by letter. `[ ]` the section breaks for its columns
+- [x] INDEX: entries, sub-entries, ranges, cross references, headings by letter, columns with the section breaks around them
 - [~] SYMBOL is computed, where Word shows the character without storing it
 - [x] TOA (tables of authorities) from TA entries: categories, short citations, ranges, passim
 - [ ] CITATION and BIBLIOGRAPHY, which would need the citation styles; NEXT, NEXTIF and SKIPIF of mail merges: the last result stays

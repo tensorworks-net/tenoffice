@@ -1,6 +1,8 @@
 // The text in shapes and text boxes. It is laid out like that of a cell, in the room the shape leaves inside its
 // margins, and may be turned. Boxes may also be linked: what does not fit into the first goes on in the next.
 import type { Drawing, Frame, Shape, TextBody } from '../../core/drawing/model.ts';
+import { DEFAULT_LINE_WIDTH } from '../../core/drawing/paint/line.ts';
+import { resolveLook } from '../../core/drawing/paint/look.ts';
 import { textBox } from '../../core/drawing/paint/text.ts';
 import { IDENTITY, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import { embeds, type RichText } from '../../core/text/text.ts';
@@ -27,15 +29,21 @@ const TURNS: Readonly<Record<string, Turn>> = { rotated90: 'down', eastAsian: 'd
 const VERTICALS: Readonly<Record<string, Vertical>> = { eastAsian: 'eastAsian', mongolian: 'eastAsian', stacked: 'stacked',
   stackedRtl: 'stacked' };
 
-const insets = ({ insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE }: TextBody) =>
-  ({ left: insetLeft, top: insetTop, right: insetRight, bottom: insetBottom });
+// Word measures the margins from the inside of the outline, half of which is in the shape, also if the outline is
+// invisible: then as wide as the file says, and nothing if it does not.
+function insets(context: Context, shape: Shape) {
+  const { insetLeft = SIDE, insetTop = ABOVE, insetRight = SIDE, insetBottom = ABOVE } = shape.body ?? {};
+  const line = resolveLook(shape, context.environment).line?.value;
+  const half = (line?.width ?? (line?.fill && line.fill.type !== 'none' ? DEFAULT_LINE_WIDTH : 0)) / 2;
+  return { left: insetLeft + half, top: insetTop + half, right: insetRight + half, bottom: insetBottom + half };
+}
 const turnOf = ({ direction }: TextBody): Turn => TURNS[direction ?? ''] ?? 'across';
 
 export function shapeSize(context: Context, drawing: Drawing, facts: PageFacts): Size {
   const { width = 0, height = 0 } = drawing.frame ?? {};
   if (drawing.type !== 'shape' || !drawing.text || drawing.textFlow || drawing.body?.fit?.type !== 'shape'
     || turnOf(drawing.body) !== 'across') return { width, height };
-  const { top, right, bottom, left } = insets(drawing.body), room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
+  const { top, right, bottom, left } = insets(context, drawing), room = textBox(drawing, { x: 0, y: 0, width, height }, context.environment);
   const { fragment } = context.cell(context.source.story(drawing.text), Math.max(room.width - left - right, 1), facts);
   return { width, height: fragment.height + top + bottom + (height - room.height) };
 }
@@ -46,7 +54,7 @@ export const framed = ({ frame }: Drawing, { x, y, width, height }: Rect): Frame
 export function shapeText(context: Context, shape: Shape, { width, height }: Size, facts: PageFacts): ShapeText | undefined {
   const { body = {}, textFlow } = shape, text = textFlow ? context.source.linked(textFlow.id)[0]?.text : shape.text;
   if (!text) return undefined;
-  const turn = turnOf(body), { left, top, right, bottom } = insets(body);
+  const turn = turnOf(body), { left, top, right, bottom } = insets(context, shape);
   // The room as the text sees it: along its lines, and across them.
   const [along, across] = turn === 'across' ? [width - left - right, height - top - bottom] : [height - top - bottom, width - left - right];
   const flowed = textFlow
@@ -75,7 +83,7 @@ function linkedPart(context: Context, { id, part }: NonNullable<Shape['textFlow'
     let from: Cursor | undefined = { block: 0 };
     for (const box of boxes) {
       if (!from) break;
-      const { left, top, right, bottom } = insets(box.body ?? {}), last = box === boxes.at(-1);
+      const { left, top, right, bottom } = insets(context, box), last = box === boxes.at(-1);
       const { width, height } = textBox(box, { x: 0, y: 0, width: box.frame?.width ?? 0, height: box.frame?.height ?? 0 },
         context.environment);
       const flowed = layStory({ context, facts, x: 0, y: 0, width: Math.max(width - left - right, 1), height: last ? Infinity

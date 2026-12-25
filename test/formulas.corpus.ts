@@ -1,13 +1,13 @@
 // Recalculates the spreadsheets of the corpus and compares with the results that Excel or LibreOffice left in them.
-//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file] [--list 1]
-// `--list` names each file before it is read, to see which one takes long or is too much.
+//   ./dev node test/formulas.corpus.ts [part of a path] [--function NAME] [--examples n] [--part 0/4] [--json file] [--list 1] [--largest MB]
+// `--list` names each file before it is read, to see which one takes long or is too much. `--largest` leaves out what is larger.
 // A formula is wrong here when what it uses was right and its result is not; the functions in it are counted then. What
 // depends on the time or on chance is left out. Results are compared to 10 digits.
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Calculation } from '../src/sheets/formula/calculation.ts';
-import { isKnownFunction } from '../src/sheets/formula/functions/index.ts';
+import { isForeignFunction } from '../src/sheets/formula/functions/index.ts';
 import { tokenize } from '../src/sheets/formula/tokens.ts';
 import { isRichText, plainText } from '../src/core/text/text.ts';
 import type { CellValue, Scalar, Workbook } from '../src/sheets/model.ts';
@@ -19,7 +19,7 @@ const option = (name: string): string | undefined => {
   const at = args.indexOf(`--${name}`);
   return at < 0 ? undefined : args.splice(at, 2)[1];
 };
-const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json'), named = option('list');
+const only = option('function')?.toUpperCase(), examples = Number(option('examples') ?? 1), json = option('json'), named = option('list'), largest = Number(option('largest') ?? 60) * 1e6;
 const [part, parts] = (option('part') ?? '0/1').split('/').map(Number) as [number, number];
 const wanted = args[0] ?? '';
 const root = join(homedir(), 'tenoffice/corpus');
@@ -29,7 +29,7 @@ const VOLATILE = /^(RAND|RANDBETWEEN|RANDARRAY|RAND\.NV|RANDBETWEEN\.NV|NOW|TODA
 
 interface Tally { right: number; wrong: number; readonly examples: string[] }
 const tallies = new Map<string, Tally>(), unknown = new Map<string, number>(), worst: [wrong: number, file: string][] = [];
-const totals = { files: 0, unread: 0, failed: 0, slow: 0, formulas: 0, right: 0, wrong: 0, after: 0, skipped: 0 };
+const totals = { files: 0, unread: 0, tooLarge: 0, failed: 0, slow: 0, formulas: 0, right: 0, wrong: 0, after: 0, skipped: 0 };
 const problems: string[] = [];
 
 const plain = (value: CellValue | undefined): Scalar | undefined => (isRichText(value) ? plainText(value) : value);
@@ -53,7 +53,10 @@ function same(a: Scalar | undefined, b: Scalar | undefined, digits = 10): boolea
 
 for (const file of files) {
   const path = join(root, file);
-  if (statSync(path).size > 60e6) continue;
+  if (statSync(path).size > largest) {
+    totals.tooLarge++;
+    continue;
+  }
   if (named) console.error(file);
   let book: Workbook | undefined;
   try {
@@ -98,7 +101,7 @@ function compareAll(file: string, book: Workbook, calculation: Calculation): voi
       const key = `${sheet}:${row}:${column}`;
       const first = area ? grid.cell(area.top, area.left) : cell;
       const names = [...new Set(tokenize(first?.formula ?? '').filter(({ type }) => type === 'function').map(({ text }) => text.toUpperCase()))];
-      const foreign = names.filter((name) => !isKnownFunction(name) && !/^(LET|LAMBDA)$/.test(name) && !defined.has(name));
+      const foreign = names.filter((name) => isForeignFunction(name) && !/^(LET|LAMBDA)$/.test(name) && !defined.has(name));
       for (const name of foreign) unknown.set(name, (unknown.get(name) ?? 0) + 1);
       if (foreign.length || names.some((name) => VOLATILE.test(name)) || /_xll|\[\d+\]!/i.test(first?.formula ?? '') || cell.value === undefined) tainted.add(key);
       else {

@@ -16,7 +16,10 @@ export type ChangeOp =
   | Gap & { readonly add: number }                     // rows or columns, which have nothing in them yet
   | Gap & { readonly move: readonly IdRange[] }        // elements of the same list
   | { readonly object: ObjectId; readonly delete: readonly IdRange[] }
-  | { readonly object: ObjectId; readonly format: readonly [from: Id, to: Id]; readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps> }
+  | {
+    readonly object: ObjectId; readonly format: readonly [from: Id, to: Id];
+    readonly props?: Patch<object>; readonly paragraph?: Patch<ParagraphProps>,
+  }
   | { readonly object: ObjectId; readonly cells: readonly CellChange[] }
   | { readonly undo: number; readonly off: boolean };  // a change of the same client, by seq: switched off, or on again
 
@@ -63,7 +66,8 @@ const escapeKey = (key: string): string => key.replace(/[~/#]/g, (c) => (c === '
 const unescapeKey = (key: string): string => key.replace(/~[012]/g, (c) => (c === '~0' ? '~' : c === '~1' ? '/' : '#'));
 
 export const propertyId = (object: ObjectId, key: string): ObjectId => `${object}/${escapeKey(key)}`;
-export const elementId = (object: ObjectId, [client, counter]: Id): ObjectId => (client === 0 ? `${object}#${counter}` : `@${client}.${counter}`);
+export const elementId = (object: ObjectId, [client, counter]: Id): ObjectId =>
+  (client === 0 ? `${object}#${counter}` : `@${client}.${counter}`);
 export const bornId = ([client, counter]: Id): ObjectId => `@${client}.${counter}`;
 
 export type ParsedId =

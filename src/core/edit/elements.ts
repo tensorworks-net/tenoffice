@@ -50,7 +50,9 @@ export const LIST: Elements<readonly unknown[]> = {
     for (const step of steps) {
       const insert = 'insert' in step ? step.insert : [], remove = 'remove' in step ? step.count : 0;
       const at = step.at + shift, last = ops.at(-1);
-      if (last && last.at + last.insert.length === at) ops[ops.length - 1] = { ...last, remove: last.remove + remove, insert: [...last.insert, ...insert] };
+      if (last && last.at + last.insert.length === at) {
+        ops[ops.length - 1] = { ...last, remove: last.remove + remove, insert: [...last.insert, ...insert] };
+      }
       else ops.push({ path: [], at, remove, insert });
       shift += insert.length - remove;
     }
@@ -64,7 +66,10 @@ export const TEXT: Elements<RichText> = {
   split: (content, offset) => [sliceText(content, 0, offset), sliceText(content, offset, textLength(content))],
   pieces: (content) => content.blocks.flatMap((block): Piece[] =>
     isParagraph(block)
-      ? [...block.content.map((inline) => ({ length: inline.text?.length ?? 1, props: inline.props })), ...(block.open ? [] : [{ length: 1, props: block.mark ?? {}, paragraph: block.props }])]
+      ? [
+        ...block.content.map((inline) => ({ length: inline.text?.length ?? 1, props: inline.props })),
+        ...(block.open ? [] : [{ length: 1, props: block.mark ?? {}, paragraph: block.props }]),
+      ]
       : [{ length: 1, props: {} }]),
   format: (content, count, formats) => applyDelta(content, [retain(count, formats)]),
   ops(steps): TextOp[] {
@@ -87,8 +92,12 @@ const retain = (count: number, { props = {}, paragraph = {} }: Formatting): Delt
 function append(delta: DeltaItem[], item: DeltaItem): void {
   const last = delta.at(-1);
   if (last && 'delete' in last && 'delete' in item) delta[delta.length - 1] = { delete: last.delete + item.delete };
-  else if (last && 'insert' in last && 'insert' in item && isPlain(last.insert) && isPlain(item.insert) && equal(last.props, item.props)) delta[delta.length - 1] = { ...last, insert: last.insert + item.insert };
-  else if (last && 'retain' in last && 'retain' in item && equal(last.props, item.props) && equal(last.paragraph, item.paragraph)) delta[delta.length - 1] = { ...last, retain: last.retain + item.retain };
+  else if (last && 'insert' in last && 'insert' in item && isPlain(last.insert) && isPlain(item.insert) && equal(last.props, item.props)) {
+    delta[delta.length - 1] = { ...last, insert: last.insert + item.insert };
+  }
+  else if (last && 'retain' in last && 'retain' in item && equal(last.props, item.props) && equal(last.paragraph, item.paragraph)) {
+    delta[delta.length - 1] = { ...last, retain: last.retain + item.retain };
+  }
   else delta.push(item);
 }
 

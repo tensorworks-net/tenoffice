@@ -14,7 +14,17 @@ export const chosen = (box: Box, { who, name, points }: Which): Box[] => (who ==
   .filter((one) => (name === undefined || one.name === name) && (points === undefined || isOf(one, points)));
 
 // By the point that a box presents: one that only holds others is none's.
-const isOf = ({ texts: [first] }: Box, wanted: string): boolean => first !== undefined && isType(first, wanted);
+const isOf = ({ texts: [first], algorithm, point }: Box, wanted: string): boolean => {
+  const about = first ?? (algorithm === 'conn' ? point : undefined);
+  return about !== undefined && isType(about, wanted);
+};
+
+// Whether a box goes by the size of another that has been made smaller than its constraints say, and it has not.
+export const refersAcross = (box: Box): boolean => box.constraints.some(({ of, from }) => {
+  if (!from || from.who === 'self') return false;
+  const source = chosen(box, from)[0];
+  return source !== undefined && source.shrunk !== 1 && chosen(box, of).some(({ shrunk }) => Math.abs(shrunk - source.shrunk) > 1e-6);
+});
 
 // Left, right and middle follow from each other: along one side, the start, the end, the middle and the length.
 const SIDES: Readonly<Record<string, readonly [part: 'start' | 'end' | 'middle', start: string, end: string, middle: string, length: 'w' | 'h']>> = {
@@ -23,13 +33,14 @@ const SIDES: Readonly<Record<string, readonly [part: 'start' | 'end' | 'middle',
 };
 
 // What was said of a length, unless the text in it takes more.
-export function lengthOf({ values, least, most }: Box, way: 'w' | 'h'): number | undefined {
+export function lengthOf({ values, least }: Box, way: 'w' | 'h'): number | undefined {
   const said = values.get(way);
-  return said === undefined ? undefined : least[way] ? Math.max(said, Math.min(least[way], most[way])) : said;
+  return said === undefined ? undefined : Math.max(said, least[way] || -Infinity);
 }
 
 // A length that nobody has said is what the box has by now, but for what somebody made it larger or smaller by hand.
 export function valueOf(box: Box, type: string): number | undefined {
+  if (box.fitted && (type === 'w' || type === 'h')) return box.fitted[type];
   const { values } = box, { width, height } = asLaidOut(box), side = SIDES[type], known = type === 'w' || type === 'h' ? lengthOf(box, type) : values.get(type);
   if (known !== undefined) return known;
   if (!side) return type === 'w' ? width || undefined : type === 'h' ? height || undefined : undefined;
@@ -56,49 +67,71 @@ function equalize(among: readonly Box[], type: string): void {
 }
 
 // No more and no less than the same: that does nothing in PowerPoint, where a plain constraint stands before the two.
-const isBothWays = ({ type, of, from, relation, factor }: Constraint, all: readonly Constraint[]): boolean => (relation === 'gte' || relation === 'lte') && all.some((one) =>
-  one.relation === (relation === 'gte' ? 'lte' : 'gte') && one.type === type && one.factor === factor && one.of.name === of.name && one.from?.type === from?.type && one.from?.name === from?.name);
+function isBothWays({ type, of, from, relation, factor }: Constraint, all: readonly Constraint[]): boolean {
+  const opposite = relation === 'gte' ? 'lte' : relation === 'lte' ? 'gte' : undefined;
+  return opposite !== undefined && all.some((one) => one.relation === opposite && one.type === type && one.factor === factor
+    && one.of.name === of.name && one.from?.type === from?.type && one.from?.name === from?.name);
+}
 
 const ACROSS = new Set(['w', 'l', 'r', 'ctrX', 'lOff', 'rOff', 'ctrXOff', 'wOff']), DOWN = new Set(['h', 't', 'b', 'ctrY', 'tOff', 'bOff', 'ctrYOff', 'hOff']);
+const isLetters = (type: string): boolean => FONTS.has(type) || MARGINS.has(type);
 
-// Applies the constraints of a box to it and to those in it. A constraint may refer to a later one, so once more. Where
-// a row had to be made smaller, that is done to what is said of its boxes as a part of the row: the rest follows from it.
+// Numbers are millimeters for lengths. A length by the size of letters is so many of them for each point of it, and
+// letters and margins by a length the other way round.
+function unitOf(type: string, from: string | undefined): number {
+  if (from === undefined) return isLetters(type) || SHARES.has(type) || type.startsWith('user') ? 1 : MILLIMETER;
+  if (MARGINS.has(from) || FONTS.has(from) === isLetters(type)) return 1;
+  return isLetters(type) ? 1 / MILLIMETER : MILLIMETER;
+}
+
+// Applies the constraints of a box to it and to those in it. A constraint may refer to a later one, so once more.
 export function constrain(box: Box, only: (constraint: Constraint) => boolean = () => true): void {
+  const constraints = box.constraints.filter((one) => only(one) && !isBothWays(one, box.constraints));
   for (let round = 0; round < 2; round++) {
-    for (const constraint of box.constraints) {
-      const { type, of, from, relation, value, factor } = constraint;
-      if (!only(constraint)) continue;
-      if (isBothWays(constraint, box.constraints)) continue;
-      if (isEquality(constraint)) { equalize(chosen(box, of), type); continue; }
-      const source = from && chosen(box, from)[0], base = from ? (source ? valueOf(source, from.type) : box.absent.get(`${from.name} ${from.type}`)) : value * (FONTS.has(type) || MARGINS.has(type) || SHARES.has(type) || type.startsWith('user') ? 1 : MILLIMETER);
-      if (base === undefined) continue;
-      const along = from && !ACROSS.has(type) && !DOWN.has(type) ? from.type : type, isPart = of.who !== 'self' && (!from || from.who === 'self') && (ACROSS.has(along) || DOWN.has(along));
-      const smaller = isPart ? (ACROSS.has(along) ? box.scaleX : box.scaleY) : 1, owner = isPart ? box : from && source?.owners.get(from.type);
-      // A length by the size of letters is so many millimeters for each point of it, and margins the other way round.
-      const isSmall = FONTS.has(type) || MARGINS.has(type), unit = !from || FONTS.has(from.type) === isSmall || from.type.endsWith('Marg') ? 1 : isSmall ? 1 / MILLIMETER : MILLIMETER, result = (from ? base * factor * unit : base) * smaller;
-      const targets = chosen(box, of);
-      if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, result);
-      for (const target of targets) {
-        const has = target.values.get(type), said = target.said.get(type);
-        if (said !== undefined) { target.values.set(type, said); continue; }
-        // One without a value says that there is one, and leaves it to others to say more.
-        if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }
-        // What a box further out says wins, unless this only sets a limit to it.
-        if (relation !== 'gte' && relation !== 'lte') {
-          const sayer = target.sayers.get(type);
-          if (sayer && sayer.depth < box.depth) continue;
-          target.sayers.set(type, box);
-        }
-        if (relation === 'lte' && (type === 'w' || type === 'h')) target.most[type] = Math.min(target.most[type], result);
-        if (relation === 'gte' && has === undefined && target.algorithm !== 'sp' && (type === 'w' || type === 'h')) { target.floor[type] = result; continue; }
-        const wanted = relation === 'gte' && has !== undefined ? Math.max(has, result) : relation === 'lte' && has !== undefined ? Math.min(has, result) : result;
-        target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity));
-        if (wanted === result) { if (owner) target.owners.set(type, owner); else target.owners.delete(type); }
-      }
-    }
+    for (const one of constraints) if (isEquality(one)) equalize(chosen(box, one.of), one.type); else apply(box, one);
     // Whatever was said of one of them is so for all.
-    for (const constraint of box.constraints) if (isEquality(constraint) && only(constraint)) equalize(chosen(box, constraint.of), constraint.type);
+    for (const one of constraints) if (isEquality(one)) equalize(chosen(box, one.of), one.type);
   }
 }
 
-export const scaleValues = ({ values }: Box, by: number): void => { for (const [type, value] of values) if (!FONTS.has(type) && !MARGINS.has(type) && !SHARES.has(type)) values.set(type, value * by); };
+function apply(box: Box, { type, of, from, relation, value, factor }: Constraint): void {
+  const source = from && chosen(box, from)[0], base = !from ? value : source ? valueOf(source, from.type) : box.absent.get(`${from.name} ${from.type}`);
+  if (base === undefined) return;
+  // Where a row had to be made smaller, that is done to what is said of its boxes as a part of the row: the rest follows.
+  const along = from && !ACROSS.has(type) && !DOWN.has(type) ? from.type : type, isAcross = ACROSS.has(along);
+  const isPart = of.who !== 'self' && (!from || from.who === 'self') && (isAcross || DOWN.has(along)), smaller = !isPart ? 1 : isAcross ? box.scaleX : box.scaleY;
+  const owner = isPart ? box : from && source?.owners.get(from.type), full = base * (from ? factor : 1) * unitOf(type, from?.type) * smaller;
+  const targets = chosen(box, of);
+  if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, full);
+  for (const target of targets) {
+    // What a box says that is no row itself, of those in a row in it, becomes smaller with that row.
+    const row = target.parent, isInRow = row !== undefined && row !== box && row.algorithm === 'lin' && owner !== undefined && owner.algorithm !== 'lin' && source?.parent !== row;
+    const inRow = !isInRow ? 1 : isAcross ? row.scaleX : DOWN.has(along) ? row.scaleY : 1;
+    const result = full * inRow * (from && from.who !== 'self' && source ? source.shrunk / target.shrunk : 1);
+    const has = target.values.get(type), said = target.said.get(type), length = type === 'w' || type === 'h' ? type : undefined;
+    if (said !== undefined) { target.values.set(type, said); continue; }
+    // One without a value says that there is one, and leaves it to others to say more.
+    if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }
+    if (relation === 'lte') {
+      // A box that may grow keeps its size. The limit is one for its text, which shrinks to have room in that.
+      if (length === 'h' && target.rules.some(({ type: grows, val }) => grows === 'h' && val === 'INF')) {
+        if (!from?.type.startsWith('user')) target.most.h = Math.min(target.most.h, result);
+        if (has !== undefined) continue;
+      }
+    } else if (relation === 'gte') {
+      if (length && has === undefined && target.algorithm !== 'sp') { target.floor[length] = result; continue; }
+    } else {
+      // What a box further out says wins, unless this only sets a limit to it.
+      const sayer = target.sayers.get(type);
+      if (sayer && sayer.depth < box.depth) continue;
+      target.sayers.set(type, box);
+    }
+    const wanted = has === undefined ? result : relation === 'gte' ? Math.max(has, result) : relation === 'lte' ? Math.min(has, result) : result;
+    target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity));
+    if (wanted === result) { if (owner) target.owners.set(type, owner); else target.owners.delete(type); }
+  }
+}
+
+export function scaleValues({ values }: Box, by: number): void {
+  for (const [type, value] of values) if (!isLetters(type) && !SHARES.has(type)) values.set(type, value * by);
+}

@@ -1,6 +1,6 @@
 // Numbers as text. The number formats of cells belong to sheets, whose formatter comes in through the environment. This
 // is what charts do without it: digits, thousands, percent, plain dates and the text around them.
-import { calendarDay } from '../scale.ts';
+import { calendarDay, isDay } from '../scale.ts';
 import type { ChartEnvironment } from './environment.ts';
 
 export const GENERAL = 'General';
@@ -56,7 +56,10 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const two = (value: number): string => String(value).padStart(2, '0');
 
+const NO_DATE = '########'; // what cells show, too
+
 function dateText(serial: number, section: string, date1904: boolean): string {
+  if (!isDay(serial)) return NO_DATE;
   const { year, month, day } = calendarDay(serial, date1904);
   const seconds = Math.round((serial - Math.floor(serial)) * 86400), hour = Math.floor(seconds / 3600), minute = Math.floor(seconds / 60) % 60;
   const weekday = WEEKDAYS[((Math.floor(serial) - 1) % 7 + 7) % 7]!, noon = /am\/pm/i.test(section);

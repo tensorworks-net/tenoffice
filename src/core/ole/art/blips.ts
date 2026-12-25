@@ -45,15 +45,18 @@ export class ArtPictures {
   readonly #store: readonly OleRecord[];
   readonly #elsewhere: Uint8Array | undefined;
   readonly #warn: ((warning: Warning) => void) | undefined;
+  readonly #into: ArtPictures | undefined;
   readonly #ids = new Map<number | string, string | undefined>();
   #count = 0;
 
   // `group` is the content of the drawing group (the Dgg container); `elsewhere` the stream that offsets in it lead into.
-  constructor(group?: OleRecord, elsewhere?: Uint8Array, warn?: (warning: Warning) => void) {
+  // For a document within another, `into` has the media of the outer one, where its own go too.
+  constructor(group?: OleRecord, elsewhere?: Uint8Array, warn?: (warning: Warning) => void, into?: ArtPictures) {
     const store = group && (group.type === STORE ? group : findRecord(records(group), STORE));
     this.#store = store ? records(store) : [];
     this.#elsewhere = elsewhere;
     this.#warn = warn;
+    this.#into = into;
   }
 
   // The id in the document's media of what a property (pib, fillBlip…) refers to: by its number, or with its data.
@@ -86,6 +89,7 @@ export class ArtPictures {
 
   // Any other medium that is part of the document.
   put(medium: Media, name = 'image'): string {
+    if (this.#into) return this.#into.put(medium, name);
     const extension = EXTENSIONS.get(medium.type) ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
     const id = `${name}${++this.#count}.${extension}`;
     this.media[id] = medium;

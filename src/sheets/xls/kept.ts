@@ -3,8 +3,8 @@
 // sheet they were in, and streams of the compound file.
 import type { KeptPart } from '../../core/document/document.ts';
 import { concat } from '../../core/ole/records.ts';
-import { RECORD, Records, RecordWriter } from './records.ts';
-import { UNICODE, writeLong } from './text.ts';
+import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
+import { UNICODE, writeLong } from '../../core/ole/biff/text.ts';
 
 export const FORMAT = 'xls';
 

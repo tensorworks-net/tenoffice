@@ -1,16 +1,15 @@
 // The parts of an xlsb as the reader of xlsx wants them: as elements of SpreadsheetML, and cells into the grid.
 import type { Warning } from '../../../core/document/document.ts';
 import { attribute, child, elements, isElement, type XmlElement } from '../../../core/package/xml.ts';
-import type { Reader } from '../../biff/bytes.ts';
-import { readFormula, type Cell } from '../../biff/formula/read.ts';
-import { parseRanges } from '../../refs.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
+import { readFormula } from '../../biff/formula/read.ts';
 import type { CellSink } from '../../xlsx/cells.ts';
 import { escape, isYes } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';
 import { SHEETS } from '../../xlsx/names.ts';
 import type { PartSource } from '../../xlsx/read.ts';
 import { readExternalPart } from '../external.ts';
-import { readText, type Book, type Frame } from '../fields.ts';
+import { corner, readText, type Book, type Frame } from '../fields.ts';
 import { withNames } from '../pivot-names.ts';
 import { columnsOf, readRecords } from '../pivot-records.ts';
 import { RECORD, Records } from '../records.ts';
@@ -46,7 +45,11 @@ export function binarySource(warn: (warning: Warning) => void): PartSource {
 
   const tree = (data: Uint8Array, part: string, sheet = -1, rootName?: string, cells?: CellSink): XmlElement | undefined => {
     const records = new Records(data), first = new Records(data), book = bookOf(sheet, part);
-    if (!first.move()) return undefined;
+    let isAside = false;                   // some have a unique number in front, for programs that know what that is
+    do {
+      if (!first.move()) return undefined;
+      isAside = first.type === RECORD.ACBegin || (isAside && first.type !== RECORD.ACEnd);
+    } while (isAside || first.type === RECORD.ACEnd);
     if (first.type === RECORD.BeginSupBook) return readExternalPart(records);
     if (first.type === RECORD.BeginPivotCacheRecords) {
       records.move();
@@ -99,12 +102,6 @@ const never = (): never => { throw new Error('This is for writing'); };
 
 // Some parts are XML in an xlsb as well: drawings, threads of comments, people.
 const isXml = (data: Uint8Array, type: string): boolean => /[+/]xml$/.test(type) || data[0] === 0x3c || (data[0] === 0xef && data[1] === 0xbb);
-
-// What is relative in the formula of a condition counts from the first cell of its ranges.
-function corner(ranges: string): Cell {
-  const all = parseRanges(ranges);
-  return all.length ? { row: Math.min(...all.map(({ top }) => top)), column: Math.min(...all.map(({ left }) => left)) } : { row: 0, column: 0 };
-}
 
 // ---- lists that are too long for a formula ----
 

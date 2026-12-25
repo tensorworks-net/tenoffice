@@ -123,6 +123,14 @@ test('properties and settings', () => {
   expect(result.settings).toMatchObject({ evenAndOddHeaders: true, defaultTabSize: 20 });
 });
 
+test('protection, with what its password is checked by', () => {
+  const extra = '<w:documentProtection w:cryptProviderType="rsaAES" w:cryptAlgorithmClass="hash" w:cryptAlgorithmType="typeAny" w:cryptAlgorithmSid="14" w:cryptSpinCount="100000" w:hash="AQIDBA==" w:salt="BQY="/>';
+  const document = createDocument('a'), protect = (extra: string): unknown => again({ ...document, settings: { ...document.settings, protection: { type: 'forms', enforced: true, extra } } }).settings.protection;
+  expect(protect(extra)).toEqual({ type: 'forms', enforced: true, extra });
+  expect(protect('<w:documentProtection w:algorithmName="SHA-512" w:hashValue="AQIDBA==" w:saltValue="BQY=" w:spinCount="100000"/>')).toEqual({ type: 'forms', enforced: true, extra });
+  expect(protect('<w:documentProtection w:formatting="1"/>')).toEqual({ type: 'forms', enforced: true });
+});
+
 test('a piece for the clipboard has what it needs and no more', () => {
   const document = createDocument([paragraph('a', { style: 'Heading1' }), paragraph([run('b', { color: { rgb: 'FF0000' } })])]);
   const file = textIn(writeFragment(document, { blocks: [{ ...paragraph('b'), open: true } as Paragraph] }));
@@ -136,4 +144,18 @@ test('what is lost is told', () => {
   const messages: string[] = [];
   write(createDocument([paragraph([of({ type: 'controlStart', id: '1' }), run('a'), of({ type: 'controlEnd', id: '1' })])]), { onWarning: ({ message }) => messages.push(message) });
   expect(messages).toEqual(['Content controls cannot be written in this format']);
+});
+
+test('flags of compatibility', () => {
+  const document = createDocument([]), flags = (compatibility: Record<string, boolean>): object => again({ ...document, settings: { ...document.settings, compatibility } }).settings.compatibility;
+  expect(flags({})).toEqual({});
+  expect(flags({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true })).toEqual({ noLeading: true, splitPgBreakAndParaMark: true, spaceForUL: true });
+});
+
+test('what a style takes back is said, though it is as in a file that says nothing', () => {
+  const document = createDocument([paragraph('a', { style: 'One', indentStart: 0 })], {
+    styles: { Normal: { type: 'paragraph', name: 'Normal', default: true, character: { size: 11, bold: true }, paragraph: { spaceAfter: 8, indentStart: 20 } }, One: { type: 'paragraph', name: 'One', basedOn: 'Normal', character: { size: 12, bold: false }, paragraph: { spaceAfter: 0 } } },
+  }), file = textIn(write(document));
+  expect(/\{\\s\d+([^{}]*) One;/.exec(file)?.[1]?.match(/\\(?:li|sa|fs|b)\d+/g)).toEqual(['\\sa0', '\\li400', '\\b0', '\\fs24']);
+  expect(/\\pard\\plain ([^{}]*)\{?a/.exec(file)?.[1]).toMatch(/\\li0\b/);
 });

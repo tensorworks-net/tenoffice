@@ -51,7 +51,7 @@ const KNOWN: Known = {
   },
 };
 // Relationships of a sheet that lead to what the model has, or to what is stale once anything changes.
-const MODELED: ReadonlySet<string> = new Set(['comments', 'threadedComment', 'vmlDrawing', 'drawing', 'table', 'pivotTable', 'hyperlink', 'image', 'wsSortMap']);
+const MODELED: ReadonlySet<string> = new Set(['comments', 'threadedComment', 'vmlDrawing', 'drawing', 'table', 'pivotTable', 'hyperlink', 'image', 'wsSortMap', 'xlBinaryIndex']);
 
 export function readSheet(basics: Basics, part: string, context: SheetContext): Sheet {
   const { source, keeper, differentials, attempt, load } = context, { package: file } = context.drawing, drawing = forPart(context.drawing, part), grid = new GridBuilder();

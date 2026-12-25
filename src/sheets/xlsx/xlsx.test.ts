@@ -9,6 +9,7 @@ import { createSheet, createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
 import type { Cell, RowInfo, Sheet, SheetDrawing, Workbook } from '../model.ts';
 import { xlsm, xlsx } from './index.ts';
+import { writePackage } from './write.ts';
 
 const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
@@ -67,6 +68,11 @@ test('cells and rows without places come after those before them', async () => {
 test('a place that is none is passed over', async () => {
   const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="2"><c r="1_2"><v>1</v></c><c r="4_2"><v>2</v></c></row></sheetData>' });
   expect(cells(sheet!).map(([row, column]) => [row, column])).toEqual([[1, 0], [1, 1]]);
+});
+
+test('a cell that comes again without anything in it leaves what is there', async () => {
+  const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"/><c r="A1"/><c r="A1"/></row></sheetData>' });
+  expect(cells(sheet!)).toEqual([[0, 0, { value: 1 }]]);
 });
 
 test('a shared formula is each cell\'s own, also if the one it is shared from comes later', async () => {
@@ -176,6 +182,18 @@ test('macros stay in files that may have them, and only there', async () => {
   expect(Package.read(await xlsx.write!(book)).has('/xl/vbaProject.bin')).toBe(false);
 });
 
+test('parts are kept for the format they are written in, and not those that are stale at the first change', async () => {
+  const part = (type: string, source: string) => ({ type, data: new Uint8Array(), from: { source, id: 'rId7', type: 'x' } });
+  const parts = { '/xl/slicerCaches/a.xml': part('application/vnd.ms-excel.slicerCache+xml', '/xl/workbook.xml'), '/xl/persons/b.xml': part('application/vnd.ms-excel.person+xml', '/xl/workbook.xml') };
+  const file = writePackage({ ...createWorkbook(), kept: { format: 'xlsx', parts } }, { type: 'x', macros: true }, { extension: 'bin', put() {}, sheet() {}, strings() {} });
+  expect([file.has('/xl/slicerCaches/a.xml'), file.has('/xl/persons/b.xml')]).toEqual([false, true]);
+  const book = await read({ more: (file) => {
+    file.set('/xl/worksheets/binaryIndex1.bin', 'application/vnd.ms-excel.binIndexWs', new Uint8Array(4));
+    file.relate('/xl/worksheets/sheet1.xml', 'xlBinaryIndex', '/xl/worksheets/binaryIndex1.bin');
+  } });
+  expect(book.kept).toBeUndefined();
+});
+
 test('what the model does not know is written where it stood', async () => {
   const book = await read({ sheet: '<sheetData/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"/></scenario></scenarios><pageMargins left="1" right="1" top="1" bottom="1" header="0.5" footer="0.5"/>' });
   expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(/<sheetData\/><scenarios current="0"><scenario name="Best"><inputCells r="A1" val="1"\/><\/scenario><\/scenarios><pageMargins/);
@@ -243,4 +261,10 @@ test('texts that Excel has no room for are cut, and that is told', async () => {
   expect(sheet!.grid.cell(0, 0)?.value).toHaveLength(32_767);
   expect(sheet!.validations?.[0]?.prompt).toEqual({ show: true, title: 'x'.repeat(32), message: 'fine' });
   expect(messages).toHaveLength(2);
+});
+
+test('spaces at the ends of texts are marked, or others take them away', async () => {
+  const text = await partOf(withGrid((grid) => { grid.cell(0, 0, { formula: ' A2', value: ' x ' }); grid.cell(1, 0, { value: ' y' }); }, { page: { headerFooter: { oddHeader: '&C a ' } } }), '/xl/worksheets/sheet1.xml');
+  expect(text).toContain('<f xml:space="preserve"> A2</f><v xml:space="preserve"> x </v>');
+  expect(text).toContain('<oddHeader xml:space="preserve">&amp;C a </oddHeader>');
 });

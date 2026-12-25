@@ -2,6 +2,7 @@
 import { rectPath, type Item, type Rect } from '../../paint/scene.ts';
 import type { DataTable } from '../model.ts';
 import { largest } from '../scale.ts';
+import { shortened } from './axis-labels.ts';
 import { categoryText, nameOf, valueText, type PlotView } from './data.ts';
 import { legendEntries } from './legend.ts';
 import { combine, draw, segment, together, type Kit } from './look.ts';
@@ -14,15 +15,17 @@ export interface TableBox {
 }
 
 const PADDING = 3, KEY = 0.49;
+const NARROWEST = 1; // point for a column: no letter fits any more, and there may be a hundred thousand of them
 
 export function layoutTable(table: DataTable, plots: readonly PlotView[], width: number, kit: Kit): TableBox | undefined {
   const [first] = plots, count = first?.categories.count ?? 0;
-  if (!first || !count) return undefined;
+  if (!first || !count || width / count < NARROWEST) return undefined;
   const font = fontOf(kit.font, table.font), line = lineHeight(font, kit.environment), size = font.size ?? 10;
   const keys = table.keys ? legendEntries(plots, kit) : [], keyWidth = table.keys ? size * (keys.some(({ keyShape }) => keyShape === 'line') ? 2.2 : KEY) + PADDING : 0;
   const series = plots.flatMap((plot) => plot.series);
   const names = series.map((view) => layoutLabel(nameOf(view.series), font, kit.environment, { width: kit.width * 0.3, align: 'left' }));
-  const column = width / count, cell = (text: string): Label => layoutLabel(text, font, kit.environment, { width: Math.max(column - 2, 4) });
+  const room = Math.max(width / count - 2, 4), most = (room * kit.height) / line; // of letters, if the table were all of the chart
+  const cell = (text: string): Label => layoutLabel(shortened(text, most, font, kit), font, kit.environment, { width: room });
   const { environment, chart: { date1904 } } = kit;
   const head = Array.from({ length: count }, (_, i) => cell(categoryText(first.categories, i, first.categoryAxis, environment, date1904)));
   const cells = series.map(({ series: { values } }) => Array.from({ length: count }, (_, i) => cell(valueText(values, i, undefined, environment, date1904))));

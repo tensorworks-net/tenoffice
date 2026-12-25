@@ -346,20 +346,27 @@ const isDynamic = (format: BlockFormat): boolean =>
 
 // ---- a paragraph's own properties ----
 
+const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
+const ZONE = 18;                           // so much may stay empty at the end of a line before a word is divided
+
 function baseOf(
   props: ParagraphProps, { settings }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined, pitch: number | undefined,
   hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
-  const { compatibility } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
+  const { compatibility, hyphenation } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
   return {
     mark,
     defaultTabSize: settings.defaultTabSize,
     ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
-      'eastAsianLineBreak', 'hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers', 'verticalAlign']),
+      'eastAsianLineBreak', 'verticalAlign']),
+    ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
+    ...((settings.characterSpacing ?? 'none') !== 'none' && { compressPunctuation: true }),
     ...(label && { label }),
     ...(pitch !== undefined && { grid: { pitch } }),
-    ...(hyphenate && settings.hyphenation?.auto && !props.suppressHyphens && { hyphenate: settings.hyphenation.caps === false
-      ? butCapitals(hyphenate) : hyphenate }),
+    ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
+      hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
+      hyphenation: { zone: hyphenation.zone ?? ZONE, ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
+    }),
     compatibility: { lineHeight: 'word', shrinkSpaces: modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: !modern },
   };

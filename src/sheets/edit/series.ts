@@ -28,14 +28,16 @@ export interface SeriesCell {
 // them negative. Undefined: a copy of the cell that `cells[index mod cells.length]` is.
 export function continued(cells: readonly SeriesCell[], options: SeriesOptions = {}): (index: number) => Scalar | undefined {
   if (options.how === 'copy') return () => undefined;
-  const lists = [...(options.lists ?? []), ...namesOf(options.locale ?? 'en-US')], runs: { readonly first: number; readonly length: number; readonly at: ((index: number) => Scalar) | undefined }[] = [];
+  const lists = [...(options.lists ?? []), ...namesOf(options.locale ?? 'en-US')];
+  const runs: { readonly first: number; readonly length: number; readonly at: ((index: number) => Scalar) | undefined }[] = [];
   const kinds = cells.map((cell) => kindOf(cell, lists));
   for (let first = 0, end = 1; first < cells.length; first = end++) {
     while (end < cells.length && kinds[end]!.name === kinds[first]!.name) end++;
     runs.push({ first, length: end - first, at: kinds[first]!.run(cells.slice(first, end).map(({ value }) => value!), options) });
   }
   return (index) => {
-    const place = ((index % cells.length) + cells.length) % cells.length, round = Math.floor(index / cells.length), run = runs.findLast(({ first }) => first <= place);
+    const place = ((index % cells.length) + cells.length) % cells.length, round = Math.floor(index / cells.length);
+    const run = runs.findLast(({ first }) => first <= place);
     return run?.at?.(round * run.length + place - run.first);
   };
 }
@@ -58,15 +60,21 @@ function kindOf({ value, number }: SeriesCell, lists: readonly (readonly string[
 
 const NUMBER: Kind = {
   name: 'number',
-  run: (values, { how }) => (values.length > 1 ? linear(values as number[]) : how && how !== 'auto' ? (index) => round15((values[0] as number) + index) : undefined),
+  run(values, { how = 'auto' }) {
+    if (values.length > 1) return linear(values as number[]);
+    return how === 'auto' ? undefined : (index) => round15((values[0] as number) + index);
+  },
 };
 
 // The straight line through them, which for 1, 3, 5 goes through all.
 export function linear(values: readonly number[]): (index: number) => number {
   const { length } = values, step = values[1]! - values[0]!;
-  if (values.every((value, i) => round15(values[0]! + i * step) === round15(value))) return (index) => tidy(values[0]! + index * step, step, values[0]!);
+  if (values.every((value, i) => round15(values[0]! + i * step) === round15(value))) {
+    return (index) => tidy(values[0]! + index * step, step, values[0]!);
+  }
   const middle = (length - 1) / 2, mean = values.reduce((sum, value) => sum + value, 0) / length;
-  const slope = values.reduce((sum, value, i) => sum + (i - middle) * (value - mean), 0) / values.reduce((sum, _, i) => sum + (i - middle) ** 2, 0);
+  const squares = values.reduce((sum, _, i) => sum + (i - middle) ** 2, 0);
+  const slope = values.reduce((sum, value, i) => sum + (i - middle) * (value - mean), 0) / squares;
   return (index) => round15(mean + (index - middle) * slope);
 }
 
@@ -78,18 +86,22 @@ function tidy(value: number, ...of: readonly number[]): number {
 
 // ---- dates ----
 
-const TIME: Kind = { name: 'time', run: (values) => (values.length > 1 ? linear(values as number[]) : (index) => round15((values[0] as number) + index / 24)) };
+const TIME: Kind = {
+  name: 'time',
+  run: (values) => (values.length > 1 ? linear(values as number[]) : (index) => round15((values[0] as number) + index / 24)),
+};
 
 const DATE: Kind = {
   name: 'date',
   run(values, { how = 'auto', date1904 = false }) {
-    const dates = values as readonly number[], first = dates[0]!, unit = how === 'months' || how === 'years' || how === 'weekdays' ? how : 'days';
+    const dates = values as readonly number[], first = dates[0]!;
+    const unit = how === 'months' || how === 'years' || how === 'weekdays' ? how : 'days';
     if (dates.length === 1) return (index) => later(first, index, unit, date1904);
-    const parts = dates.map((date) => fromSerial(date, date1904)), months = parts.map(({ year, month }) => year * 12 + month), step = months[1]! - months[0]!;
-    const isMonthly = step !== 0 && months.every((month, i) => month === months[0]! + i * step)
-      && (parts.every(({ day }) => day === parts[0]!.day) || parts.every(({ year, month, day }) => day === daysInMonth(year, month)));
-    if (isMonthly && how !== 'days') return (index) => later(first, index * step, 'months', date1904, parts.every(({ year, month, day }) => day === daysInMonth(year, month)));
-    return linear(dates);
+    const parts = dates.map((date) => fromSerial(date, date1904)), months = parts.map(({ year, month }) => year * 12 + month);
+    const step = months[1]! - months[0]!, isEnd = parts.every(({ year, month, day }) => day === daysInMonth(year, month));
+    const isMonthly = step !== 0 && months.every((month, i) => month === months[0]! + i * step) &&
+      (isEnd || parts.every(({ day }) => day === parts[0]!.day));
+    return isMonthly && how !== 'days' ? (index) => later(first, index * step, 'months', date1904, isEnd) : linear(dates);
   },
 };
 
@@ -108,8 +120,9 @@ export function later(date: number, count: number, unit: DateUnit, date1904 = fa
     }
     return result;
   }
-  const { year, month, day } = fromSerial(date, date1904), months = year * 12 + month - 1 + count * (unit === 'years' ? 12 : 1), toYear = Math.floor(months / 12), toMonth = months - toYear * 12 + 1;
-  const last = daysInMonth(toYear, toMonth);
+  const { year, month, day } = fromSerial(date, date1904);
+  const months = year * 12 + month - 1 + count * (unit === 'years' ? 12 : 1);
+  const toYear = Math.floor(months / 12), toMonth = months - toYear * 12 + 1, last = daysInMonth(toYear, toMonth);
   return toSerial(toYear, toMonth, isEnd ? last : Math.min(day, last), date1904) + (date - Math.floor(date));
 }
 
@@ -121,8 +134,10 @@ const known = new Map<string, readonly (readonly string[])[]>();
 function namesOf(locale: string): readonly (readonly string[])[] {
   let lists = known.get(locale);
   if (!lists) {
-    const names = (count: number, name: (index: number, width: 'long' | 'short') => string) => (['long', 'short'] as const).map((width) => Array.from({ length: count }, (_, i) => name(i, width)));
-    known.set(locale, (lists = [...names(7, (day, width) => dayName(day, width, locale)), ...names(12, (month, width) => monthName(month + 1, width, locale))]));
+    const names = (count: number, name: (index: number, width: 'long' | 'short') => string) =>
+      (['long', 'short'] as const).map((width) => Array.from({ length: count }, (_, i) => name(i, width)));
+    const days = names(7, (day, width) => dayName(day, width, locale));
+    known.set(locale, (lists = [...days, ...names(12, (month, width) => monthName(month + 1, width, locale))]));
   }
   return lists;
 }
@@ -131,7 +146,8 @@ function listKind(list: readonly string[]): Kind {
   return {
     name: `list ${list.join()}`,
     run(values) {
-      const places = values.map((value) => list.findIndex((item) => sameItem(item, value as string))), around = (index: number): number => ((index % list.length) + list.length) % list.length;
+      const places = values.map((value) => list.findIndex((item) => sameItem(item, value as string)));
+      const around = (index: number): number => ((index % list.length) + list.length) % list.length;
       const step = places.length > 1 ? places[1]! - places[0]! : 1, sample = values[0] as string;
       if (!step || places.some((place, i) => place !== around(places[0]! + i * step))) return undefined;
       return (index) => inCaseOf(sample, list[around(places[0]! + index * step)]!);
@@ -139,24 +155,29 @@ function listKind(list: readonly string[]): Kind {
   };
 }
 
-const inCaseOf = (sample: string, text: string): string =>
-  (sample.length > 1 && sample === sample.toUpperCase() ? text.toUpperCase() : sample === sample.toLowerCase() ? text.toLowerCase() : text);
+function inCaseOf(sample: string, text: string): string {
+  if (sample.length > 1 && sample === sample.toUpperCase()) return text.toUpperCase();
+  return sample === sample.toLowerCase() ? text.toLowerCase() : text;
+}
 
-const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' }), ENDINGS: Readonly<Record<string, string>> = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' });
+const ENDINGS: Readonly<Record<string, string>> = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
 
 // 'Item 9', 'A001', '1st', '3 days': the number at the end counts, or else that at the beginning. There are four quarters.
 function numbered(text: string): Kind | undefined {
   const [, before = '', digits = '', after = ''] = /^(.*?)(\d{1,15})()$/s.exec(text) ?? /^()(\d{1,15})(\D.*)$/s.exec(text) ?? [];
   if (!digits) return undefined;
-  const isQuarter = /^(?:q|qtr|quarter) ?$/i.test(before) && Number(digits) >= 1 && Number(digits) <= 4, isOrdinal = before === '' && /^(?:st|nd|rd|th)\b/i.test(after), rest = isOrdinal ? after.slice(2) : after;
+  const isQuarter = /^(?:q|qtr|quarter) ?$/i.test(before) && Number(digits) >= 1 && Number(digits) <= 4;
+  const isOrdinal = before === '' && /^(?:st|nd|rd|th)\b/i.test(after), rest = isOrdinal ? after.slice(2) : after;
   return {
     name: `text ${before}\0${rest}`,
     run(values) {
-      const numbers = values.map((value) => Number(/^\d/.test((value as string).slice(before.length)) ? parseInt((value as string).slice(before.length), 10) : 0));
+      const numbers = values.map((value) => parseInt((value as string).slice(before.length), 10) || 0);
       const at = numbers.length > 1 ? linear(numbers) : (index: number) => numbers[0]! + index;
       return (index) => {
-        const number = Math.abs(Math.round(at(index))), shown = isQuarter ? ((((Math.round(at(index)) - 1) % 4) + 4) % 4) + 1 : number;
-        return before + String(shown).padStart(digits.startsWith('0') ? digits.length : 0, '0') + (isOrdinal ? ENDINGS[ORDINALS.select(shown)]! : '') + rest;
+        const number = Math.round(at(index)), shown = isQuarter ? ((((number - 1) % 4) + 4) % 4) + 1 : Math.abs(number);
+        const text = String(shown).padStart(digits.startsWith('0') ? digits.length : 0, '0');
+        return before + text + (isOrdinal ? ENDINGS[ORDINALS.select(shown)]! : '') + rest;
       };
     },
   };

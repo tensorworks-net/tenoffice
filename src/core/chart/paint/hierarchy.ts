@@ -3,11 +3,13 @@ import type { CharacterProps } from '../../text/properties.ts';
 import type { ShapeLook } from '../../drawing/model.ts';
 import { rectPath, type Item, type Rect } from '../../paint/scene.ts';
 import type { DataValue } from '../model.ts';
+import { largest } from '../scale.ts';
 import { nameOf, valueText, type PlotView, type SeriesView } from './data.ts';
 import type { ChartElement } from './elements.ts';
 import { labelsOf } from './labels.ts';
 import { combine, draw, tagged, type Kit } from './look.ts';
 import { onCircle, ringPath } from './round.ts';
+import { asNumber } from './statistics.ts';
 import { fontOf, layoutLabel, paintTurned, textWidth } from './text.ts';
 
 export interface Branch {
@@ -22,7 +24,7 @@ export interface Branch {
 // no names at all, the rows are numbered.
 export function branchesOf({ series: { categories, values } }: SeriesView): Branch[] {
   const levels: readonly (readonly DataValue[])[] = categories ? [...(categories.levels ?? []).toReversed(), categories.values ?? []] : [(values?.values ?? []).map((_, row) => row + 1)];
-  const rows = (values?.values ?? []).map((value, index) => ({ index, size: typeof value === 'number' && value > 0 ? value : 0 }));
+  const rows = (values?.values ?? []).map((value, index) => ({ index, size: Math.max(asNumber(value), 0) }));
   let count = 0;
   const inside = (members: typeof rows, level: number): Branch[] => {
     const names = levels[level];
@@ -71,22 +73,22 @@ const fits = ({ text, font }: Words, room: number, kit: Kit): boolean => text.sp
 
 // Rectangles in proportion to sizes that come as near to squares as they can: rows are filled along the shorter side for
 // as long as that makes them better.
-export function squares(sizes: readonly number[], area: Rect): Rect[] {
-  const total = sizes.reduce((sum, size) => sum + size, 0), found: Rect[] = [];
-  if (!total) return sizes.map(() => ({ ...area, width: 0, height: 0 }));
-  const scale = (area.width * area.height) / total;
+export function squares(given: readonly number[], area: Rect): Rect[] {
+  const total = given.reduce((sum, size) => sum + size, 0), found: Rect[] = [];
+  if (!total || !(area.width > 0 && area.height > 0)) return given.map(() => ({ ...area, width: 0, height: 0 }));
+  const sizes = given.map((size) => (size / total) * area.width * area.height);
   let { x, y, width, height } = area, start = 0;
   while (start < sizes.length) {
     const side = Math.min(width, height), worst = (row: readonly number[]): number => {
-      const sum = row.reduce((all, size) => all + size, 0) * scale, thick = sum / side;
-      return Math.max(...row.map((size) => { const long = (size * scale) / thick; return Math.max(long / thick, thick / long); }));
+      const thick = row.reduce((sum, size) => sum + size, 0) / side;
+      return largest(row.map((size) => Math.max(size / thick / thick, (thick * thick) / size)));
     };
     let end = start + 1;
     while (end < sizes.length && worst(sizes.slice(start, end + 1)) <= worst(sizes.slice(start, end))) end++;
-    const row = sizes.slice(start, end), sum = row.reduce((all, size) => all + size, 0) * scale, thick = side > 0 ? sum / side : 0;
+    const row = sizes.slice(start, end), thick = side > 0 ? row.reduce((sum, size) => sum + size, 0) / side : 0;
     let along = 0;
     for (const size of row) {
-      const long = thick > 0 ? (size * scale) / thick : 0;
+      const long = thick > 0 ? size / thick : 0;
       found.push(width >= height ? { x, y: y + along, width: thick, height: long } : { x: x + along, y, width: long, height: thick });
       along += long;
     }

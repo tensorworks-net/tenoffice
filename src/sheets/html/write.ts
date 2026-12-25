@@ -77,14 +77,20 @@ function shown(from: number, to: number, isHidden: (at: number) => boolean | und
   return result;
 }
 
-const lines = (text: string): XmlNode[] => text.split(/\r\n?|\n/).flatMap((line, i): XmlNode[] => (i ? [html('br', { style: 'mso-data-placement:same-cell' }), line] : [line]));
+const lines = (text: string): XmlNode[] => text.split(/\r\n?|\n/).flatMap((line, i): XmlNode[] => (i ? [html('br', { style: 'mso-data-placement:same-cell' }), ...spaced(line)] : spaced(line)));
+
+// Spaces that a page would leave out or make one of, as Excel writes them.
+const SPACES = /(^[ \t]+|[ \t]+$|[ \t]{2,}|\t)/;
+const spaced = (line: string): XmlNode[] => (SPACES.test(line) ? line.split(SPACES).filter(Boolean).map((part) => (SPACES.test(part) ? html('span', { style: 'mso-spacerun:yes' }, part.replace(/[ \t]/g, '\xa0')) : part)) : [line]);
 
 // What the cell holds, if that is more than its text says.
 function holds(value: Scalar | undefined, text: string): Record<string, string> {
   if (typeof value === 'number') return { 'x:num': String(value) === text ? '' : String(value) };
   if (typeof value === 'boolean') return { 'x:bool': String(value).toUpperCase() };
   if (typeof value === 'object') return { 'x:err': value.error };
-  return value !== undefined && /^\s*[-+=\d.$(@']|^\s*(?:true|false)\s*$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number
+  if (value === undefined) return {};
+  if (value.split('\n').some((line) => SPACES.test(line))) return { 'x:str': value };
+  return /^[-+=\d.$(@'#]|^(?:true|false)$/i.test(value) ? { 'x:str': '' } : {}; // else it might be taken for a number
 }
 
 function picturesOf(workbook: Workbook, sheet: Sheet): Map<string, XmlNode[]> {

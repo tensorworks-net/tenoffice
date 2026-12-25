@@ -10,7 +10,8 @@ const date = (value: number): Cell => ({ value, format: { number: 'm/d/yyyy' } }
 const goesOn = (values: readonly (string | number | Cell | null)[], count: number, options: FillOptions = {}) => {
   const cells: Record<string, Cells[string]> = {};
   values.forEach((value, i) => { if (value !== null) cells[`A${i + 1}`] = value; });
-  const book = workbook([sheet('S', cells)]), result = cellsOf(after(book, fillTo(book, at(`A1:A${values.length}`), parseRange(`A1:A${values.length + count}`)!, options)).sheets[0]!);
+  const book = workbook([sheet('S', cells)]);
+  const result = cellsOf(after(book, fillTo(book, at(`A1:A${values.length}`), parseRange(`A1:A${values.length + count}`)!, options)).sheets[0]!);
   return Array.from({ length: count }, (_, i) => {
     const cell = result[`A${values.length + i + 1}`];
     return typeof cell === 'object' && cell !== null && 'value' in cell ? cell.value : cell;
@@ -18,10 +19,16 @@ const goesOn = (values: readonly (string | number | Cell | null)[], count: numbe
 };
 
 test.each<[string, (string | number | Cell | null)[], unknown[]]>([
-  ['a number is copied', [5], [5, 5]], ['two numbers go on', [1, 3], [5, 7]], ['decimals stay clean', [0.1, 0.2], [0.3, 0.4]], ['others follow their line', [1, 2, 4], [5.33333333333333, 6.83333333333333]],
-  ['a day', [date(45322)], [45323, 45324]], ['a week', [date(45292), date(45299)], [45306, 45313]], ['the ends of months', [date(45322), date(45351)], [45382, 45412]],
+  ['a number is copied', [5], [5, 5]], ['two numbers go on', [1, 3], [5, 7]], ['decimals stay clean', [0.1, 0.2], [0.3, 0.4]], [
+    'others follow their line', [1, 2, 4], [5.33333333333333, 6.83333333333333],
+  ],
+  ['a day', [date(45322)], [45323, 45324]], ['a week', [date(45292), date(45299)], [45306, 45313]], [
+    'the ends of months', [date(45322), date(45351)], [45382, 45412],
+  ],
   ['hours', [{ value: 0.25, format: { number: 'h:mm' } }], [0.291666666666667, 0.333333333333333]],
-  ['days of the week', ['Fri'], ['Sat', 'Sun', 'Mon']], ['in the same letters', ['JANUARY'], ['FEBRUARY']], ['every other month', ['Jan', 'Mar'], ['May', 'Jul']],
+  ['days of the week', ['Fri'], ['Sat', 'Sun', 'Mon']], ['in the same letters', ['JANUARY'], ['FEBRUARY']], [
+    'every other month', ['Jan', 'Mar'], ['May', 'Jul'],
+  ],
   ['a number behind text', ['Item 9'], ['Item 10', 'Item 11']], ['with zeros', ['A009'], ['A010']], ['before text', ['1st', '2nd'], ['3rd', '4th']], ['quarters', ['Q3'], ['Q4', 'Q1']],
   ['text', ['x', 'y'], ['x', 'y', 'x']], ['each kind for itself', [1, 2, 'a'], [3, 4, 'a', 5]], ['gaps', [1, null], [1, undefined]],
 ])('%s', (_, values, result) => expect(goesOn(values, result.length)).toEqual(result));
@@ -37,12 +44,17 @@ test('ways to fill', () => {
 test('backwards', () => {
   expect([-1, -2].map(continued([{ value: 1 }, { value: 3 }]))).toEqual([-1, -3]);
   const book = workbook([sheet('S', { A3: 3, A4: 4, B3: '=A3' })]);
-  expect(cellsOf(after(book, fillTo(book, at('A3:B4'), parseRange('A1:B4')!)).sheets[0]!)).toEqual({ A1: 1, A2: 2, A3: 3, A4: 4, B1: '=A1', B3: '=A3' });
+  expect(cellsOf(after(book, fillTo(book, at('A3:B4'), parseRange('A1:B4')!)).sheets[0]!)).toEqual({
+    A1: 1, A2: 2, A3: 3, A4: 4, B1: '=A1', B3: '=A3',
+  });
 });
 
 describe('the handle', () => {
   const bold = { font: { bold: true } };
-  const book = workbook([sheet('S', { A1: { value: 1, format: bold }, B1: '=A1+$D$1', A2: 9 }, { conditions: [{ ranges: 'A1', priority: 1, rule: { type: 'duplicates' } }], merges: ['F1:F2'] })]);
+  const book = workbook([sheet(
+    'S', { A1: { value: 1, format: bold }, B1: '=A1+$D$1', A2: 9 },
+    { conditions: [{ ranges: 'A1', priority: 1, rule: { type: 'duplicates' } }], merges: ['F1:F2'] },
+  )]);
   const cells = (edited: Workbook) => cellsOf(edited.sheets[0]!);
 
   test('takes formulas, formats and conditions along', () => {
@@ -55,9 +67,15 @@ describe('the handle', () => {
     expect(cells(after(book, fillTo(book, at('A1'), parseRange('A1:A2')!, { only: 'formats' })))['A2']).toEqual({ value: 9, format: bold });
     expect(cells(after(book, fillTo(book, at('A1'), parseRange('A1:A2')!, { only: 'contents' })))['A2']).toBe(1);
   });
-  test('repeats merges only as a whole', () => expect(after(book, fillTo(book, at('F1:F2'), parseRange('F1:F5')!)).sheets[0]!.merges).toEqual(['F1:F2', 'F3:F4']));
-  test('back into the selection clears', () => expect(cells(after(book, fillTo(book, at('A1:B2'), parseRange('A1:B1')!)))).not.toHaveProperty('A2'));
-  test('to the right', () => expect(cells(after(book, fillTo(book, at('B1'), parseRange('B1:D1')!)))).toMatchObject({ C1: '=B1+$D$1', D1: '=C1+$D$1' }));
+  test('repeats merges only as a whole', () => {
+    expect(after(book, fillTo(book, at('F1:F2'), parseRange('F1:F5')!)).sheets[0]!.merges).toEqual(['F1:F2', 'F3:F4']);
+  });
+  test('back into the selection clears', () => {
+    expect(cells(after(book, fillTo(book, at('A1:B2'), parseRange('A1:B1')!)))).not.toHaveProperty('A2');
+  });
+  test('to the right', () => {
+    expect(cells(after(book, fillTo(book, at('B1'), parseRange('B1:D1')!)))).toMatchObject({ C1: '=B1+$D$1', D1: '=C1+$D$1' });
+  });
   test('a double click fills as far as the column beside goes', () => {
     const list = workbook([sheet('S', { A1: 1, A2: 2, A3: 3, B1: 'x' })]);
     expect(fillExtent(list, at('B1'))).toEqual(parseRange('B1:B3'));
@@ -74,7 +92,9 @@ test('down, right and up from the edge of a selection', () => {
 });
 
 test('series by a rule', () => {
-  const book = workbook([sheet('S', { A1: 2, B1: date(45322) })]), values = (edit: ReturnType<typeof fillSeries>) => Object.values(cellsOf(after(book, edit).sheets[0]!)).map((cell) => (cell as Cell).value ?? cell);
+  const book = workbook([sheet('S', { A1: 2, B1: date(45322) })]);
+  const values = (edit: ReturnType<typeof fillSeries>) =>
+    Object.values(cellsOf(after(book, edit).sheets[0]!)).map((cell) => (cell as Cell).value ?? cell);
   expect(values(fillSeries(book, at('A1:A5'), { type: 'growth', step: 3, stop: 60 }))).toEqual([2, 45322, 6, 18, 54]);
   expect(values(fillSeries(book, at('B1:B3'), { type: 'months' }))).toEqual([2, 45322, 45351, 45382]);
   expect(values(fillSeries(book, at('A1:A3'), { type: 'linear', step: -0.1 }))).toEqual([2, 45322, 1.9, 1.8]);

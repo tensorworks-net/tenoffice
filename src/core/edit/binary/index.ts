@@ -13,7 +13,12 @@ export function encodeChanges(changes: readonly Change[]): Uint8Array {
   for (let i = 0; i < changes.length; ) {
     const change = changes[i]!, person = out.person(change.client);
     let text = '';
-    for (let letter: string | undefined; i < changes.length && (letter = typedAfter(person.last, changes[i]!)) !== undefined; person.last = changes[i++]!) text += letter;
+    while (i < changes.length) {
+      const letter = typedAfter(person.last, changes[i]!);
+      if (letter === undefined) break;
+      text += letter;
+      person.last = changes[i++]!;
+    }
     out.client(change.client, text ? 1 : 0);
     if (text) {
       out.text(text);
@@ -42,16 +47,22 @@ export function decodeChanges(bytes: Uint8Array): Change[] {
 // A change that brings in one more letter behind the ones of the change before is only that letter.
 function typedAfter(last: Change | undefined, change: Change): string | undefined {
   const op = change.ops[0], letter = op && 'write' in op ? op.write[0]?.insert : undefined;
-  return last && typeof letter === 'string' && letter.length === 1 && canBeTypedAfter(last) && equal(change, nextTyped(last, letter)) ? letter : undefined;
+  return last && typeof letter === 'string' && letter.length === 1 && canBeTypedAfter(last) && equal(change, nextTyped(last, letter))
+    ? letter
+    : undefined;
 }
 
-const canBeTypedAfter = ({ ops }: Change): boolean => ops.length === 1 && 'write' in ops[0]! && ops[0].write.length === 1 && typeof ops[0].write[0]!.insert === 'string';
+const canBeTypedAfter = ({ ops }: Change): boolean =>
+  ops.length === 1 && 'write' in ops[0]! && ops[0].write.length === 1 && typeof ops[0].write[0]!.insert === 'string';
 
 function nextTyped(last: Change | undefined, letter: string): Change {
   const op = last?.ops[0];
   if (!last || !op || !canBeTypedAfter(last) || !('write' in op)) throw new TypeError('There is nothing that this was typed after');
   const start = last.start + opLength(op);
-  return { ...last, seq: last.seq + 1, start, ops: [{ ...op, after: [last.client, start - 1], write: [{ ...op.write[0]!, insert: letter }] }] };
+  return {
+    ...last, seq: last.seq + 1, start,
+    ops: [{ ...op, after: [last.client, start - 1], write: [{ ...op.write[0]!, insert: letter }] }],
+  };
 }
 
 // ---- operations ----
@@ -339,7 +350,9 @@ class Reader {
   }
 
   text(): string {
-    return this.byte() ? Array.from({ length: this.count() }, () => String.fromCharCode(this.uint())).join('') : this.#decoder.decode(this.#raw());
+    return this.byte()
+      ? Array.from({ length: this.count() }, () => String.fromCharCode(this.uint())).join('')
+      : this.#decoder.decode(this.#raw());
   }
 
   name(): string {

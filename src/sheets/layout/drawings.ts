@@ -12,7 +12,9 @@ import { type Rect, type Scene } from '../../core/paint/scene.ts';
 import type { Sheet, SheetAnchor, SheetDrawing, Workbook } from '../model.ts';
 import { formatValue } from '../number/index.ts';
 import { parseCell } from '../refs.ts';
+import { withCellTexts } from './cell-text.ts';
 import { type ChartCells, withCells } from './chart-data.ts';
+import { controlState, paintControl } from './controls.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
 import { geometryOf, type SheetGeometry } from './geometry.ts';
 import { looksOf } from './look.ts';
@@ -45,9 +47,10 @@ export function frameOfDrawing({ anchor, drawing }: SheetDrawing, geometry: Shee
   return { ...box, ...(rotation && { rotation }), ...(flipH && { flipH }), ...(flipV && { flipV }) };
 }
 
-// Those that can be seen, from the lowest to the highest.
+// Those that can be seen, from the lowest to the highest. The shapes of form controls say that they are hidden: programs that
+// do not know controls are not to show them.
 export const placedDrawings = ({ drawings = [] }: Pick<Sheet, 'drawings'>, geometry: SheetGeometry): PlacedDrawing[] => drawings.flatMap((item): PlacedDrawing[] => {
-  if (item.drawing.hidden) return [];
+  if (item.drawing.hidden && !item.control) return [];
   const frame = frameOfDrawing(item, geometry);
   return frame.width > 0 || frame.height > 0 ? [{ item, frame }] : [];
 });
@@ -83,6 +86,7 @@ const makeEnvironment = memoize((theme: Workbook['theme'], media: Workbook['medi
 interface Painted {
   readonly by: DrawingEnvironment;
   readonly charts: readonly Chart[];
+  readonly state: string;                  // of what else it takes from cells
   readonly frame: Frame;
   readonly scene: Scene;
 }
@@ -101,12 +105,17 @@ export function paintDrawings(
     geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts)),
   };
   const formatNumber = (value: number, code: string, date1904?: boolean): string => formatValue(value, code, { ...locale, ...(date1904 && { date1904 }) }).text;
-  return drawings.flatMap(({ item: { drawing }, frame }) => {
-    const charts = chartsIn(drawing).map((chart) => withCells(chart, context)), known = painted.get(drawing);
-    if (known && known.by === by && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
+  const looks = looksOf(workbook, environment.fonts);
+  return drawings.flatMap(({ item, frame }) => {
+    const { drawing } = item, charts = chartsIn(drawing).map((chart) => withCells(chart, context)), texts: string[] = [];
+    const now = withCellTexts(drawing, context, texts), control = item.control === undefined ? undefined : controlState(item, frame.height, looks, context);
+    const state = JSON.stringify([texts, control]), known = painted.get(drawing);
+    if (known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
     const chart: DrawingEnvironment['chart'] = (value, width, height, given) => paintChart(withCells(value, context), width, height, { ...given, formatNumber });
-    const scene = paintDrawing(drawing, { ...by, chart }, frame);
-    painted.set(drawing, { by, charts, frame, scene });
+    const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
+    const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : control ? shown : now;
+    const scene = [...paintDrawing(under, { ...by, chart }, frame), ...(over ?? [])];
+    painted.set(drawing, { by, charts, state, frame, scene });
     return scene;
   });
 }

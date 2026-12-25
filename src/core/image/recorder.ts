@@ -36,6 +36,16 @@ function invertedColor(what: RasterOperation | Raster): Rgba | undefined {
   return color ? [color & 255, (color >> 8) & 255, color >> 16, 1] : undefined;
 }
 
+// Gradients were drawn as bands that touch each other. Edges that are smoothed let the page shine through between them, so
+// each band goes on under the next one.
+const isBand = (item: Item): item is Filled => item.type === 'path' && !item.stroke && item.fill?.type === 'solid' && item.fill.color[3] === 1 && item.path.length < 10;
+const isGradient = (band: Filled, next: Filled): boolean => {
+  const MOST_STEP = 40, MOST_OFF = 1e-6;
+  if (band.rule !== next.rule || band.fill.color.some((value, i) => Math.abs(value - next.fill.color[i]!) > MOST_STEP)) return false;
+  const shared = next.path.filter(([, x, y]) => x !== undefined && band.path.some(([, otherX, otherY]) => Math.abs(x - otherX!) + Math.abs(y! - otherY!) < MOST_OFF));
+  return shared.length > 1;
+};
+
 // Large ones are not worth a look at every point: if they are the same, there is only a group more.
 const isSame = (a: ClipPath, b: ClipPath): boolean => a === b || (a.path.length < 1000 && equal(a, b));
 
@@ -82,7 +92,9 @@ export class Recorder {
       this.#items().push({ type: 'group', items, clip: layer.path, clipRule: layer.rule });
       this.#groups.push({ clip: layer, items });
     }
-    this.#items().push(item);
+    const items = this.#items(), last = items.at(-1);
+    if (last && isBand(last) && isBand(item) && isGradient(last, item)) items[items.length - 1] = { ...last, path: [...last.path, ...item.path] };
+    items.push(item);
   }
 
   // Before there were clipping paths and transparency, one drew something inverting, filled the shape it was to have with

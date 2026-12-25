@@ -15,13 +15,16 @@ import { readSchemes, readTheme, writeTheme, writeThemeOverride } from '../src/c
 import { length } from '../src/core/drawing/ooxml/values.ts';
 import { equal } from '../src/core/equal.ts';
 import { Package } from '../src/core/package/opc.ts';
-import { attribute, child, elements, parseXml, serialize, textContent, writeXml, xml, type XmlElement } from '../src/core/package/xml.ts';
+import { attribute, child, elements, parseXml, serialize, textContent, writeXml, xml, type XmlElement, type XmlNode } from '../src/core/package/xml.ts';
 import { richText } from '../src/core/text/text.ts';
 
 const root = join(homedir(), 'tenoffice/corpus');
 const { values: { every, problems: shown }, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '1' }, problems: { type: 'string', default: '50' } } });
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' })
   .filter((name) => /\.(doc|dot|xls|xlt|ppt|pot|pps)[xm]$/i.test(name) && name.includes(wanted)).sort().filter((_, index) => index % Number(every) === 0);
+
+// Attributes that are what they are without being written.
+const NOTHING: Readonly<Record<string, string>> = { lvl: '0', flipH: '0', flipV: '0', rot: '0', fromWordArt: '0', l: '0', t: '0', r: '0', b: '0' };
 
 const counts: Record<string, number> = { parts: 0, same: 0, different: 0, failed: 0, slow: 0 };
 const problems = new Map<string, { count: number; example: string }>();
@@ -128,7 +131,7 @@ for (const file of files) {
       if (Array.isArray(value)) counts['drawings'] = (counts['drawings'] ?? 0) + value.length;
       const target = new Package();
       target.set(part, 'application/xml', ''); // takes the name: a chart in it may have drawings too
-      const written = kind.write(value as never, { package: target, source: part, media: new MediaWriter(target, media.media, `/${part.split('/')[1]}`), part: (name) => name });
+      const written = kind.write(value as never, { package: target, source: part, media: new MediaWriter(target, media.media, `/${part.split('/')[1]}`), part: (name) => (name.startsWith('/') ? name : undefined) });
       target.set(part, 'application/xml', writeXml(written));
       const again = Package.read(target.write());
       const back = kind.read(again.xml(part)!, { package: again, source: part, media: new MediaReader(again), anchor: (name) => name });
@@ -147,19 +150,34 @@ for (const file of files) {
 console.log(counts);
 for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, Number(shown))) console.log(`${count} × ${problem}\n    ${example}`);
 
-// The first name of an attribute or element that occurs in the file less often afterwards.
+// Without what says nothing, and then what is empty.
+function plain(element: XmlElement): XmlElement {
+  const attributes = Object.fromEntries(Object.entries(element.attributes).filter(([name, value]) => (NOTHING[name] !== value || element.name === 'a:rPr') && !/^(mc:Ignorable|a14:legacy\w+)$/.test(name)));
+  const children = element.children.flatMap((node): XmlNode[] => {
+    if (typeof node !== 'object' || !('name' in node)) return [node];
+    const inner = plain(node);
+    return inner.children.length || Object.keys(inner.attributes).length ? [inner] : [];
+  });
+  return { ...element, attributes, children };
+}
+
+// The first name of an attribute or element that occurs in the file less often afterwards. Runs that look the same become
+// one, so what is in their properties counts once.
 function lost(before: XmlElement, after: XmlElement): string | undefined {
-  const count = (element: XmlElement, into: Map<string, number>): Map<string, number> => {
-    if (!element.name.startsWith('mc:') && (element.children.length || Object.keys(element.attributes).length)) {
-      into.set(element.name, (into.get(element.name) ?? 0) + 1);
-      for (const name in element.attributes) if (/^a/.test(element.name)) into.set(`${element.name}@${name}`, (into.get(`${element.name}@${name}`) ?? 0) + 1);
+  const count = (element: XmlElement, into: Map<string, number>, inRun = false): Map<string, number> => {
+    const add = (name: string): unknown => into.set(name, inRun ? 1 : (into.get(name) ?? 0) + 1);
+    inRun ||= element.name === 'a:rPr';
+    const { name: own, attributes, children } = element;
+    if (!own.startsWith('mc:') && (children.length || Object.keys(attributes).length)) {
+      add(own);
+      for (const name in attributes) if (/^a/.test(own)) add(`${own}@${name}`);
     }
-    for (const inner of elements(element)) if (inner.name !== 'mc:Fallback') count(inner, into);
+    for (const inner of elements(element)) if (inner.name !== 'mc:Fallback') count(inner, into, inRun);
     return into;
   };
   const tree = child(before, 'p:cSld', 'p:spTree');
-  const left = count(tree ? { ...tree, children: tree.children.slice(tree.children.findIndex((node) => typeof node === 'object' && 'name' in node && node.name === 'p:grpSpPr') + 1) } : before, new Map()), right = count(parseXml(serialize(after)), new Map());
-  const ignored = /^(w|wp|wp14|w14|w10|v|o|xdr|xml|m):|^p:(nvGrpSpPr|notes|notesMaster|handoutMaster|cSld|sld|ph|bg|clr|timing|transition|hf|txStyles|title|body|other|embed|oleObj|control)|^c:|@(dirty|err|smtClean|smtId|panose|pitchFamily|charset|extrusionOk|bmk|lastClr|noProof|lang)$|a:(r|t|avLst|gdLst|ahLst|cxnLst|lstStyle|rPr|fillRect|srcRect|gd|bodyPr|tailEnd|headEnd|endParaRPr)$|a:(scrgbClr|hslClr)/;
+  const left = count(plain(tree ? { ...tree, children: tree.children.slice(tree.children.findIndex((node) => typeof node === 'object' && 'name' in node && node.name === 'p:grpSpPr') + 1) } : before), new Map()), right = count(plain(parseXml(serialize(after))), new Map());
+  const ignored = /^(w|wp|wp14|w14|w10|v|o|xdr|xml|m):|^cdr:(from|to|ext|relSizeAnchor|absSizeAnchor)$|^p:(nvGrpSpPr|notes|notesMaster|handoutMaster|cSld|sld|ph|bg|clr|timing|transition|hf|txStyles|title|body|other|embed|oleObj|control)|^c:|@(dirty|err|smtClean|smtId|panose|pitchFamily|charset|extrusionOk|bmk|lastClr|noProof|lang)$|a:(r|t|avLst|gdLst|ahLst|cxnLst|lstStyle|rPr|fillRect|srcRect|gd|bodyPr|tailEnd|headEnd|endParaRPr)$|a:(scrgbClr|hslClr)/;
   for (const [name, number] of left) if (!ignored.test(name) && (right.get(name) ?? 0) < number) return name;
   return undefined;
 }

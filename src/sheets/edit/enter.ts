@@ -16,7 +16,8 @@ import { intersection, rangeName, sameName } from '../refs.ts';
 import { formatFor, readFormula, toLocal } from './formulas.ts';
 import { setLink } from './links.ts';
 import {
-  cellRange, cellWith, contentOf, cutsArray, nothing, placesIn, putCells, selected, type CellChange, type EditContext, type Place, type SheetCommand, type SheetSelection,
+  cellRange, cellWith, contentOf, cutsArray, nothing, placesIn, putCells, selected, type CellChange, type EditContext,
+  type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followEntry, followHeaders, tablesOf, withHeaders } from './table-cells.ts';
 
@@ -30,11 +31,13 @@ export interface EnterOptions extends EditContext {
 // Enters text as if it was typed: a number, date, formula… in the active cell. Nothing happens if a formula cannot be read
 // (`readFormula` says why) or if only a part of an array formula would change.
 export function enterText(workbook: Workbook, selection: SheetSelection, text: string, options: EnterOptions = {}): SheetCommand {
-  const { index, sheet, ranges, active } = selected(workbook, selection), { locale, calculation, all = false, array = false, tables = true } = options;
+  const { index, sheet, ranges, active: chosen } = selected(workbook, selection), active = cellAround(sheet, chosen);
+  const { locale, calculation, all = false, array = false, tables = true } = options;
   const target = array ? ranges.slice(0, 1) : all ? ranges : [cellRange(active)];
   if (cutsArray(sheet, target)) return nothing(selection);
   // A number has more digits than can be seen, and rich text its formatting: left as they were, they stay.
-  const old = sheet.grid.cell(active.row, active.column), isKept = old?.formula === undefined && (typeof old?.value === 'number' || isRichText(old?.value));
+  const old = sheet.grid.cell(active.row, active.column);
+  const isKept = old?.formula === undefined && (typeof old?.value === 'number' || isRichText(old?.value));
   if (!all && !array && old && isKept && textOfCell(workbook, old, locale) === text) return nothing(selection);
   const { number } = resolveFormat(workbook, formatOf(sheet, active.row, active.column)), date1904 = workbook.calculation.date1904 === true;
   let input: CellInput = parseInput(text, { ...(locale && { locale }), date1904, ...(number !== undefined && { number }) });
@@ -50,49 +53,71 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
     if (formula === undefined || tablesOf(sheet).some(({ range }) => intersection(range, target[0]!))) return nothing(selection);
     const { top, left } = target[0]!;
     // The cells it fills say nothing of their own.
-    const cells = placesIn(sheet, target).map(([row, column]): CellChange =>
-      [row, column, cellWith(sheet, row, column, row === top && column === left ? { formula, array: rangeName(target[0]!) } : {}, formatOf(sheet, row, column))]);
+    const cells = placesIn(sheet, target).map(([row, column]): CellChange => {
+      const content = row === top && column === left ? { formula, array: rangeName(target[0]!) } : {};
+      return [row, column, cellWith(sheet, row, column, content, formatOf(sheet, row, column))];
+    });
     return { ops: putCells(index, sheet, cells), selection };
   }
   const suggested = formula === undefined ? input.number : formatFor(formula, codesOf(workbook, sheet));
-  const dynamic = formula !== undefined && calculation !== undefined && isForSeveral(formula, index, calculation), at = formula === undefined ? undefined : copier(formula);
+  const dynamic = formula !== undefined && calculation !== undefined && isForSeveral(formula, index, calculation);
+  const at = formula === undefined ? undefined : copier(formula);
   const cells = (all ? placesIn(sheet, ranges) : [[active.row, active.column] as const]).map(([row, column]): CellChange => {
-    const content = at ? { formula: at(row - active.row, column - active.column), ...(dynamic && { dynamic }) } : input.value === undefined ? {} : { value: input.value };
+    const content = at ? { formula: at(row - active.row, column - active.column), ...(dynamic && { dynamic }) }
+      : input.value === undefined ? {}
+      : { value: input.value };
     return [row, column, cellWith(sheet, row, column, content, formatFrom(workbook, formatOf(sheet, row, column), input, suggested))];
   });
   return chain(workbook, selection,
     () => ({ ops: putCells(index, sheet, cells), selection }),
     (book) => ({ ops: tables && !all ? followEntry(book, index, active) : followHeaders(book, index), selection }),
-    (book) => (options.links && typeof input.value === 'string' && ADDRESS.test(input.value) ? setLink(book, selection, linkFor(input.value)) : nothing(selection)));
+    (book) => {
+      const { value } = input, isLink = options.links && typeof value === 'string' && ADDRESS.test(value);
+      return isLink ? setLink(book, selection, linkFor(value)) : nothing(selection);
+    });
 }
 
 const ADDRESS = /^(?:(?:https?:\/\/|ftp:\/\/|www\.)[^\s]+|(?:mailto:)?[^\s@:/]+@[^\s@/]+\.[^\s@/]{2,})$/i;
-const linkFor = (text: string): { readonly url: string } => ({ url: text.startsWith('www.') ? `http://${text}` : /^[a-z]+:/i.test(text) ? text : `mailto:${text}` });
+const linkFor = (text: string): { readonly url: string } =>
+  ({ url: text.startsWith('www.') ? `http://${text}` : /^[a-z]+:/i.test(text) ? text : `mailto:${text}` });
 
 // A value as it is, with a number format for cells that have none: today's date, the choice from a list, a box that is ticked.
 export function enterValue(workbook: Workbook, selection: SheetSelection, value: CellValue, number?: string): SheetCommand {
-  const { index, sheet, active: { row, column } } = selected(workbook, selection);
+  const { index, sheet, active } = selected(workbook, selection), { row, column } = cellAround(sheet, active);
   if (cutsArray(sheet, [cellRange({ row, column })])) return nothing(selection);
   const plain = isRichText(value) && isPlain(value) ? plainText(value) : value;
   const format = formatFrom(workbook, formatOf(sheet, row, column), { ...(!isRichText(plain) && { value: plain }) }, number);
-  return withHeaders(workbook, index, { ops: putCells(index, sheet, [[row, column, cellWith(sheet, row, column, { value: plain }, format)]]), selection });
+  return withHeaders(
+    workbook, index,
+    { ops: putCells(index, sheet, [[row, column, cellWith(sheet, row, column, { value: plain }, format)]]), selection },
+  );
 }
 
-const isPlain = ({ blocks }: RichText): boolean =>
-  blocks.every((block) => block.type === 'paragraph' && 'content' in block && block.content.every((inline) => inline.text !== undefined && !Object.keys(inline.props).length));
+const isPlain = ({ blocks }: RichText): boolean => blocks.every((block) => block.type === 'paragraph' && 'content' in block &&
+  block.content.every((inline) => inline.text !== undefined && !Object.keys(inline.props).length));
 
 // Ticks and unticks the boxes that are selected: all are as the first one then is.
 export function toggleBoxes(workbook: Workbook, selection: SheetSelection): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection);
-  const boxes = ranges.flatMap((range) => [...sheet.grid.cells(range)]).filter(([, , cell]) => cell.formula === undefined && resolveFormat(workbook, cell.format).checkbox);
+  const boxes = ranges.flatMap((range) => [...sheet.grid.cells(range)])
+    .filter(([, , cell]) => cell.formula === undefined && resolveFormat(workbook, cell.format).checkbox);
   const value = boxes[0]?.[2].value !== true;
-  return { ops: putCells(index, sheet, boxes.map(([row, column, { format }]) => [row, column, { value, ...(format && { format }) }])), selection };
+  return {
+    ops: putCells(index, sheet, boxes.map(([row, column, { format }]) => [row, column, { value, ...(format && { format }) }])),
+    selection,
+  };
 }
 
 // What a cell becomes if some text is typed into it. A formula that cannot be read stays text.
 export function cellFrom(workbook: Workbook, sheet: Sheet, row: number, column: number, text: string, locale = 'en-US'): Cell | null {
-  const own = formatOf(sheet, row, column), { number } = resolveFormat(workbook, own), input = parseInput(text, { locale, date1904: workbook.calculation.date1904 === true, ...(number !== undefined && { number }) });
-  if (input.formula === undefined) return cellWith(sheet, row, column, input.value === undefined ? {} : { value: input.value }, input.value === undefined ? own : formatFrom(workbook, own, input, input.number));
+  const own = formatOf(sheet, row, column), { number } = resolveFormat(workbook, own);
+  const input = parseInput(text, { locale, date1904: workbook.calculation.date1904 === true, ...(number !== undefined && { number }) });
+  if (input.formula === undefined) {
+    return cellWith(
+      sheet, row, column, input.value === undefined ? {} : { value: input.value },
+      input.value === undefined ? own : formatFrom(workbook, own, input, input.number),
+    );
+  }
   try {
     const formula = readFormula(input.formula, workbook, locale);
     return cellWith(sheet, row, column, { formula }, formatFrom(workbook, own, input, formatFor(formula, codesOf(workbook, sheet))));
@@ -102,7 +127,9 @@ export function cellFrom(workbook: Workbook, sheet: Sheet, row: number, column: 
 }
 
 // The format a cell has when something is entered: with the number format that this suggests, if it has none.
-function formatFrom(workbook: Workbook, own: CellFormat | undefined, { value, quotePrefix = false }: CellInput, suggested: string | undefined): CellFormat | undefined {
+function formatFrom(
+  workbook: Workbook, own: CellFormat | undefined, { value, quotePrefix = false }: CellInput, suggested: string | undefined,
+): CellFormat | undefined {
   const { number = 'General', align, quotePrefix: had = false } = resolveFormat(workbook, own);
   const change: CellFormat = {
     ...(suggested !== undefined && number === 'General' && { number: suggested }),
@@ -124,7 +151,7 @@ const codesOf = (workbook: Workbook, home: Sheet) => (row: number, column: numbe
 
 // What stands in the active cell while it is edited, and in the formula bar. Entered again it gives the same.
 export function editableText(workbook: Workbook, selection: SheetSelection, { locale }: EditContext = {}): string {
-  const { sheet, active: { row, column } } = selected(workbook, selection), cell = sheet.grid.cell(row, column);
+  const { sheet, active } = selected(workbook, selection), { row, column } = cellAround(sheet, active), cell = sheet.grid.cell(row, column);
   return cell ? textOfCell(workbook, cell, locale) : '';
 }
 
@@ -143,13 +170,17 @@ function editableNumber(value: number, code: string | undefined, locale: string,
     const day = Math.floor(value), seconds = Math.round((value - day) * 86_400), time = seconds % 60 ? 'h:mm:ss AM/PM' : 'h:mm AM/PM';
     // Fractions of a second would be lost.
     if (Math.abs((value - day) * 86_400 - seconds) < 1e-3) {
-      const shown = seconds === 0 && day > 0 ? localCode('m/d/yyyy', locale) : day === 0 && !date1904 ? time : `${localCode('m/d/yyyy', locale)} ${time}`;
+      const shown = seconds === 0 && day > 0 ? localCode('m/d/yyyy', locale)
+        : day === 0 && !date1904 ? time
+        : `${localCode('m/d/yyyy', locale)} ${time}`;
       const { text, overflow } = formatValue(value, shown, { locale: 'en-US', date1904 });
       if (!overflow) return text;
     }
   }
-  if (code?.includes('%')) return `${digits(Number(`${value}e2`.replace(/e([+-]?\d+)e2$/, (_, power: string) => `e${Number(power) + 2}`)))}%`;
-  return digits(value);
+  if (!code?.includes('%')) return digits(value);
+  // Times 100 without what multiplying leaves behind.
+  const [number, power = 0] = String(value).split('e');
+  return `${digits(Number(`${number}e${Number(power) + 2}`))}%`;
 }
 
 // Where the text of a cell that is not finished belongs: the first cell, if it is merged with others.

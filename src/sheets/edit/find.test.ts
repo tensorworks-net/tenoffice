@@ -7,31 +7,51 @@ import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const bold = { font: { bold: true } };
 const book = workbook([
-  sheet('S', { A1: 'Apple pie', B1: { value: 0.5, format: { number: '0%' } }, A2: { value: 11, formula: 'SUM(C1:C9)' }, B2: { value: 'apple', format: bold }, C1: 11 }, { comments: [{ id: 'c', cell: 'D4', text: richText('an apple') }] }),
+  sheet(
+    'S',
+    {
+      A1: 'Apple pie', B1: { value: 0.5, format: { number: '0%' } }, A2: { value: 11, formula: 'SUM(C1:C9)' },
+      B2: { value: 'apple', format: bold }, C1: 11,
+    },
+    { comments: [{ id: 'c', cell: 'D4', text: richText('an apple') }] },
+  ),
   sheet('T', { A1: 'apple' }),
 ]);
-const found = (query: CellQuery, selection = at('A1')): string[] => findCells(book, selection, query).map(({ sheet: index, row, column }) => (index ? `T!` : '') + cellName(row, column));
+const found = (query: CellQuery, selection = at('A1')): string[] =>
+  findCells(book, selection, query).map(({ sheet: index, row, column }) => (index ? `T!` : '') + cellName(row, column));
 
 describe('finding', () => {
   test.each<[string, CellQuery, string[]]>([
-    ['a part, whatever the case', { text: 'APPLE' }, ['A1', 'B2']], ['the case', { text: 'apple', matchCase: true }, ['B2']], ['all of a cell', { text: 'apple', whole: true }, ['B2']],
+    ['a part, whatever the case', { text: 'APPLE' }, ['A1', 'B2']], ['the case', { text: 'apple', matchCase: true }, ['B2']], [
+      'all of a cell', { text: 'apple', whole: true }, ['B2'],
+    ],
     ['with * and ?', { text: 'a*e p?e' }, ['A1']], ['in formulas', { text: 'sum' }, ['A2']], ['in what is shown', { text: '11', lookIn: 'values' }, ['C1', 'A2']], ['percent as typed', { text: '50%' }, ['B1']],
-    ['regular expressions', { text: '^a\\w+$', regex: true }, ['B2']], ['a format', { format: bold }, ['B2']], ['comments', { text: 'apple', lookIn: 'comments' }, ['D4']],
-    ['everywhere', { text: 'apple', within: 'workbook' }, ['A1', 'B2', 'T!A1']], ['down the columns', { text: '1', byColumn: true }, ['A2', 'C1']],
+    ['regular expressions', { text: '^a\\w+$', regex: true }, ['B2']], ['a format', { format: bold }, ['B2']], [
+      'comments', { text: 'apple', lookIn: 'comments' }, ['D4'],
+    ],
+    ['everywhere', { text: 'apple', within: 'workbook' }, ['A1', 'B2', 'T!A1']], [
+      'down the columns', { text: '1', byColumn: true }, ['A2', 'C1'],
+    ],
   ])('%s', (_, query, cells) => expect(found(query)).toEqual(cells));
   test('only among the selected cells, if there are several', () => expect(found({ text: 'apple' }, at('A1:A9'))).toEqual(['A1']));
 });
 
 describe('replacing', () => {
-  const replaced = (query: CellQuery, by: Replacement) => cellsOf(after(book, replaceInCells(book, at('A1'), findCells(book, at('A1'), query), query, by)).sheets[0]!);
+  const replaced = (query: CellQuery, by: Replacement) =>
+    cellsOf(after(book, replaceInCells(book, at('A1'), findCells(book, at('A1'), query), query, by)).sheets[0]!);
   test('gives what would have been typed', () => {
     expect(replaced({ text: '1' }, { text: '2' })).toMatchObject({ C1: 22, A2: '=SUM(C2:C9)' });
     expect(replaced({ text: '(\\w+) pie', regex: true }, { text: 'pie of $1' })).toMatchObject({ A1: 'pie of Apple' });
     expect(replaced({ text: 'apple' }, { text: '$1' })).toMatchObject({ A1: '$1 pie' });
   });
-  test('formats too', () => expect(replaced({ text: 'pie' }, { format: bold })).toMatchObject({ A1: { value: 'Apple pie', format: bold } }));
+  test('formats too', () => {
+    expect(replaced({ text: 'pie' }, { format: bold })).toMatchObject({ A1: { value: 'Apple pie', format: bold } });
+  });
   test('rich text keeps the look of the rest', () => {
-    const rich = workbook([sheet('S', { A1: { value: richText([paragraph([run('one ', {}), run('two', { bold: true }), run(' three', {})])]) } })]), query = { text: 'two' };
+    const rich = workbook([sheet(
+      'S', { A1: { value: richText([paragraph([run('one ', {}), run('two', { bold: true }), run(' three', {})])]) } },
+    )]);
+    const query = { text: 'two' };
     const { value } = after(rich, replaceInCells(rich, at('A1'), findCells(rich, at('A1'), query), query, { text: '2' })).sheets[0]!.grid.cell(0, 0)!;
     expect(value).toEqual(richText([paragraph([run('one ', {}), run('2', { bold: true }), run(' three', {})])]));
   });
@@ -54,13 +74,17 @@ describe('text to columns', () => {
 
 describe('duplicates', () => {
   test('the first of each stays, and those below move up', () => {
-    const list = workbook([sheet('S', { A1: 'h', B1: 'n', A2: 'a', B2: 1, A3: 'A', B3: 1, A4: 'b', B4: 2, A5: 'a', B5: 3, D3: 'beside' })]), result = removeDuplicates(list, at('A1:B5'));
+    const list = workbook([sheet('S', { A1: 'h', B1: 'n', A2: 'a', B2: 1, A3: 'A', B3: 1, A4: 'b', B4: 2, A5: 'a', B5: 3, D3: 'beside' })]);
+    const result = removeDuplicates(list, at('A1:B5'));
     expect(result.removed).toBe(1);
-    expect(cellsOf(after(list, result).sheets[0]!)).toEqual({ A1: 'h', B1: 'n', A2: 'a', B2: 1, A3: 'b', B3: 2, D3: 'beside', A4: 'a', B4: 3 });
+    expect(cellsOf(after(list, result).sheets[0]!)).toEqual({
+      A1: 'h', B1: 'n', A2: 'a', B2: 1, A3: 'b', B3: 2, D3: 'beside', A4: 'a', B4: 3,
+    });
     expect(removeDuplicates(list, at('A1:B5'), { columns: [0] }).removed).toBe(2);
   });
   test('a table gets shorter, and its totals follow', () => {
-    const table = { id: '1', name: 'T', range: 'A1:A5', totals: true, columns: [{ name: 'h' }] }, list = workbook([sheet('S', { A1: 'h', A2: 1, A3: 1, A4: 2, A5: 'sum' }, { tables: [table] })]);
+    const table = { id: '1', name: 'T', range: 'A1:A5', totals: true, columns: [{ name: 'h' }] };
+    const list = workbook([sheet('S', { A1: 'h', A2: 1, A3: 1, A4: 2, A5: 'sum' }, { tables: [table] })]);
     const result = after(list, removeDuplicates(list, at('A2'))).sheets[0]!;
     expect(cellsOf(result)).toEqual({ A1: 'h', A2: 1, A3: 2, A4: 'sum' });
     expect(result.tables![0]!.range).toBe('A1:A4');

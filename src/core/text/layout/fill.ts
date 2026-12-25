@@ -3,7 +3,7 @@
 // the right in a paragraph that runs right to left.
 import type { TabStop } from '../properties.ts';
 import type { LayoutParagraph } from '../layout.ts';
-import { breakKind, type Analysis, type Item, type Piece } from './analyze.ts';
+import { breakKind, HANGS, type Analysis, type Item, type Piece } from './analyze.ts';
 import { graphemes } from './characters.ts';
 
 // What a line starts with: a piece, or what is left of one that was divided.
@@ -19,6 +19,7 @@ export interface Placed {
   readonly width: number;
   readonly tab?: TabStop;
   readonly hyphen?: boolean;              // the word goes on in the next line
+  readonly hangs?: boolean;               // in the margin
 }
 
 export interface Filled {
@@ -35,7 +36,6 @@ const DEFAULT_TAB = 36;
 // Justified lines take in one more word if their spaces become no more than a quarter narrower for it, and without the word
 // they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word.
 const MOST_SQUEEZED = 0.25, PREFER_SQUEEZED = 1.9;
-const HANGS = /^[、。，．､｡,.]$/;         // punctuation that may stand in the margin
 
 export interface FillOptions {
   readonly start: number;
@@ -100,9 +100,11 @@ export class Filler {
         x += width;
         continue;
       }
-      if (this.paragraph.hangingPunctuation && placed.length && piece.end - piece.start === 1 && HANGS.test(shown[piece.start]!)) {
-        placed.push({ piece, index, x, width });
-        return { placed, end: x, next: { index: index + 1 }, ...(index + 1 === pieces.length && { ends: 'paragraph' as const }) };
+      if (this.paragraph.hangingPunctuation && previous?.item.eastAsian && !placed.at(-1)!.hangs
+        && piece.end - piece.start === 1 && HANGS.test(shown[piece.start]!)) {
+        placed.push({ piece, index, x, width, hangs: true });
+        x += width;
+        continue;
       }
       const taken = squeezed ? undefined : this.squeeze(placed, index, x, limit, start);
       if (taken !== undefined) {
@@ -313,8 +315,8 @@ function decimalSign(language: string): string {
 
 function endOf(placed: readonly Placed[], start: number): number {
   for (let i = placed.length - 1; i >= 0; i--) {
-    const { piece, x, width } = placed[i]!;
-    if (!piece.space && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width;
+    const { piece, x, width, hangs } = placed[i]!;
+    if (!piece.space && !hangs && piece.item.kind !== 'mark' && piece.item.kind !== 'break') return x + width;
   }
   return start;
 }

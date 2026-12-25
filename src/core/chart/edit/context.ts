@@ -5,25 +5,28 @@ import { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartFrame } from '../../drawing/model.ts';
 import type { Chart, Series } from '../model.ts';
 import type { ChartElement } from '../paint/elements.ts';
+import { pathOf } from './elements.ts';
 
+export type ChartPart = ChartElement | { readonly element: 'labels'; readonly series: number }; // all labels of a series, which nothing is drawn for
 export interface ChartSelection {
   readonly path: Path;
-  readonly element?: ChartElement;                  // absent: all of the chart
+  readonly element?: ChartPart;                     // absent: all of the chart
 }
 
-type Without<T> = { readonly [K in keyof T]?: T[K] | null }; // null takes it away: it is automatic again
-export type Change<T> = Without<T>;
+export type Change<T> = { readonly [K in keyof T]?: T[K] | null }; // null takes it away: it is automatic again
 
 export function chartIn(document: unknown, { path }: ChartSelection): Chart | undefined {
   const drawing = new Draft(document).get<ChartFrame>(path);
   return drawing?.type === 'chart' ? drawing.chart : undefined;
 }
 
-// Runs a command on the selected chart. `at` leads to the chart. What it gives is selected afterwards, if it gives something.
-export function onChart(document: unknown, selection: ChartSelection, command: (draft: Draft<unknown>, at: Path, chart: Chart) => ChartElement | undefined | void): Edit<ChartSelection> {
+// Runs a command on the selected chart. `at` leads to the chart. What it gives is selected afterwards, or else
+// what was, as long as it is there.
+export function onChart(document: unknown, selection: ChartSelection, command: (draft: Draft<unknown>, at: Path, chart: Chart) => ChartPart | undefined | void): Edit<ChartSelection> {
   const chart = chartIn(document, selection), draft = new Draft(document);
   const element = chart && command(draft, [...selection.path, 'chart'], chart);
-  return { ops: draft.ops, selection: element ? { path: selection.path, element } : selection };
+  const part = element ?? selection.element, now = draft.get<Chart>([...selection.path, 'chart']);
+  return { ops: draft.ops, selection: { path: selection.path, ...(part && now && pathOf(now, part) && { element: part }) } };
 }
 
 export const orNothing = (change: object): object => Object.fromEntries(Object.entries(change).map(([key, value]) => [key, value ?? undefined]));
@@ -37,7 +40,7 @@ export function touched(draft: Draft<unknown>, at: Path): void {
 }
 
 // The series that a command is about: the selected one, or all.
-export const chosen = ({ series }: Chart, element: ChartElement | undefined): number[] =>
+export const chosen = ({ series }: Chart, element: ChartPart | undefined): number[] =>
   (element && 'series' in element ? (series[element.series] ? [element.series] : []) : [...series.keys()]);
 
 export const nextIndex = (series: readonly Series[]): number => series.reduce((most, { index }) => Math.max(most, index), -1) + 1;

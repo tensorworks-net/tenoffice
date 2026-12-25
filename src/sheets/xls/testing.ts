@@ -1,5 +1,5 @@
 // For the tests: files made of records by hand, as versions of Excel wrote them that nothing writes any more.
-import { bytesOf, type Writer } from '../biff/bytes.ts';
+import { bytesOf, type Writer } from '../../core/ole/biff/bytes.ts';
 
 export type TestRecord = readonly [number: number, content?: (out: Writer) => unknown];
 

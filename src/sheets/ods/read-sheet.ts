@@ -198,7 +198,7 @@ export class SheetReader {
   #formatOfRow(blanks: readonly Run<CellFormat>[], end: number): CellFormat | undefined {
     const last = blanks.at(-1);
     if (!last || last.to !== end - 1 || end < EDGE || last.to - last.from < EDGE / 2) return undefined;
-    const runs = this.#columns.filter(({ at, count }) => at + count > last.from);
+    const runs = this.#columns.filter(({ at, count }) => at < end && at + count > last.from);
     return runs.length ? (runs.every(({ info }) => sameLook(info.format, last.what)) ? undefined : last.what) : last.what === EMPTY ? undefined : last.what;
   }
 

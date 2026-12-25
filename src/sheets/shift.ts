@@ -293,9 +293,11 @@ const shiftTable: Shifter<SheetTable> = (table, shift) => {
     }
   };
   for (const [i, column] of table.columns.entries()) {
-    const place = shift.range(cellName(old.bottom, old.left + i)) ?? shift.range(cellName(old.top, old.left + i));
-    if (place === undefined) continue;
-    add(parseRange(place)!.left);
+    if (!('move' in shift.edit)) {         // a cell that is moved away leaves the table as it is
+      const place = shift.range(cellName(old.bottom, old.left + i)) ?? shift.range(cellName(old.top, old.left + i));
+      if (place === undefined) continue;
+      add(parseRange(place)!.left);
+    }
     const change = (text: string | undefined): string | undefined => text && shift.formula(text);
     const formula = change(column.formula), totalsFormula = change(column.totalsFormula);
     columns.push(formula === column.formula && totalsFormula === column.totalsFormula ? column : { ...column, ...(formula && { formula }), ...(totalsFormula && { totalsFormula }) });

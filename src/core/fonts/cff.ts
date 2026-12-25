@@ -111,11 +111,12 @@ export function readSelect(data: Uint8Array, at: number): (glyph: number) => num
   };
 }
 
-const MAX_CALLS = 10;
+// The most that a glyph may take: a damaged font can have programs that call each other without end.
+const MAX_CALLS = 10, MAX_STEPS = 400_000, MAX_STACK = 600;
 
 function run(program: Uint8Array, { local, global }: Subroutines): PathCommand[] {
   const path: PathCommand[] = [], stack: number[] = [], memory: number[] = [];
-  let x = 0, y = 0, hints = 0, open = false, started = false;
+  let x = 0, y = 0, hints = 0, open = false, started = false, steps = 0;
   const bias = (list: readonly Uint8Array[]): number => (list.length < 1240 ? 107 : list.length < 33900 ? 1131 : 32768);
   const move = (dx: number, dy: number): void => {
     if (open) path.push(['Z']);
@@ -136,6 +137,7 @@ function run(program: Uint8Array, { local, global }: Subroutines): PathCommand[]
 
   function execute(code: Uint8Array, depth: number): boolean {  // whether the glyph is finished
     for (let at = 0; at < code.length; ) {
+      if (++steps > MAX_STEPS || stack.length > MAX_STACK) return true;
       const op = code[at++]!;
       if (op >= 32 || op === 28) {
         if (op === 28) { stack.push(((code[at]! << 24) | (code[at + 1]! << 16)) >> 16); at += 2; }

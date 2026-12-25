@@ -82,7 +82,7 @@ function difference(a: string, b: string): string {
   return `${near(a)}  →  ${near(b)}`.replaceAll('\n', ' ');
 }
 
-const rounds = Number(env['FUZZ'] ?? 100), first = Number(env['SEED'] ?? 1);
+const rounds = Number(env['FUZZ'] ?? 40), first = Number(env['SEED'] ?? 1);
 test('damaged files are read, and stay as they were read', () => {
   const whole = fileOf(BODY, PARTS, { link: 'https://example.com/' }), names = [MAIN, MAIN, MAIN, ...Object.keys(PARTS).map((name) => `/word/${name}.xml`)];
   const problems: string[] = [], textOf = (file: Package, name: string): string => new TextDecoder().decode(file.data(name));

@@ -1,5 +1,5 @@
 // Damages the font files of the lab at random and reads them: they have to give a FontError or whatever can still be
-// read, soon and without any other error, since documents bring fonts with them.
+// read, soon, in little memory and without any other error, since documents bring fonts with them.
 //
 //   ./dev long node test/fonts.fuzz.ts [how many] [first seed]
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { dice, type Dice } from './dice.ts';
 
 const [count = 1500, first = 1] = process.argv.slice(2).map(Number);
 const TEXTS = ['office AVATAR é', 'السلام', 'क्षत्रिय', 'ภาษา', 'ខ្មែរ', 'မြန်မာ', '日本'];
-const SLOW = 1500; // milliseconds
+const SLOW = 1500, MUCH = 600; // ms, MB
 const fonts = Object.values(index.families).map(({ faces }) => faces[0]!).filter(({ size }) => size < 600_000);
 
 // Some bytes near the start of one of the tables become others, and now and then the end is missing.
@@ -28,7 +28,8 @@ function damage(data: Uint8Array, roll: Dice): Uint8Array {
 const wrong: string[] = [];
 let refused = 0;
 for (let seed = first; seed < first + count; seed++) {
-  const roll = dice(seed), { file, index: at } = fonts[roll(fonts.length)]!, start = process.cpuUsage().user;
+  const roll = dice(seed), { file, index: at } = fonts[roll(fonts.length)]!, start = process.cpuUsage().user,
+    before = process.memoryUsage().rss;
   try {
     const font = readFonts(damage(new Uint8Array(readFileSync(join(root, file))), roll))[at];
     const glyphs = font ? TEXTS.flatMap((text) => font.shape(text)).map(({ glyph }) => glyph) : [];
@@ -39,7 +40,8 @@ for (let seed = first; seed < first + count; seed++) {
     else wrong.push(`seed ${seed}, ${file}: ${error instanceof Error ? error.stack : String(error)}`);
   }
   const time = (process.cpuUsage().user - start) / 1000;
-  if (time > SLOW) wrong.push(`seed ${seed}, ${file}: ${time.toFixed(0)} ms`);
+  const much = (process.memoryUsage().rss - before) / 2 ** 20;
+  if (time > SLOW || much > MUCH) wrong.push(`seed ${seed}, ${file}: ${time.toFixed(0)} ms, ${much.toFixed(0)} MB`);
 }
 console.log(`${count} damaged fonts: ${refused} refused, ${wrong.length} wrong`);
 for (const text of wrong.slice(0, 10)) console.log(text);

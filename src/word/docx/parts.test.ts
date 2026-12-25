@@ -106,6 +106,11 @@ test('settings', () => {
   expect(again({ settings }).settings).toEqual(settings);
 });
 
+test('a file without settings gets none', () => {
+  expect(partOf(documentOf(P), '/word/settings.xml')).toBe('');
+  expect(partOf(documentOf(P, { settings: '<w:settings><w:defaultTabStop w:val="480"/></w:settings>' }), '/word/settings.xml')).toContain('"480"');
+});
+
 test('settings that nothing here knows of stay, but not the numbers of who edited when', () => {
   const document = documentOf(P, { settings: '<w:settings><w:savePreviewPicture/><w:rsids><w:rsidRoot w:val="00AA"/></w:rsids><w15:chartTrackingRefBased/></w:settings>' });
   expect(partOf(document, '/word/settings.xml')).toMatch(/<w:savePreviewPicture\/>.*<w15:chartTrackingRefBased\/>/);

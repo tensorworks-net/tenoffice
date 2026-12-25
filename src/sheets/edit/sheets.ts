@@ -1,6 +1,7 @@
 // Sheets: new, renamed, copied, in another order, hidden and gone.
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
+import { equal } from '../../core/equal.ts';
 import type { Color } from '../../core/color.ts';
 import { copies, newGuid } from '../../core/drawing/edit/ids.ts';
 import { createSheet, sheetName } from '../create.ts';
@@ -17,11 +18,17 @@ const indexOf = ({ path }: SheetSelection): number => path[1] as number;
 const isShown = ({ state = 'visible' }: Sheet): boolean => state === 'visible';
 
 // A new sheet at a place among the others, by default behind that of the selection, called 'Sheet4' or as wanted.
-export function addSheet(workbook: Workbook, selection: SheetSelection, { at = indexOf(selection) + 1, name }: { readonly at?: number; readonly name?: string } = {}): SheetCommand {
+export function addSheet(
+  workbook: Workbook, selection: SheetSelection,
+  { at = indexOf(selection) + 1, name }: { readonly at?: number; readonly name?: string } = {},
+): SheetCommand {
   const names = workbook.sheets.map((sheet) => sheet.name);
   let number = names.length + 1;
   while (names.some((one) => sameName(one, `Sheet${number}`))) number++;
-  return { ops: [{ path: ['sheets'], at, remove: 0, insert: [createSheet(sheetName(name ?? `Sheet${number}`, names), idFor(workbook))] }], selection: first(at) };
+  return {
+    ops: [{ path: ['sheets'], at, remove: 0, insert: [createSheet(sheetName(name ?? `Sheet${number}`, names), idFor(workbook))] }],
+    selection: first(at),
+  };
 }
 
 const idFor = ({ sheets }: Workbook): string => newId('s', Object.fromEntries(sheets.map(({ id }) => [id, true])));
@@ -55,7 +62,10 @@ export function showSheets(workbook: Workbook, selection: SheetSelection, indexe
   const changed = indexes.filter((index) => isShown(workbook.sheets[index]!) !== isVisible);
   if (!isVisible && workbook.sheets.every((sheet, i) => !isShown(sheet) || changed.includes(i))) return nothing(selection);
   const now = applyAll(workbook, changed.map((index) => ({ path: ['sheets', index, 'state'], set: isVisible ? undefined : 'hidden' })));
-  return { ops: changed.map((index) => ({ path: ['sheets', index, 'state'], set: isVisible ? undefined : 'hidden' })), selection: isVisible && changed.length ? first(changed[0]!) : seen(now, selection) };
+  return {
+    ops: changed.map((index) => ({ path: ['sheets', index, 'state'], set: isVisible ? undefined : 'hidden' })),
+    selection: isVisible && changed.length ? first(changed[0]!) : seen(now, selection),
+  };
 }
 
 // The selection, or the first cell of the nearest sheet that is shown.
@@ -66,54 +76,95 @@ function seen({ sheets }: Workbook, selection: SheetSelection): SheetSelection {
   return first(after >= 0 ? after : sheets.findLastIndex(isShown));
 }
 
-export const setTabColor = (workbook: Workbook, selection: SheetSelection, color: Color | null, indexes: readonly number[] = [indexOf(selection)]): SheetCommand =>
-  ({ ops: indexes.filter((index) => workbook.sheets[index]!.tabColor !== (color ?? undefined)).map((index) => ({ path: ['sheets', index, 'tabColor'], set: color ?? undefined })), selection });
+export function setTabColor(
+  workbook: Workbook, selection: SheetSelection, color: Color | null, indexes: readonly number[] = [indexOf(selection)],
+): SheetCommand {
+  const set = color ?? undefined, changed = indexes.filter((index) => !equal(workbook.sheets[index]!.tabColor, set));
+  return { ops: changed.map((index) => ({ path: ['sheets', index, 'tabColor'], set })), selection };
+}
 
 // What referred to them is #REF!, and names that were known only there go with them.
-export function deleteSheets(workbook: Workbook, selection: SheetSelection, indexes: readonly number[] = [indexOf(selection)]): SheetCommand {
+export function deleteSheets(
+  workbook: Workbook, selection: SheetSelection, indexes: readonly number[] = [indexOf(selection)],
+): SheetCommand {
   const gone = [...new Set(indexes)].filter((index) => workbook.sheets[index]).sort((a, b) => b - a);
   if (!gone.length || workbook.sheets.every((sheet, i) => !isShown(sheet) || gone.includes(i))) return nothing(selection);
   let book = workbook;
   const ops: Op[] = [];
   for (const index of gone) {
     const { id } = book.sheets[index]!;
-    const names = book.names.flatMap(({ sheet }, at): Op[] => (sheet === id ? [{ path: ['names'], at, remove: 1, insert: [] }] : [])).reverse();
-    const without = applyAll(book, names), next: Op[] = [...names, { path: ['sheets'], at: index, remove: 1, insert: [] }, ...shiftReferences(without, id, { remove: true })];
+    const names = book.names.flatMap(({ sheet }, at): Op[] => (sheet === id ? [{ path: ['names'], at, remove: 1, insert: [] }] : []));
+    names.reverse();                       // so that each is still where it was
+    const without = applyAll(book, names);
+    const next: Op[] = [
+      ...names, { path: ['sheets'], at: index, remove: 1, insert: [] }, ...shiftReferences(without, id, { remove: true }),
+    ];
     ops.push(...next);
     book = applyAll(book, next);
   }
   const own = indexOf(selection), before = gone.filter((index) => index < own).length;
-  return { ops, selection: gone.includes(own) ? seen(book, { ...first(own - before), path: ['sheets', own - before + (own - before >= book.sheets.length ? 1 : 0)] }) : { ...selection, path: ['sheets', own - before] } };
+  return {
+    ops,
+    selection: gone.includes(own)
+      ? seen(book, { ...first(own - before), path: ['sheets', own - before + (own - before >= book.sheets.length ? 1 : 0)] })
+      : { ...selection, path: ['sheets', own - before] },
+  };
 }
 
 // ---- copies ----
 
 // A copy that stands on its own: what says the name of the sheet means the copy, tables have names of their own, and names
 // for cells of the sheet are known in the copy with cells of the copy.
-export function duplicateSheet(workbook: Workbook, selection: SheetSelection, { index = indexOf(selection), at = index + 1, name }: { readonly index?: number; readonly at?: number; readonly name?: string } = {}): SheetCommand {
-  const sheet = workbook.sheets[index]!, called = sheetName(name ?? sheet.name.replace(/ \(\d+\)$/, ''), workbook.sheets.map((other) => other.name)), id = idFor(workbook), tables = new Map<string, string>();
+export function duplicateSheet(
+  workbook: Workbook, selection: SheetSelection,
+  { index = indexOf(selection), at = index + 1, name }: { readonly index?: number; readonly at?: number; readonly name?: string } = {},
+): SheetCommand {
+  const sheet = workbook.sheets[index]!;
+  const called = sheetName(name ?? sheet.name.replace(/ \(\d+\)$/, ''), workbook.sheets.map((other) => other.name));
+  const id = idFor(workbook), tables = new Map<string, string>();
   for (const { name: old } of sheet.tables ?? []) tables.set(old, freeTableName(workbook, old, [...tables.values()]));
   const own = (formula: string): string => {
-    const here = withReferences(formula, ({ prefix, behind, end }) =>
-      (prefix && prefix.book === undefined && prefix.last === undefined && prefix.sheet !== undefined && sameName(prefix.sheet, sheet.name) ? prefixName({ sheet: called }) + formula.slice(behind, end) : undefined));
+    const here = withReferences(formula, ({ prefix, behind, end }) => {
+      const { sheet: named, book, last } = prefix ?? {};
+      const isHere = named !== undefined && book === undefined && last === undefined && sameName(named, sheet.name);
+      return isHere ? prefixName({ sheet: called }) + formula.slice(behind, end) : undefined;
+    });
     return [...tables].reduce((text, [from, to]) => renameInFormula(text, from, to), here);
   };
   const changed: CellChange[] = [];
   sheet.grid.eachFormula((row, column, cell) => {
-    if (cell.formula !== undefined && own(cell.formula) !== cell.formula) changed.push([row, column, { ...cell, formula: own(cell.formula) }]);
+    if (cell.formula !== undefined && own(cell.formula) !== cell.formula) {
+      changed.push([row, column, { ...cell, formula: own(cell.formula) }]);
+    }
   });
-  const texts = [...textsIn(sheet, ['sheets', index])].flatMap(({ path, text, kind }): Op[] => (kind !== 'title' && own(text) !== text ? [{ path: path.slice(2), set: own(text) }] : []));
-  const ids = new Map((sheet.comments ?? []).map((comment) => [comment.id, newGuid()])), copy = applyAll(sheet, texts), drawings = copies((copy.drawings ?? []).map(({ drawing }) => drawing)).drawings;
+  const texts = [...textsIn(sheet, ['sheets', index])]
+    .flatMap(({ path, text, kind }): Op[] => (kind !== 'title' && own(text) !== text ? [{ path: path.slice(2), set: own(text) }] : []));
+  const ids = new Map((sheet.comments ?? []).map((comment) => [comment.id, newGuid()])), copy = applyAll(sheet, texts);
+  const drawings = copies((copy.drawings ?? []).map(({ drawing }) => drawing)).drawings;
   const made: Sheet = {
     ...copy, id, name: called, ...(changed.length ? { grid: sheet.grid.edited({ cells: changed }) } : {}),
     ...(copy.tables && { tables: copy.tables.map((table) => ({ ...table, id: newId('t'), name: tables.get(table.name)! })) }),
-    ...(copy.comments && { comments: copy.comments.map((comment) => ({ ...comment, id: ids.get(comment.id)!, ...(comment.parent !== undefined && { parent: ids.get(comment.parent) ?? comment.parent }) })) }),
+    ...(copy.comments && {
+      comments: copy.comments.map((comment) => ({
+        ...comment, id: ids.get(comment.id)!,
+        ...(comment.parent !== undefined && { parent: ids.get(comment.parent) ?? comment.parent }),
+      })),
+    }),
     ...(copy.drawings && { drawings: copy.drawings.map((item, i) => ({ ...item, drawing: drawings[i]! })) }),
   };
   const names = workbook.names.flatMap((one): DefinedName[] => {
     const formula = own(one.formula), isOwn = one.sheet === sheet.id;
-    if (one.macro || !(isOwn || (one.sheet === undefined && formula !== one.formula)) || (!isOwn && workbook.names.some((other) => other.sheet === sheet.id && sameName(other.name, one.name)))) return [];
+    if (
+      one.macro || !(isOwn || (one.sheet === undefined && formula !== one.formula)) ||
+      (!isOwn && workbook.names.some((other) => other.sheet === sheet.id && sameName(other.name, one.name)))
+    ) return [];
     return [{ ...one, formula, sheet: id }];
   });
-  return { ops: [{ path: ['sheets'], at, remove: 0, insert: [made] }, ...(names.length ? [{ path: ['names'], at: workbook.names.length, remove: 0, insert: names }] : [])], selection: { ...first(at) } };
+  return {
+    ops: [
+      { path: ['sheets'], at, remove: 0, insert: [made] },
+      ...(names.length ? [{ path: ['names'], at: workbook.names.length, remove: 0, insert: names }] : []),
+    ],
+    selection: first(at),
+  };
 }

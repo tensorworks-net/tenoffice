@@ -25,7 +25,8 @@ export function readData(element: XmlElement): DiagramData | undefined {
   let root: Growing | undefined;
   for (const pt of elements(child(element, 'dgm:ptLst'), 'dgm:pt')) {
     const { modelId: id = '', type = 'node' } = pt.attributes, set = child(pt, 'dgm:prSet'), settings = set?.attributes ?? {};
-    const variables = Object.fromEntries([...elements(child(set, 'dgm:presLayoutVars'))].map((one) => [one.name.slice(4), one.attributes['val'] ?? DEFAULTS[one.name.slice(4)] ?? '']));
+    const variables: Record<string, string> = {};
+    for (const { name, attributes } of elements(child(set, 'dgm:presLayoutVars'))) variables[name.slice(4)] = attributes['val'] ?? DEFAULTS[name.slice(4)] ?? '';
     const point: Growing = { id, type, element: pt, settings, variables, children: [] };
     points.set(id, point);
     if (type === 'doc') root ??= point;
@@ -63,7 +64,8 @@ export const isEmpty = ({ element }: Point): boolean => element.children.length 
 // ---- walking the tree ----
 
 const TYPES: Readonly<Record<string, (point: Point) => boolean>> = {
-  all: () => true, node: isNode, norm: ({ type }) => type === 'node', nonNorm: ({ type }) => type !== 'node', asst: ({ type }) => type === 'asst', nonAsst: ({ type }) => type === 'node',
+  all: () => true, node: isNode, norm: ({ type }) => type === 'node', nonNorm: ({ type }) => type !== 'node',
+  asst: ({ type }) => type === 'asst', nonAsst: ({ type }) => type === 'node',
   doc: ({ type }) => type === 'doc', parTrans: ({ type }) => type === 'parTrans', sibTrans: ({ type }) => type === 'sibTrans', pres: ({ type }) => type === 'pres',
 };
 

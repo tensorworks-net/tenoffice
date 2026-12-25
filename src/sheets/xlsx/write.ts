@@ -165,7 +165,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
 }
 
 // Numbers for ids: those that are numbers already stay, others get what is free.
-function numbered(ids: readonly string[], least = 1): Map<string, number> {
+export function numbered(ids: readonly string[], least = 1): Map<string, number> {
   const isNumber = (id: string): boolean => /^(?:0|[1-9]\d{0,8})$/.test(id) && Number(id) >= least, result = new Map(ids.filter(isNumber).map((id) => [id, Number(id)])), used = new Set(result.values());
   let next = 1;
   for (const id of ids) {
@@ -183,10 +183,10 @@ function keptParts({ kept }: Workbook, extension: 'xml' | 'bin', macros: boolean
   if (!kept || (kept.format !== 'xlsx' && kept.format !== 'xlsb')) return {};
   const isOther = kept.format !== (extension === 'xml' ? 'xlsx' : 'xlsb');
   return Object.fromEntries(Object.entries(kept.parts).filter(([, { type }]) => (macros || !MACROS.test(type))
-    && !(isOther && (/^application\/vnd\.ms-excel\.(?!.*\+xml$)/.test(type) || /\.spreadsheetml\.(?!printerSettings)/.test(type)))));
+    && !(isOther && (/^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)|\.slicer(?:Cache)?\+xml$/.test(type)))));
 }
 
-function writeNames({ names, sheets }: Workbook): XmlElement[] {
+export function writeNames({ names, sheets }: Workbook): XmlElement[] {
   const places = new Map(sheets.map(({ id }, i) => [id, i]));
   const filters = sheets.flatMap(({ id, name, filter }): DefinedName[] => {
     const range = filter && parseRange(filter.range);

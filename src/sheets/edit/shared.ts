@@ -135,7 +135,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       axes: (sheet) => {
         let known = this.#axes.get(sheet);
         if (!known) {
-          const grid = propertyId(sheet, 'grid'), rows = replica.sequence(propertyId(grid, 'rows')), columns = replica.sequence(propertyId(grid, 'columns'));
+          const grid = propertyId(sheet, 'grid'), rows = replica.sequence(propertyId(grid, 'rows'));
+          const columns = replica.sequence(propertyId(grid, 'columns'));
           this.#axes.set(sheet, (known = { rows: rows && axisOf(rows), columns: columns && axisOf(columns) }));
         }
         return known;
@@ -156,7 +157,9 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   *#translate(ops: Iterable<Op>, done: Op[]): Generator<Op> {
     for (const op of ops) {
       const before = this.#shown;
-      if (isGridOrList(op.path) && 'set' in op) throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
+      if (isGridOrList(op.path) && 'set' in op) {
+        throw new TypeError(`${op.path.join('/')} is not set as a whole, but changed by its own edits`);
+      }
       if (op.path.length === 1 && op.path[0] === 'sheets' && 'at' in op) {
         // New sheets are known by the names they come with to their own formulas, so they are brought in for themselves.
         this.#structure ??= this.#look();
@@ -187,7 +190,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       if (!cell || !hasReferences(cell)) return [row, column, cell] as const;
       const before = seen.cell(row, column), kept = own.cell(row, column);
       if (before && cell.formula === before.formula && cell.array === before.array && cell.table === before.table) {
-        return [row, column, { ...cell, ...(kept?.formula !== undefined && { formula: kept.formula }), ...(kept?.array && { array: kept.array }), ...(kept?.table && { table: kept.table }) }] as const;
+        const { formula, array, table } = kept ?? {};
+        return [row, column, { ...cell, ...(formula !== undefined && { formula }), ...(array && { array }), ...(table && { table }) }] as const;
       }
       return [row, column, inCell(cell, (text, kind) => this.#canonical(text, kind, { sheet }))] as const;
     }) } satisfies GridEdit };
@@ -197,7 +201,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
   // the same formula means something else if its condition is to be elsewhere.
   #canonicalValue(value: unknown, path: Path, sheet: ObjectId | undefined, isKnown = true): unknown {
     const own = this.#replica.document, isSame = (text: string, kind: Kind, { ranges }: Where, at: Path): boolean =>
-      get(this.#shown, at) === text && (kind !== 'relative' || (ranges?.shown === rangesAt(this.#shown, at) && ranges?.canonical === rangesAt(own, at)));
+      get(this.#shown, at) === text &&
+        (kind !== 'relative' || (ranges?.shown === rangesAt(this.#shown, at) && ranges?.canonical === rangesAt(own, at)));
     return convert(value, path, sheet, rangesAt(this.#shown, path), rangesAt(own, path), (text, kind, where, at) =>
       isKnown && isSame(text, kind, where, at) ? (get(own, at) as string) : this.#canonical(text, kind, where), 'shown');
   }
@@ -218,7 +223,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     this.#axes.clear();
     // The order may change without an operation: that of a deleted sheet, at which references across several end.
     const order = this.#replica.sequence('/sheets')?.revision ?? 0;
-    const isRearranged = order !== this.#order || ops.some(({ path }) => path[0] === 'sheets' && (path.length === 1 || (path.length === 3 && path[2] === 'name')));
+    const isRearranged = order !== this.#order ||
+      ops.some(({ path }) => path[0] === 'sheets' && (path.length === 1 || (path.length === 3 && path[2] === 'name')));
     this.#order = order;
     const moved = new Set(this.#moved);
     this.#moved.clear();
@@ -250,7 +256,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       const now = at.length > 1 ? after(at.slice(0, 2)) : undefined;
       return now && this.#sheetAt(now);
     };
-    const reading: Reading = (text, kind, where, at) => (kind === 'title' ? this.#structure!.names[this.#structure!.ids.indexOf(where.sheet!)] ?? text : this.#show(text, kind, where));
+    const reading: Reading = (text, kind, where, at) =>
+      (kind === 'title' ? this.#structure!.names[this.#structure!.ids.indexOf(where.sheet!)] ?? text : this.#show(text, kind, where));
     if ('at' in op && path.length === 1 && path[0] === 'sheets') {
       return { ...op, insert: (op.insert as Sheet[]).map((sheet, i) => {
         const id = sheetAt([...path, op.at + i]);
@@ -259,12 +266,17 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     }
     if (!('edit' in op)) {
       const now = after(path), sheet = sheetAt(path), ranges = now && rangesAt(own, now);
-      const show = (value: unknown, at: Path): unknown => convert(value, at, sheet, ranges, ranges && this.#show(ranges, 'ranges', { sheet }), reading, 'canonical');
-      return 'set' in op ? { path, set: show(op.set, path) } : { ...op, insert: op.insert.map((item, i) => show(item, [...path, op.at + i])) };
+      const show = (value: unknown, at: Path): unknown =>
+        convert(value, at, sheet, ranges, ranges && this.#show(ranges, 'ranges', { sheet }), reading, 'canonical');
+      return 'set' in op
+        ? { path, set: show(op.set, path) }
+        : { ...op, insert: op.insert.map((item, i) => show(item, [...path, op.at + i])) };
     }
     const edit = op.edit as GridEdit, sheet = sheetAt(path);
     if (!('cells' in edit)) return op;
-    return { path, edit: { cells: edit.cells.map(([row, column, cell]) => [row, column, cell && inCell(cell, (text, kind) => this.#show(text, kind, { sheet }))] as const) } satisfies GridEdit };
+    const read = (text: string, kind: Kind): string => this.#show(text, kind, { sheet });
+    const cells = edit.cells.map(([row, column, cell]) => [row, column, cell && inCell(cell, read)] as const);
+    return { path, edit: { cells } satisfies GridEdit };
   }
 
   // What has to be written differently now that things are elsewhere.
@@ -288,7 +300,9 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     let ranges: Where['ranges'];
     for (const { path, text, kind } of textsIn(get(own, at), at)) {
       const sheet = this.#sheetAt(path);
-      const now = kind === 'title' ? structure.names[path[1] as number]! : this.#show(text, kind, { ...(sheet !== undefined && { sheet }), ...(ranges && { ranges }) });
+      const now = kind === 'title'
+        ? structure.names[path[1] as number]!
+        : this.#show(text, kind, { ...(sheet !== undefined && { sheet }), ...(ranges && { ranges }) });
       if (kind === 'ranges') ranges = { canonical: text, shown: now };
       if (now !== get(this.#shown, path)) yield { path, set: now };
     }
@@ -315,9 +329,11 @@ function originalsOf({ sheets }: Workbook): Originals {
 // Two people may give two sheets the same name at once. The one that has been there longer keeps it.
 function uniqueNames(sheets: readonly Sheet[], ids: readonly ObjectId[], { names }: Originals): string[] {
   const result = sheets.map(({ name }) => name), taken = new Set<string>();
-  const age = (id: ObjectId): readonly number[] => (id.startsWith('@') ? [1, ...id.slice(1).split('.').map(Number).reverse()] : [0, Number(id.slice(id.indexOf('#') + 1))]);
-  const order = ids.map((id, i) => ({ i, age: age(id), isOriginal: names.get(id) === result[i] }))
-    .sort((a, b) => Number(b.isOriginal) - Number(a.isOriginal) || a.age[0]! - b.age[0]! || a.age[1]! - b.age[1]! || (a.age[2] ?? 0) - (b.age[2] ?? 0));
+  const age = (id: ObjectId): readonly number[] =>
+    (id.startsWith('@') ? [1, ...id.slice(1).split('.').map(Number).reverse()] : [0, Number(id.slice(id.indexOf('#') + 1))]);
+  const order = ids.map((id, i) => ({ i, age: age(id), isOriginal: names.get(id) === result[i] })).sort((a, b) =>
+    Number(b.isOriginal) - Number(a.isOriginal) ||
+    a.age[0]! - b.age[0]! || a.age[1]! - b.age[1]! || (a.age[2] ?? 0) - (b.age[2] ?? 0));
   for (const { i } of order) {
     if (taken.has(result[i]!.toLowerCase())) result[i] = sheetName(result[i]!, [...taken]);
     taken.add(result[i]!.toLowerCase());
@@ -327,7 +343,8 @@ function uniqueNames(sheets: readonly Sheet[], ids: readonly ObjectId[], { names
 
 // Whether a change brings rows, columns or sheets in or takes them away, moves them or gives them another name.
 const rearranges = (op: ChangeOp): boolean =>
-  'object' in op && (op.object === '/sheets' || ('key' in op ? op.key === 'name' : !('format' in op) && /\/(rows|columns)$/.test(op.object)));
+  'object' in op &&
+    (op.object === '/sheets' || ('key' in op ? op.key === 'name' : !('format' in op) && /\/(rows|columns)$/.test(op.object)));
 
 // ---- values with references in them ----
 
@@ -350,7 +367,8 @@ function inCell(cell: Cell, reading: (text: string, kind: Kind) => string): Cell
   };
 }
 
-const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean => a?.range === b?.range && a?.rowInput === b?.rowInput && a?.columnInput === b?.columnInput;
+const sameTable = ({ table: a }: Cell, { table: b }: Cell): boolean =>
+  a?.range === b?.range && a?.rowInput === b?.rowInput && a?.columnInput === b?.columnInput;
 
 // The ranges of the condition that a path leads into.
 function rangesAt(workbook: Workbook, path: Path): string | undefined {
@@ -360,7 +378,10 @@ function rangesAt(workbook: Workbook, path: Path): string | undefined {
 
 // A value for a path with its references read the other way. `ranges` are for a part of a condition; `form` is which of the
 // two forms the value is in, and `ranges` first.
-function convert(value: unknown, path: Path, sheet: ObjectId | undefined, ranges: string | undefined, others: string | undefined, reading: Reading, form: 'shown' | 'canonical'): unknown {
+function convert(
+  value: unknown, path: Path, sheet: ObjectId | undefined, ranges: string | undefined, others: string | undefined,
+  reading: Reading, form: 'shown' | 'canonical',
+): unknown {
   const pair = (a: string, b: string): Where['ranges'] => (form === 'shown' ? { shown: a, canonical: b } : { canonical: a, shown: b });
   let origin = ranges !== undefined && others !== undefined ? pair(ranges, others) : undefined, result = value;
   for (const { path: at, text, kind } of textsIn(value, path)) {
@@ -391,5 +412,6 @@ function pathsAfter(ops: readonly Op[]): (path: Path, index: number) => Path | u
 }
 
 function mapTexts(place: object, reading: (text: string) => string): Record<string, string> {
-  return Object.fromEntries(Object.entries(place).filter(([key, value]) => key !== 'object' && typeof value === 'string').map(([key, value]) => [key, reading(value as string)]));
+  const texts = Object.entries(place).filter(([key, value]) => key !== 'object' && typeof value === 'string');
+  return Object.fromEntries(texts.map(([key, value]) => [key, reading(value as string)]));
 }

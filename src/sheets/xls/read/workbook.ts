@@ -9,18 +9,19 @@ import type { CalculationSettings, CellValue, Sheet, Workbook } from '../../mode
 import { HeaderPictureReader } from '../header-pictures.ts';
 import { FORMAT } from '../kept.ts';
 import { HIDDEN_PROPERTIES } from '../names.ts';
-import { GLOBALS, isBof, RECORD, Records, WORKSHEET, WORKSPACE } from '../records.ts';
+import { GLOBALS, isBof, RECORD, Records, WORKSHEET, WORKSPACE } from '../../../core/ole/biff/records.ts';
 import { phoneticXml } from '../../biff/phonetics.ts';
-import { inCodePage, readRichString, UNICODE } from '../text.ts';
+import { inCodePage, UNICODE, type Biff } from '../../../core/ole/biff/text.ts';
+import { readRichString } from '../text.ts';
 import { ArtPictures, readDefaults } from '../../../core/ole/art/index.ts';
 import { concat, recordAt } from '../../../core/ole/records.ts';
-import { handle, type Biff, type Context, type Handlers } from './context.ts';
+import { handle, type Context, type Handlers } from './context.ts';
 import type { DrawingNeeds } from './drawings.ts';
 import { keptStreams, RecordKeeper } from './kept.ts';
 import { LinkReader } from './links.ts';
 import { readPivotCaches } from './pivots.ts';
 import { readSheet, type Shared } from './sheet.ts';
-import { cellText } from './strings.ts';
+import { cellText, drawnProps } from './strings.ts';
 import { StyleReader } from './styles.ts';
 import { readThemeRecord } from './theme.ts';
 
@@ -157,7 +158,8 @@ class WorkbookReader {
   #drawingNeeds(): DrawingNeeds {
     const art = this.#art.length ? recordAt(concat(this.#art), 0) : undefined, styles = this.#styles;
     this.#pictures = new ArtPictures(art, undefined, ({ message }) => this.#context.warn(message));
-    return { pictures: this.#pictures, defaults: readDefaults(art), palette: styles.finish().palette, font: (index) => styles.font(index), code: (id) => styles.code(id), storage: this.#storage };
+    const { palette } = styles.finish(), font = (index: number) => drawnProps(styles.font(index), palette);
+    return { pictures: this.#pictures, defaults: readDefaults(art), palette, font, code: (id) => styles.code(id), storage: this.#storage };
   }
 
   #readGlobals(): void {

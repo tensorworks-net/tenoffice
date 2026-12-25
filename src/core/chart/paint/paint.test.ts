@@ -215,6 +215,25 @@ test('a plot area with a place of its own is there, with its labels around it', 
   expect([area.x, area.y, area.width, area.height].map(Math.round)).toEqual([80, 30, 280, 180]);
 });
 
+test('times in milliseconds are no days: they are names like any other', () => {
+  const times = data(1_700_000_000_000, 1_700_000_060_000), axes: Chart['axes'] = [{ ...AXES[0]!, type: 'date' }, AXES[1]!];
+  expect(textsIn(painted(chart({}, [series(0, 'Ann', times, data(1, 2))], { axes })))).toContain('1.7E+12');
+});
+
+test('labels at intervals that make no sense', () => {
+  for (const labelEvery of [0, 0.5, -3]) {
+    const axes: Chart['axes'] = [{ ...AXES[0]!, labelEvery }, AXES[1]!];
+    expect(textsIn(painted(chart({}, undefined, { axes }))), String(labelEvery)).toEqual(expect.arrayContaining(['North', 'South', 'East']));
+  }
+});
+
+test('numbers of any size have a place', () => {
+  for (const type of ['bar', 'line', 'scatter', 'bubble', 'radar', 'histogram', 'boxWhisker', 'waterfall', 'treemap', 'pie'] as const) {
+    const { scene } = painted(chart({ type }, [series(0, 'Ann', NAMES, data(1.7e308, -1.7e308, 5e-324), { trendlines: [{ type: 'linear' }] })]));
+    expect(JSON.stringify(scene), type).not.toMatch(/\[[^\]]*null/); // what JSON makes of NaN and Infinity in paths
+  }
+});
+
 test('there may be a great many points', () => {
   const many = { values: Array.from({ length: 150_000 }, (_, i) => i % 1000) }, trendlines = [{ type: 'linear' as const }];
   for (const type of ['bar', 'line', 'boxWhisker', 'histogram'] as const) expect(painted(chart({ type }, [series(0, 'Ann', undefined, many, { trendlines })])).scene.length, type).toBeGreaterThan(3);

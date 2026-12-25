@@ -122,4 +122,17 @@ test('words are divided if the document wants it and it is known where', () => {
   expect(divided({ auto: true })).toEqual(['one two three abcd-', 'efgh ABCDEFGH']);
   expect(divided({})).toEqual(['one two three', 'abcdefgh ABCDEFGH']);
   expect(divided({ auto: true }, { suppressHyphens: true })).toEqual(divided({}));
+  expect(divided({ auto: true, zone: 40 })).toEqual(divided({}));
+});
+
+test('room between letters of East Asia and Latin ones, unless the paragraph wants none', () => {
+  const starts = (props?: ParagraphProps) => lay(wordDocument([paragraph('日本a', props)])).pages[0]!.bands[0]!.columns[0]!.blocks
+    .flatMap((block) => (block.type === 'paragraph' ? block.layout.lines[0]!.fragments.map(({ x }) => x) : []));
+  expect([starts(), starts({ autoSpaceLatin: false })]).toEqual([[0, 22], [0, 20]]);
+});
+
+test('meeting punctuation of East Asia closes up if the document wants it', () => {
+  const width = (characterSpacing: 'none' | 'punctuation') => lay(wordDocument([paragraph('日」「本')], { settings: { characterSpacing } }))
+    .pages[0]!.bands[0]!.columns[0]!.blocks.flatMap((block) => (block.type === 'paragraph' ? [block.layout.lines[0]!.width] : []))[0];
+  expect([width('none'), width('punctuation')]).toEqual([40, 35]);
 });

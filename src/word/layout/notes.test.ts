@@ -20,6 +20,13 @@ test('a footnote is at the bottom of the page its reference is on, with its numb
   expect(page!.notes).toEqual(['10,100 1 first']);
 });
 
+test('the space after the last footnote takes no room at the bottom of the page, that between two does', () => {
+  const spaced = { type: 'footnote', content: richText([paragraph('n', { spaceAfter: 6 })]) } as Note;
+  const [page, ...rest] = pages([paragraph(lines(5)), withNote('ref', spaced, spaced)]);
+  expect(rest).toEqual([]);
+  expect(page!.notes).toEqual(['10,84 n', '10,100 n']);
+});
+
 test('a line goes to the next page if there is no room for its note', () => {
   const result = pages([paragraph(lines(8), { widowControl: false }), withNote('ref', note('n'))]);
   expect(result.map(({ body, notes }) => [body.length, notes.length])).toEqual([[8, 0], [1, 1]]);

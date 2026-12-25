@@ -72,11 +72,14 @@ describe('drawings come back as they were', () => {
 
   test('a picture with a video', () => {
     const picture = same('<p:pic><p:nvPicPr><p:cNvPr id="7" name="Film"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr><a:videoFile r:link="rId2"/>'
-      + '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media r:embed="rId1"><p14:trim st="1500"/></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
-      + `<p:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${LOOK}</p:spPr></p:pic>`, 'p', (pack) => {
+      + '<p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media r:embed="rId1"><p14:trim st="1500"/>'
+      + '<p14:extLst><p:ext uri="{3AFAAA56-56D3-431D-BCD4-E75A35582382}"><p16r3:tracksInfo displayLoc="media"><p16r3:trackLst><p16r3:track id="{7D80}" label="caption" r:embed="rId3"/></p16r3:trackLst></p16r3:tracksInfo></p:ext></p14:extLst></p14:media></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+      + `<p:blipFill><a:blip r:embed="rId4"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${LOOK}</p:spPr></p:pic>`, 'p', (pack) => {
       pack.set('/ppt/media/film.mp4', 'video/mp4', new Uint8Array([4]));
       pack.relate(PART, 'media', '/ppt/media/film.mp4', { uri: 'http://schemas.microsoft.com/office/2007/relationships/media' });
       pack.relate(PART, 'video', '/ppt/media/film.mp4');
+      pack.set('/ppt/media/track1.vtt', 'text/vtt', 'WEBVTT');
+      pack.relate(PART, 'track', '/ppt/media/track1.vtt', { uri: 'http://schemas.microsoft.com/office/2017/04/relationships/track' });
       image(pack);
     });
     expect(picture).toMatchObject({ type: 'picture', media: { kind: 'video', start: 1.5 } });
@@ -148,6 +151,17 @@ test('how text is to stand is written though there is none yet', () => {
   const { read, write } = open(), shape: Drawing = { type: 'shape', id: '2', name: 'A', body: { anchor: 'center' } };
   const root = element(`<x>${serialize(writeDrawing(shape, 'p', write([shape])))}</x>`);
   expect(readDrawings(root, read(root))[0]).toMatchObject({ body: { anchor: 'center' } });
+});
+
+test('an object that is not known is kept beside the shape that stands in for it', () => {
+  const slicer = same('<mc:AlternateContent><mc:Choice Requires="a14"><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Name"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>'
+    + '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/drawing/2010/slicer"><sle:slicer name="Name"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>'
+    + `<mc:Fallback><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="3" name="Name"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>${LOOK}</xdr:spPr></xdr:sp></mc:Fallback></mc:AlternateContent>`, 'xdr');
+  expect(slicer).toMatchObject({ type: 'object', instead: { type: 'shape', frame: { width: 10 } } });
+  // A prefix that is not known to this library either: a timeline.
+  const root = element('<x xmlns:tsle="http://schemas.microsoft.com/office/drawing/2012/timeslicer"><mc:AlternateContent><mc:Choice Requires="tsle"><xdr:graphicFrame><a:graphic><a:graphicData uri="urn:t"><tsle:timeslicer name="T"/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>'
+    + '<mc:Fallback><xdr:sp><xdr:spPr/></xdr:sp></mc:Fallback></mc:AlternateContent></x>'), { read, write } = open(), drawings = readDrawings(root, read(root));
+  expect(serialize(writeDrawing(drawings[0]!, 'xdr', write(drawings)))).toMatch(/Requires="tsle".*<tsle:timeslicer name="T"\/>.*<mc:Fallback><xdr:sp>/);
 });
 
 test('ids that a file has twice are made different', () => {

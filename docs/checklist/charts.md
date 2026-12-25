@@ -4,9 +4,9 @@ ECMA-376 part 1 §21.2 (ChartML) with Microsoft's additions ([MS-ODRAWXML]: `c14
 applications and formats; `chartml/` reads and writes it, `paint/` draws it, `create.ts` makes new charts.
 
 Checked by the tests beside the code; by `test/charts.corpus.ts`, which reads, writes, reads again and paints every chart of the corpus
-at three sizes; and by eye with `tools/charts/show.ts`: beside Excel's own pictures (39 charts of XlsxWriter's documentation), beside
-the pictures Word and PowerPoint saved with the newer kinds, and beside LibreOffice (a sample of the corpus over all types, and the
-workbooks of `tools/charts/make.py`).
+at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and by eye with `tools/charts/show.ts`: beside Excel's own
+pictures (39 charts of XlsxWriter's documentation), beside the pictures Word and PowerPoint saved with the newer kinds, and beside
+LibreOffice (a sample of the corpus over all types, and the workbooks of `tools/charts/make.py`).
 
 Where LibreOffice and Excel differ, Excel is followed. The differences that show most:
 
@@ -65,7 +65,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [x] Surfaces: contour, wireframe, 3-D, with a legend of the bands
 - [x] Combinations, with second axes
 - [x] Waterfall, histogram, Pareto, box and whisker, funnel, sunburst: as Office's pictures. In sunbursts and treemaps, looks and labels
-  of single points are counted over branches and leaves, as in the file
+  of single points are counted over branches and leaves, as in the file. `[~]` Values without any names are numbered: what Excel does
+  then is not known
 - [~] Treemaps: Office sometimes puts the leaves of a branch in other rows than here; sizes, colors and labels are the same
 - [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names
 - [x] Three dimensions: box, cylinder, cone, pyramid, also cut off; lines, areas, pies, surfaces; turned, in perspective or oblique; walls,
@@ -93,8 +94,13 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [~] A legend at the top right begins below the title. LibreOffice puts it beside; Excel's rule is not known
 - [x] Data table, with keys and borders, also below 3-D charts
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers
-- [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies
+- [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies.
+  `[~]` No picture by Office was found for the dark plot areas of 41–48; LibreOffice draws them the same
 - [x] Shapes on the chart, by the shared `paintDrawing`
+- [x] A hundred thousand points and more: time grows with their number (150,000 columns take about a second, with labels fifteen). A data
+  table is left out where its columns would be narrower than a point
+- [x] Numbers of any size, scales and settings that make no sense: everything has a place, and nothing goes on forever. Numbers count up to
+  1E+150, dates up to the year 9999
 - [x] Automatic layout, measured from Excel's pictures, which it meets within a few points. `[~]` For 3-D charts there were few pictures to measure
 
 ## Not here

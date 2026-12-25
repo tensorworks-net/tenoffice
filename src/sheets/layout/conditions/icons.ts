@@ -1,24 +1,14 @@
 // The icons of conditional formats, as drawings of 16 by 16. In each set the first is for the lowest values.
 import type { Rgba } from '../../../core/color.ts';
-import { type Item, type PathData, rectPath, rotation, type Scene, solid } from '../../../core/paint/scene.ts';
+import { type PathData, rectPath, rotation, type Scene } from '../../../core/paint/scene.ts';
+import { circle, filled, outlined, polygon } from '../vector.ts';
 
 const rgb = (hex: string): Rgba => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(1) as unknown as Rgba;
 const GREEN = rgb('5CAA4B'), YELLOW = rgb('F2B933'), RED = rgb('D9534A'), GRAY = rgb('7F7F7F'), LIGHT = rgb('D0D0D0');
 const PINK = rgb('F3A9A3'), BLACK = rgb('404040');
 const BLUE = rgb('4A86C8'), PALE = rgb('C9D6E6'), WHITE = rgb('FFFFFF'), GOLD = rgb('F4C142');
 
-const filled = (path: PathData, color: Rgba): Item => ({ type: 'path', path, fill: solid(color) });
-const outlined = (path: PathData, color: Rgba, width = 1): Item => ({ type: 'path', path, stroke: { paint: solid(color), width, join: 'round', cap: 'round' } });
-const polygon = (...points: readonly (readonly [number, number])[]): PathData => [...points.map(([x, y], i) => [i ? 'L' : 'M', x, y] as const), ['Z']];
 const box = (x: number, y: number, width: number, height: number): PathData => rectPath({ x, y, width, height });
-
-function circle(radius: number, x = 8, y = 8): PathData {
-  const k = radius * 0.5523;
-  return [
-    ['M', x + radius, y], ['C', x + radius, y + k, x + k, y + radius, x, y + radius], ['C', x - k, y + radius, x - radius, y + k, x - radius, y],
-    ['C', x - radius, y - k, x - k, y - radius, x, y - radius], ['C', x + k, y - radius, x + radius, y - k, x + radius, y], ['Z'],
-  ];
-}
 
 // Points right; `turn` is in degrees clockwise.
 const arrow = (color: Rgba, turn: number): Scene => [{
@@ -26,14 +16,14 @@ const arrow = (color: Rgba, turn: number): Scene => [{
 }];
 const arrows = (colors: readonly Rgba[], turns: readonly number[]): Scene[] => turns.map((turn, i) => arrow(colors[i]!, turn));
 const flag = (color: Rgba): Scene => [filled(box(3, 1.5, 1.3, 13), GRAY), filled(polygon([4.3, 2], [13.5, 5.3], [4.3, 8.8]), color)];
-const light = (color: Rgba): Scene => [filled(circle(6.2), color)];
-const framed = (color: Rgba): Scene => [filled(box(1, 1, 14, 14), BLACK), filled(circle(5.2), color)];
+const light = (color: Rgba): Scene => [filled(circle(6.2, 8, 8), color)];
+const framed = (color: Rgba): Scene => [filled(box(1, 1, 14, 14), BLACK), filled(circle(5.2, 8, 8), color)];
 
 const CHECK: PathData = [['M', 4.4, 8.4], ['L', 7, 11], ['L', 11.8, 5.2]];
 const CROSS: PathData = [['M', 5.2, 5.2], ['L', 10.8, 10.8], ['M', 10.8, 5.2], ['L', 5.2, 10.8]];
 const exclaim = (color: Rgba): Scene => [filled(box(7.1, 3.8, 1.8, 5.4), color), filled(circle(1.1, 8, 11.4), color)];
 const signs: Scene[] = [
-  [filled(polygon([8, 1], [15, 8], [8, 15], [1, 8]), RED)], [filled(polygon([8, 1.8], [15, 14], [1, 14]), YELLOW)], [filled(circle(6.4), GREEN)],
+  [filled(polygon([8, 1], [15, 8], [8, 15], [1, 8]), RED)], [filled(polygon([8, 1.8], [15, 14], [1, 14]), YELLOW)], [filled(circle(6.4, 8, 8), GREEN)],
 ];
 
 // As the bars that show how strong a signal is.
@@ -41,12 +31,12 @@ const rating = (count: number): Scene => [0, 1, 2, 3].map((i) => filled(box(1.5 
 const boxes = (count: number): Scene => [[1.5, 8.5], [8.5, 8.5], [1.5, 1.5], [8.5, 1.5]].map(([x, y], i) => filled(box(x!, y!, 6, 6), i < count ? BLUE : PALE));
 
 const quarter = (count: number): Scene => {
-  if (count === 4) return [filled(circle(6.4), BLACK)];
+  if (count === 4) return [filled(circle(6.4, 8, 8), BLACK)];
   const from = -90, sweep: PathData = [['M', 8, 8], ['L', 8, 1.6], ...Array.from({ length: count * 9 }, (_, i) => {
     const angle = ((from + (i + 1) * 10) * Math.PI) / 180;
     return ['L', 8 + 6.4 * Math.cos(angle), 8 + 6.4 * Math.sin(angle)] as const;
   }), ['Z']];
-  return [filled(circle(6.4), WHITE), ...(count ? [filled(sweep, BLACK)] : []), outlined(circle(6.4), BLACK)];
+  return [filled(circle(6.4, 8, 8), WHITE), ...(count ? [filled(sweep, BLACK)] : []), outlined(circle(6.4, 8, 8), BLACK)];
 };
 
 const starPoints = (half: boolean): (readonly [number, number])[] => Array.from({ length: half ? 6 : 10 }, (_, i) => {

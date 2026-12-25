@@ -104,11 +104,12 @@ function childBox({ childAnchor }: ArtShape, inner: ArtRect, frame: Frame): Box 
 
 // ---- drawings ----
 
-function readOne(shape: ArtShape, box: Box | undefined, reading: Reading): Drawing | undefined {
+// `within`: what the DrawingML of the group around it says of it.
+function readOne(shape: ArtShape, box: Box | undefined, reading: Reading, within?: Drawing): Drawing | undefined {
   const { host } = reading, props = allProperties(shape, host);
   const frame = box && toFrame(box, shape, props);
-  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : undefined;
-  const drawing = known && known.type !== 'group' ? withKnown(known, shape, frame, reading)
+  const known = !host.plain && shape.props.metroBlob ? readMetro(shape.props.metroBlob, host.pictures) : within;
+  const drawing = known && known.type !== 'group' ? withKnown(known, shape, known.frame ? frame : readShape(shape, frame, props, reading).frame, reading)
     : shape.children ? readGroup(shape, frame, props, reading, known?.type === 'group' ? known : undefined) : readShape(shape, frame, props, reading);
   return host.finish ? host.finish(drawing, drawing.type === 'shape' && shape.children ? withTextOf(shape, shape.children) : shape, known) : drawing;
 }
@@ -126,7 +127,7 @@ const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
 function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { id, connector }: Reading): Drawing {
   const exact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
   const { frame: _, ...rest } = known;
-  const placed = exact || !frame ? known : { ...rest, frame: { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } } as Drawing;
+  const placed = exact || !frame ? known : { ...rest, frame: known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame } as Drawing;
   return { ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
 }
 
@@ -135,7 +136,8 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   // Without inner coordinates those of the children are taken to be the page's.
   const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
-  const children = shape.children!.flatMap((child) => readOne(child, childBox(child, coordinates, outer), reading) ?? []);
+  const same = known?.children.length === shape.children!.length ? known.children : [];
+  const children = shape.children!.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer), reading, same[i]) ?? []);
   return {
     type: 'group', ...describe(shape, props, reading), ...(frame && { frame }), inner: outer,
     ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), children,

@@ -124,6 +124,10 @@ export class Package {
     return id;
   }
 
+  unrelate(source: string, id: string): void {
+    this.#relationships.set(source.toLowerCase(), this.relationships(source).filter((relationship) => relationship.id !== id));
+  }
+
   write(): Uint8Array<ArrayBuffer> {
     const parts = this.#all();
     const defaults = new Map([['rels', RELS], ['xml', 'application/xml']]);

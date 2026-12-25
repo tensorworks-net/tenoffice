@@ -113,7 +113,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     format: (content, _, { props }) => content.map((piece) => ({ length: piece.length, props: patch(piece.props, props) })),
     ops(steps, value) {
       const edits: GridEdit[] = [], back: Run<unknown>[] = [];
-      const change = (props: object, from: number, length: number): void => void edits.push({ [what]: props, at: from, count: length } as GridEdit);
+      const change = (props: object, from: number, length: number): void =>
+        void edits.push({ [what]: props, at: from, count: length } as GridEdit);
       // As many go as come, for a sheet has always the same number of rows. If there are only insertions, the last rows
       // are pushed out by them; if there are only deletions, empty ones come up by themselves. What is deleted goes
       // first, or insertions would push out rows that are to stay.
@@ -150,7 +151,9 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
 
   const putOutside = (grid: ObjectId, what: What, value: Grid, { run, at, count }: Step<unknown>): void => {
     const { outside } = stateOf(grid), others = axis(grid, what === 'rows' ? 'columns' : 'rows');
-    const range = what === 'rows' ? { ...WHOLE_SHEET, top: at, bottom: at + count - 1 } : { ...WHOLE_SHEET, left: at, right: at + count - 1 };
+    const range = what === 'rows'
+      ? { ...WHOLE_SHEET, top: at, bottom: at + count - 1 }
+      : { ...WHOLE_SHEET, left: at, right: at + count - 1 };
     for (const [row, column, cell] of value.cells(range)) {
       const own: Id = [run.client, run.counter + (what === 'rows' ? row : column) - at], other = what === 'rows' ? column : row;
       const theirs: Id = others ? others.idAt(other) : [BASE, other];
@@ -163,7 +166,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   const takeBack = (grid: ObjectId, what: What, runs: readonly Run<unknown>[]): (readonly [number, number, Cell])[] => {
     const { outside } = stateOf(grid), rows = axis(grid, 'rows'), columns = axis(grid, 'columns');
     const found: [row: Id, column: Id, at: number, from: number, cell: Cell][] = [];
-    const isBack = ([client, counter]: Id): boolean => runs.some((run) => run.client === client && run.counter <= counter && counter < run.counter + run.length);
+    const isBack = ([client, counter]: Id): boolean =>
+      runs.some((run) => run.client === client && run.counter <= counter && counter < run.counter + run.length);
     if (!outside.rows.size) return [];
     for (const [rowKey, cells] of outside.rows) {
       const row = idOf(rowKey), at = what === 'columns' || isBack(row) ? indexOf(rows, row) : undefined;
@@ -185,7 +189,10 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
   };
 
   return {
-    axis: (grid, key) => ((key === 'rows' || key === 'columns') && gridAt(grid) instanceof Grid ? (elements(grid, key) as Elements) : undefined),
+    axis: (grid, key) => {
+      const isAxis = (key === 'rows' || key === 'columns') && gridAt(grid) instanceof Grid;
+      return isAxis ? (elements(grid, key) as Elements) : undefined;
+    },
 
     *translate(grid, op: EditOp): Generator<ChangeOp> {
       const edit = op.edit as GridEdit;
@@ -211,7 +218,9 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         if (!register) registers.set(row, column, (register = { row, column, parts: new Map() }));
         for (const [part, now] of Object.entries(changes)) {
           let entries = register.parts.get(part);
-          if (!entries) register.parts.set(part, (entries = [{ stamp: START, value: partsOf(present(op.object, value, row, column))[part] }]));
+          if (!entries) {
+            register.parts.set(part, (entries = [{ stamp: START, value: partsOf(present(op.object, value, row, column))[part] }]));
+          }
           addEntry(entries, { stamp, by, value: now ?? undefined });
         }
         touched.add(register);
@@ -231,7 +240,9 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         for (const { row, column, parts } of touched) {
           const at = indexOf(rows, row), from = indexOf(columns, column), isShown = at !== undefined && from !== undefined;
           const old = isShown ? value.cell(at, from) : outside.get(row, column);
-          const cell = cellOf({ ...partsOf(old), ...Object.fromEntries(Array.from(parts, ([part, entries]) => [part, inForce(entries).value])) });
+          const cell = cellOf({
+            ...partsOf(old), ...Object.fromEntries(Array.from(parts, ([part, entries]) => [part, inForce(entries).value])),
+          });
           if (equal(cell, old)) continue;
           if (isShown) cells.push([at, from, cell ?? null]);
           else outside.set(row, column, cell);
@@ -250,7 +261,8 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
 const isSheet = (item: unknown): item is Sheet => typeof item === 'object' && item !== null && 'grid' in item;
 
 function unpacked({ cells = [], rows = [], columns = [] }: GridData): Grid {
-  const shared = <T extends { readonly format?: CellFormat }>(value: T): T => (value.format ? { ...value, format: internFormat(value.format) } : value);
+  const shared = <T extends { readonly format?: CellFormat }>(value: T): T =>
+    (value.format ? { ...value, format: internFormat(value.format) } : value);
   return gridOf({
     cells: Array.from(cells, ([row, column, cell]) => [row, column, shared(cell)] as const),
     rows: Array.from(rows, ([at, count, info]) => [at, count, shared(info)] as const),
@@ -259,7 +271,9 @@ function unpacked({ cells = [], rows = [], columns = [] }: GridData): Grid {
 }
 
 // What is new about some cells.
-function changesOf(grid: Grid, cells: Extract<GridEdit, { cells: unknown }>['cells'], rows: Axis | undefined, columns: Axis | undefined): CellChange[] {
+function changesOf(
+  grid: Grid, cells: Extract<GridEdit, { cells: unknown }>['cells'], rows: Axis | undefined, columns: Axis | undefined,
+): CellChange[] {
   const last = new Map<number, (typeof cells)[number]>(); // if a cell is there twice
   for (const cell of cells) if (cell[0] < MAX_ROWS && cell[1] < MAX_COLUMNS) last.set(cell[0] * MAX_COLUMNS + cell[1], cell);
   const result: CellChange[] = [], ids = [new Map<number, Id>(), new Map<number, Id>()] as const;

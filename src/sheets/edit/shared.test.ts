@@ -92,7 +92,9 @@ test('the properties of rows merge, and new rows in a stretch get them', () => {
   const [ann, bob] = people(workbook([sheet('S')]));
   ann!.commit([edit({ rows: { height: 20 }, at: 0, count: 4 })]);
   bob!.commit([edit({ rows: { hidden: true }, at: 1, count: 1 }), edit({ insert: 'rows', at: 3, count: 1 })]);
-  expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([[0, 1, { height: 20 }], [1, 1, { height: 20, hidden: true }], [2, 3, { height: 20 }]]);
+  expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([
+    [0, 1, { height: 20 }], [1, 1, { height: 20, hidden: true }], [2, 3, { height: 20 }],
+  ]);
   ann!.toggle([1], true);
   expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([[1, 1, { hidden: true }]]);
 });
@@ -144,7 +146,10 @@ describe('references', () => {
 
   test('mean the sheet that has the name when they are written', () => {
     const [ann, bob] = people(workbook([sheet('S'), sheet('T', { A1: 'old' })]));
-    ann!.commit([{ path: ['sheets', 1, 'name'], set: 'Old' }, { path: ['sheets'], at: 2, remove: 0, insert: [sheet('T', { A1: 'new', B1: '=T!A1' }, { id: 'T2' })] }]);
+    ann!.commit([
+      { path: ['sheets', 1, 'name'], set: 'Old' },
+      { path: ['sheets'], at: 2, remove: 0, insert: [sheet('T', { A1: 'new', B1: '=T!A1' }, { id: 'T2' })] },
+    ]);
     ann!.commit([put({ A1: '=T!A1', A2: '=Old!A1' })]);
     sync(ann!, bob!);
     bob!.commit(structural(bob!.document, { insert: 'rows', at: 0, count: 1 }, 2));
@@ -163,11 +168,15 @@ test('what has come and gone before someone hears of it still counts', () => {
 });
 
 test('a reference across sheets ends where a deleted sheet would be, wherever that is moved', () => {
-  const [ann, bob] = people(workbook([sheet('One'), sheet('Two'), sheet('Three'), sheet('Four'), sheet('Five', { A1: '=SUM(Two:Four!A1)' })]));
+  const [ann, bob] = people(workbook([
+    sheet('One'), sheet('Two'), sheet('Three'), sheet('Four'), sheet('Five', { A1: '=SUM(Two:Four!A1)' }),
+  ]));
   ann!.commit([{ path: ['sheets'], at: 3, remove: 1, insert: [] }]);
   expect(cells(ann!.document, 3)).toEqual({ A1: '=SUM(Two:Three!A1)' });
   bob!.commit([{ path: ['sheets'], move: 3, count: 1, to: 0 }]);
   expect(cells(sync(ann!, bob!), 3)).toEqual({ A1: '=SUM(One:Two!A1)' });
+  bob!.toggle([1], true);
+  expect(cells(sync(ann!, bob!), 3)).toEqual({ A1: '=SUM(Two:Three!A1)' });
 });
 
 test('of two sheets beside each other that a reference spans, the one that stays is left', () => {
@@ -188,6 +197,16 @@ test('two sheets that get the same name at once are told apart', () => {
   expect(sync(ann!, bob!).sheets.map(({ name }) => name)).toEqual(['S', 'new']);
 });
 
+test('a name that several sheets have is that of the oldest, first of all of the one that had it in the beginning', () => {
+  const [ann, bob] = people(workbook([sheet('S'), sheet('T')])), names = (book: Workbook) => book.sheets.map(({ name }) => name);
+  bob!.commit([{ path: ['sheets'], at: 2, remove: 0, insert: [sheet('New')] }]);
+  ann!.commit([put({ A1: 1, A2: 2, A3: 3 })]);
+  ann!.commit([{ path: ['sheets'], at: 0, remove: 0, insert: [sheet('New')] }]);
+  expect(names(sync(ann!, bob!))).toEqual(['New (2)', 'S', 'T', 'New']);
+  ann!.commit([{ path: ['sheets', 1, 'name'], set: 'T' }]);
+  expect(names(sync(ann!, bob!))).toEqual(['New (2)', 'T (2)', 'T', 'New']);
+});
+
 test('conditions count from their first cell, merges and names follow', () => {
   const more: Partial<Sheet> = {
     merges: ['A5:B6'],
@@ -201,8 +220,38 @@ test('conditions count from their first cell, merges and names follow', () => {
   expect(book.names[0]!.formula).toBe('S!$A$6+S!A5');
 });
 
+test('a condition whose cells are all gone has them again when they come back', () => {
+  const condition = { ranges: 'B2', priority: 1, rule: { type: 'formula', formulas: ['A1>$C$1'] } } as const;
+  const [ann, bob] = people(workbook([sheet('S', {}, { conditions: [condition] })]));
+  ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
+  expect(ann!.document.sheets[0]!.conditions).toMatchObject([{ ranges: '#REF!', rule: { formulas: ['#REF!>$C$1'] } }]);
+  bob!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
+  ann!.toggle([1], true);
+  expect(sync(ann!, bob!).sheets[0]!.conditions).toMatchObject([{ ranges: 'B3', rule: { formulas: ['A2>$C$2'] } }]);
+});
+
+test('whole columns stay whole, and what only ends at the edge does not become whole', () => {
+  const [me] = people(workbook([sheet('S', {}, { conditions: [{ ranges: 'A:A 2:3', priority: 1, rule: { type: 'duplicates' } }] })]));
+  me!.commit([edit({ insert: 'rows', at: 0, count: 1 }), edit({ delete: 'rows', at: 5, count: 1 })]);
+  expect(me!.document.sheets[0]!.conditions![0]!.ranges).toBe('A:A 3:4');
+  me!.commit([put({ C1: '=SUM(B2:B1048576)' })]);
+  expect(cells(me!.document)).toEqual({ C1: '=SUM(B2:B1048576)' });
+});
+
+test('rows that come and go are told as that, without those at the end that make room for them', () => {
+  const [ann, bob] = people(workbook([sheet('S')])), insert = edit({ insert: 'rows', at: 2, count: 2 });
+  expect(ann!.commit([insert]).ops).toEqual([insert]);
+  expect(bob!.merge(ann!.changes())).toEqual([insert]);
+  const gone = edit({ delete: 'rows', at: 2, count: 2 });
+  expect(ann!.toggle([1], true).ops).toEqual([gone]);
+  expect(bob!.merge(ann!.changes(bob!.version))).toEqual([gone]);
+});
+
 test('of a complete command, only what does not follow by itself is sent', () => {
-  const book = workbook([sheet('S', { A1: '=A9+T!B1', B1: '=SUM(A1:A9)' }, { merges: ['C1:C9', 'A5:B5'] }), sheet('T', { A1: '=S!A5+S!A9' })], { names: [{ name: 'n', formula: 'S!$A$9' }] });
+  const book = workbook(
+    [sheet('S', { A1: '=A9+T!B1', B1: '=SUM(A1:A9)' }, { merges: ['C1:C9', 'A5:B5'] }), sheet('T', { A1: '=S!A5+S!A9' })],
+    { names: [{ name: 'n', formula: 'S!$A$9' }] },
+  );
   const [me] = people(book);
   const inserted = me!.commit(structural(book, { insert: 'rows', at: 2, count: 1 })).change;
   expect(inserted.ops).toEqual([expect.objectContaining({ add: 1 })]);
@@ -232,7 +281,10 @@ test('a document that is only typed in is the canonical one, and nothing is made
 test('references that make no sense are #REF!', () => {
   const [ann, bob] = people(workbook([sheet('S', { A1: 1 }), sheet('T')]));
   ann!.commit(structural(ann!.document, { insert: 'rows', at: 0, count: 1 }));
-  const marked = ['[', '{}', '[0]', '["/sheets#7",0,0,[0,0,0]]', '["@8.8",0]', '[0,0,0,["x",0,0]]', '[0,0,0,[[7,7],0,0]]', '[0,0,0,[-1,0,0]]', '[0,"/sheets#0",0,[0,0,0]]', '[0,0,0,[0,0,0]]'];
+  const marked = [
+    '[', '{}', '[0]', '["/sheets#7",0,0,[0,0,0]]', '["@8.8",0]', '[0,0,0,["x",0,0]]', '[0,0,0,[[7,7],0,0]]',
+    '[0,0,0,[-1,0,0]]', '[0,"/sheets#0",0,[0,0,0]]', '[0,0,0,[0,0,0]]',
+  ];
   const formula = `\uffff${marked.map((json) => `\uffff${json}\ufffe`).join('+')}`;
   bob!.commit([put({ B1: 2 })]);
   const [change] = bob!.changes(), sent = JSON.parse(JSON.stringify(change).replace('{"value":2}', JSON.stringify({ formula })));

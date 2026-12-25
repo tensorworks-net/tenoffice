@@ -6,11 +6,11 @@ import type { Theme } from '../../../core/drawing/theme.ts';
 import type { CellFont } from '../../model.ts';
 import { future, type StyleTable } from '../write/styles.ts';
 import { fontOf, named, richString, withNames } from '../write/strings.ts';
-import { writeLong, writeShort } from '../text.ts';
-import { PARTS } from './looks.ts';
-import { C } from './records.ts';
-import { LINKED } from './read.ts';
-import { AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES } from './titles.ts';
+import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
+import { PARTS } from '../../../core/ole/chart/looks.ts';
+import { C } from '../../../core/ole/chart/records.ts';
+import { LINKED } from '../../../core/ole/chart/read.ts';
+import { AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES } from '../../../core/ole/chart/titles.ts';
 import { rgbNumber, turnOf, writeFrame, writeLayout, writeNode, type LookTarget } from './write-looks.ts';
 
 export interface TextTarget extends LookTarget {

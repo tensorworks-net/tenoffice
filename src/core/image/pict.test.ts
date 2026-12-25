@@ -35,6 +35,10 @@ test('lines go on from where the last one ended', () => {
   expect(items([0x20, u16(0, 0, 10, 20)], [0x23, u8(5, 0xff)]).map(drawn)).toEqual(['M1 1 L21 11', 'M21 11 L26 10']);
 });
 
+test('a line to where it starts is a dot', () => {
+  expect(items([0x07, u16(2, 3)], [0x20, u16(10, 20, 10, 20)]).map(drawn)).toEqual(['M20 10 L23 10 L23 12 L20 12 Z']);
+});
+
 test('polygons, slices and patterns', () => {
   const polygon: Instruction = [0x71, u16(22), rect(0, 0, 9, 9), u16(0, 0, 0, 9, 9, 9)];
   expect(items(polygon).map(drawn)).toEqual(['M0 0 L9 0 L9 9 Z']);
@@ -51,6 +55,12 @@ test('a region is given by what changes from row to row', () => {
 test('text goes on from where the last one began', () => {
   const found = items([0x2c, u16(8, 77), u8(5), 'Times'], [0x03, u16(77)], [0x0d, u16(10)], [0x28, u16(20, 10), u8(2), 'ab'], [0x2b, u8(5, 12, 1), '\x8e']) as TextItem[];
   expect(found).toMatchObject([{ text: 'ab', x: 10, y: 20, font: { family: 'Times', size: 10 } }, { text: 'é', x: 15, y: 32 }]);
+});
+
+test('text in the Symbol font is what the font shows', () => {
+  const missing = { ...fixedFonts(), resolve: () => 'Arial' };
+  const { scene } = playPict(pict([0x03, u16(23)], [0x28, u16(20, 10), u8(3), 'Ds\xd1']), missing);
+  expect(flat(scene)).toMatchObject([{ text: 'Δσ∇' }]);
 });
 
 const pixels = (picture: Picture): number[] => [...decodePng(Object.values(picture.media)[0]!.data).data];

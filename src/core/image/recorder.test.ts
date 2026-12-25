@@ -33,6 +33,14 @@ test('rectangles are combined to one, and nothing is drawn in nothing', () => {
   expect(record((recorder) => recorder.add(square(0, 1), NOTHING)).scene).toEqual([]);
 });
 
+test('the bands of a gradient go on under the next one', () => {
+  const band = (top: number, red: number): PathItem => ({ type: 'path', path: rectPath({ x: 0, y: top, width: 9, height: 1 }), fill: solid([red, 0, 0, 1]) });
+  const { scene } = record((recorder) => [band(0, 0), band(1, 9), band(2, 18), band(3, 255), band(5, 255)].forEach((item) => recorder.add(item, EVERYTHING)));
+  expect(scene.map(drawn)).toEqual([
+    'M0 0 L9 0 L9 1 L0 1 Z M0 1 L9 1 L9 2 L0 2 Z', 'M0 1 L9 1 L9 2 L0 2 Z M0 2 L9 2 L9 3 L0 3 Z', 'M0 2 L9 2 L9 3 L0 3 Z', 'M0 3 L9 3 L9 4 L0 4 Z', 'M0 5 L9 5 L9 6 L0 6 Z',
+  ]);
+});
+
 test('a mask and then a picture leave a picture with a hole', () => {
   const SOURCE_AND = 0x88, SOURCE_PAINT = 0xee, mask = raster(255, 255, 255, 255, 0, 0, 0, 255), colors = raster(0, 0, 0, 255, 10, 20, 30, 255);
   const picture = record((recorder) => {

@@ -3,7 +3,7 @@ import { attribute, child, elements, textContent, xml, type XmlElement } from '.
 import { parseLength, POINTS_PER_INCH } from '../../core/units.ts';
 import type { PageSetup } from '../model.ts';
 import type { Known } from './extra.ts';
-import { attributesOf, escape, flag, flagOn, integer, isYes, number, percent, readFields, unescape, unless, words, writeFields, type Codec, type Fields } from './fields.ts';
+import { attributesOf, flag, flagOn, integer, isYes, number, percent, readFields, textElement, unescape, unless, words, writeFields, type Codec, type Fields } from './fields.ts';
 
 type Margins = NonNullable<PageSetup['margins']>;
 type HeaderFooter = NonNullable<PageSetup['headerFooter']>;
@@ -82,7 +82,7 @@ export function writePage(page: PageSetup | undefined, type: 'x:worksheet' | 'x:
     isChart ? undefined : some('x:printOptions', writeFields(page, OPTIONS)),
     margins && xml('x:pageMargins', writeFields(margins, MARGINS)),
     some('x:pageSetup', { ...writeFields(page, SETUP), ...(isChart ? {} : writeFields(page, FIT)), ...(firstPage !== undefined && { ...writeFields(page, FIRST), useFirstPageNumber: '1' }) }),
-    headerFooter && xml('x:headerFooter', writeFields(headerFooter, HEADERS), TEXTS.map((name) => headerFooter[name] && xml(`x:${name}`, null, escape(headerFooter[name])))),
+    headerFooter && xml('x:headerFooter', writeFields(headerFooter, HEADERS), TEXTS.map((name) => headerFooter[name] && textElement(`x:${name}`, headerFooter[name]))),
     isChart ? undefined : breaks('x:rowBreaks', rowBreaks, 16383), isChart ? undefined : breaks('x:colBreaks', columnBreaks, 1048575),
   ];
 }

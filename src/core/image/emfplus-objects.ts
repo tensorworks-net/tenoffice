@@ -53,7 +53,10 @@ export type PlusBrush =
   | { readonly type: 'linear'; readonly rect: RectF; readonly stops: readonly Blend[]; readonly wrap: number; readonly transform: Matrix }
   // From the edge of the boundary (0) to the center (1).
   // With several colors around it there is one for each corner.
-  | { readonly type: 'path'; readonly center: Point; readonly boundary: PathData; readonly around: readonly Rgba[]; readonly stops: readonly Blend[]; readonly focus: Point; readonly wrap: number; readonly transform: Matrix };
+  | {
+    readonly type: 'path'; readonly center: Point; readonly boundary: PathData; readonly around: readonly Rgba[]; readonly stops: readonly Blend[];
+    readonly focus: Point; readonly wrap: number; readonly transform: Matrix;
+  };
 
 const HAS = { path: 1, transform: 2, presetColors: 4, blend: 8, blendDown: 0x10, focus: 0x40 };
 

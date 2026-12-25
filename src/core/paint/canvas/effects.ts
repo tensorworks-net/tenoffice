@@ -52,7 +52,8 @@ function drawSilhouette(context: Context, { canvas, x, y, scale }: Layer, color:
   context.restore();
 }
 
-// The opposite of the layer: opaque where it is transparent. It reaches further out by `margin`.
+// The opposite of the layer: opaque where it is transparent. It reaches further out by `margin`. What is translucent counts
+// as inside, or a shadow would lie over all of it: it is taken away over and over.
 function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, margin: number): Layer | undefined {
   const width = canvas.width / scale, height = canvas.height / scale;
   const result = newLayer(createCanvas, { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin });
@@ -60,7 +61,7 @@ function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, m
   const { context } = result;
   context.fillRect(x - margin - 1, y - margin - 1, width + 2 * margin + 2, height + 2 * margin + 2);
   context.globalCompositeOperation = 'destination-out';
-  context.drawImage(canvas, x, y, width, height);
+  for (let i = 0; i < 8; i++) context.drawImage(canvas, x, y, width, height);
   return result;
 }
 

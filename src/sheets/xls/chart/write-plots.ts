@@ -1,8 +1,8 @@
 // Plots as records (chart groups), the opposite of `PLOTS` in read.ts. The kinds of charts that came after this format are
 // bars, or slices of a pie, which show the same numbers.
 import type { Chart, ChartLook, Plot } from '../../../core/chart/model.ts';
-import { C } from './records.ts';
-import { SPLITS } from './read.ts';
+import { C } from '../../../core/ole/chart/records.ts';
+import { SPLITS } from '../../../core/ole/chart/read.ts';
 import type { AxisTarget } from './write-axes.ts';
 import { over, spelled, writeArea, writeLine, writeNode } from './write-looks.ts';
 import { writeLegend } from './write-titles.ts';

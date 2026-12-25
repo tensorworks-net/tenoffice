@@ -97,8 +97,8 @@ export class ShapeTextReader {
     this.#inline.read(element, character);
     const content = this.#inline.take();
     // A paragraph that is empty has its size from the span in it, if there is one.
-    const span = content.length ? undefined : [...elements(element, 'text:span')][0];
-    return paragraph(content, props, span ? { ...character, ...this.#span(span.attributes['text:style-name']) } : character);
+    const span = content.length ? undefined : [...elements(element, 'text:span')][0], last = content.at(-1);
+    return paragraph(content, props, span ? { ...character, ...this.#span(span.attributes['text:style-name']) } : last && equal(last.props, character) ? undefined : character);
   }
 
   #look(style: OdfStyle | undefined): CharacterProps {

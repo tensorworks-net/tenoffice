@@ -12,7 +12,9 @@ import type { ObjectId } from '../../core/edit/change.ts';
 import { BASE, type Id } from '../../core/edit/sequence.ts';
 import { referencesIn, withReferences, type Reference } from '../formula/references.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import { areaName, areaOf, bounds, parseArea, parseRange, parseRanges, prefixName, rangeName, rangeOf, sameName, type Area, type Place } from '../refs.ts';
+import {
+  areaName, areaOf, bounds, parseArea, parseRange, parseRanges, prefixName, rangeName, rangeOf, sameName, type Area, type Place,
+} from '../refs.ts';
 import type { Axis } from './axis.ts';
 
 // How a text is to be read.
@@ -81,7 +83,8 @@ const NOWHERE: Origin = { row: NaN, column: NaN, plain: { row: 0, column: 0 } };
 function originOf(kind: Kind, { ranges }: Where): Origin | undefined {
   if (kind === 'name') return A1;
   if (kind !== 'relative' || !ranges) return undefined;
-  const now = bounds(parseRanges(ranges.shown)), plain = ranges.canonical.startsWith(MARK) ? undefined : bounds(parseRanges(ranges.canonical));
+  const now = bounds(parseRanges(ranges.shown));
+  const plain = ranges.canonical.startsWith(MARK) ? undefined : bounds(parseRanges(ranges.canonical));
   return now && { row: now.top, column: now.left, ...(plain && { plain: { row: plain.top, column: plain.left } }) };
 }
 
@@ -107,7 +110,10 @@ export function shown(text: string, kind: Kind, where: Where, structure: Structu
 }
 
 // Undefined if it is written as it is shown.
-function shownReference(text: string, { end, prefix, behind, area }: Reference, home: ObjectId | undefined, structure: Structure, origin: Origin | undefined): string | undefined {
+function shownReference(
+  text: string, { end, prefix, behind, area }: Reference, home: ObjectId | undefined, structure: Structure,
+  origin: Origin | undefined,
+): string | undefined {
   if (prefix && (prefix.book !== undefined || prefix.sheet === undefined)) return undefined;
   const rest = (): string => text.slice(behind, end);
   if (prefix?.last !== undefined) {
@@ -147,15 +153,21 @@ function threeDimensional(first: ObjectId, last: ObjectId, structure: Structure)
 }
 
 // The same object if nothing about it changed; undefined if it is gone.
-function shownArea(area: CanonicalArea, sheet: ObjectId | undefined, structure: Structure, origin?: Origin, isLoose = false): Area | undefined {
+function shownArea(
+  area: CanonicalArea, sheet: ObjectId | undefined, structure: Structure, origin?: Origin, isLoose = false,
+): Area | undefined {
   const { rows, columns } = sheet === undefined ? UNTOUCHED : structure.axes(sheet);
   const { from, to = from, whole } = area;
   let top: number, left: number, bottom: number, right: number;
   if (origin && !isFixed(area)) {
     const row = ({ row: at, fixedRow }: Corner): number =>
-      whole === 'columns' ? (at as number) : fixedRow ? nearest(rows, at, MAX_ROWS) : fromOrigin(at, origin.row, origin.plain?.row, rows, MAX_ROWS);
+      whole === 'columns' ? (at as number)
+        : fixedRow ? nearest(rows, at, MAX_ROWS)
+        : fromOrigin(at, origin.row, origin.plain?.row, rows, MAX_ROWS);
     const column = ({ column: at, fixedColumn }: Corner): number =>
-      whole === 'rows' ? (at as number) : fixedColumn ? nearest(columns, at, MAX_COLUMNS) : fromOrigin(at, origin.column, origin.plain?.column, columns, MAX_COLUMNS);
+      whole === 'rows' ? (at as number)
+        : fixedColumn ? nearest(columns, at, MAX_COLUMNS)
+        : fromOrigin(at, origin.column, origin.plain?.column, columns, MAX_COLUMNS);
     [top, left, bottom, right] = [row(from), column(from), row(to), column(to)];
   } else {
     top = end(rows, from.row, to.row, MAX_ROWS, isLoose);
@@ -271,53 +283,88 @@ export function canonical(text: string, kind: Kind, where: Where, structure: Str
 type Written = Pick<Part, 'plain' | 'marked'>;
 
 // Undefined if it stays as it is in both forms.
-function canonicalReference(text: string, { at, end, prefix, behind, area }: Reference, home: ObjectId | undefined, structure: Structure, origin: Origin | undefined): Written | undefined {
+function canonicalReference(
+  text: string, { at, end, prefix, behind, area }: Reference, home: ObjectId | undefined, structure: Structure,
+  origin: Origin | undefined,
+): Written | undefined {
   if (!prefix) return canonicalArea(area!, text.slice(at, end), home, structure, origin);
   if (prefix.book !== undefined || prefix.sheet === undefined) return undefined;
   const { originally, originalName, sheetNamed } = structure, rest = text.slice(behind, end);
   // A sheet that is not there. If one was called so in the beginning, that is not the one that is meant.
-  const unknown = (names: readonly string[]): Written | undefined => (names.some((name) => originally(name) !== undefined) ? { plain: undefined, marked: () => text.slice(at, end) } : undefined);
+  const unknown = (names: readonly string[]): Written | undefined =>
+    (names.some((name) => originally(name) !== undefined) ? { plain: undefined, marked: () => text.slice(at, end) } : undefined);
   if (prefix.last !== undefined) {
     const first = sheetNamed(prefix.sheet), last = sheetNamed(prefix.last);
     if (first === undefined || last === undefined) return unknown([prefix.sheet, prefix.last]);
     const names = [originalName(first), originalName(last)] as const;
     const isSame = originally(prefix.sheet) === first && originally(prefix.last) === last;
     return {
-      plain: isSame ? text.slice(at, end) : names[0] === undefined || names[1] === undefined ? undefined : prefixName({ sheet: names[0], last: names[1] }) + rest,
+      plain: isSame ? text.slice(at, end)
+        : names[0] === undefined || names[1] === undefined ? undefined
+        : prefixName({ sheet: names[0], last: names[1] }) + rest,
       marked: () => pack({ sheet: first, last }) + rest,
     };
   }
   const sheet = sheetNamed(prefix.sheet);
   if (sheet === undefined) return unknown([prefix.sheet]);
-  const name = originalName(sheet), start = originally(prefix.sheet) === sheet ? text.slice(at, behind) : name === undefined ? undefined : prefixName({ sheet: name });
+  const name = originalName(sheet);
+  const start = originally(prefix.sheet) === sheet ? text.slice(at, behind) : name === undefined ? undefined : prefixName({ sheet: name });
   const inside = area ? canonicalArea(area, rest, sheet, structure, origin, true) : { plain: rest, marked: () => pack({ sheet }) + rest };
   return { plain: start === undefined || inside.plain === undefined ? undefined : start + inside.plain, marked: inside.marked };
 }
 
-function canonicalArea(area: Area, text: string, sheet: ObjectId | undefined, structure: Structure, origin: Origin | undefined, isPrefixed = false): Written {
+function canonicalArea(
+  area: Area, text: string, sheet: ObjectId | undefined, structure: Structure, origin: Origin | undefined, isPrefixed = false,
+): Written {
   const { rows, columns } = sheet === undefined ? UNTOUCHED : structure.axes(sheet);
   const { from, to, whole } = area, isAnchored = origin !== undefined && !isFixed(area);
-  const isTall = to !== undefined && from.row === 0 && to.row === MAX_ROWS - 1, isWide = to !== undefined && from.column === 0 && to.column === MAX_COLUMNS - 1;
+  const isTall = to !== undefined && from.row === 0 && to.row === MAX_ROWS - 1;
+  const isWide = to !== undefined && from.column === 0 && to.column === MAX_COLUMNS - 1;
   const row = ({ row: index, fixedRow }: Place): Coordinates =>
-    coordinates(rows, index, isTall && (!isAnchored || whole === 'columns'), isAnchored && !fixedRow && whole !== 'columns' ? [origin.row, origin.plain?.row] : undefined, MAX_ROWS);
+    coordinates(
+      rows, index, isTall && (!isAnchored || whole === 'columns'),
+      isAnchored && !fixedRow && whole !== 'columns' ? [origin.row, origin.plain?.row] : undefined, MAX_ROWS,
+    );
   const column = ({ column: index, fixedColumn }: Place): Coordinates =>
-    coordinates(columns, index, isWide && (!isAnchored || whole === 'rows'), isAnchored && !fixedColumn && whole !== 'rows' ? [origin.column, origin.plain?.column] : undefined, MAX_COLUMNS);
+    coordinates(
+      columns, index, isWide && (!isAnchored || whole === 'rows'),
+      isAnchored && !fixedColumn && whole !== 'rows' ? [origin.column, origin.plain?.column] : undefined, MAX_COLUMNS,
+    );
   const top = row(from), left = column(from), bottom = to ? row(to) : top, right = to ? column(to) : left;
   const marked = (): string => pack({
     ...(isPrefixed && { sheet: sheet! }),
-    area: { from: { ...from, row: top[1], column: left[1] }, ...(to && { to: { ...to, row: bottom[1], column: right[1] } }), ...(whole && { whole }) },
+    area: {
+      from: { ...from, row: top[1], column: left[1] }, ...(to && { to: { ...to, row: bottom[1], column: right[1] } }),
+      ...(whole && { whole }),
+    },
   });
-  if (top[0] === undefined || left[0] === undefined || bottom[0] === undefined || right[0] === undefined) return { plain: undefined, marked };
+  if (top[0] === undefined || left[0] === undefined || bottom[0] === undefined || right[0] === undefined) {
+    return { plain: undefined, marked };
+  }
   // It would look as if it went from edge to edge, which it does not.
-  if (!isAnchored && ((!isTall && top[0] === 0 && bottom[0] === MAX_ROWS - 1) || (!isWide && left[0] === 0 && right[0] === MAX_COLUMNS - 1))) return { plain: undefined, marked };
+  if (
+    !isAnchored &&
+    ((!isTall && top[0] === 0 && bottom[0] === MAX_ROWS - 1) || (!isWide && left[0] === 0 && right[0] === MAX_COLUMNS - 1))
+  ) return { plain: undefined, marked };
   const isSame = top[0] === from.row && left[0] === from.column && (!to || (bottom[0] === to.row && right[0] === to.column));
-  return { plain: isSame ? text : areaName({ ...area, from: { ...from, row: top[0], column: left[0] }, ...(to && { to: { ...to, row: bottom[0], column: right[0] } }) }), marked };
+  return {
+    plain: isSame
+      ? text
+      : areaName({
+        ...area, from: { ...from, row: top[0], column: left[0] },
+        ...(to && { to: { ...to, row: bottom[0], column: right[0] } }),
+      }),
+    marked,
+  };
 }
 
 type Coordinates = readonly [plain: number | undefined, marked: Coordinate];
 
 // A row or column plainly, if it can be said so, and marked.
-function coordinates(axis: Axis | undefined, index: number, isEdge: boolean, origin: readonly [shown: number, plain: number | undefined] | undefined, limit: number): Coordinates {
+function coordinates(
+  axis: Axis | undefined, index: number, isEdge: boolean,
+  origin: readonly [shown: number, plain: number | undefined] | undefined, limit: number,
+): Coordinates {
   if (isEdge) return [index, index];
   if (origin) {
     const offset = index - origin[0], plain = origin[1] === undefined ? -1 : origin[1] + offset;
@@ -337,14 +384,16 @@ interface Marked {
 
 const pack = ({ sheet, last, area }: Marked): string => {
   const corner = ({ row, column, fixedRow, fixedColumn }: Corner): unknown[] => [row, column, (fixedRow ? 1 : 0) + (fixedColumn ? 2 : 0)];
-  return MARK + JSON.stringify([sheet ?? 0, last ?? 0, ...(area ? [area.whole ?? 0, corner(area.from), ...(area.to ? [corner(area.to)] : [])] : [])]) + END;
+  const place = area ? [area.whole ?? 0, corner(area.from), ...(area.to ? [corner(area.to)] : [])] : [];
+  return MARK + JSON.stringify([sheet ?? 0, last ?? 0, ...place]) + END;
 };
 
 type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
 
 const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
-const isPacked = (value: unknown): value is Packed =>
-  Array.isArray(value) && value.slice(0, 2).every((at) => isCount(at) || (typeof at === 'string' && /^-?\d+$/.test(at)) || (Array.isArray(at) && at.length === 2 && at.every(isCount)));
+const isCoordinate = (value: unknown): boolean =>
+  isCount(value) || (typeof value === 'string' && /^-?\d+$/.test(value)) || (Array.isArray(value) && value.length === 2 && value.every(isCount));
+const isPacked = (value: unknown): value is Packed => Array.isArray(value) && value.slice(0, 2).every(isCoordinate);
 
 // Undefined if it is not what `pack` makes: it comes from someone else.
 function unpack(json: string): Marked | undefined {
@@ -356,10 +405,16 @@ function unpack(json: string): Marked | undefined {
   }
   if (!Array.isArray(packed)) return undefined;
   const [sheet, last, whole, from, to] = packed as unknown[];
-  if ([sheet, last].some((id) => id !== 0 && typeof id !== 'string') || (last && !sheet) || (packed.length > 2 && !isPacked(from)) || (to !== undefined && !isPacked(to))) return undefined;
-  const corner = ([row, column, fixed]: Packed): Corner => ({ row, column, ...(fixed & 1 && { fixedRow: true }), ...(fixed & 2 && { fixedColumn: true }) });
+  if (
+    [sheet, last].some((id) => id !== 0 && typeof id !== 'string') || (last && !sheet) ||
+    (packed.length > 2 && !isPacked(from)) || (to !== undefined && !isPacked(to))
+  ) return undefined;
+  const corner = ([row, column, fixed]: Packed): Corner =>
+    ({ row, column, ...(fixed & 1 && { fixedRow: true }), ...(fixed & 2 && { fixedColumn: true }) });
   return {
     ...(typeof sheet === 'string' && { sheet }), ...(typeof last === 'string' && { last }),
-    ...(isPacked(from) && { area: { from: corner(from), ...(isPacked(to) && { to: corner(to) }), ...((whole === 'rows' || whole === 'columns') && { whole }) } }),
+    ...(isPacked(from) && {
+      area: { from: corner(from), ...(isPacked(to) && { to: corner(to) }), ...((whole === 'rows' || whole === 'columns') && { whole }) },
+    }),
   };
 }

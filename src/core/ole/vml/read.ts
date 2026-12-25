@@ -126,7 +126,7 @@ export class VmlReader {
   }
 
   #textOf({ element }: Source): RichText | undefined {
-    const box = child(element, 'v:textbox'), content = child(box, 'w:txbxContent');
+    const box = child(element, 'v:textbox'), content = child(box, 'w:txbxContent') ?? child(element, 'p:textdata');
     return content ? this.#context.textBox?.(content) : box && readHtml(box);
   }
 
@@ -218,7 +218,9 @@ function throughPoints(points: readonly Point[], curved: boolean): NonNullable<S
   const [first = [0, 0], ...rest] = points.map(at), last = points.at(-1), closed = points.length > 2 && last![0] === points[0]![0] && last![1] === points[0]![1];
   const [one, two, three] = rest;
   return { custom: { paths: [{ width: 21600, height: 21600, commands: [
-    ['moveTo', ...first], ...(curved && one && two && three ? [['cubicTo', ...one, ...two, ...three] as const] : rest.map((point) => ['lineTo', ...point] as const)), ...(closed ? [['close'] as const] : []),
+    ['moveTo', ...first],
+    ...(curved && one && two && three ? [['cubicTo', ...one, ...two, ...three] as const] : rest.map((point) => ['lineTo', ...point] as const)),
+    ...(closed ? [['close'] as const] : []),
   ] }] } };
 }
 
@@ -239,7 +241,8 @@ function describe(element: XmlElement, style: Style): Pick<Drawing, 'name' | 'ti
   const locks = Object.entries(LOCKS).flatMap(([attributeName, ours]) => (truth(attribute(lock, attributeName)) ? [ours] : []));
   const link: Hyperlink | undefined = url ? { ...(url.startsWith('#') ? { anchor: url.slice(1) } : { url }), ...(title && { tooltip: title }), ...(target && { target }) } : undefined;
   return {
-    ...(name && { name }), ...(title && !link && { title }), ...(description && { description }), ...(style.get('visibility') === 'hidden' && { hidden: true }), ...(link && { link }), ...(locks.length && { locks }),
+    ...(name && { name }), ...(title && !link && { title }), ...(description && { description }),
+    ...(style.get('visibility') === 'hidden' && { hidden: true }), ...(link && { link }), ...(locks.length && { locks }),
   };
 }
 

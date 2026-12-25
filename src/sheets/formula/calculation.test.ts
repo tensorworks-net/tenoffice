@@ -2,9 +2,10 @@ import { expect, test } from 'vitest';
 import { apply, type Op } from '../../core/document/op.ts';
 import type { Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
+import { Calculation } from './calculation.ts';
 import { parse } from './parse.ts';
 import { print } from './print.ts';
-import { Bench, sheetOf, spillOf } from './testing.ts';
+import { Bench, sheetOf, spillOf, workbookOf } from './testing.ts';
 
 test('formulas are calculated after what they use', async () => {
   const bench = await Bench.of({ Sheet1: { A1: '=B1+1', B1: '=C1*2', C1: 3, D1: '=SUM(A1:C1)' } });
@@ -97,6 +98,41 @@ test('@ takes the value beside a range, and the first of an array', async () => 
 test('there is a formula only in the cell from which it spills', async () => {
   const bench = await Bench.of({ Sheet1: { A1: '#=SEQUENCE(2)', B1: { formula: 'A1:A2*2', array: 'B1:B2' }, C1: '=ISFORMULA(A1)', C2: '=ISFORMULA(A2)', D2: '=ISFORMULA(B2)' } });
   expect(bench.range('C1', 'D2')).toEqual([[true, undefined], [false, true]]);
+});
+
+test('the results in the file also stay when functions are loaded, and where they cannot be calculated', async () => {
+  const cells = { A1: 1, B1: { formula: 'SUM(A1,1)', value: 99 }, C1: { formula: 'CUBEVALUE("x")', value: 5 }, D1: { formula: 'MyVba(A1)', value: 7 }, E1: '=C1+D1', F1: '=MyVba(1)' };
+  const kept = await Bench.of({ Sheet1: cells });
+  expect(kept.range('B1', 'F1')).toEqual([[99, 5, 7, 12, '#NAME?']]);
+  await kept.set({ A1: 2 });
+  expect(kept.range('B1', 'F1')).toEqual([[3, 5, '#NAME?', '#NAME?', '#NAME?']]);
+  const all = await Bench.of({ Sheet1: cells }, { calculation: { fullOnLoad: true } });
+  expect(all.range('B1', 'F1')).toEqual([[2, 5, 7, 12, '#NAME?']]);
+});
+
+test('nothing is calculated without the functions it needs', async () => {
+  const workbook = workbookOf({ Sheet1: { A1: { formula: 'DELTA(1,1)', value: 5 }, B1: { formula: 'A1+1', value: 6 } } }, { calculation: { fullOnLoad: true } });
+  const calculation = new Calculation(workbook), values = () => [calculation.value(0, 0, 0), calculation.value(0, 0, 1)];
+  expect([calculation.calculate(), calculation.done, ...values()]).toEqual([true, false, 5, 6]);
+  expect([await calculation.load(), calculation.calculate(), calculation.done, ...values()]).toEqual([true, true, true, 1, 2]);
+});
+
+test('a range gives the value that is in the row or the column of the formula, or in both', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: 2, A2: 3, B2: 4 }, Sheet2: { A1: '=Sheet1!A1:B2', B2: '=Sheet1!A1:B2*10', B3: '=Sheet1!A1:B2', A3: '=Sheet1!A2:B2', C2: '=Sheet1!B1:B2' } });
+  expect(['A1', 'B2', 'B3', 'A3', 'C2'].map((cell) => bench.at(cell, 1))).toEqual([1, 40, '#VALUE!', 3, 4]);
+});
+
+test('built-in names, also as files write them', async () => {
+  const bench = await Bench.of([sheetOf('Sheet1', { A1: 1, A2: 2, B1: '=SUM(_xlnm.Print_Area)', B2: '=SUM(Print_Area)' })], { names: [{ name: 'Print_Area', formula: 'Sheet1!$A$1:$A$2', sheet: 'Sheet1' }] });
+  expect(bench.range('B1', 'B2')).toEqual([[3], [3]]);
+});
+
+test('what cannot be calculated here keeps its result when sheets and rows move', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B3: { formula: 'MyVba(A1)+ROW()', value: 7 }, C3: '=B3*2' }, Sheet2: {} });
+  await bench.apply({ path: ['sheets'], move: 0, count: 1, to: 1 });
+  expect([bench.at('B3', 1), bench.at('C3', 1)]).toEqual([7, 14]);
+  await bench.apply({ path: ['sheets', 1, 'grid'], edit: { insert: 'rows', at: 1, count: 1 } }, { path: ['sheets', 1, 'grid'], edit: { cells: [[3, 2, { formula: 'B4*2' }]] } });
+  expect([bench.at('B4', 1), bench.at('C4', 1)]).toEqual([7, 14]);
 });
 
 test('long formulas, and some that are nested too deep', async () => {

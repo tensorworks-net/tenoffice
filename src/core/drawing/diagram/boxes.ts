@@ -23,7 +23,7 @@ export interface Box {
   readonly sayers: Map<string, Box>;       // whose constraint each value is from
   readonly said: Map<string, number>;      // font sizes that the text itself has, which nothing changes
   readonly least: { w: number; h: number }; // as large as its text or its boxes need
-  readonly most: { w: number; h: number };  // and no larger than that, whatever they need
+  readonly most: { h: number };            // how high its text may be, where that is less than the box
   readonly floor: { w: number; h: number }; // no smaller than that, where nothing says how large
   algorithm: string;
   parameters: Readonly<Record<string, string>>;
@@ -32,8 +32,12 @@ export interface Box {
   // How much smaller the boxes in it had to become.
   scaleX: number;
   scaleY: number;
+  // And how much smaller it was made in the end, when it was placed.
+  shrunk: number;
   // The room that a fixed ratio of its sides leaves to what is in it, in the middle.
   inner?: { readonly width: number; readonly height: number };
+  // In a row it takes no more than that, and others go by it.
+  fitted?: { readonly w: number; readonly h: number };
   connection?: Connection;                 // of those that connect others
   // The place, in the parent's box at first, in the diagram's in the end.
   x: number;
@@ -61,7 +65,12 @@ const MOST = 4000, DEEPEST = 60;           // boxes: a definition may repeat its
 export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefined {
   const start = child(definition, 'dgm:layoutNode'), named = new Map<string, XmlElement>();
   if (!start) return undefined;
-  const collect = (element: XmlElement): void => { for (const one of elements(element)) { if (one.name === 'dgm:forEach' && one.attributes['name']) named.set(one.attributes['name'], one); collect(one); } };
+  const collect = (element: XmlElement): void => {
+    for (const one of elements(element)) {
+      if (one.name === 'dgm:forEach' && one.attributes['name']) named.set(one.attributes['name'], one);
+      collect(one);
+    }
+  };
   collect(start);
 
   let count = 0;
@@ -71,7 +80,11 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
     const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
     used.set(key, turn + 1);
     const box: Box = {
-      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't', children: [], constraints: [], rules: [], defaults: {}, values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(), least: { w: 0, h: 0 }, most: { w: Infinity, h: Infinity }, floor: { w: -Infinity, h: -Infinity }, algorithm: '', parameters: {}, texts: [], scaleX: 1, scaleY: 1, x: 0, y: 0, width: 0, height: 0,
+      name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't',
+      children: [], constraints: [], rules: [], defaults: {}, algorithm: '', parameters: {}, texts: [],
+      values: new Map(), limits: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(),
+      least: { w: 0, h: 0 }, most: { h: Infinity }, floor: { w: -Infinity, h: -Infinity },
+      scaleX: 1, scaleY: 1, shrunk: 1, x: 0, y: 0, width: 0, height: 0,
       ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);
@@ -108,9 +121,15 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
   return build(start, data.root, undefined, 0);
 }
 
-function constraint({ type = '', for: who = 'self', forName, ptType, refType = 'none', refFor = 'self', refForName, refPtType, op = 'none', val = '0', fact = '1' }: Readonly<Record<string, string>>): Constraint {
-  const which = (of: string, name: string | undefined, points: string | undefined): Which => ({ who: of, ...(name && { name }), ...(points && points !== 'all' && { points }) });
-  return { type, of: which(who, forName, ptType), relation: op, value: val === 'INF' ? Infinity : Number(val) || 0, factor: Number.isFinite(Number(fact)) ? Number(fact) : 1, ...(refType !== 'none' && { from: { ...which(refFor, refForName, refPtType), type: refType } }) };
+function constraint(attributes: Readonly<Record<string, string>>): Constraint {
+  const { type = '', for: who = 'self', forName, ptType, op = 'none', val = '0', fact = '1' } = attributes, factor = Number(fact);
+  const { refType = 'none', refFor = 'self', refForName, refPtType } = attributes;
+  const which = (of: string, name: string | undefined, points: string | undefined): Which =>
+    ({ who: of, ...(name && { name }), ...(points && points !== 'all' && { points }) });
+  return {
+    type, of: which(who, forName, ptType), relation: op, value: val === 'INF' ? Infinity : Number(val) || 0, factor: Number.isFinite(factor) ? factor : 1,
+    ...(refType !== 'none' && { from: { ...which(refFor, refForName, refPtType), type: refType } }),
+  };
 }
 
 // ---- conditions ----
@@ -119,7 +138,8 @@ function holds(box: Box, point: Point, attributes: Readonly<Record<string, strin
   const { func = 'cnt', arg = 'none', op = 'equ', val = '' } = attributes;
   if (func === 'var') return compare(variable(box, arg), op, val);
   const found = select(point, attributes), [first] = found;
-  const nodes = first?.parent?.children.filter((one) => (isNode(first) ? isNode(one) : one.type === first.type)) ?? (first ? [first] : []), position = first ? nodes.indexOf(first) + 1 : 0;
+  const alike = first?.parent?.children.filter((one) => (isNode(first) ? isNode(one) : one.type === first.type));
+  const nodes = alike ?? (first ? [first] : []), position = first ? nodes.indexOf(first) + 1 : 0;
   switch (func) {
     case 'pos': return compare(position, op, val);
     case 'revPos': return compare(first ? nodes.length - position + 1 : 0, op, val);
@@ -149,12 +169,18 @@ export function variable(box: Box, name: string): string {
 const TRUTH: Readonly<Record<string, string>> = { true: '1', on: '1', false: '0', off: '0' };
 function compare(has: string | number, op: string, wanted: string): boolean {
   const a = Number(has), b = Number(wanted);
-  if (op === 'equ' || op === 'neq') return (Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (TRUTH[wanted] ?? wanted) : a === b) === (op === 'equ');
+  if (op === 'equ' || op === 'neq') {
+    const isSame = Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (TRUTH[wanted] ?? wanted) : a === b;
+    return isSame === (op === 'equ');
+  }
   return op === 'gt' ? a > b : op === 'lt' ? a < b : op === 'gte' ? a >= b : a <= b;
 }
 
 // What somebody changed on a single box: numbers in thousandths of a percent.
-export const changed = ({ written }: Box, name: string): number | undefined => { const value = Number(written?.settings[name] ?? NaN) / 100000; return Number.isFinite(value) ? value : undefined; };
+export function changed({ written }: Box, name: string): number | undefined {
+  const value = Number(written?.settings[name] ?? NaN) / 100000;
+  return Number.isFinite(value) ? value : undefined;
+}
 
 // How large a box would be if nobody had made it larger or smaller by hand.
 export const asLaidOut = (box: Box): { readonly width: number; readonly height: number } =>

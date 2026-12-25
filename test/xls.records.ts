@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { isCfb, readCfb, readStream } from '../src/core/package/cfb.ts';
 import { openWorkbook } from '../src/core/package/crypto/binary.ts';
-import { RECORD, Records } from '../src/sheets/xls/records.ts';
+import { RECORD, Records } from '../src/core/ole/biff/records.ts';
 import { findDocuments } from '../tools/documents.ts';
 
 const [wanted = '', number = '-', most = '20'] = process.argv.slice(2), [found] = await findDocuments(wanted);

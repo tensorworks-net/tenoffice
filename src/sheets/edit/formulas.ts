@@ -70,11 +70,18 @@ function closed(formula: string): string {
 
 // ---- the format of the result ----
 
-const GIVEN: Readonly<Record<string, string>> = { TODAY: 'm/d/yyyy', DATE: 'm/d/yyyy', EDATE: 'm/d/yyyy', NOW: 'm/d/yyyy h:mm', TIME: 'h:mm AM/PM' };
-const SAME = new Set(['SUM', 'MIN', 'MAX', 'AVERAGE', 'MEDIAN', 'SUBTOTAL', 'AGGREGATE', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS', 'IF', 'IFERROR', 'SUMIF', 'SUMIFS', 'LARGE', 'SMALL', 'INT', 'TRUNC']);
+const GIVEN: Readonly<Record<string, string>> = {
+  TODAY: 'm/d/yyyy', DATE: 'm/d/yyyy', EDATE: 'm/d/yyyy', NOW: 'm/d/yyyy h:mm', TIME: 'h:mm AM/PM',
+};
+const SAME = new Set([
+  'SUM', 'MIN', 'MAX', 'AVERAGE', 'MEDIAN', 'SUBTOTAL', 'AGGREGATE', 'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'ABS', 'IF', 'IFERROR',
+  'SUMIF', 'SUMIFS', 'LARGE', 'SMALL', 'INT', 'TRUNC',
+]);
 
 // The number format that the result of a formula suggests: that of what it adds up. `codeAt` gives the one of a cell.
-export function formatFor(formula: string, codeAt: (row: number, column: number, sheet: string | undefined) => string | undefined): string | undefined {
+export function formatFor(
+  formula: string, codeAt: (row: number, column: number, sheet: string | undefined) => string | undefined,
+): string | undefined {
   const visit = (node: Node): string | undefined => {
     switch (node.type) {
       case 'area': return node.sheet?.book === undefined ? codeAt(node.from.row, node.from.column, node.sheet?.sheet) : undefined;
@@ -95,7 +102,9 @@ export function formatFor(formula: string, codeAt: (row: number, column: number,
         if (node.operator === '+') return left ?? right;
         if (node.operator === '-') return isDateCode(left) && isDateCode(right) ? undefined : left ?? right;
         // Of money and how many there are of it, it is money.
-        if (node.operator === '*' || node.operator === '/') return [left, right].find((code) => code !== undefined && !isDateCode(code) && !code.includes('%'));
+        if (node.operator === '*' || node.operator === '/') {
+          return [left, right].find((code) => code !== undefined && !isDateCode(code) && !code.includes('%'));
+        }
         return undefined;
       }
       default: return undefined;

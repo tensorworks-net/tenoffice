@@ -72,6 +72,12 @@ test('a soft edge fades inwards and leaves the middle alone', () => {
   expect(at(20, 20)[3]).toBe(255);
 });
 
+test('an inner shadow keeps to the edges, of what is translucent as well', () => {
+  const at = painted([{ type: 'group', items: [box(0, 0, 40, 40, solid([255, 0, 0, 0.5]))], effects: [{ type: 'innerShadow', dx: 5, dy: 0, blur: 0, color: BLACK }] }]);
+  expect(at(2, 20)[0]).toBeLessThan(5);
+  expect(at(20, 20)[0]).toBeGreaterThan(250);
+});
+
 const picture = (width: number, height: number, colors: readonly string[]): LoadedImage => {
   const canvas = createCanvas(width, height), context = canvas.getContext('2d');
   colors.forEach((color, i) => { context.fillStyle = color; context.fillRect(i % width, Math.floor(i / width), 1, 1); });

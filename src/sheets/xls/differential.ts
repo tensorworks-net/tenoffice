@@ -2,10 +2,10 @@
 // the others in blocks of a fixed size, and in files since Excel 2007 the additions that cells have as well.
 import type { CellAlign, CellBorder, CellBorders, CellFont, CellFormat } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import { HORIZONTAL, LINES, PATTERNS, readRotation, READING_ORDER, rotationCode, SCRIPTS, underlineCode, underlineOf, VERTICAL } from '../biff/look.ts';
 import { finish, indexedColor, readAdditions, writeAdditions, type Look } from './look.ts';
-import { readCharacters, writeCharacters, writeLong } from './text.ts';
+import { readCharacters, writeCharacters, writeLong } from '../../core/ole/biff/text.ts';
 
 // Bits of properties that are left alone.
 const NO = {

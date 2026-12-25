@@ -18,8 +18,18 @@ const side = (start: string, size: string): Field => custom(
   },
 );
 const LOCKS = flags(2, 'lockStructure', 'lockWindows', 'lockRevision');
-// Betas of Excel 2007 have nothing in front of it.
-const SHEET_ID: Field = custom((reader, to) => setAttribute(to, 'sheetId', String(reader.u32() || reader.u32())), (out, from) => { out.u32(Number(getAttribute(from, 'sheetId') ?? 1)); });
+
+// Betas of Excel 2007 have a zero in front of it. Others have no more than the zero, and then the text that follows begins here.
+const SHEET_ID: Field = custom(
+  (reader, to) => {
+    let id = reader.u32();
+    const start = reader.at, next = reader.u32();
+    if (id === 0 && reader.u32() < 0x100) id = next;
+    else reader.at = start;
+    setAttribute(to, 'sheetId', String(id));
+  },
+  (out, from) => { out.u32(Number(getAttribute(from, 'sheetId') ?? 1)); },
+);
 
 export const SHOWN_OBJECTS = ['all', 'placeholders', 'none'] as const;
 export const STATES = ['visible', 'hidden', 'veryHidden'] as const;
@@ -47,7 +57,7 @@ export const WORKBOOK: readonly Shape[] = [
   one(534, 'x:workbookProtection', [hex16('workbookPassword'), hex16('revisionsPassword'), LOCKS]),
   many(135, 136, 'x:bookViews'),
   one(158, 'x:workbookView', [
-    i32('xWindow'), i32('yWindow'), u32('windowWidth'), u32('windowHeight'), u32('tabRatio', { usual: 600 }), u32('firstSheet', { usual: 0 }), u32('activeTab', { usual: 0 }),
+    i32('xWindow', { usual: 0 }), i32('yWindow', { usual: 0 }), u32('windowWidth', { usual: 28800 }), u32('windowHeight', { usual: 15000 }), u32('tabRatio', { usual: 600 }), u32('firstSheet', { usual: 0 }), u32('activeTab', { usual: 0 }),
     flags(1, [2, 'visibility', ['visible', 'hidden', undefined, 'veryHidden']], 'minimized', '+showHorizontalScroll', '+showVerticalScroll', '+showSheetTabs',
       '+autoFilterDateGrouping'),
   ]),

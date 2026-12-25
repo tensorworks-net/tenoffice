@@ -141,11 +141,19 @@ const AS_WORD = [
 ] as const;
 const NOT_AS_WORD = ['AddParaTableSpacing', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering', 'OutlineLevelYieldsNumbering', 'SubtractFlysAnchoredAtFlys', 'UseFormerLineSpacing', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering'] as const;
 
+// What a new document of LibreOffice's has of all these. If some are said and others are not, the others are taken to be as
+// they were in OpenOffice 1.
+const AS_NEW: ReadonlySet<string> = new Set([
+  'AddExternalLeading', 'AddParaLineSpacingToTableCells', 'AddParaSpacingToTableCells', 'AddParaTableSpacing', 'AddParaTableSpacingAtStart', 'AlignTabStopPosition', 'AutoFirstLineIndentDisregardLineSpace', 'CollapseEmptyCellPara', 'DropCapPunctuation',
+  'FootnoteInColumnToPageEnd', 'IgnoreHiddenCharsForLineCalculation', 'MathBaselineAlignment', 'PropLineSpacingShrinksFirstLine', 'TabOverflow',
+]);
+
 function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
-  const { settings } = document, recent = Number(settings.compatibility.compatibilityMode ?? 12) >= 15;
-  const usual: Record<string, SettingValue> = fromOdf ? {} : { ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])) };
+  const { settings } = document, kept = keptPart(document, 'office:settings'), recent = Number(settings.compatibility.compatibilityMode ?? 12) >= 15;
+  const usual: Record<string, SettingValue> = kept ? {} : fromOdf ? { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries([...AS_WORD, ...NOT_AS_WORD, ...BY_AGE.map(([name]) => name)].map((name) => [name, AS_NEW.has(name)])) }
+    : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])) };
   const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
-  return writeSettings({ ...usual, TabsRelativeToIndent: false, ...(settings.gutterAtTop && { GutterAtTop: true }) }, keptPart(document, 'office:settings'), view);
+  return writeSettings({ ...usual, TabsRelativeToIndent: false, ...(settings.gutterAtTop && { GutterAtTop: true }) }, kept, view);
 }
 // These changed with Word 2013.
 const BY_AGE = [['AddFrameOffsets', false], ['HiddenParagraphMarkPerLineProperties', true], ['JustifyLinesWithShrinking', true], ['MsWordCompMinLineHeightByFly', true], ['TabOverMargin', false]] as const;

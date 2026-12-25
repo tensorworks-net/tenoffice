@@ -223,7 +223,7 @@ function combine(mode: number, clip: Clip, added: Clip, recorder: Recorder): Cli
   return mode === XOR ? symmetricDifference(clip, first) : mode === EXCLUDE ? exclude(clip, first) : remainder(clip, first);
 }
 
-export function clipOf(region: PlusRegion, matrix: Matrix, recorder: Recorder): Clip {
+function clipOf(region: PlusRegion, matrix: Matrix, recorder: Recorder): Clip {
   if (region.type === 'inside') recorder.spendPath(region.path.length);
   switch (region.type) {
     case 'everything': return EVERYTHING;

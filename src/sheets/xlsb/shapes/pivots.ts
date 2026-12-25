@@ -2,8 +2,8 @@
 import { DATA_AS, PIVOT_FILTERS } from '../../biff/rules.ts';
 import { fromSerial, timeOf, toSerial } from '../../formula/dates.ts';
 import { elements } from '../../../core/package/xml.ts';
-import { errorCode, errorName } from '../../biff/values.ts';
-import type { Reader, Writer } from '../../biff/bytes.ts';
+import { errorCode, errorName } from '../../../core/ole/biff/values.ts';
+import type { Reader, Writer } from '../../../core/ole/biff/bytes.ts';
 import { escape, isYes, unescape } from '../../xlsx/fields.ts';
 import {
   add, bits, count, custom, f64, flags, getAttribute, i32, ifAny, NONE, nullable, range, readText, readParsed, setAttribute, skip, text, u16, u32, u8, word, writeParsed, writeText, yes,

@@ -120,7 +120,7 @@ class ChartReader {
       if (range.sheet !== undefined && range.sheet !== 'local-table') local = false;
       else values.push(...this.#local(range.cells));
     }
-    if (local) return { values };
+    if (local) return values.length ? { values } : undefined;
     // The names of tables in a text mean nothing to others.
     const formula = toFormula(address)!, { cells } = this.#input;
     return cells ? { formula, values: cells(formula) ?? this.#last(address, formula) } : { values: this.#last(address, formula) };
@@ -165,7 +165,7 @@ class ChartReader {
     const layout = !area || automatic ? undefined : region ? { ...this.#layout(region, true), inner: true } : this.#layout(area, true);
     return defined<Chart>({
       plots: stock ? plots.map((plot) => (plot.type === 'stock' ? { ...plot, ...stock } : plot)) : plots, series, axes: axes.map(({ axis }) => axis),
-      area: this.#look(this.#chart, { look: AREA }), plotArea: defined({ ...(wall ? this.#look(wall) : this.#look(area)), layout }),
+      area: this.#look(this.#chart, { look: AREA }), plotArea: defined({ ...this.#look(wall ?? area, { look: { line: NO_LINE } }), layout }),
       title: this.#title(title, TITLE), noAutoTitle: title ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart),
       view: threeD ? { rightAngles: properties['chart:right-angled-axes'] === 'true' } : undefined,
       floor: threeD && floor ? this.#look(floor) : undefined, backWall: threeD && wall ? this.#look(wall) : undefined, sideWall: threeD && wall ? this.#look(wall) : undefined,
@@ -289,7 +289,7 @@ class ChartReader {
     for (const point of elements(element, 'chart:data-point')) {
       const count = integer(point.attributes['chart:repeated']) ?? 1, style = this.#style(point);
       if (style) {
-        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#labels(point);
+        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { fill: undefined }), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#labels(point);
         for (let i = at; i < Math.min(at + count, at + 1000); i++) {
           if (!isEmpty(changed)) points[i] = changed;
           if (labels) pointLabels[i] = labels;
@@ -310,11 +310,18 @@ class ChartReader {
   }
 
   #marker(element: XmlElement, properties: Attributes, index: number, fill?: ChartLook['fill']): Marker | undefined {
-    const type = properties['chart:symbol-type'], size = length(properties['chart:symbol-width']), behind = fill ?? this.#look(element).fill;
+    const type = properties['chart:symbol-type'], size = length(properties['chart:symbol-width']);
     if (type === undefined) return undefined;
     if (type === 'none') return { symbol: 'none' };
     const symbol = type === 'automatic' ? AUTOMATIC[index % AUTOMATIC.length]! : type === 'image' ? 'picture' : SYMBOLS.read(properties['chart:symbol-name']) ?? 'square';
-    return defined<Marker>({ symbol, size: size ? Math.max(2, Math.round(size)) : undefined, fill: behind });
+    return defined<Marker>({ symbol, size: size ? Math.max(2, Math.round(size)) : undefined, fill: fill ?? this.#symbolFill(element) });
+  }
+
+  // Without a fill it has the color of the line.
+  #symbolFill(element: XmlElement): ChartLook['fill'] {
+    const { attributes } = graphicOf(this.#style(element), this.#input) ?? {}, { fill, line } = this.#look(element, { fill: 'solid', line: 'solid' });
+    if (attributes?.['draw:fill'] !== undefined || attributes?.['draw:fill-color'] !== undefined) return fill;
+    return attributes?.['svg:stroke-color'] !== undefined ? line?.fill : undefined;
   }
 
   #labels(element: XmlElement): DataLabels | undefined {

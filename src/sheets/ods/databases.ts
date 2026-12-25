@@ -26,6 +26,11 @@ const PARTS: Readonly<Record<string, readonly [before: string, after: string, op
   begins: ['', '*', 'equal'], contains: ['*', '*', 'equal'], ends: ['*', '', 'equal'], '!begins': ['', '*', 'notEqual'], '!contains': ['*', '*', 'notEqual'], '!ends': ['*', '', 'notEqual'], match: ['', '', 'equal'], '!match': ['', '', 'notEqual'],
 };
 
+// 'A.*C' as 'A*C' and back. Expressions that say more than wildcards can stay as they are.
+const asWildcards = (expression: string): string => (/^\^?(?:\\.|\.\*|[^\\*+?()[\]{}|^$])*\$?$/.test(expression)
+  ? expression.replace(/^\^|(?<!\\)\$$/g, '').replace(/\\(.)|\.\*|\.|~/g, (piece, own?: string) => (own !== undefined ? own.replace(/[*?~]/, '~$&') : piece === '.*' ? '*' : piece === '.' ? '?' : '~~')) : expression);
+const asExpression = (wildcards: string): string => wildcards.replace(/~([*?~])|[*?]|[\\.+()[\]{}|^$]/g, (piece, own?: string) => (own !== undefined ? (own === '~' ? '~' : `\\${own}`) : piece === '*' ? '.*' : piece === '?' ? '.' : `\\${piece}`));
+
 function conditionsIn(element: XmlElement | undefined, and = true): Found[] {
   return [...elements(element)].flatMap((inner): Found[] => {
     if (inner.name === 'table:filter-and' || inner.name === 'table:filter-or') return conditionsIn(inner, inner.name === 'table:filter-and');
@@ -48,7 +53,7 @@ function columnOf(found: readonly Found[]): FilterColumn {
   }
   const conditions = found.map(({ operator, value }) => {
     const [before = '', after = '', comparison] = PARTS[operator] ?? [];
-    return { operator: operator === '!empty' ? 'notEqual' as const : operator === 'empty' ? 'equal' as const : comparison ?? COMPARISONS.read(operator) ?? 'equal', value: /empty$/.test(operator) ? '' : before + value + after };
+    return { operator: operator === '!empty' ? 'notEqual' as const : operator === 'empty' ? 'equal' as const : comparison ?? COMPARISONS.read(operator) ?? 'equal', value: /empty$/.test(operator) ? '' : operator.endsWith('match') ? asWildcards(value) : before + value + after };
   });
   return { type: 'custom', ...(conditions.length > 1 && first!.and && { and: true }), conditions };
 }
@@ -87,6 +92,9 @@ function rest(element: XmlElement): { readonly extra?: string } {
 
 const PLAIN_NAME = /^(?![A-Za-z]{1,3}\d+$|[Rr]\d*[Cc]?\d*$|[Cc]\d*$)[\p{L}_\\][\p{L}\p{N}_.\\]*$/u;
 
+// What a name of cells can be. Where it is to be written again its own is in `extra`.
+const asName = (name: string): string => (PLAIN_NAME.test(name) ? name : `_${name.replace(/[^\p{L}\p{N}_.\\]/gu, '_')}`);
+
 export function readDatabases(parent: XmlElement | undefined, sheets: readonly Pick<Sheet, 'name' | 'grid'>[], text: (sheet: string, row: number, column: number) => string): Databases {
   const result = new Map<string, { filter?: AutoFilter; sort?: SortState; tables?: SheetTable[] }>(), names: DefinedName[] = [];
   let count = 0;
@@ -97,7 +105,7 @@ export function readDatabases(parent: XmlElement | undefined, sheets: readonly P
     if (!own) result.set(place.sheet, (own = {}));
     const hasButtons = attributes['table:display-filter-buttons'] === 'true', hasHeader = attributes['table:contains-header'] !== 'false';
     const filter = readFilter(element, range, hasHeader);
-    if (ANONYMOUS.test(name)) {
+    if (!name || ANONYMOUS.test(name)) {
       if ((hasButtons || filter.columns) && !own.filter) own.filter = filter;
       else {
         const sort = readSort(child(element, 'table:sort'), range, hasHeader, false);
@@ -114,7 +122,7 @@ export function readDatabases(parent: XmlElement | undefined, sheets: readonly P
         id: String(++count), name, range: rangeName(range), ...(!hasHeader && { header: false }), ...(hasTotals && { totals: true }), columns: headers.map((header, i) => ({ name: hasHeader ? header : `Column${i + 1}` })),
         ...((hasButtons || plain.columns) && hasHeader && { filter: { ...plain, range: rangeName(hasTotals ? { ...range, bottom: range.bottom - 1 } : range) } }), ...(sort && { sort }), ...rest(element),
       });
-    } else names.push({ name, formula: areaName(areaOf(range, true, { sheet: place.sheet })), extra: serialize(element) });
+    } else names.push({ name: asName(name), formula: areaName(areaOf(range, true, { sheet: place.sheet })), extra: serialize(element) });
   }
   return { sheets: result, names };
 }
@@ -137,6 +145,7 @@ function writeColumn(field: number, column: FilterColumn, rgb: (color: Color) =>
       const list = column.conditions.map(({ operator, value }) => {
         const [, before, inner = '', after] = /^(\*?)([^*?]*)(\*?)$/.exec(value) ?? [], isPart = Boolean(before || after) && (operator === 'equal' || operator === 'notEqual');
         if (value === '') return condition(operator === 'notEqual' ? '!empty' : 'empty', '');
+        if (/^(equal|notEqual)$/.test(operator) && !isPart && /[*?]/.test(value)) return condition(operator === 'equal' ? 'match' : '!match', asExpression(value));
         if (isPart) return condition(`${operator === 'notEqual' ? '!' : ''}${before && after ? 'contains' : before ? 'ends' : 'begins'}`, inner);
         const isNumber = Number.isFinite(Number(value));
         return condition(COMPARISONS.write(operator) ?? '=', value, isNumber ? { 'table:data-type': 'number' } : {});
@@ -183,7 +192,7 @@ export function writeDatabases(sheets: readonly Sheet[], names: readonly Defined
   });
   const kept = names.flatMap(({ name, formula, extra }) => {
     const [element] = extra ? parseKept(extra).filter(({ name: kind }) => kind === 'table:database-range') : [], place = element && splitPlace(formula);
-    return element && place ? [{ ...element, attributes: { ...element.attributes, 'table:name': name, 'table:target-range-address': addressOf(place.range, place.sheet) } }] : [];
+    return element && place ? [{ ...element, attributes: { ...element.attributes, ...(asName(element.attributes['table:name'] ?? '') !== name && { 'table:name': name }), 'table:target-range-address': addressOf(place.range, place.sheet) } }] : [];
   });
   return written.length || kept.length ? xml('table:database-ranges', null, written, kept) : undefined;
 }

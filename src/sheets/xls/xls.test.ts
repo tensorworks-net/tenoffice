@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import type { Chart } from '../../core/chart/model.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
+import type { Drawing } from '../../core/drawing/model.ts';
 import { encodePng } from '../../core/image/png.ts';
 import { isRichText, paragraph, richText, run } from '../../core/text/text.ts';
 import { DocumentError } from '../../core/error.ts';
@@ -10,7 +11,7 @@ import { GridBuilder } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
 import { keptRecords } from './kept.ts';
-import { RECORD, Records } from './records.ts';
+import { RECORD, Records } from '../../core/ole/biff/records.ts';
 
 const again = async (workbook: Workbook): Promise<Workbook> => xls.read!(await xls.write!(workbook), { onWarning: ({ message }) => { throw new Error(message); } });
 const book = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}, more: Partial<Workbook> = {}): Workbook => {
@@ -106,6 +107,16 @@ test('drawings, with a macro', async () => {
   const { sheets: [sheet], media } = await again(book(() => {}, { drawings }, { media: { dot: PIXEL } })), [shape, picture] = sheet!.drawings!;
   expect(shape).toMatchObject({ anchor: drawings[0]!.anchor, macro: 'run', drawing: { geometry: { preset: 'ellipse' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } });
   expect(picture!.drawing.type === 'picture' && media[picture!.drawing.image.media!]).toEqual(PIXEL);
+});
+
+test('what is newer than the format in a drawing stands beside its shape, and SmartArt is shapes there', async () => {
+  const anchor = { from: { cell: 'B2', dx: 0, dy: 0 }, to: { cell: 'D5', dx: 0, dy: 0 } }, accent = { theme: 'accent1' as const, changes: [['lumMod', 0.5]] as const };
+  const shape: Drawing = { type: 'shape', id: '7', name: 'Box', geometry: { preset: 'rect' }, fill: { type: 'solid', color: accent }, effects: { glow: { radius: 5, color: accent } }, text: richText([paragraph([run('Hi', { color: accent })])]) };
+  const diagram: Drawing = { type: 'diagram', id: '8', parts: {}, shapes: [{ type: 'shape', id: '9', geometry: { preset: 'ellipse' }, frame: { x: 0, y: 0, width: 20, height: 20 } }] };
+  const file = await xls.write!(book(() => {}, { drawings: [{ anchor, drawing: shape }, { anchor, drawing: diagram }] })), [found, smart] = (await xls.read!(file)).sheets[0]!.drawings!;
+  expect(found!.drawing).toMatchObject({ name: 'Box', fill: shape.fill, effects: shape.effects, text: { blocks: [{ content: [{ text: 'Hi', props: { color: accent } }] }] } });
+  expect(smart!.drawing.type).toMatch(/diagram|group/);
+  expect(recordsOf(file).filter((type) => type === RECORD.Obj)).toHaveLength(3);
 });
 
 test('pictures in the header and behind the sheet', async () => {

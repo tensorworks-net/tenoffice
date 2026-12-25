@@ -8,7 +8,7 @@ import { fromOpenFormula } from '../formula/openformula.ts';
 
 // The table's name: 'file:///x.ods'#Sheet1
 export const EXTERNAL = /^'((?:[^']|'')*)'#\$?(.*)$/s;
-const IN_FORMULA = /'((?:[^']|'')*[/\\])\[((?:[^'\]]|'')+)\]((?:[^']|'')*)'!/g;
+const IN_FORMULA = /"[^"]*"|'((?:[^'[]|'')*)\[((?:[^'\]]|'')+)\]((?:[^']|'')*)'!|(?<![\w\]])\[([^\]'"]+)\]([^\]'"!,;()\s]*)!/g;
 
 export class Books {
   readonly #found = new Map<string, { readonly number: number; readonly sheets: { readonly name: string; readonly cells: Record<string, Scalar> }[] }>();
@@ -22,7 +22,9 @@ export class Books {
   // A formula of the file in our grammar.
   formula(source: string): string {
     const formula = fromOpenFormula(source.replaceAll('#ref!', '#REF!')); // so LibreOffice writes names that lead nowhere
-    return source.includes("'#") ? formula.replace(IN_FORMULA, (_, folder: string, name: string, rest: string) => {
+    return source.includes("'#") ? formula.replace(IN_FORMULA, (all, folder = '', quoted?: string, after?: string, plain?: string, rest = after ?? '') => {
+      const name = quoted ?? plain;
+      if (name === undefined) return all;
       const [sheet = '', last] = rest.replaceAll("''", "'").split(':');
       return prefixName({ book: String(this.#of((folder + name).replaceAll("''", "'")).number), ...(sheet && { sheet }), ...(last && { last }) });
     }) : formula;

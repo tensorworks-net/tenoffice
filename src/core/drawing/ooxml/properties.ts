@@ -1,8 +1,8 @@
 // What drawings are called and are allowed (*:cNvPr, *:cNvSpPr, p:nvPr and the like), wherever they stand. The elements
 // have the same local names in slides, sheets and charts, under other prefixes; Word leaves out the one around them.
 import type { Drawing, MediaPlayback, Placeholder } from '../model.ts';
-import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
-import { readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
+import { attribute, child, elements, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { keepXml, readTarget, relateMedia, relateUrl, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { extension, writeExtension } from './extra.ts';
 import { readLink, writeLink } from './link.ts';
 import { bool, defined, localName, number, words } from './values.ts';
@@ -109,7 +109,7 @@ export function readPlayback(element: XmlElement, context: ReadContext): MediaPl
   const file = [...elements(application)].find((node) => localName(node) in KINDS);
   if (!file) return undefined;
   const media = child(extension(application, PLAYED), 'p14:media');
-  const trim = child(media, 'p14:trim'), fade = child(media, 'p14:fade');
+  const trim = child(media, 'p14:trim'), fade = child(media, 'p14:fade'), more = child(media, 'p14:extLst');
   const own = readTarget(attribute(file, 'r:link') ?? attribute(file, 'r:embed'), context);
   const embedded = readTarget(attribute(media, 'r:embed') ?? attribute(media, 'r:link'), context);
   const bookmarks = [...elements(child(media, 'p14:bmkLst'))].map((mark) => ({ name: attribute(mark, 'name') ?? '', at: seconds(mark, 'time') ?? 0 }));
@@ -122,10 +122,11 @@ export function readPlayback(element: XmlElement, context: ReadContext): MediaPl
     fadeIn: seconds(fade, 'in'),
     fadeOut: seconds(fade, 'out'),
     bookmarks: bookmarks.length ? bookmarks : undefined,
+    extra: more && keepXml(more, context),
   });
 }
 
-function writePlayback({ kind, media, url, start, end, fadeIn, fadeOut, bookmarks }: MediaPlayback, context: WriteContext): XmlElement[] {
+function writePlayback({ kind, media, url, start, end, fadeIn, fadeOut, bookmarks, extra }: MediaPlayback, context: WriteContext): XmlElement[] {
   const embedded = relateMedia(media, context, 'media', MICROSOFT_MEDIA);
   const trim = start !== undefined || end !== undefined, fade = fadeIn !== undefined || fadeOut !== undefined;
   return [
@@ -133,7 +134,8 @@ function writePlayback({ kind, media, url, start, end, fadeIn, fadeOut, bookmark
     ...(embedded ? [xml('p:extLst', null, xml('p:ext', { uri: PLAYED }, xml('p14:media', { 'r:embed': embedded },
       trim && xml('p14:trim', { st: milliseconds(start), end: milliseconds(end) }),
       fade && xml('p14:fade', { in: milliseconds(fadeIn), out: milliseconds(fadeOut) }),
-      bookmarks && xml('p14:bmkLst', null, bookmarks.map(({ name, at }) => xml('p14:bmk', { name, time: milliseconds(at) }))))))] : []),
+      bookmarks && xml('p14:bmkLst', null, bookmarks.map(({ name, at }) => xml('p14:bmk', { name, time: milliseconds(at) }))),
+      extra && parseXml(restoreXml(extra, context)))))] : []),
   ];
 }
 

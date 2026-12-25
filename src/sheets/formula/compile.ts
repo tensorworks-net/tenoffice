@@ -9,9 +9,10 @@ import type { DefinedName, SheetTable } from '../model.ts';
 import type { Place, SheetPrefix } from '../refs.ts';
 import { type AreaNode, type BinaryOperator, type CallNode, chain, joinsPlaces, type Node, type TableNode } from './ast.ts';
 import { compare, orNothing, sameText, toNumber, toText } from './coerce.ts';
+import { isForeignFunction } from './functions/index.ts';
 import { type At, type Definition, dereference, fewestArguments, mostArguments, type Param, paramAt, type Scope, settle } from './signature.ts';
 import {
-  type Area, CALC, DIV0, intersect, isCell, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
+  type Area, CALC, contains, DIV0, intersect, isError, isTooMuch, Lambda, Matrix, NAME, NULL, NUM, REF, Reference, type Result, span, VALUE, type Value, zip,
 } from './values.ts';
 
 export type Run = (at: At) => Result;
@@ -22,6 +23,7 @@ export interface Program {
   readonly run: Run;
   readonly precedents: readonly Locate[];  // the places whose values may matter
   readonly volatile: boolean;
+  readonly foreign: boolean;               // it needs what is not here: functions in VBA, a database, another workbook
   readonly position: boolean;              // see `Definition.position`
   readonly functions: ReadonlySet<string>; // those it calls
 }
@@ -59,13 +61,15 @@ export function compile(node: Node, base: { readonly row: number; readonly colum
     if (!isTooMuch(problem)) throw problem;
     run = constant(NUM);
   }
-  return { run, precedents: compiler.precedents, volatile: compiler.volatile, position: compiler.position, functions: compiler.functions };
+  const { precedents, volatile, foreign, position, functions } = compiler;
+  return { run, precedents, volatile: volatile && !foreign, foreign, position: position && !foreign, functions };
 }
 
 class Compiler {
   readonly precedents: Locate[] = [];
   readonly functions = new Set<string>();
   volatile = false;
+  foreign = false;
   position = false;
   readonly #base: { readonly row: number; readonly column: number };
   readonly #sheet: number | undefined;
@@ -136,7 +140,10 @@ class Compiler {
     const from = this.#place(node.from), to = node.to && this.#place(node.to);
     const whole = node.whole;
     const sheets = this.#sheets(node.sheet);
-    if (sheets === null) return constant(REF);
+    if (sheets === null) {
+      this.foreign ||= node.sheet?.book !== undefined;
+      return constant(REF);
+    }
     const locate = (sheet: number, row: number, column: number): Area => {
       const first = from(sheet, row, column);
       if (!to) return first;
@@ -185,10 +192,14 @@ class Compiler {
     const sheet = prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
     const found = this.#context.findName(name, sheet, prefix?.book);
     if (!found) {
-      if (prefix) return constant(prefix.sheet !== undefined && sheet === undefined ? REF : NAME);
+      if (prefix) {
+        this.foreign ||= prefix.book !== undefined;
+        return constant(prefix.sheet !== undefined && sheet === undefined ? REF : NAME);
+      }
       if (this.#context.findTable(name)) return this.#table({ type: 'table', table: name, parts: [] });
       const definition = this.#context.findFunction(name);
       this.functions.add(name.toUpperCase());
+      this.foreign ||= isForeignFunction(name);
       return definition ? this.#functionItself(definition) : constant(NAME);
     }
     const { definition, node } = found;
@@ -221,6 +232,7 @@ class Compiler {
     this.precedents.push(...inner.precedents);
     for (const name of inner.functions) this.functions.add(name);
     this.volatile ||= inner.volatile;
+    this.foreign ||= inner.foreign;
     this.position ||= inner.position;
   }
 
@@ -332,7 +344,12 @@ class Compiler {
     }
     this.functions.add(name);
     const definition = this.#context.findFunction(name);
-    if (!definition) return this.#context.findName(name, this.#sheet) ? this.#apply(this.#name(name), node.args, array) : constant(NAME);
+    if (!definition && this.#context.findName(name, this.#sheet)) return this.#apply(this.#name(name), node.args, array);
+    this.foreign ||= isForeignFunction(name);
+    if (!definition) {
+      for (const arg of node.args) this.compile(arg, true); // to know what it uses
+      return constant(NAME);
+    }
     if (node.args.length < fewestArguments(definition) || node.args.length > mostArguments(definition)) return constant(VALUE);
     this.volatile ||= definition.volatile === true;
     this.position ||= definition.position === true;
@@ -413,14 +430,12 @@ function lookUp(scope: Scope | undefined, name: string): Result {
   return NAME;
 }
 
-// The value of a range that is in the formula's row or column.
+// The value of a range where it crosses the formula's row or column, or both if it has several of both.
 export function crossing(result: Reference, at: At): Value {
   const [area] = result.areas;
   if (!area || result.areas.length > 1) return VALUE;
-  if (isCell(area)) return at.book.read(area.sheet, area.top, area.left);
-  if (area.left === area.right && at.row >= area.top && at.row <= area.bottom) return at.book.read(area.sheet, at.row, area.left);
-  if (area.top === area.bottom && at.column >= area.left && at.column <= area.right) return at.book.read(area.sheet, area.top, at.column);
-  return VALUE;
+  const row = area.top === area.bottom ? area.top : at.row, column = area.left === area.right ? area.left : at.column;
+  return contains(area, area.sheet, row, column) ? at.book.read(area.sheet, row, column) : VALUE;
 }
 
 const ARITHMETIC: Partial<Record<BinaryOperator, (a: number, b: number) => Value>> = {

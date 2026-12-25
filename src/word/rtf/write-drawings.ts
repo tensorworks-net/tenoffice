@@ -63,7 +63,7 @@ export class DrawingWriter {
     const own = { ...props, ...(fFilled && { fFilled }), ...(fLine && { fLine }) };
     out.add('{\\*\\shppict');
     this.#picture(medium, out, frame, image.crop, () => {
-      if (!Object.keys(own).length && !frame.flipH && !frame.flipV) return;
+      if (!Object.keys(own).length && !frame.flipH && !frame.flipV && !drawing.link) return;
       out.add(`{\\*\\picprop\\shplid${this.#next++}`);
       this.#write({ shapeType: 75, ...flips(frame), ...own }, drawing.link, out);
       out.add('}');

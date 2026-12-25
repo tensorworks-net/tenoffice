@@ -14,7 +14,8 @@ import { acceptRevisions, rejectRevisions, revisionsAt, revisionsIn } from './re
 import { shown } from './testing.ts';
 import { tracked } from './track.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 8), TIME = 30_000 + 200 * RUNS;
+// FUZZ says how many, SEED where to begin: that of a failure, with FUZZ=1, is only that one again.
+const RUNS = Number(process.env['FUZZ'] ?? 8), FIRST = Number(process.env['SEED'] ?? 1), TIME = 30_000 + 200 * RUNS;
 type Editing = Editor<WordDocument, TextSelection>;
 
 const HOME: TextSelection = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
@@ -43,7 +44,7 @@ function step(editor: Editing, roll: Dice, seed: number, at: number): { readonly
 }
 
 test(`${RUNS} random sessions leave a document`, () => {
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed), editor = start(pick(roll, STARTS)()), before = editor.document;
     expect(problems(before)).toEqual([]);
     for (let at = 0; at < 30; at++) {
@@ -61,12 +62,15 @@ test(`${RUNS} random sessions leave a document`, () => {
   }
 }, TIME);
 
-// That a bookmark goes with its text cannot be recorded: it is left with nothing in it.
-const withoutEmpty = (document: WordDocument): string => shown(document).replace(/(^|\n)<bookmarkStart><bookmarkEnd>\n/g, '$1').replaceAll('<bookmarkStart><bookmarkEnd>', '');
+// That a bookmark goes with its text cannot be recorded: it is left with nothing in it, perhaps in a paragraph of its own.
+const isSame = (accepted: WordDocument, meant: WordDocument): boolean => {
+  const EMPTY = '<bookmarkStart><bookmarkEnd>', forms = (document: WordDocument): string[] => [shown(document).replaceAll(EMPTY, ''), shown(document).replaceAll(`${EMPTY}\n`, '').replaceAll(EMPTY, '')];
+  return forms(accepted).some((form) => forms(meant).includes(form));
+};
 
 test(`${RUNS} random changes, tracked`, () => {
   const who = { author: 'A', date: '2024-01-01T00:00:00Z' };
-  for (let seed = 1; seed <= RUNS * 5; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS * 5; seed++) {
     const roll = dice(seed), document = pick(roll, STARTS)(), editor = start(document);
     editor.apply([], { selection: COMMANDS['anywhere']!(document, editor.selection!, roll).selection });
     const { label, edit } = step(editor, roll, seed, 0);
@@ -78,14 +82,15 @@ test(`${RUNS} random changes, tracked`, () => {
     expect(problems(after), `${label}, tracked: ${JSON.stringify(shown(after))}`).toEqual([]);
     expect(isThere(after, recorded.selection), `${label}, tracked: caret at ${told(recorded.selection)} of ${JSON.stringify(shown(after))}`).toBe(true);
     const accepted = applyAll(after, acceptRevisions(after, recorded.selection).ops), rejected = applyAll(after, rejectRevisions(after, recorded.selection).ops);
-    expect(withoutEmpty(accepted), `${label}, accepted`).toBe(withoutEmpty(applyAll(document, edit.ops)));
+    const meant = applyAll(document, edit.ops);
+    if (!isSame(accepted, meant)) expect(shown(accepted), `${label}, accepted`).toBe(shown(meant));
     expect(problems(accepted), `${label}, accepted`).toEqual([]);
     expect(problems(rejected), `${label}, rejected`).toEqual([]);
   }
 }, TIME);
 
 test(`${RUNS} random sessions, tracked by two people`, () => {
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed), editor = start(pick(roll, STARTS)());
     for (let at = 0; at < 20; at++) {
       const { label, edit } = step(editor, roll, seed, at), { document } = editor, selection = editor.selection!, choice = roll(12);
@@ -106,7 +111,7 @@ test(`${RUNS} random sessions, tracked by two people`, () => {
 }, TIME);
 
 test(`${RUNS} times two people at once`, () => {
-  for (let seed = 1; seed <= RUNS; seed++) {
+  for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed), document = pick(roll, STARTS)(), editors = [start(document, 1), start(document, 2)] as const;
     for (let round = 0; round < 4; round++) {
       for (const editor of editors) for (let at = 0; at < 1 + roll(5); at++) {

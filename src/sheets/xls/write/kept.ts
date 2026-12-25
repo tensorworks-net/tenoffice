@@ -3,7 +3,7 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { readCfb, type CfbSource } from '../../../core/package/cfb.ts';
 import type { Workbook } from '../../model.ts';
 import { FORMAT, partName, renumberFormats, STORAGES, type Group } from '../kept.ts';
-import type { RecordWriter } from '../records.ts';
+import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const PROJECT = '_VBA_PROJECT_CUR';
 export const MACROS = STORAGES[PROJECT];

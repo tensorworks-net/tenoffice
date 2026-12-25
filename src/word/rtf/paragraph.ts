@@ -176,7 +176,7 @@ const CODECS: readonly Codec<RawParagraph>[] = [
   pair('suppressLineNumbers', 'noline'),
   { words: { hyphpar: (props, value) => { props.suppressHyphens = value === 0; } }, write: ({ suppressHyphens }) => (suppressHyphens === undefined ? '' : `\\hyphpar${suppressHyphens ? 0 : 1}`) },
   { words: { outlinelevel: (props, value = OUTLINE_NONE) => { props.outlineLevel = value; }, level: (props, value) => { if (value) props.outlineLevel ??= Math.min(OUTLINE_NONE, value - 1); } },
-    write: ({ outlineLevel }) => (outlineLevel === undefined || outlineLevel >= OUTLINE_NONE ? '' : `\\outlinelevel${outlineLevel}`) },
+    write: ({ outlineLevel }) => (outlineLevel === undefined ? '' : `\\outlinelevel${outlineLevel}`) },
   oneOf<RawParagraph, 'verticalAlign'>('verticalAlign', { faauto: 'auto', fahang: 'top', facenter: 'center', faroman: 'baseline', favar: 'bottom', fafixed: 'bottom' }),
   pair('snapToGrid', undefined, 'nosnaplinegrid'),
   pair('adjustRightIndent', 'adjustright'),

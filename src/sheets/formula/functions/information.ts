@@ -4,8 +4,8 @@ import { toNumber } from '../coerce.ts';
 import { formatAt } from '../../format.ts';
 import type { CellFormat } from '../../model.ts';
 import { cellName } from '../../refs.ts';
-import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadic, variadicAt, toolPak } from '../signature.ts';
-import { BLOCKED, errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
+import { any, type At, dereference, type Functions, fn, fnAt, integer, number, omittable, optional, raw, reference, text, variadicAt, toolPak } from '../signature.ts';
+import { errorNumber, isError, Lambda, Matrix, NA, NAME, REF, Reference, type Result, VALUE, type Value } from '../values.ts';
 import { pivotData, pivotDataByText } from './pivot.ts';
 
 const is = (test: (value: Value) => boolean) => fn([any], test);
@@ -17,7 +17,6 @@ const parity = (odd: boolean) => fn([any], (value) => {
 const LIBREOFFICE_ERRORS: Readonly<Record<string, number>> = {
   '#NUM!': 503, '#VALUE!': 519, '#NULL!': 521, '#CIRCULAR!': 522, '#REF!': 524, '#NAME?': 525, '#DIV/0!': 532, '#N/A': 32767,
 };
-const unavailable = (value: Value) => variadic([], raw, () => value);
 
 const first = (result: Reference | undefined, at: At) => result?.areas[0] ?? { sheet: at.sheet, top: at.row, left: at.column, bottom: at.row, right: at.column };
 
@@ -148,28 +147,6 @@ export const functions: Functions = {
   HYPERLINK: fn([text, omittable(any)], (link, shown = link) => shown),
   GETPIVOTDATA: pivotFunction,
   EUROCONVERT: fn([number, text, text, optional(any), optional(integer)], euroConvert),
-
-  CUBEKPIMEMBER: unavailable(NA),
-  CUBEMEMBER: unavailable(NA),
-  CUBEMEMBERPROPERTY: unavailable(NA),
-  CUBERANKEDMEMBER: unavailable(NA),
-  CUBESET: unavailable(NA),
-  CUBESETCOUNT: unavailable(NA),
-  CUBEVALUE: unavailable(NA),
-  RTD: unavailable(NA),
-  DDE: unavailable(NA),
-  WEBSERVICE: unavailable(BLOCKED),
-  FILTERXML: unavailable(BLOCKED),
-  STOCKHISTORY: unavailable(BLOCKED),
-  IMAGE: unavailable(BLOCKED),
-  TRANSLATE: unavailable(BLOCKED),
-  DETECTLANGUAGE: unavailable(BLOCKED),
-  COPILOT: unavailable(BLOCKED),
-  IMPORTTEXT: unavailable(BLOCKED),
-  IMPORTCSV: unavailable(BLOCKED),
-  'SQL.REQUEST': unavailable(NA),
-  CALL: unavailable(BLOCKED),
-  'REGISTER.ID': unavailable(BLOCKED),
 
   ...toolPak({
     ISEVEN: parity(false),

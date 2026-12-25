@@ -36,11 +36,22 @@ const sizeOf = (shape: Drawing): number | undefined => (shape.type === 'shape' ?
 const round = (value: number): number => Math.round(value * 10) / 10;
 const told = ({ frame: { x = 0, y = 0, width = 0, height = 0, rotation = 0 } = { x: 0, y: 0, width: 0, height: 0 } }: Drawing, size?: number): string => `[${[x, y, width, height].map(round).join(' ')}]${rotation ? ` ${round(rotation)}°` : ''}${size ? ` ${size} pt` : ''}`;
 
+function show({ name, algorithm, x, y, width, height, scaleX, scaleY, values, children }: Box, depth: number): void {
+  const said = [...values].map(([type, value]) => `${type}=${round(value)}`).join(' ');
+  console.log(`${'  '.repeat(depth)}${name} ${algorithm} [${[x, y, width, height].map(round).join(' ')}] ×${round(scaleX * 100)} ${round(scaleY * 100)}  ${said}`);
+  for (const one of children) show(one, depth + 1);
+}
+
 for (const { path, format } of documents) {
   try {
     const presentation = await formats[format as keyof typeof formats].read!(new Uint8Array(readFileSync(join(LAB, 'corpus', path))));
     for (const slide of presentation.slides) for (const diagram of diagrams(slide.shapes)) {
       const { shapes, parts, frame } = diagram;
+      if (showsBoxes && frame) {
+        const surroundings = environmentFor(sheetOf(presentation, slide), environment), source = diagramSource(diagram, presentation.media);
+        const placed = source && placeBoxes(source, frame.width, frame.height, surroundings);
+        if (placed) show(placed.root, 1);
+      }
       if (!frame || !shapes?.length || !parts.layout || !parts.drawing) { without++; continue; }
       const part = (id: string | undefined): XmlElement => parseXml(presentation.media[id ?? '']!.data);
       const name = (part(parts.layout).attributes['uniqueId'] ?? '').replace(/.*\//, '');
@@ -52,14 +63,6 @@ for (const { path, format } of documents) {
       results.set(name, result);
       result.count++;
       if (showsShapes) console.log(`${name}  ${path}  ${round(frame.width)} × ${round(frame.height)}`);
-      if (showsBoxes) {
-        const show = (box: Box, depth: number): void => {
-          console.log(`${'  '.repeat(depth)}${box.name} ${box.algorithm} [${[box.x, box.y, box.width, box.height].map(round).join(' ')}] ×${round(box.scaleX * 100)} ${round(box.scaleY * 100)}  ${[...box.values].map(([type, value]) => `${type}=${round(value)}`).join(' ')}`);
-          for (const one of box.children) show(one, depth + 1);
-        };
-        const placed = placeBoxes(diagramSource(diagram, presentation.media)!, frame.width, frame.height, environmentFor(sheetOf(presentation, slide), environment));
-        if (placed) show(placed.root, 1);
-      }
       const near = Math.max(frame.width, frame.height) / 100;
       let right = 0;
       shapes.forEach((shape, i) => {

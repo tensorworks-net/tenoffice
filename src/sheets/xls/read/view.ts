@@ -3,9 +3,9 @@ import { xml } from '../../../core/package/xml.ts';
 import type { Sheet, SheetView } from '../../model.ts';
 import { cellName, rangesName } from '../../refs.ts';
 import { keepText } from '../../xlsx/extra.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { indexedColor, readLongColor } from '../look.ts';
-import { RECORD } from '../records.ts';
+import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 
 export type Draft<T> = { -readonly [K in keyof T]?: T[K] };

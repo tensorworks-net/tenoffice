@@ -3,7 +3,7 @@ import type { Warning } from '../../core/document/document.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Validation } from '../model.ts';
 import { COMPARISONS } from './conditions.ts';
-import { escape, flag, plain, readFields, text, unless, words, unescape, writeFields, type Fields } from './fields.ts';
+import { flag, plain, readFields, text, textElement, unescape, unless, words, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
 export const VALIDATIONS = '{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}';
@@ -48,8 +48,8 @@ export function writeValidations(validations: readonly Validation[] = [], warn: 
     return { ...box, ...(title && { title: title.slice(0, TITLE) }), ...(message && { message: message.slice(0, MESSAGE) }) };
   };
   return xml('x:dataValidations', { count: validations.length }, validations.map((validation) => {
-    const { ranges, formulas, error, prompt, type } = validation, [first, second] = formulas.map((formula) => escape(writeFormula(formula)));
+    const { ranges, formulas, error, prompt, type } = validation, [first, second] = formulas.map((formula) => writeFormula(formula));
     return xml('x:dataValidation', { ...writeFields(validation, RULE), ...(type === 'any' && { type: undefined }), ...(error && writeFields(cut(error, validation), ERROR)), ...(prompt && writeFields(cut(prompt, validation), PROMPT)), sqref: ranges },
-      first !== undefined && xml('x:formula1', null, first), second !== undefined && xml('x:formula2', null, second));
+      first !== undefined && textElement('x:formula1', first), second !== undefined && textElement('x:formula2', second));
   }));
 }

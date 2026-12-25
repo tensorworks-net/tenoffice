@@ -18,7 +18,10 @@ export interface BoxText {
 }
 
 export function readBoxText({ texts, point }: Box, context: ReadContext): BoxText | undefined {
-  const said = texts.map((one) => ({ one, element: child(one.element, 'dgm:t') })).flatMap(({ one, element }) => (element ? [{ one, ...readText(element, context) }] : []));
+  const said = texts.flatMap((one) => {
+    const element = child(one.element, 'dgm:t');
+    return element ? [{ one, ...readText(element, context) }] : [];
+  });
   if (!said.some(({ text }) => text.blocks.some((block) => isParagraph(block) && block.content.length))) return undefined;
   const top = Math.min(...said.map(({ one }) => depthOf(one))), own = said.some(({ one }) => one === point || !isBelow(one, point));
   const paragraphs = said.flatMap(({ one, text }) => text.blocks.filter(isParagraph).map((paragraph) => ({ paragraph, level: depthOf(one) - top + (own ? 0 : 1) })));
@@ -41,7 +44,7 @@ export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: st
 }
 
 const SECONDARY = 0.78;                    // of the primary size, where the definition says nothing
-export const isOnlyBelow = ({ paragraphs }: BoxText): boolean => paragraphs.every(({ level }) => level > 0);
+const isOnlyBelow = ({ paragraphs }: BoxText): boolean => paragraphs.every(({ level }) => level > 0);
 export function sizesOf({ values }: Box, text: BoxText): Sizes {
   const secondary = values.get('secFontSz');
   const primary = Math.round((isOnlyBelow(text) ? secondary : undefined) ?? values.get('primFontSz') ?? secondary ?? 65);
@@ -51,7 +54,8 @@ export function sizesOf({ values }: Box, text: BoxText): Sizes {
 // Bullets hang by 4.5 points for each of these sizes that the text has reached.
 const HANGS = [0, 12, 16, 20, 28];
 const hang = (size: number): number => 4.5 * HANGS.filter((from) => size >= from).length;
-const isBulleted = ({ parameters: { stBulletLvl } }: Box, { nested }: BoxText, level: number): boolean => level > 0 && level + (nested ? 1 : 0) >= (Number(stBulletLvl) || 2);
+const isBulleted = ({ parameters: { stBulletLvl } }: Box, { nested }: BoxText, level: number): boolean =>
+  level > 0 && level + (nested ? 1 : 0) >= (Number(stBulletLvl) || 2);
 const sizeAt = (level: number, { primary, secondary }: Sizes): number => (level > 0 ? secondary : primary);
 
 const MARGIN = 0.56;                       // of the primary size, where the definition says nothing
@@ -60,22 +64,25 @@ const ALIGN: Readonly<Record<string, ParagraphProps['align']>> = { l: 'start', c
 const ANCHOR: Readonly<Record<string, TextBody['anchor']>> = { t: 'top', mid: 'center', b: 'bottom' };
 
 export function layOutText(box: Box, text: BoxText, sizes: Sizes): { readonly text: RichText; readonly body: TextBody } {
-  const { parameters: { parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh, lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' }, values } = box;
+  const { parTxLTRAlign = 'ctr', shpTxLTRAlignCh = 'l', txAnchorVert = 'mid', txAnchorVertCh = 't', txAnchorHorz, txAnchorHorzCh } = box.parameters;
+  const { lnSpPar = '90', lnSpCh = '90', lnSpAfParP = '35', lnSpAfChP = '15' } = box.parameters;
   const below = text.paragraphs.some(({ level }) => level > 0);
   const blocks = text.paragraphs.map(({ paragraph, level }): Paragraph => {
     const size = sizeAt(level, sizes), bullet = isBulleted(box, text, level), by = hang(size);
     const props: ParagraphProps = {
       align: ALIGN[below ? shpTxLTRAlignCh : parTxLTRAlign] ?? 'start',
       indentStart: bullet ? level * by : 0, indentFirst: bullet ? -by : 0, bullet: bullet ? { type: 'character', text: '•' } : { type: 'none' },
-      lineSpacing: { multiple: (Number(level > 0 ? lnSpCh : lnSpPar) || 90) / 100 }, spaceBefore: 0, spaceAfter: { lines: (Number(level > 0 ? lnSpAfChP : lnSpAfParP) || 0) / 100 },
+      lineSpacing: { multiple: (Number(level > 0 ? lnSpCh : lnSpPar) || 90) / 100 },
+      spaceBefore: 0, spaceAfter: { lines: (Number(level > 0 ? lnSpAfChP : lnSpAfParP) || 0) / 100 },
       ...paragraph.props,
     };
     const sized = <T extends { readonly size?: number } | undefined>(character: T) => (character?.size ? character : { ...character, size });
     return { ...paragraph, props, content: paragraph.content.map((inline) => ({ ...inline, props: sized(inline.props) })), mark: sized(paragraph.mark) };
   });
-  const margin = (name: string): number => values.get(name) ?? sizes.primary * MARGIN, middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
+  const margin = (name: string): number => box.values.get(name) ?? sizes.primary * MARGIN, middle = (below ? txAnchorHorzCh : txAnchorHorz) === 'ctr';
   const [insetLeft, insetTop, insetRight, insetBottom] = [margin('lMarg'), margin('tMarg'), margin('rMarg'), margin('bMarg')];
-  return { text: { blocks }, body: { insetLeft, insetTop, insetRight, insetBottom, anchor: ANCHOR[below ? txAnchorVertCh : txAnchorVert] ?? 'center', ...(middle && { anchorCenter: true }), ...text.body } };
+  const anchor = ANCHOR[below ? txAnchorVertCh : txAnchorVert] ?? 'center';
+  return { text: { blocks }, body: { insetLeft, insetTop, insetRight, insetBottom, anchor, ...(middle && { anchorCenter: true }), ...text.body } };
 }
 
 // ---- measuring ----
@@ -102,7 +109,8 @@ export function longestWords(shape: Shape, { paragraphs }: BoxText, environment:
   if (!words.length) return [];
   const all = (shape.text?.blocks ?? []).filter(isParagraph), blocks = words.map(({ index, at, text }): Paragraph =>
     ({ ...all[index]!, props: { ...all[index]!.props, indentFirst: 0, indentStart: 0, bullet: { type: 'none' } }, content: [{ ...all[index]!.content[at]!, text }] }));
-  const layout = textLayout({ ...shape, text: { blocks }, body: { ...shape.body, wrap: false } }, environment, { x: 0, y: 0, width: TALL, height: TALL }), longest = new Map<string, Word>();
+  const loose: Shape = { ...shape, text: { blocks }, body: { ...shape.body, wrap: false } }, layout = textLayout(loose, environment, { x: 0, y: 0, width: TALL, height: TALL });
+  const longest = new Map<string, Word>();
   for (const { index, lines } of layout?.block.parts ?? []) {
     const { level, fixed } = words[index]!, width = Math.max(...lines.map((line) => line.width)), key = `${level} ${fixed}`;
     if (width > (longest.get(key)?.width ?? 0)) longest.set(key, { level, width, fixed });

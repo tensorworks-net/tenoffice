@@ -4,7 +4,14 @@ import { copy } from './clip.ts';
 import { clipHtml, clipText, pasteHtml, pasteText } from './exchange.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
-const book = { ...createWorkbook(), sheets: [sheet('S', { A1: { value: 0.5, format: { number: '0%', font: { bold: true } } }, B1: 'a\tb', A2: { value: 7, formula: '3+4' }, B2: 'x' }, { merges: ['A3:B3'] })] };
+const book = {
+  ...createWorkbook(),
+  sheets: [sheet(
+    'S',
+    { A1: { value: 0.5, format: { number: '0%', font: { bold: true } } }, B1: 'a\tb', A2: { value: 7, formula: '3+4' }, B2: 'x' },
+    { merges: ['A3:B3'] },
+  )],
+};
 
 describe('to other applications', () => {
   test('text shows what cells show', () => {
@@ -34,7 +41,9 @@ describe('from other applications', () => {
   });
   test('it goes in as often as it fits, and keeps formats', () => {
     const edit = pasteText(book, at('A1:B2'), '3\n');
-    expect(cellsOf(after(book, edit).sheets[0]!)).toEqual({ A1: { value: 0.03, format: { number: '0%', font: { bold: true } } }, B1: 3, A2: 3, B2: 3 });
+    expect(cellsOf(after(book, edit).sheets[0]!)).toEqual({
+      A1: { value: 0.03, format: { number: '0%', font: { bold: true } } }, B1: 3, A2: 3, B2: 3,
+    });
     expect(pasteText(book, at('D1'), 'a\tb\nc').selection.ranges).toBe('D1:E2');
   });
   test('formulas of a page stay out', () => {

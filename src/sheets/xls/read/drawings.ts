@@ -8,26 +8,26 @@ import type { Drawing, Shape, TextBody } from '../../../core/drawing/model.ts';
 import { allShapes, ArtPictures, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readDrawings, readShapes, type ArtProps, type ArtShape, type Box } from '../../../core/ole/art/index.ts';
 import { concat } from '../../../core/ole/records.ts';
 import { findStorage, type CfbStorage } from '../../../core/package/cfb.ts';
-import { isParagraph, run, type Inline, type RichText } from '../../../core/text/text.ts';
+import type { CharacterProps } from '../../../core/text/properties.ts';
+import { isParagraph, plainText, type RichText } from '../../../core/text/text.ts';
 import type { CellComment, SheetAnchor, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
-import { Reader } from '../../biff/bytes.ts';
+import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readEmbedded } from '../embedded.ts';
 import { readHyperlink } from '../hyperlink.ts';
-import { CHART, isBof, RECORD, type Records } from '../records.ts';
-import { readCharacters, readRuns } from '../text.ts';
+import { CHART, isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
+import { readCharacters, readRuns, textWithFonts } from '../../../core/ole/biff/text.ts';
 import { attempt, type Context } from './context.ts';
 import type { SheetAxes } from './axes.ts';
 import { KIND, readObject, readObjectFormula, type ReadFormula, type SheetObject } from './objects.ts';
-import { runProps, type FontList } from './strings.ts';
 
 // What the drawings of all sheets need.
 export interface DrawingNeeds {
   readonly pictures: ArtPictures;
   readonly defaults: ArtProps;
   readonly palette: readonly string[] | undefined;
-  readonly font: FontList;
+  readonly font: (index: number) => CharacterProps;
   readonly storage: CfbStorage | undefined;
   readonly code: (id: number) => string | undefined;           // of a number format
 }
@@ -115,7 +115,7 @@ export class DrawingReader {
       found.push(...readRuns(runs, 1));
       runs.skip(4);
     }
-    this.#texts.set(at, { text: text ? textWithFonts(text, found, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined, body: bodyOf(flags, turn), ...(formula && { formula }) });
+    this.#texts.set(at, { text: text ? alignedText(text, found, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined, body: bodyOf(flags, turn), ...(formula && { formula }) });
   }
 
   // `axes` has the places of rows and columns, once all of them are known.
@@ -156,11 +156,11 @@ export class DrawingReader {
       const { pictures, defaults, palette } = this.#needs;
       const drawings = readDrawings(art, {
         pictures, defaults, scheme: artColor(palette), box: (shape) => places.get(shape)?.box,
-        finish: (drawing, shape) => {
+        finish: (drawing, shape, known) => {
           const object = objectOf(shape);
           if (object?.isAuxiliary || object?.kind === KIND.note) return undefined;
           shapes.set(drawing.id, shape);
-          return withLink(this.#complete(drawing, shape, object), shape);
+          return withLink(this.#complete(drawing, shape, object, known), shape);
         },
       });
       return drawings.flatMap((drawing) => {
@@ -170,7 +170,8 @@ export class DrawingReader {
     }) ?? [];
   }
 
-  #complete(drawing: Drawing, shape: ArtShape, object: SheetObject | undefined): Drawing {
+  // `known`: what the DrawingML beside it says, which knows more of the text than the records do.
+  #complete(drawing: Drawing, shape: ArtShape, object: SheetObject | undefined, known: Drawing | undefined): Drawing {
     const { frame, id, name, title, description, hidden } = drawing;
     const common = { id, ...(name && { name }), ...(title && { title }), ...(description && { description }), ...(hidden && { hidden }), ...(frame && { frame }) };
     const chart = this.#charts.get(endOf(shape, CLIENT_DATA));
@@ -180,7 +181,9 @@ export class DrawingReader {
       if (data || (link && program)) return { type: 'object', ...common, ...(program && { program }), ...(data && { data }), ...(icon && { icon }), image };
     }
     const text = this.#texts.get(endOf(shape, CLIENT_TEXT));
-    return text?.text && drawing.type === 'shape' ? withText(drawing, text) : drawing;
+    if (!text?.text || drawing.type !== 'shape') return drawing;
+    const isKnown = known?.type === 'shape' && known.text && plainText(known.text) === plainText(text.text);
+    return isKnown ? { ...drawing, ...(text.formula && { formula: text.formula }) } : withText(drawing, text);
   }
 
   // What is embedded has a storage of its own, named by a number.
@@ -235,10 +238,7 @@ export function bodyOf(flags: number, turn: number): TextBody {
   return { ...(anchor && { anchor }), ...(direction && { direction }) };
 }
 
-export function textWithFonts(text: string, runs: readonly (readonly [at: number, font: number])[], font: FontList, align?: (typeof HORIZONTAL)[number]): RichText {
-  const parts: Inline[] = [], first = runs[0]?.[0] ?? text.length;
-  if (first > 0) parts.push(run(text.slice(0, first)));
-  runs.forEach(([at, index], i) => { const part = text.slice(at, runs[i + 1]?.[0]); if (part) parts.push(run(part, runProps(font(index)))); });
-  const rich = richOf(parts);
+export function alignedText(text: string, runs: readonly (readonly [at: number, font: number])[], font: DrawingNeeds['font'], align?: (typeof HORIZONTAL)[number]): RichText {
+  const rich = textWithFonts(text, runs, font);
   return align && align !== 'left' ? { blocks: rich.blocks.map((block) => (isParagraph(block) ? { ...block, props: { ...block.props, align } } : block)) } : rich;
 }

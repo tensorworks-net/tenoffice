@@ -8,25 +8,30 @@ import { readScene, readStyle } from '../ooxml/look.ts';
 
 export interface Looks {
   // For the box with this label that is the index-th of `count`.
-  of(label: string, index: number, count: number): Pick<ShapeLook, 'style' | 'scene3d'>;
+  of(label: string, index: number, count: number): Pick<ShapeLook, 'style' | 'line' | 'scene3d'>;
 }
 
 const OTHERWISE = 'node1';                 // the label of what has none, or one that the parts do not know
 
 export function readLooks(colors: XmlElement | undefined, styles: XmlElement | undefined, context: ColorContext | undefined): Looks {
-  const byName = (element: XmlElement | undefined): Map<string, XmlElement> => new Map([...elements(element, 'dgm:styleLbl')].map((one) => [one.attributes['name'] ?? '', one]));
+  const byName = (element: XmlElement | undefined): Map<string, XmlElement> =>
+    new Map([...elements(element, 'dgm:styleLbl')].map((one) => [one.attributes['name'] ?? '', one]));
   const colorsOf = byName(colors), stylesOf = byName(styles);
   return {
     of(label, index, count) {
       const own = colorsOf.get(label) ?? colorsOf.get(OTHERWISE), look = stylesOf.get(label) ?? stylesOf.get(OTHERWISE);
       const pick = (name: string): Color | undefined => colorAt(child(own, name), index, count, context);
-      const { line, fill, effect, font } = readStyle(child(look, 'dgm:style')) ?? {}, scene3d = [readScene(child(look, 'dgm:scene3d') && look), readScene(look)].find(Boolean);
+      const { line, fill, effect, font } = readStyle(child(look, 'dgm:style')) ?? {}, scene3d = readScene(look);
       const colored = <T extends object>(reference: T | undefined, color: Color | undefined): T | undefined => (reference && color ? { ...reference, color } : reference);
       const style: ShapeStyle = {
-        line: colored(line, pick('dgm:linClrLst')) ?? { index: 0 }, fill: colored(fill, pick('dgm:fillClrLst')) ?? { index: 0 }, effect: colored(effect, pick('dgm:effectClrLst')) ?? { index: 0 },
+        line: colored(line, pick('dgm:linClrLst')) ?? { index: 0 }, fill: colored(fill, pick('dgm:fillClrLst')) ?? { index: 0 },
+        effect: colored(effect, pick('dgm:effectClrLst')) ?? { index: 0 },
         font: colored(font, pick('dgm:txFillClrLst')) ?? { role: 'minor' },
       };
-      return { style, ...(scene3d && { scene3d }) };
+      // A line has just the color of the list, without what the theme's line would make of it, as the drawings show that
+      // PowerPoint keeps of its diagrams. Fills change it as the theme says.
+      const lineColor = line?.index ? pick('dgm:linClrLst') : undefined;
+      return { style, ...(lineColor && { line: { fill: { type: 'solid', color: lineColor } } }), ...(scene3d && { scene3d }) };
     },
   };
 }
@@ -37,7 +42,8 @@ function colorAt(list: XmlElement | undefined, index: number, count: number, con
   if (length < 2) return colors[0];
   if (method === 'repeat') return colors[index % length];
   // From the first to the last over all boxes; `cycle` goes there and back again.
-  const there = method === 'cycle' ? 1 - Math.abs(1 - (2 * index) / Math.max(1, count)) : index / Math.max(1, count - 1), at = Math.min(1, there) * (length - 1), before = Math.min(length - 2, Math.floor(at));
+  const there = method === 'cycle' ? 1 - Math.abs(1 - (2 * index) / Math.max(1, count)) : index / Math.max(1, count - 1);
+  const at = Math.min(1, there) * (length - 1), before = Math.min(length - 2, Math.floor(at));
   const from = colors[before]!, to = colors[before + 1]!, part = at - before;
   if (part < 1e-6) return from;
   if (part > 1 - 1e-6) return to;

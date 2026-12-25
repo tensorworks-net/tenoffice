@@ -2,8 +2,8 @@
 // and of places, and the values that were there.
 import { child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import { cellName, parseArea, parseCell, prefixName, sameName } from '../refs.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
-import { cellError, errorCode } from '../biff/values.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
+import { cellError, errorCode } from '../../core/ole/biff/values.ts';
 import { escape, isYes, unescape } from '../xlsx/fields.ts';
 import { add, readNullable, readText, writeNullable, writeText, type Building } from './fields.ts';
 import { RECORD, type Records, type RecordWriter } from './records.ts';

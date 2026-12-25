@@ -1,5 +1,5 @@
 // Reads documents, writes them as .doc and reads that again: `./dev node test/doc-write.corpus.ts [part of a path]
-// [--format docx] [--out <dir>] [--every <n>] [--show]`. Says how many came back the same and where the others first differ.
+// [--format docx] [--out <dir>] [--every <n>] [--examples <n>] [--show]`. Says how many came back the same and where the others first differ.
 // With --out the written files are kept, for LibreOffice to look at.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,8 +12,8 @@ import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { outline } from './word-outline.ts';
 
-const { values: { out, every = '1', format: wantedFormat = 'doc', show }, positionals: [wanted = ''] } = parseArgs({
-  allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' }, format: { type: 'string' }, show: { type: 'boolean' } },
+const { values: { out, every = '1', format: wantedFormat = 'doc', examples = '4', show }, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true, options: { out: { type: 'string' }, every: { type: 'string' }, format: { type: 'string' }, examples: { type: 'string' }, show: { type: 'boolean' } },
 });
 const documents = (await corpus()).filter(({ format, path, copies = [] }) => (format === wantedFormat || (wantedFormat === 'doc' && format === 'dot')) && [path, ...copies].some((name) => name.includes(wanted)))
   .filter((_, index) => index % Number(every) === 0);
@@ -23,7 +23,7 @@ const counts = { files: 0, same: 0, sameText: 0, different: 0, refused: 0, crash
 const problems = new Map<string, { count: number; example: string }>();
 const note = (problem: string, example: string): void => {
   const known = problems.get(problem);
-  if (known) { known.count++; if (known.count <= 4) known.example += `\n    ${example}`; }
+  if (known) { known.count++; if (known.count <= Number(examples)) known.example += `\n    ${example}`; }
   else problems.set(problem, { count: 1, example });
 };
 // The first lines that differ.
@@ -46,14 +46,14 @@ for (const { path, sha256, password } of documents) {
     const written = await doc.write!(first);
     if (out) writeFileSync(join(out, `${sha256.slice(0, 12)}.doc`), written);
     const second = await doc.read!(written, { onWarning: ({ message }) => note(`written: ${message.replace(/\d+/g, '#')}`, path) });
-    const before = numbered(outline(first)), after = withoutNew(numbered(outline(second)), before), sameText = outline(first, { props: false }) === outline(second, { props: false });
+    const before = numbered(outline(first)), after = withoutNew(numbered(outline(second)), before), words = [first, second].map((document) => outline(document, { props: false, newer: wantedFormat === 'doc' })) as [string, string], sameText = words[0] === words[1];
     if (show) console.log(`==== ${path}\n---- before\n${before}\n---- after\n${after}`);
     if (sameText) counts.sameText++;
     if (before === after) counts.same++;
     else {
       counts.different++;
       if (sameText) note(`differs: ${difference(before, after).replace(/\d+(\.\d+)?/g, '#').slice(0, 90)}`, `${path}\n      ${difference(before, after)}`);
-      else note('differs in the text', `${path}\n      ${difference(outline(first, { props: false }), outline(second, { props: false }))}`);
+      else note('differs in the text', `${path}\n      ${difference(...words)}`);
     }
   } catch (error) {
     if (error instanceof DocumentError) counts.refused++;

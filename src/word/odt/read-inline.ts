@@ -9,7 +9,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, paragraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { boolean, defined } from '../../core/odf/values.ts';
 import type { BookmarkEnd, BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, Note, Ruby } from '../model.ts';
-import { readAnchor } from './anchors.ts';
+import { readAnchor, readRaise } from './anchors.ts';
 import { toWordDate, type ChangeMark } from './changes.ts';
 import { NO_PROPS, type OdtInput } from './context.ts';
 import { readControl, readDropDown, readFieldMark } from './controls.ts';
@@ -180,10 +180,13 @@ function readDrawings(element: XmlElement, props: CharacterProps, reader: Inline
   const drawing = readDrawing(element, { ...input, text: text.shapeText });
   if (!drawing) return;
   const holder = element.name === 'draw:a' ? [...elements(element)].find(({ name }) => DRAWINGS.has(name)) ?? element : element, isShape = holder.name !== 'draw:frame';
-  const { x = 0, y = 0 } = drawing.frame ?? {}, placed = readAnchor(holder.attributes, graphicOf(styleOf(holder, input), input).attributes, { x, y }, isShape);
+  const { x = 0, y = 0 } = drawing.frame ?? {}, look = graphicOf(styleOf(holder, input), input).attributes, placed = readAnchor(holder.attributes, look, { x, y }, isShape);
   const embed: InlineDrawing = { type: 'drawing', drawing: { ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: 0, y: 0 } }) } as Drawing, ...placed };
   if (placed.anchor) reader.mark(embed, props);
-  else reader.embed(embed, props);
+  else {
+    const raise = readRaise(look, y, { height: drawing.frame?.height ?? 0, size: props.size ?? 12 }), { raise: _, ...others } = props;
+    reader.embed(embed, raise ? { ...others, raise } : others);
+  }
 }
 
 // A formula is an object in a frame: a document of its own whose content is MathML.

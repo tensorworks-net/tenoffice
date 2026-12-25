@@ -26,12 +26,15 @@ export function cellsOf({ grid }: Sheet): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [row, column, cell] of grid.cells()) {
     const keys = Object.keys(cell);
-    result[cellName(row, column)] = keys.length === 1 && keys[0] === 'formula' ? `=${cell.formula}` : keys.length === 1 && keys[0] === 'value' ? cell.value : cell;
+    result[cellName(row, column)] = keys.length === 1 && keys[0] === 'formula' ? `=${cell.formula}`
+      : keys.length === 1 && keys[0] === 'value' ? cell.value
+      : cell;
   }
   return result;
 }
 
 // Cells that are selected, the first one active unless another is named.
-export const at = (ranges: string, active = ranges.split(/[ :]/)[0]!, sheet = 0): SheetSelection => ({ path: ['sheets', sheet], ranges, active });
+export const at = (ranges: string, active = ranges.split(/[ :]/)[0]!, sheet = 0): SheetSelection =>
+  ({ path: ['sheets', sheet], ranges, active });
 
 export const after = (book: Workbook, { ops }: SheetCommand): Workbook => applyAll(book, ops);

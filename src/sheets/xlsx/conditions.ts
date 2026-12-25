@@ -3,7 +3,7 @@
 import type { Color } from '../../core/color.ts';
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CellFormat, Comparison, ConditionalFormat, ConditionalRule, DataBar, Threshold } from '../model.ts';
-import { escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, unescape, words, writeColor, writeFields, type Fields } from './fields.ts';
+import { escape, escapeInline, flag, flagOn, integer, isYes, readColor, readFields, textElement, unescape, words, writeColor, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 import { readDifferential, writeDifferential } from './styles.ts';
 
@@ -147,7 +147,7 @@ function writeRule(rule: ConditionalRule, prefix: 'x' | 'x14', attributes: Attri
   const own: Attributes = rule.type === 'cell' ? { operator: rule.operator } : rule.type === 'text' ? { operator: TEXT_OPERATORS[rule.operator], text: escapeInline(rule.text) } : rule.type === 'date' ? { timePeriod: rule.period }
     : rule.type === 'top' ? writeFields(rule, TOP) : rule.type === 'average' ? writeFields(rule, AVERAGE) : {};
   const formulas = 'formulas' in rule ? rule.formulas ?? [] : [];
-  return xml(`${prefix}:cfRule`, { type, ...attributes, ...own }, formulas.map((formula) => xml(prefix === 'x' ? 'x:formula' : 'xm:f', null, escape(writeFormula(formula)))), writeLooks(rule, prefix), ends);
+  return xml(`${prefix}:cfRule`, { type, ...attributes, ...own }, formulas.map((formula) => textElement(prefix === 'x' ? 'x:formula' : 'xm:f', writeFormula(formula))), writeLooks(rule, prefix), ends);
 }
 const TEXT_OPERATORS = { contains: 'containsText', notContains: 'notContains', beginsWith: 'beginsWith', endsWith: 'endsWith' } as const;
 

@@ -4,11 +4,11 @@ import { resolveColor, type Color } from '../../../core/color.ts';
 import type { Fill, Line, ShapeLook } from '../../../core/drawing/model.ts';
 import { fillOf, writeProperties, type ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { concat } from '../../../core/ole/records.ts';
-import type { Writer } from '../../biff/bytes.ts';
-import type { RecordWriter } from '../records.ts';
+import type { Writer } from '../../../core/ole/biff/bytes.ts';
+import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { Palette } from '../write/palette.ts';
-import { DASHES, EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from './looks.ts';
-import { C } from './records.ts';
+import { DASHES, EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from '../../../core/ole/chart/looks.ts';
+import { C } from '../../../core/ole/chart/records.ts';
 
 export interface LookTarget {
   readonly records: RecordWriter;
@@ -71,11 +71,14 @@ export function writeFrame(target: LookTarget, look: ChartLook, automaticPlace =
 }
 const NONE: Line = { fill: { type: 'none' } };
 
-export function writeMarker(target: LookTarget, { symbol = 'auto', size = 5, fill, line }: Marker, usual: Color): void {
-  const { records, palette } = target, number = symbol === 'picture' ? 1 : SYMBOLS.indexOf(symbol), isAuto = number < 0;
-  const inner = colorOf(fill) ?? usual, border = colorOf(line?.fill) ?? usual;
+// `series` is what the marker goes by if it is an automatic one, and `at` what Excel would go by.
+export function writeMarker(target: LookTarget, { symbol = 'auto', size = 5, fill, line }: Marker, usual: Color, series: number, at: number): void {
+  const { records, palette } = target, inner = colorOf(fill) ?? usual, border = colorOf(line?.fill) ?? usual;
+  const automatic = { indexed: FIRST + ((FIRST_LINE - FIRST + at) % COLORS) }, isAutomatic = (color: Color): boolean => rgbNumber(color, target) === rgbNumber(automatic, target);
+  const isAuto = symbol === 'auto' && series === at && fill?.type !== 'none' && isAutomatic(inner) && isAutomatic(border);
+  const number = symbol === 'picture' || isAuto ? 1 : SYMBOLS.indexOf(symbol === 'auto' ? AUTOMATIC_SYMBOLS[series % AUTOMATIC_SYMBOLS.length]! : symbol);
   records.record(C.MarkerFormat, (out) => {
-    out.u32(rgbNumber(border, target)).u32(rgbNumber(inner, target)).u16(isAuto ? 1 : number).u16((isAuto ? 1 : 0) | (fill?.type === 'none' ? 0x10 : 0) | (line?.fill?.type === 'none' ? 0x20 : 0));
+    out.u32(rgbNumber(border, target)).u32(rgbNumber(inner, target)).u16(number).u16((isAuto ? 1 : 0) | (fill?.type === 'none' ? 0x10 : 0) | (line?.fill?.type === 'none' ? 0x20 : 0));
     out.u16(palette.number(border, TEXT)).u16(palette.number(inner, TEXT)).u32(Math.max(40, Math.min(1440, Math.round(size * 20))));
   });
 }

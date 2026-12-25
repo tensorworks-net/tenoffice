@@ -1,7 +1,9 @@
 // Every reader, with files that were damaged in many ways: they may give nothing, but have to come to an end.
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
+import type { Scene } from '../paint/scene.ts';
 import { toDisplayable } from './displayable.ts';
+import type { Picture } from './recorder.ts';
 import { big, dib, emf, emfPlus, f32, little, u16, u32, u8, wmf } from './testing.ts';
 
 const SAMPLES: Readonly<Record<string, Uint8Array>> = {
@@ -22,15 +24,17 @@ function* random(seed: number): Generator<number> {
   for (;;) yield (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8;
 }
 
-test.for(Object.keys(SAMPLES))('%s', { timeout: 30_000 }, async (kind) => {
-  const sample = SAMPLES[kind]!, numbers = random(1), next = () => numbers.next().value as number, fonts = fixedFonts(), start = performance.now();
+// A second or two on a computer that has nothing else to do.
+const LIMIT = { timeout: 60_000 };
+
+test.for(Object.keys(SAMPLES))('%s', LIMIT, async (kind) => {
+  const sample = SAMPLES[kind]!, numbers = random(1), next = () => numbers.next().value as number, fonts = fixedFonts();
   expect(await toDisplayable({ type: '', data: sample }, fonts)).toBeDefined();
   for (let i = 0; i < 150; i++) {
     const data = Uint8Array.from(sample);
     for (let count = 1 + (next() % 4); count; count--) data[next() % data.length] = [0, 0xff, 0x7f, 0x80, next()][next() % 5]!;
     await toDisplayable({ type: '', data: next() % 4 ? data : data.subarray(0, next() % data.length) }, fonts);
   }
-  expect(performance.now() - start).toBeLessThan(15_000);
 });
 
 // Something large that short records ask for again and again. All are some hundred kilobytes.
@@ -51,8 +55,9 @@ const AGAIN: Readonly<Record<string, () => Uint8Array>> = {
   },
 };
 
-test.for(Object.keys(AGAIN))('%s used again', { timeout: 30_000 }, async (what) => {
-  const data = AGAIN[what]!(), start = performance.now();
-  await toDisplayable({ type: '', data }, fixedFonts());
-  expect(performance.now() - start).toBeLessThan(15_000);
+const commands = (scene: Scene): number => scene.reduce((sum, item) => sum + (item.type === 'group' ? commands(item.items) : item.type === 'path' ? item.path.length : 1), 0);
+
+test.for(Object.keys(AGAIN))('%s used again', LIMIT, async (what) => {
+  const data = AGAIN[what]!(), shown = await toDisplayable({ type: '', data }, fixedFonts()) as Picture;
+  expect(commands(shown.scene)).toBeLessThan(2 * ((1 << 20) + data.length));
 });

@@ -10,7 +10,8 @@ export interface GlyphData {
 
 const ON_CURVE = 1, SHORT_X = 2, SHORT_Y = 4, REPEAT = 8, SAME_X = 16, SAME_Y = 32;
 const WORDS = 1, ARE_OFFSETS = 2, SCALE = 8, MORE = 32, TWO_SCALES = 64, MATRIX = 128;
-const MAX_DEPTH = 8;
+// The most that a glyph may take: in a damaged font it can be made of itself.
+const MAX_DEPTH = 8, MAX_POINTS = 400_000;
 
 interface Point { readonly x: number; readonly y: number; readonly on: boolean }
 
@@ -24,11 +25,15 @@ export function readGlyphs(sfnt: Sfnt, count: number): GlyphData {
   const data = (glyph: number): Uint8Array =>
     (glyph < 0 || glyph >= count ? new Uint8Array() : glyf.subarray(offset(glyph), Math.max(offset(glyph), offset(glyph + 1))));
 
+  let left = 0;                              // points, and glyphs that others are made of
+
   function contours(glyph: number, depth: number): Point[][] {
     const bytes = data(glyph);
+    if (--left < 0) throw new RangeError('A glyph of too many others');
     if (bytes.length < 10 || depth > MAX_DEPTH) return [];
-    const view = viewOf(bytes), number = view.getInt16(0);
-    return number >= 0 ? simple(view, number) : composite(view, depth);
+    const view = viewOf(bytes), number = view.getInt16(0), found = number >= 0 ? simple(view, number) : composite(view, depth);
+    for (const { length } of found) left -= length;
+    return found;
   }
 
   function composite(view: DataView, depth: number): Point[][] {
@@ -64,6 +69,7 @@ export function readGlyphs(sfnt: Sfnt, count: number): GlyphData {
       try {
         const bytes = data(glyph), start = bearing(glyph), shift = bytes.length >= 10
           && start !== undefined ? start - viewOf(bytes).getInt16(2) : 0;
+        left = MAX_POINTS;
         const points = contours(glyph, 0);
         return (shift ? points.map((contour) => contour.map((point) => ({ ...point, x: point.x + shift })))
           : points).flatMap(toPath);
@@ -77,6 +83,7 @@ export function readGlyphs(sfnt: Sfnt, count: number): GlyphData {
 
 function simple(view: DataView, number: number): Point[][] {
   const ends = Array.from({ length: number }, (_, i) => view.getUint16(10 + 2 * i)), count = (ends.at(-1) ?? -1) + 1;
+  if (ends.some((end, i) => end < (ends[i - 1] ?? 0))) throw new RangeError('A contour that ends before it begins');
   let at = 10 + 2 * number;
   at += 2 + view.getUint16(at);                               // the instructions
   const flags: number[] = [];

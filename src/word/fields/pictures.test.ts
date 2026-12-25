@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { parseInstruction } from './instruction.ts';
-import { format, formatDate, formatPicture, parseNumber, type Locale, type Value } from './pictures.ts';
+import { format, formatDate, formatPicture, type Locale, parseNumber, shortDate, type Value } from './pictures.ts';
 
 const US: Locale = { language: 'en-US', decimal: '.', group: ',' };
 const shown = (value: Value, switches: string): string => format(value, parseInstruction(`X ${switches}`), US);
@@ -29,6 +29,11 @@ test('date pictures', () => {
   expect(formatDate(date, 'd MMMM yyyy', 'ru-RU')).toBe('9 января 2026');
   expect(formatDate(date, 'MMMM', 'ru-RU')).toBe('январь');
   expect(formatDate(date, 'd M yyyy', 'en-US', 'islamic-umalqura')).toBe('20 7 1447');
+});
+
+test('days without a picture are written as Windows does', () => {
+  const day = new Date(2003, 2, 3, 14, 3);
+  expect(['en-US', 'en-AU', 'en-GB', 'de-CH', 'fr-FR', 'sv-SE', 'es-MX'].map((language) => shortDate(day, { language }, 'day'))).toEqual(['3/3/2003', '3/03/2003', '03/03/2003', '03.03.2003', '03/03/2003', '2003-03-03', '03/03/2003']);
 });
 
 test('numbers in text', () => {

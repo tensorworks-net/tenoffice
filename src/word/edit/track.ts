@@ -6,7 +6,7 @@
 import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { mapOffset, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
-import { edited, insertedLength, isCaret, isMarker, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { locate, type Embed } from '../../core/text/text.ts';
 import { sectionOf, type SectionProps, type Table, type TableCell, type TableRow, type WordDocument } from '../model.ts';
@@ -220,8 +220,15 @@ class Tracker {
       for (const [row, { props }] of rows.entries()) if (!props.deleted) this.#do({ path: [...path, offset, 'rows', row, 'props', 'deleted'], set: this.#revision });
       return { kept: true };
     }
-    if (this.#isOwn(props)) return { kept: false, splice: gone };
+    if (this.#isOwn(props) && this.#isOwn(this.#otherHalf(path, offset, embed) ?? props)) return { kept: false, splice: gone };
     return props.deleted || (embed && isPlace(embed)) ? { kept: true } : { kept: true, splice: { at: offset, retain: length, props: { deleted: this.#revision } } };
+  }
+
+  // Only one of the two may have been accepted. What is left of a field or control has to be both.
+  #otherHalf(path: Path, offset: number, embed: Embed | undefined): CharacterProps | undefined {
+    if (!embed || !isMarker(embed)) return undefined;
+    const text = textOf(this.#document, path), pair = markersIn(text).pairs.find(({ start, end }) => start === offset || end === offset), other = pair?.start === offset ? pair.end : pair?.start;
+    return other === undefined ? undefined : [...piecesIn(text, other, other + 1)][0]?.props;
   }
 
   #formatted({ offset, length, props, mark, paragraph }: Piece, by: Extract<DeltaItem, { retain: number }>): Splice | undefined {

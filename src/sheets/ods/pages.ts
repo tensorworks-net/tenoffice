@@ -69,11 +69,11 @@ export class PageReader {
     }
     if (landscape) page.landscape = true;
     const margin = (side: string): number => length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN;
+    const texts = this.#texts(master);
     const [header, footer] = (['header', 'footer'] as const).map((kind): readonly [edge: number, text: number] => {
-      const edge = margin(kind === 'header' ? 'top' : 'bottom');
-      if (!isShown(child(master, `style:${kind}`))) return [Math.min(edge, USUAL_EDGE), edge];
-      const area = child(layout, `style:${kind}-style`, AREA)?.attributes ?? {};
-      return [edge, round(edge + (length(area['fo:min-height'] ?? area['svg:height']) ?? USUAL_HEADER))];
+      const edge = margin(kind === 'header' ? 'top' : 'bottom'), hasText = texts !== undefined && Object.keys(texts).some((key) => key.toLowerCase().endsWith(kind)), area = child(layout, `style:${kind}-style`, AREA)?.attributes ?? {};
+      const text = isShown(child(master, `style:${kind}`)) ? round(edge + (length(area['fo:min-height'] ?? area['svg:height']) ?? USUAL_HEADER)) : edge;
+      return [hasText ? edge : Math.min(text, USUAL_EDGE), text];
     }) as [readonly [number, number], readonly [number, number]];
     page.margins = { left: margin('left'), right: margin('right'), top: header[1], bottom: footer[1], header: header[0], footer: footer[0] };
 
@@ -90,7 +90,6 @@ export class PageReader {
     if (attributes['style:print-page-order'] === 'ltr') page.order = 'overThenDown';
     const first = integer(attributes['style:first-page-number']);
     if (first) page.firstPage = first;
-    const texts = this.#texts(master);
     if (texts) page.headerFooter = texts;
     return page;
   }
@@ -133,7 +132,7 @@ export class PageReader {
           if (name === 'text:s') write(' '.repeat(Math.min(integer(attributes['text:c']) ?? 1, 100)), font);
           else if (name === 'text:tab') write(' ', font);
           else if (name === 'text:line-break') write('\n', font);
-          else if (name === 'text:file-name') write(attributes['text:display'] === 'full' ? '&Z&F' : '&F', font);
+          else if (name === 'text:file-name') write(({ full: '&Z&F', path: '&Z' } as Record<string, string>)[attributes['text:display'] ?? ''] ?? '&F', font);
           else if (name in FIELDS) write(FIELDS[name]!, font);
           else if (name === 'text:span') visit(inner, { ...font, ...this.#font(attributes['text:style-name']) });
           else visit(inner, font);
@@ -183,9 +182,10 @@ function fontCodes(from: CellFont, to: CellFont, usual: CellFont, isBeforeDigit:
 
 // ---- writing ----
 
+const fileName = (what: string): XmlElement => xml('text:file-name', { 'text:display': what }, '???');
 const CODES: Readonly<Record<string, () => XmlElement>> = {
   page: () => xml('text:page-number', null, '1'), pages: () => xml('text:page-count', null, '99'), date: () => xml('text:date', null, ''), time: () => xml('text:time', null, ''),
-  sheet: () => xml('text:sheet-name', null, '???'), file: () => xml('text:file-name', { 'text:display': 'name-and-extension' }, '???'),
+  sheet: () => xml('text:sheet-name', null, '???'), file: () => fileName('name-and-extension'), path: () => fileName('path'),
 };
 
 export interface PageTarget {
@@ -237,8 +237,11 @@ function writeRuns(runs: readonly HeaderRun[], book: StyleBook, font: Font): Xml
     const style = Object.keys(own).length ? book.style('text', [font(own)]) : undefined;
     lines.at(-1)!.push(...(style && nodes.length ? [xml('text:span', { 'text:style-name': style }, nodes)] : nodes));
   };
-  for (const run of runs) {
-    if ('text' in run) {
+  for (const [i, run] of runs.entries()) {
+    const next = runs[i + 1], before = runs[i - 1], isField = (one: HeaderRun | undefined, field: string): boolean => one !== undefined && 'field' in one && one.field === field;
+    if (isField(run, 'path') && isField(next, 'file')) add([fileName('full')], run.font);
+    else if (isField(run, 'file') && isField(before, 'path')) continue;
+    else if ('text' in run) {
       run.text.split(/\r\n|\r|\n/).forEach((text, i) => {
         if (i) lines.push([]);
         add([...text.matchAll(/ {2,}|^ | $|(?:[^ ]| (?! |$))+/g)].map(([piece]) => (piece.trim() ? piece : xml('text:s', { 'text:c': piece.length > 1 ? piece.length : undefined }))), run.font);

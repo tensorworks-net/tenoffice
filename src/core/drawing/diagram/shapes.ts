@@ -1,0 +1,91 @@
+// Makes shapes of the boxes of a diagram: their outlines, looks and texts, and what somebody changed on single ones.
+import type { Frame, Shape, ShapeLook } from '../model.ts';
+import { child } from '../../package/xml.ts';
+import { readLook, readStyle } from '../ooxml/look.ts';
+import type { DrawingEnvironment } from '../paint/environment.ts';
+import type { Box } from './boxes.ts';
+import type { DiagramSource, PlacedBoxes } from './layout.ts';
+import { readLooks } from './looks.ts';
+import { geometryOf, isSideways, roomOf, textTurnOf, turnOf } from './room.ts';
+import { layOutText, sizesOf } from './text.ts';
+
+const isTrue = (value: string | undefined): boolean => value === '1' || value === 'true';
+
+const isSeen = ({ shape, algorithm, connection }: Box): boolean => {
+  const { type = 'none', hideGeom } = shape?.attributes ?? {};
+  return !isTrue(hideGeom) && (connection !== undefined || (algorithm !== 'conn' && type !== 'none' && type !== 'conn'));
+};
+
+// Which looks of the diagram's style and colors it has.
+const labelOf = ({ written, label, algorithm, connection }: Box): string =>
+  written?.settings['presStyleLbl'] || label || (algorithm !== 'conn' ? 'node1' : connection?.arrow ? 'sibTrans2D1' : 'parChTrans1D2');
+
+export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context }: DiagramSource, environment: DrawingEnvironment, id: string): readonly Shape[] {
+  const looks = readLooks(colors, style, environment.colors), boxes = [...inOrder(root)];
+  const captions = captionsOf(boxes, (box) => texts.has(box)), spoken = new Set(captions.values());
+  const counts = Map.groupBy(boxes.filter(isSeen), labelOf), used = new Map<string, number>();
+
+  const shapes = boxes.flatMap((box, at): { readonly shape: Shape; readonly order: number; readonly moved: number }[] => {
+    const isVisible = isSeen(box), caption = captions.get(box), speaker = caption ?? box, text = texts.get(speaker), label = labelOf(box);
+    if ((!isVisible && !text) || spoken.has(box)) return [];
+    const index = used.get(label) ?? 0, turn = box.connection ? 0 : turnOf(box), frame = box.connection?.frame ?? frameOf(box, turn);
+    if (isVisible) used.set(label, index + 1);
+    const { presStyleIdx = index, presStyleCnt = counts.get(label)?.length ?? 1 } = box.written?.settings ?? {};
+    const named = isVisible ? looks.of(label, Number(presStyleIdx), Number(presStyleCnt)) : { style: looks.of(label, 0, 1).style ?? {} };
+    const changed = changedLook(box, isVisible, context);
+    // Letters stay upright in a box that is turned.
+    const room = roomOf(speaker, environment), isApart = turn !== 0 || caption !== undefined, textTurn = textTurnOf(box);
+    const textFrame: Frame = { ...room, x: speaker.x + room.x, y: speaker.y + room.y, ...(textTurn && { rotation: textTurn }) };
+    const shape: Shape = {
+      type: 'shape', id: `${id}${box.written?.id ?? `${box.name}/${box.point.id}`}`, frame, geometry: outlineOf(box),
+      ...named, ...changed, ...(changed.line && { line: { ...named.line, ...changed.line } }),
+      ...(text && layOutText(speaker, text, sizesOf(speaker, text))),
+      ...(text && isApart && { textFrame }),
+    };
+    const moved = Number(box.shape?.attributes['zOrderOff'] ?? 0);
+    return [{ shape, order: at + moved, moved }];
+  });
+  // One that is moved to where another is comes before that.
+  return shapes.sort((a, b) => a.order - b.order || a.moved - b.moved).map(({ shape }) => shape);
+}
+
+const NOTHING: ShapeLook = { fill: { type: 'none' }, line: { fill: { type: 'none' } } };
+
+// From the back to the front.
+function* inOrder(box: Box): Generator<Box> {
+  if (box.algorithm !== 'conn' || box.connection) yield box;
+  for (const one of box.firstOnTop ? [...box.children].reverse() : box.children) yield* inOrder(one);
+}
+
+// A text that stands apart from the shape it belongs to is that shape's text for PowerPoint, and so is that on an arrow.
+function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean): ReadonlyMap<Box, Box> {
+  const captions = new Map<Box, Box>(), free = new Set(boxes.filter((box) => hasText(box) && isTrue(box.shape?.attributes['hideGeom'])));
+  for (const box of boxes) {
+    const { algorithm, texts: [about], shape, connection, parent } = box, { type, hideGeom } = shape?.attributes ?? {};
+    if (!connection && !(algorithm === 'sp' && about && type && !isTrue(hideGeom))) continue;
+    for (const one of free) if (connection ? one.parent === box : one.parent === parent && one.texts[0] === about) {
+      captions.set(box, one);
+      free.delete(one);
+      break;
+    }
+  }
+  return captions;
+}
+
+const outlineOf = (box: Box): Shape['geometry'] => (box.connection?.geometry ? { custom: box.connection.geometry } : box.connection?.arrow ?? geometryOf(box));
+
+// The box as it is before it is turned.
+function frameOf(box: Box, turn: number): Frame {
+  const [width, height] = isSideways(turn) ? [box.height, box.width] : [box.width, box.height], { custFlipHor, custFlipVert } = box.written?.settings ?? {};
+  return {
+    x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height, ...(turn && { rotation: (turn + 360) % 360 }),
+    ...(isTrue(custFlipHor) && { flipH: true }), ...(isTrue(custFlipVert) && { flipV: true }),
+  };
+}
+
+// What somebody gave a single box stands with it. Lines have their ends besides.
+function changedLook({ written, connection }: Box, isVisible: boolean, context: DiagramSource['context']): ShapeLook {
+  const { geometry: _, ...own } = readLook(child(written?.element, 'dgm:spPr'), context), style = readStyle(child(written?.element, 'dgm:style'));
+  const ends = connection?.ends && Object.keys(connection.ends).length ? connection.ends : undefined;
+  return { ...(style && { style }), ...own, ...(ends && { line: { ...ends, ...own.line } }), ...(!isVisible && NOTHING) };
+}

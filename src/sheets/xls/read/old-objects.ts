@@ -9,13 +9,13 @@ import { serialize, xml } from '../../../core/package/xml.ts';
 import type { CellComment, SheetDrawing } from '../../model.ts';
 import { cellName } from '../../refs.ts';
 import { richOf } from '../../xlsx/strings.ts';
-import { Reader } from '../../biff/bytes.ts';
+import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readBackground } from '../bitmap.ts';
-import { PATTERNS } from '../chart/looks.ts';
-import { isBof, RECORD, type Records } from '../records.ts';
+import { PATTERNS } from '../../../core/ole/chart/looks.ts';
+import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import type { SheetAxes } from './axes.ts';
 import { attempt, type Context } from './context.ts';
-import { artColor, bodyOf, DrawingReader, HORIZONTAL, MOVES, PARTS, textWithFonts, withText, type DrawingNeeds, type ObjectText } from './drawings.ts';
+import { artColor, bodyOf, DrawingReader, HORIZONTAL, MOVES, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText } from './drawings.ts';
 import { CONTROLS, KIND, type ReadFormula } from './objects.ts';
 
 const IMAGE_DATA = 0x7f, POINTS = 0xa9;
@@ -121,7 +121,7 @@ export class OldDrawingReader {
       runs.push([reader.u16(), reader.u16()]);
       reader.skip(4);
     }
-    const rich: RichText | undefined = text ? textWithFonts(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined;
+    const rich: RichText | undefined = text ? alignedText(text.replaceAll('\r\n', '\n'), runs, this.#needs.font, HORIZONTAL[(flags >> 1) & 7]) : undefined;
     return { ...object, look: { ...object.look, geometry: { preset: 'rect' } }, text: { text: rich, body: bodyOf(flags, turn) }, ...parts };
   }
 

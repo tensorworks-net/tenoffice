@@ -1,13 +1,13 @@
 // A sheet as a stream of records.
 import { parseRange, parseRanges } from '../../refs.ts';
 import type { Media } from '../../../core/document/document.ts';
-import { Writer } from '../../biff/bytes.ts';
+import { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { CellFont, Sheet, SheetTable, Workbook } from '../../model.ts';
 import { writeBackground } from '../bitmap.ts';
 import type { HeaderPictureWriter } from '../header-pictures.ts';
 import { writeHyperlink } from '../hyperlink.ts';
-import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../records.ts';
-import { writeLong } from '../text.ts';
+import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
+import { writeLong } from '../../../core/ole/biff/text.ts';
 import { CellWriter } from './cells.ts';
 import { writeChartSheet } from './charts.ts';
 import { writeConditions, writeValidations } from './conditions.ts';

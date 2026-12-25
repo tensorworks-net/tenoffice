@@ -59,9 +59,10 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   return { type: 'table', block: true, props: tableProps(element, look, style), columns, rows };
 }
 
-const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:(align|border-model)|fo_?:(margin-left|break-before|break-after|background-color))$/;
-
-const KNOWN_COLLAPSING = new RegExp(KNOWN_TABLE.source.replace('|border-model', ''));
+const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:align|fo_?:(margin-left|break-before|break-after|background-color))$/;
+// Lines of neighbors come together for us, and stay by themselves here if nothing is said.
+const besides = ({ 'table:border-model': model = 'separating', ...look }: Attributes): string =>
+  keep('style:table-properties', model === 'collapsing' ? look : { ...look, 'table:border-model': model }, KNOWN_TABLE);
 
 function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | undefined): TableProps {
   const { attributes } = element, width = length(look['style:width']), relative = percent(look['style:rel-width']), align = look['table:align'], margin = length(look['fo:margin-left'] ?? look['fo_:margin-left']);
@@ -71,7 +72,7 @@ function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | und
     indent: margin && ALIGNS.read(align) !== 'center' && ALIGNS.read(align) !== 'end' ? margin : undefined, layout: 'fixed', cellMargins: { top: 0, start: 0, bottom: 0, end: 0 },
     shading: properties && shadingOf(look['fo:background-color'], properties, 'loext:background-complex-color'), rtl: look['style:writing-mode'] === 'rl-tb' || undefined,
     title: textContent(child(element, 'table:title')) || undefined, description: textContent(child(element, 'table:desc')) || undefined,
-    extra: `${keep('table:table', attributes, /^(table:style-name|xml:id)$/)}${keep('style:table-properties', look, look['table:border-model'] === 'separating' ? KNOWN_COLLAPSING : KNOWN_TABLE)}` || undefined,
+    extra: `${keep('table:table', attributes, /^(table:style-name|xml:id)$/)}${besides(look)}` || undefined,
   });
 }
 

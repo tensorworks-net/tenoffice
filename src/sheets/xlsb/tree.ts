@@ -1,7 +1,7 @@
 // Records as a tree of SpreadsheetML elements, and back. A `Shape` says which record is which element; some elements begin
 // with one record and end with another, and have others inside. What no shape names is left out.
 import { elements, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import type { Reader } from '../biff/bytes.ts';
+import type { Reader } from '../../core/ole/biff/bytes.ts';
 import { add, childOf, type Book, type Building, type Field, type Frame, type Source } from './fields.ts';
 import { RECORD, type Records, type RecordWriter } from './records.ts';
 
@@ -92,10 +92,8 @@ export function readTree(records: Records, shapes: Shapes, book: Book, damaged: 
         if (!reader.left) break;           // older programs know fewer fields
         field.read(reader, frame, book);
       }
-      if (reader.left && (globalThis as any).LEFT) (globalThis as any).LEFT(type, shape.name, reader.left, reader); // DEBUG
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      if ((globalThis as any).LEFT) (globalThis as any).LAST = { type, size: records.end - records.at, hex: Buffer.from(records.data.subarray(records.at, Math.min(records.end, records.at + 200))).toString('hex') }; // DEBUG
       damaged(type);
     }
     if (shape.isMore) continue;

@@ -21,7 +21,7 @@ export interface ChartCells {
 type Place = CellRange & { readonly sheet: number };
 
 // The ranges of 'Sheet1!$A$1:$A$9' or '(Sheet1!$A$1,Sheet1!$A$3)', or of a name for one of these.
-function placesOf(formula: string, { workbook, sheet }: ChartCells, depth = 0): Place[] | undefined {
+export function placesOf(formula: string, { workbook, sheet }: Pick<ChartCells, 'workbook' | 'sheet'>, depth = 0): Place[] | undefined {
   const parts = formula.replace(/^\((.*)\)$/s, '$1').match(/(?:'(?:[^']|'')*'|[^',])+/g) ?? [], places: Place[] = [];
   for (const part of parts) {
     const area = parseArea(part.trim());
@@ -29,7 +29,7 @@ function placesOf(formula: string, { workbook, sheet }: ChartCells, depth = 0): 
       const name = part.trim().replace(/^(?:'(?:[^']|'')*'|[^'!]*)!/, ''), own = workbook.sheets[sheet]?.id;
       const known = workbook.names.filter((defined) => sameName(defined.name, name));
       const found = known.find((defined) => defined.sheet === own) ?? known.find((defined) => defined.sheet === undefined);
-      const inner = found && depth < 4 ? placesOf(found.formula, { workbook, sheet } as ChartCells, depth + 1) : undefined;
+      const inner = found && depth < 4 ? placesOf(found.formula, { workbook, sheet }, depth + 1) : undefined;
       if (!inner) return undefined;
       places.push(...inner);
       continue;

@@ -3,7 +3,7 @@
 import type { Color } from '../../core/color.ts';
 import type { CellBorder, CellFill, CellFormat } from '../model.ts';
 import { builtinCode, builtinId } from '../number/builtin.ts';
-import { Reader, Writer } from './bytes.ts';
+import { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import {
   AUTO_COLOR, colorOf, HORIZONTAL, INDEXED, LINES, PATTERNS, RGB, readGradient, readRotation, readTint, READING_ORDER, rgbValue, rotationCode, SCRIPTS, THEMED,
   themeIndex, tintOf, underlineCode, underlineOf, VERTICAL, writeGradient, type GradientParts,

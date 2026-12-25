@@ -1,0 +1,40 @@
+// A property that is 0 or off is not the same as none: it takes away what a style or a list says. So each comes back as it was.
+import { expect, test } from 'vitest';
+import { bodyOf, documentOf } from './testing.ts';
+
+const OFF = '="0"/>';
+const flags = (names: string): string[] => names.split(' ').map((name) => `<w:${name} w:val${OFF}`);
+const inParagraph = (props: string): string => `<w:p><w:pPr>${props}</w:pPr></w:p>`;
+const inRun = (props: string): string => `<w:p><w:r><w:rPr>${props}</w:rPr><w:t>x</w:t></w:r></w:p>`;
+const lost = (cases: readonly string[], around: (props: string) => string): string =>
+  cases.map((props) => [around(props), bodyOf(documentOf(around(props)))] as const).filter(([before, after]) => before !== after).map((both) => both.join(' became ')).join('\n');
+
+test('of paragraphs', () => {
+  expect(lost([
+    ...flags('keepNext keepLines pageBreakBefore widowControl suppressLineNumbers suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd '
+      + 'snapToGrid contextualSpacing mirrorIndents suppressOverlap outlineLvl'),
+    ...['leftChars', 'left', 'rightChars', 'right', 'firstLineChars', 'firstLine'].map((name) => `<w:ind w:${name}${OFF}`),
+    '<w:ind w:left="360" w:firstLineChars="0" w:firstLine="0"/>', '<w:spacing w:before="0" w:after="0"/>', '<w:numPr><w:numId w:val="0"/></w:numPr>',
+    '<w:pBdr><w:top w:val="none"/></w:pBdr>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>', '<w:tabs><w:tab w:val="clear" w:pos="0"/></w:tabs>',
+  ], inParagraph)).toBe('');
+});
+
+test('of runs', () => {
+  expect(lost([
+    ...flags('b bCs i iCs outline shadow emboss imprint noProof snapToGrid vanish webHidden spacing w kern position rtl cs specVanish'),
+    // Each two are one property here.
+    flags('caps smallCaps').join(''), flags('strike dstrike').join(''),
+    '<w:u w:val="none"/>', '<w:highlight w:val="none"/>', '<w:color w:val="auto"/>', '<w:bdr w:val="none"/>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>', '<w:vertAlign w:val="baseline"/>', '<w:em w:val="none"/>',
+  ], inRun)).toBe('');
+});
+
+test('of tables', () => {
+  const table = (props: string, row = '', cell = ''): string => `<w:tbl>${props ? `<w:tblPr>${props}</w:tblPr>` : '<w:tblPr/>'}<w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr>${row && `<w:trPr>${row}</w:trPr>`}<w:tc>${cell && `<w:tcPr>${cell}</w:tcPr>`}<w:p/></w:tc></w:tr></w:tbl><w:p/>`;
+  const borders = (name: string): string => `<w:${name}><w:top w:val="nil"/></w:${name}>`, margins = (name: string): string => `<w:${name}><w:top w:w="0" w:type="dxa"/></w:${name}>`;
+  expect(lost([
+    '<w:bidiVisual w:val="0"/>', '<w:tblW w:w="0" w:type="auto"/>', '<w:jc w:val="left"/>', '<w:tblCellSpacing w:w="0" w:type="dxa"/>', '<w:tblInd w:w="0" w:type="dxa"/>', borders('tblBorders'), '<w:tblLayout w:type="autofit"/>', margins('tblCellMar'),
+    '<w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/>',
+  ], table)).toBe('');
+  expect(lost(flags('cantSplit tblHeader hidden'), (props) => table('', props))).toBe('');
+  expect(lost([borders('tcBorders'), ...flags('noWrap tcFitText hideMark'), margins('tcMar'), '<w:vAlign w:val="top"/>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>'], (props) => table('', '', props))).toBe('');
+});

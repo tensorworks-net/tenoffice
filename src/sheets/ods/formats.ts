@@ -37,15 +37,15 @@ export class FormatReader {
 
   constructor(styles: OdfStyles) {
     this.#styles = styles;
-    const { font } = this.#full(styles.find(FAMILY, DEFAULT));
-    this.#normal = { ...USUAL_FONT, ...font };
-    this.styles[NORMAL] = { format: internFormat({ ...this.#full(styles.find(FAMILY, DEFAULT)), font: this.#normal }), builtin: 0 };
+    this.#normal = { ...USUAL_FONT, ...this.#full(styles.find(FAMILY, DEFAULT)).font };
+    const whole = (style: OdfStyle | undefined): CellFormat => { const full = this.#full(style); return internFormat({ ...full, font: { ...USUAL_FONT, ...full.font } }); };
+    this.styles[NORMAL] = { format: whole(styles.find(FAMILY, DEFAULT)), builtin: 0 };
     for (const style of styles.common(FAMILY)) {
       if (style.name === DEFAULT || FOR_CONDITIONS.test(style.displayName)) continue;
       let name = style.displayName;
       for (let i = 2; name in this.styles; i++) name = `${style.displayName} (${i})`;
       this.#names.set(style, name);
-      this.styles[name] = { format: internFormat(this.#full(style)) };
+      this.styles[name] = { format: whole(style) };
     }
   }
 

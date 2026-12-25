@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { blockStarts, embedded, isParagraph, paragraph, plainText, run, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { createDocument } from '../create.ts';
-import type { FieldStart, Table, WordDocument } from '../model.ts';
+import { apply } from '../../core/document/op.ts';
+import { createDocument, LETTER } from '../create.ts';
+import { sectionOf, type FieldStart, type Table, type WordDocument } from '../model.ts';
 import type { Pagination } from './context.ts';
 import { updateFields, type UpdateOptions } from './update.ts';
 
@@ -144,6 +145,21 @@ test('an index', () => {
   expect(blocks.map(({ props }) => props.style).slice(0, 4)).toEqual(['IndexHeading', 'Index1', 'Index1', 'Index2']);
   const more = [entry('b'), entry('b:x'), entry('b:y'), entry('c:z'), entry('b \\t "See c"'), entry('"10 a"'), entry('"9 a"')];
   expect(contents('INDEX \\r', more).lines).toEqual(['10 a, 3', '9 a, 3', 'b, 2, See c; x, 2; y, 2', 'c: z, 2']);
+});
+
+test('an index in columns stands in a section of its own', () => {
+  const entry = p('x', field('XE a')), section = { ...LETTER, headers: { default: 'h' }, pageNumbers: { start: 5, format: 'lowerRoman' } };
+  const document = documentOf([p('before'), p(field('INDEX \\c 2 \\e "\t"', 'old')), entry], { section }), after = updateFields(document, { paginate }).document;
+  const paragraphs = (made: WordDocument) => made.body.blocks as readonly Paragraph[], { start, ...numbers } = section.pageNumbers, sections = paragraphs(after).map(({ props }) => props.section);
+  expect(plainText(after.body)).toBe('before\n\na\t2\n\n\nx');
+  const { headers: _, ...own } = section;
+  expect(sections).toEqual([undefined, section, undefined, { ...own, pageNumbers: numbers, start: 'continuous', columns: { count: 2, gap: 36 } }, undefined, undefined]);
+  expect(after.section).toEqual({ ...section, pageNumbers: numbers, start: 'continuous' });
+  expect(paragraphs(after)[2]!.props.tabs).toEqual([{ at: 216, align: 'end', leader: 'dot' }]);
+  // From then on they stay, with what has been changed about them.
+  expect(updateFields(after, { paginate }).ops).toEqual([]);
+  const wider = apply(after, { path: ['body', 'blocks', 3, 'props', 'section', 'columns', 'gap'], set: 50 }), more = apply(wider, { path: ['body', 'blocks'], at: 5, remove: 0, insert: [p(field('XE b'))] });
+  expect(paragraphs(updateFields(more, { paginate }).document).flatMap(({ props }) => sectionOf(props)?.columns?.gap ?? [])).toEqual([36, 50]);
 });
 
 test('a table of authorities', () => {

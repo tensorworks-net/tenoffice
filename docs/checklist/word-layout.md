@@ -44,7 +44,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Header rows on every page, together at least where they begin; rows that break across pages, and that may not. Widow control in cells from Word 2013 on
 - [x] Tables in cells, alignment, indents, right-to-left tables
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
-- [x] Header rows of tables that float are repeated only if the table leaves no room for text beside it. Two files by Word show the one, users' reports about Word the other; that the width decides is our reading of both
+- [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [ ] Text beside the first part of such a table (`allowTextAfterFloatingTableBreak`): it goes with the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
 - [-] Pages of a table side by side: Word has none

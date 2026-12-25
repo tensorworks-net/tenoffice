@@ -1,6 +1,7 @@
 // Reads a small font made here, with one of everything. test/fonts.corpus.ts compares real ones with HarfBuzz.
 import { describe, expect, test } from 'vitest';
 import { zlib } from '../package/deflate.ts';
+import { readCff } from './cff.ts';
 import { fileFonts } from './file-fonts.ts';
 import { FontError, readFonts, type FontFile } from './font-file.ts';
 import { writeSfnt } from './subset.ts';
@@ -103,6 +104,44 @@ describe('a font file', () => {
         expect([length, error]).toEqual([length, expect.any(FontError)]);
       }
     }
+  });
+});
+
+// A few bytes can ask for more than any computer has, so what a font makes of a text or a glyph has a limit.
+describe('fonts that ask for too much', () => {
+  const withGlyph = (bytes: readonly number[]): FontFile => {                   // as glyph 7
+    const changed = tables().set('glyf', Uint8Array.from(bytes));
+    return readFonts(writeSfnt(changed.set('loca', Uint8Array.from(u32(0, 0, 0, 0, 0, 0, 0, 0, bytes.length, bytes.length)))))[0]!;
+  };
+  // Three lookups for A, all the same one.
+  const withLookup = (type: number, subtable: readonly number[]): FontFile => readFonts(writeSfnt(tables().set('GSUB',
+    Uint8Array.from([...u32(0x00010000), ...u16(10, 30, 48), ...u16(1), ...tag('latn'), ...u16(8), ...u16(4, 0),
+      ...u16(0, 0xffff, 1, 0), ...u16(1), ...tag('liga'), ...u16(8), ...u16(0, 3, 0, 1, 2),
+      ...u16(3, 8, 8, 8), ...u16(type, 0, 1, 8), ...subtable]))))[0]!;
+  const times = (count: number, values: readonly number[]): number[] => Array.from({ length: count }, () => values).flat();
+
+  test('a glyph made of itself', () => {
+    const itself = [...u16(-1, 0, 0, 1, 1), ...times(40, u16(0x0023, 7, 0, 0)), ...u16(0x0003, 7, 0, 0)];
+    expect(withGlyph(itself).outline(7)).toEqual([]);
+  });
+  test('contours that end before they begin', () => {
+    const ends = times(1000, u16(0, 60_000));
+    expect(withGlyph([...u16(2000, 0, 0, 1, 1), ...ends, ...u16(0), ...times(236, [57, 255])]).outline(7)).toEqual([]);
+  });
+  test('glyphs that become many, again and again', () => {
+    const many = withLookup(2, [...u16(1, 8, 1, 14), ...u16(1, 1, 2), ...u16(900), ...times(900, u16(2))]);
+    expect(many.shape('A').length).toBeLessThan(2000);
+  });
+  test('rules that apply themselves', () => {
+    const itself = withLookup(5, [...u16(3, 1, 200, 8 + 800), ...times(200, u16(0, 0)), ...u16(1, 1, 2)]);
+    expect(seen(itself.shape('A'))).toEqual([[2, 700]]);
+  });
+  test('PostScript programs that call themselves', () => {
+    const list = (item: readonly number[]): number[] => [...u16(1), 2, ...u16(1, 1 + item.length), ...item];
+    const start = [1, 0, 4, 1, ...list([65])], calls = list(times(200, [32, 29]));
+    const at = start.length + list([0, 0, 0, 0]).length + 2 + calls.length;
+    const cff = readCff(Uint8Array.from([...start, ...list([28, ...u16(at), 17]), ...u16(0), ...calls, ...list([32, 29, 14])]));
+    expect(cff.outline(0)).toEqual([]);
   });
 });
 

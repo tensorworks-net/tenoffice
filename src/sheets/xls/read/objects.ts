@@ -1,8 +1,8 @@
 // What an object on a sheet is for Excel (the Obj record): a chart, a note, something embedded, a form control with its
 // settings, or just a shape. Its parts follow each other, each with a number and a size.
 import { serialize, xml } from '../../../core/package/xml.ts';
-import type { Reader } from '../../biff/bytes.ts';
-import { readCharacters } from '../text.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
+import { readCharacters } from '../../../core/ole/biff/text.ts';
 
 export const KIND = {
   group: 0, line: 1, rectangle: 2, oval: 3, arc: 4, chart: 5, text: 6, button: 7, picture: 8, polygon: 9, checkBox: 0x0b, radio: 0x0c, edit: 0x0d, label: 0x0e, dialog: 0x0f,

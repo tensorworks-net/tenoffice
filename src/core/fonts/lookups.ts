@@ -175,7 +175,7 @@ export class LookupTable {
 // ---- applying lookups ----
 
 const IGNORE_BASES = 2, IGNORE_LIGATURES = 4, IGNORE_MARKS = 8, USE_MARK_SET = 16;
-const MAX_NESTING = 8;
+const MAX_NESTING = 8, MAX_GROWTH = 64, MAX_WORK = 10_000; // the latter two for each glyph
 
 // Goes over the glyphs with lookups. What a lookup does at a place is up to the kind of table.
 export abstract class Applier {
@@ -186,12 +186,23 @@ export abstract class Applier {
   private readonly sets = new Map<number, GlyphSet>();
   private readonly classTables = new Map<number, (glyph: number) => number>();
   private depth = 0;
+  protected room = 0;                        // how many glyphs may still be added to the text
+  private work = 0;                          // how many rules may still be tried
 
   constructor(table: LookupTable, classes: GlyphClasses) {
     this.table = table;
     this.view = table.view;
     this.classes = classes;
   }
+
+  // To be called for each text. What its glyphs may become has a limit: in a damaged font rules can apply themselves, or
+  // make many glyphs of one again and again. From there on the text stays as it is.
+  start(glyphs: readonly ShapedGlyph[]): void {
+    this.room = MAX_GROWTH * (glyphs.length + 16);
+    this.work = MAX_WORK * (glyphs.length + 16);
+  }
+
+  protected goesOn(): boolean { return --this.work > 0; }
 
   // Applies one subtable to the glyph at `i`. Gives where to go on, or -1 if it did not apply.
   protected abstract applyAt(type: number, at: number, glyphs: ShapedGlyph[], i: number): number;
@@ -218,6 +229,7 @@ export abstract class Applier {
 
   private applyLookup(lookup: Lookup, glyphs: ShapedGlyph[], i: number): number {
     for (const subtable of this.subtablesOf(lookup, glyphs[i]!.glyph)) {
+      if (!this.goesOn()) return -1;
       const next = this.applyAt(lookup.type, subtable, glyphs, i);
       if (next >= 0) return next;
     }
@@ -312,7 +324,7 @@ export abstract class Applier {
     if (index >= u16(sets)) return -1;
     const offset = u16(sets + 2 + 2 * index);
     if (!offset) return -1;
-    for (let r = 0, from = at + offset; r < u16(from); r++) {
+    for (let r = 0, from = at + offset; r < u16(from) && this.goesOn(); r++) {
       let rule = from + u16(from + 2 + 2 * r);
       let backtrack: number[] | undefined = [];
       if (chained) {
@@ -359,7 +371,7 @@ export abstract class Applier {
     let end = places.at(-1)! + 1;
     if (this.depth < MAX_NESTING) {
       this.depth++;
-      for (let r = 0; r < count; r++) {
+      for (let r = 0; r < count && this.goesOn(); r++) {
         const place = places[this.view.getUint16(at + 4 * r)];
         if (place === undefined || place >= glyphs.length) continue;
         this.lookup = this.table.lookup(this.view.getUint16(at + 4 * r + 2));

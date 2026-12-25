@@ -44,6 +44,13 @@ test('does not go on forever where nothing fits', () => {
   expect(limits({ min: 1, max: 5 }, {}, 0)).toEqual([0, 10, 10]);
 });
 
+test('ends with numbers that have no logarithm or no difference', () => {
+  for (const data of [{ min: 5e-324, max: 1 }, { min: -1.7e308, max: 1.7e308 }, { min: 1, max: Infinity }]) for (const logBase of [0, 10, 1e12]) {
+    const { ticks, min, max, at } = valueScale(axis({ logBase }), data, { fits: () => false });
+    expect([...ticks, min, max, at(min), at(max)].every(Number.isFinite), `${data.min} ${logBase}`).toBe(true);
+  }
+});
+
 test('keeps limits and units that are set', () => {
   expect(limits({ min: 0, max: 50 }, { min: 5, max: 45, majorUnit: 10 })).toEqual([5, 45, 10]);
   expect(valueScale(axis({ min: 5, max: 45, majorUnit: 10 }), undefined, { fits: atMost(10) }).ticks).toEqual([5, 15, 25, 35, 45]);
@@ -115,4 +122,10 @@ test('spaces the labels of long stretches of days', () => {
   const scale = dateScale(axis({ type: 'date' }), { dates, between: false, fits: atMost(8) });
   expect(scale.ticks.length).toBeLessThanOrEqual(9);
   expect(scale.timeUnit).toBe('days');
+});
+
+test('knows no days after the year 9999', () => {
+  const { min, max, ticks } = dateScale(axis({ type: 'date', max: 1e300 }), { dates: [45000, 1.7e12], between: false, fits: atMost(8) });
+  expect([min, max]).toEqual([45000, 2_958_465]);
+  expect(ticks.every(Number.isFinite)).toBe(true);
 });

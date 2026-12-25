@@ -5,7 +5,7 @@ import type { Package } from '../../../core/package/opc.ts';
 import { xml, type XmlElement } from '../../../core/package/xml.ts';
 import type { Links } from '../../biff/formula/read.ts';
 import { plainName, readFormula } from '../../biff/formula/read.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { prefixName } from '../../refs.ts';
 import { escape } from '../../xlsx/fields.ts';
 import { writeFormula } from '../../xlsx/formula.ts';

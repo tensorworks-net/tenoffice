@@ -92,7 +92,7 @@ function readWord(text: string, at: number, nested: Nested, comparing: boolean):
       value += nested(inner.instruction, inner.result);
       field = true;
       i = inner.end;
-    } else if (quoted ? character === close || character === '"' : /\s/.test(character) || (comparing && isApart(text, i))) {
+    } else if (quoted ? character === close || character === '"' : /[\s"]/.test(character) || (comparing && isApart(text, i))) {
       break;
     } else if (character === '\\' && i + 1 < text.length && (quoted || text[i + 1] === '\\' || text[i + 1] === '"')) {
       // Backslashes are for quotes and for themselves; before anything else, as in paths, they are what they are.

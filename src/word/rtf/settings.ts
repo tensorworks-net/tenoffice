@@ -2,12 +2,14 @@
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { Settings, WordDocument } from '../model.ts';
 import { flag, measure, reading, twipsOf, wordsOf, writeProps, type Codec, type Mutable, type ReadWord } from './codec.ts';
+import { compatibility, compatibilityOf, type RawCompatibility } from './compatibility.ts';
 import type { WriteContext } from './context.ts';
 import { escapeRtf } from './output.ts';
 import { noteWords, PAGE_BORDERS, RTF_PAGE, type RawSection } from './section.ts';
 
 // The page and what goes with it, which every \sectd goes back to, and the settings.
-export interface RawDocument extends Partial<Settings> {
+export interface RawDocument extends Partial<Settings>, RawCompatibility {
+  readonly compatibility?: Settings['compatibility'];
   readonly page: RawSection;
   readonly ansiCodepage?: number;
   readonly defaultFont?: number;           // \deff
@@ -16,35 +18,9 @@ export interface RawDocument extends Partial<Settings> {
   readonly widowControl?: boolean;         // of paragraphs that say nothing
   readonly notesAtEnd?: boolean;           // \fet2: \footnote is for endnotes
   readonly tableStyle?: number;
+  readonly password?: string;              // how it is checked, for the protection
 }
 type Raw = Mutable<RawDocument>;
-
-// The flags of compatibility under the names that WordprocessingML has for them. Those of `ON` say that something is done that
-// the flag says is not.
-const COMPATIBILITY: Readonly<Record<string, string>> = {
-  notabind: 'noTabHangInd', wraptrsp: 'wrapTrailSpaces', prcolbl: 'printColBlack', noextrasprl: 'noSpaceRaiseLower', nocolbal: 'noColumnBalance', cvmme: 'convMailMergeEsc',
-  sprstsp: 'suppressTopSpacing', sprsspbf: 'suppressSpBfAfterPgBrk', otblrul: 'useSingleBorderforContiguousCells', swpbdr: 'swapBordersFacingPages', brkfrm: 'showBreaksInFrames',
-  sprslnsp: 'suppressTopSpacingWP', subfontbysize: 'subFontBySize', truncatefontheight: 'truncateFontHeightsLikeWP6', truncex: 'noExtraLineSpacing', bdbfhdr: 'printBodyTextBeforeHeader',
-  dntblnsbdb: 'balanceSingleByteDoubleByteWidth', lytprtmet: 'usePrinterMetrics', msmcap: 'mwSmallCaps', nolead: 'noLeading',
-  nospaceforul: 'spaceForUL', noultrlspc: 'ulTrailSpace', noxlattoyen: 'doNotLeaveBackslashAlone', oldlinewrap: 'lineWrapLikeWord6', sprsbsp: 'suppressBottomSpacing',
-  wpjst: 'wpJustification', wpsp: 'wpSpaceWidth', splytwnine: 'shapeLayoutLikeWW8', ftnlytwnine: 'footnoteLayoutLikeWW8', useltbaln: 'forgetLastTabAlignment',
-  alntblind: 'alignTablesRowByRow', lytcalctblwd: 'layoutRawTableWidth', lyttblrtgr: 'layoutTableRowsApart', oldas: 'autoSpaceLikeWord95', lnbrkrule: 'useWord97LineBreakRules',
-  bdrrlswsix: 'doNotSuppressParagraphBorders', nolnhtadjtbl: 'adjustLineHeightInTable', ApplyBrkRules: 'applyBreakingRules', snaptogridincell: 'doNotSnapToGridInCell',
-  wrppunct: 'doNotWrapTextWithPunct', asianbrkrule: 'doNotUseEastAsianBreakRules', nobrkwrptbl: 'doNotBreakWrappedTables', allowfieldendsel: 'selectFldWithFirstOrLastChar',
-  newtblstyruls: 'useWord2002TableStyleRules', nogrowautofit: 'growAutofit', expshrtn: 'doNotExpandShiftReturn', noafcnsttbl: 'doNotAutofitConstrainedTables',
-  noindnmbrts: 'doNotUseIndentAsNumberingTabStop', felnbrelev: 'useAltKinsokuLineBreakRules', indrlsweleven: 'doNotSuppressIndentation', nocxsptable: 'allowSpaceOfSameStyleInTable',
-  notcvasp: 'doNotVertAlignCellWithSp', notvatxbx: 'doNotVertAlignInTxbx', spltpgpar: 'splitPgBreakAndParaMark', hwelev: 'displayHangulFixedWidth', afelev: 'autofitToFirstFixedWidthCell',
-  cachedcolbal: 'cachedColBalance', utinl: 'underlineTabInNumList', notbrkcnstfrctbl: 'doNotBreakConstrainedForcedTable', krnprsnet: 'useAnsiKerningPairs', usenormstyforlist: 'useNormalStyleForList',
-  htmautsp: 'doNotUseHTMLParagraphAutoSpacing', dntulspace: 'spacingInWholePoints',
-};
-// Of these the word in the file means that the flag is not set.
-const REVERSED = new Set(['htmautsp', 'snaptogridincell', 'wrppunct', 'asianbrkrule', 'newtblstyruls', 'nogrowautofit', 'lyttblrtgr', 'lytcalctblwd', 'alntblind', 'useltbaln', 'nolnhtadjtbl', 'nospaceforul', 'dntblnsbdb', 'noultrlspc', 'noxlattoyen']);
-
-const compatibility: Codec<RawDocument> = {
-  words: Object.fromEntries(Object.entries(COMPATIBILITY).filter(([word]) => !REVERSED.has(word)).map(([word, name]): [string, ReadWord<RawDocument>] =>
-    [word, (props, value) => { if (value !== 0) props.compatibility = { ...props.compatibility, [name]: true }; }])),
-  write: ({ compatibility: flags = {} }) => Object.entries(COMPATIBILITY).filter(([word, name]) => !REVERSED.has(word) && flags[name] === true).map(([word]) => `\\${word}`).join(''),
-};
 
 const page = (key: 'width' | 'height' | 'marginLeft' | 'marginRight' | 'marginTop' | 'marginBottom' | 'gutter', word: string): Codec<RawDocument> =>
   reading<RawDocument>({ [word]: (props, value = 0) => { props.page = { ...props.page, [key]: value / 20 }; } });
@@ -108,7 +84,7 @@ const CODECS: readonly Codec<RawDocument>[] = [
       props.page = page;
     }])),
   },
-  compatibility,
+  compatibility as Codec<RawDocument>,
 ];
 
 export const DOCUMENT_WORDS: ReadonlyMap<string, ReadWord<RawDocument>> = wordsOf(CODECS);
@@ -116,11 +92,11 @@ export const NEW_DOCUMENT: RawDocument = { page: RTF_PAGE };
 
 export function settingsOf(raw: Raw, hasEndnotes: boolean): Settings {
   const {
-    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility = {}, endnotes, ...rest
+    page: _, ansiCodepage: _1, defaultFont: _2, defaultLanguage: _3, defaultEastAsian: _4, widowControl: _5, notesAtEnd: _6, tableStyle: _7, defaultTabSize = 36, compatibility: flags, modern, endnotes, password, protection, ...rest
   } = raw;
   // Numbers of endnotes are 1, 2, 3 in RTF if it says nothing, and i, ii, iii elsewhere.
   const notes = hasEndnotes || endnotes ? { endnotes: { format: 'decimal', ...endnotes } } : {};
-  return { ...rest, ...notes, defaultTabSize, compatibility };
+  return { ...rest, ...(protection && { protection: { ...protection, ...(password && { extra: password }) } }), ...notes, defaultTabSize, compatibility: compatibilityOf({ ...(flags && { compatibility: flags }), ...(modern && { modern }) }) };
 }
 
 export function writeSettings(document: WordDocument, context: WriteContext): string {

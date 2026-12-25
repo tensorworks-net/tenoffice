@@ -3,7 +3,7 @@
 import type { Chart, ChartShape } from '../../../core/chart/model.ts';
 import type { Drawing, Frame, Shape } from '../../../core/drawing/model.ts';
 import {
-  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, type ArtNumbers, type ArtPictureStore, type ArtProps,
+  allShapes, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, readShapes, writeDrawings as writeArt, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtProps,
 } from '../../../core/ole/art/index.ts';
 import { writeRecord } from '../../../core/ole/records.ts';
 import { parseXml } from '../../../core/package/xml.ts';
@@ -11,15 +11,16 @@ import { isParagraph, type RichText } from '../../../core/text/text.ts';
 import type { CellFont, CellPoint, Sheet, SheetAnchor, SheetDrawing, Workbook } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
 import { notesOf } from '../../xlsx/comments.ts';
-import { bytesOf, Writer } from '../../biff/bytes.ts';
-import { isLatin } from '../../biff/formula/write.ts';
+import { bytesOf, Writer } from '../../../core/ole/biff/bytes.ts';
+import { isLatin } from '../../../core/ole/biff/text.ts';
 import { sheetAxes, type SheetAxes } from '../read/axes.ts';
 import { HORIZONTAL, PARTS, TURNS, VERTICAL } from '../read/drawings.ts';
 import { CONTROLS, KIND } from '../read/objects.ts';
 import { writeHyperlink } from '../hyperlink.ts';
-import { MOST, RECORD, type RecordWriter } from '../records.ts';
-import { writeLong } from '../text.ts';
+import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { LinkTable } from './links.ts';
+import { asOlder, besideShape } from './newer.ts';
 import type { Palette } from './palette.ts';
 import { sized, writeObject, type ControlParts, type ObjectParts, type PictureParts } from './objects.ts';
 import { LONGEST_TEXT, richString, withNames } from './strings.ts';
@@ -40,6 +41,7 @@ export interface DrawingTarget {
 interface Placed extends Pick<SheetDrawing, 'macro' | 'control' | 'printed'> {
   readonly drawing: Drawing;
   readonly anchor: Uint8Array;
+  readonly place?: SheetAnchor | 'chart';  // for shapes that may have DrawingML beside them
   readonly kind?: number;
   readonly filterButton?: boolean;
 }
@@ -55,7 +57,7 @@ export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: n
   const placed: Placed[] = drawings.map(({ anchor, drawing, move, ...rest }) => {
     const { from, to } = corners(anchor, axes), start = axes.place(from), end = axes.place(to);
     const frame: Frame = { ...drawing.frame, x: 0, y: 0, width: drawing.frame?.width || end.x - start.x, height: drawing.frame?.height || end.y - start.y };
-    return { ...rest, drawing: { ...drawing, frame }, anchor: anchorBytes(MOVES[move ?? ('to' in anchor ? 'twoCell' : 'from' in anchor ? 'oneCell' : 'absolute')], from, to, axes) };
+    return { ...rest, place: anchor, drawing: { ...drawing, frame }, anchor: anchorBytes(MOVES[move ?? ('to' in anchor ? 'twoCell' : 'from' in anchor ? 'oneCell' : 'absolute')], from, to, axes) };
   });
   const range = filter && parseRange(filter.range);
   for (let column = range?.left ?? 1; range && column <= Math.min(range.right, 0xff); column++) {
@@ -82,7 +84,7 @@ export function writeSheetDrawings(target: DrawingTarget, sheet: Sheet, index: n
 }
 
 export const writeChartShapes = (target: DrawingTarget, shapes: readonly ChartShape[], { width, height }: Pick<Frame, 'width' | 'height'>, sheet: number): void => void writeShapes(target, shapes.map(({ from, size = [0, 0], to = [from[0] + size[0] / width, from[1] + size[1] / height], drawing }) => ({
-  drawing: { ...drawing, frame: { ...drawing.frame, x: 0, y: 0, width: (to[0] - from[0]) * width, height: (to[1] - from[1]) * height } },
+  place: 'chart', drawing: { ...drawing, frame: { ...drawing.frame, x: 0, y: 0, width: (to[0] - from[0]) * width, height: (to[1] - from[1]) * height } },
   anchor: bytesOf((out) => { out.u16(3); for (const [x, y] of [from, to]) out.u32(Math.round(x * PARTS)).u32(Math.round(y * PARTS)); }),
 })), sheet);
 
@@ -118,13 +120,15 @@ interface Records { readonly parts: ObjectParts; readonly text?: () => void; rea
 function writeShapes(target: DrawingTarget, placed: readonly Placed[], sheet: number): Map<string, number> {
   const ids = new Map<string, number>();
   if (!placed.length) return ids;
-  const { records, art, palette } = target, objects: Records[] = [], byDrawing = new Map<Drawing, Placed>(placed.map((one) => [one.drawing, one]));
+  const { records, art, palette, workbook: { media, theme } } = target, objects: Records[] = [], byDrawing = new Map<Drawing, Placed>(placed.map((one) => [one.drawing, one]));
+  const environment = { fonts: writtenFonts, colors: palette.context, theme }, inside = placed[0]!.place === 'chart' ? 'chart' : 'group';
   const { container } = writeArt(placed.map(({ drawing }) => drawing), {
-    ...art, colors: palette.context, props: (drawing) => {
-      const { kind, filterButton } = byDrawing.get(drawing) ?? {}, { link } = drawing;
+    ...art, colors: palette.context, theme, replace: (drawing) => asOlder(drawing, media, environment), props: (drawing) => {
+      const placed = byDrawing.get(drawing), { kind, filterButton } = placed ?? {}, { link } = drawing;
       if (kind === KIND.note) return NOTE_LOOK;
       if (filterButton) return { fFilled: false, fLine: false, fPrint: false };
-      return link && { pihlShape: writeHyperlink(new Writer(), link).copy(), ...(link.tooltip && { wzTooltip: link.tooltip }) };
+      const beside = placed?.control === undefined ? besideShape(drawing, placed?.place ?? inside, media) : undefined;
+      return { ...(beside && { metroBlob: beside }), ...(link && { pihlShape: writeHyperlink(new Writer(), link).copy() }), ...(link?.tooltip && { wzTooltip: link.tooltip }) };
     },
     records: (drawing) => {
       const one = byDrawing.get(drawing), id = objects.length + 1, text = textOf(drawing) ? () => writeText(target, drawing as Shape, partsOf(target, drawing, one, id, sheet).kind, sheet) : undefined;
@@ -156,7 +160,7 @@ function writeShapes(target: DrawingTarget, placed: readonly Placed[], sheet: nu
 
 const textOf = (drawing: Drawing): RichText | undefined => (drawing.type === 'shape' ? drawing.text ?? (drawing.formula ? { blocks: [] } : undefined) : undefined);
 
-const KINDS: Readonly<Partial<Record<Drawing['type'], number>>> = { group: KIND.group, chart: KIND.chart, picture: KIND.picture, object: KIND.picture, ink: KIND.picture };
+const KINDS: Readonly<Partial<Record<Drawing['type'], number>>> = { group: KIND.group, diagram: KIND.group, chart: KIND.chart, picture: KIND.picture, object: KIND.picture, ink: KIND.picture };
 const PLAIN: Readonly<Record<string, number>> = { rect: KIND.rectangle, ellipse: KIND.oval, line: KIND.line };
 
 function partsOf(target: DrawingTarget, drawing: Drawing, placed: Placed | undefined, id: number, sheet: number): ObjectParts {

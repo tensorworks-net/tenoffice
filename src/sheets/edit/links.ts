@@ -15,14 +15,26 @@ export function setLink(workbook: Workbook, selection: SheetSelection, link: Hyp
   const count = sheet.links?.length ?? 0, cut = cutLinks(index, sheet, ranges);
   const left = cut.reduce((sum, op) => sum + ('insert' in op ? op.insert.length - op.remove : 0), count);
   return chain(workbook, selection,
-    () => ({ ops: [...cut, { path: ['sheets', index, 'links'], at: left, remove: 0, insert: apart(ranges).map((range) => ({ range: rangeName(range), link })) }], selection }),
+    () => ({
+      ops: [
+        ...cut,
+        {
+          path: ['sheets', index, 'links'], at: left, remove: 0,
+          insert: apart(ranges).map((range) => ({ range: rangeName(range), link })),
+        },
+      ],
+      selection,
+    }),
     (book) => formatCells(book, selection, workbook.styles[name] ? { style: name } : LOOK));
 }
 
 export function removeLinks(workbook: Workbook, selection: SheetSelection): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), ops = cutLinks(index, sheet, ranges);
   if (!ops.length) return { ops, selection };
-  return chain(workbook, selection, () => ({ ops, selection }), (book) => formatCells(book, selection, { style: null, font: { color: null, underline: null } }));
+  return chain(
+    workbook, selection, () => ({ ops, selection }),
+    (book) => formatCells(book, selection, { style: null, font: { color: null, underline: null } }),
+  );
 }
 
 export function linkAt(workbook: Workbook, selection: SheetSelection): { readonly link: Hyperlink; readonly range: string } | undefined {

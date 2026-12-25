@@ -434,7 +434,7 @@ const CONTENTS: Handlers = {
     } as Ruby, props);
   },
   'mc:AlternateContent': (reader, element, props) => {
-    const { content, understood, fallback, unknown } = chooseContent(element);
+    const { content, understood, fallback: instead, unknown } = chooseContent(element), fallback = innermost(instead);
     const found = [understood, fallback, unknown].some((choice) => child(choice, 'w:drawing')) && readAlternative(understood, fallback, unknown, reader.context, (inner) => (DRAWINGS.has(inner.name) ? reader.drawings(inner)[0] : undefined));
     if (found) reader.embed(found, props);
     else for (const inner of elements(content)) CONTENTS[inner.name]?.(reader, inner, props);
@@ -486,6 +486,12 @@ const IGNORED: ReadonlySet<string> = new Set([
 
 const UNDERSTOOD: ReadonlySet<string> = new Set(
   'w14 w15 w16 w16cex w16cid w16du w16sdtdh w16se wp14 wps wpg wpc wpi a14 a15 a16 asvg adec c14 c15 c16 c16r2 c16r3 cx cx1 cx2 cx3 cx4 cx5 cx6 cx7 cx8 aink'.split(' '));
+
+// A fallback may itself be a choice between two.
+function innermost(content: XmlElement | undefined): XmlElement | undefined {
+  const [first] = elements(content);
+  return first?.name === 'mc:AlternateContent' ? innermost(chooseContent(first).content) : content;
+}
 
 function chooseContent(element: XmlElement): { readonly content: XmlElement | undefined; readonly understood: XmlElement | undefined; readonly fallback: XmlElement | undefined; readonly unknown: XmlElement | undefined } {
   const choices = [...elements(element, 'mc:Choice')], fallback = child(element, 'mc:Fallback');

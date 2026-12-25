@@ -16,3 +16,7 @@ test('which formats are of dates', () => {
   for (const format of ['m/d/yyyy', 'hh:mm', '[$-409]d-mmm']) expect(isDate(format), format).toBe(true);
   for (const format of ['General', '0.00', '#,##0 "days"', '[Red]0', '0\\d']) expect(isDate(format), format).toBe(false);
 });
+
+test('numbers that are no days', () => {
+  expect([-1, 1e300, 2_958_465].map((value) => simpleText(value, 'yyyy-mm-dd'))).toEqual(['########', '########', '9999-12-31']);
+});

@@ -14,6 +14,9 @@ const FORMATS = {
   potm: async () => (await import('./pptx/index.ts')).potm,
   ppsx: async () => (await import('./pptx/index.ts')).ppsx,
   ppsm: async () => (await import('./pptx/index.ts')).ppsm,
+  ppt: async () => (await import('./ppt/index.ts')).ppt,
+  pps: async () => (await import('./ppt/index.ts')).pps,
+  pot: async () => (await import('./ppt/index.ts')).pot,
 } satisfies Record<string, () => Promise<Format<Presentation>>>;
 
 export type PresentationFormat = keyof typeof FORMATS;

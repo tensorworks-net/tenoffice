@@ -3,11 +3,11 @@
 import { readStream, type CfbStorage } from '../../../core/package/cfb.ts';
 import type { PivotCache, PivotTable, Scalar } from '../../model.ts';
 import { prefixName, rangeName, type SheetPrefix } from '../../refs.ts';
-import type { Reader } from '../../biff/bytes.ts';
-import { errorName } from '../../biff/values.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
+import { errorName } from '../../../core/ole/biff/values.ts';
 import { readPath } from '../paths.ts';
-import { RECORD, Records } from '../records.ts';
-import { UNICODE } from '../text.ts';
+import { RECORD, Records } from '../../../core/ole/biff/records.ts';
+import { UNICODE } from '../../../core/ole/biff/text.ts';
 import { attempt, type Context } from './context.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };

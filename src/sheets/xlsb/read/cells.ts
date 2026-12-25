@@ -4,9 +4,9 @@ import { child, elements, type XmlElement } from '../../../core/package/xml.ts';
 import { internFormat } from '../../format.ts';
 import type { Cell, CellFormat, DataTable, RowInfo } from '../../model.ts';
 import { cellName, rangeName } from '../../refs.ts';
-import { Reader } from '../../biff/bytes.ts';
+import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readFormula, type Links } from '../../biff/formula/read.ts';
-import { cellError, fromRk } from '../../biff/values.ts';
+import { cellError, fromRk } from '../../../core/ole/biff/values.ts';
 import type { CellSink } from '../../xlsx/cells.ts';
 import { readPhonetics, readText } from '../../xlsx/strings.ts';
 import { readRange, type Book, type Building } from '../fields.ts';
@@ -15,6 +15,7 @@ import { readRich } from '../shapes/styles.ts';
 
 const PLAIN = internFormat({});            // of a cell that does not look as its row or column says
 const SHARED_OR_ARRAY = 0x01, IN_TABLE = 0x02;                 // what the formula of a cell can be instead of its own
+export const ALWAYS_CALCULATE = 2;         // of a formula: so also if its result is not known
 const CELL = 8;                            // bytes before the value: the column, the format
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -29,6 +30,7 @@ export class CellReader {
   readonly #formattedColumns: (readonly [from: number, to: number])[] = [];
   #run: { readonly at: number; count: number; readonly key: number; readonly xf: number; readonly info: RowInfo } | undefined; // rows that are alike
   #row = 0;
+  #usualHeight = 0;                        // of rows, in twentieths of a point
   #cellMetadata: number | undefined;
   #valueMetadata: number | undefined;
   #damaged = 0;                            // formulas
@@ -46,6 +48,7 @@ export class CellReader {
     for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
       if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
     }
+    this.#usualHeight = Math.round((Number(child(sheet, 'x:sheetFormatPr')?.attributes['defaultRowHeight']) || USUAL_HEIGHT) * 20);
     while (records.move() && records.type !== RECORD.EndSheetData) {
       try {
         this.#take(records);
@@ -89,8 +92,8 @@ export class CellReader {
       case RECORD.FmlaBool: this.#formula(records, data[value] !== 0, value + 1); break;
       case RECORD.FmlaError: this.#formula(records, cellError(view.getUint8(value)), value + 1); break;
       case RECORD.FmlaString: {
-        const reader = new Reader(data, value, records.end), text = reader.utf16(reader.u32());
-        this.#formula(records, text, reader.at);
+        const reader = new Reader(data, value, records.end), text = reader.utf16(reader.u32()), isUnknown = !text && (data[reader.at]! & ALWAYS_CALCULATE) !== 0;
+        this.#formula(records, isUnknown ? undefined : text, reader.at);
         break;
       }
       case RECORD.CellMeta: this.#cellMetadata = view.getUint32(at, true); break;
@@ -120,8 +123,8 @@ export class CellReader {
   // ---- formulas ----
 
   // `from`: behind the result are flags, and the formula.
-  #formula(records: Records, value: Cell['value'] & {}, from: number): void {
-    const { view, at, end, data } = records, column = view.getUint32(at, true), size = view.getUint32(from + 2, true), start = from + 6, cell: Mutable<Cell> = { value };
+  #formula(records: Records, value: Cell['value'], from: number): void {
+    const { view, at, end, data } = records, column = view.getUint32(at, true), size = view.getUint32(from + 2, true), start = from + 6, cell: Mutable<Cell> = value === undefined ? {} : { value };
     const token = size > 0 && start < end ? data[start] : 0, behind = start + size + 4; // the size of what belongs to the tokens
     const own = { at: start, size, end };
     let shared: Shared | undefined;
@@ -162,7 +165,7 @@ export class CellReader {
   // ---- rows ----
 
   #openRow({ view, at, data }: Records): void {
-    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), height = view.getUint16(at + 8, true), flags = data[at + 11]!;
+    const row = view.getUint32(at, true), xf = view.getUint32(at + 4, true), flags = data[at + 11]!, given = view.getUint16(at + 8, true), height = given === this.#usualHeight && !(flags & CUSTOM) ? 0 : given;
     this.#row = row;
     const key = height + (flags & 0x7f) * 0x10000, isFormatted = (flags & FORMATTED) !== 0, run = this.#run;
     if (run && run.key === key && run.xf === (isFormatted ? xf : 0) && run.at + run.count === row) {
@@ -172,7 +175,7 @@ export class CellReader {
     this.#closeRun();
     const format = isFormatted ? this.#sink.formats[xf & 0xffffff] ?? (this.#formattedColumns.length ? PLAIN : undefined) : undefined;
     this.#run = { at: row, count: 1, key, xf: isFormatted ? xf : 0, info: {
-      ...(height && { height: height / 20 }), ...(flags & 0x20 && { custom: true }), ...(flags & 0x10 && { hidden: true }), ...(flags & 7 && { level: flags & 7 }),
+      ...(height && { height: height / 20 }), ...(flags & CUSTOM && { custom: true }), ...(flags & 0x10 && { hidden: true }), ...(flags & 7 && { level: flags & 7 }),
       ...(flags & 8 && { collapsed: true }), ...(format && { format }),
     } };
   }
@@ -187,7 +190,8 @@ export class CellReader {
   }
 }
 
-const FORMATTED = 0x40;
+const CUSTOM = 0x20, FORMATTED = 0x40;
+export const USUAL_HEIGHT = 15;            // of a row, in points
 
 // A formula with its size in front.
 const formulaAt = ({ view, end }: Records, at: number): Shared => ({ at: at + 4, size: at + 4 <= end ? view.getUint32(at, true) : 0, end });

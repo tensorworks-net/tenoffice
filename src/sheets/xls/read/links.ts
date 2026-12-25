@@ -3,12 +3,12 @@
 // a record for every sheet that is referred to.
 import type { DefinedName, ExternalBook, Scalar, Sheet } from '../../model.ts';
 import { cellName, parseCell, prefixName } from '../../refs.ts';
-import { Reader } from '../../biff/bytes.ts';
+import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { plainName, readFormula, type Cell, type Links } from '../../biff/formula/read.ts';
-import { cellError } from '../../biff/values.ts';
+import { cellError } from '../../../core/ole/biff/values.ts';
 import { BUILTIN_NAMES } from '../names.ts';
 import { programLink, readPath } from '../paths.ts';
-import { RECORD } from '../records.ts';
+import { RECORD } from '../../../core/ole/biff/records.ts';
 import { attempt, type Context, type Handlers } from './context.ts';
 
 const LOST = '#REF!';

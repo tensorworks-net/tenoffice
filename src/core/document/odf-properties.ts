@@ -10,6 +10,7 @@ const META: Readonly<Record<string, TextKey>> = {
   'meta:initial-creator': 'author', 'dc:creator': 'lastAuthor', 'meta:generator': 'application',
   'meta:creation-date': 'created', 'dc:date': 'modified', 'meta:print-date': 'printed',
 };
+const NO_DATE = /^0+-0+-0+/; // that some files have for one that is not known
 // OpenDocument has no place for these. LibreOffice puts them among the user-defined ones under these names.
 const USER_DEFINED: Readonly<Record<string, TextKey>> = { Company: 'company', Manager: 'manager', category: 'category', contentStatus: 'status' };
 
@@ -21,7 +22,7 @@ export function readOdfProperties(root: XmlElement | undefined): DocumentPropert
   for (const element of elements(meta)) {
     const text = textContent(element).trim(), key = META[element.name];
     if (key) {
-      if (text) result[key] = text;
+      if (text && !NO_DATE.test(text)) result[key] = text;
     } else if (element.name === 'meta:keyword') {
       if (text) keywords.push(text);
     } else if (element.name === 'meta:editing-cycles') {

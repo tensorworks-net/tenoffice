@@ -5,7 +5,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
-import { readCfb, writeCfb } from '../src/core/package/cfb.ts';
+import { isCfb, readCfb, writeCfb } from '../src/core/package/cfb.ts';
 import { read } from '../src/word/doc/read.ts';
 import { write } from '../src/word/doc/write.ts';
 import { corpus } from '../tools/documents.ts';
@@ -20,19 +20,19 @@ const random = (below: number): number => { // xorshift
 };
 const SPECIAL = [0, 1, 0x7f, 0x80, 0xff];
 
+function spoil(data: Uint8Array): Uint8Array {
+  const bytes = data.slice(), start = random(4) === 0 ? 0 : random(bytes.length || 1), length = 1 + random(random(2) ? 600 : bytes.length || 1);
+  for (let left = 1 + random(12); left > 0 && bytes.length; left--) {
+    const at = Math.min(bytes.length - 1, start + random(length)), before = bytes[at];
+    bytes[at] = random(2) ? SPECIAL[random(SPECIAL.length)]! : random(256);
+    if (bytes[at] !== before) counts.bytes++;
+  }
+  return random(12) === 0 ? bytes.subarray(0, random(bytes.length || 1)) : bytes;
+}
 // Streams are damaged one by one, for damage to the compound file around them would mostly be found at once.
 function damage(data: Uint8Array): Uint8Array {
-  const entries = [...readCfb(data).entries].map(([name, entry]) => {
-    if (!('read' in entry) || !/WordDocument|Table|Data/.test(name) || random(3) === 0) return [name, entry] as const;
-    const bytes = entry.read().slice(), start = random(4) === 0 ? 0 : random(bytes.length || 1), length = 1 + random(random(2) ? 600 : bytes.length || 1);
-    for (let left = 1 + random(12); left > 0 && bytes.length; left--) {
-      const at = Math.min(bytes.length - 1, start + random(length)), before = bytes[at];
-      bytes[at] = random(2) ? SPECIAL[random(SPECIAL.length)]! : random(256);
-      if (bytes[at] !== before) counts.bytes++;
-    }
-    return [name, random(12) === 0 ? bytes.subarray(0, random(bytes.length || 1)) : bytes] as const;
-  });
-  return writeCfb({ entries });
+  if (!isCfb(data)) return spoil(data);
+  return writeCfb({ entries: [...readCfb(data).entries].map(([name, entry]) => [name, 'read' in entry && /WordDocument|Table|Data/.test(name) && random(3) ? spoil(entry.read()) : entry] as const) });
 }
 
 const files = (await corpus()).filter(({ path, format, password, flags = [] }) => format === 'doc' && path.includes(wanted) && password === undefined && !flags.includes('corrupt') && statSync(join(LAB, 'corpus', path)).size < LARGEST);
@@ -40,7 +40,7 @@ const end = performance.now() + Number(seconds) * 1000, counts = { files: files.
 while (performance.now() < end && files.length) {
   const { path } = files[random(files.length)]!, before = state, start = performance.now();
   let damaged: Uint8Array, warned = false, step = 'reading';
-  try { damaged = damage(readFileSync(join(LAB, 'corpus', path))); } catch { continue; } // no compound file
+  try { damaged = damage(readFileSync(join(LAB, 'corpus', path))); } catch { continue; } // it was damaged before
   counts.tried++;
   try {
     const document = read(damaged, { onWarning: () => { warned = true; } });

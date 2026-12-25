@@ -1,6 +1,7 @@
 // Text in 8 bits, as WMF files, old binary documents and RTF have it, by the number of the font's character set.
 
-const SYMBOL = 2, MAC = 77;
+export const SYMBOL = 2;
+const MAC = 77;
 
 const ENCODINGS: Readonly<Record<number, string>> = {
   [MAC]: 'macintosh', 128: 'shift_jis', 129: 'euc-kr', 130: 'euc-kr', 134: 'gbk', 136: 'big5', 161: 'windows-1253', 162: 'windows-1254',

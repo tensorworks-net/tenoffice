@@ -40,11 +40,13 @@ and compares with the results that Excel or LibreOffice left in them.
 - [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
 - [x] Recursion with LAMBDA; too deep gives `#NUM!`
 - [x] Other workbooks: the values that the file has of them
-- [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` as soon as they are calculated again. Until then the result in the file is shown
+- [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of) keeps the result in the file,
+  also if everything is calculated, until something it uses changes
+- [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` when they do have to be calculated
 
 ## Calculating (`calculation.ts`, `formulas.ts`, `graph.ts`, `schedule.ts`)
 
-- [x] What the file has is shown until something changes that a formula depends on. `fullOnLoad` calculates everything
+- [x] What the file has is shown until something changes that a formula depends on, also when functions are loaded. `fullOnLoad` calculates everything
 - [x] An edit calculates what it reaches, in order. A range is one node of the graph, however many cells it has
 - [x] Branches that are not taken, OFFSET, INDIRECT and ranges found while calculating
 - [x] Spilling: `#SPILL!` where something is in the way, and its end when that goes; what spills because of a spill
@@ -54,7 +56,8 @@ and compares with the results that Excel or LibreOffice left in them.
 - [x] What-if tables with one and two inputs, MULTIPLE.OPERATIONS
 - [x] Volatile functions with every edit; those that count hidden rows when rows are hidden or shown
 - [x] Precision as displayed, also with formats from named styles
-- [x] Work in slices of some milliseconds, values from before meanwhile. No DOM and no timers of its own: it runs in a worker
+- [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
+- [x] Functions are loaded before anything is calculated or linked. Until then values stay as they are
 - [x] Rows, columns and sheets that come, go or move (`changes.ts`, `moves.ts`): all is set up again, in slices, but only formulas for which something changed are calculated
 - [x] 100,000 formulas are calculated again in 0.02 to 0.7 seconds, 1 to 2 seconds for running totals over 10,000 rows (`SUM($A$1:A1)` filled down)
 - [ ] More than one worker for one workbook

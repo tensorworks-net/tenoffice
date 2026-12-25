@@ -34,7 +34,7 @@ export function writeTable(writer: TextWriter, name: StoryName, table: Table, de
 function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow): Uint8Array {
   const to = new Bytes(), { formatChange, ...now } = table.props;
   const own: TableProps = {
-    ...now, ...props.exceptions, ...(props.align && { align: props.align }), ...(props.cellSpacing !== undefined && { cellSpacing: props.cellSpacing }),
+    layout: 'auto', ...now, ...props.exceptions, ...(props.align && { align: props.align }), ...(props.cellSpacing !== undefined && { cellSpacing: props.cellSpacing }),
   };
   if (formatChange) {
     writeProps(to, rawRow(formatChange.before, {}, formatChange.before.cellMargins), ROW, context);

@@ -192,7 +192,6 @@ export interface TableRoom {
   readonly context: Context;
   readonly height: number;
   readonly forced: boolean;                // there is no better place: at least something is put here
-  readonly repeatsHeaders: boolean;        // Word does not if text goes around the table
   // Makes room for the footnotes of a row that ends at `bottom`. False: there is none.
   readonly takeNotes?: (row: RowFragment, bottom: number, forced: boolean) => boolean;
 }
@@ -290,7 +289,7 @@ export function layTable(room: TableRoom): LaidTable | undefined {
   };
 
   const headers = start >= headerRows ? sumOf(measured.rows.slice(0, headerRows)) : 0;
-  if (headers && room.repeatsHeaders && (start > 0 || from.cells) && headers < limit / 2) {
+  if (headers && (start > 0 || from.cells) && headers < limit / 2) {
     for (let row = 0; row < headerRows; row++) place(row, measured.rows[row]!, whole(row, false).cells, { repeated: true });
   }
   const repeated = placed.length;

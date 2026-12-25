@@ -2,7 +2,7 @@
 // colors of the theme and gradients. Both may state the same thing; the addition holds.
 import type { Color } from '../../core/color.ts';
 import type { CellBorder, CellBorders, CellFill, CellFormat } from '../model.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import {
   AUTO_COLOR, AUTOMATIC, colorOf, INDEXED, RGB, readGradient, readTint, rgbValue, THEMED, themeIndex, tintOf, writeGradient, type GradientParts,
 } from '../biff/look.ts';

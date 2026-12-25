@@ -399,7 +399,7 @@ export interface PivotCache {
 export interface ExternalBook {
   readonly target?: string;
   readonly sheets: readonly { readonly name: string; readonly cells: Readonly<Record<string, Scalar>> }[]; // values as last seen
-  readonly names?: readonly { readonly name: string; readonly formula?: string }[];
+  readonly names?: readonly { readonly name: string; readonly formula?: string; readonly sheet?: string }[]; // `sheet`: the name of the only one it is for
   readonly kind?: 'book' | 'dde' | 'ole' | 'addin';
   readonly extra?: string;
 }

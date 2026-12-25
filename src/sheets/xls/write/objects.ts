@@ -1,9 +1,9 @@
 // What an object on a sheet is for Excel (Obj): the other direction of read/objects.ts. Its parts come in a fixed order.
 import type { XmlElement } from '../../../core/package/xml.ts';
-import { bytesOf, type Writer } from '../../biff/bytes.ts';
-import { isLatin } from '../../biff/formula/write.ts';
+import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
+import { isLatin } from '../../../core/ole/biff/text.ts';
 import { KIND } from '../read/objects.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 
 export interface ObjectParts {
   readonly kind: number;

@@ -12,7 +12,10 @@ test('every kind of change comes back as it was', () => {
   me.commit([{ path: ['text'], delta: [{ retain: 2 }, { insert: 'é😀', props: { bold: true } }, { delete: 1 }] }]);
   me.commit([{ path: ['text'], delta: [{ retain: 3, props: { italic: true, size: null } }] }]);
   other.merge(me.changes());
-  other.commit([{ path: ['list'], at: 1, remove: 1, insert: ['x', { y: [null, true, false, -3, 0.1, 1e300, ''] }] }, { path: ['list'], move: 0, count: 1, to: 2 }]);
+  other.commit([
+    { path: ['list'], at: 1, remove: 1, insert: ['x', { y: [null, true, false, -3, 0.1, 1e300, ''] }] },
+    { path: ['list'], move: 0, count: 1, to: 2 },
+  ]);
   other.commit([{ path: ['more', 'x'], set: undefined }, { path: ['more', '__proto__'], set: 1 }]);
   me.merge(other.changes());
   me.toggle([1], true);
@@ -63,7 +66,8 @@ test('letters after a pause in which others wrote are not taken for the same run
 
 test('pictures are carried as they are, and half a character too', () => {
   const picture = Uint8Array.from({ length: 300 }, (_, i) => i % 256);
-  const change = (set: unknown): Change => ({ client: 1, seq: 1, start: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
+  const change = (set: unknown): Change =>
+    ({ client: 1, seq: 1, start: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
   const bytes = encodeChanges([change(picture)]);
   expect(decodeChanges(bytes)).toEqual([change(picture)]);
   expect(bytes.length).toBeLessThan(340);
@@ -72,7 +76,10 @@ test('pictures are carried as they are, and half a character too', () => {
 
 describe('damaged bytes', () => {
   const me = new Replica(START, 7);
-  me.commit([{ path: ['text'], delta: [{ insert: 'abc', props: { bold: true } }] }, { path: ['list'], at: 1, remove: 1, insert: [{ y: 1.5 }] }]);
+  me.commit([
+    { path: ['text'], delta: [{ insert: 'abc', props: { bold: true } }] },
+    { path: ['list'], at: 1, remove: 1, insert: [{ y: 1.5 }] },
+  ]);
   const bytes = encodeChanges(me.changes());
 
   test('that end early are refused', () => {

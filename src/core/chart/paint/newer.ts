@@ -4,7 +4,7 @@ import type { Axis, Chart, ChartData, DataValue, ExtendedPlotType, Plot, PlotTyp
 import { rangeOf } from '../scale.ts';
 import type { Categories, PlotView, PointView, SeriesView } from './data.ts';
 import { numberText } from './number.ts';
-import { binName, binsOf, boxOf, numbersOf, type Box } from './statistics.ts';
+import { asNumber, binName, binsOf, boxOf, isNumber, numbersOf, type Box } from './statistics.ts';
 
 const NEWER: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] satisfies ExtendedPlotType[]);
 export const isNewer = ({ type }: Pick<Plot, 'type'>): boolean => NEWER.has(type);
@@ -25,7 +25,6 @@ interface Kind {
   derive(series: Series, chart: Chart): Derived;
 }
 
-const asNumber = (value: DataValue | undefined): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 const point = (index: number, value: number, from: number, to: number): PointView => ({ index, at: index, value, from, to, joined: index > 0 });
 
 // Each bar starts where the one before ended, but totals start at zero.
@@ -51,9 +50,9 @@ function grouped({ categories, values }: Series): Map<string, number[]> {
   (values?.values ?? []).forEach((value, i) => {
     const given = categories?.values[i];
     if (given !== null && given !== undefined) name = String(given);
-    if (typeof value !== 'number') return;
+    if (!isNumber(value)) return;
     const known = groups.get(name);
-    if (known) known.push(value); else groups.set(name, [value]);
+    if (known) known.push(asNumber(value)); else groups.set(name, [asNumber(value)]);
   });
   return groups;
 }

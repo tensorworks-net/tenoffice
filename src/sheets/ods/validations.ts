@@ -45,7 +45,7 @@ export function readValidation(element: XmlElement, cells: readonly CellRange[])
   const { attributes } = element, ranges = rangesName(cells), first = firstCell(ranges), base = originOf(attributes['table:base-cell-address']) ?? first;
   const { formulas, ...condition } = readValidationCondition(attributes['table:condition']), error = child(element, 'table:error-message'), prompt = child(element, 'table:help-message');
   const boxOf = (of: XmlElement): Alert => defined<Alert>({ title: of.attributes['table:title'] || undefined, message: message(of), show: boolean(of.attributes['table:display']) || undefined });
-  const alert = error && { ...boxOf(error), ...(ALERTS.read(error.attributes['table:message-type']) !== undefined && error.attributes['table:message-type'] !== 'stop' && { style: ALERTS.read(error.attributes['table:message-type'])! }) }, help = prompt && boxOf(prompt);
+  const style = ALERTS.read(error?.attributes['table:message-type']), alert = error && { ...boxOf(error), ...(style && style !== 'stop' && { style }) }, help = prompt && boxOf(prompt);
   return {
     ranges, ...condition, formulas: formulas.map((formula) => movedFormula(formula, base, first)), ...(attributes['table:allow-empty-cell'] !== 'false' && { allowBlank: true }),
     ...(attributes['table:display-list'] === 'none' && { dropdown: false }), ...(alert && Object.keys(alert).length > 0 && { error: alert }), ...(help && Object.keys(help).length > 0 && { prompt: help }),

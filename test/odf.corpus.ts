@@ -4,34 +4,16 @@ import { fork } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { equal } from '../src/core/equal.ts';
 import type { Format, OfficeDocument } from '../src/core/document/document.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
+import { differences, type Difference } from './differences.ts';
 
 const { values } = parseArgs({ options: {
   kind: { type: 'string', default: 'odt' }, every: { type: 'string', default: '1' }, from: { type: 'string', default: '0' }, name: { type: 'string' }, only: { type: 'string' }, worst: { type: 'string', default: '30' }, worker: { type: 'boolean' },
 } });
 const FORMATS: Readonly<Record<string, readonly string[]>> = { odt: ['odt', 'ott', 'fodt', 'odm'], ods: ['ods', 'ots', 'fods'], odp: ['odp', 'otp', 'fodp'] };
 const DIRECTORIES: Readonly<Record<string, string>> = { odt: 'word/odt', ods: 'sheets/ods', odp: 'slides/odp' };
-
-// Where two values differ: a pattern of the place, without the names and numbers in it, and what is there.
-type Difference = readonly [place: string, values: string];
-const NAMED: ReadonlySet<string> = new Set(['styles', 'lists', 'listDefinitions', 'headers', 'comments', 'media', 'fonts', 'parts', 'variables', 'custom']);
-function* differences(a: unknown, b: unknown, path: readonly string[] = [], within = ''): Generator<Difference> {
-  if (equal(a, b)) return;
-  const show = (value: unknown): string => (value instanceof Uint8Array ? new TextDecoder().decode(value.subarray(0, 100_000)) : JSON.stringify(value) ?? 'undefined'), [left, right] = [show(a), show(b)];
-  let from = 0;
-  while (from < left.length && left[from] === right[from]) from++;
-  const cut = (text: string): string => (from > 60 ? `…${text.slice(from - 40, from + 120)}` : text.slice(0, 160)), both = `${cut(left)} ≠ ${cut(right)}   [${path.join('.')}]`;
-  if (typeof a === 'object' && typeof b === 'object' && a && b && !(a instanceof Uint8Array) && !('equals' in a)) {
-    const [one, other] = [a as Record<string, unknown>, b as Record<string, unknown>];
-    if (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) return yield [`${within}[length ${a.length < b.length ? '+' : '-'}]`, both];
-    for (const key of new Set([...Object.keys(one), ...Object.keys(other)])) if (!(key === 'id' && 'frame' in one) && key !== 'shape') yield* differences(one[key], other[key], [...path, key], `${within}.${Array.isArray(a) ? '#' : NAMED.has(path.at(-1) ?? '') ? '*' : key}`);
-    return;
-  }
-  yield [within, both];
-}
 
 interface Result { readonly path: string; readonly status: 'ok' | 'refused' | 'failed' | 'differs'; readonly message?: string; readonly found?: readonly Difference[]; readonly time: number }
 

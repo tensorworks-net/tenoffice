@@ -1,6 +1,6 @@
 // Ranges of cells in records: edges in two bytes each, rows first (Ref8U), and lists of them with their number (SqRefU).
 import type { CellRange } from '../../grid.ts';
-import type { Writer } from '../../biff/bytes.ts';
+import type { Writer } from '../../../core/ole/biff/bytes.ts';
 
 export const LAST_ROW = 0xffff, LAST_COLUMN = 0xff;
 

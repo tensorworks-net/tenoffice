@@ -1,15 +1,12 @@
 // The small things in the corners of cells: icons and bars of conditional formats, notes, filter buttons, check boxes, and
 // the triangle on what looks like a mistake.
 import { type Color, type Rgba, resolveColor } from '../../core/color.ts';
-import { type Item, type PathData, type Rect, rectPath, type Scene, solid } from '../../core/paint/scene.ts';
+import { type Item, type Rect, rectPath, type Scene, solid } from '../../core/paint/scene.ts';
 import { iconScene } from './conditions/icons.ts';
 import type { Bar } from './conditions/rules.ts';
 import type { Look, Looks } from './look.ts';
 import { PIXEL } from './sizes.ts';
-
-const polygon = (...points: readonly (readonly [number, number])[]): PathData => [...points.map(([x, y], i) => [i ? 'L' : 'M', x, y] as const), ['Z']];
-const fill = (path: PathData, color: Rgba): Item => ({ type: 'path', path, fill: solid(color) });
-const line = (path: PathData, color: Rgba, width: number): Item => ({ type: 'path', path, stroke: { paint: solid(color), width, cap: 'round', join: 'round' } });
+import { EDGE, FACE, filled, framed, outlined, polygon, SIGN, tick } from './vector.ts';
 
 // ---- conditional formats ----
 
@@ -59,16 +56,15 @@ const NOTE: Rgba = [255, 0, 0, 1], THREAD: Rgba = [118, 75, 173, 1], MISTAKE: Rg
 // In the upper right corner, or the left one where the sheet runs from right to left.
 export function paintCommentMark({ x, y, width }: Rect, threaded: boolean, rtl: boolean): Scene {
   const size = threaded ? 7 * PIXEL : 5 * PIXEL, corner = rtl ? x : x + width - PIXEL, inner = corner + (rtl ? size : -size);
-  if (!threaded) return [fill(polygon([inner, y], [corner, y], [corner, y + size]), NOTE)];
-  return [fill(polygon([inner, y], [corner, y], [corner, y + size], [(inner + corner) / 2, y + size * 0.6], [inner, y + size * 0.6]), THREAD)];
+  if (!threaded) return [filled(polygon([inner, y], [corner, y], [corner, y + size]), NOTE)];
+  return [filled(polygon([inner, y], [corner, y], [corner, y + size], [(inner + corner) / 2, y + size * 0.6], [inner, y + size * 0.6]), THREAD)];
 }
 
-export const paintMistakeMark = ({ x, y }: Rect): Scene => [fill(polygon([x, y], [x + 5 * PIXEL, y], [x, y + 5 * PIXEL]), MISTAKE)];
+export const paintMistakeMark = ({ x, y }: Rect): Scene => [filled(polygon([x, y], [x + 5 * PIXEL, y], [x, y + 5 * PIXEL]), MISTAKE)];
 
 // ---- buttons ----
 
 const BUTTON = 16 * PIXEL;
-const FACE: Rgba = [253, 253, 253, 1], EDGE: Rgba = [171, 171, 171, 1], SIGN: Rgba = [68, 68, 68, 1];
 
 export interface FilterState {
   readonly filtered?: boolean;
@@ -83,13 +79,13 @@ export function filterButtonRect({ x, y, width, height }: Rect, rtl: boolean): R
 export function paintFilterButton(cell: Rect, { filtered, sorted }: FilterState, rtl: boolean): Scene {
   const box = filterButtonRect(cell, rtl), unit = box.width / 16;
   const at = (x: number, y: number) => [box.x + x * unit, box.y + y * unit] as const;
-  const items: Item[] = [{ type: 'path', path: rectPath(box), fill: solid(FACE), stroke: { paint: solid(EDGE), width: unit } }];
+  const items: Item[] = [framed(box, FACE, EDGE, unit)];
   const left = sorted ? 6 : 3;
-  if (filtered) items.push(fill(polygon(at(left, 4), at(left + 9, 4), at(left + 5.5, 8.5), at(left + 5.5, 12.5), at(left + 3.5, 11.5), at(left + 3.5, 8.5)), SIGN));
-  else items.push(fill(polygon(at(left + (sorted ? 2 : 1.5), 6.5), at(left + 8.5, 6.5), at(left + 5, 10.5)), SIGN));
+  if (filtered) items.push(filled(polygon(at(left, 4), at(left + 9, 4), at(left + 5.5, 8.5), at(left + 5.5, 12.5), at(left + 3.5, 11.5), at(left + 3.5, 8.5)), SIGN));
+  else items.push(filled(polygon(at(left + (sorted ? 2 : 1.5), 6.5), at(left + 8.5, 6.5), at(left + 5, 10.5)), SIGN));
   if (sorted) {
     const [tip, tail] = sorted === 'ascending' ? [4, 12] : [12, 4], back = sorted === 'ascending' ? 2 : -2;
-    items.push(line([['M', ...at(4, tail)], ['L', ...at(4, tip)], ['M', ...at(2.2, tip + back)], ['L', ...at(4, tip)], ['L', ...at(5.8, tip + back)]], SIGN, unit));
+    items.push(outlined([['M', ...at(4, tail)], ['L', ...at(4, tip)], ['M', ...at(2.2, tip + back)], ['L', ...at(4, tip)], ['L', ...at(5.8, tip + back)]], SIGN, unit));
   }
   return items;
 }
@@ -103,8 +99,8 @@ export function listButtonRect({ x, y, width, height }: Rect, rtl: boolean): Rec
 export const paintListButton = (cell: Rect, rtl: boolean): Scene => {
   const { x, y, width, height } = listButtonRect(cell, rtl), middle = y + height / 2, center = x + width / 2;
   return [
-    { type: 'path', path: rectPath({ x, y, width, height }), fill: solid(FACE), stroke: { paint: solid(EDGE), width: PIXEL } },
-    fill(polygon([center - 3, middle - 1.5], [center + 3, middle - 1.5], [center, middle + 2]), SIGN),
+    framed({ x, y, width, height }, FACE, EDGE, PIXEL),
+    filled(polygon([center - 3, middle - 1.5], [center + 3, middle - 1.5], [center, middle + 2]), SIGN),
   ];
 };
 
@@ -117,8 +113,7 @@ export function checkboxRect({ x, y, width, height }: Rect, look: Look): Rect {
 }
 
 export function paintCheckbox(cell: Rect, look: Look, checked: boolean): Scene {
-  const box = checkboxRect(cell, look), unit = box.width / 12, paint = look.text.fill;
-  const at = (x: number, y: number) => [box.x + x * unit, box.y + y * unit] as const;
-  const frame: Item = { type: 'path', path: rectPath(box), ...(checked && { fill: paint }), stroke: { paint, width: unit } };
-  return checked ? [frame, line([['M', ...at(2.5, 6.3)], ['L', ...at(5, 8.8)], ['L', ...at(9.7, 3.4)]], [255, 255, 255, 1], 1.5 * unit)] : [frame];
+  const box = checkboxRect(cell, look), paint = look.text.fill;
+  const frame: Item = { type: 'path', path: rectPath(box), ...(checked && { fill: paint }), stroke: { paint, width: box.width / 12 } };
+  return checked ? [frame, tick(box, [255, 255, 255, 1])] : [frame];
 }

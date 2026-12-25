@@ -12,7 +12,7 @@ import { movedFormula, toOpenFormula, type FormulaPlace } from './formulas.ts';
 export const AREA = '_xlnm.Print_Area', TITLES = '_xlnm.Print_Titles';
 const FIRST = { row: 0, column: 0 };
 // The same once more, for programs that read names only
-const DOUBLED = /^Excel_BuiltIn_(Print_Area|Print_Titles|_?FilterDatabase)/i;
+const DOUBLED = /^(Excel_BuiltIn_|_xlnm\.)?(Print_Area|Print_Titles|_?FilterDatabase)$|^(Excel_BuiltIn_|_xlnm\.)/i;
 
 export function readNames(parent: XmlElement | undefined, books: Books, sheet?: Pick<Sheet, 'id' | 'name'>): DefinedName[] {
   return [...elements(child(parent, 'table:named-expressions'))].flatMap((element): DefinedName[] => {
@@ -48,7 +48,7 @@ export function writeNames(names: readonly DefinedName[], sheet: string | undefi
   const written = names.filter((name) => name.sheet === sheet && !name.macro && !/^_xlnm\./i.test(name.name)).flatMap((one): XmlElement[] => {
     const { name, formula, hidden, extra } = one, [kept] = extra ? parseKept(extra) : [];
     if (kept?.name === 'table:database-range') return [];
-    const range = /^(?:'(?:[^']|'')*'|[^'!:,]+)!\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?$/i.test(formula) ? toAddresses(formula) : undefined, more = { 'loext:hidden': hidden ? 'true' : undefined };
+    const range = /^(?:'(?:[^'[]|'')*'|[^'!:,[]+)!\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?$/i.test(formula) ? toAddresses(formula) : undefined, more = { 'loext:hidden': hidden ? 'true' : undefined };
     if (range === undefined) return [xml('table:named-expression', { 'table:name': name, 'table:base-cell-address': base, 'table:expression': toOpenFormula(formula, { ...place, sheet: index, ...FIRST }).replace(/^of:=/, ''), ...more })];
     return [xml('table:named-range', { 'table:name': name, 'table:base-cell-address': base, 'table:cell-range-address': `$${range.replace(/:(?=\S)/, ':$')}`, 'table:range-usable-as': kept?.name === 'table:named-range' ? kept.attributes['table:range-usable-as'] : undefined, ...more })];
   });

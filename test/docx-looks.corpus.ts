@@ -10,7 +10,7 @@ import * as formats from '../src/word/docx/index.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const SOFFICE = '/opt/libreoffice26.8/program/soffice';
+const SOFFICE = 'soffice';
 const PAIRS = 6;                           // to a run of LibreOffice, which takes a while to start
 const SEEN = 40;                           // how much a pixel has to differ, of 255
 const PAGES = 40;                          // looked at in each file

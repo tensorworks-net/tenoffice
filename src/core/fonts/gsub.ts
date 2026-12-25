@@ -29,13 +29,14 @@ export class Substitution extends Applier {
 
   private multiply(at: number, glyphs: ShapedGlyph[], i: number): number {
     const count = this.view.getUint16(at), current = glyphs[i]!;
+    if ((this.room -= count) < 0) return i + 1;
     glyphs.splice(i, 1, ...Array.from({ length: count }, (_, k) => ({ ...current, glyph: this.view.getUint16(at + 2 + 2 * k) })));
     return i + count;
   }
 
   private ligate(set: number, glyphs: ShapedGlyph[], i: number): number {
     const { view } = this;
-    for (let k = 0; k < view.getUint16(set); k++) {
+    for (let k = 0; k < view.getUint16(set) && this.goesOn(); k++) {
       const at = set + view.getUint16(set + 2 + 2 * k), count = view.getUint16(at + 2);
       const places = this.match(glyphs, i, count - 1, 1, (glyph, index) => glyph === view.getUint16(at + 4 + 2 * index));
       if (!places) continue;

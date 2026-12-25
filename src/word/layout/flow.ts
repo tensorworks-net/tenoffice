@@ -193,7 +193,7 @@ class Flow {
   #keepsWithNext(index: number): boolean {
     const table = this.#story.format(index).kind === 'table'
       ? this.#floats.find((float) => float.block === index - this.#from.block) : undefined;
-    return keepsWithNext(this.#story.format(index)) && (!table || leavesRoom(table, this.#room));
+    return keepsWithNext(this.#story.format(index)) && (!table || table.width <= this.#room.width - NARROW);
   }
 
   #done(next?: Cursor, stop: Stop = 'full'): Flowed {
@@ -445,7 +445,7 @@ class Flow {
       down = lower - y;
     }
     const laid = layTable({
-      measured, from, facts, context, height: height - down, forced: !this.#occupied, repeatsHeaders: true,
+      measured, from, facts, context, height: height - down, forced: !this.#occupied,
       ...(notes && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), down + bottom, forced) }),
     });
     if (!laid) return 'over';
@@ -469,7 +469,6 @@ class Flow {
     const surroundings = this.#surroundings({ x, y: y + top, width, height: 0 }), { page } = surroundings;
     const lay = (limit: number, down = 0) => layTable({
       measured, from, facts, context, height: limit, forced: !inText || !this.#occupied,
-      repeatsHeaders: !leavesRoom(measured, this.#room),
       ...(notes && Number.isFinite(limit)
         && { takeNotes: (row, bottom, forced) => notes.take(notesOfRow(index, row, format), inText ? down + bottom : 0, forced) }),
     });
@@ -504,7 +503,6 @@ const notesOfRow = (block: number, row: RowFragment, format: TableFormat): NoteR
 
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text
-const leavesRoom = (table: { readonly width: number }, room: Room): boolean => table.width <= room.width - NARROW;
 
 export function breaksBefore(format: BlockFormat): boolean {
   if (format.kind === 'paragraph') return format.props.pageBreakBefore === true && !format.frame;

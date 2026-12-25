@@ -8,7 +8,7 @@ import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
 import type { Cell, CellFormat, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName } from '../refs.ts';
-import { escape, flag, isYes, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
+import { escape, flag, isYes, needsSpace, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 import { readPhonetics, readText } from './strings.ts';
 
@@ -185,6 +185,7 @@ class CellReader {
     const row = this.#row, column = this.#column, cell: Mutable<Cell> = {};
     const error = type === 'e' && vm !== undefined ? errors?.get(Number(vm)) : undefined;
     const value = error ? { error } : this.rich ? readText(this.rich) : readValue(type, this.#value, strings, date1904);
+    if (value === undefined && !this.#formula && grid.has(row, column)) return; // some programs write a cell again, without what is in it
     if (value !== undefined) cell.value = value;
     if (this.#formula) this.#readFormula(cell, this.#formula, row, column);
     const format = formats[Number(style)];
@@ -250,7 +251,7 @@ const metadataMark = (cm: string | undefined, vm: string | undefined): string =>
 const CLASSIC: ReadonlySet<ErrorCode> = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']);
 const NEWER: ReadonlySet<ErrorCode> = new Set(['#SPILL!', '#CALC!', '#FIELD!', '#BLOCKED!', '#CONNECT!', '#BUSY!', '#UNKNOWN!', '#TIMEOUT!', '#PYTHON!']);
 
-const LONGEST = 32_767;                    // characters in a cell. Excel repairs a file that has more
+export const LONGEST_TEXT = 32_767;              // characters in a cell. Excel repairs a file that has more
 
 // The rows, as they stand in x:sheetData.
 export function writeRows(source: CellSource): string {
@@ -284,6 +285,8 @@ export function writeRows(source: CellSource): string {
   return out.join('');
 }
 
+const spaceOf = (text: string): string => (needsSpace(text) ? ' xml:space="preserve"' : '');
+
 function writeCell(cell: Cell, row: number, column: number, source: CellSource): string {
   const { formula, array, dynamic, table, format, phonetic, extra } = cell;
   let { value } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
@@ -292,14 +295,14 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
   if (table) content = `<f${writeDataTable(table)}/>`;
   else if (formula !== undefined) {
-    const text = escapeText(writeFormula(formula, source.tableAt(row, column)));
-    content = array === undefined ? `<f>${text}</f>` : `<f t="array" ref="${escapeAttribute(array)}">${text}</f>`;
+    const text = writeFormula(formula, source.tableAt(row, column));
+    content = `<f${array === undefined ? '' : ` t="array" ref="${escapeAttribute(array)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
-  if (text.length > LONGEST) {
+  if (text.length > LONGEST_TEXT) {
     source.onLongText(text.length);
-    value = text.slice(0, LONGEST);
+    value = text.slice(0, LONGEST_TEXT);
   }
   if (typeof value === 'number') {
     if (Number.isFinite(value)) content += `<v>${value}</v>`;
@@ -307,7 +310,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
   }
   if (typeof value === 'string' && formula !== undefined) {
     head += ' t="str"';
-    content += `<v>${escapeText(escape(value))}</v>`;
+    content += `<v${spaceOf(value)}>${escapeText(escape(value))}</v>`;
   } else if (typeof value === 'string' || isRichText(value)) {
     head += ' t="s"';
     content += `<v>${source.stringIndex(value, extra?.slice(mark.length) || undefined)}</v>`;

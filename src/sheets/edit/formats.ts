@@ -7,7 +7,9 @@ import { formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveForma
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../model.ts';
 import { generalText } from '../number/decimal.ts';
-import { apart, cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection } from './selection.ts';
+import {
+  apart, cellWith, contentOf, PLAIN, putCells, selected, type CellChange, type SheetCommand, type SheetSelection,
+} from './selection.ts';
 
 // What to change about a format. A property that is null is taken away, so that the cell follows its style there.
 type Nullable<T> = { readonly [K in keyof T]?: T[K] | null };
@@ -29,10 +31,15 @@ export function toggleFont(workbook: Workbook, selection: SheetSelection, what: 
   return formatCells(workbook, selection, { font: { [what]: isText ? (isOn ? 'none' : 'single') : !isOn } });
 }
 
+// What each of the things that a style applies is in a format.
+const KEYS = {
+  number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'],
+} as const;
+
 // A named style. What it does not apply stays as it looks.
 export function applyStyle(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = styles[name]?.applies, base = styleFormat(styles, name);
-  const KEYS = { number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'] } as const;
+  const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = styles[name]?.applies;
+  const base = styleFormat(styles, name);
   return { ops: restyle(index, sheet, ranges, (format) => {
     if (!applies) return { style: name };
     const full: Record<string, unknown> = { ...resolveFormat(workbook, format) };
@@ -90,6 +97,13 @@ export function commonFormat(workbook: Workbook, selection: SheetSelection): Cel
   return common ?? {};
 }
 
+// Rows or columns that have something of their own.
+interface FormattedLines {
+  readonly at: number;
+  readonly count: number;
+  readonly info: { readonly format?: CellFormat };
+}
+
 function formatsIn(sheet: Sheet, ranges: readonly CellRange[]): Set<CellFormat | undefined> {
   const found = new Set<CellFormat | undefined>(), { grid } = sheet;
   for (const range of ranges) {
@@ -100,7 +114,7 @@ function formatsIn(sheet: Sheet, ranges: readonly CellRange[]): Set<CellFormat |
     }
     if (!blank) continue;
     let rows = range.bottom - range.top + 1, columns = range.right - range.left + 1;
-    const inLines = (list: Iterable<{ readonly at: number; readonly count: number; readonly info: { readonly format?: CellFormat } }>, first: number, last: number): number => {
+    const inLines = (list: Iterable<FormattedLines>, first: number, last: number): number => {
       let count = 0;
       for (const { at, count: size, info } of list) {
         const inside = Math.min(at + size - 1, last) - Math.max(at, first) + 1;
@@ -122,7 +136,9 @@ function shared<T extends object>(a: T, b: T): T {
   for (const [key, value] of Object.entries(a)) {
     const other = (b as Record<string, unknown>)[key];
     if (equal(value, other)) result[key] = value;
-    else if ((key === 'font' || key === 'borders' || key === 'align') && value && other) result[key] = shared(value as object, other as object);
+    else if ((key === 'font' || key === 'borders' || key === 'align') && value && other) {
+      result[key] = shared(value as object, other as object);
+    }
   }
   return result as T;
 }
@@ -149,12 +165,19 @@ export function changedFormat(format: CellFormat | undefined, change: FormatChan
 // Gives all cells of some ranges another format. Ranges that go to the end of the sheet are changed as columns or rows. As
 // a cell that is not there looks like its row or else its column, some then have to be made: those that a row and a
 // column cross in, and those before the range, that are to stay as they are.
-export function restyle(index: number, sheet: Sheet, ranges: readonly CellRange[], change: (format: CellFormat | undefined) => CellFormat | undefined, fontKeys: readonly string[] = []): Op[] {
-  const known = new Map<CellFormat | undefined, CellFormat | undefined>(), { grid } = sheet, lines: GridEdit[] = [], cells = new Map<number, CellChange>();
+export function restyle(
+  index: number, sheet: Sheet, ranges: readonly CellRange[],
+  change: (format: CellFormat | undefined) => CellFormat | undefined, fontKeys: readonly string[] = [],
+): Op[] {
+  const known = new Map<CellFormat | undefined, CellFormat | undefined>(), { grid } = sheet, lines: GridEdit[] = [];
+  const cells = new Map<number, CellChange>();
   const next = (format: CellFormat | undefined): CellFormat | undefined => {
     if (!known.has(format)) {
       const result = change(format);
-      known.set(format, result === undefined || Object.keys(result).length === 0 ? undefined : equal(result, format) ? format : internFormat(result));
+      known.set(
+        format,
+        result === undefined || Object.keys(result).length === 0 ? undefined : equal(result, format) ? format : internFormat(result),
+      );
     }
     return known.get(format);
   };
@@ -173,7 +196,11 @@ export function restyle(index: number, sheet: Sheet, ranges: readonly CellRange[
     };
     for (const { from, to, format } of stretches(own, first, last)) {
       const now = next(format);
-      if (now !== format) lines.push(isRows ? { rows: { format: now ?? null }, at: from, count: to - from + 1 } : { columns: { format: now ?? null }, at: from, count: to - from + 1 });
+      if (now !== format) {
+        lines.push(isRows ? { rows: { format: now ?? null }, at: from, count: to - from + 1 } : {
+          columns: { format: now ?? null }, at: from, count: to - from + 1,
+        });
+      }
       for (const { from: a, to: b, format: across } of isAll ? [] : stretches(others, 0, (isRows ? MAX_COLUMNS : MAX_ROWS) - 1)) {
         if (!across && a >= start) continue;
         for (let cross = a; cross <= (across ? b : Math.min(b, start - 1)); cross++) {
@@ -186,14 +213,24 @@ export function restyle(index: number, sheet: Sheet, ranges: readonly CellRange[
     }
   };
   for (const range of apart(ranges)) {
-    const { top, left, bottom, right } = range, isTall = bottom === MAX_ROWS - 1 && top < MAX_ROWS / 2, isWide = right === MAX_COLUMNS - 1 && left < MAX_COLUMNS / 2;
+    const { top, left, bottom, right } = range, isTall = bottom === MAX_ROWS - 1 && top < MAX_ROWS / 2;
+    const isWide = right === MAX_COLUMNS - 1 && left < MAX_COLUMNS / 2;
     if (isTall && !(isWide && top > 0)) {
       const isAll = isWide && left === 0 && top === 0;
       inLines('columns', left, right, top, isAll);
-      if (isAll) for (const { from, to, format } of stretches(grid.rowInfos, 0, bottom)) if (format && next(format) !== format) lines.push({ rows: { format: next(format) ?? null }, at: from, count: to - from + 1 });
+      if (isAll) {
+        for (const { from, to, format } of stretches(grid.rowInfos, 0, bottom)) {
+          if (format && next(format) !== format) lines.push({ rows: { format: next(format) ?? null }, at: from, count: to - from + 1 });
+        }
+      }
     } else if (isWide) inLines('rows', top, bottom, left);
     else {
-      for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) if (!grid.cell(row, column)) put(row, column, next(formatOf(sheet, row, column)));
+      for (let row = top; row <= bottom; row++) {
+        for (let column = left; column <= right; column++) {
+          const format = grid.cell(row, column) ? undefined : formatOf(sheet, row, column);
+          if (next(format) !== format) put(row, column, next(format));
+        }
+      }
     }
     for (const [row, column, { format }] of grid.cells(range)) put(row, column, next(format));
   }
@@ -201,7 +238,10 @@ export function restyle(index: number, sheet: Sheet, ranges: readonly CellRange[
 }
 
 // Rows or columns from one to another, those with the same format together, with those that have none.
-function* stretches(infos: Iterable<{ readonly at: number; readonly count: number; readonly info: { readonly format?: CellFormat } }>, first: number, last: number): Generator<{ readonly from: number; readonly to: number; readonly format: CellFormat | undefined }> {
+function* stretches(
+  infos: Iterable<{ readonly at: number; readonly count: number; readonly info: { readonly format?: CellFormat } }>,
+  first: number, last: number,
+): Generator<{ readonly from: number; readonly to: number; readonly format: CellFormat | undefined }> {
   let from = first;
   for (const { at, count, info } of infos) {
     if (at + count <= from || !info.format) continue;
@@ -215,7 +255,7 @@ function* stretches(infos: Iterable<{ readonly at: number; readonly count: numbe
 
 // What a whole cell is given, its characters no longer say differently.
 function withoutFont(text: RichText, keys: readonly string[]): RichText {
-  return { ...text, blocks: text.blocks.map((block) => (!('content' in block) ? block : { ...block, content: block.content.map((inline) => ({
-    ...inline, props: Object.fromEntries(Object.entries(inline.props).filter(([key]) => !keys.includes(key))),
-  })) })) };
+  const without = <T extends { readonly props: object }>(inline: T): T =>
+    ({ ...inline, props: Object.fromEntries(Object.entries(inline.props).filter(([key]) => !keys.includes(key))) });
+  return { ...text, blocks: text.blocks.map((block) => ('content' in block ? { ...block, content: block.content.map(without) } : block)) };
 }

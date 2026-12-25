@@ -1,10 +1,8 @@
 // What the parts of the reader share: the version of the file, how it writes text, and where warnings go.
 import { DocumentError } from '../../../core/error.ts';
-import type { Reader } from '../../biff/bytes.ts';
-import type { Records } from '../records.ts';
-import type { TextFormat } from '../text.ts';
-
-export type Biff = 2 | 3 | 4 | 5 | 8;      // Excel 2 to 4 have a format each, 5 and 95 share one, as do 97 to 2003 and later
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
+import type { Records } from '../../../core/ole/biff/records.ts';
+import type { Biff, TextFormat } from '../../../core/ole/biff/text.ts';
 
 export interface Context {
   biff: Biff;

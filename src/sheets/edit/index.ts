@@ -37,7 +37,10 @@ export { autofit, hideLines, setSize, showLines } from './sizes.ts';
 export {
   addSubtotals, clearOutline, foldGroup, groupLines, removeSubtotals, showLevels, type SubtotalFunction, type SubtotalOptions,
 } from './outline.ts';
-export { addSheet, deleteSheets, duplicateSheet, moveSheet, renameSheet, setTabColor, sheetNameProblem, showSheets, type SheetNameProblem } from './sheets.ts';
+export {
+  addSheet, deleteSheets, duplicateSheet, moveSheet, renameSheet, setTabColor, sheetNameProblem, showSheets,
+  type SheetNameProblem,
+} from './sheets.ts';
 export {
   clearPageBreaks, freezePanes, isEditable, protectSheet, setPage, setPrintArea, setPrintTitles, setView, togglePageBreak,
 } from './page.ts';
@@ -52,16 +55,21 @@ export {
 export { removeDuplicates, splitText, textToColumns, type DuplicateOptions, type FieldKind, type SplitOptions } from './lists.ts';
 export { findCells, replaceInCells, type CellQuery, type FoundCell, type Replacement } from './find.ts';
 export {
-  convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals, type NewTable, type TableTotal,
+  convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals, type NewTable,
+  type TableTotal,
 } from './tables.ts';
 export { tableAt } from './table-cells.ts';
 
 // ---- what belongs to cells ----
 
-export { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName, type NameProblem, type NewName } from './names.ts';
 export {
-  addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition, setValidation, validationsAt, validChoices,
-  type ConditionHere, type NewCondition, type NewValidation,
+  addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName, type NameProblem, type NewName,
+} from './names.ts';
+export {
+  addCondition, changeCondition, clearConditions, conditionsAt, invalidCells, isValid, listOf, orderConditions, removeCondition,
+  setValidation, validationsAt, validChoices, type ConditionHere, type NewCondition, type NewValidation,
 } from './conditions.ts';
 export { addComment, changeComment, removeComment, type NewComment } from './comments.ts';
-export { addSparklines, anchorOf, editDrawings, insertChart, insertDrawings, removeSparklines, setAnchoring, type NewChart } from './drawings.ts';
+export {
+  addSparklines, anchorOf, editDrawings, insertChart, insertDrawings, removeSparklines, setAnchoring, type NewChart,
+} from './drawings.ts';

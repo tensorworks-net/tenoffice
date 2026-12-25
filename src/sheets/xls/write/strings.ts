@@ -4,10 +4,10 @@ import { isParagraph, isRichText, type RichText } from '../../../core/text/text.
 import { equal } from '../../../core/equal.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
 import type { CellFont } from '../../model.ts';
-import { isLatin } from '../../biff/formula/write.ts';
-import { Writer } from '../../biff/bytes.ts';
+import { isLatin } from '../../../core/ole/biff/text.ts';
+import { Writer } from '../../../core/ole/biff/bytes.ts';
 import { writePhonetics } from '../../biff/phonetics.ts';
-import { MOST, RECORD, type RecordWriter } from '../records.ts';
+import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { RichString } from '../text.ts';
 
 const NOTHING = new Uint8Array();

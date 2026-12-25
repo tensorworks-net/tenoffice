@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { Reader, Writer } from './bytes.ts';
+import { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import { phoneticsOf, phoneticXml, readPhonetics, writePhonetics, type Phonetics } from './phonetics.ts';
 
 const SOUNDS: Phonetics = { type: 2, align: 2, text: 'とうきょうえき', runs: [[0, 0, 2], [5, 2, 1]] };

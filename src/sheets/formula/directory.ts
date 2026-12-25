@@ -36,7 +36,7 @@ export class Directory {
     for (const name of workbook.names) {
       if (name.macro) continue;
       const sheet = name.sheet === undefined ? undefined : ids.get(name.sheet);
-      this.#names.set((sheet === undefined ? '' : `${sheet}!`) + name.name.toLowerCase(), name);
+      this.#names.set((sheet === undefined ? '' : `${sheet}!`) + keyOf(name.name), name);
     }
   }
 
@@ -71,13 +71,13 @@ export class Directory {
   }
 
   findName(name: string, sheet: number | undefined, book?: string): FoundName | undefined {
-    const lower = name.toLowerCase();
+    const key = keyOf(name);
     let definition: DefinedName | undefined;
     if (book !== undefined && book !== '0') {
-      const found = this.#book(book)?.names?.find((other) => other.name.toLowerCase() === lower);
+      const found = this.#book(book)?.names?.find((other) => keyOf(other.name) === key);
       if (found?.formula === undefined) return undefined;
       definition = { name: found.name, formula: inBook(found.formula, book) };
-    } else definition = (sheet === undefined ? undefined : this.#names.get(`${sheet}!${lower}`)) ?? this.#names.get(lower);
+    } else definition = (sheet === undefined ? undefined : this.#names.get(`${sheet}!${key}`)) ?? this.#names.get(key);
     if (!definition) return undefined;
     let node = this.#parsed.get(definition);
     if (!node) this.#parsed.set(definition, (node = tryParse(definition.formula) ?? { type: 'error', value: '#NAME?' }));
@@ -92,6 +92,9 @@ export class Directory {
     return undefined;
   }
 }
+
+// Files write Print_Area as _xlnm.Print_Area.
+const keyOf = (name: string): string => name.toLowerCase().replace(/^_xlnm\./, '');
 
 // A name of another workbook says where in that workbook: 'Sheet1!$A$1' is '[1]Sheet1!$A$1' from here.
 const inBook = (formula: string, book: string): string => formula.replace(/^(=?)('?)(?!\[)(?=[^!]+!)/, `$1$2[${book}]`);

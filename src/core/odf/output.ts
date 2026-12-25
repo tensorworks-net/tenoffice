@@ -73,6 +73,9 @@ export interface OutputOptions {
 
 interface Font { readonly name: string; attributes: Readonly<Record<string, string>>; children: readonly XmlElement[] }
 
+// A document that goes into another one. The files are those it refers to.
+export interface InnerDocument { readonly content: XmlElement; readonly styles?: XmlElement; readonly files?: ReadonlyMap<string, KeptPart> }
+
 export class OdfOutput {
   readonly content = new StyleBook();
   readonly master = new StyleBook('M');
@@ -83,7 +86,7 @@ export class OdfOutput {
   readonly #fonts = new Map<string, Font>();
   readonly #definitions = new Map<string, XmlElement>();
   readonly #keys = new Map<string, string>();
-  readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, Uint8Array> }[] = [];
+  readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, KeptPart> }[] = [];
 
   constructor({ media, colors = {}, themeFonts = {}, flat = false }: OutputOptions) {
     this.media = new OdfMediaWriter(media, flat);
@@ -119,35 +122,35 @@ export class OdfOutput {
   }
 
   // A document inside this one, as what draw:object says of it.
-  object(kind: string, parts: { readonly content: XmlElement; readonly styles?: XmlElement }, name = 'Object'): XmlElement {
+  object(kind: string, parts: InnerDocument, name = 'Object'): XmlElement {
     if (this.flat) {
       const inner = [...(parts.styles?.children ?? []), ...parts.content.children].map((node) => node);
       return xml('draw:object', null, xml('office:document', { 'office:version': VERSION, 'office:mimetype': MIME + kind }, inner));
     }
-    const files = new Map([['content.xml', encodeXml(parts.content)], ...(parts.styles ? [['styles.xml', encodeXml(parts.styles)] as const] : [])]);
-    return this.#link(MIME + kind, files, name);
+    const part = (data: XmlElement): KeptPart => ({ type: 'text/xml', data: encodeXml(data) });
+    return this.#link(MIME + kind, new Map([['content.xml', part(parts.content)], ...(parts.styles ? [['styles.xml', part(parts.styles)] as const] : []), ...(parts.files ?? [])]), name);
   }
   // One that is all there is of it: a formula.
   objectOf(type: string, files: ReadonlyMap<string, Uint8Array>, name = 'Object'): XmlElement {
-    return this.#link(type, files, name);
+    return this.#link(type, new Map([...files].map(([path, data]) => [path, { type: path.endsWith('.xml') ? 'text/xml' : 'application/octet-stream', data }])), name);
   }
   // A file of some other program's.
   embed(id: string): XmlElement | undefined {
     const link = this.media.link(id, undefined, '');
     return link && xml('draw:object-ole', link.attributes, link.children);
   }
-  #link(type: string, files: ReadonlyMap<string, Uint8Array>, name: string): XmlElement {
+  #link(type: string, files: ReadonlyMap<string, KeptPart>, name: string): XmlElement {
     const path = `${name} ${this.#objects.length + 1}`;
     this.#objects.push({ path, type, files });
     return xml('draw:object', { 'xlink:href': `./${path}`, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onLoad' });
   }
 
   // The parts of a document that goes into another one.
-  document(book: StyleBook, body: XmlElement): { readonly content: XmlElement; readonly styles: XmlElement } {
+  document(book: StyleBook, body: XmlElement): InnerDocument {
     const version = { 'office:version': VERSION };
     return {
       content: xml('office:document-content', version, this.#faces, xml('office:automatic-styles', null, book.elements), body),
-      styles: xml('office:document-styles', version, xml('office:styles', null, [...this.#definitions.values()])),
+      styles: xml('office:document-styles', version, xml('office:styles', null, [...this.#definitions.values()])), files: this.media.files,
     };
   }
 
@@ -170,7 +173,7 @@ export class OdfOutput {
     ];
     for (const [name, { type, data }] of this.media.files) files.push({ name, type, data });
     const directories = this.#objects.map(({ path, type, files: inner }) => {
-      for (const [name, data] of inner) files.push({ name: `${path}/${name}`, type: name.endsWith('.xml') ? 'text/xml' : 'application/octet-stream', data });
+      for (const [name, { type: kind_, data }] of inner) files.push({ name: `${path}/${name}`, type: kind_, data });
       return { path: `${path}/`, type };
     });
     const names = new Set(files.map(({ name }) => name));

@@ -213,10 +213,17 @@ function formatter(language: string, calendar: Calendar, options: Intl.DateTimeF
   return found;
 }
 
+// Where Windows, whose settings Word goes by, writes a day in another way than the tables of Unicode have it.
+const DAYS: Readonly<Record<string, string>> = {
+  cs: 'dd.MM.yyyy', da: 'dd-MM-yyyy', de: 'dd.MM.yyyy', 'en-AU': 'd/MM/yyyy', 'en-IE': 'dd/MM/yyyy', 'en-IN': 'dd-MM-yyyy', es: 'dd/MM/yyyy', he: 'dd/MM/yyyy', hi: 'dd-MM-yyyy',
+  id: 'dd/MM/yyyy', ja: 'yyyy/MM/dd', ko: 'yyyy-MM-dd', nb: 'dd.MM.yyyy', 'nl-BE': 'd/MM/yyyy', nn: 'dd.MM.yyyy', no: 'dd.MM.yyyy', pl: 'dd.MM.yyyy', tr: 'd.MM.yyyy', vi: 'dd/MM/yyyy',
+};
+
 // The short forms of a language, for fields that do not say how: '12/31/2026', '3:04 PM' and '12/31/2026 3:04:00 PM'.
 export type Moment = 'day' | 'time' | 'both';
 export function shortDate(date: Date, { language }: Pick<Locale, 'language'>, which: Moment): string {
-  const day = (): string => formatter(language, 'gregory', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date);
+  const picture = DAYS[language] ?? DAYS[language.slice(0, 2)];
+  const day = (): string => (picture ? formatDate(date, picture, language) : formatter(language, 'gregory', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(date));
   const time = (): string => formatter(language, 'gregory', { hour: 'numeric', minute: '2-digit', ...(which === 'both' && { second: '2-digit' }) }).formatToParts(date)
     .map(({ type, value }) => (type === 'dayPeriod' ? value.toUpperCase() : value)).join('').replaceAll('\u202f', ' ');
   return which === 'day' ? day() : which === 'time' ? time() : `${day()} ${time()}`;

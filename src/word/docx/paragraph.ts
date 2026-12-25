@@ -90,7 +90,9 @@ const indents: Codec<ParagraphProps> = {
     set('indentFirst', negative(measure(a['w:hanging'])) ?? measure(a['w:firstLine']));
     set('indentStartChars', chars(a['w:startChars'] ?? a['w:leftChars']));
     set('indentEndChars', chars(a['w:endChars'] ?? a['w:rightChars']));
-    set('indentFirstChars', negative(chars(a['w:hangingChars'])) || chars(a['w:firstLineChars']) || negative(chars(a['w:hangingChars'])));
+    // A 0 says something too: that those of the style do not count.
+    const hanging = negative(chars(a['w:hangingChars'])), first = chars(a['w:firstLineChars']);
+    set('indentFirstChars', hanging || first || (hanging ?? first));
   },
   write(props, name) {
     const chars = (number: number | undefined): number | undefined => (number === undefined ? undefined : Math.round(number * 100));

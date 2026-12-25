@@ -3,8 +3,8 @@ import type { Chart } from '../../../core/chart/model.ts';
 import type { Frame } from '../../../core/drawing/model.ts';
 import type { Sheet } from '../../model.ts';
 import { writeChart } from '../chart/write.ts';
-import { CHART, RECORD, writeBof } from '../records.ts';
-import { writeLong } from '../text.ts';
+import { CHART, RECORD, writeBof } from '../../../core/ole/biff/records.ts';
+import { writeLong } from '../../../core/ole/biff/text.ts';
 import { writeChartShapes, type DrawingTarget } from './drawings.ts';
 import { writeHeaderFooter, writePage, writeProtection, writeTab, writeView } from './view.ts';
 

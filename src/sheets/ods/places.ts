@@ -10,6 +10,8 @@ export interface Box { readonly x: number; readonly y: number; readonly width: n
 
 export const USUAL_HEIGHT = 12.8, USUAL_WIDTH = 64; // LibreOffice's, for sheets that do not say
 
+const ROUNDING = 0.01;                      // what is this near to the next cell is in it
+
 export class Places {
   readonly #columns: Axis;
   readonly #rows: Axis;
@@ -24,8 +26,8 @@ export class Places {
   top(row: number): number { return this.#rows.start(row); }
 
   point(x: number, y: number): CellPoint {
-    const column = this.#columns.at(Math.max(x, 0)), row = this.#rows.at(Math.max(y, 0));
-    return { cell: cellName(row, column), dx: round(Math.max(x, 0) - this.left(column), 2), dy: round(Math.max(y, 0) - this.top(row), 2) };
+    const [across, down] = [Math.max(x, 0), Math.max(y, 0)], column = this.#columns.at(across + ROUNDING), row = this.#rows.at(down + ROUNDING);
+    return { cell: cellName(row, column), dx: Math.max(round(across - this.left(column), 2), 0), dy: Math.max(round(down - this.top(row), 2), 0) };
   }
 
   // From the top left corner of the sheet

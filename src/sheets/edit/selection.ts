@@ -55,12 +55,14 @@ export function selected({ sheets }: Workbook, { path, ranges, active }: SheetSe
 
 export const nothing = (selection: SheetSelection): SheetCommand => ({ ops: [], selection });
 
-export const valuesOf = (workbook: Workbook, { calculation }: EditContext): CellSource => cellsOf(workbook, { ...(calculation && { cells: calculation }) });
+export const valuesOf = (workbook: Workbook, { calculation }: EditContext): CellSource =>
+  cellsOf(workbook, { ...(calculation && { cells: calculation }) });
 
 // ---- ranges ----
 
 export const cellRange = ({ row, column }: Place): CellRange => ({ top: row, left: column, bottom: row, right: column });
-export const isIn = ({ top, left, bottom, right }: CellRange, row: number, column: number): boolean => row >= top && row <= bottom && column >= left && column <= right;
+export const isIn = ({ top, left, bottom, right }: CellRange, row: number, column: number): boolean =>
+  row >= top && row <= bottom && column >= left && column <= right;
 export const heightOf = ({ top, bottom }: CellRange): number => bottom - top + 1;
 export const widthOf = ({ left, right }: CellRange): number => right - left + 1;
 export const isOneCell = ({ top, left, bottom, right }: CellRange): boolean => top === bottom && left === right;
@@ -68,19 +70,23 @@ export const isOneCell = ({ top, left, bottom, right }: CellRange): boolean => t
 // The parts of a range that are in no other: from [B1:B9, A5:C5] the second gives A5 and C5.
 export function apart(ranges: readonly CellRange[]): CellRange[] {
   const result: CellRange[] = [];
-  for (const range of ranges) result.push(...result.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [range]));
+  for (const range of ranges) {
+    result.push(...result.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [range]));
+  }
   return result;
 }
 
 // A range without the rows and columns after the last one in use: what there is to look at in a selection of whole columns.
-export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined => grid.used && intersection(range, grid.used);
+export const usedPart = ({ grid }: Pick<Sheet, 'grid'>, range: CellRange): CellRange | undefined =>
+  grid.used && intersection(range, grid.used);
 
 // All cells of some ranges that can have something of their own: of merged cells the first one, and of whole columns and
 // rows as far as the sheet is used.
 export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly [number, number])[] {
   const result: (readonly [number, number])[] = [], seen = new Set<string>();
   for (const range of ranges) {
-    const isHuge = (range.bottom - range.top + 1) * (range.right - range.left + 1) > MOST, { top, left, bottom, right } = (isHuge ? usedPart(sheet, range) : range) ?? cellRange({ row: range.top, column: range.left });
+    const isHuge = (range.bottom - range.top + 1) * (range.right - range.left + 1) > MOST;
+    const { top, left, bottom, right } = (isHuge ? usedPart(sheet, range) : range) ?? cellRange({ row: range.top, column: range.left });
     for (let row = top; row <= bottom; row++) {
       for (let column = left; column <= right; column++) {
         const merge = mergeAt(sheet, row, column), key = `${row}:${column}`;
@@ -102,7 +108,8 @@ export type CellChange = readonly [row: number, column: number, cell: Cell | nul
 export function putCells(index: number, { grid }: Pick<Sheet, 'grid'>, changes: Iterable<CellChange>): Op[] {
   const cells = Array.from(changes).filter(([row, column, cell]) => {
     const old = grid.cell(row, column);
-    return cell !== old && !(cell && old && equal(cell, old)) && (old !== undefined || (cell !== null && Object.values(cell).some((value) => value !== undefined)));
+    return cell !== old && !(cell && old && equal(cell, old)) &&
+      (old !== undefined || (cell !== null && Object.values(cell).some((value) => value !== undefined)));
   });
   return cells.length ? [{ path: ['sheets', index, 'grid'], edit: { cells } satisfies GridEdit }] : [];
 }
@@ -112,7 +119,9 @@ export const PLAIN: CellFormat = { style: NORMAL };
 
 // A cell with a format of its own, or without one. If its row or column has one, that has to be said, for a cell that has
 // neither content nor format is not there at all and looks like them.
-export function cellWith({ grid }: Pick<Sheet, 'grid'>, row: number, column: number, content: Omit<Cell, 'format'>, format: CellFormat | undefined): Cell | null {
+export function cellWith(
+  { grid }: Pick<Sheet, 'grid'>, row: number, column: number, content: Omit<Cell, 'format'>, format: CellFormat | undefined,
+): Cell | null {
   const isEmpty = Object.values(content).every((value) => value === undefined);
   const around = isEmpty ? grid.row(row)?.format ?? grid.column(column)?.format : undefined, own = format ?? (around && PLAIN);
   return isEmpty && own === around ? null : { ...content, ...(own && { format: own }) };

@@ -47,7 +47,7 @@ export async function write(workbook: Workbook, { kind, flat }: OdsKind, { passw
       return ranges.map((range) => ({ name, range }));
     });
     const master = !fromOdf || saysMoreThanBreaks(sheet.page) ? `PageStyle_${sheet.name}` : undefined;
-    if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font as CharacterProps) }));
+    if (master !== undefined) masters.push(writePage(sheet.page, master, { book: out.master, rgb, font: (font) => formats.text(font) }));
     return writeSheet(sheet, { workbook, drawing, formats, validations, master: master && encodeName(master) } satisfies SheetTarget);
   });
 

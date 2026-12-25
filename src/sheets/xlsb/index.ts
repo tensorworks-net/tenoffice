@@ -8,5 +8,6 @@ export const xlsb: Format<Workbook> = {
   extensions: ['xlsb'],
   type: 'application/vnd.ms-excel.sheet.binary.macroEnabled.12',
   read: async (data, options) => (await import('./open.ts')).read(await unlockOoxml(data, options?.password), options),
+  write: async (workbook, options) => lockOoxml((await import('./write/index.ts')).write(workbook, options), options?.password),
+  encrypts: true,
 };
-void lockOoxml;

@@ -17,7 +17,7 @@ mkdir -p "$tickets"
 waits() { ! flock -n "$1" true 2>/dev/null; }
 
 if [ $# = 0 ]; then
-  systemctl --user list-units 'tenoffice-job-*' --no-legend --plain | sed 's/^\S* *\S* *\S* *\S* */running  /; s/\[systemd-run\] //'
+  systemctl --user list-units 'tenoffice-job-*' --state=running --no-legend --plain | sed 's/^\S* *\S* *\S* *\S* */running  /; s/\[systemd-run\] //'
   for ticket in "$tickets"/*; do if [ -e "$ticket" ] && waits "$ticket"; then echo "waiting  $(cat "$ticket")"; fi; done
   exit
 fi
@@ -41,7 +41,7 @@ while :; do
       [ -z "$waiting" ] || echo "started after $((SECONDS - waiting)) s" >&2
       rm -f "$ticket"
       exec 8>&-
-      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
+      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --collect --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
         -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" -p "RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m" "$@"
     fi
     exec 9>&-

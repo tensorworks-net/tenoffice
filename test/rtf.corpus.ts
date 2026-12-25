@@ -3,6 +3,7 @@
 //   (nothing)      every file is read: what failed, what readers warned of, what took longest
 //   --round        and what we write of it is read again: every difference, but for those that a file cannot help (ACCEPTED)
 //   --look         LibreOffice makes pages of the file and of what we write of it: how far the words are apart
+//   --from docx    files of another format of Word, made into RTF: --round compares what they look like
 //   --show         prints what is in the document
 //   --sample 200   that many files, always the same ones. `--sample all` for every one, which takes long
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
 import type { WordDocument } from '../src/word/model.ts';
+import { read as open } from '../src/word/index.ts';
 import { read } from '../src/word/rtf/read.ts';
 import { write } from '../src/word/rtf/write.ts';
 import { matchWords, type Word } from '../tools/compare/words.ts';
@@ -17,10 +19,11 @@ import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { dice } from './dice.ts';
 import { letters } from './libreoffice.ts';
+import { looksOf } from './word-looks.ts';
 import { outline } from './word-outline.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({
-  allowPositionals: true, options: { round: { type: 'boolean' }, look: { type: 'boolean' }, show: { type: 'boolean' }, sample: { type: 'string', default: '200' } },
+  allowPositionals: true, options: { round: { type: 'boolean' }, look: { type: 'boolean' }, show: { type: 'boolean' }, from: { type: 'string', default: 'rtf' }, sample: { type: 'string', default: '200' } },
 });
 
 // What reading a file again cannot give back, by the place in the document.
@@ -33,10 +36,15 @@ const ACCEPTED: readonly (readonly [RegExp, string])[] = [
   [/\.color\.system$/, 'the colors of the window are what they are today'],
 ];
 
+// What RTF has no word for, for files of other formats.
+const UNKNOWN: readonly RegExp[] = [
+  /\.(ligatures|numberForm|numberSpacing|stylisticSets|contextualAlternates|effects|fill)$/, /\.font\.hint$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.(language|status)$/, /\.form\.extra$/, /\.utc$/, /\.table\.indent$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.line\.(join|head|tail)$/, /^properties\.(created|modified|printed)$/,
+];
+
 // ---- which files ----
 
 const isRtf = (data: Uint8Array): boolean => /^\s*\{\s*\\rtf/.test(new TextDecoder('latin1').decode(data.subarray(0, 64)));
-const all = (await corpus()).filter(({ path, format }) => format === 'rtf' && path.includes(wanted)).map(({ path }) => path), roll = dice(1);
+const all = (await corpus()).filter(({ path, format }) => format === values.from && path.includes(wanted)).map(({ path }) => path), roll = dice(1);
 for (let i = all.length - 1; i > 0; i--) { const j = roll(i + 1); [all[i], all[j]] = [all[j]!, all[i]!]; }
 const files = values.sample === 'all' ? all : all.slice(0, Number(values.sample));
 
@@ -67,7 +75,8 @@ function differences(one: unknown, other: unknown, where = '', out: Difference[]
 const kindOf = (where: string): string => where.replace(/\.\d+/g, '.#').replace(/^(styles|headers|comments|listDefinitions|lists|media|fonts)\.[^.]+/, '$1.*');
 
 function round(document: WordDocument, path: string): boolean {
-  const open = differences(document, read(write(document))).filter(([where]) => !ACCEPTED.some(([place]) => place.test(where)));
+  const again = read(write(document));
+  const open = (values.from === 'rtf' ? differences(document, again) : differences(looksOf(document), looksOf(again))).filter(([where]) => ![...ACCEPTED.map(([place]) => place), ...(values.from === 'rtf' ? [] : UNKNOWN)].some((place) => place.test(where)));
   for (const [where, one, other] of open) note(`changed: ${kindOf(where)}`, `${path}  ${where}: ${short(one)} → ${short(other)}`);
   return open.length > 0;
 }
@@ -84,11 +93,21 @@ const wordsIn = (data: Uint8Array): Word[] => letters(data, 'rtf').flatMap(({ pa
   }
   return words;
 });
-const looks: { readonly path: string; readonly words: number; readonly moved: number; readonly missing: number }[] = [];
+const looks: { readonly path: string; readonly words: number; readonly moved: number; readonly missing: number; readonly examples: readonly string[] }[] = [];
+const place = ({ text, page, x, y }: Word): string => `${JSON.stringify(text.slice(0, 40))} on page ${page + 1} at ${x.toFixed(1)} ${y.toFixed(1)}`;
+
+// LibreOffice does some things differently for each program that wrote a file, so ours says that it is by the same one.
+const GENERATOR = /\{\\\*\\generator [^{}]*\}/;
+function sameGenerator(ours: Uint8Array, theirs: Uint8Array): Uint8Array {
+  const latin = new TextDecoder('latin1'), generator = GENERATOR.exec(latin.decode(theirs))?.[0] ?? '';
+  return Uint8Array.from(latin.decode(ours).replace(GENERATOR, () => generator), (letter) => letter.charCodeAt(0));
+}
+
 function look(data: Uint8Array, document: WordDocument, path: string): void {
-  const ours = wordsIn(write(document)), theirs = wordsIn(data), pairs = matchWords(ours, theirs);
-  const isMoved = ([i, j]: readonly [number, number]): boolean => { const [a, b] = [ours[i]!, theirs[j]!]; return a.page !== b.page || Math.hypot(a.x - b.x, a.y - b.y) > 1; };
-  looks.push({ path, words: theirs.length, moved: pairs.filter(isMoved).length, missing: Math.max(ours.length, theirs.length) - pairs.length });
+  const ours = wordsIn(sameGenerator(write(document), data)), theirs = wordsIn(data), pairs = matchWords(ours, theirs), found = new Set(pairs.map(([, j]) => j));
+  const astray = pairs.filter(([i, j]) => { const [a, b] = [ours[i]!, theirs[j]!]; return a.page !== b.page || Math.hypot(a.x - b.x, a.y - b.y) > 1; });
+  const examples = [...astray.slice(0, 3).map(([i, j]) => `${place(theirs[j]!)}, now ${place(ours[i]!)}`), ...theirs.filter((_, j) => !found.has(j)).slice(0, 2).map((word) => `${place(word)} is gone`)];
+  looks.push({ path, words: theirs.length, moved: astray.length, missing: Math.max(ours.length, theirs.length) - pairs.length, examples });
 }
 
 // ---- all of them ----
@@ -97,10 +116,10 @@ const times: { readonly ms: number; readonly size: number; readonly path: string
 let changed = 0;
 for (const path of files) {
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
-  if (!isRtf(data)) continue;
+  if (values.from === 'rtf' && !isRtf(data)) continue;
   const start = performance.now();
   try {
-    const document = read(data, { onWarning: ({ message }) => note(`warning: ${message.replace(/\d+/g, '#')}`, path) });
+    const document = await open(data, { onWarning: ({ message }) => note(`warning: ${message.replace(/\d+/g, '#')}`, path) });
     times.push({ ms: performance.now() - start, size: data.length, path });
     if (values.show) console.log(`==== ${path}\n${outline(document)}`);
     if (values.round && round(document, path)) changed++;
@@ -116,7 +135,7 @@ for (const [what, examples] of [...found].sort((a, b) => b[1].length - a[1].leng
 if (looks.length) {
   const total = sum(looks.map(({ words }) => words)), apart = sum(looks.map(({ moved, missing }) => moved + missing));
   console.log(`\n${looks.filter(({ moved, missing }) => !moved && !missing).length} of ${looks.length} look the same; ${((100 * (total - apart)) / Math.max(1, total)).toFixed(2)}% of ${total} words are where they were`);
-  for (const { path, words, moved, missing } of looks.filter(({ moved, missing }) => moved || missing).sort((a, b) => (b.moved + b.missing) / (b.words + 1) - (a.moved + a.missing) / (a.words + 1)).slice(0, 25)) console.log(`${String(moved).padStart(7)} moved ${String(missing).padStart(5)} missing of ${words}  ${path}`);
+  for (const { path, words, moved, missing, examples } of looks.filter(({ moved, missing }) => moved || missing).sort((a, b) => (b.moved + b.missing) / (b.words + 1) - (a.moved + a.missing) / (a.words + 1)).slice(0, 25)) console.log(`${String(moved).padStart(7)} moved ${String(missing).padStart(5)} missing of ${words}  ${path}${examples.map((example) => `\n         ${example}`).join('')}`);
 }
 console.log('\nslowest');
 for (const { ms, size, path } of times.sort((a, b) => b.ms - a.ms).slice(0, 8)) console.log(`${ms.toFixed(0).padStart(7)} ms  ${(size / 2 ** 20).toFixed(1)} MB  ${path}`);

@@ -1,0 +1,215 @@
+// OpenDocument spreadsheets, read and written: one test for each thing that was once wrong or is easily so.
+import { expect, test } from 'vitest';
+import { parseXml, elements, type XmlElement } from '../../core/package/xml.ts';
+import { readZip, writeZip } from '../../core/package/zip.ts';
+import { richText } from '../../core/text/text.ts';
+import { createWorkbook } from '../create.ts';
+import { GridBuilder } from '../grid.ts';
+import type { Cell, RowInfo, Sheet, Workbook } from '../model.ts';
+import { fods, ods } from './index.ts';
+
+const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'form', 'script', 'config', 'meta'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
+  + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"'
+  + ' xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/"';
+
+interface Parts { readonly table?: string; readonly after?: string; readonly before?: string; readonly styles?: string; readonly automatic?: string; readonly settings?: string }
+
+const flat = ({ table = '', after = '', before = '', styles = '', automatic = '', settings = '' }: Parts): Uint8Array => new TextEncoder().encode(
+  `<office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet">${settings}<office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles>`
+  + `<office:body><office:spreadsheet>${before}<table:table table:name="One">${table}</table:table>${after}</office:spreadsheet></office:body></office:document>`);
+
+const read = async (parts: Parts): Promise<Workbook> => fods.read!(flat(parts));
+const again = async (workbook: Workbook): Promise<Workbook> => ods.read!(await ods.write!(workbook));
+const cells = (sheet: Sheet | undefined): (readonly [number, number, Cell])[] => [...sheet!.grid.cells()].map(([row, column, cell]) => [row, column, cell]);
+const rows = (sheet: Sheet | undefined): (readonly [number, number, RowInfo])[] => [...sheet!.grid.rows()].map(([at, count, info]) => [at, count, info]);
+const withGrid = (fill: (grid: GridBuilder) => void, rest: Partial<Sheet> = {}, book: Partial<Workbook> = {}): Workbook => {
+  const grid = new GridBuilder();
+  fill(grid);
+  return { ...createWorkbook({ sheets: [{ ...rest, name: 'One', grid: grid.build() }] }), ...book };
+};
+const xmlOf = async (workbook: Workbook): Promise<XmlElement> => parseXml(new TextDecoder().decode(await fods.write!(workbook)));
+const find = (root: XmlElement, name: string): XmlElement[] => [...elements(root)].flatMap((element) => [...(element.name === name ? [element] : []), ...find(element, name)]);
+
+// ---- cells ----
+
+test('values of every type', async () => {
+  const { sheets: [sheet] } = await read({
+    table: `<table:table-row><table:table-cell office:value-type="float" office:value="1.5"><text:p>1,5</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>a<text:s text:c="2"/>b</text:p><text:p>c</text:p></table:table-cell>
+      <table:table-cell office:value-type="boolean" office:boolean-value="true"/><table:table-cell office:value-type="percentage" office:value="0.25"/><table:table-cell office:value-type="date" office:date-value="2024-01-02T12:00:00"/>
+      <table:table-cell office:value-type="time" office:time-value="PT36H00M00S"/><table:table-cell table:formula="of:=NA()" office:value-type="string" office:string-value="" calcext:value-type="error"><text:p>#N/A</text:p></table:table-cell></table:table-row>`,
+  });
+  expect(cells(sheet).map(([, , { value }]) => value)).toEqual([1.5, 'a  b\nc', true, 0.25, 45293.5, 1.5, { error: '#N/A' }]);
+});
+
+test('values, formulas and formats are the same after writing', async () => {
+  const workbook = withGrid((grid) => {
+    grid.cell(0, 0, { value: 1 });
+    grid.cell(0, 1, { value: 'two  words' });
+    grid.cell(0, 2, { value: false });
+    grid.cell(0, 3, { value: { error: '#DIV/0!' }, formula: '1/0' });
+    grid.cell(1, 0, { value: 3, formula: 'SUM(A1,$B$1:C$1)*2' });
+    grid.cell(1, 1, { value: 45293.25, format: { number: 'yyyy-mm-dd hh:mm' } });
+    grid.cell(1, 2, { value: 0.5, format: { number: '0.0%', font: { bold: true, color: { rgb: 'FF0000' } }, fill: { type: 'pattern', pattern: 'solid', color: { rgb: 'FFFF00' } }, align: { horizontal: 'center', wrap: true } } });
+    grid.cell(4, 0, { value: 6, formula: 'A1:A2*2', array: 'A5:A6' });
+  });
+  const { sheets: [sheet] } = await again(workbook);
+  expect(cells(sheet)).toEqual(cells(workbook.sheets[0]));
+});
+
+test('text with several looks in one cell', async () => {
+  const value = richText([{ type: 'paragraph', props: {}, content: [{ text: 'plain ', props: {} }, { text: 'bold', props: { bold: true } }] }]);
+  const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { value })));
+  expect(cells(sheet)[0]![2].value).toMatchObject({ blocks: [{ content: [{ text: 'plain ' }, { text: 'bold', props: { bold: true } }] }] });
+});
+
+test('repeated cells and rows are not written out nor read one by one', async () => {
+  const { sheets: [sheet] } = await read({
+    table: `<table:table-row><table:table-cell table:number-columns-repeated="3" office:value-type="float" office:value="7"/><table:table-cell table:number-columns-repeated="16381"/></table:table-row>
+      <table:table-row table:number-rows-repeated="1048574"><table:table-cell table:number-columns-repeated="16384"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="8"/></table:table-row>`,
+  });
+  expect(cells(sheet).map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 7], [0, 1, 7], [0, 2, 7], [1048575, 0, 8]]);
+  const root = await xmlOf({ ...createWorkbook(), sheets: [sheet!] });
+  expect(find(root, 'table:table-row').length).toBe(3);
+});
+
+test('cells that repeat without end are cut off with a warning', async () => {
+  const warnings: string[] = [];
+  const workbook = await fods.read!(flat({ table: '<table:table-row table:number-rows-repeated="1000000"><table:table-cell table:number-columns-repeated="16000" office:value-type="float" office:value="7"/></table:table-row>' }), { onWarning: ({ message }) => warnings.push(message) });
+  expect(workbook.sheets[0]!.grid.cell(0, 15_999)).toEqual({ value: 7 });
+  expect(warnings).toContain('Cells repeat too often; not all of them are read');
+});
+
+test('the look of a column is that of the cells that name none, and a cell can go without it', async () => {
+  const bold = { font: { bold: true } }, workbook = withGrid((grid) => {
+    grid.columns(1, 1, { format: bold });
+    grid.cell(0, 1, { value: 1, format: bold });
+    grid.cell(1, 1, { value: 2 });
+  });
+  const { sheets: [sheet] } = await again(workbook);
+  expect(cells(sheet)).toEqual([[0, 1, { value: 1, format: bold }], [1, 1, { value: 2 }]]);
+  expect(sheet!.grid.columnInfos.filter(({ info }) => info.format)).toMatchObject([{ at: 1, count: 1, info: { format: bold } }]);
+});
+
+test('formulas with sheets, names, whole columns and external books', async () => {
+  const formulas = ["'It''s'!A1+One!$B$2", 'SUM(A:A)', 'total*2', "[1]Sheet1!$A$1", 'IF(A1="x;y",{1,2;3,4},"")', '#REF!+1', 'A1:B2 B1:C3'];
+  const workbook = withGrid((grid) => formulas.forEach((formula, i) => grid.cell(i, 5, { value: 0, formula })), {}, { names: [{ name: 'total', formula: 'One!$A$1:$A$9' }], externals: [{ target: 'other.xlsx', sheets: [{ name: 'Sheet1', cells: { A1: 5 } }] }] as never });
+  const book = await again({ ...workbook, sheets: [...workbook.sheets, { ...workbook.sheets[0]!, id: '2', name: "It's" }] });
+  expect(cells(book.sheets[0]).map(([, , { formula }]) => formula)).toEqual(formulas);
+  expect(book.names).toEqual([{ name: 'total', formula: 'One!$A$1:$A$9' }]);
+  expect(book.externals?.[0]).toMatchObject({ target: 'other.xlsx' });
+});
+
+test('merged cells, with what is under them', async () => {
+  const { sheets: [sheet] } = await again(withGrid((grid) => { grid.cell(0, 0, { value: 'a' }); grid.cell(3, 1, { value: 'under' }); }, { merges: ['A1:C1', 'A3:B4'] }));
+  expect(sheet!.merges).toEqual(['A1:C1', 'A3:B4']);
+  expect(cells(sheet).map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 'a'], [3, 1, 'under']]);
+});
+
+test('heights, widths, hidden and grouped rows and columns', async () => {
+  const workbook = withGrid((grid) => {
+    grid.rows(0, 1, { height: 30, custom: true });
+    grid.rows(2, 3, { level: 1, hidden: true });
+    grid.rows(5, 1, { collapsed: true });
+    grid.columns(1, 2, { hidden: true });
+    grid.cell(3, 0, { value: 1 });
+  });
+  const { sheets: [sheet] } = await again(workbook);
+  expect(rows(sheet)).toMatchObject([[0, 1, { height: 30, custom: true }], [2, 3, { level: 1, hidden: true }], [5, 1, { collapsed: true }]]);
+  expect(sheet!.grid.columnInfos.filter(({ info }) => info.hidden)).toMatchObject([{ at: 1, count: 2 }]);
+});
+
+// ---- looks ----
+
+test('a named style, by its own name', async () => {
+  const styles = { ...createWorkbook().styles, 'Heading 1': { format: { font: { bold: true, size: 20 } } } };
+  const book = await again(withGrid((grid) => grid.cell(0, 0, { value: 1, format: { style: 'Heading 1', font: { italic: true } } }), {}, { styles }));
+  expect(cells(book.sheets[0])[0]![2].format).toEqual({ style: 'Heading 1', font: { italic: true } });
+  expect(book.styles['Heading 1']!.format.font).toMatchObject({ bold: true, size: 20 });
+});
+
+test('borders and diagonals', async () => {
+  const borders = { left: { style: 'thin', color: { rgb: '00FF00' } }, bottom: { style: 'double', color: { rgb: '000000' } }, diagonal: { style: 'medium', color: { rgb: '0000FF' } }, diagonalDown: true } as const;
+  const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { format: { borders } })));
+  expect(cells(sheet)[0]![2].format!.borders).toMatchObject(borders);
+});
+
+// ---- the rest of the sheet ----
+
+test('conditions: those that go on after they were true stand by themselves', async () => {
+  const format = { font: { bold: true } }, conditions = [
+    { ranges: 'A1:A9', priority: 1, stop: true, format, rule: { type: 'cell', operator: 'greaterThan', formulas: ['B1'] } },
+    { ranges: 'A1:A9', priority: 2, format, rule: { type: 'formula', formulas: ['$C1="x"'] } },
+    { ranges: 'A1:A9', priority: 3, format, rule: { type: 'top', rank: 3 } },
+    { ranges: 'B1:B9', priority: 4, rule: { type: 'scale', stops: [{ at: { type: 'min' }, color: { rgb: 'FF0000' } }, { at: { type: 'percentile', value: '50' }, color: { rgb: 'FFFF00' } }, { at: { type: 'max' }, color: { rgb: '00FF00' } }] } },
+  ] as const;
+  const workbook = withGrid(() => {}, { conditions }), root = await xmlOf(workbook);
+  expect(find(root, 'calcext:conditional-format').map((element) => [...elements(element)].length)).toEqual([2, 1, 1]);
+  expect((await again(workbook)).sheets[0]!.conditions).toEqual(conditions);
+});
+
+test('validations', async () => {
+  const validations = [
+    { ranges: 'A1:A9 C3', type: 'list', formulas: ['"yes,no"'], allowBlank: true },
+    { ranges: 'B1:B9', type: 'whole', operator: 'between', formulas: ['1', 'C1'], allowBlank: true, error: { title: 'No', message: 'Between', style: 'warning' }, prompt: { title: 'Say', message: 'A number' } },
+  ] as const;
+  expect((await again(withGrid(() => {}, { validations }))).sheets[0]!.validations).toMatchObject(validations);
+});
+
+test('filters: values, wildcards and comparisons', async () => {
+  const filter = { range: 'A1:C9', columns: { 0: { type: 'values', values: ['a', 'b'], blanks: true }, 1: { type: 'custom', conditions: [{ operator: 'equal', value: 'x?*z' }] }, 2: { type: 'custom', and: true, conditions: [{ operator: 'greaterThan', value: '1' }, { operator: 'lessThan', value: '5' }] } } } as const;
+  expect((await again(withGrid(() => {}, { filter }))).sheets[0]!.filter).toEqual(filter);
+});
+
+test('names of the sheet, print area and titles are not said twice', async () => {
+  const names = [{ name: '_xlnm.Print_Area', formula: 'One!$A$1:$C$9', sheet: 'sheet1' }, { name: '_xlnm.Print_Titles', formula: 'One!$1:$2', sheet: 'sheet1' }, { name: 'own', formula: 'One!$A$1', sheet: 'sheet1' }];
+  const made = withGrid((grid) => grid.cell(0, 0, { value: 1 })), workbook = { ...made, names, sheets: [{ ...made.sheets[0]!, id: 'sheet1' }] };
+  expect((await again(workbook)).names).toEqual(expect.arrayContaining(names));
+  expect(find(await xmlOf(workbook), 'table:named-range').map(({ attributes }) => attributes['table:name'])).toEqual(['own']);
+});
+
+test('the page: size, margins, breaks, header with its fields', async () => {
+  const page = { paper: 9, landscape: true, margins: { left: 36, right: 36, top: 72, bottom: 72, header: 30, footer: 30 }, rowBreaks: [4], headerFooter: { oddHeader: '&L&A&CPage &P of &N&R&Z&F', oddFooter: '&C&D' } } as const;
+  expect((await again(withGrid((grid) => grid.cell(6, 0, { value: 1 }), { page }))).sheets[0]!.page).toMatchObject(page);
+});
+
+test('comments, links, frozen panes', async () => {
+  const rest = {
+    comments: [{ id: '1', cell: 'B2', author: 'Ann', date: '2024-01-02T03:04:05', text: richText('Look\nhere') }], links: [{ range: 'A1', link: { url: 'https://example.com/?a=1&b=2' } }], view: { frozenRows: 1, frozenColumns: 2, zoom: 1.5, gridLines: false },
+  };
+  const { sheets: [sheet] } = await again(withGrid((grid) => grid.cell(0, 0, { value: 'here' }), rest));
+  expect(sheet!.comments).toMatchObject([{ cell: 'B2', author: 'Ann', date: '2024-01-02T03:04:05', text: { blocks: [{ content: [{ text: 'Look' }] }, { content: [{ text: 'here' }] }] } }]);
+  expect(sheet!.links).toMatchObject(rest.links);
+  expect(sheet!.view).toMatchObject(rest.view);
+});
+
+test('a drawing stays at its cells', async () => {
+  const drawings = [{ anchor: { from: { cell: 'B2', dx: 2, dy: 3 }, to: { cell: 'D5', dx: 5, dy: 6 } }, drawing: { id: '1', type: 'shape', name: 'Box', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } }] as const;
+  const { sheets: [sheet] } = await again(withGrid(() => {}, { drawings }));
+  expect(sheet!.drawings).toMatchObject([{ anchor: drawings[0].anchor, drawing: { type: 'shape', name: 'Box', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } }]);
+});
+
+test('the program\'s own names in formulas of older files', async () => {
+  const { sheets: [sheet] } = await read({ table: '<table:table-row><table:table-cell table:formula="oooc:=SUM([.A2:.B3];[$Two.A1])" office:value-type="float" office:value="1"/><table:table-cell table:formula="msoxl:=SUM(A2:B3,1)" office:value-type="float" office:value="1"/></table:table-row>' });
+  expect(cells(sheet).map(([, , { formula }]) => formula)).toEqual(['SUM(A2:B3,Two!A1)', 'SUM(A2:B3,1)']);
+});
+
+// ---- the file ----
+
+test('the type comes first in the package, as it is', async () => {
+  const data = await ods.write!(createWorkbook()), name = new TextDecoder().decode(data.subarray(30, 38)), type = new TextDecoder().decode(data.subarray(38, 84));
+  expect([name, type]).toEqual(['mimetype', 'application/vnd.oasis.opendocument.spreadsheet']);
+});
+
+test('broken settings are warned about, and the rest is there', async () => {
+  const files = readZip(await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 1 })))), warnings: string[] = [];
+  const broken = writeZip([...files.values()].map((entry) => ({ name: entry.name, data: entry.name === 'settings.xml' ? new TextEncoder().encode('<office:document-settings') : entry.read() })));
+  const { sheets: [sheet] } = await ods.read!(broken, { onWarning: ({ message }) => warnings.push(message) });
+  expect(cells(sheet)).toEqual([[0, 0, { value: 1 }]]);
+  expect(warnings.length).toBe(1);
+});
+
+test('a password', async () => {
+  const data = await ods.write!(withGrid((grid) => grid.cell(0, 0, { value: 'secret' })), { password: 'pass' });
+  await expect(ods.read!(data)).rejects.toMatchObject({ reason: 'password' });
+  expect(cells((await ods.read!(data, { password: 'pass' })).sheets[0])[0]![2].value).toBe('secret');
+}, 20_000);

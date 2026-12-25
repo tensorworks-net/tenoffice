@@ -1,4 +1,5 @@
 // Pictures, and embedded documents, which are shown by one.
+import { isBmp } from '../../core/image/dib.ts';
 import { sniff, naturalSize } from '../../core/image/sniff.ts';
 import type { Drawing, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import { ArtPictures, readSingle, type ArtShape } from '../../core/ole/art/index.ts';
@@ -107,27 +108,30 @@ function drawingOf(media: string | undefined, { width, height }: Size, info: Pic
   // Nothing is left of a picture that is cut by more than it has, so that cannot have been meant.
   const cropped = Object.values(crop).some(Boolean) && crop.left + crop.right < 1 && crop.top + crop.bottom < 1 && { crop };
   if (!Object.keys(props).length || !(media || isShape)) return { type: 'picture', id, frame, image: { type: 'image', ...(media !== undefined && { media }), ...cropped } };
-  const { type, flags, art } = propertiesOf(props);
+  const { type, flags, art } = propertiesOf(props), given = props['pihlShape'], link = typeof given === 'object' && { link: given };
   const shape: ArtShape = { id: 0, type: isShape ? type : 75, flags, props: isShape || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };
   const drawing = readSingle(shape, { ...hostOf(reader), box: () => frame });
-  if (drawing?.type !== 'picture') return drawing && { ...drawing, id };
+  if (drawing?.type !== 'picture') return drawing && { ...drawing, id, ...link } as Drawing;
   // Nothing behind it and no line around it is what a picture has anyway.
   const { fill, line, ...rest } = drawing;
-  return { ...rest, id, ...(fill && fill.type !== 'none' && { fill }), ...(line && line.fill?.type !== 'none' && { line }), ...(cropped && { image: { ...drawing.image, ...cropped } }) };
+  return { ...rest, id, ...link, ...(fill && fill.type !== 'none' && { fill }), ...(line && line.fill?.type !== 'none' && { line }), ...(cropped && { image: { ...drawing.image, ...cropped } }) };
 }
 
 // ---- their data ----
 
 const record = (type: number, instance: number, data: Uint8Array): OleRecord => ({ type, instance, version: 0, data, at: 0 });
+const dib = (content: Uint8Array): OleRecord => record(0xf01f, 0x7a8, concat([md5(content), Uint8Array.of(0xff), content]));
 
 function addPicture(content: Uint8Array<ArrayBuffer>, info: PictureInfo, reader: Reader): string | undefined {
   // What it really is counts for more than what it is said to be.
   const found = sniff(content), { pictures } = reader;
-  if (found && found.type !== 'image/x-wmf' && found.type !== 'image/wmf') return pictures.put({ type: found.type, data: content });
+  if (found && found.type !== 'image/x-wmf' && found.type !== 'image/bmp') return pictures.put({ type: found.type, data: content });
+  // A bitmap with the head of a file, or without one.
+  if (found?.type === 'image/bmp') return isBmp(content) ? pictures.put({ type: found.type, data: content }) : pictures.add(dib(content));
   switch (info.kind) {
     case 'wmf': return pictures.add(metafile(content, info));
-    case 'dib': return pictures.add(record(0xf01f, 0x7a8, concat([md5(content), Uint8Array.of(0xff), content])));
-    case 'bitmap': return pictures.add(record(0xf01f, 0x7a8, concat([md5(content), Uint8Array.of(0xff), bitmap(content, info)])));
+    case 'dib': return pictures.add(dib(content));
+    case 'bitmap': return pictures.add(dib(bitmap(content, info)));
     case 'pict': return pictures.put({ type: 'image/x-pict', data: concat([new Uint8Array(content.subarray(0, 512).every((byte) => byte === 0) ? 0 : 512), content]) });
     case undefined: return found && pictures.put({ type: found.type, data: content });
     default:

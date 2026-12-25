@@ -39,7 +39,8 @@ const isSeen = (paint: Paint): boolean => paint.type !== 'solid' || paint.color[
 const isIn = ({ x, y, width, height }: Rect, [px, py]: Point): boolean => px >= x && py >= y && px <= x + width && py <= y + height;
 
 // The box around everything that was drawn for a part. All of a series is asked for without a `point`.
-export function boundsOfElement({ scene }: ChartLayout, element: ChartElement): Rect | undefined {
+export function boundsOfElement({ scene, legend }: ChartLayout, element: ChartElement): Rect | undefined {
+  if (element.element === 'legend') return legend;
   const wanted = (own: ChartElement): boolean => equal(own, element) || (own.element === 'series' && element.element === 'series' && element.point === undefined && own.series === element.series);
   const around = (items: readonly Item[], matrix: Matrix): Rect => items.reduce((bounds, item) => {
     const own = elementOf(item);

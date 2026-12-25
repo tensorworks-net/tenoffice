@@ -214,6 +214,11 @@ export class GridBuilder {
     }
   }
 
+  has(row: number, column: number): boolean {
+    const columns = this.#chunks.get(Math.floor(row / CHUNK))?.[row % CHUNK]?.columns;
+    return columns !== undefined && columns.at(-1)! >= column && columns.includes(column);
+  }
+
   rows(at: number, count: number, info: RowInfo): void {
     this.#rows = withStretch(this.#rows, at, Math.min(count, MAX_ROWS - at), info);
   }

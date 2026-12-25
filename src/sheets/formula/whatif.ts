@@ -30,7 +30,7 @@ export function tableProgram(formula: Formula, host: WhatIfHost): Program {
   const areas = [...edges, row, column].filter((area) => area !== undefined && area.top >= 0 && area.left >= 0) as Area[];
   return {
     run: () => (top < 1 || left < 1 || !(row || column) ? VALUE : whatIf(formula, row, column, host)),
-    precedents: [() => areas], volatile: false, position: false, functions: new Set(),
+    precedents: [() => areas], volatile: false, foreign: false, position: false, functions: new Set(),
   };
 }
 

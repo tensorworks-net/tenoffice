@@ -5,7 +5,7 @@ import { decodeGif } from '../../core/image/gif.ts';
 import { decodePng } from '../../core/image/png.ts';
 import type { Raster } from '../../core/image/raster.ts';
 import { concat } from '../../core/package/bytes.ts';
-import { Writer, type Reader } from '../biff/bytes.ts';
+import { Writer, type Reader } from '../../core/ole/biff/bytes.ts';
 
 const BITMAP = 9, FILE_HEADER = 14, CORE_HEADER = 12;
 

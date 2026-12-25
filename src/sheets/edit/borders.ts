@@ -18,7 +18,8 @@ export interface BorderChange {
 }
 
 export const outline = (border: CellBorder | null): BorderChange => ({ top: border, bottom: border, left: border, right: border });
-export const allBorders = (border: CellBorder | null): BorderChange => ({ ...outline(border), insideHorizontal: border, insideVertical: border });
+export const allBorders = (border: CellBorder | null): BorderChange =>
+  ({ ...outline(border), insideHorizontal: border, insideVertical: border });
 
 export function setBorders(workbook: Workbook, selection: SheetSelection, change: BorderChange): SheetCommand {
   const { index, ranges } = selected(workbook, selection);
@@ -42,11 +43,14 @@ function zonesOf({ top, left, bottom, right }: CellRange, change: BorderChange):
       const lines = {
         top: row.isFirst ? change.top : change.insideHorizontal, bottom: row.isLast ? change.bottom : change.insideHorizontal,
         left: column.isFirst ? change.left : change.insideVertical, right: column.isLast ? change.right : change.insideVertical,
-        diagonalUp: diagonalUp === undefined ? undefined : diagonalUp !== null || null, diagonalDown: diagonalDown === undefined ? undefined : diagonalDown !== null || null,
+        diagonalUp: diagonalUp === undefined ? undefined : diagonalUp !== null || null,
+        diagonalDown: diagonalDown === undefined ? undefined : diagonalDown !== null || null,
         diagonal: diagonal ?? undefined,
       };
       const borders = Object.fromEntries(Object.entries(lines).filter(([, line]) => line !== undefined));
-      if (Object.keys(borders).length) zones.push({ range: { top: row.from, bottom: row.to, left: column.from, right: column.to }, borders });
+      if (Object.keys(borders).length) {
+        zones.push({ range: { top: row.from, bottom: row.to, left: column.from, right: column.to }, borders });
+      }
     }
   }
   const beside = (range: CellRange, borders: Zone['borders'], line: CellBorder | null | undefined): void => {
@@ -60,10 +64,15 @@ function zonesOf({ top, left, bottom, right }: CellRange, change: BorderChange):
 }
 
 // The first row or column, those between, and the last. Of whole columns all rows are alike.
-function bands(first: number, last: number, end: number): { readonly from: number; readonly to: number; readonly isFirst: boolean; readonly isLast: boolean }[] {
+function bands(
+  first: number, last: number, end: number,
+): { readonly from: number; readonly to: number; readonly isFirst: boolean; readonly isLast: boolean }[] {
   const goesOn = last === end;
   if (first === 0 && goesOn) return [{ from: first, to: last, isFirst: false, isLast: false }];
   if (first === last) return [{ from: first, to: last, isFirst: true, isLast: true }];
   const inner = { from: first + 1, to: goesOn ? last : last - 1, isFirst: false, isLast: false };
-  return [{ from: first, to: first, isFirst: true, isLast: false }, ...(inner.from <= inner.to ? [inner] : []), ...(goesOn ? [] : [{ from: last, to: last, isFirst: false, isLast: true }])];
+  return [
+    { from: first, to: first, isFirst: true, isLast: false }, ...(inner.from <= inner.to ? [inner] : []),
+    ...(goesOn ? [] : [{ from: last, to: last, isFirst: false, isLast: true }]),
+  ];
 }

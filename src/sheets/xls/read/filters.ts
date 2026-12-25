@@ -3,12 +3,12 @@
 import type { AutoFilter, CellFormat, Comparison, FilterColumn, Scalar, SheetTable, SortState } from '../../model.ts';
 import { generalText } from '../../number/index.ts';
 import { rangeName } from '../../refs.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Links } from '../../biff/formula/read.ts';
 import { DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, SORT_BY, TOTALS } from '../../biff/rules.ts';
-import { cellError, fromRk } from '../../biff/values.ts';
+import { cellError, fromRk } from '../../../core/ole/biff/values.ts';
 import { readExtended } from '../differential.ts';
-import { RECORD, type Records } from '../records.ts';
+import { RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 import type { LinkReader } from './links.ts';
 import type { SheetDraft } from './view.ts';

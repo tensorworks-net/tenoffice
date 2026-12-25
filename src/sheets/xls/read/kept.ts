@@ -3,7 +3,7 @@ import type { KeptPart } from '../../../core/document/document.ts';
 import { findStorage, readStream, type CfbStorage } from '../../../core/package/cfb.ts';
 import { concat } from '../../../core/ole/records.ts';
 import { IN_BOOK, IN_SHEET, keptRecords, MORE, partName, STORAGES, type Group } from '../kept.ts';
-import { isBof, RECORD, type Records } from '../records.ts';
+import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 
 export class RecordKeeper {
   readonly #groups = new Map<Group, Uint8Array[]>();

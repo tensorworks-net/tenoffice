@@ -165,14 +165,15 @@ export interface OldNumber {
 }
 const OLD_FORMATS: Readonly<Record<string, string>> = {
   pncard: 'cardinalText', pndec: 'decimal', pnucltr: 'upperLetter', pnucrm: 'upperRoman', pnlcltr: 'lowerLetter', pnlcrm: 'lowerRoman', pnord: 'ordinal', pnordt: 'ordinalText',
-  pnaiu: 'aiueoFullWidth', pnaiud: 'aiueo', pnaiueo: 'aiueoFullWidth', pnaiueod: 'aiueo', pniroha: 'irohaFullWidth', pnirohad: 'iroha', pnuldash: 'decimal', pnbidia: 'hebrew1', pnbidib: 'hebrew2',
+  pnaiu: 'aiueoFullWidth', pnaiud: 'aiueo', pnaiueo: 'aiueoFullWidth', pnaiueod: 'aiueo', pniroha: 'irohaFullWidth', pnirohad: 'iroha', pnbidia: 'hebrew1', pnbidib: 'hebrew2',
   ...Object.fromEntries(Object.entries(NOTE_FORMATS).filter(([ending]) => ending.length > 3).map(([ending, format]) => [`pn${ending}`, format])),
 };
+const OLD_LOOK = /^pn(f|fs|cf|b|i|caps|scaps|strike|ul\w*)$/; // of the number, under the names of the words for text
 const SIMPLE = 10, OUTLINE = 11, BULLET = 'bullet';
 
 // `done` is told undefined for a paragraph that goes on without a number.
 export function oldNumber(reader: Reader, done: (number: OldNumber | undefined) => void, property: Lookup): Destination {
-  const number: Mutable<OldNumber> = { level: SIMPLE, format: 'decimal', before: '', after: '', start: 1, character: {} };
+  const number: Mutable<OldNumber> = { level: SIMPLE, format: '', before: '', after: '', start: 1, character: {} };
   let isNone = false;
   reader.setCharacter({});
   return {
@@ -189,23 +190,17 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | undefined) 
         case 'pnqr': number.align = 'end'; break;
         case 'pnprev': number.includes = true; break;
         case 'pnrestart': number.restarts = true; break;
-        case 'pnf': return property(reader, 'f', value);
-        case 'pnfs': return property(reader, 'fs', value);
-        case 'pncf': return property(reader, 'cf', value);
-        case 'pnb': return property(reader, 'b', value);
-        case 'pni': return property(reader, 'i', value);
-        case 'pncaps': return property(reader, 'caps', value);
-        case 'pnscaps': return property(reader, 'scaps', value);
-        case 'pnul': return property(reader, 'ul', value);
-        case 'pnulnone': return property(reader, 'ulnone', value);
-        case 'pnstrike': return property(reader, 'strike', value);
-        default:
+        default: {
+          const look = OLD_LOOK.exec(word)?.[1];
+          if (look) return property(reader, look, value);
           if (!OLD_FORMATS[word]) return false;
           number.format = OLD_FORMATS[word]!;
+        }
       }
       return true;
     },
-    close: (group) => done(isNone ? undefined : { ...number, character: group.character }),
+    // Some leave the kind of number out where the bullet is said as if it were what is after one.
+    close: (group) => done(isNone ? undefined : { ...number, format: number.format || (/[^\s\w().,:;\-]/.test(number.before + number.after) ? 'none' : 'decimal'), character: group.character }),
   };
 }
 // Makes lists of them, as the paragraphs come: the same number in a row is the same list.

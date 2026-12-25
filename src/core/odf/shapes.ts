@@ -238,9 +238,11 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
   if (table) return { type: 'table', ...base, table: readDrawingTable(table, frame, input) };
   if (box) {
     const shown = input.text(box, style, input), grows = !attributes['svg:height'] || box.attributes['fo:min-height'] !== undefined;
+    // Its lines go on past its width only if that follows them: what fo:wrap-option says is for shapes.
+    const { wrap: _, ...said } = shown.body ?? {}, isWide = graphic.attributes['draw:auto-grow-width'] === 'true' || (!attributes['svg:width'] && box.attributes['fo:min-width'] !== undefined);
     return {
       type: 'shape', ...base, textBox: true, geometry: rounded(box.attributes, frame), ...look, text: shown.text,
-      body: bodyOf(element, { ...(grows && { fit: { type: 'shape' } as const }), ...shown.body }), ...(shown.listStyle && { listStyle: shown.listStyle }),
+      body: bodyOf(element, { ...(grows && { fit: { type: 'shape' } as const }), ...said, ...(isWide && { wrap: false }) }), ...(shown.listStyle && { listStyle: shown.listStyle }),
     };
   }
   const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');

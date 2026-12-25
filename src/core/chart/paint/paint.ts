@@ -25,6 +25,7 @@ export interface ChartLayout {
   readonly width: number;
   readonly height: number;
   readonly scene: Scene;
+  readonly legend?: Rect;                  // its box, which is larger than what is drawn in it
 }
 
 const ROUNDING = 8;
@@ -38,7 +39,7 @@ export function layoutChart(chart: Chart, width: number, height: number, given: 
   const plots = plotViews(chart), arrangement = arrange(plots, kit), { title, legend } = arrangement;
   const area: Rect = { x: 0, y: 0, width, height };
   return {
-    width, height,
+    width, height, ...(legend && { legend: legend.at }),
     scene: [
       ...draw(kit, chart.roundedCorners ? roundedPath(area, Math.min(ROUNDING, width / 4, height / 4)) : rectPath(area), combine(auto.area, chart.area), { box: area, source: { element: 'chart' } }),
       ...drawPlots(plots, arrangement, kit),

@@ -1,11 +1,10 @@
 // What a command is about when only one cell is selected: the table, the filtered list, or all that hangs together with it.
-import type { CellRange } from '../grid.ts';
 import { formatOf, resolveFormat } from '../format.ts';
+import type { CellRange } from '../grid.ts';
 import { currentRegion } from '../layout/navigate.ts';
-import type { SheetSelection } from './selection.ts';
-import { cellRange, isOneCell, selected, usedPart, valuesOf, type EditContext } from './selection.ts';
-import { parseRange } from '../refs.ts';
 import type { Workbook } from '../model.ts';
+import { parseRange } from '../refs.ts';
+import { cellRange, isIn, isOneCell, selected, usedPart, valuesOf, type EditContext, type SheetSelection } from './selection.ts';
 import { tableAt } from './table-cells.ts';
 
 export interface Region {
@@ -14,14 +13,15 @@ export interface Region {
 }
 
 export function regionOf(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): Region {
-  const { index, sheet, ranges, active } = selected(workbook, selection), range = ranges[0]!, here = tableAt(sheet, active), values = valuesOf(workbook, context);
+  const { index, sheet, ranges, active } = selected(workbook, selection), range = ranges[0]!, here = tableAt(sheet, active);
+  const values = valuesOf(workbook, context);
   if (here) return { range: { ...here.range, bottom: here.data.bottom }, header: here.table.header !== false };
   if (!isOneCell(range)) {
     const part = usedPart(sheet, range) ?? cellRange({ row: range.top, column: range.left });
     return { range: part, header: hasHeader(workbook, index, part, context) };
   }
   const filter = sheet.filter && parseRange(sheet.filter.range);
-  if (filter && active.row >= filter.top && active.row <= filter.bottom && active.column >= filter.left && active.column <= filter.right) return { range: filter, header: true };
+  if (filter && isIn(filter, active.row, active.column)) return { range: filter, header: true };
   const region = currentRegion({ sheet, index, cells: values }, active);
   return { range: region, header: hasHeader(workbook, index, region, context) };
 }

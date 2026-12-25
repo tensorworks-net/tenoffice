@@ -25,24 +25,28 @@ const directories = process.argv.slice(2);
 if (!directories.length) throw new Error('Say where the fonts are');
 
 const found = new Map<string, (FontFile | undefined)[]>();   // by family, then regular, bold, italic, both
+const add = (family: string, font: FontFile): void => {
+  const { bold, italic } = font.measures, styles = found.get(family.toLowerCase()) ?? [];
+  found.set(family.toLowerCase(), styles);
+  styles[(bold ? 1 : 0) + (italic ? 2 : 0)] ??= font;
+};
+// Families by their newer names come last: Arial Narrow calls itself a narrow Arial there.
+const wider: (() => void)[] = [];
 for (const directory of directories) {
   for (const name of readdirSync(directory, { recursive: true, encoding: 'utf8' })) {
     if (!/\.(ttf|ttc|otf)$/i.test(name)) continue;
     try {
       for (const font of readFonts(readFileSync(join(directory, name)))) {
-        const { bold, italic, weight } = font.measures;
-        for (const family of new Set([font.names.family,
-          ...(weight === 400 || weight === 700 ? [font.names.typographicFamily] : [])])) {
-          const styles = found.get(family.toLowerCase()) ?? [];
-          found.set(family.toLowerCase(), styles);
-          styles[(bold ? 1 : 0) + (italic ? 2 : 0)] ??= font;
-        }
+        const { names: { family, typographicFamily }, measures: { weight } } = font;
+        add(family, font);
+        if (weight === 400 || weight === 700) wider.push(() => add(typographicFamily, font));
       }
     } catch (error) {
       if (!(error instanceof FontError)) throw error;
     }
   }
 }
+for (const addWider of wider) addWider();
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const heights = ({ measures: m }: FontFile): string =>

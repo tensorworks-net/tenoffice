@@ -80,6 +80,10 @@ export function escapeInline(value: string): string {
   return escape(value).replace(/[\t\n]/g, (char) => (char === '\n' ? '_x000a_' : '_x0009_'));
 }
 
+// Like Excel, for some readers take away the spaces at the ends of a text that does not say this.
+export const needsSpace = (value: string): boolean => /^\s|\s$/.test(value);
+export const textElement = (name: string, value: string): XmlElement => xml(name, needsSpace(value) ? { 'xml:space': 'preserve' } : null, escape(value));
+
 // ---- colors ----
 
 const THEME: readonly ThemeColorName[] = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];

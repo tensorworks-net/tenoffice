@@ -190,7 +190,8 @@ function readBitmap(attributes: Attributes, opacity: number | undefined, input: 
   const natural = pictureSize(input.media.media[media]!.data);
   const scale = (name: 'width' | 'height'): number | undefined => {
     const wanted = length(attributes[`draw:fill-image-${name}`]) ?? length(image.attributes[`svg:${name}`]);
-    return wanted && natural?.[name] ? round(wanted / natural[name]) : undefined;
+    const share = wanted && natural?.[name] ? round(wanted / natural[name], 3) : 1;
+    return share === 1 ? undefined : share;
   };
   const tile = defined<NonNullable<ImageFill['tile']>>({
     align: ALIGN[attributes['draw:fill-image-ref-point'] ?? 'center'] ?? 'ctr', scaleX: scale('width'), scaleY: scale('height'),

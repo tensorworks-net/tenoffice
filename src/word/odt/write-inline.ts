@@ -2,7 +2,7 @@
 import { toMathML } from '../../core/math/mathml.ts';
 import { lastCharacter, writeText } from '../../core/odf/inline.ts';
 import { parseKept } from '../../core/odf/kept.ts';
-import { writeDrawing } from '../../core/odf/shapes-write.ts';
+import { frameStyle, writeDrawing } from '../../core/odf/shapes-write.ts';
 import { defined } from '../../core/odf/values.ts';
 import { parseXml, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
@@ -110,7 +110,7 @@ export class InlineWriter {
         return next;
       }
       case 'footnote': case 'endnote': nodes.push(...this.#note(embed as Note, props)); return next;
-      case 'drawing': nodes.push(...this.#styled(this.#drawing(embed as InlineDrawing), props)); return next;
+      case 'drawing': nodes.push(...this.#styled(this.#drawing(embed as InlineDrawing, props.raise), without(props, 'raise'))); return next;
       case 'math': nodes.push(...this.#styled([formula((embed as MathEmbed).omml, this.#target)], props)); return next;
       case 'ruby': nodes.push(...this.#styled([this.#ruby(embed as Ruby)], props)); return next;
       case 'positionedTab': nodes.push(...this.#styled([xml('text:tab')], props)); return next;
@@ -181,9 +181,9 @@ export class InlineWriter {
 
   // ---- drawings ----
 
-  #drawing(embed: InlineDrawing): XmlNode[] {
-    const { attributes, style, place } = writeAnchor(embed, embed.anchor?.z), { drawing } = embed;
-    const element = writeDrawing({ ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style });
+  #drawing(embed: InlineDrawing, raise?: number): XmlNode[] {
+    const { drawing } = embed, { attributes, style, place } = writeAnchor(embed, embed.anchor?.z, raise, drawing.frame?.height);
+    const element = writeDrawing({ ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
     return element ? [element] : [];
   }
 
@@ -260,6 +260,6 @@ function withoutMark({ blocks }: RichText, label: string | undefined): RichText 
 function formula(omml: string, target: OdtTarget): XmlElement {
   const mathml = toMathML(parseXml(omml)), type = 'application/vnd.oasis.opendocument.formula';
   const object = target.out.flat ? xml('draw:object', null, mathml) : target.out.objectOf(type, new Map([['content.xml', new TextEncoder().encode(writeXml(mathml))]]));
-  const style = target.book.style('graphic', [xml('style:graphic-properties', { 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })]);
+  const style = target.book.style('graphic', [xml('style:graphic-properties', { 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })], { parent: frameStyle('Formula', target.out) });
   return xml('draw:frame', { 'draw:style-name': style, 'text:anchor-type': 'as-char' }, object);
 }

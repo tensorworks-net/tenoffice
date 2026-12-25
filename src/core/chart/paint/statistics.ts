@@ -1,7 +1,11 @@
-// What histograms and box plots are made of: numbers put into bins, and quartiles.
+// The numbers among the values of cells, and what histograms and box plots make of them: bins and quartiles.
 import type { Bins, DataValue, Series } from '../model.ts';
+import { bounded } from '../scale.ts';
 
-export const numbersOf = (values: readonly DataValue[] | undefined): number[] => (values ?? []).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+export const isNumber = (value: DataValue | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
+
+export const asNumber = (value: DataValue | undefined): number => (isNumber(value) ? bounded(value) : 0);
+export const numbersOf = (values: readonly DataValue[] | undefined): number[] => (values ?? []).filter(isNumber).map(asNumber);
 
 // ---- bins ----
 
@@ -28,7 +32,8 @@ export function binsOf(values: readonly number[], { size, count, underflow, over
   const width = usualWidth(values);
   const low = underflow === undefined ? least : underflow === 'auto' ? least + width : underflow;
   const high = Math.max(low, overflow === undefined ? most : overflow === 'auto' ? most - width : overflow);
-  const span = high - low, step = size && size > 0 ? size : count && count > 0 ? span / Math.max(count - (underflow === undefined ? 0 : 1) - (overflow === undefined ? 0 : 1), 1) : width || span || 1;
+  const span = high - low, inside = count && count > 0 ? Math.max(count - (underflow === undefined ? 0 : 1) - (overflow === undefined ? 0 : 1), 1) : 0;
+  const step = size && size > 0 ? size : (inside ? span / inside : width) || span || 1;
   const steps = Math.min(MOST_BINS, Math.max(span > 0 || (underflow === undefined && overflow === undefined) ? 1 : 0, Math.ceil(span / step - 1e-9)));
   const limits = Array.from({ length: steps + 1 }, (_, i) => rounded(low + i * step, 12));
   if (overflow !== undefined && limits.length > 1) limits[limits.length - 1] = high;

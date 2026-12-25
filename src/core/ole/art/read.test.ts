@@ -151,8 +151,9 @@ test('groups that go on for ever and records cut short cost only themselves', ()
 
 test('what holds for all shapes does not frame, fill or shadow pictures', () => {
   const defaults = { fFilled: true, fLine: true, fShadow: true };
-  expect(read({ type: 75, props: { pib: 1 } }, { defaults })).toMatchObject({ type: 'picture', fill: { type: 'none' }, line: { fill: { type: 'none' } } });
-  expect(read({ type: 75, props: { pib: 1 } }, { defaults }).effects).toBeUndefined();
+  const picture = read({ type: 75, props: { pib: 1 } }, { defaults });
+  expect(picture.type).toBe('picture');
+  expect([picture.fill, picture.line, picture.effects]).toEqual([undefined, undefined, undefined]);
   expect(read({ type: 75, props: { pib: 1, fShadow: true } }, { defaults }).effects?.outerShadow).toBeDefined();
   expect(read({ type: 1 }, { defaults }).effects?.outerShadow).toBeDefined();
 });

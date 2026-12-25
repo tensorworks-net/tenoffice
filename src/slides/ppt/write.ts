@@ -5,6 +5,7 @@ import { ArtNumbers, ArtPictureStore, writeGroupContainer } from '../../core/ole
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
+import { defaultNotesMaster } from '../create.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
 import { writeAnimations } from './write-animation.ts';
@@ -118,7 +119,7 @@ export function write(presentation: Presentation, { password, onWarning: warn = 
 
   // ---- the document, when all is known that its lists have to say ----
 
-  const { notesMaster, handoutMaster } = presentation;
+  const { handoutMaster } = presentation, notesMaster = presentation.notesMaster ?? (notes.length ? defaultNotesMaster(presentation) : undefined);
   const notesPart = notesMaster ? writeNotesMaster(notesMaster, 'notesMaster') : 0, handoutPart = handoutMaster ? writeNotesMaster(handoutMaster, 'handoutMaster') : 0;
   const macros = objects.macros(presentation.kept), nine = [...bullets.records(), ...objects.tips()];
   const { container, pictures } = writeGroupContainer(deck, { picturesAt: 0 });

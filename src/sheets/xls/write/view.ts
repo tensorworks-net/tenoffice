@@ -2,8 +2,8 @@
 import type { PageSetup, Sheet, SheetView } from '../../model.ts';
 import { parseCell, parseRanges } from '../../refs.ts';
 import { ALLOWED, IGNORED } from '../read/view.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
-import { writeLong } from '../text.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { writeLong } from '../../../core/ole/biff/text.ts';
 import { writeLongColor } from '../look.ts';
 import { LAST_COLUMN, LAST_ROW } from './ranges.ts';
 import type { Palette } from './palette.ts';

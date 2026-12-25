@@ -1,6 +1,6 @@
 // How a sheet is printed.
 import type { PageSetup } from '../../model.ts';
-import { RECORD } from '../records.ts';
+import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 import type { SheetDraft } from './view.ts';
 

@@ -5,9 +5,9 @@ import { equal } from '../../../core/equal.ts';
 import { Package } from '../../../core/package/opc.ts';
 import { writeXml, xml } from '../../../core/package/xml.ts';
 import type { Workbook } from '../../model.ts';
-import { bytesOf } from '../../biff/bytes.ts';
+import { bytesOf } from '../../../core/ole/biff/bytes.ts';
 import { THEME_OF_2007 } from '../read/theme.ts';
-import { MOST, RECORD, type RecordWriter } from '../records.ts';
+import { MOST, RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const OF_2007 = 124_226;                   // instead of the zip file: the theme that Excel 2007 has itself
 const HEADER = 12, TYPE = 'application/vnd.openxmlformats-officedocument.theme+xml', MANAGER = 'application/vnd.openxmlformats-officedocument.themeManager+xml';

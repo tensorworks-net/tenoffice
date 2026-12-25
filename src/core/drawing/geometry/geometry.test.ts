@@ -28,6 +28,13 @@ test('the angles of arcs are those one sees, not the parameters of the ellipse',
   expect((x / 100) ** 2 + (y / 50) ** 2).toBeCloseTo(1);
 });
 
+test('an arc goes around once at most', () => {
+  const turned = (sweep: number) => resolveGeometry({ custom: { paths: [{ commands: [['moveTo', 10, 5], ['arcTo', 5, 5, 0, sweep]] }] } }, 10, 10).paths[0]!.path;
+  expect(turned(21600000)).toHaveLength(5);
+  expect(turned(2.5 * 21600000)).toEqual(turned(21600000));
+  expect(turned(-2.5 * 21600000)).toEqual(turned(-21600000));
+});
+
 test('without the definitions a preset is a rectangle', () => {
   expect(resolveGeometry({ preset: 'star5' }, 10, 10).paths[0]!.path).toHaveLength(5);
   expect(resolveGeometry({ preset: 'bentConnector3' }, 10, 10).paths[0]!.path).toEqual([['M', 0, 0], ['L', 10, 10]]);

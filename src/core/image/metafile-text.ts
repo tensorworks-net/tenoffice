@@ -40,13 +40,18 @@ const OUT_OF_STEP = 0.12;                  // of the font's size: how far a char
 
 export const isRightToLeft = (text: string): boolean => RIGHT_TO_LEFT.test(text) && !LEFT_TO_RIGHT.test(text);
 
-// Symbol fonts that are missing are replaced by the characters that show the same.
+// Symbol fonts that are missing are replaced by the characters that show the same. Symbol itself was made to go with Times.
 export function shownText(fonts: Fonts, line: TextLine): TextLine {
-  const { text, font: { family }, advances } = line;
+  const { text, font, advances } = line, { family } = font;
   if (!isSymbolFont(family) || fonts.resolve(family) === family) return line;
   const shown = Array.from(text, (character) => symbolFor(family, character));
-  // Some of them take two UTF-16 units, where the font's own took one.
-  return { ...line, text: shown.join(''), advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])) };
+  return {
+    ...line,
+    text: shown.join(''),
+    ...(/^symbol$/i.test(family) && { font: { ...font, family: 'Times New Roman' } }),
+    // Some of them take two UTF-16 units, where the font's own took one.
+    advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])),
+  };
 }
 
 const median = (values: readonly number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;

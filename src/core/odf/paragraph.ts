@@ -132,7 +132,7 @@ const tabs: ParagraphCodec = {
 const borders: ParagraphCodec = {
   names: BORDER_NAMES,
   read(attributes, props, _, element) {
-    const { top, right, bottom, left } = readBorders(attributes, element);
+    const { top, right, bottom, left } = readBorders(attributes, element, true);
     if (top) props.borderTop = top;
     if (bottom) props.borderBottom = bottom;
     if (left) props.borderStart = left;

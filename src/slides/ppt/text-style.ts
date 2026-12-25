@@ -3,15 +3,22 @@
 import { resolveColor, type Color, type ColorContext } from '../../core/color.ts';
 import type { Effects, TextLevel } from '../../core/drawing/model.ts';
 import { Reader } from '../../core/image/reader.ts';
+import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { Alignment, Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { languageTag } from '../../core/text/languages.ts';
-import { points, SCHEME, UNITS } from './names.ts';
+import { points, SCHEME, T, UNITS } from './names.ts';
 
 // What the numbers in formatting refer to.
 export interface StyleContext {
   readonly fonts: readonly (string | undefined)[];
   readonly newerFonts: readonly (string | undefined)[];        // of the extension 10
   bullet(index: number): string | undefined;                   // the id of a picture bullet
+}
+
+export function readFontNames(collection: readonly OleRecord[]): (string | undefined)[] {
+  const names: (string | undefined)[] = [];
+  for (const { type, instance, data } of collection) if (type === T.FontEntity) names[instance] = readUtf16(data.subarray(0, 64)) || undefined;
+  return names;
 }
 
 export const ALIGNMENTS: readonly Alignment[] = ['left', 'center', 'right', 'justify', 'distribute', 'thaiDistribute', 'justifyLow'];

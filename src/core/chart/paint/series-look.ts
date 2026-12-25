@@ -54,14 +54,14 @@ export interface MarkerView {
   readonly look: ShapeLook;
 }
 
-const AUTOMATIC = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
+export const AUTOMATIC_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
 const AUTOMATIC_SIZE = 7, SIZE = 5;
 
 export function markerOf(view: SeriesView, point: number | undefined, kit: Kit): MarkerView | undefined {
   const { series, plot: { plot } } = view, single = point === undefined ? undefined : series.points?.[point]?.marker;
   const wanted = single?.symbol ?? series.marker?.symbol ?? (hasMarkers(plot) ? 'auto' : 'none');
   if (wanted === 'none') return undefined;
-  const symbol = wanted === 'auto' ? AUTOMATIC[series.index % AUTOMATIC.length]! : wanted;
+  const symbol = wanted === 'auto' ? AUTOMATIC_SYMBOLS[series.index % AUTOMATIC_SYMBOLS.length]! : wanted;
   const size = single?.size ?? series.marker?.size ?? (series.marker?.symbol ?? 'auto') === 'auto' ? single?.size ?? series.marker?.size ?? AUTOMATIC_SIZE : SIZE;
   const looks: readonly (Marker | undefined)[] = [series.marker, single];
   return { symbol, size, look: looks.reduce<ShapeLook>(combine, kit.auto.marker(...colorPlace(view, point, kit))) };

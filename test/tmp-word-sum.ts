@@ -5,10 +5,10 @@ import { readZip } from '../src/core/package/zip.ts';
 import { docx } from '../src/word/docx/index.ts';
 import { layoutDocument } from '../src/word/layout/index.ts';
 const fonts = labFonts({ likeOffice: true, lineMeasures: 'windows' });
-for (const path of process.argv.slice(2)) {
+for (const path of process.argv.slice(2).filter((arg) => arg !== '--floating')) {
   const data = new Uint8Array(readFileSync(path)), xml = new TextDecoder().decode(readZip(data).get('word/document.xml')!.read());
   const layout = layoutDocument(await docx.read!(data, {}), { fonts, markup: 'final' }), page = layout.pageAt(0)!, { source } = layout.context;
-  const index = source.document.body.blocks.findIndex((block) => (block as { type?: string }).type === 'table'), format = source.body.format(index);
+  const index = source.document.body.blocks.findIndex((block, i) => { const one = source.body.format(i); return one.kind === 'table' && (one.props.floating !== undefined || !process.argv.includes('--floating')); }), format = source.body.format(index);
   if (format.kind !== 'table') continue;
   const { rows, headerRows } = layout.context.table(format, page.body.width, page.facts);
   const body = xml.slice(xml.indexOf('<w:tbl>'), xml.indexOf('</w:tbl>')), marked = body.split(/<w:tr[ >]/).slice(1).map((row) => row.includes('<w:lastRenderedPageBreak/>'));

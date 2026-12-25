@@ -7,9 +7,9 @@
 import { MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import { constantText } from '../../formula/print.ts';
 import { columnName } from '../../refs.ts';
-import type { Reader } from '../bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { COMMAND, functionByNumber, USER_DEFINED } from '../functions.ts';
-import { cellError, errorName } from '../values.ts';
+import { cellError, errorName } from '../../../core/ole/biff/values.ts';
 
 export interface Links {
   readonly biff: number;                   // the version: 2, 3, 4, 5, 8, or 12 for xlsb

@@ -1,7 +1,8 @@
 // Text in cells whose parts look different. Runs refer to fonts by number; what is before the first looks as the cell says.
+import { resolveColor, toHex } from '../../../core/color.ts';
 import type { CharacterProps } from '../../../core/text/properties.ts';
 import { run, type Inline } from '../../../core/text/text.ts';
-import type { CellFont, CellValue } from '../../model.ts';
+import type { CellFont, CellValue, Workbook } from '../../model.ts';
 import { richOf } from '../../xlsx/strings.ts';
 import type { RichString } from '../text.ts';
 
@@ -29,4 +30,12 @@ function propsOf(font: CellFont | undefined): CharacterProps {
   let props = known.get(font);
   if (!props) known.set(font, (props = runProps(font)));
   return props;
+}
+
+// The same for text in drawings and charts, which can neither go by the numbers of the palette nor say that a color is left
+// to the application.
+export function drawnProps(font: CellFont | undefined, palette: Workbook['palette']): CharacterProps {
+  const { color, ...props } = runProps(font);
+  if (!color || 'auto' in color) return props;
+  return { ...props, color: 'indexed' in color ? { rgb: toHex(resolveColor({ indexed: color.indexed }, palette && { palette })), ...(color.changes && { changes: color.changes }) } : color };
 }

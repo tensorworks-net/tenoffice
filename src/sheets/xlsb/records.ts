@@ -1,5 +1,5 @@
 // An xlsb's parts are records, each with its number and its length in front, both in as few bytes as they need.
-import { Reader, Writer } from '../biff/bytes.ts';
+import { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 export class Records {
   readonly data: Uint8Array;

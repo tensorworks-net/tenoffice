@@ -46,7 +46,7 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     case 'group': return paintGroup(drawing, frame, environment);
     case 'chart': return at(environment.chart?.(drawing.chart, width, height, environment) ?? []);
     case 'table': return paintTable(drawing, environment, frame);
-    case 'object': return pictured(drawing.image, drawing.look);
+    case 'object': return drawing.instead ? paintShape(drawing.instead, frame, environment) : pictured(drawing.image, drawing.look);
     case 'ink': {
       const item = drawing.image && imageItem(drawing.image, { x: 0, y: 0, width, height }, environment);
       return at(item ? [item] : []);

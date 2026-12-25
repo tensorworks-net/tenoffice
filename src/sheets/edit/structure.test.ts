@@ -17,7 +17,9 @@ describe('rows and columns', () => {
 
   test('new rows look like the one above, and formulas follow', () => {
     const result = first(book, insertLines(book, at('A3:A4'), 'rows'));
-    expect(cellsOf(result)).toEqual({ A1: 1, A2: { value: 2, format: bold }, A3: { format: bold }, A4: { format: bold }, A5: 3, B5: '=A1+A5' });
+    expect(cellsOf(result)).toEqual({
+      A1: 1, A2: { value: 2, format: bold }, A3: { format: bold }, A4: { format: bold }, A5: 3, B5: '=A1+A5',
+    });
     expect(result.conditions![0]!.ranges).toBe('A1:A4');
   });
   test('before each of several rows as many as it has', () => {
@@ -53,19 +55,24 @@ describe('cells', () => {
     expect(cellsOf(result)).toEqual({ A1: 1, A4: 2, B1: 10, B2: '=A4', C2: '=SUM(A1:A4)' });
     expect(result.merges).toEqual(['A6:A7']);
   });
-  test('move to the right', () => expect(cellsOf(first(book, insertCells(book, at('A2'), 'right')))).toEqual({ A1: 1, B1: 10, B2: 2, C2: '=B2', D2: '=SUM(A1:A2)' }));
+  test('move to the right', () => {
+    const moved = first(book, insertCells(book, at('A2'), 'right'));
+    expect(cellsOf(moved)).toEqual({ A1: 1, B1: 10, B2: 2, C2: '=B2', D2: '=SUM(A1:A2)' });
+  });
   test('go, and the others move up or to the left', () => {
     expect(cellsOf(first(book, deleteCells(book, at('A1'), 'up')))).toEqual({ A1: 2, B1: 10, B2: '=A1', C2: '=SUM(A1:A1)' });
     expect(cellsOf(first(book, deleteCells(book, at('A2'), 'left')))).toEqual({ A1: 1, B1: 10, A2: '=#REF!', B2: '=SUM(A1:A2)' });
   });
   test('do not tear merged cells or tables apart', () => {
-    const wide = workbook([sheet('S', { A1: 1 }, { merges: ['A3:B3'] })]), tables = workbook([sheet('S', { A5: 'a', B5: 'b' }, { tables: [{ ...table, range: 'A5:B7' }] })]);
+    const wide = workbook([sheet('S', { A1: 1 }, { merges: ['A3:B3'] })]);
+    const tables = workbook([sheet('S', { A5: 'a', B5: 'b' }, { tables: [{ ...table, range: 'A5:B7' }] })]);
     expect(insertCells(wide, at('A1'), 'down').ops).toEqual([]);
     expect(insertCells(tables, at('A1'), 'down').ops).toEqual([]);
     expect(first(tables, insertCells(tables, at('A1:B1'), 'down')).tables![0]!.range).toBe('A6:B8');
   });
   test('in a table are whole rows of it', () => {
-    const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2', C3: 'beside' }, { tables: [table] })]), edit = insertCells(from, at('A3'), 'down'), result = first(from, edit);
+    const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2', C3: 'beside' }, { tables: [table] })]);
+    const edit = insertCells(from, at('A3'), 'down'), result = first(from, edit);
     expect(cellsOf(result)).toEqual({ A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', B3: '=A3*2', A4: 2, B4: '=A4*2', C3: 'beside' });
     expect(result.tables![0]!.range).toBe('A1:B4');
     expect(edit.selection.ranges).toBe('A3:B3');
@@ -104,9 +111,12 @@ describe('clearing', () => {
     expect(cellsOf(result)).toEqual({ A1: 1, A2: 2 });
     expect(result).toMatchObject({ merges: [], conditions: [{ ranges: 'A3:A9', rule: { formulas: ['B3>$C$1'] } }] });
   });
-  test('all', () => expect(first(book, clear(book, at('A:B'), 'all'))).toMatchObject({ merges: [], links: [], comments: [], conditions: [] }));
+  test('all', () => {
+    expect(first(book, clear(book, at('A:B'), 'all'))).toMatchObject({ merges: [], links: [], comments: [], conditions: [] });
+  });
   test('a blank cell in a formatted column can still look plain', () => {
-    const grid = book.sheets[0]!.grid.edited({ columns: { format: bold }, at: 0, count: 1 }), column = workbook([{ ...book.sheets[0]!, grid }]);
+    const grid = book.sheets[0]!.grid.edited({ columns: { format: bold }, at: 0, count: 1 });
+    const column = workbook([{ ...book.sheets[0]!, grid }]);
     expect(cellsOf(first(column, clear(column, at('A2'), 'all')))['A2']).toEqual({ format: { style: 'Normal' } });
   });
 });

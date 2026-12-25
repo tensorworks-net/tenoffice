@@ -45,6 +45,15 @@ test('looks and bodies are laid over one another, part by part', () => {
   expect(resolved).toMatchObject({ fill: { type: 'solid' }, line: { width: 3, dash: 'dash' }, body: { insetLeft: 1, insetTop: 3.6, anchor: 'bottom', fit: { type: 'text' } }, geometry: { preset: 'rect' } });
 });
 
+test('a style of the shape’s own goes before a fill that the layout has', () => {
+  const layout = layoutNamed('Title Slide'), shapes = blank.layouts[layout]!.shapes.map((shape) => ({ ...shape, fill: { type: 'none' }, line: { width: 1 } }) as Shape);
+  const presentation: Presentation = { ...blank, layouts: { ...blank.layouts, [layout]: { ...blank.layouts[layout]!, shapes } } };
+  const styled = holder({ type: 'centeredTitle' }, { style: { fill: { index: 1, color: { theme: 'accent1' } }, line: { index: 0 } } });
+  const resolved = resolveDrawing(styled, sheetOf(presentation, slideOn('Title Slide', styled)));
+  expect(resolved.fill).toBeUndefined();
+  expect(resolved.line).toEqual({ width: 1 });
+});
+
 test('text takes its formatting from master, layout and shape in turn', () => {
   const at = (layout: string, shape: Shape, level = 0) => paragraphOf(shape, { level }, sheetOf(blank, slideOn(layout, shape)));
   expect(at('Title and Content', holder({ type: 'title' })).character).toMatchObject({ size: 44, font: { latin: '+mj-lt' } });

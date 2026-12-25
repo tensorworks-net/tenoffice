@@ -5,12 +5,13 @@ import { compareText } from '../formula/coerce.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { CellRange } from '../grid.ts';
 import type { CellFormat, Scalar, Sheet, SortState, Workbook } from '../model.ts';
-import { contains, intersection, parseCell, parseRange, rangeName, cellName } from '../refs.ts';
+import { cellName, contains, intersection, parseCell, parseRange, rangeName } from '../refs.ts';
 import { colorsIn, colorsOf, hexOf, type CellColors } from './colors.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  arraysIn, cellWith, contentOf, isIn, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext, type SheetCommand, type SheetSelection,
+  arraysIn, cellWith, contentOf, isIn, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { tablesOf } from './table-cells.ts';
 
@@ -30,16 +31,24 @@ export interface SortOptions extends EditContext {
 }
 
 // The first selected range. What is hidden stays where it is. Nothing happens if there are merged cells or array formulas.
-export function sortCells(workbook: Workbook, selection: SheetSelection, keys: readonly SortKey[], options: SortOptions = {}): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), { header = false, byColumn = false, caseSensitive = false } = options, area = usedPart(sheet, ranges[0]!);
+export function sortCells(
+  workbook: Workbook, selection: SheetSelection, keys: readonly SortKey[], options: SortOptions = {},
+): SheetCommand {
+  const { index, sheet, ranges } = selected(workbook, selection);
+  const { header = false, byColumn = false, caseSensitive = false } = options, area = usedPart(sheet, ranges[0]!);
   if (!area || !keys.length) return nothing(selection);
   const range = !header ? area : byColumn ? { ...area, left: area.left + 1 } : { ...area, top: area.top + 1 }, own = select(index, range);
-  const isBlocked = [...arraysIn(sheet), ...(sheet.pivots ?? []).flatMap((pivot) => parseRange(pivot.range) ?? [])].some((one) => intersection(one, range));
-  if (range.top > range.bottom || range.left > range.right || isBlocked || hasMerges(workbook, own) || !fitsTables(sheet, range, byColumn)) return nothing(selection);
+  const blocked = [...arraysIn(sheet), ...(sheet.pivots ?? []).flatMap((pivot) => parseRange(pivot.range) ?? [])];
+  if (
+    range.top > range.bottom || range.left > range.right || blocked.some((one) => intersection(one, range)) ||
+    hasMerges(workbook, own) || !fitsTables(sheet, range, byColumn)
+  ) return nothing(selection);
 
   const isHidden = (line: number): boolean => (byColumn ? sheet.grid.column(line) : sheet.grid.row(line))?.hidden === true;
   const lines: number[] = [];
-  for (let line = byColumn ? range.left : range.top; line <= (byColumn ? range.right : range.bottom); line++) if (!isHidden(line)) lines.push(line);
+  for (let line = byColumn ? range.left : range.top; line <= (byColumn ? range.right : range.bottom); line++) {
+    if (!isHidden(line)) lines.push(line);
+  }
   const orders = keys.map((key) => orderBy(workbook, index, range, key, options));
   const sorted = lines.toSorted((a, b) => {
     for (const order of orders) {
@@ -55,11 +64,13 @@ export function sortCells(workbook: Workbook, selection: SheetSelection, keys: r
 }
 
 // Of a table only the data can be sorted, and only its rows.
-const fitsTables = (sheet: Sheet, range: CellRange, byColumn: boolean): boolean => tablesOf(sheet).every((table) => !intersection(table.range, range) || (!byColumn && contains(table.data, range)));
+const fitsTables = (sheet: Sheet, range: CellRange, byColumn: boolean): boolean =>
+  tablesOf(sheet).every((table) => !intersection(table.range, range) || (!byColumn && contains(table.data, range)));
 
 // Sorts what the active cell is in by its column: what the buttons A to Z and Z to A do.
 export function sortByColumn(workbook: Workbook, selection: SheetSelection, descending = false, context: EditContext = {}): SheetCommand {
-  const { index, active } = selected(workbook, selection), { range, header } = regionOf(workbook, selection, context), { ops } = sortCells(workbook, select(index, range), [{ at: active.column, descending }], { ...context, header });
+  const { index, active } = selected(workbook, selection), { range, header } = regionOf(workbook, selection, context);
+  const { ops } = sortCells(workbook, select(index, range), [{ at: active.column, descending }], { ...context, header });
   return { ops, selection };
 }
 
@@ -67,20 +78,29 @@ export function sortByColumn(workbook: Workbook, selection: SheetSelection, desc
 
 type Order = (a: number, b: number) => number;
 
-function orderBy(workbook: Workbook, index: number, range: CellRange, { at, descending = false, by = 'value', format, icon, list }: SortKey, options: SortOptions): Order {
+function orderBy(
+  workbook: Workbook, index: number, range: CellRange, { at, descending = false, by = 'value', format, icon, list }: SortKey,
+  options: SortOptions,
+): Order {
   const { byColumn = false, caseSensitive = false } = options, sign = descending ? -1 : 1;
   if (by !== 'value') {
     const colors = colorsIn(workbook, index, range, options), wanted = colorsOf(format ?? {}, hexOf(workbook));
-    const matches = ({ fill, font, icon: shown }: CellColors): boolean =>
-      (by === 'cellColor' ? fill === wanted.fill : by === 'fontColor' ? font === wanted.font : icon?.id === undefined ? shown === undefined : shown?.set === icon.set && shown.icon === icon.id);
+    const matches = ({ fill, font, icon: shown }: CellColors): boolean => {
+      if (by === 'cellColor') return fill === wanted.fill;
+      if (by === 'fontColor') return font === wanted.font;
+      return icon?.id === undefined ? shown === undefined : shown?.set === icon.set && shown.icon === icon.id;
+    };
     const places = known((line) => (matches(byColumn ? colors(at, line) : colors(line, at)) ? 0 : 1));
     return (a, b) => sign * (places(a) - places(b));
   }
-  const values = valuesOf(workbook, options), value = (line: number): Scalar | undefined => (byColumn ? values.value(index, at, line) : values.value(index, line, at));
-  const places = list && new Map(list.map((item, i) => [item.toLowerCase(), i])), placeOf = (one: Scalar): number => (typeof one === 'string' ? places!.get(one.toLowerCase()) ?? list!.length : list!.length);
+  const values = valuesOf(workbook, options);
+  const value = (line: number): Scalar | undefined => (byColumn ? values.value(index, at, line) : values.value(index, line, at));
+  const places = list && new Map(list.map((item, i) => [item.toLowerCase(), i]));
+  const placeOf = (one: Scalar): number => (typeof one === 'string' ? places!.get(one.toLowerCase()) ?? list!.length : list!.length);
   return (a, b) => {
     const first = value(a), second = value(b);
-    if (first === undefined || second === undefined) return Number(first === undefined) - Number(second === undefined); // blank ones last, in either direction
+    // Blank ones are last in either direction.
+    if (first === undefined || second === undefined) return Number(first === undefined) - Number(second === undefined);
     return sign * ((places ? placeOf(first) - placeOf(second) : 0) || compareValues(first, second, caseSensitive));
   };
 }
@@ -94,10 +114,10 @@ function known(find: (line: number) => number): (line: number) => number {
   };
 }
 
-// Numbers, then text, then FALSE and TRUE, then errors, which are all the same.
+// Numbers, then text (small letters first, if they count), then FALSE and TRUE, then errors, which are all the same.
 export function compareValues(a: Scalar, b: Scalar, caseSensitive = false): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
-  if (typeof a === 'string' && typeof b === 'string') return compareText(a, b) || (caseSensitive && a !== b ? (a > b ? -1 : 1) : 0); // small letters first
+  if (typeof a === 'string' && typeof b === 'string') return compareText(a, b) || (caseSensitive && a !== b ? (a > b ? -1 : 1) : 0);
   return RANK[typeof a as keyof typeof RANK] - RANK[typeof b as keyof typeof RANK] || (typeof a === 'boolean' ? Number(a) - Number(b) : 0);
 }
 const RANK = { number: 0, string: 1, boolean: 2, object: 3 } as const;
@@ -105,7 +125,9 @@ const RANK = { number: 0, string: 1, boolean: 2, object: 3 } as const;
 // ---- moving ----
 
 // Lines that go to where others were. Formulas are as if they were copied there; links and comments go along.
-export function movedLines(index: number, sheet: Sheet, range: CellRange, lines: readonly number[], sorted: readonly number[], byColumn: boolean): Op[] {
+export function movedLines(
+  index: number, sheet: Sheet, range: CellRange, lines: readonly number[], sorted: readonly number[], byColumn: boolean,
+): Op[] {
   const cells: CellChange[] = [], copiers = new Map<string, ReturnType<typeof copier>>(), to = new Map<number, number>(), { grid } = sheet;
   const [first, last] = byColumn ? [range.top, range.bottom] : [range.left, range.right];
   lines.forEach((line, i) => {
@@ -113,7 +135,9 @@ export function movedLines(index: number, sheet: Sheet, range: CellRange, lines:
     if (from === line) return;
     to.set(from, line);
     for (let across = first; across <= last; across++) {
-      const [row, column] = byColumn ? [across, line] : [line, across], source = byColumn ? { row: across, column: from } : { row: from, column: across }, cell = grid.cell(source.row, source.column);
+      const [row, column] = byColumn ? [across, line] : [line, across];
+      const source = byColumn ? { row: across, column: from } : { row: from, column: across };
+      const cell = grid.cell(source.row, source.column);
       let content = contentOf(cell);
       if (cell?.formula !== undefined) {
         let write = copiers.get(cell.formula);
@@ -124,23 +148,38 @@ export function movedLines(index: number, sheet: Sheet, range: CellRange, lines:
     }
   });
   const place = (text: string): string | undefined => {
-    const cell = parseCell(text), target = cell && isIn(range, cell.row, cell.column) ? to.get(byColumn ? cell.column : cell.row) : undefined;
+    const cell = parseCell(text);
+    const target = cell && isIn(range, cell.row, cell.column) ? to.get(byColumn ? cell.column : cell.row) : undefined;
     return target === undefined ? undefined : byColumn ? cellName(cell!.row, target) : cellName(target, cell!.column);
   };
-  return [
-    ...putCells(index, sheet, cells),
-    ...(sheet.links ?? []).flatMap(({ range: at }, i): Op[] => (place(at) ? [{ path: ['sheets', index, 'links', i, 'range'], set: place(at) }] : [])),
-    ...(sheet.comments ?? []).flatMap(({ cell, box }, i): Op[] =>
-      (place(cell) ? [{ path: ['sheets', index, 'comments', i, 'cell'], set: place(cell) }, ...(box ? [{ path: ['sheets', index, 'comments', i, 'box'], set: undefined }] : [])] : [])),
-  ];
+  const ops = putCells(index, sheet, cells);
+  for (const [i, { range: at }] of (sheet.links ?? []).entries()) {
+    if (place(at)) ops.push({ path: ['sheets', index, 'links', i, 'range'], set: place(at) });
+  }
+  for (const [i, { cell, box }] of (sheet.comments ?? []).entries()) {
+    if (!place(cell)) continue;
+    ops.push({ path: ['sheets', index, 'comments', i, 'cell'], set: place(cell) });
+    if (box) ops.push({ path: ['sheets', index, 'comments', i, 'box'], set: undefined });
+  }
+  return ops;
 }
 
 // How it was sorted is kept with the table, the filter or the sheet, for the dialog and the arrows on the buttons.
-function remember({ sheets }: Workbook, index: number, range: CellRange, keys: readonly SortKey[], { byColumn, caseSensitive }: { readonly byColumn: boolean; readonly caseSensitive: boolean }): Op[] {
-  const sheet = sheets[index]!, table = tablesOf(sheet).find((here) => contains(here.range, range)), filter = parseRange(sheet.filter?.range ?? '');
+function remember(
+  { sheets }: Workbook, index: number, range: CellRange, keys: readonly SortKey[],
+  { byColumn, caseSensitive }: { readonly byColumn: boolean; readonly caseSensitive: boolean },
+): Op[] {
+  const sheet = sheets[index]!, table = tablesOf(sheet).find((here) => contains(here.range, range));
+  const filter = parseRange(sheet.filter?.range ?? '');
   const state: SortState = {
     range: rangeName(range), ...(byColumn && { byColumn }), ...(caseSensitive && { caseSensitive }),
-    keys: keys.map(({ at, list, ...key }) => ({ range: rangeName(byColumn ? { ...range, top: at, bottom: at } : { ...range, left: at, right: at }), ...key, ...(list && { custom: list.join(',') }) })),
+    keys: keys.map(({ at, list, ...key }) => ({
+      range: rangeName(byColumn ? { ...range, top: at, bottom: at } : { ...range, left: at, right: at }), ...key,
+      ...(list && { custom: list.join(',') }),
+    })),
   };
-  return [{ path: ['sheets', index, ...(table ? ['tables', table.item] : filter && contains(filter, range) ? ['filter'] : []), 'sort'], set: state }];
+  return [{
+    path: ['sheets', index, ...(table ? ['tables', table.item] : filter && contains(filter, range) ? ['filter'] : []), 'sort'],
+    set: state,
+  }];
 }

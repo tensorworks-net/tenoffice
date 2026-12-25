@@ -61,7 +61,10 @@ export class Sequence<S> {
   }
 
   #run(client: number, counter: number, length: number, left: Id | null, right: Id | null): Run<S> {
-    return { client, counter, length, left, right, visible: false, touched: false, value: undefined, state: undefined, chunk: this.#chunks[0]! };
+    return {
+      client, counter, length, left, right, visible: false, touched: false, value: undefined, state: undefined,
+      chunk: this.#chunks[0]!,
+    };
   }
 
   // ---- finding ----

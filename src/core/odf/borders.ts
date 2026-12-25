@@ -44,7 +44,8 @@ export function parseBorder(text: string | undefined): OdfBorder | undefined {
 }
 const NONE: OdfBorder = { style: 'none', width: 0 };
 
-export function readBorders(attributes: Attributes, element?: XmlElement): Partial<Record<Side, BorderLine>> {
+// `bare`: with the room for text at sides that have no line, too.
+export function readBorders(attributes: Attributes, element?: XmlElement, bare = false): Partial<Record<Side, BorderLine>> {
   const result: Partial<Record<Side, BorderLine>> = {};
   for (const side of SIDES) {
     const border = parseBorder(attributes[`fo:border-${side}`] ?? attributes['fo:border'] ?? attributes[`loext:border-${side}`] ?? attributes['loext:border']);
@@ -53,7 +54,7 @@ export function readBorders(attributes: Attributes, element?: XmlElement): Parti
     const themed = complexColor(element, `loext:border-${side}-complex-color`);
     result[side] = {
       ...splitLines(border, attributes[`style:border-line-width-${side}`] ?? attributes['style:border-line-width']),
-      ...(themed && { color: themed }), ...(space && border.style !== 'none' && { space }),
+      ...(themed && { color: themed }), ...(space && (bare || border.style !== 'none') && { space }),
     };
   }
   return result;

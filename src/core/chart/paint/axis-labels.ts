@@ -113,8 +113,11 @@ const sampled = (texts: readonly string[]): readonly string[] => {
 const longestWord = (texts: readonly string[], font: CharacterProps, kit: Kit): number =>
   Math.max(0, ...sampled(texts).flatMap((text) => text.split(/\s+/)).map((word) => textWidth(word, font, kit.environment)));
 
-const flatBeside = ({ labelEvery, ...axis }: Axis, spacing: number, height: number, width: number): Way =>
-  ({ angle: angleOf(axis) ?? 0, every: labelEvery ?? skip(height, spacing), width });
+// One in so many labels, if that is set.
+const everyOf = ({ labelEvery }: Axis): number | undefined => (labelEvery === undefined ? undefined : Math.max(1, Math.round(labelEvery)));
+
+const flatBeside = (axis: Axis, spacing: number, height: number, width: number): Way =>
+  ({ angle: angleOf(axis) ?? 0, every: everyOf(axis) ?? skip(height, spacing), width });
 
 interface Way {
   readonly angle: number;
@@ -134,7 +137,7 @@ interface Sizes {
 
 // Flat if they fit, on several lines if that helps; then slanted, then upright, and only then some are left out.
 function along(axis: Axis, texts: readonly string[], { spacing, height, gap, widest, longest, words }: Sizes, dates: boolean): Way {
-  const given = angleOf(axis), set = axis.labelEvery;
+  const given = angleOf(axis), set = everyOf(axis);
   const flat = (every: number): Way => ({ angle: 0, every, width: Math.max(spacing * every - gap / 2, 1) });
   const slanted = (angle: number, every: number): Way => ({ angle, every, width: longest / Math.max(Math.abs(Math.sin((angle * Math.PI) / 180)), 0.2) });
   if (given !== undefined && given !== 0) return slanted(given, set ?? (dates ? 1 : skip(needs(given, height, widest), spacing)));

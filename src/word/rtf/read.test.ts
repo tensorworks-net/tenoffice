@@ -105,6 +105,11 @@ test('lists as Word 6 had them', () => {
   expect(labels(document)).toEqual(['3)', '4)', '\uf0b7']);
 });
 
+test('an old list that does not say what kind of number it has', () => {
+  expect(labels(read("\\pard{\\*\\pn\\pnlvl1\\pnstart1{\\pntxta \\'95}}a\\par"))).toEqual(['•']);
+  expect(labels(read('\\pard{\\*\\pn\\pnlvl1\\pnstart2\\pnuldash{\\pntxta .}}a\\par'))).toEqual(['2.']);
+});
+
 // ---- tables ----
 
 const tableIn = (body: string): Table => read(body).body.blocks.find(({ type }) => type === 'table') as unknown as Table;
@@ -129,7 +134,31 @@ test('a table whose last row is not ended', () => {
   expect(cellsOf(tableIn('\\trowd\\cellx1000\\cellx2000\\intbl a\\cell b\\cell'))).toEqual([['a', 'b']]);
 });
 
+test('rows with their height, place, margins and widths, and who changed them', () => {
+  const table = tableIn('\\trowd\\trgaph100\\trleft400\\trrh-300\\trqc\\trkeep\\trpaddl60\\trpaddfl3\\trspdl20\\trspdfl3\\trspdr20\\trspdfr3\\trspdt20\\trspdft3\\trspdb20\\trspdfb3\\trftsWidth2\\trwWidth2500\\clpadt80\\clpadft3\\clftsWidth3\\clwWidth1000\\cltxbtlr\\cellx1400\\pard\\intbl a\\cell\\row'), [row] = table.rows;
+  expect(table.props).toMatchObject({ width: { percent: 0.5 }, align: 'center', cellMargins: { start: 3 } });
+  expect(row!.props).toMatchObject({ height: { points: 15, rule: 'exactly' }, cantSplit: true });
+  expect(row!.cells[0]!.props).toMatchObject({ direction: 'up', width: 50 });
+});
+
+test('a table that text goes around', () => {
+  expect(tableIn('\\trowd\\tphpg\\tpvpara\\tposx1000\\tposyc\\tdfrmtxtLeft180\\tdfrmtxtRight200\\tabsnoovrlp1\\cellx1000\\pard\\intbl a\\cell\\row').props.floating).toMatchObject({ x: { relativeTo: 'page', offset: 50 }, y: { relativeTo: 'paragraph', align: 'center' }, margin: { start: 9, end: 10 }, overlap: false });
+});
+
+test('cells that were inserted or deleted, with their authors', () => {
+  const table = tableIn('{\\*\\revtbl{Unknown;}{Ann;}}\\trowd\\clins\\clinsauth1\\clinsdttm-1541273133\\cellx1000\\cldel\\cldelauth1\\cldeldttm-1541273133\\cellx2000\\pard\\intbl a\\cell b\\cell\\row');
+  expect(table.rows[0]!.cells.map(({ props }) => props)).toMatchObject([{ inserted: { author: 'Ann' } }, { deleted: { author: 'Ann' } }]);
+});
+
 // ---- sections ----
+
+test('lines around the page, numbers of lines and pages, and notes of a section', () => {
+  const { section } = read('\\sectd\\pgbrdrt\\brdrs\\brdrw20\\brsp480\\pgbrdropt33\\linemod5\\linex360\\linecont\\pgnlcrm\\pgnstarts3\\pgnrestart\\sftnnalc\\sftnrestart\\vertalc\\colno1 a');
+  expect(section).toMatchObject({
+    borders: { top: { style: 'single', width: 1, space: 24 }, display: 'first', offsetFrom: 'page' }, lineNumbers: { every: 5, distance: 18, restart: 'continuous' },
+    pageNumbers: { format: 'lowerRoman', start: 3 }, footnotes: { format: 'lowerLetter', restart: 'section' }, verticalAlign: 'center',
+  });
+});
 
 test('sections with their pages, columns and headers', () => {
   const document = read('\\paperw12240\\margl1440\\sectd\\sbknone\\cols2\\colsx400{\\header top\\par}{\\footerf last\\par}a\\sect\\sectd\\lndscpsxn\\pgwsxn15840\\pghsxn12240 b'), [one, two] = paragraphs(document.body), section = one!.props.section as SectionProps;
@@ -231,4 +260,17 @@ test('groups in groups without end take no stack and little time', () => {
   const start = performance.now();
   for (const source of ['{'.repeat(300_000), '{\\b '.repeat(100_000), '\\trowd\\cellx9\\intbl a\\cell\\row'.repeat(3000), 'a{\\footnote '.repeat(2000), '{\\field{\\*\\fldinst '.repeat(3000), '{\\shp{\\*\\shpinst{\\shptxt '.repeat(1000), "\\u9999?".repeat(50_000)]) read(`${source}a`);
   expect(performance.now() - start).toBeLessThan(10_000);
+});
+
+test('what a file does not say that it does as today is done as of old', () => {
+  const flags = (header: string): object => read(' a', header).settings.compatibility;
+  expect(flags('')).toMatchObject({ doNotUseHTMLParagraphAutoSpacing: true, doNotBreakWrappedTables: true, splitPgBreakAndParaMark: true });
+  expect(flags('')).not.toHaveProperty('doNotExpandShiftReturn');
+  expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, spaceForUL: true });
+  expect(Object.keys(flags('\\nolead\\noxlattoyen\\htmautsp'))).not.toContain('doNotUseHTMLParagraphAutoSpacing');
+});
+
+test('the mark of a paragraph that says nothing of itself is not as the style has it', () => {
+  const [one, two] = paragraphs(read('\\pard\\plain\\par\\plain\\fs20\\par', '{\\stylesheet{\\s0\\fs20 Normal;}}').body);
+  expect([one!.mark, two!.mark]).toEqual([{ size: 12, sizeComplex: 12 }, undefined]);
 });

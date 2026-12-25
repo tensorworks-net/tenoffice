@@ -151,14 +151,9 @@ function readDocumentAtom(document: readonly OleRecord[]) {
 }
 
 function readStyleContext(environment: readonly OleRecord[], later: { readonly 9: readonly OleRecord[]; readonly 10: readonly OleRecord[] }, pictures: ArtPictures): StyleContext {
-  const fontsIn = (collection: readonly OleRecord[]): (string | undefined)[] => {
-    const fonts: (string | undefined)[] = [];
-    for (const { type, instance, data } of collection) if (type === T.FontEntity) fonts[instance] = readUtf16(data.subarray(0, 64)) || undefined;
-    return fonts;
-  };
   const bullets = new Map(listOf(later[9], T.BlipCollection).filter(({ type }) => type === T.BlipEntity).map(({ instance, data }) => [instance, recordAt(data, 2)]));
   return {
-    fonts: fontsIn(listOf(environment, T.FontCollection)), newerFonts: fontsIn(listOf(later[10], T.FontCollection10)),
+    fonts: readFontNames(listOf(environment, T.FontCollection)), newerFonts: readFontNames(listOf(later[10], T.FontCollection10)),
     bullet: (index) => {
       const record = bullets.get(index);
       return record && pictures.add(record);

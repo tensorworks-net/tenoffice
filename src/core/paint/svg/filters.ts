@@ -93,8 +93,8 @@ const spread = (name: string | undefined, by: number): Element[] => [
   element('feComponentTransfer', {}, [element('feFuncA', { type: 'linear', slope: 10, intercept: 0.5 - 10 * 0.159 })]),
 ];
 
-// Each ends in what the next element takes up.
-const inverted = (name: string): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'table', tableValues: '1 0' })])];
+// Each ends in what the next element takes up. What is translucent counts as inside, or a shadow would lie over all of it.
+const inverted = (name: string): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'linear', slope: -8, intercept: 1 })])];
 const blurred = (shape: readonly Element[], deviation: number): Element[] => [...shape, element('feGaussianBlur', { stdDeviation: deviation, result: 'mask' })];
 const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number; dy: number } | undefined, deviation: number): Element[] => [
   ...blurred(offset ? [...shape, element('feOffset', { dx: offset.dx, dy: offset.dy })] : shape, deviation),

@@ -3,7 +3,7 @@ import { child, elements, isElement, serialize, textContent, type XmlElement, ty
 import { BUILTIN_STYLES, HORIZONTAL, LINES, PATTERNS, TABLE_PARTS } from '../../biff/look.ts';
 import { phoneticsOf, phoneticXml, type Phonetics } from '../../biff/phonetics.ts';
 import { readProperties, writeFormatProperties } from '../../biff/properties.ts';
-import type { Reader, Writer } from '../../biff/bytes.ts';
+import type { Reader, Writer } from '../../../core/ole/biff/bytes.ts';
 import { escape, isYes, unescape } from '../../xlsx/fields.ts';
 import { parseExtra } from '../../xlsx/extra.ts';
 import { readDifferential, writeDifferential } from '../../xlsx/styles.ts';
@@ -37,15 +37,15 @@ export const FONT: readonly Field[] = [
 
 // ---- fills and borders ----
 
-const GRADIENT = 0x28;
+const GRADIENT = 0x28, FRONT = '64', BACK = '65'; // the colors that a pattern has if it does not say
 const EDGES = ['left', 'right', 'top', 'bottom'] as const;
 const FILL: Field = custom(
   (reader, { element }) => {
     const pattern = reader.u32(), front = readColor(reader), back = readColor(reader);
     if (pattern !== GRADIENT) {
       const fill = add(element, 'x:patternFill', { patternType: PATTERNS[pattern] ?? 'none' });
-      if (front && !front['auto']) add(fill, 'x:fgColor', front);
-      if (back && !back['auto']) add(fill, 'x:bgColor', back);
+      if (front && !front['auto'] && front['indexed'] !== FRONT) add(fill, 'x:fgColor', front);
+      if (back && !back['auto'] && back['indexed'] !== BACK) add(fill, 'x:bgColor', back);
       return;
     }
     const isPath = reader.u32() !== 0, degree = reader.f64(), edges = EDGES.map(() => reader.f64());
@@ -59,8 +59,8 @@ const FILL: Field = custom(
     const fill = child(element, 'x:patternFill'), gradient = child(element, 'x:gradientFill'), number = (name: string): number => Number(gradient?.attributes[name] ?? 0) || 0;
     const stops = [...elements(gradient, 'x:stop')], pattern = (PATTERNS as readonly string[]).indexOf(fill?.attributes['patternType'] ?? 'none');
     out.u32(gradient ? GRADIENT : Math.max(0, pattern));
-    writeColor(out, child(fill, 'x:fgColor')?.attributes ?? { indexed: '64' });
-    writeColor(out, child(fill, 'x:bgColor')?.attributes ?? { indexed: '65' });
+    writeColor(out, child(fill, 'x:fgColor')?.attributes ?? { indexed: FRONT });
+    writeColor(out, child(fill, 'x:bgColor')?.attributes ?? { indexed: BACK });
     out.u32(gradient?.attributes['type'] === 'path' ? 1 : 0).f64(number('degree'));
     for (const name of EDGES) out.f64(number(name));
     out.u32(stops.length);
@@ -136,6 +136,7 @@ const LOOK: Field = custom(
 
 const RGB: Field = custom((reader, to) => setAttribute(to, 'rgb', readRgb(reader)), (out, from) => { writeRgb(out, getAttribute(from, 'rgb')); });
 
+export const LOOKS_URI = '{46F421CA-312F-682F-3DD2-61675219B42D}';
 export const LOOKS_14 = 'looks14';          // the list of looks of conditions of Excel 2010, which has no name in SpreadsheetML
 
 export const STYLE_SHAPES: readonly Shape[] = [
@@ -163,7 +164,7 @@ export const STYLE_SHAPES: readonly Shape[] = [
   one(475, 'x:rgbColor', [RGB]),
   many(569, 570, 'x:mruColors', [count('x:color')]),
   one(572, 'x:color', [custom((reader, { element }) => { Object.assign(element.attributes, readColor(reader)); }, (out, { element }) => { writeColor(out, element.attributes); })], { inside: 'x:mruColors' }),
-  many(1172, 1173, LOOKS_14, [skip(4), count('x14:dxf')], { uri: '{46F421CA-312F-682F-3DD2-61675219B42D}' }),
+  many(1172, 1173, LOOKS_14, [skip(4), count('x14:dxf')], { uri: LOOKS_URI }),
   one(1171, 'x14:dxf', [skip(4), LOOK]),
 ];
 

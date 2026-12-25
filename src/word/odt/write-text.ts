@@ -10,6 +10,7 @@ import type { ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
 import { resolveParagraph, type Place } from '../resolve/index.ts';
+import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
 import { dropCapOf } from './drop-caps.ts';
 import { deletionOf, sameRevision } from './write-changes.ts';
@@ -236,7 +237,7 @@ export class TextWriter {
     const { attributes, style, place } = writeAnchor({ anchor: { x, y, wrap: alone ? 'topAndBottom' : 'square' }, ...(room && { margin: room }) }, shared.count('z')), exactly = height?.rule === 'exactly';
     const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt' });
     return xml('draw:frame', {
-      ...attributes, 'draw:style-name': book.style('graphic', [graphic]), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),
+      ...attributes, 'draw:style-name': book.style('graphic', [graphic], { parent: frameStyle('Frame', out) }), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),
       'svg:height': exactly ? toLength(height.points) : undefined,
     }, xml('draw:text-box', { 'fo:min-height': exactly ? undefined : toLength(height?.points ?? 0), 'fo:min-width': width === undefined ? '0pt' : undefined }, content));
   }

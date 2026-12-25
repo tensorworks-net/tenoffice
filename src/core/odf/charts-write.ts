@@ -13,7 +13,7 @@ import { AUTOMATIC, CLASSES, ERRORS, POSITIONS, SHAPES, SYMBOLS, TRENDS } from '
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
 import { writeGraphicStyle } from './look.ts';
-import { OdfOutput, StyleBook } from './output.ts';
+import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
 import { writeShapeText } from './text.ts';
 import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
@@ -21,12 +21,15 @@ import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
 type Attributes = Record<string, string | undefined>;
 interface Size { readonly width: number; readonly height: number }
 
-export const writeChart = (chart: Chart, size: Size, target: OdfTarget): { readonly content: XmlElement; readonly styles: XmlElement } => new ChartWriter(chart, size, target).write();
+export const writeChart = (chart: Chart, size: Size, target: OdfTarget): InnerDocument => new ChartWriter(chart, size, target).write();
 
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
 const PIES: ReadonlySet<PlotType> = new Set<PlotType>(['pie', 'doughnut', 'ofPie']), XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
 const cellName = (column: number, row: number): string => `$${letters(column)}$${row + 1}`;
 const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
+
+// The plot with the axes that are at the usual side: that of the others is at the far end.
+const primaryOf = ({ axes }: Chart, plots: readonly Plot[]): Plot => plots.find((plot) => axes.find(({ id }) => id === plot.axes?.[1])?.crossesAt !== 'max') ?? plots[0]!;
 
 class ChartWriter {
   readonly #chart: Chart;
@@ -43,7 +46,7 @@ class ChartWriter {
     this.#chart = chart;
     this.#size = size.width && size.height ? size : { width: 400, height: 300 };
     this.#target = target;
-    this.#out = new OdfOutput({ media: {}, colors: target.out.colors, themeFonts: target.out.themeFonts });
+    this.#out = new OdfOutput({ media: target.out.media.all, colors: target.out.colors, themeFonts: target.out.themeFonts, flat: target.out.flat });
     this.#auto = automatic(chart.style, target.theme ?? OFFICE_THEME, false);
   }
 
@@ -104,8 +107,8 @@ class ChartWriter {
 
   // ---- all of it ----
 
-  write(): { readonly content: XmlElement; readonly styles: XmlElement } {
-    const chart = this.#chart, plots = chart.plots.length ? chart.plots : [{ id: '', type: 'bar' } as const satisfies Plot], main = plots[0]!, { type } = main;
+  write(): InnerDocument {
+    const chart = this.#chart, plots = chart.plots.length ? chart.plots : [{ id: '', type: 'bar' } as const satisfies Plot], main = plots[0]!, { type } = main, stock = plots.find((plot) => plot.type === 'stock');
     const threeD = main.threeD === true, stacked = main.grouping === 'stacked', percentage = main.grouping === 'percentStacked', { layout } = chart.plotArea ?? {};
     const properties: Attributes = {
       'chart:three-dimensional': toBoolean(threeD || undefined), 'chart:deep': toBoolean((threeD && main.type === 'bar' && main.grouping === 'standard') || undefined), 'chart:right-angled-axes': threeD ? toBoolean(chart.view?.rightAngles ?? false) : undefined,
@@ -113,23 +116,22 @@ class ChartWriter {
       'chart:treat-empty-cells': { gap: 'leave-gap', zero: 'use-zero', span: 'ignore' }[chart.blanks ?? 'zero'], 'chart:include-hidden-cells': toBoolean(chart.visibleOnly === false), 'chart:auto-position': toBoolean(!layout), 'chart:auto-size': toBoolean(!layout),
       'chart:solid-type': threeD && main.shape ? SHAPES.write(main.shape === 'coneToMax' ? 'cone' : main.shape === 'pyramidToMax' ? 'pyramid' : main.shape) : undefined,
       'chart:angle-offset': PIES.has(type) ? String(round((450 - (main.firstAngle ?? 0)) % 360, 2)) : undefined, 'chart:hole-size': type === 'doughnut' ? toPercent((main.holeSize ?? 50) / 100) : undefined,
-      'chart:japanese-candle-stick': type === 'stock' ? toBoolean(Boolean(main.upDownBars)) : undefined,
+      'chart:japanese-candle-stick': stock ? toBoolean(Boolean(stock.upDownBars)) : undefined,
     };
     const place = layout && !layout.inner ? this.#place(layout) : {}, region = layout?.inner ? xml('chart:coordinate-region', this.#place(layout)) : undefined;
     const base = { size: chart.font?.size ?? 10 }, titled = this.#title(chart.title ?? this.#automaticTitle(), { bold: true, size: chart.font?.size ? round(chart.font.size * 1.2, 1) : 18 });
-    const axes = this.#axes(plots), series = chart.series.filter(({ hidden }) => !hidden).map((one) => this.#series(one, plots.find(({ id }) => id === one.plot) ?? main, main));
-    const stock = plots.find((plot) => plot.type === 'stock'), wall = this.#style({}, threeD ? this.#auto.walls : this.#auto.plotArea, threeD ? chart.backWall : chart.plotArea);
+    const axes = this.#axes(plots), series = chart.series.filter(({ hidden }) => !hidden).map((one) => this.#series(one, plots.find(({ id }) => id === one.plot) ?? main, primaryOf(chart, plots)));
+    const wall = this.#style({}, threeD ? this.#auto.walls : this.#auto.plotArea, threeD ? chart.backWall : chart.plotArea);
     const area = xml('chart:plot-area', { 'chart:style-name': this.#style(properties, undefined, undefined), ...(region ? this.#place(layout!) : place) }, region, axes, series,
       stock?.upDownBars && [xml('chart:stock-gain-marker', { 'chart:style-name': this.#style({}, this.#auto.upBars, stock.upDownBars.up) }), xml('chart:stock-loss-marker', { 'chart:style-name': this.#style({}, this.#auto.downBars, stock.upDownBars.down) })],
-      stock && xml('chart:stock-range-line', { 'chart:style-name': this.#style({}, this.#auto.lines, stock.highLowLines) }),
+      stock?.highLowLines && xml('chart:stock-range-line', { 'chart:style-name': this.#style({}, this.#auto.lines, stock.highLowLines) }),
       xml('chart:wall', { 'chart:style-name': wall }), threeD && xml('chart:floor', { 'chart:style-name': this.#style({}, this.#auto.floor, chart.floor) }));
     const legend = chart.legend && this.#legend(chart.legend, base);
     const body = xml('office:body', null, xml('office:chart', null, xml('chart:chart', {
       'svg:width': toLength(this.#size.width), 'svg:height': toLength(this.#size.height), 'xlink:href': this.#target.inSheets ? '..' : '.', 'xlink:type': 'simple', 'chart:class': this.#class(main),
       'chart:style-name': this.#style({}, this.#auto.area, chart.area, { look: chart, base }),
     }, titled, legend, area, this.#table())));
-    const { content, styles } = this.#out.document(this.#book, body);
-    return { content, styles };
+    return this.#out.document(this.#book, body);
   }
 
   #class({ type, radarStyle }: Plot): string {
@@ -176,7 +178,7 @@ class ChartWriter {
       const address = this.#cells(categories);
       return address ? [xml('chart:axis', { 'chart:dimension': 'x', 'chart:name': 'primary-x', 'chart:style-name': this.#style({}, {}, undefined) }, xml('chart:categories', { 'table:cell-range-address': address }))] : [];
     }
-    plots.forEach((plot) => plot.axes?.forEach((id, i) => {
+    [primaryOf(this.#chart, plots), ...plots].forEach((plot) => plot.axes?.forEach((id, i) => {
       const axis = axes.find((one) => one.id === id), dimension = (['x', 'y', 'z'] as const)[i] ?? 'z';
       if (!axis || used.has(id)) return;
       used.add(id);
@@ -211,7 +213,7 @@ class ChartWriter {
 
   // ---- series ----
 
-  #series(series: Series, plot: Plot, main: Plot): XmlElement {
+  #series(series: Series, plot: Plot, primary: Plot): XmlElement {
     const { type } = plot, { series: all, axes } = this.#chart, count = Math.max(...all.map(({ index }) => index)) + 1, isLine = type === 'line' || type === 'scatter' || (type === 'radar' && plot.radarStyle !== 'filled'), pie = PIES.has(type);
     const name = series.name?.values[0], header = name === null || name === undefined ? undefined : String(name);
     const x = XY.has(type) ? this.#cells(series.categories) : undefined, values = this.#cells(type === 'bubble' ? series.sizes : series.values, header);
@@ -219,7 +221,7 @@ class ChartWriter {
     const label = this.#target.inSheets && series.name?.formula ? toAddresses(series.name.formula) : header === undefined || !values ? undefined : `local-table.${/\$[A-Z]+/.exec(/[^:]*$/.exec(values)?.[0] ?? '')?.[0]}$1`;
     const lineless = type === 'stock' || plot.scatterStyle === 'none' || plot.scatterStyle === 'marker', automaticLook = lineless ? { line: NO_LINE } : isLine ? this.#auto.line(series.index, count) : this.#auto.filled(series.index, count, plot.threeD);
     const smooth = series.smooth ?? plot.smooth ?? /^smooth/.test(plot.scatterStyle ?? ''), marker = this.#marker(series.marker, plot, series, count), line = { ...automaticLook.line, ...series.line };
-    const labels = this.#labels(series.labels ?? plot.labels, pie), secondary = plot.axes?.[1] !== undefined && plot.axes[1] !== main.axes?.[1] && axes.some(({ id }) => id === plot.axes![1]);
+    const labels = this.#labels(series.labels ?? plot.labels, pie), secondary = plot.axes?.[1] !== undefined && plot.axes[1] !== primary.axes?.[1] && axes.some(({ id }) => id === plot.axes![1]);
     const properties: Attributes = {
       ...(isLine && marker.properties), ...(type === 'scatter' && { 'chart:lines': toBoolean(line.fill?.type !== 'none') }), ...(isLine && { 'chart:interpolation': smooth ? 'cubic-spline' : 'none' }),
       'chart:pie-offset': pie && series.explosion ? String(series.explosion) : undefined, ...labels?.properties, 'chart:solid-type': plot.threeD && series.shape ? SHAPES.write(series.shape) : undefined,
@@ -243,10 +245,10 @@ class ChartWriter {
     const styles = Array.from({ length }, (_, i): string | undefined => {
       const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i];
       if (!point && !varied && !labels) return undefined;
-      const look = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie), marker = point?.marker && this.#marker(point.marker, plot, series, length);
+      const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
       const { extra: __, ...own } = point ?? {};
       return this.#style({ ...marker?.properties, 'chart:pie-offset': pie ? text(point?.explosion) : undefined, ...shown?.properties }, look,
-        defined<ChartLook>({ fill: marker?.fill ?? own.fill ?? (varied ? series.fill : undefined), line: own.line ?? (varied ? series.line : undefined), effects: own.effects }), shown && { look: shown.text, base: { size: this.#chart.font?.size ?? 10 } }, { format: shown?.format, ...(shown && { children: shown.children }) });
+        defined<ChartLook>({ fill: isLine ? point?.marker?.fill ?? own.fill ?? (varied ? look.line?.fill : undefined) : own.fill ?? (varied ? series.fill : undefined), line: own.line ?? (varied ? series.line : undefined), effects: own.effects }), shown && { look: shown.text, base: { size: this.#chart.font?.size ?? 10 } }, { format: shown?.format, ...(shown && { children: shown.children }) });
     });
     const points: { readonly style: string | undefined; count: number }[] = [];
     for (const style of styles) {

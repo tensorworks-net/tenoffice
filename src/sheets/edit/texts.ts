@@ -50,7 +50,8 @@ export interface Text {
   readonly ranges?: string;                // what a relative formula counts from
 }
 
-const step = (schema: Schema | undefined, key: string | number): Schema | undefined => (typeof schema === 'object' ? (schema[key] ?? schema['*']) : undefined);
+const step = (schema: Schema | undefined, key: string | number): Schema | undefined =>
+  (typeof schema === 'object' ? (schema[key] ?? schema['*']) : undefined);
 
 // All references in a value that is, or is going to be, at a path of the workbook. `ranges` are those of the condition it
 // is in, if it is only a part of one.
@@ -62,11 +63,14 @@ export function* textsIn(value: unknown, path: Path, ranges?: string): Generator
 
 function* visit(value: unknown, schema: Schema, path: Path, ranges: string | undefined): Generator<Text> {
   if (typeof schema === 'string') {
-    if (typeof value === 'string') yield { path, text: value, kind: schema, ...(schema === 'relative' && ranges !== undefined && { ranges }) };
+    if (typeof value === 'string') {
+      yield { path, text: value, kind: schema, ...(schema === 'relative' && ranges !== undefined && { ranges }) };
+    }
     return;
   }
   if (typeof value !== 'object' || value === null) return;
-  const own = value as Readonly<Record<string, unknown>>, inside = schema['ranges'] && typeof own['ranges'] === 'string' ? own['ranges'] : ranges;
+  const own = value as Readonly<Record<string, unknown>>;
+  const inside = schema['ranges'] && typeof own['ranges'] === 'string' ? own['ranges'] : ranges;
   if (Array.isArray(value)) {
     const item = schema['*'];
     if (item !== undefined) for (let i = 0; i < value.length; i++) yield* visit(value[i], item, [...path, i], inside);

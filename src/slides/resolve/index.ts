@@ -1,6 +1,6 @@
 // What a slide's shapes look like when everything they do not say themselves has been looked up: a placeholder's place
 // and formatting from the layout and the master, text formatting through the list styles, colors through the color map.
-import type { Drawing, Frame, Group, ListStyle, Placeholder, Shape, ShapeLook, TextBody, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, Group, ListStyle, Placeholder, Shape, ShapeLook, ShapeStyle, TextBody, TextLevel } from '../../core/drawing/model.ts';
 import { asListStyle, cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { fontOf } from '../../core/drawing/paint/look.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
@@ -107,7 +107,7 @@ export function resolveDrawing<D extends Drawing>(drawing: D, sheet: Sheet): D {
   if (!from.length) return drawing;
   const frame = drawing.frame ?? from.find((other) => other.frame)?.frame, result = frame ? { ...drawing, frame } : drawing;
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return result;
-  const looks: readonly ShapeLook[] = shapesIn(from), own: ShapeLook = drawing;
+  const own: ShapeLook = drawing, looks = shapesIn(from).map((look) => underStyle(own.style, look));
   const first = <K extends keyof ShapeLook>(key: K): Partial<ShapeLook> => {
     const value = own[key] ?? looks.find((look) => look[key] !== undefined)?.[key];
     return value === undefined ? {} : { [key]: value };
@@ -118,6 +118,11 @@ export function resolveDrawing<D extends Drawing>(drawing: D, sheet: Sheet): D {
     ...(drawing.type === 'shape' && { body: bodyOf(drawing, sheet) }),
   };
 }
+
+// What a shape's own style names goes before all that it inherits, even if that is said outright.
+const underStyle = (style: ShapeStyle | undefined, { fill, line, effects, ...look }: ShapeLook): ShapeLook => ({
+  ...look, ...(fill && !style?.fill?.index && { fill }), ...(line && !style?.line?.index && { line }), ...(effects && !style?.effect?.index && { effects }),
+});
 
 // Files have placeholders in groups now and then, though PowerPoint makes none.
 function withChildren(group: Group, sheet: Sheet): Group {

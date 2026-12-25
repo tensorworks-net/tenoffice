@@ -1,6 +1,7 @@
 // Drawings in slides (p:sp), sheets (xdr:sp), charts (cdr:sp), diagrams (dsp:sp) and Word documents (wps:wsp). They are read
 // by the local names of their elements, which are the same everywhere; for writing one says whose words to use.
-import type { Connector, Drawing, Frame, Geometry, Group, ImageFill, InkDrawing, Picture, Shape } from '../model.ts';
+import { pictureOfInk, reaching } from '../ink.ts';
+import type { Connector, Drawing, Geometry, Group, InkDrawing, ObjectFrame, Picture, Shape } from '../model.ts';
 import { chooseAlternates } from '../../package/opc.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import { EMPTY_TEXT, isParagraph, type RichText } from '../../text/text.ts';
@@ -43,48 +44,40 @@ export function readDrawings(parent: XmlElement | undefined, context: ReadContex
   return [...elements(parent)].flatMap((element) => (element.name === 'mc:AlternateContent' ? readAlternates(element, context) : readDrawing(element, context) ?? []));
 }
 
-// The first choice that is understood, else the fallback. Either may be there for the other: ink and unknown objects take
-// their picture from the fallback.
+// The first choice that is understood, else the fallback. Either may be there for the other: ink and unknown objects (the
+// slicers of a sheet, a 3D model) are shown as their fallback, a picture or a shape.
 export function readAlternates(element: XmlElement, context: ReadContext): Drawing[] {
   const fallback = child(element, 'mc:Fallback');
   const choices = [...elements(element, 'mc:Choice')];
   const requires = (choice: XmlElement): string[] => (attribute(choice, 'Requires') ?? '').split(/\s+/).filter(Boolean);
   const understood = choices.find((choice) => requires(choice).every((prefix) => UNDERSTOOD.has(prefix)));
   const chosen = readDrawings(understood, context);
-  if (chosen.length && chosen.every((drawing) => drawing.type !== 'ink')) return chosen;
+  const unseen = (drawing: Drawing): drawing is InkDrawing | ObjectFrame => drawing.type === 'ink' || (drawing.type === 'object' && drawing.extra !== undefined && !drawing.image);
+  if (chosen.length && !chosen.some(unseen)) return chosen;
   const instead = readDrawings(fallback, context);
-  const [seen] = instead, image = seen?.type === 'picture' ? seen.image : undefined;
-  if (chosen.length) return chosen.map((drawing) => (drawing.type === 'ink' && image ? { ...drawing, image: { ...image, ...reaching(seen!.frame, drawing.frame) } } : drawing));
+  const [seen] = instead;
+  const shown = (drawing: Drawing): Drawing => {
+    if (!unseen(drawing)) return drawing;
+    if (seen?.type === 'picture') return { ...drawing, image: { ...seen.image, ...(drawing.type === 'ink' && reaching(seen.frame, drawing.frame)) } };
+    return drawing.type === 'object' && seen?.type === 'shape' ? { ...drawing, instead: seen } : drawing;
+  };
+  if (chosen.length) return chosen.map(shown);
 
   // An object of an unknown kind is kept with its picture; but a frame that only wants VML has all it needs in the fallback.
   const unknown = choices.find((choice) => !requires(choice).includes('v'));
   const frame = [...elements(unknown)].find((node) => localName(node) === 'graphicFrame');
-  const object = frame && image && readFrameDrawing({ ...frame, attributes: { ...attributesOfNamespaces(unknown!), ...frame.attributes } }, context);
-  return object?.type === 'object' ? [{ ...object, image }] : instead;
+  if (!frame || (seen?.type !== 'picture' && seen?.type !== 'shape')) return instead;
+  const object = readFrameDrawing({ ...frame, attributes: { ...attributesOfNamespaces(unknown!), ...frame.attributes } }, context);
+  return object?.type === 'object' ? [shown(object)] : instead;
 }
 
 // PowerPoint for the Mac offers a picture's file in two versions, as a PDF for itself. Alternates of drawings are not meant here.
 const choose = (element: XmlElement): XmlElement => {
   const isPart = (node: XmlNode): node is XmlElement => isElement(node) && node.name === 'mc:AlternateContent';
-  return element.children.some(isPart) ? { ...element, children: element.children.flatMap((node) => (isPart(node) ? chooseAlternates({ ...element, children: [node] }, UNDERSTOOD).children : [node])) } : element;
+  if (!element.children.some(isPart)) return element;
+  const children = element.children.flatMap((node) => (isPart(node) ? chooseAlternates({ ...element, children: [node] }, UNDERSTOOD).children : [node]));
+  return { ...element, children };
 };
-
-// The picture of ink is larger than the ink by the width of the pen.
-function reaching(outer: Frame | undefined, frame: Frame | undefined): Pick<ImageFill, 'stretch'> | undefined {
-  if (!outer || !frame || !(frame.width > 0 && frame.height > 0)) return undefined;
-  const left = (outer.x - frame.x) / frame.width, top = (outer.y - frame.y) / frame.height;
-  const right = 1 - left - outer.width / frame.width, bottom = 1 - top - outer.height / frame.height;
-  return left || top || right || bottom ? { stretch: { left, top, right, bottom } } : undefined;
-}
-
-function pictureOfInk({ id, name = '', frame, image }: InkDrawing): Picture {
-  const { stretch, ...rest } = image!;
-  const outer = frame && stretch ? {
-    ...frame, x: frame.x + stretch.left * frame.width, y: frame.y + stretch.top * frame.height,
-    width: frame.width * (1 - stretch.left - stretch.right), height: frame.height * (1 - stretch.top - stretch.bottom),
-  } : frame;
-  return { type: 'picture', id, name, ...(outer && { frame: outer }), image: rest, geometry: { preset: 'rect' } };
-}
 
 function readShape(element: XmlElement, context: ReadContext, outer?: XmlElement): Shape {
   const { specific } = propertiesOf(element);
@@ -221,16 +214,26 @@ export const writeDrawings = (drawings: readonly Drawing[], words: Vocabulary, c
 // One drawing. What older versions of Office cannot read comes with something for them to show instead.
 export function writeDrawing(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlElement {
   const written = writePlain(drawing, words, context);
-  const needs = (drawing.type === 'shape' && hasMath(drawing.text)) || (drawing.type === 'table' && drawing.table.rows.some(({ cells }) => cells.some(({ text }) => hasMath(text)))) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written);
+  const needs = isMathematical(drawing) ? 'a14' : drawing.type === 'ink' ? (words === 'xdr' ? 'xdr14' : 'p14') : requiredBy(written);
   if (!needs || words === 'wps') return written;
-  const image = drawing.type === 'object' ? drawing.image : undefined;
-  const { extra: _, ...rest } = drawing;
-  const instead: Drawing = drawing.type === 'ink' && drawing.image ? pictureOfInk(drawing) : image
-    ? { type: 'picture', id: drawing.id, name: drawing.name ?? '', ...(drawing.frame && { frame: drawing.frame }), image, geometry: { preset: 'rect' } }
-    : drawing.type === 'shape' ? { ...drawing, text: withoutMath(drawing.text!) }
-    : drawing.type === 'table' ? { ...drawing, table: { ...drawing.table, rows: drawing.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: withoutMath(cell.text) })) })) } }
-    : { type: 'shape', id: rest.id, name: rest.name ?? '', ...(rest.frame && { frame: rest.frame }), geometry: { preset: 'rect' } };
-  return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), xml('mc:Fallback', null, writePlain(instead, words, context)));
+  return xml('mc:AlternateContent', null, xml('mc:Choice', { Requires: needs }, written), xml('mc:Fallback', null, writePlain(standIn(drawing), words, context)));
+}
+
+const isMathematical = (drawing: Drawing): boolean =>
+  (drawing.type === 'shape' ? hasMath(drawing.text) : drawing.type === 'table' && drawing.table.rows.some(({ cells }) => cells.some(({ text }) => hasMath(text))));
+
+// Without formulas, or as a picture, or as an empty box.
+function standIn(drawing: Drawing): Drawing {
+  const { id, name = '', frame } = drawing, geometry: Geometry = { preset: 'rect' };
+  switch (drawing.type) {
+    case 'shape': return { ...drawing, text: withoutMath(drawing.text ?? EMPTY_TEXT) };
+    case 'table': return { ...drawing, table: { ...drawing.table, rows: drawing.table.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, text: withoutMath(cell.text) })) })) } };
+    case 'object':
+      if (drawing.image) return { type: 'picture', id, name, ...(frame && { frame }), image: drawing.image, geometry };
+      return { geometry, ...drawing.instead, type: 'shape', id, name, ...(frame?.width && { frame }) };
+    case 'ink': return pictureOfInk(drawing) ?? { type: 'shape', id, name, geometry, ...(frame && { frame }) };
+    default: return { type: 'shape', id, name, geometry, ...(frame?.width && { frame }) };
+  }
 }
 
 function writePlain(drawing: Drawing, words: Vocabulary, context: WriteContext): XmlElement {

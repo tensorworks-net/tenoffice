@@ -4,15 +4,15 @@ import { equal } from '../../../core/equal.ts';
 import { NORMAL, resolveFormat, styleFormat } from '../../format.ts';
 import type { CellBorder, CellFont, CellFormat, NamedStyle, TableStyle, Workbook } from '../../model.ts';
 import { builtinId } from '../../number/builtin.ts';
-import { bytesOf, type Writer } from '../../biff/bytes.ts';
+import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
 import {
   AUTOMATIC, BACKGROUND, FOREGROUND, HORIZONTAL, LINES, PATTERNS, READING_ORDER, rotationCode, SCRIPTS, TABLE_PARTS, underlineCode, VERTICAL,
 } from '../../biff/look.ts';
 import { writeFormatProperties } from '../../biff/properties.ts';
 import { checksum } from '../checksum.ts';
 import { writeAdditions } from '../look.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
-import { writeLong, writeShort } from '../text.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { writeLong, writeShort } from '../../../core/ole/biff/text.ts';
 import type { Losses } from './losses.ts';
 import type { Palette } from './palette.ts';
 

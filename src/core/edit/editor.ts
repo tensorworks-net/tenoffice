@@ -18,7 +18,9 @@ export interface EditorOptions<D = unknown> {
 
 // What an editor needs of a replica. An application whose documents say things that others' edits make read differently,
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
-export type SharedDocument<D> = Pick<Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'>;
+export type SharedDocument<D> = Pick<
+  Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'
+>;
 
 export interface EditOptions<S> {
   readonly join?: string;                // an edit is one step with the one before if they have the same: 'typing'
@@ -70,7 +72,8 @@ export class Editor<D, S = unknown> {
   }
 
   apply(ops: Op | readonly Op[], { join, selection }: EditOptions<S> = {}): void {
-    const all = 'path' in ops ? [ops] : ops, files = all.filter((op) => addsFile(this.document, op)), list = files.length ? all.filter((op) => !files.includes(op)) : all;
+    const all = 'path' in ops ? [ops] : ops, files = all.filter((op) => addsFile(this.document, op));
+    const list = files.length ? all.filter((op) => !files.includes(op)) : all;
     // Others may use a file as soon as it is there, so undoing what it came with does not take it away again.
     if (files.length) {
       const before = this.document;

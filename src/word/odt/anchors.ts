@@ -44,6 +44,18 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
     }),
   };
 }
+
+// How far a drawing that stands in the line is above the baseline, or below it. `size` is that of the text around it, whose
+// height it can be aligned with.
+export function readRaise(style: Attributes, y: number, { height, size }: { readonly height: number; readonly size: number }): number | undefined {
+  const side = (name: string): number => length(style[`fo:margin-${name}`] ?? style['fo:margin']) ?? 0, tall = height + side('top') + side('bottom');
+  const position = style['style:vertical-pos'] ?? 'from-top', isAtBaseline = (style['style:vertical-rel'] ?? 'baseline') === 'baseline';
+  const [above, below] = isAtBaseline ? [0, 0] : [size * ASCENT, size * DESCENT];
+  const raise = position === 'from-top' ? -(y + tall) : position === 'top' ? (isAtBaseline ? 0 : above - tall) : position === 'bottom' ? (isAtBaseline ? -tall : -below) : (above - below - tall) / 2;
+  return Math.abs(raise) < 0.05 ? undefined : round(raise, 1);
+}
+const ASCENT = 0.9, DESCENT = 0.22;        // of most fonts
+
 const relative = (text: string | undefined): string => (text?.startsWith('page') ? 'page' : 'margin');
 
 // ---- writing ----
@@ -59,10 +71,15 @@ export interface WrittenAnchor {
   readonly place: Place;
 }
 
-export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined): WrittenAnchor {
+export function writeAnchor({ anchor, margin }: Pick<InlineDrawing, 'anchor' | 'margin'>, z: number | undefined, raise = 0, tall = 0): WrittenAnchor {
   const room = { 'fo:margin-top': margin?.top, 'fo:margin-right': margin?.right, 'fo:margin-bottom': margin?.bottom, 'fo:margin-left': margin?.left };
   const margins = margin ? Object.fromEntries(Object.entries(room).map(([name, value]) => [name, toLength(value ?? 0)])) : {};
-  if (!anchor) return { attributes: { 'text:anchor-type': 'as-char' }, style: { ...margins, 'style:vertical-pos': 'top', 'style:vertical-rel': 'baseline' }, place: { x: 0, y: 0 } };
+  if (!anchor) {
+    return {
+      attributes: { 'text:anchor-type': 'as-char' }, style: { ...margins, 'style:vertical-pos': raise ? 'from-top' : 'top', 'style:vertical-rel': 'baseline' },
+      place: { x: 0, y: raise ? round(-(raise + tall + (margin?.top ?? 0) + (margin?.bottom ?? 0))) : 0 },
+    };
+  }
   const { x, y, wrap, wrapSide, behind, overlap, inCell, width, height } = anchor, close = wrap === 'tight' || wrap === 'through';
   const across = x.align === undefined ? (x.relativeTo === 'insideMargin' ? 'from-inside' : 'from-left') : SIDES.includes(x.align) ? x.align : 'left';
   const down = y.align === undefined ? 'from-top' : HEIGHTS.write(y.align) ?? (y.align === 'outside' ? 'bottom' : 'top');

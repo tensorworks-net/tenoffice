@@ -38,9 +38,9 @@ function readAnchored(element: XmlElement, context: ReadContext, controls: Reado
   }));
 }
 
-// Where it is, is said by the anchor. Excel writes all zeros for charts.
+// Where it is, is said by the anchor. Excel writes all zeros for charts, and other programs for shapes, though they are turned.
 function withFrame({ frame, ...drawing }: Drawing): Drawing {
-  return frame && (frame.width || frame.height) ? { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing : drawing as Drawing;
+  return frame && (frame.width || frame.height || frame.rotation || frame.flipH || frame.flipV) ? { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing : drawing as Drawing;
 }
 
 // The number that a control's shape has in the sheet and in its VML.

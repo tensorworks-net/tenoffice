@@ -229,7 +229,8 @@ test('a change that makes no sense leaves everything as it was', () => {
   const [ann, bob] = people();
   ann!.commit([{ path: ['title'], set: 'mine' }]);
   bob!.commit([body({ insert: 'xyz' })]);
-  const before = ann!.document, good = bob!.changes(), bad: Change = { client: 9, seq: 1, start: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
+  const before = ann!.document, good = bob!.changes();
+  const bad: Change = { client: 9, seq: 1, start: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
   expect(() => ann!.merge([...good, bad])).toThrow(RangeError);
   expect([ann!.document, ann!.version, ann!.incomplete]).toEqual([before, { 1: 1 }, false]);
   ann!.merge(good);

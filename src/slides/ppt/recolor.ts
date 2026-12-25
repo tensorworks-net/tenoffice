@@ -4,6 +4,7 @@
 import type { ArtPictures } from '../../core/ole/art/index.ts';
 import type { OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
+import type { Chart } from '../../core/chart/model.ts';
 import type { Picture } from '../../core/drawing/model.ts';
 import type { Scheme } from './scheme.ts';
 import { guarded } from './styles.ts';
@@ -37,6 +38,20 @@ export function recolor(picture: Picture, record: OleRecord, scheme: Scheme, pic
   if (![mapping.colors, mapping.brushes].some((map) => [...map].some(([from, to]) => from !== to))) return picture;
   const data = medium.data.slice();
   return change(data, mapping) ? { ...picture, image: { ...picture.image, media: pictures.put({ ...medium, data }) } } : picture;
+}
+
+// The same for the chart that such a picture shows.
+export function recolorChart(chart: Chart, record: OleRecord, scheme: Scheme): Chart {
+  const { colors, brushes } = readMapping(record, scheme), change = new Map([...brushes, ...colors].map(([from, to]) => [hex(from), hex(to)]));
+  return change.size ? changeAll(chart, change) : chart;
+}
+
+const hex = (color: number): string => [color, color >> 8, color >> 16].map((part) => (part & 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+
+function changeAll<T>(value: T, change: ReadonlyMap<string, string>): T {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
+  if (Array.isArray(value)) return value.map((one: unknown) => changeAll(one, change)) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, key === 'rgb' && typeof one === 'string' ? change.get(one) ?? one : changeAll(one as unknown, change)])) as T;
 }
 
 type Kind = keyof Mapping;

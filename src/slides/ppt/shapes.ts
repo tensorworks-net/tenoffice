@@ -2,7 +2,9 @@
 import type { ArtProps, ArtShape, ArtHost } from '../../core/ole/art/index.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
+import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
+import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, paragraph, richText } from '../../core/text/text.ts';
@@ -12,14 +14,13 @@ import { readClient, readAnchor, type Client } from './client.ts';
 import { markText, type Footers } from './footers.ts';
 import { mergeText } from './merge.ts';
 import { T } from './names.ts';
-import { readAction, type Objects, type Places } from './objects.ts';
-import { recolor } from './recolor.ts';
+import { readAction, type EmbeddedObject, type Objects, type Places } from './objects.ts';
+import { recolor, recolorChart } from './recolor.ts';
 import type { Scheme } from './scheme.ts';
 import { asListStyle, difference, levelsOf, type Styles } from './styles.ts';
 import { mergeTable, readTable } from './tables.ts';
 import { readBody, type Body, type Ruler } from './text.ts';
 import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type StyleContext } from './text-style.ts';
-import { readChart } from './chart.ts';
 
 // What holds in all of the presentation.
 export interface Deck {
@@ -135,11 +136,11 @@ function finish(drawn: Drawing, shape: ArtShape, client: Client, page: Page, dec
   }
   if (drawn.type === 'picture') {
     const changed = client.recolor ? recolor(drawn, client.recolor, page.scheme, deck.pictures) : drawn;
-    return { ...(client.object === undefined ? changed : showing(changed, client.object, deck)), ...common };
+    return { ...(client.object === undefined ? changed : recolored(showing(changed, client.object, deck), client, page)), ...common };
   }
   if (drawn.type === 'object' && client.object !== undefined) {
-    const { data } = objects.embedded.get(client.object) ?? {};
-    return { ...drawn, ...(!drawn.data && data && { data }), ...common };
+    const object = objects.embedded.get(client.object), chart = object && chartOf(object, drawn.frame, deck);
+    return { ...recolored({ ...drawn, ...(!drawn.data && object?.data && { data: object.data }), ...(chart && { chart }) }, client, page), ...common };
   }
   return { ...drawn, ...common };
 }
@@ -220,6 +221,22 @@ function styleOf(levels: readonly PptLevel[], ruler: Ruler | undefined, inherite
 
 // ---- objects and media ----
 
+const CHART = /^(Excel|MSGraph)\.Chart/;
+
+function chartOf({ program = '', storage }: EmbeddedObject, frame: Frame | undefined, { pictures, warn }: Deck): Chart | undefined {
+  if (!storage || !CHART.test(program)) return undefined;
+  try {
+    const found = readChartObject(storage, { media: pictures, text: { theme: 'tx1' }, background: { theme: 'bg1' } });
+    return found && (frame ? fitChart(found, frame) : found.chart);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    warn({ message: `The data of a chart could not be read: ${error.message}` });
+    return undefined;
+  }
+}
+
+const recolored = (drawing: Drawing, { recolor: record }: Client, { scheme }: Page): Drawing => ('chart' in drawing && drawing.chart && record ? { ...drawing, chart: recolorChart(drawing.chart, record, scheme) } : drawing);
+
 function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
   const media = deck.objects.media.get(number), object = deck.objects.embedded.get(number);
   if (media) {
@@ -230,8 +247,9 @@ function showing(drawn: Shape | Picture, number: number, deck: Deck): Drawing {
   if (!object || drawn.type !== 'picture') return drawn;
   const { image, geometry, fill, line, effects, style, scene3d, blackWhite } = drawn;
   const rest = omit(drawn, 'type', 'image', 'geometry', 'fill', 'line', 'effects', 'style', 'scene3d', 'blackWhite', 'media');
-  const look = { ...(geometry && { geometry }), ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }), ...(style && { style }), ...(scene3d && { scene3d }), ...(blackWhite && { blackWhite }) };
-  const chart = object.storage && readChart(object.program ?? '', object.storage), shown = image.media !== undefined || image.url !== undefined;
+  const framed = line && line.fill?.type !== 'none', filled = fill && fill.type !== 'none', changed = effects && Object.keys(effects).length > 0;
+  const look = { ...(geometry && { geometry }), ...(filled && { fill }), ...(framed && { line }), ...(changed && { effects }), ...(style && { style }), ...(scene3d && { scene3d }), ...(blackWhite && { blackWhite }) };
+  const chart = chartOf(object, drawn.frame, deck), shown = image.media !== undefined || image.url !== undefined;
   if (chart && !shown) return { ...rest, type: 'chart', chart };
   return {
     ...rest, type: 'object', ...(object.program && { program: object.program }), ...(object.data && { data: object.data }), ...(object.icon && { icon: true }),

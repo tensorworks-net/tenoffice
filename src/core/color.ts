@@ -89,7 +89,7 @@ const inLight = (change: (channel: number, value: number, index: number) => numb
   rgb.map((channel, i) => gamma(unit(change(linear(channel), value, i)))) as unknown as Triple;
 const onHsl = (change: (hsl: Triple, value: number) => Triple) => (rgb: Triple, value: number): Triple => {
   const [h, s, l] = change(toHsl(rgb), value);
-  return fromHsl([h, unit(s), unit(l)]);
+  return fromHsl([h, Math.max(0, s), unit(l)]);
 };
 const primary = (index: number, change: (channel: number, value: number) => number) =>
   inLight((channel, value, i) => (i === index ? change(channel, value) : channel));

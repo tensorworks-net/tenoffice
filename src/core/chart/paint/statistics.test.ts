@@ -24,6 +24,10 @@ describe('bins', () => {
   test('never without end', () => expect(binsOf([0, 1e9], { size: 1 }).length).toBeLessThanOrEqual(500));
 });
 
+test('bins of a single value', () => {
+  for (const bins of [{}, { count: 4 }, { size: 2 }]) expect(binsOf([7, 7], bins).map(({ count }) => count), JSON.stringify(bins)).toEqual([2]);
+});
+
 describe('quartiles', () => {
   test('without the median in both halves, or with it', () => {
     expect(boxOf([1, 2, 3, 4, 5, 6, 7], 'exclusive')).toMatchObject({ first: 2, median: 4, third: 6, low: 1, high: 7, mean: 4 });

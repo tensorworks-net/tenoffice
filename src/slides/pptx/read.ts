@@ -21,6 +21,7 @@ import { child, elements, XmlError, type XmlElement } from '../../core/package/x
 import { attributeNames, flag, readAttributes } from './attributes.ts';
 import { readAuthors, readComments, readNumberedComments } from './comments.ts';
 import { extension, keepLeftover } from './extra.ts';
+import { drawOldDiagrams } from './old-diagrams.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, readCustomShows, readGuides, readSections, readShow, SECTIONS, SLIDE_GUIDES } from './settings.ts';
 import { readTiming } from './timing.ts';
@@ -274,7 +275,7 @@ function readBase(root: XmlElement, context: ReadContext, own: Own): SlideBase {
   return {
     ...(name && { name }),
     ...(background && { background }),
-    shapes: [...readDrawings(child(content, 'p:spTree'), inside), ...controls],
+    shapes: [...drawOldDiagrams(readDrawings(child(content, 'p:spTree'), inside), inside), ...controls],
     ...(transition && { transition: readTransition(transition, inside) }),
     ...(timing && { timing: readTiming(timing, inside) }),
     ...keepLeftover(plain ? { ...rest, children: [plain, ...rest.children] } : rest, {

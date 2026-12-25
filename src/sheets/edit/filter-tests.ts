@@ -38,7 +38,10 @@ export function testOf(column: FilterColumn, judged: Judged): FilterTest {
     }
     case 'dynamic': {
       const { value: from, max: to } = dynamicLimits(column.kind, judged) ?? {};
-      if (column.kind === 'aboveAverage' || column.kind === 'belowAverage') return ({ value }) => typeof value === 'number' && from !== undefined && (column.kind === 'aboveAverage' ? value > from : value < from);
+      if (column.kind === 'aboveAverage' || column.kind === 'belowAverage') {
+        const isAbove = column.kind === 'aboveAverage';
+        return ({ value }) => typeof value === 'number' && from !== undefined && (isAbove ? value > from : value < from);
+      }
       const month = /^M(\d+)$/.exec(column.kind)?.[1], quarter = /^Q([1-4])$/.exec(column.kind)?.[1];
       return ({ value, isDate }) => {
         if (typeof value !== 'number') return false;
@@ -72,9 +75,12 @@ function isChosen({ values, blanks = false, dates = [] }: FilterColumn & { reado
 
 const UNITS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const;
 type DateGroup = NonNullable<(FilterColumn & { readonly type: 'values' })['dates']>[number];
-const stampOf = (date: DateGroup): string => UNITS.slice(0, UNITS.findIndex((unit) => unit === date.group) + 1).map((unit) => date[unit]).join('/');
+const stampOf = (date: DateGroup): string =>
+  UNITS.slice(0, UNITS.findIndex((unit) => unit === date.group) + 1).map((unit) => date[unit]).join('/');
 
-const SIGNS: Readonly<Partial<Record<Comparison, string>>> = { lessThan: '<', lessThanOrEqual: '<=', greaterThanOrEqual: '>=', greaterThan: '>' };
+const SIGNS: Readonly<Partial<Record<Comparison, string>>> = {
+  lessThan: '<', lessThanOrEqual: '<=', greaterThanOrEqual: '>=', greaterThan: '>',
+};
 
 // Text is compared by what is shown, with * and ?. Nothing at all stands for blank cells.
 function comparison(operator: Comparison, wanted: string, date1904: boolean): FilterTest {
@@ -86,17 +92,23 @@ function comparison(operator: Comparison, wanted: string, date1904: boolean): Fi
   const isEqual = operator !== 'notEqual', number = readNumber(wanted, date1904)?.value;
   if (wanted.trim() === '') return ({ value }) => isBlank(value) === isEqual;
   const pattern = wildcards(wanted);
-  return ({ value, text }) => (typeof value === 'number' && number !== undefined ? value === number : !isBlank(value) && pattern.test(text())) === isEqual;
+  const isSame = ({ value, text }: FilterCell): boolean =>
+    (typeof value === 'number' && number !== undefined ? value === number : !isBlank(value) && pattern.test(text()));
+  return (cell) => isSame(cell) === isEqual;
 }
 
-export function limitOf({ count, percent = false, bottom = false }: FilterColumn & { readonly type: 'top' }, numbers: readonly number[]): number | undefined {
+export function limitOf(
+  { count, percent = false, bottom = false }: FilterColumn & { readonly type: 'top' }, numbers: readonly number[],
+): number | undefined {
   const sorted = numbers.toSorted((a, b) => (bottom ? a - b : b - a));
   return sorted[Math.min(sorted.length, Math.max(1, percent ? Math.floor((sorted.length * count) / 100) : count)) - 1];
 }
 
 // From where to where a period goes, without its end; for averages only the average. A month or quarter of any year is
 // neither.
-export function dynamicLimits(kind: string, { numbers, today, date1904 }: Pick<Judged, 'numbers' | 'today' | 'date1904'>): { readonly value: number; readonly max?: number } | undefined {
+export function dynamicLimits(
+  kind: string, { numbers, today, date1904 }: Pick<Judged, 'numbers' | 'today' | 'date1904'>,
+): { readonly value: number; readonly max?: number } | undefined {
   if (kind === 'aboveAverage' || kind === 'belowAverage') {
     const all = numbers();
     return all.length ? { value: all.reduce((sum, number) => sum + number, 0) / all.length } : undefined;
@@ -107,7 +119,8 @@ export function dynamicLimits(kind: string, { numbers, today, date1904 }: Pick<J
     const day = today + { today: 0, yesterday: -1, tomorrow: 1 }[kind];
     return span(day, day + 1);
   }
-  const [, which = '', unit = ''] = /^(last|this|next)(Week|Month|Quarter|Year)$/.exec(kind) ?? [], away = ['last', 'this', 'next'].indexOf(which) - 1;
+  const [, which = '', unit = ''] = /^(last|this|next)(Week|Month|Quarter|Year)$/.exec(kind) ?? [];
+  const away = ['last', 'this', 'next'].indexOf(which) - 1;
   switch (unit) {
     case 'Week': {
       const sunday = today - weekday(today, date1904) + away * 7;

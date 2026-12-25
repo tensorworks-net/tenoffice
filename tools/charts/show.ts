@@ -3,7 +3,8 @@
 //   ./dev node tools/charts/show.ts [--alone] [--written] [--saved] [--each <n>] <out name> <file or file#part>…
 //
 // → ~/tenoffice/tmp/charts/<out name>-1.png… With --written LibreOffice gets the charts as this library writes them;
-// with --saved the pictures are those that Office saved in the file, which it does for the newer kinds. For the file `new` there is a chart of every kind that can be created.
+// with --saved the pictures are those that Office saved in the file, which it does for the newer kinds. For the file `new` there is a chart of every kind that can be created,
+// for `edited` one for each of a number of commands.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -20,6 +21,7 @@ import { imagesIn, loadImages } from '../../src/core/paint/images.ts';
 import { formatValue } from '../../src/sheets/number/index.ts';
 import { canvas, decodeImage, fonts, paintOptions } from '../environment.ts';
 import { chartsIn, type FoundChart } from './find.ts';
+import { edits } from './edits.ts';
 import { gallery } from './gallery.ts';
 
 const SCALE = 1.5, SOFFICE = '/usr/local/bin/soffice';
@@ -106,8 +108,8 @@ if (process.argv[1] === import.meta.filename) {
   const pairs: { ours: Awaited<ReturnType<typeof drawChart>>; other: Awaited<ReturnType<typeof theirs>>[number]; found: FoundChart; label: string }[] = [];
   for (const argument of files) {
     const [file = '', part] = argument.split('#'), path = file.startsWith('/') ? file : join(homedir(), 'tenoffice/corpus', file);
-    const found = (file === 'new' ? gallery() : chartsIn(path)).filter((one) => (!part || one.part.endsWith(part)) && (!saved || one.saved));
-    const others = alone || !found.length ? [] : saved ? await Promise.all(found.map((one) => loadImage(one.saved!))) : await theirs(found, written || file === 'new');
+    const found = (file === 'new' ? gallery() : file === 'edited' ? edits() : chartsIn(path)).filter((one) => (!part || one.part.endsWith(part)) && (!saved || one.saved));
+    const others = alone || !found.length ? [] : saved ? await Promise.all(found.map((one) => loadImage(one.saved!))) : await theirs(found, written || file === 'new' || file === 'edited');
     for (const [i, one] of found.entries()) pairs.push({ ours: await drawChart(one), other: others[i], found: one, label: `${file.split('/').at(-1)} ${one.part.split('/').at(-1)}` });
   }
   const columns = alone ? 3 : 2;

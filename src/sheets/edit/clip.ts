@@ -26,14 +26,16 @@ export const keyOf = (row: number, column: number): number => row * MAX_COLUMNS 
 // Undefined if the ranges do not fit together: several must have the same rows or the same columns.
 export function copy(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): CellClip | undefined {
   const { index, sheet, ranges } = selected(workbook, selection), first = ranges[0]!;
-  const sameColumns = ranges.every(({ left, right }) => left === first.left && right === first.right), sameRows = ranges.every(({ top, bottom }) => top === first.top && bottom === first.bottom);
+  const sameColumns = ranges.every(({ left, right }) => left === first.left && right === first.right);
+  const sameRows = ranges.every(({ top, bottom }) => top === first.top && bottom === first.bottom);
   if (!sameColumns && !sameRows) return undefined;
   const inOrder = (lines: Lines[]): Lines[] => lines.sort((a, b) => a[0] - b[0]);
   const rows = sameColumns ? inOrder(ranges.map(({ top, bottom }) => [top, bottom])) : [[first.top, first.bottom] as const];
   const columns = sameColumns ? [[first.left, first.right] as const] : inOrder(ranges.map(({ left, right }) => [left, right]));
   const results = new Map<number, Scalar>(), filled: Filled[] = [], values = valuesOf(workbook, context);
   sheet.grid.eachFormula((row, column, { array, table, dynamic }) => {
-    const area = dynamic ? context.calculation?.spill(index, row, column) : parseRange(array ?? table?.range ?? ''), own = cellRange({ row, column });
+    const area = dynamic ? context.calculation?.spill(index, row, column) : parseRange(array ?? table?.range ?? '');
+    const own = cellRange({ row, column });
     if (area) filled.push({ range: area, isWhole: !table && ranges.some((range) => contains(range, dynamic ? own : area)) });
     for (const range of ranges) {
       const part = intersection(range, area ?? own);
@@ -46,7 +48,10 @@ export function copy(workbook: Workbook, selection: SheetSelection, context: Edi
       }
     }
   });
-  return { workbook, sheet: index, rows: rows.flatMap((lines) => visible(sheet, lines)), columns, results, filled: filled.filter(({ range }) => ranges.some((one) => intersection(one, range))) };
+  return {
+    workbook, sheet: index, rows: rows.flatMap((lines) => visible(sheet, lines)), columns, results,
+    filled: filled.filter(({ range }) => ranges.some((one) => intersection(one, range))),
+  };
 }
 
 // The rows that a filter leaves. Rows that someone hid are copied like others.
@@ -79,16 +84,23 @@ export function isFiltered(sheet: Sheet): (row: number) => boolean {
 // only what a filter hides, which clearing, formatting and deleting never touch.
 export function visibleCells(workbook: Workbook, selection: SheetSelection, onlyFiltered = false): SheetSelection {
   const { index, sheet, ranges, active } = selected(workbook, selection), { grid } = sheet;
-  const gaps = (infos: typeof grid.rowInfos | typeof grid.columnInfos): Lines[] => infos.flatMap(({ at, count, info }): Lines[] => (info.hidden ? [[at, at + count - 1]] : []));
+  const gaps = (infos: typeof grid.rowInfos | typeof grid.columnInfos): Lines[] =>
+    infos.flatMap(({ at, count, info }): Lines[] => (info.hidden ? [[at, at + count - 1]] : []));
   const seen = ranges.flatMap((range) => {
-    const rows = onlyFiltered ? visible(sheet, [range.top, range.bottom]) : cut([range.top, range.bottom], gaps(grid.rowInfos)), columns = onlyFiltered ? [[range.left, range.right] as const] : cut([range.left, range.right], gaps(grid.columnInfos));
+    const rows = onlyFiltered ? visible(sheet, [range.top, range.bottom]) : cut([range.top, range.bottom], gaps(grid.rowInfos));
+    const columns = onlyFiltered ? [[range.left, range.right] as const] : cut([range.left, range.right], gaps(grid.columnInfos));
     return rows.flatMap(([top, bottom]) => columns.map(([left, right]) => ({ top, left, bottom, right })));
   });
   return seen.length ? select(index, seen, seen.some((range) => isIn(range, active.row, active.column)) ? active : undefined) : selection;
 }
 
-const cut = (lines: Lines, gaps: readonly Lines[]): Lines[] => gaps.reduce<Lines[]>((left, [from, to]) =>
-  left.flatMap(([a, b]): Lines[] => (b < from || a > to ? [[a, b]] : [...(a < from ? [[a, from - 1] as const] : []), ...(b > to ? [[to + 1, b] as const] : [])])), [lines]);
+// What is left of some lines without others.
+function cut(lines: Lines, gaps: readonly Lines[]): Lines[] {
+  return gaps.reduce<readonly Lines[]>((left, [from, to]) => left.flatMap(([a, b]): Lines[] => {
+    if (b < from || a > to) return [[a, b]];
+    return [...(a < from ? [[a, from - 1] as const] : []), ...(b > to ? [[to + 1, b] as const] : [])];
+  }), [lines]) as Lines[];
+}
 
 export const countOf = (lines: readonly Lines[]): number => lines.reduce((sum, [first, last]) => sum + last - first + 1, 0);
 
@@ -113,14 +125,19 @@ export function piecesOf({ rows, columns }: Pick<CellClip, 'rows' | 'columns'>):
 }
 
 export const wholeOf = ({ rows, columns }: Pick<CellClip, 'rows' | 'columns'>): 'rows' | 'columns' | undefined =>
-  (rows[0]![0] === 0 && rows[0]![1] === MAX_ROWS - 1 ? 'columns' : columns[0]![0] === 0 && columns[0]![1] === MAX_COLUMNS - 1 ? 'rows' : undefined);
+  (rows[0]![0] === 0 && rows[0]![1] === MAX_ROWS - 1 ? 'columns'
+    : columns[0]![0] === 0 && columns[0]![1] === MAX_COLUMNS - 1 ? 'rows'
+    : undefined);
 
 // A range of the source where it is in the copy that begins at a place: in several parts, if rows between were not copied.
-export function translated(clip: CellClip, range: CellRange, to: { readonly row: number; readonly column: number }, transpose = false): CellRange[] {
+export function translated(
+  clip: CellClip, range: CellRange, to: { readonly row: number; readonly column: number }, transpose = false,
+): CellRange[] {
   return piecesOf(clip).flatMap((piece): CellRange[] => {
     const part = intersection(range, piece.range);
     if (!part) return [];
-    const top = piece.row + part.top - piece.range.top, left = piece.column + part.left - piece.range.left, height = part.bottom - part.top, width = part.right - part.left;
+    const top = piece.row + part.top - piece.range.top, left = piece.column + part.left - piece.range.left;
+    const height = part.bottom - part.top, width = part.right - part.left;
     return [transpose
       ? { top: to.row + left, left: to.column + top, bottom: to.row + left + width, right: to.column + top + height }
       : { top: to.row + top, left: to.column + left, bottom: to.row + top + height, right: to.column + left + width }];

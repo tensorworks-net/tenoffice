@@ -1,9 +1,11 @@
 // Compares where our lines end with Word itself. Where Word had begun a page within a paragraph it left a mark in the file
 // (w:lastRenderedPageBreak), so a line begins there. The paragraph is laid out by itself: it does not matter whether we
-// begin the page at the same line. Counted are files last saved by Word, in fonts that the lab has with the same widths.
+// begin the page at the same line. Counted are files last saved by Word, in fonts that the lab has with the same widths,
+// but for those that Word hyphenated by a dictionary of its own.
 //
 //   ./dev node test/text-against-word.corpus.ts [part of a path] [--sample 500] [--seconds 600] [--show 40] [--squeeze no]
-import { readFileSync } from 'node:fs';
+//     --again: only the files that had something to compare the last time; --lines: show all lines of the paragraph
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { layoutParagraph, type LayoutParagraph } from '../src/core/text/layout.ts';
@@ -18,7 +20,8 @@ import { fonts } from '../tools/environment.ts';
 import { index } from '../tools/lab-fonts.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true,
-  options: { sample: { type: 'string' }, show: { type: 'string' }, squeeze: { type: 'string' }, seconds: { type: 'string' } } });
+  options: { sample: { type: 'string' }, show: { type: 'string' }, squeeze: { type: 'string' }, seconds: { type: 'string' },
+    again: { type: 'boolean' }, lines: { type: 'boolean' } } });
 const same = new Set([...Object.keys(index.families),
   ...Object.entries(index.aliases).filter(([, { kind }]) => kind === 'metric').map(([name]) => name)].map((name) =>
   name.toLowerCase()));
@@ -47,7 +50,7 @@ function marked(xml: string): { before: string; after: string }[] {
   return found;
 }
 
-interface Outcome { readonly right: boolean; readonly kind: string; readonly text: string }
+interface Outcome { readonly right: boolean; readonly near: boolean; readonly kind: string; readonly text: string }
 
 async function check(path: string): Promise<Outcome[]> {
   const data = new Uint8Array(readFileSync(path));
@@ -56,18 +59,24 @@ async function check(path: string): Promise<Outcome[]> {
     xml = decode('word/document.xml');
   if (!/<Application>Microsoft (Office )?Word<\/Application>/.test(decode('docProps/app.xml')) || xml.length > 2e7
     || /<w:(?:ins|del|moveFrom|moveTo) /.test(xml)) return [];
+  if (/<w:autoHyphenation(?! w:val="(?:0|false|off)")/.test(decode('word/settings.xml'))) return [];
   const marks = marked(xml);
   if (!marks.length) return [];
   const document = await docx.read!(data, {}), layout = layoutDocument(document, { fonts, markup: 'final' }).finish();
 
   // The paragraphs by their text, each with the width it was laid out in, but for those beside something that floats.
-  const paragraphs = new Map<string, { readonly paragraph: LayoutParagraph; readonly width: number }>();
+  const paragraphs = new Map<string, { readonly paragraph: LayoutParagraph; readonly widths: Set<number> }>();
   for (const { bands } of layout.pages) {
     for (const { columns } of bands) {
       for (const { blocks, floats } of columns) {
         if (floats.length) continue;
-        for (const block of blocks) if (block.type === 'paragraph') { const { layout: { paragraph },
-          width } = block as ParagraphFragment; paragraphs.set(clean(textOf(paragraph)), { paragraph, width }); }
+        for (const block of blocks) {
+          if (block.type !== 'paragraph') continue;
+          const { layout: { paragraph }, width } = block as ParagraphFragment, key = clean(textOf(paragraph));
+          const found = paragraphs.get(key) ?? { paragraph, widths: new Set() };
+          paragraphs.set(key, found);
+          found.widths.add(width);                             // columns are not always equally wide
+        }
       }
     }
   }
@@ -76,20 +85,33 @@ async function check(path: string): Promise<Outcome[]> {
   for (const { before, after } of marks) {
     const found = paragraphs.get(before + after);
     if (!found) continue;
-    const { width } = found, paragraph: LayoutParagraph = values.squeeze === 'no'
+    const [width = 0] = found.widths, paragraph: LayoutParagraph = values.squeeze === 'no'
       ? { ...found.paragraph, compatibility: { ...found.paragraph.compatibility, shrinkSpaces: false } } : found.paragraph;
     const families = new Set(paragraph.inlines.flatMap(({ style }) =>
       [style.font.latin, ...(/[^\u0000-\u024f\u2000-\u206f]/.test(before + after)
       ? [style.font.eastAsian ?? '', style.font.complex ?? ''] : [])]).filter(Boolean));
     if ([...families].some((family) => !same.has(family.toLowerCase()))) continue;
     const { lines } = layoutParagraph(paragraph, { fonts, width }), text = textOf(paragraph);
-    const right = lines.some(({ start }) => clean(text.slice(0, start)) === before);
+    const breaksIn = (wide: number): boolean =>
+      layoutParagraph(paragraph, { fonts, width: wide }).lines.some(({ start }) => clean(text.slice(0, start)) === before);
+    const right = [...found.widths].some(breaksIn);
     const { align = 'start', compatibility, grid } = paragraph,
       script = /[\u3000-\u9fff\uac00-\ud7a3]/.test(text) ? 'East Asian' : /[\u0590-\u07ff]/.test(text) ? 'right to left' : 'other';
     const line = lines.findLast(({ start }) => clean(text.slice(0, start)).length <= before.length)!;
     const at = clean(text.slice(0, line.start)).length;
-    outcomes.push({ right, kind: `${script}, ${align === 'justify' ? `justified${compatibility?.shrinkSpaces ? ' in 2013' : ''}` : 'not justified'}`,
-      text: `${[...families].join()} ${paragraph.mark.size} in ${width.toFixed(1)}${grid ? ' grid' : ''}, line ${lines.indexOf(line) + 1} of ${lines.length}\n         Word …${before.slice(-28)} | ${after.slice(0, 28)}…\n         ours "${text.slice(line.start, line.end)}" ${at < before.length ? `begins ${before.length - at} letters before` : ''}` });
+    // How much wider or narrower the text would have to be for a line to begin there. If much, the mark is likely older
+    // than the text, or the paragraph is not indented as we think.
+    const steps = right ? [] : Array.from({ length: 400 }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil((i + 1) / 2) * 0.001);
+    const step = steps.find((part) => breaksIn(width * (1 + part))), near = step !== undefined && Math.abs(step) <= 0.01;
+    const all = lines.map((each) =>
+      `\n           ${each.width.toFixed(1).padStart(6)} of ${(width - each.x).toFixed(1)}  ${text.slice(each.start, each.end)}`);
+    const kind = `${script}, ${align === 'justify' ? `justified${compatibility?.shrinkSpaces ? ' in 2013' : ''}` : 'not justified'}`;
+    outcomes.push({ right, near, kind, text: [
+      `${step === undefined ? 'in no width' : `if ${(100 * step).toFixed(1)}% wider`}: ` +
+      `${[...families].join()} ${paragraph.mark.size} in ${width.toFixed(1)}${grid ? ' grid' : ''}, line ${lines.indexOf(line) + 1} of ${lines.length}`,
+      `Word …${before.slice(-28)} | ${after.slice(0, 28)}…`,
+      `ours "${text.slice(line.start, line.end)}" ${at < before.length ? `begins ${before.length - at} letters before` : ''}`,
+    ].join('\n         ') + (values.lines ? all.join('') : '') });
   }
   return outcomes;
 }
@@ -98,24 +120,32 @@ const textOf = ({ inlines }: LayoutParagraph): string =>
   inlines.map((inline) => ('text' in inline ? inline.text : '\ufffc')).join('');
 
 // In the order of their hashes, so that what was seen when time is up is a fair sample.
-const documents = (await corpus()).filter(({ format, path, password }) => format === 'docx' && !password && path.includes(wanted))
+const list = join(LAB, 'tmp/text/marked.json'), known = values.again && existsSync(list)
+  ? new Set(JSON.parse(readFileSync(list, 'utf8')) as string[]) : undefined, compared: string[] = [];
+const documents = (await corpus()).filter(({ format, path, password }) => format === 'docx' && !password && path.includes(wanted)
+  && (!known || known.has(path)))
   .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, Number(values.sample ?? Infinity));
-const tally = new Map<string, { right: number; count: number }>(), until = Date.now() + 1000 * Number(values.seconds ?? Infinity);
+const tally = new Map<string, { right: number; near: number; count: number }>(),
+  until = Date.now() + 1000 * Number(values.seconds ?? Infinity);
 let seen = 0, failed = 0, shown = 0;
 for (const { path } of documents) {
   if (Date.now() > until) break;
   seen++;
   try {
-    for (const { right, kind, text } of await check(join(LAB, 'corpus', path))) {
-      const entry = tally.get(kind) ?? { right: 0, count: 0 };
+    const outcomes = await check(join(LAB, 'corpus', path));
+    if (outcomes.length) compared.push(path);
+    for (const { right, near, kind, text } of outcomes) {
+      const entry = tally.get(kind) ?? { right: 0, near: 0, count: 0 };
       tally.set(kind, entry);
       entry.count++;
+      if (near) entry.near++;
       if (right) entry.right++;
       else if (shown++ < Number(values.show ?? 25)) console.log(`${kind}: ${path}\n         ${text}`);
     }
   } catch { failed++; }
 }
 console.log(`${seen} files of ${documents.length}, ${failed} of them failed`);
-for (const [kind, { right, count }] of [...tally].sort()) {
-  console.log(`${kind.padEnd(34)}${right} of ${count} lines begin where Word's do (${((100 * right) / count).toFixed(1)}%)`);
+for (const [kind, { right, near, count }] of [...tally].sort()) {
+  console.log(`${kind.padEnd(34)}${right} of ${count} lines begin where Word's do (${((100 * right) / count).toFixed(1)}%), ${near} nearly`);
 }
+if (!known && !wanted && seen === documents.length) writeFileSync(list, JSON.stringify(compared));

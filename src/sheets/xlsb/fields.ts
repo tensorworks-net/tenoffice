@@ -6,10 +6,12 @@
 // model has.
 import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
+import type { TokenClass } from '../biff/functions.ts';
+import type { Cell } from '../biff/formula/read.ts';
 import type { Tokens } from '../biff/formula/write.ts';
 import { readTint } from '../biff/look.ts';
-import { parseCell, parseRange, rangeName, cellName } from '../refs.ts';
+import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import type { CellRange } from '../grid.ts';
 import { escape, isYes, unescape } from '../xlsx/fields.ts';
 
@@ -33,7 +35,7 @@ export interface Building {
 export interface Book {
   // Places in a formula are from the corner of the ranges it is for.
   readFormula(tokens: Reader, extra: Reader, ranges?: string): string;
-  writeFormula(text: string, ranges?: string): Tokens;
+  writeFormula(text: string, ranges?: string, as?: TokenClass): Tokens;
   // Conditions of Excel 2010 have their looks in a list of their own.
   look(index: number): XmlElement | undefined;
   lookIndex(look: XmlElement): number;
@@ -322,13 +324,22 @@ export const rangesOf = (frame: Source | undefined): string | undefined => {
   return undefined;
 };
 
+// What is relative in the formula of a condition counts from the first cell of its ranges.
+export function corner(ranges: string): Cell {
+  const all = parseRanges(ranges);
+  return all.length ? { row: Math.min(...all.map(({ top }) => top)), column: Math.min(...all.map(({ left }) => left)) } : { row: 0, column: 0 };
+}
+
+// Whether a formula gives places, as that of a list of choices and that of a small chart do.
+const wanted = ({ element }: Source): TokenClass => (element.attributes['type'] === 'list' || element.name.startsWith('x14:sparkline') ? 'R' : 'V');
+
 // Tokens with their length in front, and what belongs to them behind, likewise.
 export function readParsed(reader: Reader, book: Book, places?: string): string {
   const tokens = reader.sub(reader.u32()), more = reader.left >= 4 ? reader.u32() : 0, extra = reader.sub(Math.min(more, reader.left));
   return tokens.left ? book.readFormula(tokens, extra, places) : '';
 }
-export function writeParsed(out: Writer, value: string, book: Book, places?: string): void {
-  const { tokens, extra } = value ? book.writeFormula(value, places) : NO_TOKENS;
+export function writeParsed(out: Writer, value: string, book: Book, places?: string, as?: TokenClass): void {
+  const { tokens, extra } = value ? book.writeFormula(value, places, as) : NO_TOKENS;
   out.u32(tokens.length).bytes(tokens).u32(extra.length).bytes(extra);
 }
 export const NO_TOKENS: Tokens = { tokens: new Uint8Array(0), extra: new Uint8Array(0) };
@@ -344,7 +355,7 @@ export const formula = (name: string): Field => ({
     const value = readParsed(reader, book, rangesOf(to));
     if (value) add(to.element, name, {}, escape(value));
   },
-  write: (out, from, book) => writeParsed(out, formulaOf(from.element, name), book, rangesOf(from)),
+  write: (out, from, book) => writeParsed(out, formulaOf(from.element, name), book, rangesOf(from), wanted(from)),
 });
 
 // What records that came with Excel 2010 begin with: ranges, formulas and a relationship, as far as they have any.
@@ -384,7 +395,7 @@ export const header = ({ ranges: rangesName, formulas = [], rel: relName }: Head
     if (places) writeRanges(out.u32(1).u32(ADJUSTS), places);
     if (texts.length) out.u32(texts.length);
     for (const value of texts) {
-      const { tokens, extra } = book.writeFormula(value, rangesOf(from));
+      const { tokens, extra } = book.writeFormula(value, rangesOf(from), wanted(from));
       out.u32(ADJUSTS).u32(tokens.length).u32(extra.length).bytes(tokens).bytes(extra);
     }
     if (relation) out.u16(relation.length).utf16(relation);

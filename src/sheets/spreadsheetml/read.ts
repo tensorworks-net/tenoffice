@@ -139,7 +139,7 @@ class SheetReader {
   }
 
   #content(cell: XmlElement, row: number, column: number): Cell {
-    const data = dataOf(cell), value = data && this.#value(data), source = said(cell, 'Formula'), area = said(cell, 'ArrayRange');
+    const data = dataOf(cell), source = said(cell, 'Formula'), value = data && (this.#value(data) ?? (source !== undefined && said(data, 'Type') === 'String' ? '' : undefined)), area = said(cell, 'ArrayRange');
     const formula = source === undefined ? undefined : readFormula(fromR1C1(source.replace(/^(?:of:|msoxl:)?=/, ''), { row, column })), array = area === undefined ? undefined : rangesOfR1C1(area, { row, column });
     return { ...(value !== undefined && { value }), ...(formula !== undefined && formula !== '' && { formula }), ...(array && { array }) };
   }

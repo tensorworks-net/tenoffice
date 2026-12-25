@@ -27,6 +27,13 @@ test('what is nearer to the text wins', () => {
   expect(look(document, { style: 'Strong', bold: false }).props.bold).toBe(false);
 });
 
+test('an indent in characters wins over one in points, unless it is 0', () => {
+  const document = documentWith({ List: style('paragraph', { paragraph: { indentFirst: 21, indentFirstChars: 2 } }) });
+  expect(resolveParagraph(document, { style: 'List' }).props.indentFirst).toBe(20);
+  expect(resolveParagraph(document, { style: 'List', indentFirst: 5 }).props.indentFirst).toBe(20);
+  expect(resolveParagraph(document, { style: 'List', indentFirst: 5, indentFirstChars: 0 }).props.indentFirst).toBe(5);
+});
+
 test('toggles that styles turn on twice are off again', () => {
   const document = documentWith({
     Heading: style('paragraph', { character: { bold: true, italic: true } }),

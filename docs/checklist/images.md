@@ -44,7 +44,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [~] Raster operations are exact among pictures on the same place, and as if on white where they meet anything else
 - [x] The XOR, black, XOR idiom for drawings cut to a shape
 - [~] Pen modes (ROP2): the color they give on white
-- [x] GradientFill: rectangles and triangles
+- [x] GradientFill: rectangles and triangles. Gradients drawn as bands (also in WMF and PICT) have no light lines between them
 - [x] Palettes: create, select, set entries
 - [x] SetPixel
 - [-] ExtFloodFill: it would need to know what is there already
@@ -102,11 +102,11 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Versions 1, 2 and extended 2 with its resolution
 - [x] Lines, rectangles, round rectangles, ovals, arcs, polygons, regions: framed, painted, erased, filled, and the same again
 - [x] Patterns of one bit and in color, colors of either kind, pen size, origin, clip regions
-- [x] Text with fonts by name, styles, spacing
+- [x] Text with fonts by name, styles, spacing; symbol fonts
 - [x] BitsRect, PackBitsRect, DirectBitsRect and their forms with a region; QuickTime pictures
 - [x] Modes of pens and patterns: copy, and OR and BIC, which leave the page between the dots; each also inverted
 - [~] XOR is drawn as OR, and what inverts the page as black
-- [-] Picture comments, among them PostScript, and text turned by them
+- [-] Picture comments: PostScript, turned text (the shapes drawn for screens are shown), and the EMF+ that Office for the Mac adds
 
 ## Helpers
 

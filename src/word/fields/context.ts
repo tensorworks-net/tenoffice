@@ -1,5 +1,5 @@
 // What a field may look at, and what several kinds of them ask.
-import type { Path } from '../../core/document/op.ts';
+import type { Op, Path } from '../../core/document/op.ts';
 import type { FieldStart, Note, WordDocument } from '../model.ts';
 import { parseInstruction, type Instruction } from './instruction.ts';
 import { asNumberFormat, type Locale } from './pictures.ts';
@@ -48,6 +48,7 @@ export class Memory {
   readonly variables = new Map<string, string>();                   // by SET and ASK, whose names go in small letters
   readonly marks: BookmarkPlace[] = [];                             // bookmarks that a table of contents needs to lead to,
   readonly styles = new Set<string>();                              // and styles the document does not have
+  readonly changes: Op[] = [];                                      // to be made around the fields, before their own
 }
 
 export function pageNumber({ formats }: Pick<Instruction, 'formats'>, page: PageOfField | undefined, { locale }: Here): string | undefined {

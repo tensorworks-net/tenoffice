@@ -2,27 +2,40 @@ import { describe, expect, test } from 'vitest';
 import type { SheetTable } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName } from './names.ts';
-import { convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals } from './tables.ts';
+import {
+  convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals,
+} from './tables.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const list = { A1: 'n', B1: 'v', A2: 'a', B2: 1, A3: 'b', B3: 2 };
-const table: SheetTable = { id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'n' }, { name: 'v' }], filter: { range: 'A1:B3' }, style: { name: 'TableStyleMedium2', rowStripes: true } };
-const book = workbook([sheet('S', { ...list, D1: '=SUM(T[v])', D2: '=T[@v]' }, { tables: [table] })], { styles: { Normal: { format: {} } } });
+const table: SheetTable = {
+  id: '1', name: 'T', range: 'A1:B3', columns: [{ name: 'n' }, { name: 'v' }], filter: { range: 'A1:B3' },
+  style: { name: 'TableStyleMedium2', rowStripes: true },
+};
+const book = workbook(
+  [sheet('S', { ...list, D1: '=SUM(T[v])', D2: '=T[@v]' }, { tables: [table] })], { styles: { Normal: { format: {} } } },
+);
 
 describe('making a table', () => {
   test('of the list around a cell', () => {
-    const plain = workbook([sheet('S', { ...list, D1: 5 }, { filter: { range: 'A1:B3' } })]), { tables: [made] = [], filter } = after(plain, createTable(plain, at('B2'))).sheets[0]!;
-    expect(made).toMatchObject({ name: 'Table1', range: 'A1:B3', columns: [{ name: 'n' }, { name: 'v' }], filter: { range: 'A1:B3' }, style: { name: 'TableStyleMedium2' } });
+    const plain = workbook([sheet('S', { ...list, D1: 5 }, { filter: { range: 'A1:B3' } })]);
+    const { tables: [made] = [], filter } = after(plain, createTable(plain, at('B2'))).sheets[0]!;
+    expect(made).toMatchObject({
+      name: 'Table1', range: 'A1:B3', columns: [{ name: 'n' }, { name: 'v' }], filter: { range: 'A1:B3' },
+      style: { name: 'TableStyleMedium2' },
+    });
     expect(filter).toBeUndefined();
   });
   test('names go above a list without them, and what is below makes room', () => {
-    const plain = workbook([sheet('S', { A1: 1, B1: 2, A2: 3, A3: '=A1' })]), edit = createTable(plain, at('A1:B2')), result = after(plain, edit).sheets[0]!;
+    const plain = workbook([sheet('S', { A1: 1, B1: 2, A2: 3, A3: '=A1' })]), edit = createTable(plain, at('A1:B2'));
+    const result = after(plain, edit).sheets[0]!;
     expect(cellsOf(result)).toEqual({ A1: 'Column1', B1: 'Column2', A2: 1, B2: 2, A3: 3, A4: '=A2' });
     expect(result.tables![0]!.range).toBe('A1:B3');
     expect(edit.selection.ranges).toBe('A1:B3');
   });
   test('headers are text, and none is there twice', () => {
-    const plain = workbook([sheet('S', { A1: 2024, B1: 'x', C1: 'X', A2: 1 })]), result = after(plain, createTable(plain, at('A1:D2'), { header: true })).sheets[0]!;
+    const plain = workbook([sheet('S', { A1: 2024, B1: 'x', C1: 'X', A2: 1 })]);
+    const result = after(plain, createTable(plain, at('A1:D2'), { header: true })).sheets[0]!;
     expect(cellsOf(result)).toEqual({ A1: '2024', B1: 'x', C1: 'X2', A2: 1 });
   });
   test('not over another', () => expect(createTable(book, at('B3:C5')).ops).toEqual([]));
@@ -31,9 +44,13 @@ describe('making a table', () => {
 describe('changing a table', () => {
   test('size', () => {
     const wide = after(book, resizeTable(book, at('A2'), parseRange('A1:C5')!)).sheets[0]!;
-    expect(wide.tables![0]).toMatchObject({ range: 'A1:C5', columns: [{ name: 'n' }, { name: 'v' }, { name: 'Column1' }], filter: { range: 'A1:C5' } });
+    expect(wide.tables![0]).toMatchObject({
+      range: 'A1:C5', columns: [{ name: 'n' }, { name: 'v' }, { name: 'Column1' }], filter: { range: 'A1:C5' },
+    });
     expect(cellsOf(wide)['C1']).toBe('Column1');
-    expect(after(book, resizeTable(book, at('A2'), parseRange('B1:B2')!)).sheets[0]!.tables![0]).toMatchObject({ range: 'B1:B2', columns: [{ name: 'v' }] });
+    expect(after(book, resizeTable(book, at('A2'), parseRange('B1:B2')!)).sheets[0]!.tables![0]).toMatchObject({
+      range: 'B1:B2', columns: [{ name: 'v' }],
+    });
     expect(resizeTable(book, at('A2'), parseRange('A2:B5')!).ops).toEqual([]);
   });
   test('totals come and go, and come back as they were', () => {
@@ -54,7 +71,11 @@ describe('changing a table', () => {
     expect(off.sheets[0]!.tables![0]).toMatchObject({ range: 'A2:B3', header: false });
     expect(cellsOf(off.sheets[0]!)).not.toHaveProperty('A1');
     expect(cellsOf(after(off, toggleHeader(off, at('A2'))).sheets[0]!)).toEqual(cellsOf(book.sheets[0]!));
-    const top = workbook([sheet('S', { A1: 1, A2: 2, A3: 'below' }, { tables: [{ id: '1', name: 'T', range: 'A1:A2', header: false, columns: [{ name: 'c' }] }] })]), on = after(top, toggleHeader(top, at('A1'))).sheets[0]!;
+    const top = workbook([sheet(
+      'S', { A1: 1, A2: 2, A3: 'below' },
+      { tables: [{ id: '1', name: 'T', range: 'A1:A2', header: false, columns: [{ name: 'c' }] }] },
+    )]);
+    const on = after(top, toggleHeader(top, at('A1'))).sheets[0]!;
     expect(cellsOf(on)).toEqual({ A1: 'c', A2: 1, A3: 2, A4: 'below' });
     expect(on.tables![0]!.range).toBe('A1:A3');
   });
@@ -63,7 +84,9 @@ describe('changing a table', () => {
     expect(cellsOf(named)).toMatchObject({ D1: '=SUM(Sales[v])', D2: '=Sales[@v]' });
     expect(renameTable(book, at('A2'), 'A1').ops).toEqual([]);
     expect(setTableStyle(book, at('A2'), { rowStripes: false, firstColumn: true }).ops).toEqual([
-      { path: ['sheets', 0, 'tables', 0, 'style', 'rowStripes'], set: undefined }, { path: ['sheets', 0, 'tables', 0, 'style', 'firstColumn'], set: true },
+      { path: ['sheets', 0, 'tables', 0, 'style', 'rowStripes'], set: undefined }, {
+        path: ['sheets', 0, 'tables', 0, 'style', 'firstColumn'], set: true,
+      },
     ]);
   });
   test('back to plain cells, which look and calculate the same', () => {
@@ -74,10 +97,15 @@ describe('changing a table', () => {
 });
 
 describe('names', () => {
-  const base = workbook([sheet('S', { A1: 'North', B1: 'South East', A2: 1, B2: 2, C1: '=Rate*2+T!Rate' }), sheet('T', { A1: '=Rate' })], { names: [{ name: 'Rate', formula: 'S!$A$2' }, { name: 'rate', sheet: 'T', formula: 'T!$A$9' }] });
+  const base = workbook(
+    [sheet('S', { A1: 'North', B1: 'South East', A2: 1, B2: 2, C1: '=Rate*2+T!Rate' }), sheet('T', { A1: '=Rate' })],
+    { names: [{ name: 'Rate', formula: 'S!$A$2' }, { name: 'rate', sheet: 'T', formula: 'T!$A$9' }] },
+  );
 
   test('which are good', () => {
-    expect(['', 'a b', 'A1', 'r', 'R1C1', 'RATE', '1x', 'good.One'].map((name) => nameProblem(base, name))).toEqual(['empty', 'invalid', 'place', 'place', 'place', 'taken', 'invalid', undefined]);
+    expect(['', 'a b', 'A1', 'r', 'R1C1', 'RATE', '1x', 'good.One'].map((name) => nameProblem(base, name))).toEqual([
+      'empty', 'invalid', 'place', 'place', 'place', 'taken', 'invalid', undefined,
+    ]);
     expect(nameProblem(base, 'Rate', { scope: 'S' })).toBeUndefined();
   });
   test('for what is selected, or a formula seen from the active cell', () => {
@@ -94,7 +122,9 @@ describe('names', () => {
     expect(cellsOf(after(base, changeName(base, at('A1'), 1, { name: 'Own' })).sheets[1]!)['A1']).toBe('=Own');
   });
   test('from the edges of a list, and gone', () => {
-    expect(after(base, namesFromEdges(base, at('A1:B2'), { top: true })).names.slice(2)).toEqual([{ name: 'North', formula: 'S!$A$2' }, { name: 'South_East', formula: 'S!$B$2' }]);
+    expect(after(base, namesFromEdges(base, at('A1:B2'), { top: true })).names.slice(2)).toEqual([
+      { name: 'North', formula: 'S!$A$2' }, { name: 'South_East', formula: 'S!$B$2' },
+    ]);
     expect(after(base, removeName(base, at('A1'), 0)).names).toHaveLength(1);
   });
 });

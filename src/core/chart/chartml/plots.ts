@@ -101,7 +101,8 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
   const { type, threeD, children } = KINDS[element.name]!;
   const fields = [...children.split(' '), 'extLst'].flatMap((name) => FIELD.get(`c:${name}`) ?? []);
   const axes = [...elements(element, 'c:axId')].map((axis) => string.read(axis, context) ?? '');
-  const plot: Plot = { ...readFields(fields, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
+  const standard = type !== 'bar' && children.startsWith('grouping'); // what lines and areas are where nothing is said
+  const plot: Plot = { ...(standard && { grouping: 'standard' }), ...readFields(fields, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
   const shown = [...elements(element, 'c:ser')].map((series) => readSeries(series, id, type, context));
   const extension = [...elements(child(element, 'c:extLst'))].find((found) => attribute(found, 'uri') === FILTERED);
   const hidden = [...elements(extension)].flatMap((filtered) =>

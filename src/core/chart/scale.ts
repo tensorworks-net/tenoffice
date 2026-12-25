@@ -29,9 +29,17 @@ export interface ValueScaleOptions {
 }
 
 const MOST_TICKS = 1000; // a unit someone set far too small must not hang the page
+const FARTHEST = 1e150, NEAREST = 1e-300; // numbers beyond these have no squares, differences or logarithms
+const LARGEST_BASE = 1000, LAST_DAY = 2_958_465; // Excel's own limits; the day is the last one of the year 9999
 
-export function valueScale(axis: Axis, data: Range | undefined, options: ValueScaleOptions): Scale {
-  return axis.logBase && axis.logBase > 1 ? logScale(axis, data, options, axis.logBase) : linearScale(axis, data, options);
+export const bounded = (value: number, most = FARTHEST, least = -most): number => Math.min(Math.max(value, least), most);
+export const isDay = (value: number): boolean => value >= 0 && value <= LAST_DAY;
+
+export function valueScale(axis: Axis, reached: Range | undefined, options: ValueScaleOptions): Scale {
+  const data = reached && { min: bounded(reached.min), max: bounded(reached.max) };
+  const { min, max, logBase = 0 } = axis;
+  const given: Axis = { ...axis, ...(min !== undefined && { min: bounded(min) }), ...(max !== undefined && { max: bounded(max) }) };
+  return logBase > 1 ? logScale(given, data, options, Math.min(logBase, LARGEST_BASE)) : linearScale(given, data, options);
 }
 
 function linearScale(given: Axis, data: Range | undefined, options: ValueScaleOptions): Scale {
@@ -100,7 +108,7 @@ const placed = (axis: Axis, part: (value: number) => number) => (axis.reversed ?
 
 function logScale(axis: Axis, data: Range | undefined, options: ValueScaleOptions, base: number): Scale {
   const log = (value: number): number => Math.log(value) / Math.log(base);
-  const positive = (value: number | undefined): number | undefined => (value !== undefined && value > 0 ? value : undefined);
+  const positive = (value: number | undefined): number | undefined => (value !== undefined && value > NEAREST ? value : undefined);
   const lowest = positive(data?.min) ?? 1, highest = Math.max(positive(data?.max) ?? base, lowest);
   const low = log(positive(axis.min) ?? base ** Math.floor(log(lowest) + 1e-9));
   let high = log(positive(axis.max) ?? base ** Math.ceil(log(highest) - 1e-9));
@@ -108,7 +116,7 @@ function logScale(axis: Axis, data: Range | undefined, options: ValueScaleOption
   const powers = (step: number): number[] =>
     Array.from({ length: Math.min(MOST_TICKS, Math.floor((high - low) / step + 1e-6) + 1) }, (_, i) => clean(base ** (low + i * step)));
   let step = Math.max(1, Math.round(positive(axis.majorUnit) === undefined ? 1 : log(axis.majorUnit!)));
-  if (!axis.majorUnit) while (!options.fits(powers(step)) && step < high - low) step++;
+  if (!axis.majorUnit) while (!options.fits(powers(step)) && step < high - low) step += Math.ceil(step / 10);
   const minorTicks: number[] = [];
   for (let power = Math.floor(low); power < high && minorTicks.length < MOST_TICKS; power++) {
     for (let i = 1; i < base; i++) {
@@ -183,7 +191,7 @@ const UNITS: readonly TimeUnit[] = ['days', 'months', 'years'];
 
 export function dateScale(axis: Axis, { dates, between, date1904 = false, fits }: DateScaleOptions): Scale {
   const known = dates.filter(Number.isFinite), range = rangeOf(known);
-  const first = axis.min ?? range?.min ?? 1, last = Math.max(axis.max ?? range?.max ?? first, first);
+  const first = bounded(axis.min ?? range?.min ?? 1, LAST_DAY, 0), last = bounded(axis.max ?? range?.max ?? first, LAST_DAY, first);
   const base = axis.baseTimeUnit ?? smallestUnit(known, date1904);
   // A date's place, counted in base units from the axis' first.
   const count = (serial: number): number => {

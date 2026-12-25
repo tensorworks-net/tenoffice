@@ -130,6 +130,35 @@ test('a round gradient grows from its focus to the circle around the shape, and 
   expect(middle && middle.color).toEqual([188, 188, 188, 1]);
 });
 
+test('three colors are mixed evenly by their numbers', () => {
+  const stops = ['000000', '808080', 'FFFFFF'].map((rgb, i) => ({ at: i / 2, color: { rgb } }));
+  const fill = paths(paint(shape({ fill: { type: 'gradient', angle: 0, stops } })))[0]!.fill;
+  expect(fill?.type === 'linear' && fill.stops.map(({ at }) => at)).toEqual([0, 0.5, 1]);
+});
+
+test('a round gradient whose focus has a size, or is far outside, is made of ellipses', () => {
+  const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 0.25, color: { rgb: '404040' } }, { at: 1, color: { rgb: 'FFFFFF' } }];
+  const ringsOf = (left: number, top: number, bottom: number) => {
+    const fill = paths(paint(shape({ fill: { type: 'gradient', path: 'circle', focus: { left, top, right: left, bottom }, stops } })))[0]!.fill;
+    return fill?.type === 'pattern' ? paths(fill.tile).slice(1) : [];
+  };
+  const wide = ringsOf(0.1, 1.1, 1), first = pathBounds(wide.at(-1)!.path)!; // the last on top is the first color, around the focus
+  expect(first.width).toBeCloseTo(100 * 0.8 * Math.SQRT2, -1);
+  expect(first.y).toBeCloseTo(50 * 1.1 + 2, -0.5); // tiles are 2 larger on each side
+  expect(colorOf(wide.at(-1))).toEqual([0, 0, 0, 1]);
+  expect(ringsOf(0.5, 3, -2).length).toBeGreaterThan(16);
+  expect(ringsOf(0.5, 1, 0)).toEqual([]);
+});
+
+test('a gradient along the shape has the form of its outline', () => {
+  const stops = [{ at: 0, color: { rgb: '000000' } }, { at: 1, color: { rgb: 'FFFFFF' } }], fill: Fill = { type: 'gradient', path: 'shape', stops };
+  expect(paths(paint(shape({ fill })))[0]!.fill?.type).toBe('box');
+  const rings = paths(paint(shape({ fill, geometry: { preset: 'triangle' } }))), last = pathBounds(rings.at(-1)!.path)!;
+  expect(rings.length).toBeGreaterThan(50);
+  expect(rings.at(-1)!.path).toHaveLength(4);
+  expect([last.x + last.width / 2, last.y + last.height / 2].map(Math.round)).toEqual([50, 25]);
+});
+
 test('where two cells meet there is one line, and that of a cell wins over that of the style', () => {
   const grid = table({ style: '{5940675A-B579-460E-94D1-54222C63F5DA}' });
   const own = { ...grid, table: { ...grid.table, rows: grid.table.rows.map((row, r) => ({ ...row, cells: row.cells.map((cell, c) => (r === 0 && c === 0 ? { ...cell, borders: { bottom: { fill: red, width: 5 } } } : cell)) })) } };
@@ -207,6 +236,30 @@ test('a text with a camera of its own turns about its middle', () => { // measur
 test('insets wider than the shape leave the place midway between them', () => {
   const { matrix } = textLayout(shape({ text: richText('a'), body: { insetLeft: 0, insetRight: 120, insetTop: 3 } }, { x: 0, y: 0, width: 100, height: 50 }), environment)!;
   expect(matrix.slice(4)).toEqual([-10, 3]);
+});
+
+test('quotation marks go along with the Hebrew between them', () => {
+  const words = (language: string): string[] => {
+    const text = richText([paragraph([run('"\u05d0\u05d1 \u05d2"', { language })])]), line = textLayout(shape({ text }), environment)!.block.parts[0]!.layout.lines[0]!;
+    return [...line.fragments].sort((a, b) => a.x - b.x).map(({ text }) => text ?? '');
+  };
+  expect(words('en-US')[0]).toBe('"');
+  expect(words('he-IL').join('').startsWith('"')).toBe(true); // all in one, which begins at the right
+  expect(words('he-IL')).toHaveLength(1);
+});
+
+test('a text in a shape without width stands about its place in one line', () => {
+  const { block, matrix } = textLayout(shape({ text: richText('ab cd') }, { x: 0, y: 0, width: 0, height: 50 }), environment)!;
+  expect(block.parts).toHaveLength(1);
+  const [{ lines }] = [block.parts[0]!.layout], left = matrix[4] + block.parts[0]!.x + lines[0]!.x;
+  expect(left).toBeCloseTo(-lines[0]!.width / 2);
+});
+
+test('the shape that stands in for an unknown object is painted in the object\'s place', () => {
+  const instead = shape({ fill: red, frame: { x: 500, y: 0, width: 1, height: 1 } });
+  const [item] = paintDrawing({ type: 'object', id: '1', frame: { x: 10, y: 20, width: 30, height: 40 }, extra: '', instead }, environment);
+  expect(flat([item!]).find(({ type }) => type === 'path')).toBeDefined();
+  expect(flat([item!]).some((inner) => inner.type === 'group' && inner.transform?.[4] === 10 && inner.transform[5] === 20)).toBe(true);
 });
 
 test('text that is flat is not turned with its shape', () => {

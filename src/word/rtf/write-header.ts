@@ -3,7 +3,7 @@ import type { DocumentProperties } from '../../core/document/document.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ListDefinition, ListLevel, RowProps, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { definitionOf, resolveRun, styleSheet } from '../resolve/index.ts';
-import { characterChange, completeRun, paragraphDifference, wholeParagraph } from './absolute.ts';
+import { characterChange, characterToSay, completeResolved, completeRun, paragraphToSay, wholeParagraph } from './absolute.ts';
 import { INFO_WORDS, typeOfValue } from './header.ts';
 import { NO_LEVEL } from './lists.ts';
 import type { Numbers } from './numbers.ts';
@@ -31,7 +31,7 @@ export function writeStyles(numbers: Numbers, plain: Plain, all: boolean): strin
 }
 
 function writeStyle(id: string, style: Style, numbers: Numbers, plain: Plain): string {
-  const { type, name, aliases, basedOn, next, linked, priority } = style, { document } = numbers, number = numbers.style(id)!;
+  const { type, name, aliases, basedOn, next, linked, priority } = style, { document } = numbers, { styles } = document, number = numbers.style(id)!;
   const flags = (Object.keys(FLAGS) as (keyof typeof FLAGS)[]).map((flag) => (style[flag] ? `\\${FLAGS[flag]}` : '')).join('');
   const other = (word: string, target: string | undefined): string => { const found = target === undefined ? undefined : numbers.style(target); return found === undefined ? '' : `\\${word}${found}`; };
   const end = `${other('sbasedon', basedOn)}${type === 'character' ? '' : other('snext', next ?? id)}${other('slink', linked)}${flags}${priority === undefined ? '' : `\\spriority${priority}`}`
@@ -39,8 +39,10 @@ function writeStyle(id: string, style: Style, numbers: Numbers, plain: Plain): s
   switch (type) {
     case 'paragraph': {
       const { resolved, paragraph } = wholeParagraph(document, { style: id }, NOWHERE), { list } = resolved.props, ls = list ? numbers.list(list.id) : undefined;
-      const { style: _, list: _1, ...own } = paragraphDifference(paragraph, plain.paragraph);
-      return `{\\s${number}${writeParagraph(own, numbers)}${ls === undefined ? '' : `\\ls${ls}\\ilvl${list!.level}`}${writeCharacter(characterChange(completeRun(resolveRun(document, {}, resolved).props), plain.character), numbers)}${end}`;
+      const from = basedOn !== undefined && styles[basedOn]?.type === 'paragraph' ? wholeParagraph(document, { style: basedOn }, NOWHERE) : undefined, { defaults } = document;
+      const { style: _, list: _1, ...own } = paragraphToSay(paragraph, plain.paragraph, from?.paragraph ?? completeResolved(defaults.paragraph));
+      const character = characterToSay(completeRun(resolveRun(document, {}, resolved).props), plain.character, completeRun(from ? resolveRun(document, {}, from.resolved).props : defaults.character));
+      return `{\\s${number}${writeParagraph(own, numbers)}${ls === undefined ? '' : `\\ls${ls}\\ilvl${list!.level}`}${writeCharacter(character, numbers)}${end}`;
     }
     case 'character': return `{\\*\\cs${number}\\additive${writeCharacter(styleSheet(document).character(id), numbers)}${end}`;
     case 'list': return `{\\*\\ds${number}${end}`;
@@ -146,5 +148,5 @@ export function writeInfo(properties: DocumentProperties, variables: Readonly<Re
   const info = [...texts, ...times, ...(properties.revision ? [`{\\version${properties.revision}}`] : [])].join('');
   const custom = Object.entries(properties.custom ?? {}).map(([name, value]) =>
     `{\\propname ${escapeRtf(name)}}\\proptype${typeOfValue(value)}{\\staticval ${escapeRtf(typeof value === 'boolean' ? String(Number(value)) : String(value))}}`).join('');
-  return `${info && `{\\info${info}}\n`}${custom && `{\\*\\userprops${custom}}\n`}${Object.entries(variables).map(([name, value]) => `{\\*\\docvar{${escapeRtf(name)}}{${escapeRtf(value)}}}`).join('')}`;
+  return `${info && `{\\info${info}}\n`}${custom && `{\\*\\userprops${custom}}\n`}${properties.template ? `{\\*\\template ${escapeRtf(properties.template)}}` : ''}${Object.entries(variables).map(([name, value]) => `{\\*\\docvar{${escapeRtf(name)}}{${escapeRtf(value)}}}`).join('')}`;
 }

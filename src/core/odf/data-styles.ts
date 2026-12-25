@@ -74,7 +74,7 @@ function digitsCode(attributes: Attributes, element?: XmlElement): string {
   const factor = number(attributes['number:display-factor']) ?? 1;
   if (element && places === undefined && !grouping && whole <= 1 && !blank && !texts.length && factor === 1) return 'General';
   const digits = ['0'.repeat(Math.max(0, Math.min(whole, 40) - blank)), '?'.repeat(Math.min(blank, 40))].join(''); // backwards
-  const length = Math.max(digits.length, grouping ? 4 : 1, ...texts.map((text) => Math.min(integer(text.attributes['number:position']) ?? 0, 40)));
+  const length = Math.max(digits.length, grouping ? 4 : 1, ...texts.map((text) => Math.min((integer(text.attributes['number:position']) ?? 0) + 1, 40))); // a text between digits has one before it
   let out = '';
   for (let place = length; place > 0; place--) { // counted from the point
     for (const text of texts) if (integer(text.attributes['number:position']) === place) out += quote(textContent(text));
@@ -276,6 +276,7 @@ function writeDate(tokens: readonly Token[], content: Content): void {
       if (element) content.add(places ? xml(element.name, { ...element.attributes, 'number:decimal-places': places }) : element);
     } else if (token.kind === 'half') content.add(xml('number:am-pm'));
     else if (token.kind === 'pad') content.pad(token.text);
+    else if (token.kind === 'fill') content.add(xml('number:fill-character', null, token.text));
     else if (token.kind === 'text' || token.kind === 'currency' || token.kind === 'comma' || token.kind === 'slash' || token.kind === 'percent') content.text(token.text);
     else if (token.kind === 'point' && !(tokens[i - 1]?.text[0] === 's' && tokens[i + 1]?.text === '0')) content.text('.');
   });

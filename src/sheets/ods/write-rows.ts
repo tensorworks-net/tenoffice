@@ -20,7 +20,7 @@ export interface RowsInput {
 }
 
 // Stretches of columns, each to the last one before the next begins.
-interface Stretch { readonly from: number; readonly to: number; readonly style?: string; readonly validation?: string; readonly covered?: boolean; readonly merge?: CellRange }
+interface Stretch { readonly from: number; readonly to: number; readonly style?: string; readonly isColumns?: boolean; readonly validation?: string; readonly covered?: boolean; readonly merge?: CellRange }
 
 export interface WrittenRow { readonly at: number; readonly count: number; readonly info: RowInfo; readonly node: XmlNode }
 
@@ -110,7 +110,7 @@ function layOut(columns: readonly { readonly at: number; readonly count: number;
     while (m < byLeft.length && byLeft[m]!.right < from) m++;
     const look = looks[l], merge = byLeft[m], isIn = merge !== undefined && merge.left <= from, isFirst = isIn && merge.left === from && merge.top === row;
     const validation = validated.find(({ range }) => range.left <= from && range.right >= from)?.name;
-    result.push({ from, to, ...(look && look.at <= from && { style: cells.style(look.info.format) }), ...(validation && { validation }), ...(isIn && (isFirst ? { merge } : { covered: true })) });
+    result.push({ from, to, ...(look && look.at <= from && { style: cells.style(look.info.format), ...(!format && { isColumns: true }) }), ...(validation && { validation }), ...(isIn && (isFirst ? { merge } : { covered: true })) });
   }
   return result;
 }
@@ -129,7 +129,7 @@ function writeCells(row: number, stretches: readonly Stretch[], list: readonly (
   };
   const put = (to: number, stretch: Stretch | undefined, cell: Cell | undefined, held: HeldThings | undefined): void => {
     const name = stretch?.covered ? 'table:covered-table-cell' : 'table:table-cell', { style, validation, merge } = stretch ?? {};
-    const own = cell ? cells.cell(cell, row, column) : undefined, look = cell ? cells.style(cell.format, style !== undefined) : style;
+    const own = cell ? cells.cell(cell, row, column) : undefined, look = cell ? cells.style(cell.format, style !== undefined) : stretch?.isColumns ? undefined : style;
     const tag = `<${name}${look === undefined ? '' : ` table:style-name="${look}"`}${validation === undefined ? '' : ` table:content-validation-name="${validation}"`}${merge ? spans(merge) : ''}${own?.attributes ?? ''}`;
     const content = `${held?.before.map(serialize).join('') ?? ''}${own?.content ?? ''}${held?.after.map(serialize).join('') ?? ''}`;
     add(to - column + 1, tag, content ? `>${content}</${name}>` : '/>', held !== undefined || cell?.array !== undefined);

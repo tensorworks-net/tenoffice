@@ -8,16 +8,25 @@ import { bounds, contains, intersection, parseRange, parseRanges, rangeName, ran
 import { apart } from './selection.ts';
 import { textsIn } from './texts.ts';
 
-export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]): CellRange[] => holes.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [...ranges]);
+export const cutOut = (ranges: readonly CellRange[], holes: readonly CellRange[]): CellRange[] =>
+  holes.reduce<CellRange[]>((parts, hole) => parts.flatMap((part) => without(part, hole)), [...ranges]);
 
 // The same cells in fewer ranges, none of them twice: A1 and A2:A3 are A1:A3.
 export const joined = (ranges: readonly CellRange[]): CellRange[] => {
   const fewer = joinedUp(ranges), separate = apart(fewer);
-  return separate.every((range, i) => range === fewer[i]) ? fewer : joinedUp(separate);
+  return separate.length === fewer.length && separate.every((range, i) => range === fewer[i]) ? fewer : joinedUp(separate);
 };
 function joinedUp(ranges: readonly CellRange[]): CellRange[] {
-  const down = joinedAlong([...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top), (a, b) => (a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined));
-  return joinedAlong(down.sort((a, b) => a.top - b.top || a.bottom - b.bottom || a.left - b.left), (a, b) => (a.top === b.top && a.bottom === b.bottom && b.left <= a.right + 1 ? { ...a, right: Math.max(a.right, b.right) } : undefined));
+  const down = joinedAlong(
+    [...ranges].sort((a, b) => a.left - b.left || a.right - b.right || a.top - b.top),
+    (a, b) => (
+      a.left === b.left && a.right === b.right && b.top <= a.bottom + 1 ? { ...a, bottom: Math.max(a.bottom, b.bottom) } : undefined
+    ),
+  );
+  return joinedAlong(
+    down.sort((a, b) => a.top - b.top || a.bottom - b.bottom || a.left - b.left),
+    (a, b) => (a.top === b.top && a.bottom === b.bottom && b.left <= a.right + 1 ? { ...a, right: Math.max(a.right, b.right) } : undefined),
+  );
 }
 function joinedAlong(sorted: readonly CellRange[], join: (a: CellRange, b: CellRange) => CellRange | undefined): CellRange[] {
   const result: CellRange[] = [];
@@ -30,7 +39,9 @@ function joinedAlong(sorted: readonly CellRange[], join: (a: CellRange, b: CellR
 }
 
 // From the last one back, so that each is still where it was when it is taken out.
-export function removeWhere<T>(index: number, key: keyof Sheet & string, list: readonly T[] | undefined, isGone: (item: T) => boolean): Op[] {
+export function removeWhere<T>(
+  index: number, key: keyof Sheet & string, list: readonly T[] | undefined, isGone: (item: T) => boolean,
+): Op[] {
   return (list ?? []).flatMap((item, at) => (isGone(item) ? [{ path: ['sheets', index, key], at, remove: 1, insert: [] }] : [])).reverse();
 }
 
@@ -46,7 +57,9 @@ type Conditional = 'conditions' | 'validations';
 
 // Takes cells out of conditional formats or validations. Their formulas count from the first cell, so if that goes they
 // are written for the one that is first then.
-export function cutConditions(index: number, sheet: Sheet, key: Conditional, holes: readonly CellRange[], only: (item: number) => boolean = () => true): Op[] {
+export function cutConditions(
+  index: number, sheet: Sheet, key: Conditional, holes: readonly CellRange[], only: (item: number) => boolean = () => true,
+): Op[] {
   const list: readonly { readonly ranges: string }[] = sheet[key] ?? [], ops: Op[] = [];
   for (let i = list.length - 1; i >= 0; i--) {
     const old = parseRanges(list[i]!.ranges);
@@ -60,7 +73,8 @@ export function cutConditions(index: number, sheet: Sheet, key: Conditional, hol
 
 // Puts a condition or validation on other cells, where it means the same for each cell.
 export function setRanges(index: number, sheet: Sheet, key: Conditional, item: number, ranges: readonly CellRange[]): Op[] {
-  const value = sheet[key]![item]!, path = ['sheets', index, key, item], from = bounds(parseRanges(value.ranges)), to = bounds(ranges)!, name = rangesName(ranges);
+  const value = sheet[key]![item]!, path = ['sheets', index, key, item], from = bounds(parseRanges(value.ranges));
+  const to = bounds(ranges)!, name = rangesName(ranges);
   if (name === value.ranges) return [];
   const ops: Op[] = [{ path: [...path, 'ranges'], set: name }];
   if (from && (from.top !== to.top || from.left !== to.left)) ops.push(...rebased(value, path, to.top - from.top, to.left - from.left));
@@ -68,7 +82,9 @@ export function setRanges(index: number, sheet: Sheet, key: Conditional, item: n
 }
 
 export function rebased(value: object, path: readonly (string | number)[], rows: number, columns: number): Op[] {
-  return [...textsIn(value, path)].filter(({ kind }) => kind === 'relative').map(({ path: at, text }) => ({ path: at, set: copyFormula(text, rows, columns, true) }));
+  return [...textsIn(value, path)].filter(({ kind }) => kind === 'relative').map(({ path: at, text }) => ({
+    path: at, set: copyFormula(text, rows, columns, true),
+  }));
 }
 
 // Links that are only partly in the ranges stay on the cells beside them.

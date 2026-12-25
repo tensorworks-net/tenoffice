@@ -8,6 +8,9 @@ import {
 } from './sprm.ts';
 import { NUMBER_FORMATS, readBorder, readBorder80, readChange, writeBorder, writeBorder80, writeChange } from './values.ts';
 
+// The headers and footers of a section, in the order of the file.
+export const HEADER_KINDS = [['headers', 'even'], ['headers', 'default'], ['footers', 'even'], ['footers', 'default'], ['headers', 'first'], ['footers', 'first']] as const;
+
 export const DEFAULT_SECTION: SectionProps = {
   width: 612, height: 792, marginTop: 72, marginBottom: 72, marginLeft: 90, marginRight: 90, headerDistance: 36, footerDistance: 36,
 };

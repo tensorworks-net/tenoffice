@@ -55,10 +55,8 @@ const COLUMN: Fields<ColumnInfo> = {
 
 const USUAL_HEIGHT = 15;                   // of rows, if the sheet does not say
 
-export function readDefaults(sheet: XmlElement): Sheet['defaults'] {
-  const { rowHeight, ...rest } = readFields(child(sheet, 'x:sheetFormatPr'), DEFAULTS);
-  return some({ ...rest, ...(rowHeight !== undefined && rowHeight !== USUAL_HEIGHT && { rowHeight }) });
-}
+// The height is kept even if it is the usual one: with another default font, rows would not be so high by themselves.
+export const readDefaults = (sheet: XmlElement): Sheet['defaults'] => some(readFields(child(sheet, 'x:sheetFormatPr'), DEFAULTS));
 
 // The width of columns that say none. Files have to say it, so it means nothing where nobody chose it.
 const usualWidth = (defaults: Sheet['defaults']): number => defaults?.columnWidth ?? 9.140625;

@@ -3,7 +3,7 @@ import { attribute, child, elements, textContent, xml, type XmlElement } from '.
 import type { ErrorCode, ExternalBook, Scalar } from '../model.ts';
 import { parseCell } from '../refs.ts';
 import { keepText, leftover, mergeExtra } from './extra.ts';
-import { escape, escapeInline, isYes, unescape } from './fields.ts';
+import { escapeInline, isYes, textElement, unescape } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
 
 // `reference` is what the relationship of the book leads to, and `keep` makes XML ready to be kept.
@@ -14,12 +14,15 @@ export function readExternal(root: XmlElement, reference: (id: string | undefine
     return { ...(address && { target: address }), sheets: [], kind: dde ? 'dde' : 'ole', ...keepText(keep(root)) };
   }
   const { target, isUsual } = reference(attribute(book, 'r:id')), data = new Map([...elements(child(book, 'x:sheetDataSet'), 'x:sheetData')].map((sheet) => [Number(attribute(sheet, 'sheetId')), sheet]));
-  const names = [...elements(child(book, 'x:definedNames'), 'x:definedName')].map(({ attributes: { name = '', refersTo } }) =>
-    ({ name: unescape(name), ...(refersTo && { formula: readFormula(unescape(refersTo)) }) }));
+  const sheets = [...elements(child(book, 'x:sheetNames'), 'x:sheetName')].map((sheet) => unescape(attribute(sheet, 'val') ?? ''));
+  const names = [...elements(child(book, 'x:definedNames'), 'x:definedName')].map(({ attributes: { name = '', refersTo, sheetId = '' } }) => {
+    const sheet = sheets[Number(sheetId || -1)];
+    return { name: unescape(name), ...(refersTo && { formula: readFormula(unescape(refersTo)) }), ...(sheet !== undefined && { sheet }) };
+  });
   const rest = leftover(keep(root), { children: { 'x:externalBook': { attributes: isUsual ? ['r:id'] : [], children: { 'x:sheetNames': true, 'x:definedNames': true, 'x:sheetDataSet': true } } } });
   return {
     ...(target && { target }),
-    sheets: [...elements(child(book, 'x:sheetNames'), 'x:sheetName')].map((sheet, i) => ({ name: unescape(attribute(sheet, 'val') ?? ''), cells: readCells(data.get(i)) })),
+    sheets: sheets.map((name, i) => ({ name, cells: readCells(data.get(i)) })),
     ...(names.length && { names }), ...keepText(rest),
   };
 }
@@ -46,13 +49,16 @@ export function writeExternal({ target, sheets, names, extra, kind }: ExternalBo
     const rows = new Map<number, XmlElement[]>();
     for (const [name, value] of Object.entries(cells)) {
       const row = parseCell(name)?.row ?? 0, type = typeof value === 'number' ? undefined : typeof value === 'string' ? 'str' : typeof value === 'boolean' ? 'b' : 'e';
-      const cell = xml('x:cell', { r: name, t: type }, xml('x:v', null, typeof value === 'object' ? value.error : typeof value === 'boolean' ? String(Number(value)) : escape(String(value))));
+      const cell = xml('x:cell', { r: name, t: type }, textElement('x:v', typeof value === 'object' ? value.error : typeof value === 'boolean' ? String(Number(value)) : String(value)));
       if (!rows.get(row)?.push(cell)) rows.set(row, [cell]);
     }
     return xml('x:sheetData', { sheetId }, [...rows].sort(([a], [b]) => a - b).map(([row, list]) => xml('x:row', { r: row + 1 }, list)));
   });
   return mergeExtra(xml('x:externalLink', null, xml('x:externalBook', { 'r:id': id },
     sheets.length > 0 && xml('x:sheetNames', null, sheets.map(({ name }) => xml('x:sheetName', { val: escapeInline(name) }))),
-    names && xml('x:definedNames', null, names.map(({ name, formula }) => xml('x:definedName', { name: escapeInline(name), refersTo: formula === undefined ? undefined : `=${escapeInline(writeFormula(formula))}` }))),
+    names && xml('x:definedNames', null, names.map(({ name, formula, sheet }) => {
+      const home = sheets.findIndex((one) => one.name === sheet), refersTo = formula === undefined ? undefined : `=${escapeInline(writeFormula(formula))}`;
+      return xml('x:definedName', { name: escapeInline(name), refersTo, sheetId: home < 0 ? undefined : home });
+    })),
     sets.length > 0 && xml('x:sheetDataSet', null, sets))), kept);
 }

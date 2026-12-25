@@ -2,12 +2,12 @@
 import type { Scalar, Sheet, SheetTable, SortState, AutoFilter, FilterColumn } from '../../model.ts';
 import { parseRange } from '../../refs.ts';
 import type { CellRange } from '../../grid.ts';
-import { bytesOf, type Writer } from '../../biff/bytes.ts';
+import { bytesOf, type Writer } from '../../../core/ole/biff/bytes.ts';
 import { DATE_GROUPS, DYNAMIC_FILTERS, FILTER_COMPARISONS, ICON_SETS, SORT_BY, TOTALS } from '../../biff/rules.ts';
-import { errorCode } from '../../biff/values.ts';
+import { errorCode } from '../../../core/ole/biff/values.ts';
 import { writeExtended } from '../differential.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
-import { writeCharacters, writeLong } from '../text.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { writeCharacters, writeLong } from '../../../core/ole/biff/text.ts';
 import { tied, type RuleTarget } from './conditions.ts';
 import { fits, writeRange } from './ranges.ts';
 import { future } from './styles.ts';

@@ -1,6 +1,6 @@
 // The control words that say what a group is for. What is not here and has \* before it is passed over with all that is in
 // it, as the specification wants it.
-import { capture, type Destination } from './destination.ts';
+import { capture, captureData, type Destination } from './destination.ts';
 import { contentsEntry, fieldCode, fieldData, fieldGroup, fieldResult, formField, indexEntry } from './fields.ts';
 import { authorTable, colorTable, fontTable, info, userProperties, variable } from './header.ts';
 import { listTable, oldNumber, overrideTable } from './lists.ts';
@@ -9,6 +9,7 @@ import {
   bookmarkEnd, bookmarkStart, comment, commentEnd, commentPart, commentStart, commentTime, header, moveMark, note, permissionEnd, permissionStart, separator,
 } from './notes.ts';
 import { objectGroup, picture } from './pictures.ts';
+import { readHash } from './protection.ts';
 import type { Reader } from './reader.ts';
 import { background, drawingObject, shapeGroup } from './shapes.ts';
 import { styleTable } from './styles.ts';
@@ -51,10 +52,12 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   protusertbl: (reader) => ({ word: () => false, open: () => capture((name) => { reader.users.push(name); }) }),
   info: (reader) => info(reader, reader.properties),
   userprops: (reader) => userProperties(reader, reader.custom),
+  template: (reader) => capture((template) => { if (template) reader.properties.template = template; }),
   docvar: (reader) => variable(reader, reader.variables),
   defchp: (reader) => { reader.setCharacter({}); return { word: (name, value) => property(reader, name, value), close: ({ character }) => { reader.defaultCharacter = character; } }; },
   defpap: (reader) => { reader.setParagraph({}); return { word: (name, value) => property(reader, name, value), close: ({ paragraph }) => { reader.defaultParagraph = paragraph; } }; },
   mmathPr: mathSettings,
+  passwordhash: (reader) => captureData((data) => { const password = readHash(data); if (password) reader.document.password = password; }),
   background,
   fchars: (reader) => capture((text) => { reader.document.lineBreakRules = { ...reader.document.lineBreakRules, notAtStart: text }; }, () => reader.codepage),
   lchars: (reader) => capture((text) => { reader.document.lineBreakRules = { ...reader.document.lineBreakRules, notAtEnd: text }; }, () => reader.codepage),
@@ -121,7 +124,7 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   },
 
   // What nothing is made of, or what was found beforehand: theme.ts.
-  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict oldtprops template generator filetbl rsidtbl pnseclvl latentstyles datastore passwordhash password xmlnstbl wgrffmtfilter pgptbl '
+  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict oldtprops generator filetbl rsidtbl pnseclvl latentstyles datastore password xmlnstbl wgrffmtfilter pgptbl '
     + 'pgdsctbl private operator1 ebcstart ebcend nextfile objalias objsect objtime objname oleclsid xmlopen xmlclose falt gridtbl keycode', SKIP),
 };
 

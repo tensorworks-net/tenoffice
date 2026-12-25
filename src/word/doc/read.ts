@@ -20,7 +20,7 @@ import { open } from './open.ts';
 import { readPlc, readStrings, type Plc } from './plc.ts';
 import { TextReader, type Attached } from './read-text.ts';
 import { readSmartTags } from './smart-tags.ts';
-import { DEFAULT_SECTION, readSection } from './section.ts';
+import { DEFAULT_SECTION, HEADER_KINDS, readSection } from './section.ts';
 import { readSettings } from './settings.ts';
 import type { Mutable } from './sprm.ts';
 import { paragraphPrls, readStyleHeads, readStyles, styleIds } from './styles.ts';
@@ -121,7 +121,6 @@ function readSections({ positions, entries }: Plc, main: Uint8Array, length: num
   return sections.length ? sections : [{ end: length, headers: 0, props: DEFAULT_SECTION }];
 }
 
-const KINDS = [['headers', 'even'], ['headers', 'default'], ['footers', 'even'], ['footers', 'default'], ['headers', 'first'], ['footers', 'first']] as const;
 const SEPARATORS = [['footnote', 'first'], ['footnote', 'continued'], ['footnote', 'notice'], ['endnote', 'first'], ['endnote', 'continued'], ['endnote', 'notice']] as const;
 
 // First what stands between the text and the notes, then six for each section. Empty ones are as in the section before.
@@ -134,7 +133,7 @@ function readHeaders(there: number | undefined, positions: readonly number[], fr
     return start === undefined || end === undefined || end > length || end - start < 2 ? undefined : reader.text(from + start, from + end - (text[from + end - 1] === '\r' ? 1 : 0));
   };
   sections.forEach((section, i) => {
-    KINDS.forEach(([place, page], k) => {
+    HEADER_KINDS.forEach(([place, page], k) => {
       const found = story(6 + i * 6 + k);
       if (!found) return;
       const id = `${place === 'headers' ? 'header' : 'footer'}${Object.keys(headers).length + 1}`;

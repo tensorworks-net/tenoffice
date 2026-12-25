@@ -95,6 +95,17 @@ export function characterChange(wanted: CharacterProps, below: CharacterProps): 
   return font?.latin === undefined && font?.other === undefined ? different : { ...different, font: { ...font, ...(latin !== undefined && { latin }), ...(other !== undefined && { other }) } };
 }
 
+// What has to be written. Word does not need what is as in a file that says nothing (`plain`), but others take that from the
+// styles, so it is said wherever what is `below` says something else.
+export function characterToSay(wanted: CharacterProps, plain: CharacterProps, below: CharacterProps): CharacterProps {
+  const own = characterChange(wanted, below), different = characterChange(wanted, plain), font = { ...own.font, ...different.font };
+  return { ...own, ...different, ...(Object.keys(font).length && { font }) };
+}
+export function paragraphToSay(wanted: ParagraphProps, plain: ParagraphProps, below: ParagraphProps): ParagraphProps {
+  const { tabs: _, ...own } = paragraphDifference(wanted, below); // no tab but those that are named, anywhere
+  return { ...own, ...paragraphDifference(wanted, plain) };
+}
+
 export function paragraphDifference(wanted: ParagraphProps, below: ParagraphProps): ParagraphProps {
   const result: Record<string, unknown> = {};
   for (const key in wanted) {

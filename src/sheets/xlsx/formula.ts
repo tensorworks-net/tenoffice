@@ -1,18 +1,19 @@
 // Formulas as files have them. Functions that came after Excel 2007 have a prefix there, and some of what people type is
 // written as a function: the model has XLOOKUP(…), A1#, @A1:A9 and x, a file _xlfn.XLOOKUP(…), _xlfn.ANCHORARRAY(A1),
 // _xlfn.SINGLE(A1:A9) and _xlpm.x. MS-XLSX 2.2.2 has the grammar.
+import { isKnownFunction } from '../formula/functions/index.ts';
 import { tokenize, type Token } from '../formula/tokens.ts';
 
 const FUTURE = new Set((
   'ACOT ACOTH AGGREGATE ARABIC BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH '
-  + 'CEILING.PRECISE CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM CONFIDENCE.T COT COTH '
-  + 'COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST '
+  + 'CEILING.PRECISE CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM CONFIDENCE.T COPILOT COT COTH '
+  + 'COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ENCODEURL ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST '
   + 'FIELDVALUE FILTERXML FLOOR.MATH FLOOR.PRECISE FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA '
   + 'GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS IMAGE IMCOSH IMCOT IMCSC IMCSCH IMSEC IMSECH IMSINH IMTAN ISFORMULA '
-  + 'ISO.CEILING ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST LOGNORM.INV MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV '
+  + 'ISO.CEILING ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST LOGNORM.INV LONGTEXT MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV '
   + 'NORM.S.DIST NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PERMUTATIONA PHI PIVOTBY POISSON.DIST '
-  + 'PQSOURCE PYTHON QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET '
-  + 'SHEETS SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW '
+  + 'PQSOURCE PYTHON_STR PYTHON_TYPE PYTHON_TYPENAME QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET '
+  + 'SHEETS SKEW.P SORTBY STDEV.P STDEV.S STOCKHISTORY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW '
   + 'TRANSLATE TRIMRANGE UNICHAR UNICODE UNIQUE VALUETOTEXT ARRAYTOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST'
 ).split(' '));
 const WORKSHEET_ONLY = new Set(['FILTER', 'SORT', 'PY']); // these have two prefixes
@@ -20,18 +21,32 @@ FUTURE.delete('ISO.CEILING');              // known since 2007, though its sibli
 
 const isLate = (name: string): boolean => FUTURE.has(name) || WORKSHEET_ONLY.has(name);
 
-const PREFIX = /^(?:_xlfn\.)?(?:_xlws\.|_xlpm\.|_xleta\.|_xludf\.)?/i;
+const PREFIX = /^(?:_xlfn\.)?(?:_xlws\.|_xlpm\.|_xleta\.)?/i;
+// A1:.A9, a range without what is empty at one of its ends or both, has these names, and TRIMRANGE for the same.
+const TRIMS: Readonly<Record<string, string>> = { '_XLFN._TRO_LEADING': ',1,1)', '_XLFN._TRO_TRAILING': ',2,2)', '_XLFN._TRO_ALL': ',3,3)' };
+
+// A function that nobody here knows keeps its prefix, or it would be gone from the file for good.
+function withoutPrefix({ type, text }: Token): string {
+  if (type !== 'function' && type !== 'name') return text;
+  const name = text.replace(PREFIX, '');
+  return /^_xlfn\.(?!_xl)/i.test(text) && !(type === 'function' && (isLate(name.toUpperCase()) || isKnownFunction(name))) ? text : name;
+}
 
 // From a file to the model.
 export function readFormula(source: string): string {
   const formula = source[0] === '=' ? source.slice(1) : source;
   if (!/_xl/i.test(formula)) return formula;
-  const tokens = tokenize(formula), out = tokens.map(({ type, text }) => (type === 'function' || type === 'name' ? text.replace(PREFIX, '') : text));
+  const tokens = tokenize(formula), out = tokens.map(withoutPrefix);
   tokens.forEach(({ type, text }, i) => {
     const name = type === 'function' ? text.toUpperCase() : '';
-    if (name !== '_XLFN.ANCHORARRAY' && name !== '_XLFN.SINGLE') return;
+    if (name !== '_XLFN.ANCHORARRAY' && name !== '_XLFN.SINGLE' && !(name in TRIMS)) return;
     const end = closing(tokens, i + 1);
     if (end < 0) return;
+    if (name in TRIMS) {
+      out[i] = 'TRIMRANGE';
+      out[end] = TRIMS[name]!;
+      return;
+    }
     // What was the argument gets the operator, and brackets if it is more than one thing.
     const isOne = isOperand(tokens, i + 2, end), spills = name === '_XLFN.ANCHORARRAY';
     out[i] = spills ? '' : '@';
@@ -45,13 +60,13 @@ export function readFormula(source: string): string {
 export function writeFormula(formula: string, table?: string): string {
   if (!/[#@[]/.test(formula) && !(formula.match(/[A-Z][A-Z\d.]*(?=\()/gi) ?? []).some((name) => isLate(name.toUpperCase()))) return formula;
   const tokens = tokenize(formula);
-  const parameters = parametersOf(tokens);
-  const out = tokens.map(({ type, text }) => {
+  const parameters = parametersOf(tokens), passed = passedFunctions(tokens);
+  const out = tokens.map(({ type, text }, i) => {
     if (type === 'function') {
       const name = text.toUpperCase();
       return parameters.has(name) ? `_xlpm.${text}` : FUTURE.has(name) ? `_xlfn.${name}` : WORKSHEET_ONLY.has(name) ? `_xlfn._xlws.${name}` : text;
     }
-    if (type === 'name' && parameters.has(text.toUpperCase())) return `_xlpm.${text}`;
+    if (type === 'name') return parameters.has(text.toUpperCase()) ? `_xlpm.${text}` : passed.has(i) ? `_xleta.${text.toUpperCase()}` : text;
     return type === 'table' ? writeTableReference(text, table) : text;
   });
   tokens.forEach(({ text, type }, i) => {
@@ -101,19 +116,44 @@ function operandStart(tokens: readonly Token[], end: number): number {
   return Math.max(0, tokens[i - 1]?.type === 'function' ? i - 1 : i);
 }
 
-// The names that LET and LAMBDA declare: every other argument of the one, and all but the last of the other.
+interface Call {
+  readonly name: string;                   // in capitals; empty for mere brackets
+  readonly from: Call | undefined;         // the call that it is an argument of
+  readonly place: number;                  // which one
+  argument: number;                        // the one that is being read
+}
+
+// The names in a formula: where they are, in which call, and the type of what follows.
+function* namesIn(tokens: readonly Token[]): Generator<{ readonly at: number; readonly name: string; readonly call: Call | undefined; readonly next: Token['type'] | undefined }> {
+  let call: Call | undefined;
+  for (const [at, { type, text }] of tokens.entries()) {
+    if (type === '(' || type === '{') call = { name: tokens[at - 1]?.type === 'function' ? tokens[at - 1]!.text.toUpperCase() : '', from: call, place: call?.argument ?? 0, argument: 0 };
+    else if (type === ')' || type === '}') call = call?.from;
+    else if (type === ',' && call) call.argument++;
+    else if (type === 'name') yield { at, name: text.toUpperCase(), call, next: tokens.slice(at + 1).find((token) => token.type !== 'space')?.type };
+  }
+}
+
+// What LET and LAMBDA declare: every other argument of the one, and all but the last of the other.
 function parametersOf(tokens: readonly Token[]): ReadonlySet<string> {
   const found = new Set<string>();
-  const calls: { readonly name: string; argument: number }[] = [];
-  tokens.forEach(({ type }, i) => {
-    if (type === '(' || type === '{') calls.push({ name: tokens[i - 1]?.type === 'function' ? tokens[i - 1]!.text.toUpperCase() : '', argument: 0 });
-    else if (type === ')' || type === '}') calls.pop();
-    else if (type === ',' && calls.length) calls.at(-1)!.argument++;
-    else if (type === 'name') {
-      const call = calls.at(-1), next = tokens.slice(i + 1).find((token) => token.type !== 'space');
-      if (next?.type === ',' && (call?.name === 'LAMBDA' || (call?.name === 'LET' && call.argument % 2 === 0))) found.add(tokens[i]!.text.toUpperCase());
-    }
-  });
+  for (const { name, call, next } of namesIn(tokens)) if (next === ',' && (call?.name === 'LAMBDA' || (call?.name === 'LET' && call.argument % 2 === 0))) found.add(name);
+  return found;
+}
+
+// Functions that are handed to others by their name, as in BYROW(A1:C9,SUM). Only where a function is wanted, for a name
+// such as Rate may well be that of a range: the last argument of some, and a certain one of others, which take several in
+// an HSTACK.
+const TAKE_LAST = new Set(['BYROW', 'BYCOL', 'MAP', 'REDUCE', 'SCAN', 'MAKEARRAY']);
+const TAKE_AT: Readonly<Record<string, number>> = { GROUPBY: 2, PIVOTBY: 3 };
+
+function passedFunctions(tokens: readonly Token[]): ReadonlySet<number> {
+  const found = new Set<number>();
+  for (const { at, name, call, next } of namesIn(tokens)) {
+    if (!call || !isKnownFunction(name)) continue;
+    const isStacked = call.from !== undefined && /^[HV]STACK$/.test(call.name) && TAKE_AT[call.from.name] === call.place;
+    if (isStacked || TAKE_AT[call.name] === call.argument || (TAKE_LAST.has(call.name) && call.argument > 0 && next === ')')) found.add(at);
+  }
   return found;
 }
 

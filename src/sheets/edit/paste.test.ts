@@ -23,7 +23,9 @@ describe('pasting', () => {
     expect(cellsOf(copied(book, at('B1'), at('A1', 'A1', 1)))).toEqual({ A1: '=#REF!*2+$A$1' });
   });
   test('as often as it fits into what is selected', () => {
-    expect(Object.keys(cellsOf(copied(book, at('A1:A2'), at('E1:F4'))))).toEqual(['A1', 'B1', 'D1', 'E1', 'F1', 'A2', 'D2', 'E2', 'F2', 'E3', 'F3', 'E4', 'F4']);
+    expect(Object.keys(cellsOf(copied(book, at('A1:A2'), at('E1:F4'))))).toEqual([
+      'A1', 'B1', 'D1', 'E1', 'F1', 'A2', 'D2', 'E2', 'F2', 'E3', 'F3', 'E4', 'F4',
+    ]);
     expect(Object.keys(cellsOf(copied(book, at('A1:A2'), at('E1:E3')))).filter((name) => name.startsWith('E'))).toEqual(['E1', 'E2']);
   });
   test('only values, formats or formulas', () => {
@@ -40,15 +42,21 @@ describe('pasting', () => {
     expect(D1).toBe(5);
   });
   test('turned', () => {
-    expect(cellsOf(copied(book, at('A1:B1'), at('D4'), { transpose: true }))).toMatchObject({ D4: { value: 1, format: bold }, D5: '=D4*2+$A$1' });
+    expect(cellsOf(copied(book, at('A1:B1'), at('D4'), { transpose: true }))).toMatchObject({
+      D4: { value: 1, format: bold }, D5: '=D4*2+$A$1',
+    });
   });
-  test('as links', () => expect(cellsOf(copied(book, at('A1:B1'), at('A1', 'A1', 1), { link: true }))).toEqual({ A1: { formula: 'S!A1', format: bold }, B1: '=S!B1' }));
+  test('as links', () => {
+    expect(cellsOf(copied(book, at('A1:B1'), at('A1', 'A1', 1), { link: true })))
+      .toEqual({ A1: { formula: 'S!A1', format: bold }, B1: '=S!B1' });
+  });
   test('one format for whole columns is that of the columns', () => {
     const { ops } = paste(book, at('F:G'), copy(book, at('A1'))!, { what: 'formats' });
     expect(ops).toEqual([{ path: ['sheets', 0, 'grid'], edit: { columns: { format: bold }, at: 5, count: 2 } }]);
   });
   test('whole columns come with their widths', () => {
-    const grid = book.sheets[0]!.grid.edited({ columns: { width: 20, custom: true }, at: 0, count: 1 }), wide = workbook([{ ...book.sheets[0]!, grid }]);
+    const grid = book.sheets[0]!.grid.edited({ columns: { width: 20, custom: true }, at: 0, count: 1 });
+    const wide = workbook([{ ...book.sheets[0]!, grid }]);
     const result = copied(wide, at('A:A'), at('D1'));
     expect(result.grid.column(3)).toEqual({ width: 20, custom: true });
     expect(cellsOf(result)).toMatchObject({ D1: { value: 1, format: bold }, D2: 2 });
@@ -66,25 +74,37 @@ describe('pasting', () => {
     expect(cellsOf(copied(filtered, at('A1:A4'), at('C1')))).toMatchObject({ C1: 'h', C2: 1, C3: 3 });
   });
   test('from another workbook the look is kept though its style is missing', () => {
-    const other = workbook([sheet('S', { A1: { value: 1, format: { style: 'Big' } } })], { styles: { Normal: { format: {} }, Big: { format: { font: { size: 30 } } } } });
-    expect(cellsOf(after(book, paste(book, at('C3'), copy(other, at('A1'))!)).sheets[0]!)['C3']).toEqual({ value: 1, format: { font: { size: 30 } } });
+    const other = workbook(
+      [sheet('S', { A1: { value: 1, format: { style: 'Big' } } })],
+      { styles: { Normal: { format: {} }, Big: { format: { font: { size: 30 } } } } },
+    );
+    expect(cellsOf(after(book, paste(book, at('C3'), copy(other, at('A1'))!)).sheets[0]!)['C3']).toEqual({
+      value: 1, format: { font: { size: 30 } },
+    });
   });
 });
 
 describe('what is attached to cells', () => {
   const source = sheet('S', { A1: 1 }, {
-    merges: ['A2:B2'], links: [{ range: 'A1:A2', link: { url: 'u' } }], comments: [{ id: 'a', cell: 'A1', text: { blocks: [] } }, { id: 'b', cell: 'A1', parent: 'a', text: { blocks: [] } }],
+    merges: ['A2:B2'], links: [{ range: 'A1:A2', link: { url: 'u' } }], comments: [
+      { id: 'a', cell: 'A1', text: { blocks: [] } }, { id: 'b', cell: 'A1', parent: 'a', text: { blocks: [] } },
+    ],
     conditions: [{ ranges: 'A1:A2', priority: 1, rule: { type: 'formula', formulas: ['B1>$C$1'] } }],
   });
   test('comes along to another sheet', () => {
     const { merges, links, comments, conditions } = copied(workbook([source, sheet('T')]), at('A1:B2'), at('D5', 'D5', 1));
-    expect({ merges, links, conditions }).toEqual({ merges: ['D6:E6'], links: [{ range: 'D5:D6', link: { url: 'u' } }], conditions: [{ ranges: 'D5:D6', priority: 1, rule: { type: 'formula', formulas: ['E5>$C$1'] } }] });
+    expect({ merges, links, conditions }).toEqual({
+      merges: ['D6:E6'], links: [{ range: 'D5:D6', link: { url: 'u' } }],
+      conditions: [{ ranges: 'D5:D6', priority: 1, rule: { type: 'formula', formulas: ['E5>$C$1'] } }],
+    });
     expect(comments!.map(({ cell }) => cell)).toEqual(['D5', 'D5']);
     expect(comments![1]!.parent).toBe(comments![0]!.id);
     expect(comments![0]!.id).not.toBe('a');
   });
   test('in the same sheet a condition reaches further, and gives way to another', () => {
-    expect(copied(workbook([source]), at('A1'), at('D1:D9')).conditions).toEqual([{ ranges: 'A1:A2 D1:D9', priority: 1, rule: { type: 'formula', formulas: ['B1>$C$1'] } }]);
+    expect(copied(workbook([source]), at('A1'), at('D1:D9')).conditions).toEqual([{
+      ranges: 'A1:A2 D1:D9', priority: 1, rule: { type: 'formula', formulas: ['B1>$C$1'] },
+    }]);
     expect(copied(workbook([source]), at('C1'), at('A1')).conditions).toMatchObject([{ ranges: 'A2', rule: { formulas: ['B2>$C$1'] } }]);
   });
   test('a copy of a whole table is a table with another name', () => {
@@ -96,7 +116,13 @@ describe('what is attached to cells', () => {
 });
 
 describe('moving', () => {
-  const book = workbook([sheet('S', { A1: { value: 1, format: bold }, B1: '=A1', C1: 9 }, { merges: ['A2:B2'], conditions: [{ ranges: 'A1', priority: 1, rule: { type: 'duplicates' } }] }), sheet('T', { A1: '=S!A1' })]);
+  const book = workbook([
+    sheet(
+      'S', { A1: { value: 1, format: bold }, B1: '=A1', C1: 9 },
+      { merges: ['A2:B2'], conditions: [{ ranges: 'A1', priority: 1, rule: { type: 'duplicates' } }] },
+    ),
+    sheet('T', { A1: '=S!A1' }),
+  ]);
 
   test('cells take along what refers to them, and leave nothing', () => {
     const result = after(book, moveCells(book, at('A1:B2'), at('C1')));

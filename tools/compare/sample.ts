@@ -6,11 +6,13 @@ import type { CorpusDocument } from '../corpus/index.ts';
 // Not in a sample unless asked for: they say nothing about their looks, so all there is to compare are the defaults of
 // two applications, and the references of tsv are wrong, for LibreOffice did not take the tabs for separators.
 const BARE = ['csv', 'tsv'];
+// LibreOffice takes these for plain XML and shows their markup.
+const UNKNOWN = ['flat-docx', 'flat-pptx'];
 const UNSOUND = ['corrupt', 'encrypted', 'expected-fail'];
 
 export async function sample(app: App, size: number, formats?: readonly string[]): Promise<CorpusDocument[]> {
   return varied((await corpus()).filter((document) => document.app === app && !document.flags.some((flag) => UNSOUND.includes(flag))
-    && (formats ? formats.includes(document.format) : !BARE.includes(document.format)))).slice(0, size);
+    && (formats ? formats.includes(document.format) : ![...BARE, ...UNKNOWN].includes(document.format)))).slice(0, size);
 }
 
 // In an order in which any number of the first ones is a good sample. A format has the more places the more documents

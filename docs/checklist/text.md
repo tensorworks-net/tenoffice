@@ -16,7 +16,9 @@ Checked by unit tests beside the code, and on the lab machine by
 - [~] Whether a browser has a font is found out with Latin letters. One without them has to say its script in its name, as `Noto Sans Thai` does
 - [-] Kerning that a browser refuses: it leaves out a damaged `kern` table (Open Sans 1.10), so text there is wider than in the PDF
 - [x] Reading files: TrueType, OpenType with CFF, collections, WOFF, EOT without compression
-- [x] Damaged files: a `FontError`, or the characters and outlines that can be read; never another error, never without end
+- [x] Damaged files: a `FontError`, or the characters and outlines that can be read; never another error, never without end.
+  Rules that apply themselves, glyphs made of themselves and the like stop at a limit that no font of the lab reaches
+  (`test/fonts.fuzz.ts` damages fonts at random)
 - [-] WOFF2: its packing needs a Brotli decoder. The browser reads those itself, PDF needs the TrueType file
 - [-] CFF2 and variable fonts at other than their default instance; bitmap and color glyphs (a browser draws them; PDF is without)
 - [x] Names in all languages, measures (Windows' and `hhea`), `cmap` formats 0, 4, 6, 12, 13, 14 and symbol fonts

@@ -1,12 +1,13 @@
 // What the writer puts into a file, the reader gets out of it again. Whether other programs do, test/doc-write.corpus.ts
 // is for.
 import { expect, it } from 'vitest';
+import { createChart } from '../../core/chart/create.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { Table, TableCell, WordDocument } from '../model.ts';
+import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
 import { LONGEST_PARAGRAPH } from './pages.ts';
@@ -185,11 +186,62 @@ it('writes shapes on their side, of a size that depends on the page, and letters
   const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: shape, anchor })])])), content = [{ text: 'DRAFT', props: { color } }];
   expect(made!.embed).toMatchObject({ drawing: { frame: shape.frame, text: { blocks: [{ content }] } }, anchor });
 });
+it('writes charts as shapes, with the chart beside them', () => {
+  const chart = createChart('column', { series: [{ name: { values: ['Sold'] }, values: { values: [1, 2, 3] } }], categories: { values: ['a', 'b', 'c'] } }), drawing = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart };
+  const lost: string[] = [], data = write(createDocument(text(paragraph([embed({ type: 'drawing', drawing })]))), false, { onWarning: ({ message }) => lost.push(message) });
+  expect(inlines(read(data)).find(({ embed: own }) => own?.type === 'drawing')?.embed).toMatchObject({ drawing: { type: 'chart', frame: drawing.frame, chart: { series: [{}] } } });
+  expect(Buffer.from(data).includes(Buffer.from('Sold', 'utf16le'))).toBe(true);
+  expect(lost).toEqual([]);
+});
+it('writes a shape that is not seen for ink without a picture, with the ink beside it', () => {
+  const lost: string[] = [], drawing = { type: 'ink', id: '1', frame: { x: 0, y: 0, width: 30, height: 20 }, data: 'ink' };
+  const data = write(createDocument(text(paragraph([embed({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' } })])), { media: { ink: { type: 'application/inkml+xml', data: new Uint8Array(4) } } } as never), false, { onWarning: ({ message }) => lost.push(message) });
+  expect(inlines(read(data))).toMatchObject([{ embed: { drawing: { frame: drawing.frame } } }]);
+  expect(lost).toHaveLength(1);
+});
+it('writes the looks and the color of text that a shape has from its style', () => {
+  const style = { line: { index: 1, color: { rgb: '112233' } }, fill: { index: 1, color: { rgb: 'AABBCC' } }, effect: { index: 0 }, font: { role: 'minor', color: { theme: 'lt1' } } };
+  const drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, style, text: text(paragraph([run('white'), run('red', { color: { rgb: 'FF0000' } })])) };
+  const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' } })])]));
+  expect(made!.embed).toMatchObject({ drawing: { style, text: { blocks: [{ content: [{ props: { color: { rgb: 'FFFFFF' } } }, { props: { color: { rgb: 'FF0000' } } }] }] } } });
+});
+it('writes nothing where there can be no shape, and says so', () => {
+  const lost: string[] = [], shape = embed({ type: 'drawing', drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' } } });
+  const [, made] = inlines(read(write(createDocument(text(paragraph([run('a'), embed({ type: 'footnote', content: text(paragraph([run('b'), shape])) })]))), false, { onWarning: ({ message }) => lost.push(message) })));
+  expect((made!.embed as unknown as { content: RichText }).content.blocks).toMatchObject([{ content: [{ text: 'b' }] }]);
+  expect(lost).toHaveLength(1);
+});
+it('writes a picture beside the text of a note into that text, for there it has no other place', () => {
+  const beside = embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' } });
+  const [, note] = inlines(trip([paragraph([run('a'), embed({ type: 'footnote', content: text(paragraph([beside])) })])], { media }));
+  expect((note!.embed as unknown as { content: RichText }).content.blocks).toMatchObject([{ content: [{ embed: { drawing: { type: 'picture' } } }] }]);
+});
+it('says where drawings are by the numbers that Word uses, not by those of the specification', () => {
+  const at = (x: object, y: object): Inline => embed({ type: 'drawing', drawing: picture('1'), anchor: { x, y, wrap: 'square' } });
+  const data = write(createDocument(text(paragraph([at({ relativeTo: 'page', align: 'center' }, { relativeTo: 'line', offset: 5 })])), { media }));
+  const where = (): object => (inlines(read(data))[0]!.embed as InlineDrawing).anchor!, posrelh = Buffer.from(data).indexOf(Buffer.from([0x90, 3, 1, 0, 0, 0]));
+  expect(where()).toMatchObject({ x: { relativeTo: 'page', align: 'center' }, y: { relativeTo: 'line', offset: 5 } });
+  data[posrelh + 2] = 0;
+  expect(where()).toMatchObject({ x: { relativeTo: 'margin', align: 'center' } });
+  data[posrelh + 2] = 5;
+  expect(where()).toMatchObject({ x: { relativeTo: 'rightMargin', align: 'center' } });
+});
 it('writes shapes that share a text', () => {
   const box = (id: string, part: number): Inline => embed({ type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(part === 0 && { text: text('shared') }) }, anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } });
   const made = inlines(trip([paragraph([box('2', 1), box('1', 0)])])).map((own) => (own.embed as unknown as { drawing: { textFlow: { id: string; part: number }; text?: RichText } }).drawing);
   expect(made.map(({ textFlow, text: own }) => [textFlow.part, own && words(own)])).toEqual([[1, undefined], [0, ['shared']]]);
   expect(made[0]!.textFlow.id).toBe(made[1]!.textFlow.id);
+});
+it('takes a box that is its own next one, as Word writes them, for one alone', () => {
+  const box = (id: string, part: number): Inline => embed({
+    type: 'drawing', drawing: { type: 'shape', id, frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, textFlow: { id: 'f', part }, ...(part === 0 && { text: text('shared') }) },
+    anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'square' },
+  });
+  const data = write(createDocument(text(paragraph([box('1', 0), box('2', 1)])))), at = Buffer.from(data).indexOf(Buffer.from([0x8a, 0, 2, 4, 0, 0])); // hspNext: 0x402
+  const first = (): object => (inlines(read(data))[0]!.embed as unknown as { drawing: object }).drawing;
+  expect(first()).toHaveProperty('textFlow');
+  data[at + 2] = 1;
+  expect(first()).not.toHaveProperty('textFlow');
 });
 it('writes symbols, and reads those of Unicode as characters in that font', () => {
   const data = write(createDocument(text(paragraph([run('\uf0a7', { font: { symbol: 'Wingdings' } })])))), at = Buffer.from(data).indexOf(Buffer.from([0xa7, 0xf0]));
@@ -265,6 +317,11 @@ it('writes smart tags, in each other too', () => {
   expect(inlines(trip([paragraph(content)]))).toMatchObject(content);
 });
 
+it('reads a file whose header is wrong about its own size', () => {
+  const file = readCfb(write(createDocument(text('Still there')))), main = readStream(file, 'WordDocument')!.slice();
+  for (const at of [32, 62, 152]) main.set([0xff, 0], at); // the counts of numbers of two, four and eight bytes
+  expect(words(read(writeCfb({ entries: [...file.entries, ['WordDocument', main]] })).body)).toEqual(['Still there']);
+});
 // [MS-OFFCRYPTO] 2.3.7.4 to 2.3.7.6, worked out for the password "pass".
 const KEY = 0x7910cb83, ARRAY = Buffer.from('300cb105d543f7e1f743d4fc08e38fbc', 'hex');
 it('opens files that were only obfuscated', () => {

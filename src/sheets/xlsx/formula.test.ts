@@ -12,6 +12,13 @@ test.each([
   ['@A1:A9+1', '_xlfn.SINGLE(A1:A9)+1'],
   ['@INDEX(A1:A9,2)', '_xlfn.SINGLE(INDEX(A1:A9,2))'],
   ['"_xlfn.X"&A1', '"_xlfn.X"&A1'],
+  ['BYROW(A1:C3,SUM)', '_xlfn.BYROW(A1:C3,_xleta.SUM)'],
+  ['REDUCE(0,Rate,MAX)', '_xlfn.REDUCE(0,Rate,_xleta.MAX)'],
+  ['GROUPBY(Year,Rate,HSTACK(SUM,COUNT),,0)', '_xlfn.GROUPBY(Year,Rate,_xlfn.HSTACK(_xleta.SUM,_xleta.COUNT),,0)'],
+  ['HSTACK(Rate,Year)', '_xlfn.HSTACK(Rate,Year)'],
+  ['LET(sum,1,MAP(A1:A3,sum))', '_xlfn.LET(_xlpm.sum,1,_xlfn.MAP(A1:A3,_xlpm.sum))'],
+  ['_xlfn.LATERTHANTHIS(1)+ENCODEURL(A1)', '_xlfn.LATERTHANTHIS(1)+_xlfn.ENCODEURL(A1)'],
+  ['TRIMRANGE(A1:B9,2,2)', '_xlfn.TRIMRANGE(A1:B9,2,2)'],
 ])('%s is %s in a file', (model, file) => {
   expect(writeFormula(model)).toBe(file);
   expect(readFormula(file)).toBe(model);
@@ -27,4 +34,12 @@ test('an equals sign in front, as some programs write, is not part of the formul
 
 test('functions of Excel 2007 have no prefix, whatever their case', () => {
   expect(writeFormula('sumifs(A:A,B:B,1)+iferror(A1,2)')).toBe('sumifs(A:A,B:B,1)+iferror(A1,2)');
+});
+
+test('ranges without what is empty at their ends', () => {
+  expect(readFormula('SUM(_xlfn._TRO_TRAILING(A1:B9))+_xlfn._TRO_LEADING(A:A)+_xlfn._TRO_ALL(C:C)')).toBe('SUM(TRIMRANGE(A1:B9,2,2))+TRIMRANGE(A:A,1,1)+TRIMRANGE(C:C,3,3)');
+});
+
+test('functions of Excel 2007 lose a prefix that others gave them', () => {
+  expect(readFormula('_xlfn.IFERROR(A1,_xlfn.SUMIFS(A:A,B:B,1))')).toBe('IFERROR(A1,SUMIFS(A:A,B:B,1))');
 });

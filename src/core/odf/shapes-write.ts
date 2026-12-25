@@ -1,7 +1,9 @@
 // `Drawing` → shapes, frames and groups (§10).
+import type { OdfOutput } from './output.ts';
 import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
 import { transformPath } from '../drawing/geometry/path.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
+import { pictureOfInk } from '../drawing/ink.ts';
 import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
 import { pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';
@@ -9,8 +11,7 @@ import { readZip } from '../package/zip.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps, Hyperlink } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
-import { fromLine } from './borders.ts';
-import { formatBorder } from './borders.ts';
+import { formatBorder, fromLine } from './borders.ts';
 import { writeChart } from './charts-write.ts';
 import { writeCharacter } from './character.ts';
 import type { OdfTarget } from './context.ts';
@@ -34,7 +35,12 @@ export interface Place {
   readonly family?: 'graphic' | 'presentation';
   readonly parent?: string | undefined;    // the style it is based on
   readonly box?: Attributes;               // of the text box in a frame: the next one in its chain
+  readonly inFlow?: boolean;               // text runs around it, or it stands in the line
 }
+
+// What frames in text are based on. LibreOffice takes those that name none for shapes that only look like frames.
+const FRAME_STYLES: Readonly<Record<string, string>> = { shape: 'Frame', picture: 'Graphics', ink: 'Graphics' };
+export const frameStyle = (wanted: string, out: OdfOutput): string => out.define(wanted, (name) => xml('style:style', { 'style:name': name, 'style:family': 'graphic' }));
 
 const HUNDREDTHS = 2540 / 72; // of a millimeter, to the point
 const EMPTY: Frame = { x: 0, y: 0, width: 0, height: 0 };
@@ -57,7 +63,7 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
       return frameOf(drawing, target, place, {}, [target.out.object('chart', writeChart(drawing.chart, { width, height }, target))]);
     }
     case 'object': return writeObject(drawing, target, place);
-    case 'ink': return drawing.image && frameOf(drawing, target, place, {}, writeImages(drawing.image, target));
+    case 'ink': return drawing.image && frameOf(drawing, target, place, {}, writeImages(drawing.image, target), pictureOfInk(drawing)?.frame);
     case 'diagram': {
       if (!drawing.shapes?.length) return undefined;
       const { shapes, parts: _, background: __, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
@@ -105,7 +111,8 @@ function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {},
 // A frame, whose descriptions come last.
 function frameOf(drawing: Drawing, target: OdfTarget, place: Place, styled: Styled, content: readonly (XmlElement | undefined)[], frame = drawing.frame ?? EMPTY, omit: readonly string[] = []): XmlElement {
   const box = Object.fromEntries(Object.entries(writeFrame(frame)).filter(([name]) => !omit.includes(name)));
-  return xml('draw:frame', { ...styleOf(drawing, target, place, styled), ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
+  const based = place.inFlow ? { ...place, parent: frameStyle(FRAME_STYLES[drawing.type] ?? 'OLE', target.out) } : place;
+  return xml('draw:frame', { ...styleOf(drawing, target, based, styled), ...commonAttributes(drawing, target, place), ...box }, content, eventsOf(drawing.link, target), about(drawing));
 }
 
 // ---- shapes ----
@@ -147,7 +154,7 @@ function textBox(shape: Shape, frame: Frame, styled: Styled, paragraphs: readonl
   const { geometry, body } = shape, grows = target.inText && body?.fit?.type === 'shape', adjust = geometry && 'preset' in geometry && geometry.preset === 'roundRect' ? geometry.adjust?.['adj'] ?? 16_667 : undefined;
   const radius = adjust === undefined ? undefined : toLength((adjust / 100_000) * Math.min(frame.width, frame.height));
   const box = xml('draw:text-box', { ...place.box, 'draw:corner-radius': radius, 'fo:min-height': grows ? toLength(frame.height) : undefined, 'fo:min-width': grows && body?.wrap === false ? toLength(frame.width) : undefined }, paragraphs);
-  if (!target.inText) return frameOf(shape, target, place, styled, [box], frame);
+  if (!target.inText) return frameOf(shape, target, place, body?.wrap === false ? { ...styled, more: { ...styled.more, 'draw:auto-grow-width': 'true' } } : styled, [box], frame);
   // In text documents, frames have borders.
   const border = styled.look?.line && fromLine(styled.look.line), { line: _, ...look } = styled.look ?? {};
   return frameOf(shape, target, place, { ...styled, look, more: { ...styled.more, 'fo:border': border && formatBorder(border, target.out.rgb.bind(target.out)) } }, [box], frame, grows ? ['svg:height', ...(body?.wrap === false ? ['svg:width'] : [])] : []);

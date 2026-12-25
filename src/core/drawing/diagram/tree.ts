@@ -11,7 +11,7 @@ const isLine = ({ algorithm }: Box): boolean => algorithm === 'conn';
 interface Tree {
   readonly boxes: readonly Box[];
   readonly root?: Box;                     // the one that lines lead to
-  readonly stem?: number;                  // where the line down to a group is, if not in the middle of its boxes
+  readonly stem?: number;                  // where the line to a group is, if not in the middle of its boxes
 }
 
 export function placeTree(box: Box): Overflow {
@@ -67,10 +67,12 @@ function rooted(box: Box): Tree {
     const all = bounds(placed), own = bounds(boxes), heads = way.endsWith('Des') ? own : bounds(headsOf(boxes, box));
     const middle = (from: number, to: number): number => (from + to) / 2, offset = distance(box, 'alignOff');
     if (across) {
-      const x = way === 'L' ? root.width * offset - own.left : way === 'R' ? root.width * (1 - offset) - own.right : root.width / 2 - (stem ?? middle(heads.left, heads.right));
+      const x = stem !== undefined ? root.width / 2 - stem : way === 'L' ? root.width * offset - own.left
+        : way === 'R' ? root.width * (1 - offset) - own.right : root.width / 2 - middle(heads.left, heads.right);
       move(boxes, x, side === 't' ? all.bottom + gap - own.top : all.top - gap - own.bottom);
     } else {
-      const y = way === 'T' ? root.height * offset - own.top : way === 'B' ? root.height * (1 - offset) - own.bottom : root.height / 2 - middle(heads.top, heads.bottom);
+      const y = stem !== undefined ? root.height / 2 - stem : way === 'T' ? root.height * offset - own.top
+        : way === 'B' ? root.height * (1 - offset) - own.bottom : root.height / 2 - middle(heads.top, heads.bottom);
       move(boxes, side === 'l' ? all.right + gap - own.left : all.left - gap - own.right, y);
     }
     placed.push(...boxes);
@@ -89,8 +91,8 @@ const headsOf = (boxes: readonly Box[], around: Box): readonly Box[] => {
 function grouped(box: Box): Tree {
   const { linDir = 'fromL', secLinDir, chAlign = linDir === 'fromT' || linDir === 'fromB' ? 'l' : 't' } = box.parameters;
   const trees = box.children.filter((one) => !isLine(one)).map(lay).filter(({ boxes }) => boxes.length), apart = distance(box, 'sibSp');
-  if (secLinDir && secLinDir !== 'none') return pairs(trees, apart, linDir === 'fromR');
   const down = linDir === 'fromT' || linDir === 'fromB', back = linDir === 'fromR' || linDir === 'fromB', placed: Box[] = [];
+  if (secLinDir && secLinDir !== 'none') return pairs(trees, apart, box.values.get('secSibSp') ?? apart, down, back, secLinDir === 'fromR' || secLinDir === 'fromB');
   for (const { boxes, root } of trees) {
     const own = bounds(root ? [root] : boxes);
     // Level with each other by their roots.
@@ -114,23 +116,27 @@ function clearance(placed: readonly Box[], boxes: readonly Box[], apart: number,
     if (distances.length) return back ? Math.min(...distances) : Math.max(...distances);
   }
   const side = (one: Box): readonly [from: number, to: number] => (down ? [one.y, one.y + one.height] : [one.x, one.x + one.width]);
-  const [ends, starts] = [placed.map(side), boxes.map(side)];
-  return back ? Math.min(...ends.map(([from]) => from)) - apart - Math.max(...starts.map(([, to]) => to)) : Math.max(...ends.map(([, to]) => to)) + apart - Math.min(...starts.map(([from]) => from));
+  const [there, here] = [placed.map(side), boxes.map(side)], first = (sides: typeof here): number => Math.min(...sides.map(([from]) => from));
+  const last = (sides: typeof here): number => Math.max(...sides.map(([, to]) => to));
+  return back ? first(there) - apart - last(here) : last(there) + apart - first(here);
 }
 
-// Two columns, one on each side of the line down from the root: assistants, and children that hang on both sides.
-function pairs(trees: readonly Tree[], apart: number, mirrored: boolean): Tree {
+// Two by two, one on each side of the line that comes from the root: assistants, and children that hang on both sides.
+// `down` if that line goes across, and the two are one above the other.
+function pairs(trees: readonly Tree[], apart: number, between: number, down: boolean, back: boolean, backwards: boolean): Tree {
   const placed: Box[] = [];
-  let top = 0;
+  let at = 0;                              // how far along the line there is something
   for (let i = 0; i < trees.length; i += 2) {
-    let bottom = top;
+    let end = at;
     trees.slice(i, i + 2).forEach(({ boxes }, second) => {
-      const own = bounds(boxes), left = (second === 0) !== mirrored;
-      move(boxes, left ? -apart / 2 - own.right : apart / 2 - own.left, top - own.top);
-      bottom = Math.max(bottom, top + own.bottom - own.top);
+      const { left, top, right, bottom } = bounds(boxes), isFirst = (second === 0) !== back;
+      const [from, to, start, stop] = down ? [top, bottom, left, right] : [left, right, top, bottom];
+      const aside = isFirst ? -apart / 2 - to : apart / 2 - from, along = backwards ? -at - stop : at - start;
+      move(boxes, down ? along : aside, down ? aside : along);
+      end = Math.max(end, at + stop - start);
       placed.push(...boxes);
     });
-    top = bottom + apart;
+    at = end + between;
   }
   return { boxes: placed, stem: 0 };
 }

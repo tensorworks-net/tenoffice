@@ -6,7 +6,7 @@ import type { Drawing } from '../../core/drawing/model.ts';
 import { artArray, kindOf, readDrawings, readLook, type ArtHost, type ArtProps, type ArtRect, type ArtShape } from '../../core/ole/art/index.ts';
 import { bytes } from '../../core/ole/records.ts';
 import { anchorOf, marginOf } from '../doc/drawings.ts';
-import type { AnchorPosition, InlineDrawing } from '../model.ts';
+import type { InlineDrawing } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import { capture, type Destination } from './destination.ts';
 import { colorTable } from './header.ts';
@@ -108,8 +108,6 @@ export const hostOf = (reader: Reader): Omit<ArtHost, 'box'> => ({ pictures: rea
 
 const HORIZONTAL = { shpbxmargin: 0, shpbxpage: 1, shpbxcolumn: 2 } as const, VERTICAL = { shpbymargin: 0, shpbypage: 1, shpbypara: 2 } as const;
 const EDGES = { shpleft: 'left', shptop: 'top', shpright: 'right', shpbottom: 'bottom' } as const;
-// What `posrelh` and `posrelv` say here, by one less than in the binary files, which also know no margins.
-const MARGINS_X = [, , , , 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'] as const, MARGINS_Y = [, , , , 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'] as const;
 
 export interface RawShape {
   readonly props: ShapeProperties;
@@ -205,11 +203,9 @@ function placeShape(raw: RawShape, reader: Reader): InlineDrawing | undefined {
   const { across, down, ignoresAcross, ignoresDown, wrap, side, behind, locked, z = 0 } = raw, { frame = { x: 0, y: 0, width: 0, height: 0 } } = drawing, { posrelh, posrelv, ...rest } = art.props;
   const placed = { ...drawing, frame: { ...frame, x: 0, y: 0 } } as Drawing;
   if (art.props.fPseudoInline) return { type: 'drawing', drawing: placed };
-  const props: ArtProps = { ...rest, ...(ignoresAcross && posrelh !== undefined && posrelh < 4 && { posrelh: posrelh + 1 }), ...(ignoresDown && posrelv !== undefined && posrelv < 4 && { posrelv: posrelv + 1 }) };
+  const props: ArtProps = { ...rest, ...(ignoresAcross && posrelh !== undefined && { posrelh }), ...(ignoresDown && posrelv !== undefined && { posrelv }) };
   const bits = (across << 1) | (down << 3) | ((wrap & 15) << 5) | ((side & 15) << 9) | (behind ? 0x4000 : 0) | (locked ? 0x8000 : 0);
-  const anchor = anchorOf(props, bits, frame.x, frame.y, z), x = ignoresAcross && MARGINS_X[posrelh ?? 0], y = ignoresDown && MARGINS_Y[posrelv ?? 0];
-  const from = (position: AnchorPosition, relativeTo: AnchorPosition['relativeTo'] | undefined | false): AnchorPosition => (relativeTo ? { ...position, relativeTo } : position);
-  return { type: 'drawing', drawing: placed, anchor: { ...anchor, x: from(anchor.x, x), y: from(anchor.y, y) }, ...marginOf(props, wrap) };
+  return { type: 'drawing', drawing: placed, anchor: anchorOf(props, bits, frame.x, frame.y, z), ...marginOf(props, wrap) };
 }
 
 // Boxes that share a text: which one goes on in which. By the ids of their drawings.

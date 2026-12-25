@@ -139,6 +139,12 @@ test('a table gets and loses columns, and its filter with it', () => {
   expect(less).toEqual({ id: '1', name: 'T', range: 'B2:B9', columns: [{ name: 'c', formula: 'S!#REF!' }], filter: { range: 'B2:B9', columns: { 0: { type: 'top', count: 3 } } } });
 });
 
+test('a table stays as it is when one of its cells is moved away', () => {
+  const book = workbook([sheet('S', {}, { tables: [{ id: 't', name: 'T', range: 'A1:B3', columns: [{ name: 'a' }, { name: 'b' }] }] })]);
+  const move = { move: parseRange('B3')!, to: { row: 8, column: 6 } };
+  expect(edited(book, move).sheets[0]!.tables).toEqual(book.sheets[0]!.tables);
+});
+
 test('drawings stretch with the cells under them, or only move', () => {
   const anchor = { from: { cell: 'B2', dx: 1, dy: 1 }, to: { cell: 'D6', dx: 0, dy: 0 } }, drawing = { type: 'shape', id: '1' } as const;
   const book = workbook([sheet('S', {}, { drawings: [{ anchor, drawing }, { anchor, drawing, move: 'oneCell' }, { anchor, drawing, move: 'absolute' }] })]);

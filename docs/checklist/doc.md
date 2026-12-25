@@ -11,6 +11,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] FIB of all versions, its counts, and files whose newer parts are cut off
 - [x] Piece table: pieces of one and two bytes a character, in any order, with their own modifications (Prm), as fast saves leave them `[r]`. Written as one piece
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
+- [x] Damaged files: `test/doc.fuzz.ts` damages the streams of real ones at random. They are read or refused, never with a crash or a long wait
 - [x] Files with a password (2.2.6): RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
   the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns
 - [x] XOR obfuscation (Word 95 and 97) `[r]`. No file of the corpus has it: tested with one made after the specification, its key worked out apart from our code
@@ -89,7 +90,10 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Text in shapes, and shapes that share a text
 - [x] OLE objects with their data, picture and program, as package too, in the text and beside it
 - [~] ActiveX controls: their picture
-- [~] Charts, diagrams and ink of newer documents are written as their picture, if they have one
+- [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
+- [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does. No Word was there to open one
+- [~] Ink is written as its picture, if it has one
+- [~] A chart or shape can only be in the main text and in headers: those in notes, comments and text boxes are not written, pictures are
 - [x] The color or fill of the pages
 
 ## Writing

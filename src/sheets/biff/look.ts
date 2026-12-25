@@ -2,7 +2,7 @@
 import type { Color, ThemeColorName } from '../../core/color.ts';
 import type { UnderlineStyle } from '../../core/text/properties.ts';
 import type { CellAlign, CellBorder, CellFont } from '../model.ts';
-import type { Reader, Writer } from './bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 export const PATTERNS = [
   'none', 'solid', 'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis',

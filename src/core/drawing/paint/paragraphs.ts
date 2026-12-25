@@ -38,7 +38,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
     const inlines = paragraph.content.map((inline): LayoutInline => {
       const look = style(inline.props);
-      return inline.embed ? embedInline(inline.embed, look, options) : { text: inline.text ?? '', style: look };
+      return inline.embed ? embedInline(inline.embed, look, options) : { text: inline.text ?? '', style: directed(look, inline.text ?? '') };
     });
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
@@ -94,6 +94,12 @@ export function textStyle(props: CharacterProps, box: Rect | undefined, environm
   };
 }
 
+// Marks and spaces of a run that is Hebrew or the like go along with its letters, whatever the paragraph's direction
+// (tdf98603.pptx has a quotation in one that runs from left to right).
+const directed = (look: TextStyle, text: string): TextStyle =>
+  (look.rtl === undefined && look.language && RTL_LANGUAGE.test(look.language) && RTL_LETTER.test(text) && !LATIN_LETTER.test(text) ? { ...look, rtl: true } : look);
+const RTL_LANGUAGE = /^(?:ar|he|fa|ur|yi|ps|sd|ug|ckb|dv|syr)\b/i, RTL_LETTER = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, LATIN_LETTER = /\p{Script=Latin}/u;
+
 const ROLES: Readonly<Record<string, readonly ['major' | 'minor', keyof Pick<ThemeFont, 'latin' | 'eastAsian' | 'complex'>]>> = {
   '+mj-lt': ['major', 'latin'], '+mj-ea': ['major', 'eastAsian'], '+mj-cs': ['major', 'complex'],
   '+mn-lt': ['minor', 'latin'], '+mn-ea': ['minor', 'eastAsian'], '+mn-cs': ['minor', 'complex'],
@@ -147,7 +153,10 @@ function numbers(): (level: number, bullet: Bullet | undefined) => number {
   };
 }
 
-function labelOf(props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>, { colors, theme, images }: DrawingEnvironment): LayoutLabel | undefined {
+function labelOf(
+  props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>,
+  { colors, theme, images }: DrawingEnvironment,
+): LayoutLabel | undefined {
   const { bullet } = props;
   if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
   const number = count(level, bullet);

@@ -4,14 +4,14 @@ import { INDEXED_COLORS } from '../../../core/color-names.ts';
 import { formatOver, internFormat, NORMAL, styleFormat } from '../../format.ts';
 import type { CellAlign, CellBorder, CellBorders, CellFont, CellFormat, NamedStyle, TableStyle } from '../../model.ts';
 import { builtinCode } from '../../number/builtin.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import {
   BUILTIN_STYLES, FOREGROUND, HORIZONTAL, LINES, PATTERNS, readRotation, READING_ORDER, rgbText, SCRIPTS, TABLE_PARTS, underlineOf, VERTICAL,
 } from '../../biff/look.ts';
 import { readProperties } from '../../biff/properties.ts';
 import { checksum } from '../checksum.ts';
 import { finish, indexedColor, readAdditions, type Look } from '../look.ts';
-import { RECORD } from '../records.ts';
+import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 
 type Part = NonNullable<NamedStyle['applies']>[number];

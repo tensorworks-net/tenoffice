@@ -62,17 +62,17 @@ export class OdfMediaReader {
 // Where the media go that a file being written refers to: into the package, or into the element of a flat file.
 export class OdfMediaWriter {
   readonly files = new Map<string, { readonly type: string; readonly data: Uint8Array }>();
-  readonly #media: Readonly<Record<string, Media>>;
+  readonly all: Readonly<Record<string, Media>>; // of the document, also those that it does not refer to
   readonly #paths = new Map<string, string>();
   readonly flat: boolean;
 
   constructor(media: Readonly<Record<string, Media>>, flat = false) {
-    this.#media = media;
+    this.all = media;
     this.flat = flat;
   }
 
   get(id: string | undefined): Media | undefined {
-    return id === undefined ? undefined : this.#media[id];
+    return id === undefined ? undefined : this.all[id];
   }
 
   path(id: string | undefined, directory = 'Pictures'): string | undefined {

@@ -160,7 +160,8 @@ export function withExtra(written: XmlElement, extra: string | undefined, contex
 
 function merge(written: XmlElement, kept: XmlElement): XmlElement {
   // XML that is written as it was kept is taken apart, for what comes to stand between its elements.
-  const children = written.children.flatMap((node) => (typeof node === 'object' && 'raw' in node ? parseXml(`<kept>${node.raw}</kept>`).children : [node])), inside = understood(localName(written))?.inside;
+  const inside = understood(localName(written))?.inside;
+  const children = written.children.flatMap((node) => (typeof node === 'object' && 'raw' in node ? parseXml(`<kept>${node.raw}</kept>`).children : [node]));
   for (const node of kept.children) {
     if (!isElement(node)) continue;
     // Only what `leftover` looked into was taken apart; anything else is whole.

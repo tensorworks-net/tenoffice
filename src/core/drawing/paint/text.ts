@@ -79,9 +79,12 @@ export function layoutText(
   let paragraphs = environment.paragraphs?.(text, { ...owner, box: room, ...(environment.colors && { colors: environment.colors }) });
   if (!paragraphs?.length) return undefined;
   if (fit.scale !== 1 || fit.spacing !== 1) paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit));
-  if (body.wrap === false) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
+  const direction = DIRECTIONS[body.direction ?? ''];
+  // In a shape without any width there is nothing to wrap into: the text stands about the place.
+  const isNarrow = ((direction ? box.height : box.width) ?? 1) < 0.01;
+  if (body.wrap === false || isNarrow) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
 
-  const direction = DIRECTIONS[body.direction ?? ''], first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
+  const first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
   const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
     fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
     ...(direction && { direction }), ...(body.columns && body.columns > 1 && { columns: { count: body.columns, gap: body.columnGap ?? 0 } }),
@@ -89,7 +92,7 @@ export function layoutText(
   let block = lay();
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
-  if (body.anchorCenter) block = centered(block, direction ? height ?? 0 : width);
+  if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
   return { block, matrix: multiply(box.matrix, translation(startX, startY + above)), room };
 }
 

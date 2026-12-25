@@ -1,0 +1,256 @@
+import { expect, test } from 'vitest';
+import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import { Package } from '../../package/opc.ts';
+import { parseXml } from '../../package/xml.ts';
+import { isParagraph } from '../../text/text.ts';
+import { loadPresets } from '../geometry/presets.ts';
+import type { Shape } from '../model.ts';
+import { OFFICE_THEME } from '../office-theme.ts';
+import { MediaReader } from '../ooxml/context.ts';
+import type { DrawingEnvironment } from '../paint/environment.ts';
+import { asListStyle, shapeParagraphs } from '../paint/paragraphs.ts';
+import { layOutDiagram, type DiagramSource } from './layout.ts';
+import { readLooks } from './looks.ts';
+
+const environment: DrawingEnvironment = {
+  fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
+  paragraphs: (text, { defaults, box }) => shapeParagraphs(text, { styles: [asListStyle(defaults)], box }, environment),
+};
+
+// ---- diagrams as text: 'A(B C*)' is a point A with a point B and an assistant C below it ----
+
+interface Node { readonly name: string; readonly isAssistant: boolean; readonly children: readonly Node[] }
+
+function outline(text: string): Node[] {
+  let at = 0;
+  const list = (): Node[] => {
+    const nodes: Node[] = [];
+    while (at < text.length && text[at] !== ')') {
+      const [name] = /^[^\s()*]+/.exec(text.slice(at)) ?? [''];
+      at += name.length;
+      const isAssistant = text[at] === '*';
+      if (isAssistant) at++;
+      let children: Node[] = [];
+      if (text[at] === '(') { at++; children = list(); at++; }
+      if (name) nodes.push({ name, isAssistant, children }); else at++;
+    }
+    return nodes;
+  };
+  return list();
+}
+
+function data(text: string, runs: Readonly<Record<string, string>> = {}): string {
+  const points = ['<dgm:pt modelId="doc" type="doc"/>'], connections: string[] = [];
+  const add = (nodes: readonly Node[], parent: string): void => nodes.forEach(({ name, isAssistant, children }, i) => {
+    points.push(`<dgm:pt modelId="${name}"${isAssistant ? ' type="asst"' : ''}><dgm:t><a:bodyPr/><a:p><a:r><a:rPr${runs[name] ?? ''}/><a:t>${name}</a:t></a:r></a:p></dgm:t></dgm:pt>`);
+    points.push(`<dgm:pt modelId="${name}-p" type="parTrans"/><dgm:pt modelId="${name}-s" type="sibTrans"/>`);
+    connections.push(`<dgm:cxn modelId="${name}-c" srcId="${parent}" destId="${name}" srcOrd="${i}" destOrd="0" parTransId="${name}-p" sibTransId="${name}-s"/>`);
+    add(children, name);
+  });
+  add(outline(text), 'doc');
+  return `<dgm:dataModel><dgm:ptLst>${points.join('')}</dgm:ptLst><dgm:cxnLst>${connections.join('')}</dgm:cxnLst></dgm:dataModel>`;
+}
+
+const constraints = (...list: readonly string[]): string => `<dgm:constrLst>${list.map((one) => `<dgm:constr ${one}/>`).join('')}</dgm:constrLst>`;
+const rules = (...list: readonly string[]): string => `<dgm:ruleLst>${list.map((one) => `<dgm:rule ${one}/>`).join('')}</dgm:ruleLst>`;
+const algorithm = (type: string, parameters: Readonly<Record<string, string | number>> = {}): string =>
+  `<dgm:alg type="${type}">${Object.entries(parameters).map(([name, value]) => `<dgm:param type="${name}" val="${value}"/>`).join('')}</dgm:alg>`;
+const box = (name: string, ...content: readonly string[]): string => `<dgm:layoutNode name="${name}">${content.join('')}</dgm:layoutNode>`;
+const each = (axis: string, points: string, ...content: readonly string[]): string => `<dgm:forEach axis="${axis}" ptType="${points}">${content.join('')}</dgm:forEach>`;
+const next = (...content: readonly string[]): string => `<dgm:forEach axis="followSib" ptType="sibTrans" cnt="1" hideLastTrans="0">${content.join('')}</dgm:forEach>`;
+const RECT = '<dgm:shape type="rect"/>', SELF = '<dgm:presOf axis="self" ptType="node"/>', SHRINKS = rules('type="primFontSz" val="5"');
+const text = (name: string, ...more: readonly string[]): string => box(name, algorithm('tx'), RECT, SELF, ...more);
+
+const parts = new Package();
+function layOut(definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}): readonly Shape[] {
+  const source: DiagramSource = {
+    data: parseXml(data(points, runs)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
+  };
+  return layOutDiagram(source, width, height, environment);
+}
+
+const frames = (shapes: readonly Shape[]): number[][] => shapes.map(({ frame: { x, y, width, height } = { x: 0, y: 0, width: 0, height: 0 } }) => [x, y, width, height].map(Math.round));
+const words = ({ text: said }: Shape): string => said?.blocks.filter(isParagraph).map(({ content }) => content.map((run) => run.text).join('')).join('|') ?? '';
+const sizes = (shapes: readonly Shape[]): (number | undefined)[] => shapes.flatMap((shape) => shape.text?.blocks.filter(isParagraph).map(({ content }) => content[0]?.props?.size) ?? []);
+const isNear = (value: number | undefined, wanted: number): void => expect(Math.abs((value ?? NaN) - wanted)).toBeLessThan(1);
+
+// ---- rows ----
+
+test('a row that is too long becomes smaller, and what goes by the size of its boxes with it', () => {
+  const definition = box('row', algorithm('lin'), constraints(
+    'type="w" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" refType="w" refFor="ch" refForName="one" fact="0.5"',
+    'type="w" for="ch" forName="space" refType="w" refFor="ch" refForName="one" fact="0.25"'),
+    each('ch', 'node', text('one'), next(box('space', algorithm('sp')))));
+  const shapes = layOut(definition, 'A B');
+  expect(shapes.map(words)).toEqual(['A', 'B']);
+  expect(frames(shapes)).toEqual([[0, 60, 160, 80], [200, 60, 160, 80]]);
+});
+
+test('where rules name the boxes that may become smaller, only they do', () => {
+  const definition = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="w" for="ch" forName="fixed" refType="w" fact="0.25"'), rules('type="w" for="ch" forName="one" val="0"'),
+    each('ch', 'node', text('one')), box('fixed', algorithm('sp'), RECT));
+  expect(frames(layOut(definition, 'A B')).map(([, , width]) => width)).toEqual([150, 150, 100]);
+});
+
+test('boxes of a fixed proportion take no more of a row than that', () => {
+  const definition = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w" fact="0.5"', 'type="h" for="ch" forName="one" refType="h"'), each('ch', 'node', box('one', algorithm('composite', { ar: 1 }), text('inner'))));
+  expect(frames(layOut(definition, 'A', 400, 100))).toEqual([[150, 0, 100, 100]]);
+});
+
+test('rows of rows are filled so that the boxes are as large as can be', () => {
+  const definition = box('grid', algorithm('snake'), constraints('type="w" for="ch" ptType="node" refType="w"', 'type="h" for="ch" ptType="node" refType="w" refFor="ch" refPtType="node" fact="0.5"'), each('ch', 'node', text('one')));
+  expect(frames(layOut(definition, 'A B C D', 400, 200))).toEqual([[0, 0, 200, 100], [200, 0, 200, 100], [0, 100, 200, 100], [200, 100, 200, 100]]);
+  expect(frames(layOut(definition, 'A B C', 400, 200))[2]).toEqual([100, 100, 200, 100]);
+});
+
+// ---- what constraints say ----
+
+test('a least size counts only where nothing says how large, and lengths are in millimeters', () => {
+  const definition = box('all', algorithm('composite'), constraints('type="l" for="ch" forName="one" val="10"', 'type="r" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" val="10"', 'type="w" for="ch" forName="one" refType="h" refFor="ch" refForName="one" op="gte"'), each('ch', 'node', text('one')));
+  const [[x, , width, height] = []] = frames(layOut(definition, 'A'));
+  expect([x, width, height]).toEqual([14, 372, 28]); // from 28 to 400, and all of it in the middle
+});
+
+test('a height tied to the width takes the width along where it is limited', () => {
+  const definition = box('all', algorithm('composite'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" refType="w" refFor="ch" refForName="one" op="equ"', 'type="h" for="ch" forName="one" refType="h" op="lte"'), each('ch', 'node', text('one')));
+  expect(frames(layOut(definition, 'A'))[0]!.slice(2)).toEqual([200, 200]);
+});
+
+test('a box that stands askew has room in its place with its corners', () => {
+  const definition = box('all', algorithm('composite'), constraints('type="w" for="ch" forName="one" refType="h"'), box('one', algorithm('sp'), '<dgm:shape type="rect" rot="45"/>'));
+  const [[, , width, height] = []] = frames(layOut(definition, 'A'));
+  expect([width, height]).toEqual([141, 141]);
+});
+
+// ---- letters ----
+
+const LETTERS = ['type="primFontSz" for="ch" ptType="node" op="equ" val="65"', 'type="w" for="ch" forName="one" refType="w" fact="0.5"'];
+
+test('letters are as large as the fullest box allows, and alike in all', () => {
+  const definition = box('row', algorithm('lin'), constraints(...LETTERS), each('ch', 'node', text('one', SHRINKS)));
+  const [short, long] = sizes(layOut(definition, 'A Abcdefghijklmnop'));
+  expect(short).toBe(long);
+  expect(long).toBeLessThan(40);
+  expect(sizes(layOut(definition, 'A B'))).toEqual([65, 65]);
+});
+
+test('letters of a size that the text says itself stay, and heights go by them', () => {
+  const definition = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="primFontSz" for="ch" forName="one" val="20"', 'type="h" for="ch" forName="one" refType="primFontSz" refFor="ch" refForName="one"'), each('ch', 'node', text('one', SHRINKS)));
+  const shapes = layOut(definition, 'A', 400, 200, { A: ' sz="1000"' });
+  isNear(shapes[0]!.frame!.height, 10 * 72 / 25.4); // so many millimeters as the letters have points
+  isNear(layOut(definition, 'A')[0]!.frame!.height, 20 * 72 / 25.4);
+});
+
+test('what is below the point of a box has bullets and smaller letters', () => {
+  const definition = box('one', algorithm('tx'), RECT, '<dgm:presOf axis="desOrSelf" ptType="node"/>', constraints('type="primFontSz" val="40"'), SHRINKS);
+  const [shape] = layOut(box('all', algorithm('composite'), each('ch', 'node', definition)), 'A(B C)');
+  expect(words(shape!)).toBe('A|B|C');
+  expect(sizes([shape!])).toEqual([40, 31, 31]);
+  const [first, second] = shape!.text!.blocks.filter(isParagraph);
+  expect(second!.props).toMatchObject({ bullet: { type: 'character', text: '•' }, indentStart: 22.5, indentFirst: -22.5 });
+  expect(first!.props).toMatchObject({ bullet: { type: 'none' }, align: 'start' });
+});
+
+// ---- around a middle, in trees, in pyramids ----
+
+test('boxes around a middle are joined by the circle on which they stand', () => {
+  const connection = box('line', algorithm('conn', { dim: '1D', connRout: 'curve', begPts: 'ctr', endPts: 'ctr', endSty: 'noArr' }), '<dgm:shape type="conn"/>', constraints('type="begPad"', 'type="endPad"'));
+  const definition = box('circle', algorithm('cycle'), constraints('type="w" for="ch" forName="one" val="10"', 'type="h" for="ch" forName="one" val="10"', 'type="sibSp" val="20"', 'type="diam" for="ch" forName="line" refType="diam"'),
+    each('ch', 'node', box('one', algorithm('sp'), '<dgm:shape type="ellipse"/>'), next(connection)));
+  const shapes = layOut(definition, 'A B C D', 400, 400), round = shapes.filter(({ geometry }) => geometry && 'preset' in geometry), arcs = shapes.filter(({ geometry }) => geometry && 'custom' in geometry);
+  const middles = round.map(({ frame }) => [frame!.x + frame!.width / 2, frame!.y + frame!.height / 2]), [top, right, bottom, left] = middles;
+  isNear(top![0], 200); isNear(right![1], 200); isNear(bottom![0], 200); isNear(left![1], 200);
+  const radius = 200 - top![1]!;
+  isNear(2 * radius * Math.sin(Math.PI / 4), 30 * 72 / 25.4); // from one to the next: its size and the space
+  expect(arcs.length).toBeGreaterThanOrEqual(3);
+  isNear(arcs[0]!.frame!.width, 2 * radius);
+});
+
+const TREE = (() => {
+  const line = box('line', algorithm('conn', { dim: '1D', connRout: 'bend', begPts: 'bCtr', endPts: 'tCtr', endSty: 'noArr' }), '<dgm:shape type="conn"/>', constraints('type="begPad"', 'type="endPad"'));
+  const level = (name: string, inner: string): string => box(name, algorithm('hierRoot', { hierAlign: 'tCtrCh' }), text('one'), inner);
+  const group = (inner: string): string => box('group', algorithm('hierChild', { linDir: 'fromL' }), each('ch', 'nonAsst', line, inner));
+  const assistants = box('helpers', algorithm('hierChild', { linDir: 'fromL', secLinDir: 'fromT' }), each('ch', 'asst', level('helper', '')));
+  return box('tree', algorithm('hierChild', { linDir: 'fromL' }), constraints('type="w" for="des" forName="one" refType="w"', 'type="h" for="des" forName="one" refType="w" refFor="des" refForName="one" fact="0.5"', 'type="sp" for="des" refType="h" refFor="des" refForName="one" fact="0.4"', 'type="sibSp" for="des" refType="w" refFor="des" refForName="one" fact="0.2"'),
+    each('ch', 'node', level('root', `${group(level('child', ''))}${assistants}`)));
+})();
+
+test('a box of a tree is above the middle of those below it, and lines go from one to the others', () => {
+  const shapes = layOut(TREE, 'A(B C)', 400, 400), of = (name: string): Shape => shapes.find((shape) => words(shape) === name)!, middle = (name: string): number => of(name).frame!.x + of(name).frame!.width / 2;
+  isNear(middle('A'), (middle('B') + middle('C')) / 2);
+  isNear(of('B').frame!.y - of('A').frame!.y - of('A').frame!.height, of('A').frame!.height * 0.4);
+  isNear(of('C').frame!.x - of('B').frame!.x - of('B').frame!.width, of('A').frame!.width * 0.2);
+  const lines = shapes.filter(({ geometry }) => geometry && 'custom' in geometry);
+  expect(lines).toHaveLength(2);
+  isNear(lines[0]!.frame!.y, of('A').frame!.y + of('A').frame!.height);
+  isNear(lines[0]!.frame!.x, middle('B'));
+});
+
+test('assistants stand on both sides of the line, above the others', () => {
+  const shapes = layOut(TREE, 'A(B C* D*)', 400, 400), y = (name: string): number => shapes.find((shape) => words(shape) === name)!.frame!.y;
+  expect(y('C')).toBeCloseTo(y('D'));
+  expect(y('A')).toBeLessThan(y('C'));
+  expect(y('C')).toBeLessThan(y('B'));
+});
+
+test('the levels of a pyramid become wider, and are as steep as the whole', () => {
+  const level = box('step', algorithm('composite', { horzAlign: 'none' }), constraints('type="w" for="ch" forName="level" val="1"'), box('level', algorithm('sp'), '<dgm:shape type="trapezoid"/>', SELF));
+  const shapes = layOut(box('all', algorithm('pyra', { linDir: 'fromB', txDir: 'fromT', pyraLvlNode: 'level' }), each('ch', 'node', level)), 'A B', 400, 200);
+  expect(frames(shapes)).toEqual([[100, 0, 200, 100], [0, 100, 400, 100]]);
+  expect(shapes[0]!.geometry).toEqual({ preset: 'trapezoid', adjust: { adj: 100000 } });
+});
+
+test('text stays upright in a box that is turned, and the arrows between boxes point the way', () => {
+  const turned = box('one', algorithm('tx'), '<dgm:shape type="rect" rot="90"/>', SELF);
+  const arrow = box('arrow', algorithm('conn', { begPts: 'auto', endPts: 'auto' }), '<dgm:shape type="conn"/>', constraints('type="h" val="5"'));
+  const definition = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="h" for="ch" forName="one" refType="h" fact="0.3"', 'type="h" for="ch" forName="arrow" refType="h" fact="0.2"', 'type="w" for="ch" forName="one" refType="h" fact="0.3"'),
+    each('ch', 'node', turned, next(arrow)));
+  const [first, between] = layOut(definition, 'A B');
+  expect(first).toMatchObject({ frame: { rotation: 90 }, textFrame: { rotation: 270 } });
+  expect(between).toMatchObject({ geometry: { preset: 'rightArrow' }, frame: { rotation: 90 } });
+});
+
+// ---- looks ----
+
+const styleOf = (index: number): string => ['ln', 'fill', 'effect'].map((kind) => `<a:${kind}Ref idx="${index}"><a:scrgbClr r="0" g="0" b="0"/></a:${kind}Ref>`).join('');
+
+test('boxes have the colors of their label one after the other, lines without what the theme makes of them', () => {
+  const colors = parseXml(`<dgm:colorsDef><dgm:styleLbl name="node1"><dgm:fillClrLst meth="repeat"><a:schemeClr val="accent2"/><a:schemeClr val="accent3"/></dgm:fillClrLst>
+    <dgm:linClrLst><a:schemeClr val="accent5"/></dgm:linClrLst></dgm:styleLbl></dgm:colorsDef>`);
+  const style = parseXml(`<dgm:styleDef><dgm:styleLbl name="node1"><dgm:style>${styleOf(1)}<a:fontRef idx="minor"/></dgm:style></dgm:styleLbl></dgm:styleDef>`);
+  const looks = readLooks(colors, style, environment.colors), [first, second] = [looks.of('node1', 0, 2), looks.of('unknown', 1, 2)];
+  expect([first, second].map((look) => look.style?.fill)).toEqual([{ index: 1, color: { theme: 'accent2' } }, { index: 1, color: { theme: 'accent3' } }]);
+  expect(first.line).toEqual({ fill: { type: 'solid', color: { theme: 'accent5' } } });
+  expect(readLooks(colors, undefined, environment.colors).of('node1', 0, 1).line).toBeUndefined();
+});
+
+test('colors spread over all boxes are mixed between the two that are nearest', () => {
+  const colors = parseXml('<dgm:colorsDef><dgm:styleLbl name="node1"><dgm:fillClrLst meth="span"><a:srgbClr val="FF0000"/><a:srgbClr val="0000FF"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>');
+  const style = parseXml(`<dgm:styleDef><dgm:styleLbl name="node1"><dgm:style>${styleOf(1)}</dgm:style></dgm:styleLbl></dgm:styleDef>`), looks = readLooks(colors, style, undefined);
+  const [first, between, last] = [0, 1, 2].map((index) => looks.of('node1', index, 3).style?.fill?.color);
+  expect([first, last]).toEqual([{ rgb: 'FF0000' }, { rgb: '0000FF' }]);
+  expect(between).toMatchObject({ rgb: expect.stringMatching(/^([0-9A-F]{2})00\1$/) });
+});
+
+// ---- files that are not as they should be ----
+
+test('nothing comes of a definition without boxes, or of no room', () => {
+  expect(layOut('', 'A')).toEqual([]);
+  expect(layOut(text('one'), 'A', 0, 0)).toEqual([]);
+  expect(layOut(box('x', algorithm('nonsense'), each('nowhere', 'node', text('one'))), 'A B')).toEqual([]);
+});
+
+test('a definition that repeats itself without end comes to one', () => {
+  const again = box('row', algorithm('lin'), '<dgm:forEach name="again" axis="self">', text('one'), box('row', algorithm('lin'), '<dgm:forEach ref="again" axis="self"/>'), '</dgm:forEach>');
+  const start = performance.now();
+  expect(layOut(again, 'A').length).toBeLessThan(5000);
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
+test('hundreds of points do not take long', () => {
+  const definition = box('row', algorithm('lin'), constraints(...LETTERS), rules('type="primFontSz" for="ch" ptType="node" val="5"'), each('ch', 'node', text('one', SHRINKS)));
+  const start = performance.now();
+  layOut(definition, Array.from({ length: 1000 }, (_, i) => `N${i}`).join(' '));
+  layOut(TREE, `A(${Array.from({ length: 300 }, (_, i) => `N${i}`).join(' ')})`);
+  expect(performance.now() - start).toBeLessThan(8000);
+});

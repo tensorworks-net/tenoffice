@@ -29,7 +29,9 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Numbers, shared, inline and formula strings, logical values, errors, ISO dates
 - [x] Rich text with all of its properties, phonetic text (kept with the cell)
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
-- [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`
+- [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions
+  that this library does not know keep their prefix
+- [~] Trimmed ranges (`A1:.A9`) are read, and written, as the `TRIMRANGE` that they stand for
 - [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, or as themselves in cells without a formula
 - [-] Errors that no version of Excel knows become `#VALUE!`
 - [x] Rich values (linked data types, pictures in cells): the number that refers to them is kept as long as the cell is

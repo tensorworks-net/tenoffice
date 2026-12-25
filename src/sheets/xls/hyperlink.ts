@@ -3,7 +3,7 @@
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { readGuid, writeGuid } from '../../core/package/cfb.ts';
 import { decodeText } from '../../core/package/codepage.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 const HAS_ADDRESS = 1, IS_ABSOLUTE = 2, HAS_PLACE = 8, HAS_NAME = 0x10, HAS_FRAME = 0x80, IS_TEXT = 0x100;
 const STANDARD_LINK = '79EAC9D0-BAF9-11CE-8C82-00AA004BA90B', URL_MONIKER = '79EAC9E0-BAF9-11CE-8C82-00AA004BA90B', FILE_MONIKER = '00000303-0000-0000-C000-000000000046',

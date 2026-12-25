@@ -78,6 +78,7 @@ export interface MediaPlayback {
   readonly fadeIn?: number;                // seconds
   readonly fadeOut?: number;
   readonly bookmarks?: readonly { readonly name: string; readonly at: number }[];
+  readonly extra?: string;                 // captions, among others
 }
 
 export interface Group extends DrawingBase, Pick<ShapeLook, 'fill' | 'effects'> {
@@ -113,6 +114,7 @@ export interface ObjectFrame extends DrawingBase {
   readonly url?: string;                   // if linked
   readonly icon?: boolean;
   readonly image?: ImageFill;
+  readonly instead?: Shape;                // what is shown for one that is not known, where that is no picture
   readonly look?: ShapeLook;               // around the picture
   readonly chart?: Chart;                  // what the data shows, when it is a chart of Microsoft Graph
 }
@@ -305,7 +307,8 @@ export interface TextBody {
   readonly columns?: number;
   readonly columnGap?: number;
   readonly columnsRtl?: boolean;
-  readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number }; // grow the shape, or shrink the text to these fractions
+  // Grow the shape, or shrink the text to these fractions.
+  readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number };
   readonly spaceFirstLast?: boolean;       // space before the first and after the last paragraph counts
   readonly horizontalOverflow?: 'overflow' | 'clip';
   readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';
@@ -345,7 +348,10 @@ export interface TextLevel {
 export interface DrawingTable {
   readonly style?: string;                 // id in the document's table styles; without one it has no lines and fills but its own
   readonly ownStyle?: DrawingTableStyle & { readonly id: string }; // where there is no `style`: one that only this table has
-  readonly parts?: { readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean; readonly bandedRows?: boolean; readonly bandedColumns?: boolean };
+  readonly parts?: {
+    readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean;
+    readonly bandedRows?: boolean; readonly bandedColumns?: boolean;
+  };
   readonly rtl?: boolean;
   readonly fill?: Fill;
   readonly effects?: Effects;

@@ -1,39 +1,21 @@
 // Text in cells: plain, or rich, where runs have a font of their own (CT_Rst). A line break ends a paragraph; its own
 // formatting is the paragraph mark's, so that the runs come out as they were.
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import { richOf } from '../../core/text/lines.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, plainText, run, type Block, type Inline, type RichText } from '../../core/text/text.ts';
+import { isParagraph, plainText, run, type RichText } from '../../core/text/text.ts';
 import { equal } from '../../core/equal.ts';
 import type { CellFont, CellValue } from '../model.ts';
 import { escape, unescape } from './fields.ts';
 import { keptChildren, readFont, writeFont } from './font.ts';
+
+export { richOf };
 
 export function readText(item: XmlElement | undefined): string | RichText {
   const runs = [...elements(item, 'x:r')];
   if (!runs.length) return unescape(textContent(child(item, 'x:t')));
   const before = textContent(child(item, 'x:t')); // not allowed, but there are files with both
   return richOf([...(before ? [run(unescape(before))] : []), ...runs.map((element) => run(unescape(textContent(child(element, 'x:t'))), readRunProps(child(element, 'x:rPr'))))]);
-}
-
-// Runs of text with line breaks in them, as paragraphs. Neighbors that look the same are one.
-export function richOf(runs: readonly Inline[]): RichText {
-  const blocks: Block[] = [];
-  let content: Inline[] = [];
-  const end = (mark?: CharacterProps): void => {
-    // The break looks like the text before it, unless there is a mark that says otherwise
-    blocks.push({ ...paragraph(content), ...(mark && !equal(mark, content.at(-1)?.props ?? {}) && { mark }) });
-    content = [];
-  };
-  for (const { text = '', props } of runs) {
-    text.split('\n').forEach((line, i) => {
-      if (i) end(props);
-      const last = content.at(-1);
-      if (line && last && equal(last.props, props)) content[content.length - 1] = { text: last.text + line, props };
-      else if (line) content.push({ text: line, props });
-    });
-  }
-  end();
-  return { blocks };
 }
 
 // How a sound is written over East Asian text, which has no place in the model but the cell's `extra`.

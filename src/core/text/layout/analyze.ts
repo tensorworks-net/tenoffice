@@ -65,6 +65,7 @@ const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
 
 const ASCII = /^[ -~]*$/;
 const EAST_ASIAN_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}々〆ー]/u;
+export const HANGS = /^[、。，．､｡,.]$/;  // punctuation that may stand in the margin after a letter of East Asia
 const SCRIPT_GAP = 0.2;                    // of the size, as in LibreOffice
 // Full-width punctuation is drawn in one half of its square. Between a mark that closes and any other, and between two
 // that open, there is an empty half too much.
@@ -95,7 +96,7 @@ export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Ver
 
 interface Setting { readonly font: Font; readonly options: TextOptions }
 const settings = new WeakMap<TextStyle, (Setting | undefined)[]>();
-const ROLES: readonly FontRole[] = ['latin', 'other', 'eastAsian', 'complex'];
+const ROLES: readonly FontRole[] = ['latin', 'other', 'eastAsian', 'complex', 'symbol'];
 
 // The font of a style for one of its roles, at the size it is shown in, and the features to measure and draw it with:
 // kerning unless the style says no, ligatures only if it asks for them. The same objects for the same style, which is
@@ -122,19 +123,24 @@ function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: bool
 // The text of a style as it is shown: with capitals, and with characters for the pictures of a symbol font that is
 // missing. For letters that become longer than one unit, `longer` is told instead.
 function asShown(text: string, style: TextStyle, fonts: Fonts, longer: (index: number, text: string) => void): string {
-  const family = symbolFamily(style, fonts);
-  if (!family) return style.caps ? capitals(text, style.language) : text;
+  const letters = symbolFamily(style, fonts), signs = symbolFamily(style, fonts, true);
+  if (!letters && !signs) return style.caps ? capitals(text, style.language) : text;
   let shown = '';
   for (let i = 0; i < text.length; i++) {
-    const char = text[i]!, symbol = char < ' ' ? char : symbolFor(family, char);
+    const char = text[i]!, family = isSign(char.charCodeAt(0)) ? signs : letters;
+    const symbol = !family || char < ' ' ? char : symbolFor(family, char);
     if (symbol.length === 1) shown += symbol;
     else { longer(i, symbol); shown += char; }
   }
   return shown;
 }
 
-export function symbolFamily({ font }: TextStyle, fonts: Fonts): string | undefined {
-  const family = font.symbol ?? font.latin;
+const isSign = (code: number): boolean => code >= 0xf000 && code <= 0xf0ff;
+
+// The symbol font that a style's letters are in, or its `signs` (U+F000 to U+F0FF), if it has to be replaced. A symbol font
+// beside others is for the signs only: PowerPoint gives it to the words after an arrow, too.
+export function symbolFamily({ font }: TextStyle, fonts: Fonts, signs = false): string | undefined {
+  const family = signs ? font.symbol ?? font.latin : font.latin;
   return isSymbolFont(family) && fonts.resolve(family) !== family ? family : undefined;
 }
 
@@ -247,7 +253,7 @@ class Analyzer {
         start = i + 1;
         continue;
       }
-      let now = forced ?? fontRole(code, style.font.hint), nowSmall = smallCaps && shown[i] !== text[i];
+      let now = forced ?? (style.font.symbol && isSign(code) ? 'symbol' : fontRole(code, style.font.hint)), nowSmall = smallCaps && shown[i] !== text[i];
       if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
         const type = lineBreakClassOf(code);
         if (type === MARK || type === JOINER || text[i - 1] === '\u200d') {
@@ -294,10 +300,11 @@ class Analyzer {
       };
       if (item.kind === 'text' && item.shows === undefined) {
         space = this.text.charCodeAt(start) === SPACE;
-        const single = hasEmphasis(item), compress = this.paragraph.compressPunctuation === true && item.eastAsian;
+        const single = hasEmphasis(item), compress = this.paragraph.compressPunctuation === true && item.eastAsian,
+          hangs = this.paragraph.hangingPunctuation === true && item.eastAsian;
         for (let i = start + 1; i < item.end; i++) {
           const now = this.text.charCodeAt(i) === SPACE;
-          if (now !== space || (breaks[i] && !now) || (compress && this.punctuationMeets(i))
+          if (now !== space || (breaks[i] && !now) || (compress && this.punctuationMeets(i)) || (hangs && HANGS.test(this.text[i]!))
             || (single && !/[\p{M}\udc00-\udfff]/u.test(this.text[i]!))) {
             add(i);
             space = now;

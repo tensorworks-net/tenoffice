@@ -14,6 +14,8 @@ interface Level {
   rows: ReadRow[];
 }
 const newLevel = (): Level => ({ blocks: [], cells: [], rows: [] });
+// A mark that says nothing has the defaults of the file, not what the style has: that it is there matters.
+const rawParagraph = (content: readonly Inline[], props: RawParagraph, mark?: RawCharacter): Paragraph => ({ ...paragraph(content, props as ParagraphProps), ...(mark && { mark }) });
 const DEEPEST = 60;                        // tables in tables, beyond which a file is not meant to be read
 
 export class Story {
@@ -65,7 +67,7 @@ export class Story {
     const wanted = Math.min(DEEPEST, Math.max(0, depth));
     while (this.#levels.length > wanted + 1) this.#close();
     while (this.#levels.length <= wanted) this.#levels.push(newLevel());
-    this.#levels.at(-1)!.blocks.push(paragraph(this.#content, props as ParagraphProps, mark));
+    this.#levels.at(-1)!.blocks.push(rawParagraph(this.#content, props, mark));
     this.#content = [];
     this.#hasText = false;
   }
@@ -109,7 +111,7 @@ export class Story {
     while (this.#levels.length > 1) this.#close();
     const { blocks } = this.#levels[0]!, last = blocks.at(-1);
     if (!isParagraph(last)) {
-      blocks.push(paragraph(this.#content, (props.inTable ? {} : props) as ParagraphProps, mark));
+      blocks.push(rawParagraph(this.#content, props.inTable ? {} : props, mark));
     } else if (this.#content.length) blocks[blocks.length - 1] = { ...last, content: [...last.content, ...this.#content] } as Paragraph;
     if (isOpen) blocks[blocks.length - 1] = { ...blocks.at(-1)!, open: true } as Paragraph;
     return { blocks };

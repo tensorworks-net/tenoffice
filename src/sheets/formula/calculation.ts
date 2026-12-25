@@ -45,6 +45,7 @@ class NotYet {
 const LARGEST_SPILL = 2_000_000;
 const MOST_AT_ONCE = 1000;                 // of the formulas that another waits for
 const MOST_TEXTS = 10_000;                 // to be kept compiled: INDIRECT can make any number
+const MOST_REMEMBERED = 200_000;
 const LATE = ['OFFSET', 'INDIRECT'];       // functions that find out where to look
 const MOST_SPILLS = 20;                    // of one formula in one go: it may be chasing its own cells
 
@@ -65,8 +66,9 @@ export class Calculation implements Book, Context, WhatIfHost {
   #changed = new Map<string, CellAddress>();
   #isSameElsewhere = false;                // names, tables and sheets are as they were when the programs were made
   #touched: CellAddress[] = [];            // edits from before everything was set up
-  #last: LastResults | undefined;              // of before the workbook was rearranged, until everything is set up again
+  #last: LastResults | undefined;          // of before the workbook was rearranged, until everything is set up again
   #work: Generator<void, void> | undefined;
+  #placed = false;                         // all formulas are there, but may still wait for their functions
   #built = false;
   #all: boolean;
   #peeking = false;                        // read old values instead of waiting
@@ -100,7 +102,8 @@ export class Calculation implements Book, Context, WhatIfHost {
     return this.#built && !this.#work && !this.#schedule.dirty.size;
   }
 
-  // Works until everything is calculated or the time is up, and says whether it is done.
+  // Works until everything is calculated or the time is up, and says whether it is done. As long as formulas need functions
+  // that are not loaded nothing is calculated, and values stay as they are: ask `load` after this.
   calculate(milliseconds = Infinity): boolean {
     this.#work ??= this.#run();
     const end = performance.now() + milliseconds;
@@ -120,11 +123,10 @@ export class Calculation implements Book, Context, WhatIfHost {
     if (!this.#missing.size) return false;
     const names = [...this.#missing];
     await loadFunctions(names);
-    this.#missing.clear();
-    this.#programs.clear();
-    this.#texts.clear();
-    const affected = [...this.#formulas].filter(({ program }) => names.some((name) => program!.functions.has(name)));
-    this.#relink(() => affected);
+    for (const known of [this.#missing, this.#programs, this.#texts]) known.clear();
+    const affected = [...this.#formulas].filter(({ program }) => program && names.some((name) => program.functions.has(name)));
+    if (this.#built) this.#relink(() => affected);
+    else for (const formula of affected) formula.program = undefined;
     this.#work = undefined;
     return true;
   }
@@ -136,10 +138,10 @@ export class Calculation implements Book, Context, WhatIfHost {
     return list;
   }
 
-  // Every formula anew.
+  // Every formula anew, but for those that would lose what the file says.
   recalculate(): void {
     if (!this.#built) this.#all = true;
-    else for (const formula of this.#formulas) this.#schedule.mark(formula);
+    else for (const formula of this.#formulas) if (!formula.program!.foreign) this.#schedule.mark(formula);
     this.#work = undefined;
   }
 
@@ -241,6 +243,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     const version = this.sheets[area.sheet]?.version(area.left, area.right) ?? 0;
     const known = this.#remembered.get(key);
     if (known?.version === version) return known.value as T;
+    if (this.#remembered.size >= MOST_REMEMBERED) this.#remembered.clear();
     const value = make();
     this.#remembered.set(key, { version, value });
     return value;
@@ -286,6 +289,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     this.#work = undefined;
     if (changes.rebuild) this.#rearrange(ops, changes);
     if (!this.#built) {
+      this.#placed = false;
       this.#touched = [...this.#touched.flatMap((cell) => changes.moves.cell(cell) ?? []), ...changes.touched];
       for (const cell of changes.touched) if (workbook.sheets[cell.sheet]!.grid.cell(cell.row, cell.column)?.value !== undefined) this.#typed.set(nameOf(cell), cell);
       return;
@@ -303,7 +307,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     else if (!this.#last) this.#all = true; // the results that the file has are of other places
     this.#last?.add(ops, hold, tables);
     this.#isSameElsewhere = names && (this.#built || this.#isSameElsewhere);
-    this.#built = false;
+    this.#built = this.#placed = false;
     for (const cells of [this.#changed, this.#typed]) {
       const moved = [...cells.values()].flatMap((cell) => moves.cell(cell) ?? []);
       cells.clear();
@@ -316,7 +320,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     const waiting = this.#schedule.suspend();
     this.#schedule.newRound();
     const list = change();
-    for (const formula of list) if (this.#formulas.has(formula)) this.#formulas.link(formula);
+    for (const formula of list) if (this.#formulas.has(formula)) this.#formulas.relink(formula);
     for (const formula of [...waiting, ...list]) if (this.#formulas.has(formula)) this.#schedule.mark(formula);
   }
 
@@ -372,7 +376,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     return new Formulas(this.workbook, (formula) => (formula.table ? tableProgram(formula, this) : this.#programOf(formula)));
   }
 
-  *#build(): Generator<void, void> {
+  *#place(): Generator<void, void> {
     this.#formulas = this.#noFormulas();
     this.#directory = new Directory(this.workbook, (values) => this.#formulas.sheets.push(values) - 1);
     this.#schedule = new Schedule(this.#formulas.graph, (formula) => {
@@ -390,7 +394,17 @@ export class Calculation implements Book, Context, WhatIfHost {
         if (++count % 2000 === 0) yield;
       }
     }
+    this.#placed = true;
+  }
+
+  *#build(): Generator<void, void> {
     const formulas = [...this.#formulas];
+    let count = 0;
+    for (const formula of formulas) {
+      this.#formulas.compile(formula);
+      if (++count % 500 === 0) yield;
+    }
+    if (this.#missing.size) return;
     const unknown: Formula[] = [];
     for (const formula of formulas) {
       this.#formulas.link(formula);
@@ -417,7 +431,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   // Whether a formula has its result from before, or from the file.
   #isKnown(formula: Formula): boolean {
     const { sheet, row, column, kind, program } = formula, values = this.sheets[sheet]!;
-    if (!this.#last) return !this.#all && !program!.volatile && values.get(row, column) !== undefined;
+    const mayKeep = !this.#all || program!.foreign;
+    if (!this.#last) return mayKeep && !program!.volatile && values.get(row, column) !== undefined;
     const filled = kind === 'spill' ? this.#last.areaAt(sheet, row, column) : undefined;
     if (filled && filled.top === row && filled.left === column) {
       if (!this.#isFree(formula, filled)) return false;
@@ -427,7 +442,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     eachCell(formula.area, (r, c) => {
       if (this.#formulas.at(sheet, r, c) === formula) values.set(r, c, this.#last!.value(sheet, r, c));
     });
-    return !this.#all && this.#last.holdsFor(formula);
+    return mayKeep && this.#last.holdsFor(formula);
   }
 
   #programOf({ text, sheet, row, column, kind }: Formula): Program {
@@ -445,7 +460,9 @@ export class Calculation implements Book, Context, WhatIfHost {
   // ---- calculating ----
 
   *#run(): Generator<void, void> {
+    if (!this.#placed) yield* this.#place();
     if (!this.#built) yield* this.#build();
+    if (this.#missing.size) return;
     this.#spills.clear();
     for (let round = 1; ; round++) {
       yield* this.#inOrder();

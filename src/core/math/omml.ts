@@ -241,6 +241,9 @@ export function writeRow(row: Row, depth = 0): XmlElement[] {
   return result;
 }
 
+// The look of a run as that of a structure.
+export const controlOf = (look: XmlElement): XmlElement => xml('m:ctrlPr', null, look);
+
 // ---- equations ----
 
 const NOTHING: Equation = { lines: [[]] };

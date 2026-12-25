@@ -129,7 +129,7 @@ const SETTINGS: Codecs<Settings> = {
   'w:compat': compatibility,
   'w:docVars': variables,
   'w:rsids': nothing,
-  'm:mathPr': property('math', (element, context) => keepRaw(element, context), (math, _, context) => {
+  'm:mathPr': property('math', (element, context) => keepRaw({ ...element, children: [...elements(element)] }, context), (math, _, context) => {
     const [props] = restoreRaw(math, context).filter(isElement);
     if (!props) return undefined;
     const all = [...elements(props)].sort((a, b) => MATH.indexOf(a.name) - MATH.indexOf(b.name)), right = all.find(({ name }) => name === 'm:wrapRight');
@@ -163,12 +163,16 @@ export function readSettings(root: XmlElement | undefined, context: ReadContext)
   return { ...settings, defaultTabSize: settings.defaultTabSize ?? 36, compatibility: settings.compatibility ?? {} };
 }
 
-// `separators`: the ids of the notes that are the lines above notes.
-export function writeSettings({ settings }: WordDocument, separators: Readonly<Record<'footnote' | 'endnote', readonly number[]>>, context: WriteContext): XmlElement {
+const SILENT = new Set(['<w:defaultTabStop w:val="720"/>', '<w:compat/>']);
+
+// `separators`: the ids of the notes that are the lines above notes. Settings that say nothing are not written, as in most
+// files that have none: LibreOffice adds up the space between paragraphs if there are no settings.
+export function writeSettings({ settings }: WordDocument, separators: Readonly<Record<'footnote' | 'endnote', readonly number[]>>, context: WriteContext): XmlElement | undefined {
   const notes = (['footnote', 'endnote'] as const).map((type) => {
     const props = settings[`${type}s`];
     return props || separators[type].length ? writeNoteProps(props ?? {}, `w:${type}Pr`, ...separators[type].map((id) => xml(`w:${type}`, { 'w:id': id }))) : undefined;
   });
-  return xml('w:settings', null, writeChildren(settings, SETTINGS, context, notes));
+  const children = writeChildren(settings, SETTINGS, context, notes);
+  return children.every((element) => SILENT.has(serialize(element))) ? undefined : xml('w:settings', null, children);
 }
 

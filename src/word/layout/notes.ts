@@ -39,13 +39,18 @@ export class NoteArea {
   }
 
   get count(): number { return this.#pieces.length; }
-  get height(): number { return this.#height; }
+  get height(): number { return this.#height - this.#spaceBelow; }
+  // The space after the last paragraph takes no room at the bottom of a page, as in the text.
+  get #spaceBelow(): number {
+    const last = this.#pieces.at(-1)?.flowed;
+    return last && !this.#goesOn ? Math.max(last.fragment.height - last.bottom, 0) : 0;
+  }
 
   // Whether text down to `bottom` and these notes fit. If so, they are in.
   take(notes: readonly NoteReference[], bottom: number, forced: boolean): boolean {
     const before = this.#pieces.length;
     if (this.#goesOn && !forced) return false; // the page is full, though the lines kept together may leave some room
-    if (!notes.length) return forced || bottom + this.#height <= this.#room + 0.05;
+    if (!notes.length) return forced || bottom + this.height <= this.#room + 0.05;
     for (const reference of notes) {
       const rule = this.#pieces.length ? 0 : this.#separator.height;
       if (this.#add(reference, undefined, this.#room - bottom - this.#height - rule, forced)) continue;
@@ -89,7 +94,7 @@ export class NoteArea {
     readonly rests: readonly NoteRest[] } {
     const notes: NoteFragment[] = [], rests: NoteRest[] = [];
     if (!this.#pieces.length) return { notes, rests, separators: [] };
-    const separator = { ...this.#separator, x, y: bottom - this.#height };
+    const separator = { ...this.#separator, x, y: bottom - this.height };
     let y = separator.y + separator.height;
     for (const { note, place, flowed } of this.#pieces) {
       // One whose lines may not be parted there goes to the next page as a whole.

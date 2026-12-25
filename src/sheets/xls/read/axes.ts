@@ -3,7 +3,7 @@ import type { CellFont, CellPoint, Sheet } from '../../model.ts';
 import type { Grid } from '../../grid.ts';
 import { pixels } from '../../../core/units.ts';
 import { cellName, parseCell } from '../../refs.ts';
-import type { Reader, Writer } from '../../biff/bytes.ts';
+import type { Reader, Writer } from '../../../core/ole/biff/bytes.ts';
 
 const ACROSS = 1024, DOWN = 256;           // the parts of a column and of a row
 const LAST_ROW = 0xffff, LAST_COLUMN = 0xff, HOME = { row: 0, column: 0 };

@@ -19,19 +19,25 @@ export function clear(workbook: Workbook, selection: SheetSelection, what: Clear
   if (all || what === 'contents' || what === 'links') ops.push(...cutLinks(index, sheet, ranges));
   if (all || what === 'formats') {
     const emptied = all ? { ...sheet, grid: sheet.grid.edited({ cells: Array.from(contentsCleared(sheet, ranges)) }) } : sheet;
-    ops.push(...restyle(index, emptied, ranges, () => undefined), ...cutConditions(index, sheet, 'conditions', ranges), ...unmerge(index, sheet, ranges));
+    ops.push(
+      ...restyle(index, emptied, ranges, () => undefined), ...cutConditions(index, sheet, 'conditions', ranges),
+      ...unmerge(index, sheet, ranges),
+    );
   }
   if (all || what === 'comments') ops.push(...removeComments(index, sheet, ranges));
   if (all || what === 'validations') ops.push(...cutConditions(index, sheet, 'validations', ranges));
   return all || what === 'contents' ? withHeaders(workbook, index, { ops, selection }) : { ops, selection };
 }
 
-export const clearContents = (index: number, sheet: Sheet, ranges: readonly CellRange[]): Op[] => putCells(index, sheet, contentsCleared(sheet, ranges));
+export const clearContents = (index: number, sheet: Sheet, ranges: readonly CellRange[]): Op[] =>
+  putCells(index, sheet, contentsCleared(sheet, ranges));
 
 function* contentsCleared(sheet: Sheet, ranges: readonly CellRange[]) {
   for (const range of ranges) {
     for (const [row, column, { format, value, formula, array, table }] of sheet.grid.cells(range)) {
-      if (value !== undefined || formula !== undefined || array !== undefined || table !== undefined) yield [row, column, cellWith(sheet, row, column, {}, format)] as const;
+      if (value !== undefined || formula !== undefined || array !== undefined || table !== undefined) {
+        yield [row, column, cellWith(sheet, row, column, {}, format)] as const;
+      }
     }
   }
 }

@@ -209,6 +209,17 @@ describe('between scripts', () => {
   });
 });
 
+test('punctuation hangs in the margin after letters of East Asia only', () => {
+  const lines = (...parts: string[]) => texts(layout(parts.map((text) => ({ text, style })), 20, { hangingPunctuation: true }));
+  expect(lines('日日。日')).toEqual(['日日。', '日']);
+  expect(lines('日日。 日')).toEqual(['日日。', '日']);
+  expect(lines('日日。」日')).toEqual(['日', '日。', '」日']);
+  expect(lines('日日。。')).toEqual(['日', '日。。']);
+  // the others are spread up to the margin
+  expect(places(layout('日日。日', 24, { hangingPunctuation: true, align: 'justify' })).at(-1)).toEqual(['。', 24]);
+  expect(lines('a', ' abc', '. b')).not.toContain('a abc.');
+});
+
 describe('letters of several sizes', () => {
   const mixed = [{ text: 'a', style }, { text: 'B', style: { ...style, size: 20 } }];
   const baselines = (verticalAlign: LayoutParagraph['verticalAlign']) =>
@@ -250,6 +261,12 @@ describe('labels', () => {
     const result = layoutParagraph(para('a', { label: { text: '\uf0a7', style: { ...style, font: { latin: 'Wingdings' } } } }),
       { fonts: missing, width: 100 });
     expect(result.lines[0]!.fragments[0]!.text).toBe('▪');
+  });
+  test('a symbol font beside others is for its own signs only', () => {
+    const missing = { ...fonts, resolve: () => 'Other' };
+    const text = layoutParagraph(para([{ text: '\uf0de Jo', style: { ...style, font: { latin: 'Arial', symbol: 'Symbol' } } }]), { fonts: missing, width: 200 });
+    expect(text.lines[0]!.fragments.map((fragment) => fragment.text).join('')).toBe('⇒ Jo');
+    expect(text.lines[0]!.fragments.map(({ font }) => font?.family)).toEqual(['Symbol', 'Arial']);
   });
 });
 

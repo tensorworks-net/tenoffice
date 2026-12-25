@@ -2,7 +2,7 @@
 // x:rPh for each part, and x:phoneticPr.
 import { elements, serialize, textContent, xml } from '../../core/package/xml.ts';
 import { parseExtra } from '../xlsx/extra.ts';
-import type { Reader, Writer } from './bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 
 export interface Phonetics {
   readonly type: number;
@@ -38,7 +38,7 @@ export function phoneticsOf(extra: string | undefined): Phonetics | undefined {
       align = alignment === undefined ? 1 : Math.max(0, ALIGNMENTS.indexOf(alignment));
     }
   }
-  return text ? { type, align, text, runs } : undefined;
+  return { type, align, text, runs };
 }
 
 export function writePhonetics(out: Writer, { type, align, text, runs }: Phonetics): void {

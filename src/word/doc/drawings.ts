@@ -1,12 +1,14 @@
 // Pictures, shapes and embedded documents. Those in a line of text are in the Data stream, one by one; those with a place
 // of their own are in two drawings, one of the text and one of the headers, and where each is, is in a table beside them
 // ([MS-DOC] 2.4.3 PlcfSpa, 2.9.192 PICFAndOfficeArtData, 2.9.253 Spa).
+import type { Chart } from '../../core/chart/model.ts';
 import { sniff } from '../../core/image/sniff.ts';
 import { Reader } from '../../core/image/reader.ts';
-import type { Drawing, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import {
   ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDefaults, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
+import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { Bytes } from './bytes.ts';
 import { recordAt, records, type OleRecord } from '../../core/ole/records.ts';
 import { DamagedError } from '../../core/error.ts';
@@ -168,9 +170,9 @@ export class Drawings {
         if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;
         const chained = shape.props.lTxid ?? idOf(shape), story = chained ? (chained >>> 16) - 1 : -1, part = (chained ?? 0) & 0xffff;
         if (story < 0) return drawing;
-        const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, isChain = part > 0 || (shape.props.hspNext ?? 0) > 0;
+        const text = part === 0 ? this.#sources.text(isHeader, story) : undefined, next = shape.props.hspNext ?? 0, isChain = part > 0 || (next > 0 && next !== shape.id); // alone it is often its own next
         if (drawing.type === 'picture') return objectOf(drawing, text);
-        const { textFlow: _, ...own } = drawing; // from the newer drawing, where boxes that were copied have the same
+        const { textFlow: _, text: __, ...own } = drawing; // from the newer drawing, which has no text, and the same flow for boxes that were copied
         return { ...own, ...(text && { text }), ...(isChain && { textFlow: { id: `${isHeader ? 'header' : 'text'}${story}`, part } }) };
       },
     };
@@ -191,14 +193,25 @@ export class Drawings {
     if (!storage || !picture) return undefined;
     const program = /^\w+\s+(\S+)/.exec(instruction)?.[1], info = readStream(storage, '\x03ObjInfo'), embedded = readStream(storage, 'Package');
     const type = Object.entries(PACKAGES).find(([name]) => program?.startsWith(name))?.[1];
-    const data = this.pictures.put(embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
-      : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) }, 'object');
+    const content = embedded && hasStream(storage, 'Package') ? { type: type ?? 'application/vnd.openxmlformats-officedocument.package', data: embedded }
+      : { type: 'application/vnd.openxmlformats-officedocument.oleObject', data: writeCfb(storage) };
     const { drawing } = picture, image = drawing.type === 'picture' ? drawing.image : undefined;
+    const data = this.pictures.put(content, 'object'), chart = CHART.test(program ?? '') ? this.#chart(content.data, drawing.frame) : undefined;
     const object: ObjectFrame = {
       type: 'object', id: drawing.id, ...(drawing.frame && { frame: drawing.frame }), ...(program && { program }), data,
-      ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }),
+      ...(info && (info[0] ?? 0) & 0x40 && { icon: true }), ...(image && { image }), ...(chart && { chart }),
     };
     return { ...picture, drawing: object };
+  }
+  #chart(file: Uint8Array, frame: Frame | undefined): Chart | undefined {
+    try {
+      const found = readChartObject(file, { media: this.pictures });
+      return found && (frame ? fitChart(found, frame) : found.chart);
+    } catch (error) {
+      if (!(error instanceof DamagedError || error instanceof RangeError)) throw error;
+      this.#sources.warn('The data of a chart is damaged');
+      return undefined;
+    }
   }
 }
 
@@ -228,6 +241,7 @@ interface Placed {
   readonly z: number;
 }
 
+const CHART = /^(MSGraph|Excel)\.Chart\b/i;
 const PACKAGES = {
   'Excel.Sheet': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Word.Document': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'PowerPoint.Show': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -256,7 +270,10 @@ function metafile(content: Uint8Array, width: number, height: number): OleRecord
 // ---- places ----
 
 export const ACROSS = ['margin', 'page', 'column'] as const, DOWN = ['margin', 'page', 'paragraph'] as const;
-export const TO_X = [undefined, 'margin', 'page', 'column', 'character'] as const, TO_Y = [undefined, 'margin', 'page', 'paragraph', 'line'] as const;
+// The numbers of posrelh and posrelv. [MS-ODRAW] 2.3.4.20 and 2.3.4.22 have them one higher, and none of the margins, but in all
+// files of Word they are these: where a shape says 0, its Spa says the margin, and with 1 the page.
+export const TO_X = ['margin', 'page', 'column', 'character', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'] as const;
+export const TO_Y = ['margin', 'page', 'paragraph', 'line', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'] as const;
 export const AT_X = [undefined, 'left', 'center', 'right', 'inside', 'outside'] as const, AT_Y = [undefined, 'top', 'center', 'bottom', 'inside', 'outside'] as const;
 export const SIZES_X = ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'], SIZES_Y = ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'];
 export const WRAPS = ['square', 'topAndBottom', 'square', 'none', 'tight', 'through'] as const, SIDES = ['both', 'left', 'right', 'largest'] as const;
@@ -269,8 +286,8 @@ export function anchorOf(props: ArtProps, bits: number, left: number, top: numbe
     ({ relativeTo: to, ...(aligned ? { align: aligned } : percent !== NOT_IN_PERCENT ? { percent: percent / 1000 } : offset && { offset }) });
   const wrap = WRAPS[(bits >> 5) & 15] ?? 'square', side = SIDES[(bits >> 9) & 15] ?? 'both', points = polygon && wrapPolygon(polygon);
   return {
-    x: place(AT_X[posh ?? 0], pctHorizPos, TO_X[posrelh ?? 0] ?? ACROSS[(bits >> 1) & 3] ?? 'column', left),
-    y: place(AT_Y[posv ?? 0], pctVertPos, TO_Y[posrelv ?? 0] ?? DOWN[(bits >> 3) & 3] ?? 'paragraph', top),
+    x: place(AT_X[posh ?? 0], pctHorizPos, TO_X[posrelh ?? -1] ?? ACROSS[(bits >> 1) & 3] ?? 'column', left),
+    y: place(AT_Y[posv ?? 0], pctVertPos, TO_Y[posrelv ?? -1] ?? DOWN[(bits >> 3) & 3] ?? 'paragraph', top),
     wrap, ...(side !== 'both' && wrap !== 'none' && wrap !== 'topAndBottom' && { wrapSide: side }),
     ...(points && (wrap === 'tight' || wrap === 'through') && { wrapPolygon: points }),
     ...(wrap === 'none' && (bits & 0x4000 || props.fBehindDocument) && { behind: true }), z,

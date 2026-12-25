@@ -1,7 +1,7 @@
 // What single characters ask of layout: which of a style's fonts sets them, and how capitals are made.
 import type { TextStyle } from '../layout.ts';
 
-export type FontRole = 'latin' | 'other' | 'eastAsian' | 'complex';
+export type FontRole = 'latin' | 'other' | 'eastAsian' | 'complex' | 'symbol';
 
 // Which font takes a character, by where it is in Unicode: ECMA-376 part 1, 17.3.2.26, as Word does it. The ranges are
 // contiguous, each from its start to the next. In those with a `hint`, a run may ask for the East Asian font.

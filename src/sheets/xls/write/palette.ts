@@ -5,7 +5,7 @@ import { INDEXED_COLORS } from '../../../core/color-names.ts';
 import { resolveColor, toHex, type Color, type ColorContext, type Rgba } from '../../../core/color.ts';
 import type { Workbook } from '../../model.ts';
 import { BACKGROUND, FOREGROUND, rgbValue } from '../../biff/look.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
 
 const FIRST = 8, COUNT = 56;
 const OF_WINDOWS: ReadonlySet<number> = new Set([FOREGROUND, BACKGROUND, 77, 78, 79, 80, 81]); // what charts and tips are drawn with

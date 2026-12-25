@@ -8,6 +8,8 @@ import { findStorage, hasStream, isCfb, isEncryptedOoxml, readCfb, readStream, t
 import { openRc4, readEncryptedSummary, type Rc4Cipher } from '../../core/package/crypto/binary.ts';
 import { DOCUMENT_SUMMARY, SUMMARY } from '../../core/document/ole-properties.ts';
 import { T } from './names.ts';
+import { convert } from './ppt95/convert.ts';
+import { isPowerPoint95 } from './ppt95/records.ts';
 
 export const MAIN = 'PowerPoint Document', PICTURES = 'Pictures', USER = 'Current User', HIDDEN = 'EncryptedSummary';
 
@@ -33,6 +35,13 @@ export function openFile(data: Uint8Array, { password, onWarning: warn = () => {
   if (!hasStream(storage, MAIN) && hasStream(root, 'PP40')) throw new DocumentError('unsupported', 'Presentations of PowerPoint 4 are not supported');
   const stored = readStream(storage, MAIN);
   if (!stored) throw new DocumentError('damaged', 'There is no presentation in the file');
+  if (isPowerPoint95(stored)) {
+    const { document, parts } = convert(stored, warn), all = [...parts.values()];
+    return {
+      document, pictures: new Uint8Array(), storage, encrypted: false, stream: (name) => readStream(storage, name), all: (type) => all.filter((record) => record.type === type),
+      part: (id, ...types) => { const found = parts.get(id); return found && types.includes(found.type) ? found : undefined; },
+    };
+  }
   const edits = findEdits(stored, readStream(storage, USER)), directory = readDirectory(stored, edits, warn);
 
   const cipher = openCipher(stored, edits, directory, password);

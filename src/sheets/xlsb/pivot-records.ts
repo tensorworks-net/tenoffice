@@ -1,7 +1,7 @@
 // The data that pivot tables are made of: a record for each row, with a value for each field, or its place among the
 // field's items. How a value is stored follows from what the definition of the cache says of the field.
 import { child, elements, escapeAttribute, isElement, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import type { Reader, Writer } from '../biff/bytes.ts';
+import type { Reader, Writer } from '../../core/ole/biff/bytes.ts';
 import { isYes } from '../xlsx/fields.ts';
 import { RECORD, type Records, type RecordWriter } from './records.ts';
 import { VALUES } from './shapes/pivots.ts';

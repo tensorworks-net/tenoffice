@@ -17,6 +17,7 @@ import { colorMapData, themeData } from './theme.ts';
 import { DrawingWriter } from './write-drawings.ts';
 import { writeInfo, writeLists, writeStyles, type Plain } from './write-header.ts';
 import { writeMath, writeMathSettings } from './write-math.ts';
+import { writeHash } from './protection.ts';
 import { PLAIN_PARAGRAPH, TextWriter } from './write-text.ts';
 
 export function write(document: WordDocument, { onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
@@ -72,7 +73,14 @@ function writeFile(document: WordDocument, isWhole: boolean, writeBody: (writer:
   out.add(`${numbers.fontTable()}\n${numbers.colorTable()}\n${defaultsWords}\n${sheet}\n`);
   out.append(pictures);
   out.add(`${lists.tables}\n${numbers.authorTable()}${writer.editors.length ? `{\\*\\protusertbl${writer.editors.map((editor) => `{${escapeRtf(editor)}}`).join('')}}` : ''}`);
-  if (isWhole) out.add(`{\\*\\generator Tenoffice;}${writeInfo(document.properties, settings.variables)}${settingsWords}`);
+  if (isWhole) out.add(`{\\*\\generator Tenoffice;}${writeInfo(document.properties, settings.variables)}`);
+  const password = isWhole && settings.protection?.extra ? writeHash(settings.protection.extra) : undefined;
+  if (password) {
+    out.add('{\\*\\passwordhash ');
+    out.hex(password);
+    out.add('}');
+  }
+  out.add(settingsWords);
   out.append(before);
   out.append(body);
   if (isWhole && (numbers.usesTheme || !equal(theme, OFFICE_THEME))) {

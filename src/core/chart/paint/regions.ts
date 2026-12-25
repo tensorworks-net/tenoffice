@@ -10,6 +10,7 @@ import type { ChartElement } from './elements.ts';
 import { labelsOf } from './labels.ts';
 import type { LegendBox } from './legend.ts';
 import { combine, draw, tagged, together, type Kit } from './look.ts';
+import { numbersOf } from './statistics.ts';
 import { fontOf, layoutLabel, textWidth } from './text.ts';
 
 export function drawMap({ series: [view] }: PlotView, area: Rect, kit: Kit): Item[] {
@@ -124,7 +125,7 @@ interface ColorScale {
 
 // Between two or three colors, which stand for the lowest value, one in the middle and the highest, or for given ones.
 function scaleOf({ regions, values }: Series, kit: Kit): ColorScale | undefined {
-  const range = rangeOf((values?.values ?? []).filter((value) => typeof value === 'number')), given: NonNullable<Regions['colors']> = regions?.colors ?? [];
+  const range = rangeOf(numbersOf(values?.values)), given: NonNullable<Regions['colors']> = regions?.colors ?? [];
   if (!range) return undefined;
   const { min: least, max: most } = range, usual = given.length > 2 ? [LOW, MIDDLE, HIGH] : [LOW, HIGH];
   const stops = usual.map((color, i) => {

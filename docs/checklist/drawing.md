@@ -30,14 +30,18 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Style references, theme and color map, theme overrides; what a theme lacks is taken from Office's own
 - [x] Pictures: embedded and linked, SVG with its bitmap, crops (also negative), stretched and tiled, opacity, grayscale, threshold, brightness, duotone, one color replaced
 - [~] Office 2010's artistic effects, sharpness and color temperature (`a14:imgLayer`): kept, the picture is drawn as it is saved, which has them applied
-- [x] Sound and video: from the file or linked, trimmed, faded, with bookmarks and volume
+- [x] Sound and video: from the file or linked, trimmed, faded, with bookmarks and volume; captions kept
+- [~] A sound given as `a:wavAudioFile` is written as `a:audioFile`
 - [x] Links on click and hover: addresses, slides, places, actions, sounds kept
 - [x] Connectors with the shapes that they join
 - [x] Tables: spans, borders with diagonals, insets, anchoring, direction, the style by id or in the table
 - [x] Charts (by `core/chart/`), embedded and linked objects with their picture
 - [x] SmartArt: its data kept, drawn from the shapes that Office saved with it (`dsp:drawing`)
-- [ ] SmartArt without those shapes, as PowerPoint 2007 writes it: nothing is drawn. The layout definitions are not carried out
+- [~] SmartArt without those shapes, as PowerPoint 2007 writes it: laid out by its definition (`diagram/`). Trees, rows, cycles and pyramids come out close to
+  PowerPoint, others with their boxes elsewhere
+- [ ] The diagrams of PowerPoint 2003 (`com:legacyDrawing`, drawn in VML): kept, not drawn. Three files of 3113 have one
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
+- [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape
 - [x] ActiveX controls on slides: kept, drawn from their pictures, on top of the shapes
 - [x] Alternate content: the first choice that is understood, else the fallback; written again with a fallback where older versions need one
 - [x] What is not understood, extensions first of all, is kept with the parts that it refers to and goes back to its place
@@ -53,13 +57,14 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [~] The line of an underline (`a:uLn`): its color is used, the rest kept
 - [x] Links in the theme's color, or in the text's own (`hlinkClr`)
 - [~] Links on hovering over text: kept
+- [~] The paragraph properties inside of a field (`a:fld/a:pPr`), a copy of the paragraph's: left out
 
 ## Geometry (`geometry/`)
 
 - [x] All 187 preset shapes and 40 text warps, from the definitions of the standard (`tools/geometry/presets.ts`). They are loaded where something is drawn; without them a
   shape is a rectangle. One correction: the text rectangle of `pie`, two sides of which the standard has exchanged
 - [x] All 17 formulas; guides that refer to each other end
-- [x] Arcs as curves, paths with coordinates of their own, `lighten` and `darken`
+- [x] Arcs as curves, once around at most; paths with coordinates of their own, `lighten` and `darken`
 - [x] Text rectangles, connection sites with their angles, handles (straight and polar) with their limits
 - [x] The shape types of VML and of the binary drawings, from and to presets, or drawn out where there is none
 
@@ -68,10 +73,12 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 ## Painting shapes (`paint/`)
 
 - [x] Solid fills, with the theme's look and its color
-- [x] Gradients, linear (also `scaled`), circular from any focus, rectangular and along the shape's box; turning with the shape or not. Colors mix light, eased at both ends
-- [~] `path="shape"`: drawn as rectangles; following the outline itself is not done
+- [x] Gradients, linear (also `scaled`), circular from any focus, rectangular and along the shape's box; turning with the shape or not. Measured in PowerPoint's pictures:
+  two colors mix light, eased at both ends, three and more evenly by their numbers
+- [~] `path="shape"` follows the outline of the shape, by what the standard says: no thumbnail of PowerPoint has one to compare with. With translucent colors, on
+  lines and on text it is drawn as rectangles
 - [~] A gradient whose `a:tileRect` is smaller than the shape goes on with its last color; it is not repeated or mirrored (`flip`)
-- [~] The size of a circular gradient's focus is not looked at, only its middle
+- [x] Circular gradients whose focus has a size or is outside of the circle, as ellipses; if a color is translucent, only the middle of the focus counts
 - [x] The 54 patterns, which never turn with the shape. 48 compared with PowerPoint by their density, the bits of a few taken from Word
 - [x] Pictures as fills: stretched with insets, tiled with offset, scale, alignment and mirroring, turning or not
 - [x] Dashes, caps, joins; double, triple and thick-thin lines; lines inside the edge; ends of six forms in nine sizes, scaled as Office does with thin lines
@@ -86,7 +93,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 
 ## Painting text
 
-- [x] Insets, anchoring, centering, columns, no wrapping, clipping
+- [x] Insets, anchoring, centering, columns, no wrapping, clipping; one line about the place where a shape has no width
 - [x] Text turned with the shape, against it, by itself, or upright; never upside down where PowerPoint does not have it so
 - [x] Text turned by its shape's camera, about the middle of its own lines, WordArt too; or flat in front of it (`a:flatTx`)
 - [x] Vertical text in seven directions; stacked letters with PowerPoint's distances
@@ -94,6 +101,8 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [~] `vertOverflow="ellipsis"`: clipped without the dots
 - [~] `spcFirstLastPara`: only for spacing in points
 - [x] List styles, bullets and numbers that go on or start over
+- [x] The symbol font (`a:sym`) for the characters U+F000 to U+F0FF only
+- [x] Marks at the ends of Hebrew and Arabic runs go along with them, by the run's language
 - [x] Fills of all kinds, outlines and effects on text; gradients begin anew with each line, as in PowerPoint
 - [x] WordArt: all 40 warps, for fonts that come from files. Text along an arch, a circle or a button follows its paragraph's alignment
 - [~] WordArt in a font that is not there as a file is drawn as plain text

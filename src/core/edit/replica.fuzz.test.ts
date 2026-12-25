@@ -18,12 +18,16 @@ function random(seed: number): (below: number) => number {
 }
 
 type Dice = (below: number) => number;
-const table = (dice: Dice) => ({ type: 'table', block: true as const, cells: [{ content: richText('cell') }, { content: richText(`c${dice(9)}`) }] });
+const table = (dice: Dice) =>
+  ({ type: 'table', block: true as const, cells: [{ content: richText('cell') }, { content: richText(`c${dice(9)}`) }] });
 interface Item { readonly id: string; readonly name: string; readonly items?: readonly unknown[] }
 const start = {
   props: { name: 'x' } as Record<string, unknown>,
   list: [{ id: 'a', name: 'a', items: [1, 2] }, { id: 'b', name: 'b', items: [] }, { id: 'c', name: 'c' }, { id: 'd', name: 'd' }] as Item[],
-  body: richText([paragraph([run('Hello '), run('bold', { bold: true })], { align: 'center' }), table(() => 1) as never, paragraph('second'), paragraph('')]),
+  body: richText([
+    paragraph([run('Hello '), run('bold', { bold: true })], { align: 'center' }), table(() => 1) as never,
+    paragraph('second'), paragraph(''),
+  ]),
 };
 
 // Every list and every text there is now.
@@ -31,7 +35,9 @@ function* places(value: unknown, path: Path = []): Generator<{ path: Path; value
   if (Array.isArray(value) || isRichText(value)) yield { path, value };
   if (isRichText(value)) for (const { offset, embed } of embeds(value)) yield* places(embed, [...path, offset]);
   else if (Array.isArray(value)) for (const [i, item] of value.entries()) yield* places(item, [...path, i]);
-  else if (typeof value === 'object' && value !== null) for (const key in value) yield* places((value as Record<string, unknown>)[key], [...path, key]);
+  else if (typeof value === 'object' && value !== null) {
+    for (const key in value) yield* places((value as Record<string, unknown>)[key], [...path, key]);
+  }
 }
 
 function randomOp(document: unknown, dice: Dice): Op {
@@ -51,7 +57,10 @@ function randomOp(document: unknown, dice: Dice): Op {
       else if (kind === 3 && all.length < 40) delta.push({ insert: dice(2) ? table(dice) : ({ type: 'image' } as never) });
       else if (count > 0 && kind === 4) (delta.push({ delete: count }), (at += count));
       else if (count > 0) {
-        delta.push({ retain: count, props: dice(2) ? { bold: dice(2) ? true : null } : { size: dice(3) }, ...(dice(2) && { paragraph: { align: 'end', indentStart: dice(2) ? null : 5 } }) });
+        delta.push({
+          retain: count, props: dice(2) ? { bold: dice(2) ? true : null } : { size: dice(3) },
+          ...(dice(2) && { paragraph: { align: 'end', indentStart: dice(2) ? null : 5 } }),
+        });
         at += count;
       }
     }
@@ -64,9 +73,22 @@ function randomOp(document: unknown, dice: Dice): Op {
   }
   const at = dice(list.length + 1), remove = dice(Math.min(3, list.length - at + 1));
   const target = list[at];
-  if (dice(4) === 0 && typeof target === 'object' && target !== null && !('items' in target)) return { path: [...path, at, 'items'], at: 0, remove: 0, insert: [dice(9)] };
-  if (dice(2) && typeof target === 'object' && target !== null) return { path: [...path, at, ['name', 'extra', 'items'][dice(3)]!], set: [undefined, dice(5), [dice(5), { name: 'n' }], { deep: { items: [1] } }][dice(4)] };
-  return { path, at, remove, insert: Array.from({ length: dice(3) }, () => (path.at(-1) === 'cells' ? { content: richText('new') } : { id: `${dice(1e9)}`, name: `i${dice(99)}`, items: [dice(9)] })) };
+  if (dice(4) === 0 && typeof target === 'object' && target !== null && !('items' in target)) {
+    return { path: [...path, at, 'items'], at: 0, remove: 0, insert: [dice(9)] };
+  }
+  if (dice(2) && typeof target === 'object' && target !== null) {
+    return {
+      path: [...path, at, ['name', 'extra', 'items'][dice(3)]!],
+      set: [undefined, dice(5), [dice(5), { name: 'n' }], { deep: { items: [1] } }][dice(4)],
+    };
+  }
+  return {
+    path, at, remove,
+    insert: Array.from(
+      { length: dice(3) },
+      () => (path.at(-1) === 'cells' ? { content: richText('new') } : { id: `${dice(1e9)}`, name: `i${dice(99)}`, items: [dice(9)] }),
+    ),
+  };
 }
 
 // Who brought in and took out which items of the list, to know which have to be there.
@@ -90,7 +112,12 @@ test(`${RUNS} random sessions converge`, () => {
         expect(me.document, `${label}, step ${step}: ${JSON.stringify(op)}`).toEqual(expected);
         expect(new Set(idsOf(me.document.list)).size, `${label}, step ${step}: nothing twice`).toBe(me.document.list.length);
         if (change.ops.length) mine.set(change.seq, false);
-        if ('at' in op && op.path.join() === 'list') deeds.push({ by: who, seq: change.seq, brought: idsOf(op.insert), taken: idsOf((get(before, op.path) as unknown[]).slice(op.at, op.at + op.remove)) });
+        if ('at' in op && op.path.join() === 'list') {
+          deeds.push({
+            by: who, seq: change.seq, brought: idsOf(op.insert),
+            taken: idsOf((get(before, op.path) as unknown[]).slice(op.at, op.at + op.remove)),
+          });
+        }
       } else if (action < 8 && mine.size) {
         const seq = [...mine.keys()][dice(mine.size)]!, off = !mine.get(seq);
         me.toggle([seq], off);

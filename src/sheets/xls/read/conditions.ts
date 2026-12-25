@@ -4,12 +4,12 @@
 import type { CellFormat, ConditionalFormat, ConditionalRule, Threshold, Validation } from '../../model.ts';
 import { constantText } from '../../formula/print.ts';
 import { bounds, parseRanges } from '../../refs.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import type { Cell, Links } from '../../biff/formula/read.ts';
 import { AVERAGES, COMPARISONS, ICON_SETS, PERIODS, TEXT_RULES, THRESHOLDS, VALIDATION_ERRORS, VALIDATION_OPERATORS, VALIDATION_TYPES, IME_MODES } from '../../biff/rules.ts';
 import { readDifferential, readSized } from '../differential.ts';
 import { readLongColor } from '../look.ts';
-import { RECORD } from '../records.ts';
+import { RECORD } from '../../../core/ole/biff/records.ts';
 import type { Context, Handlers } from './context.ts';
 import type { LinkReader } from './links.ts';
 import { readRanges, type SheetDraft } from './view.ts';

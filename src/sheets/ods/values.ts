@@ -60,7 +60,7 @@ export function readValue(attributes: Attributes, text: () => string, date1904: 
       // Older versions wrote errors as 0
       const error = value === 0 || value === undefined ? attributes['table:formula'] && errorOf(text()) : undefined;
       if (error) return { value: error };
-      return value === undefined ? undefined : { value, kind };
+      return value === undefined ? undefined : { value: value || 0, kind }; // -0 is no other number
     }
     case 'date': {
       const value = dateNumber(attributes['office:date-value'], date1904);

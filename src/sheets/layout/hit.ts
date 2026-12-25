@@ -82,7 +82,9 @@ function inPane(
 
   const drawings = sheet.drawings ?? [], drawn = drawingEnvironment(workbook, environment);
   for (const item of drawings.toReversed()) {
-    const frame = frameOfDrawing(item, geometry), hits = hitTest([{ ...item.drawing, frame }], sx, sy, drawn, near);
+    const frame = frameOfDrawing(item, geometry);
+    if (item.control && holds(frame, sx, sy)) return { type: 'drawing', item, hits: [{ drawing: item.drawing, frame, on: 'fill' }] };
+    const hits = hitTest([{ ...item.drawing, frame }], sx, sy, drawn, near);
     if (hits.length) return { type: 'drawing', item, hits: hits.map((hit, i) => (i ? hit : { ...hit, drawing: item.drawing })) };
   }
   if (single.some(({ rect }) => holds(rect, x, y, tolerance / 2) && !holds(rect, x, y, -tolerance / 2))) return { type: 'selectionEdge' };

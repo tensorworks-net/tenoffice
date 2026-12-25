@@ -23,7 +23,6 @@ export interface Fib {
   readonly isWord97: boolean;
   readonly isWord2: boolean;
   readonly language: number;
-  readonly isTemplate: boolean;
   readonly isComplex: boolean;             // Word 6: saved quickly, so that the text is in pieces
   readonly table: '0Table' | '1Table';
   readonly isWide: boolean;                // Word 95 in East Asia: characters of two bytes
@@ -46,7 +45,7 @@ export function readFib(stream: Uint8Array): Fib {
   const language = file.seek(6).u16(), flags = file.seek(10).u16();
   const textStart = file.seek(24).u32(), textEnd = file.u32();
   const common = {
-    isWord97, isWord2: id === WORD_2, language, isTemplate: (flags & 1) !== 0, isComplex: (flags & 4) !== 0,
+    isWord97, isWord2: id === WORD_2, language, isComplex: (flags & 4) !== 0,
     table: flags & 0x200 ? '1Table' : '0Table', isWide: (flags & 0x1000) !== 0, textStart, textEnd,
   } as const;
   const parts = new Map<Part, readonly [number, number]>();

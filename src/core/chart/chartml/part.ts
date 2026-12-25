@@ -3,6 +3,8 @@ import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type Wri
 import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Chart, ExtendedPlotType, PlotType } from '../model.ts';
+import { updateWorkbook } from '../workbook.ts';
+import { WORKBOOK_TYPE } from '../workbook-cells.ts';
 import { isYes } from './codec.ts';
 import { readChartSpace, writeChartSpace } from './chart.ts';
 import { readExtendedChart, writeExtendedChart } from './extended.ts';
@@ -63,18 +65,27 @@ export function readChart(part: string, from: ReadContext): Chart | undefined {
 
 // Adds the chart to the package, in a directory such as '/xl/charts', and gives the id of the relationship to it from
 // the context's part.
-export function writeChart(chart: Chart, directory: string, from: WriteContext): string {
-  const kind = isExtended(chart) ? EXTENDED : CHART;
-  const free = (name: string, place = directory): string => {
+export function writeChart(given: Chart, directory: string, from: WriteContext): string {
+  const kind = isExtended(given) ? EXTENDED : CHART;
+  const free = (name: string, place = directory, ending = 'xml'): string => {
     let i = 1;
-    while (from.package.has(`${place}/${name}${i}.xml`)) i++;
-    return `${place}/${name}${i}.xml`;
+    while (from.package.has(`${place}/${name}${i}.${ending}`)) i++;
+    return `${place}/${name}${i}.${ending}`;
   };
   const beside = (name: string): string => directory.replace(/[^/]*$/, name);
   const part = free(kind.name);
   const context = forPart(from, part);
   from.package.set(part, kind.content, ''); // takes the name: the chart's own parts are written first
-  const workbook = writeWorkbook(chart, context, kind === EXTENDED ? 'cx' : 'c');
+  // Of a chart whose values were edited, the cells in its workbook are written anew.
+  const old = given.workbook?.edited && given.workbook.media !== undefined ? from.media.get(given.workbook.media) : undefined;
+  const edited = given.workbook?.edited ? updateWorkbook(given, old?.data) : undefined, chart = edited?.chart ?? given;
+  let cells: string | undefined;
+  if (edited) {
+    const type = !edited.isNew && old ? old.type : WORKBOOK_TYPE, file = free('Microsoft_Excel_Sheet', beside('embeddings'), type === WORKBOOK_TYPE ? 'xlsx' : 'xlsm');
+    from.package.set(file, type, edited.data);
+    cells = from.package.relate(part, 'package', file);
+  }
+  const workbook = writeWorkbook(chart, context, kind === EXTENDED ? 'cx' : 'c', cells);
   if (kind === EXTENDED) from.package.set(part, kind.content, writeExtendedChart(chart, context, workbook));
   else {
     const shapes = chart.shapes?.length ? free('drawing', beside('drawings')) : undefined;
@@ -94,8 +105,8 @@ export function writeChart(chart: Chart, directory: string, from: WriteContext):
   return from.package.relate(from.source, kind.type, part, kind.uri ? { uri: kind.uri } : {});
 }
 
-function writeWorkbook({ workbook }: Chart, context: WriteContext, prefix: 'c' | 'cx'): XmlElement | undefined {
-  const id = relateMedia(workbook?.media, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
+function writeWorkbook({ workbook }: Chart, context: WriteContext, prefix: 'c' | 'cx', cells: string | undefined): XmlElement | undefined {
+  const id = cells ?? relateMedia(workbook?.media, context, 'package') ?? relateUrl(workbook?.url, context, 'oleObject');
   if (id === undefined) return undefined;
   const autoUpdate = workbook?.autoUpdate ?? false;
   return prefix === 'c' ? xml('c:externalData', { 'r:id': id }, xml('c:autoUpdate', { val: autoUpdate })) : xml('cx:externalData', { 'r:id': id, 'cx:autoUpdate': autoUpdate });

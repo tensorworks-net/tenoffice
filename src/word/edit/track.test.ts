@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll, get } from '../../core/document/op.ts';
 import { select, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, run, type Paragraph } from '../../core/text/text.ts';
+import { embedded, paragraph, run, type Embed, type Paragraph } from '../../core/text/text.ts';
 import { sectionOf, type Table, type WordDocument } from '../model.ts';
 import { validate } from './check.ts';
 import { insertControl } from './controls.ts';
@@ -107,6 +107,13 @@ test('a merged cell that is no longer below its beginning begins there', () => {
 test('markers between paragraphs go where they are meant, beside what stays', () => {
   const start = document('a\nb'), selection = select(['body'], 0, 4), edit = insertControl(start, selection, { kind: 'richText' }), { document: after } = track(start, selection, edit);
   expect(shown(after)).toBe(shown(applyAll(start, edit.ops)));
+});
+
+test('of a control of which only one end has been accepted, both stay', () => {
+  const start = document([paragraph([run('a'), embedded({ type: 'controlStart', kind: 'text' } as Embed, { inserted: ann }), run('b', { inserted: ann }), embedded({ type: 'controlEnd' }), run('c')])]);
+  const after = track(start, select(['body'], 1, 4), deleteSelection(start, select(['body'], 1, 4))).document;
+  expect([shown(after), validate(after)]).toEqual(['a<controlStart><controlEnd>c', []]);
+  expect(shown(applyAll(after, acceptRevisions(after, select(['body'], 0, 0)).ops))).toBe('ac');
 });
 
 test('cells that are merged are not recorded', () => {

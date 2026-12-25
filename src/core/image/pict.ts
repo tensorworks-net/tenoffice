@@ -3,12 +3,14 @@
 import type { Rgba } from '../color.ts';
 import { BLACK, WHITE } from '../color.ts';
 import type { Fonts } from '../fonts/fonts.ts';
+import { isSymbolFont } from '../fonts/symbols.ts';
 import { decodeText } from '../package/codepage.ts';
 import { rectPath, solid, type Matrix, type Paint, type PathCommand, type PathData, type Stroke } from '../paint/scene.ts';
 import { arcPath, ellipseIn, ellipsePath, roundRectPath } from './arcs.ts';
+import { decodeBytes, SYMBOL } from './charsets.ts';
 import { EVERYTHING, transformPath, type Clip } from './clip.ts';
 import { brushPaint } from './gdi-tools.ts';
-import { placeText } from './metafile-text.ts';
+import { placeText, shownText } from './metafile-text.ts';
 import { readPictHeader } from './pict-header.ts';
 import { box, color, readBits, readPixelPattern, type Box, type Pattern } from './pict-pixels.ts';
 import { quickTime } from './pict-quicktime.ts';
@@ -101,7 +103,10 @@ interface Shape {
 type Kind = (player: Player, reader: Reader) => Shape;
 
 const boxPath = ([left, top, right, bottom]: Box): PathData => rectPath({ x: left, y: top, width: right - left, height: bottom - top });
-const within = ({ pen }: Player, [left, top, right, bottom]: Box): Box => [left + pen[0] / 2, top + pen[1] / 2, Math.max(left + pen[0] / 2, right - pen[0] / 2), Math.max(top + pen[1] / 2, bottom - pen[1] / 2)];
+const within = ({ pen: [width, height] }: Player, [left, top, right, bottom]: Box): Box => {
+  const x = left + width / 2, y = top + height / 2;
+  return [x, y, Math.max(x, right - width / 2), Math.max(y, bottom - height / 2)];
+};
 const from = (make: (at: Box, player: Player) => PathData): Kind => (player, reader) => {
   const at = box(reader);
   return { path: make(at, player), inner: make(within(player, at), player) };
@@ -153,7 +158,8 @@ function draw(player: Player, verb: number, { path, inner, open }: Shape): void 
   player.recorder.spendPath(path.length);  // it may be the last one again
   if (verb === FRAME) line(player, inner ?? path);
   else {
-    const fill = verb === INVERT ? solid(BLACK) : paintOf(player, verb === ERASE ? player.backPattern : verb === FILL ? player.fillPattern : player.penPattern, verb === ERASE || verb === FILL ? 8 : player.penMode);
+    const { backPattern, fillPattern, penPattern, penMode } = player, COPIED = 8;
+    const fill = verb === INVERT ? solid(BLACK) : verb === ERASE ? paintOf(player, backPattern, COPIED) : verb === FILL ? paintOf(player, fillPattern, COPIED) : paintOf(player, penPattern, penMode);
     const closed: PathData = open && path.length ? [...path, ['Z']] : path;
     if (fill) player.recorder.add({ type: 'path', path: transformPath(closed, player.matrix), fill, rule: 'evenodd' }, player.clip);
   }
@@ -192,14 +198,19 @@ function line(player: Player, path: PathData): void {
 
 function lineTo(player: Player, x: number, y: number): void {
   const [left, top] = player.position, [right, down] = [player.pen[0] / 2, player.pen[1] / 2];
-  line(player, [['M', left + right, top + down], ['L', x + right, y + down]]);
   player.position = [x, y];
+  if (x !== left || y !== top) return line(player, [['M', left + right, top + down], ['L', x + right, y + down]]);
+  // A line to where it starts is the pen itself. Many pictures are made of such dots.
+  const { recorder, matrix, clip, pen, penPattern, penMode } = player, fill = paintOf(player, penPattern, penMode);
+  if (fill) recorder.add({ type: 'path', path: transformPath(boxPath([x, y, x + pen[0], y + pen[1]]), matrix), fill }, clip);
 }
 
 // Patterns are black where the bits are 1, which stands for the foreground.
 function paintOf({ foreground, background, recorder }: Player, pattern: Pattern, mode: number): Paint | undefined {
   if (Array.isArray(pattern)) return solid(pattern as unknown as Rgba);
-  if (!(pattern instanceof Uint8Array)) return brushPaint({ type: 'brush', pattern: pattern as Raster, width: (pattern as Raster).width, height: (pattern as Raster).height }, undefined, [0, 0], (picture) => recorder.keep(picture));
+  const tiles = (tile: Raster): Paint | undefined =>
+    brushPaint({ type: 'brush', pattern: tile, width: tile.width, height: tile.height }, undefined, [0, 0], (picture) => recorder.keep(picture));
+  if (!(pattern instanceof Uint8Array)) return tiles(pattern as Raster);
   const over = (mode & 3) !== COPY, inverted = (mode & 4) !== 0, bits = inverted ? pattern.map((byte) => ~byte) : pattern;
   if (bits.every((byte) => byte === 255)) return solid(foreground);
   if (bits.every((byte) => byte === 0)) return over ? undefined : solid(background);
@@ -208,7 +219,7 @@ function paintOf({ foreground, background, recorder }: Player, pattern: Pattern,
     const set = (bits[i >> 3]! >> (7 - (i & 7))) & 1, [red, green, blue] = set ? foreground : background;
     tile.data.set([red, green, blue, set || !over ? 255 : 0], i * 4);
   }
-  return brushPaint({ type: 'brush', pattern: tile, width: 8, height: 8 }, undefined, [0, 0], (picture) => recorder.keep(picture));
+  return tiles(tile);
 }
 
 // ---- pictures ----
@@ -230,12 +241,14 @@ const bits = (packed: boolean, direct: boolean, withRegion: boolean): Play => (p
 
 function text(player: Player, reader: Reader, x: number, y: number): void {
   const { fonts, matrix, clip, recorder, face, size, foreground, spacing, wordSpacing, movie } = player;
-  const shown = decodeText(reader.bytes(reader.u8()), MAC_ROMAN);
+  const bytes = reader.bytes(reader.u8()), family = player.families[player.font] ?? 'Geneva';
   player.textAt = [x, y];
-  if (movie || !shown) return;
-  const font = { family: player.families[player.font] ?? 'Geneva', size: size || 12, bold: (face & BOLD) !== 0, italic: (face & ITALIC) !== 0 };
+  if (movie || !bytes.length) return;
+  const shown = isSymbolFont(family) ? decodeBytes(bytes, SYMBOL).text : decodeText(bytes, MAC_ROMAN);
+  const font = { family, size: size || 12, bold: (face & BOLD) !== 0, italic: (face & ITALIC) !== 0 };
   const spaces = shown.split(' ').length - 1, extra = spacing + (wordSpacing * spaces) / shown.length;
-  for (const item of placeText(fonts, { text: shown, font, fill: solid(foreground), underline: (face & UNDERLINE) !== 0, ...(extra && { spacing: extra }) }, matrix, x, y)) recorder.add(item, clip);
+  const line = shownText(fonts, { text: shown, font, fill: solid(foreground), underline: (face & UNDERLINE) !== 0, ...(extra && { spacing: extra }) });
+  for (const item of placeText(fonts, line, matrix, x, y)) recorder.add(item, clip);
 }
 
 // ---- the instructions ----

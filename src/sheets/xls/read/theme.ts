@@ -4,7 +4,7 @@ import { readTheme } from '../../../core/drawing/ooxml/theme.ts';
 import { OFFICE_THEME } from '../../../core/drawing/office-theme.ts';
 import type { Theme } from '../../../core/drawing/theme.ts';
 import { Package } from '../../../core/package/opc.ts';
-import type { Reader } from '../../biff/bytes.ts';
+import type { Reader } from '../../../core/ole/biff/bytes.ts';
 
 export const THEME_OF_2007: Theme = {
   ...OFFICE_THEME,

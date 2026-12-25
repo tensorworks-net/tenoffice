@@ -23,7 +23,9 @@ export function readSheetDrawing(element: XmlElement, input: OdfInput, places: P
   const from = places.point(places.left(cell.column) + x, places.top(cell.row) + y), end = parseAddress(attributes['table:end-cell-address']), to = end && parseCell(end.cells.replaceAll('$', ''));
   // A box that is turned has no end that a cell could be named for
   if (!to || rotation) return { anchor: { from, width, height }, ...own };
-  return { anchor: { from, to: { cell: cellName(to.row, to.column), dx: round(length(attributes['table:end-x']) ?? 0, 2), dy: round(length(attributes['table:end-y']) ?? 0, 2) } }, ...own };
+  // The cell where it ends counts, whatever size is said beside it
+  const anchor: SheetAnchor = { from, to: { cell: cellName(to.row, to.column), dx: round(length(attributes['table:end-x']) ?? 0, 2), dy: round(length(attributes['table:end-y']) ?? 0, 2) } }, box = places.box(anchor);
+  return { anchor, ...own, ...(own.drawing.frame && box.width && box.height && { drawing: { ...own.drawing, frame: { ...own.drawing.frame, width: round(box.width), height: round(box.height) } } as Drawing }) };
 }
 
 export const isDrawing = ({ name }: XmlElement): boolean => DRAWINGS.has(name);

@@ -1,9 +1,10 @@
 // The numbers of a chart as they are drawn: where each point goes, what it stands on, what stands for missing ones.
 import type { Axis, Chart, ChartData, DataValue, Plot, PlotType, Series } from '../model.ts';
+import { isDay } from '../scale.ts';
 import { isNewer, newerView } from './newer.ts';
 import { GENERAL, isDate, numberText } from './number.ts';
 import type { ChartEnvironment } from './environment.ts';
-import type { Box } from './statistics.ts';
+import { asNumber, type Box } from './statistics.ts';
 
 export interface PointView {
   readonly index: number;                  // in the series
@@ -47,8 +48,6 @@ export const isPercent = ({ type, grouping }: Plot): boolean => (type === 'bar' 
 const FLOATING: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'funnel', 'boxWhisker']);
 export const isFloating = (plot: Plot): boolean => isStackedPlot(plot) || FLOATING.has(plot.type);
 
-const asNumber = (value: DataValue | undefined): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-
 export function plotViews(chart: Chart): PlotView[] {
   const find = (id: string | undefined): Axis | undefined => chart.axes.find((one) => one.id === id);
   // Without second axes of their own, plots that ask for them use the first ones.
@@ -69,11 +68,11 @@ export function plotViews(chart: Chart): PlotView[] {
   });
 }
 
-// Those of the first series that has any. Dates are used as such only where they are all numbers.
+// Those of the first series that has any. Dates are used as such only where all are days of the calendar.
 function categoriesOf(series: readonly Series[], axis: Axis | undefined): Categories {
   const data = series.find(({ categories }) => categories?.values.length)?.categories;
   const count = Math.max(0, ...series.map(({ values, categories }) => Math.max(values?.values.length ?? 0, categories?.values.length ?? 0)));
-  const dates = axis?.type === 'date' && data?.values.some((value) => typeof value === 'number') && data.values.every((value) => typeof value !== 'string')
+  const dates = axis?.type === 'date' && data?.values.some((value) => typeof value === 'number') && data.values.every((value) => typeof value !== 'string' && isDay(asNumber(value)))
     ? Array.from({ length: count }, (_, i) => asNumber(data.values[i])) : undefined;
   return { count, ...(data && { data }), ...(dates && { dates }) };
 }

@@ -67,7 +67,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] What a rule must know about its range is found once and kept while its values stay
 - [~] Weeks begin on Sunday, whatever the locale
 
-## In and over cells (`marks.ts`, `extras.ts`, `sparklines.ts`, `notes.ts`, `overlay.ts`, `drawings.ts`)
+## In and over cells (`marks.ts`, `extras.ts`, `sparklines.ts`, `notes.ts`, `overlay.ts`, `drawings.ts`, `controls.ts`)
 
 - [x] Sparklines: line, column, win/loss; markers, axis, colors, limits of their own or of the group, gaps, dates, hidden cells
 - [~] Columns along an axis of dates are drawn with equal steps; lines are not
@@ -79,6 +79,12 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Pictures, shapes, charts and groups by all three kinds of anchors, turned ones; painted once while nothing about them changes
 - [x] Charts with the values that are in the cells now, without hidden rows; names, several ranges, titles and labels out of cells
 - [~] Charts of other workbooks and of formulas that are not plain ranges keep the values of the file
+- [x] Shapes that show the text of a cell: what it is now, as it is formatted there
+- [x] Form controls (`controls.ts`) of all eleven kinds: state, what is written on them, their fill, the entries of lists out of cells; a
+  linked cell goes before the state in the file. In today's flat looks, whatever `noThreeD` says
+- [~] An option button shows the state in the file, not what its linked cell says. Controls in groups are not painted: the model has no
+  settings for them
+- [ ] ActiveX controls: nothing is painted, as the readers do not give them to the model
 - [ ] Slicers and timelines: nothing is painted. The model keeps their XML
 
 ## In a window (`panes.ts`, `tiles.ts`, `headings.ts`, `hit.ts`, `navigate.ts`, `tooltips.ts`)

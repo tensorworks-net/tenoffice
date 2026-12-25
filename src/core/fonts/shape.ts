@@ -65,6 +65,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
   const { substitution, positioning } = font, tag = languageTag(language);
   if (substitution) {
     const { table, applier } = substitution, found = table.featuresFor(script.tags, tag);
+    applier.start(glyphs);
     const stage = (names: readonly string[], required = false): void =>
       applyStage(found, names, required, (index, feature) => applier.apply(index, glyphs, feature));
     if (script.rules === 'arabic') {
@@ -106,6 +107,7 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
     const { table, applier } = positioning, found = table.featuresFor(script.tags, tag);
     kerned ||= found.features.has('kern');
     applier.rtl = rtl;
+    applier.start(glyphs);
     applyStage(found, wanted(POSITIONS), true, (index) => applier.apply(index, glyphs));
   }
   const pairs = kerned ? undefined : font.kerning();

@@ -20,12 +20,12 @@ interface Kind {
   readonly gap?: number;                   // and between their bars
 }
 
-// ---- looks ----
+// ---- looks ---- (also of what is added to a chart later)
 
-const text = (part: number): Color => ({ theme: 'tx1', changes: [['lumMod', part], ['lumOff', 1 - part]] });
-const solid = (color: Color) => ({ type: 'solid', color }) as const;
-const WHITE = solid({ theme: 'bg1' }), NO_LINE: Line = { fill: { type: 'none' } }, FAINT: ShapeLook = { line: { width: 0.75, cap: 'flat', join: 'round', fill: solid(text(0.15)) } };
-const SMALL: CharacterProps = { size: 9, bold: false, color: text(0.65) }, TITLE: CharacterProps = { size: 14, bold: false, color: text(0.65) };
+export const gray = (part: number): Color => ({ theme: 'tx1', changes: [['lumMod', part], ['lumOff', 1 - part]] });
+export const solid = (color: Color) => ({ type: 'solid', color }) as const;
+export const WHITE = solid({ theme: 'bg1' }), NO_LINE: Line = { fill: { type: 'none' } }, FAINT: ShapeLook = { line: { width: 0.75, cap: 'flat', join: 'round', fill: solid(gray(0.15)) } };
+export const SMALL: CharacterProps = { size: 9, bold: false, color: gray(0.65) }, TITLE: CharacterProps = { size: 14, bold: false, color: gray(0.65) };
 
 // The accents, then the same darker, lighter and so on.
 const ROUNDS: readonly NonNullable<Color['changes']>[] = [[], [['lumMod', 0.6]], [['lumMod', 0.8], ['lumOff', 0.2]], [['lumMod', 0.8]], [['lumMod', 0.6], ['lumOff', 0.4]], [['lumMod', 0.5]]];
@@ -34,7 +34,7 @@ export function seriesColor(index: number): Color {
   return changes.length ? { theme, changes } : { theme };
 }
 
-const lineOf = (color: Color, width = 2.25): Line => ({ width, cap: 'round', join: 'round', fill: solid(color) });
+export const lineOf = (color: Color, width = 2.25): Line => ({ width, cap: 'round', join: 'round', fill: solid(color) });
 const dot = (color: Color): Series['marker'] => ({ symbol: 'circle', size: 5, fill: solid(color), line: { width: 0.75, fill: solid(color) } });
 
 const filled: Kind['look'] = (color) => ({ fill: solid(color), line: NO_LINE });
@@ -51,9 +51,9 @@ const unseen: Kind['look'] = (color, index, count) => ({
 // ---- kinds ----
 
 const RIGHT: View3D = { rotationX: 15, rotationY: 20, rightAngles: true }, FREE: View3D = { rotationX: 15, rotationY: 20, perspective: 30 }, ABOVE: View3D = { rotationX: 90, rotationY: 0, perspective: 0 };
-const HIGH_LOW: ShapeLook = { line: { width: 0.75, cap: 'flat', join: 'round', fill: solid(text(0.75)) } };
+const HIGH_LOW: ShapeLook = { line: { width: 0.75, cap: 'flat', join: 'round', fill: solid(gray(0.75)) } };
 const UP_DOWN: Plot['upDownBars'] = {
-  gapWidth: 150, up: { fill: WHITE, line: { width: 0.75, fill: solid(text(0.65)) } }, down: { fill: solid(text(0.65)), line: { width: 0.75, fill: solid(text(0.65)) } },
+  gapWidth: 150, up: { fill: WHITE, line: { width: 0.75, fill: solid(gray(0.65)) } }, down: { fill: solid(gray(0.65)), line: { width: 0.75, fill: solid(gray(0.65)) } },
 };
 
 const bars = (horizontal: boolean, grouping: NonNullable<Plot['grouping']>): Kind => {
@@ -66,7 +66,7 @@ const lines = (grouping: NonNullable<Plot['grouping']>, look: Kind['look']): Kin
 const areas = (grouping: NonNullable<Plot['grouping']>, threeD = false): Kind =>
   ({ plot: { type: 'area', grouping, ...(threeD && { threeD }) }, look: filled, ...(threeD && { view: grouping === 'standard' ? FREE : RIGHT, ...(grouping === 'standard' && { axes: 'depth' }) }) });
 const pie = (plot: Partial<PlotShape>, view?: View3D): Kind => ({ plot: { type: 'pie', varyColors: true, ...plot }, axes: 'none', ...(view && { view }) });
-const apart = (second: 'pie' | 'bar'): Kind => pie({ type: 'ofPie', second, gapWidth: 100, secondSize: 75, seriesLines: { line: { width: 0.75, fill: solid(text(0.35)) } } });
+const apart = (second: 'pie' | 'bar'): Kind => pie({ type: 'ofPie', second, gapWidth: 100, secondSize: 75, seriesLines: { line: { width: 0.75, fill: solid(gray(0.35)) } } });
 const scatter = (look: Kind['look']): Kind => ({ plot: { type: 'scatter', scatterStyle: 'lineMarker' }, axes: 'xy', look });
 const bubble = (bubble3D: boolean): Kind => ({ plot: { type: 'bubble', bubbleScale: 100, ...(bubble3D && { bubble3D }) }, axes: 'xy', look: (...of) => ({ ...bubbles(...of), ...(bubble3D && { bubble3D }) }) });
 const stock = (open: boolean, volume = false): Kind => ({

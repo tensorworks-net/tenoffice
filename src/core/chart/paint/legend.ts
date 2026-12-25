@@ -5,7 +5,7 @@ import { rectPath, type Item, type Rect, type Scene } from '../../paint/scene.ts
 import type { Legend, PlotType } from '../model.ts';
 import { categoryText, isStackedPlot, nameOf, type PlotView, type SeriesView } from './data.ts';
 import { largest } from '../scale.ts';
-import type { ChartElement } from './elements.ts';
+import { placeInOrder, type ChartElement } from './elements.ts';
 import { combine, draw, segment, tagged, together, type Kit } from './look.ts';
 import { topLooks } from './hierarchy.ts';
 import { stepOf, STEP_COLORS, STEPS } from './newer.ts';
@@ -22,9 +22,7 @@ export interface LegendEntryView {
   readonly plot?: string;                  // that it lists something of; none for trendlines
 }
 
-// In which plots are drawn and listed: what covers most is behind.
-const ORDER: Readonly<Partial<Record<PlotType, number>>> = { area: 0, surface: 0, bar: 1, histogram: 1, waterfall: 1, line: 2, stock: 2, paretoLine: 2, scatter: 3, bubble: 3 };
-export const inOrder = (plots: readonly PlotView[]): PlotView[] => plots.toSorted((a, b) => (ORDER[a.plot.type] ?? 1) - (ORDER[b.plot.type] ?? 1));
+export const inOrder = (plots: readonly PlotView[]): PlotView[] => plots.toSorted((a, b) => placeInOrder(a.plot.type) - placeInOrder(b.plot.type));
 
 const LINES: ReadonlySet<PlotType> = new Set<PlotType>(['line', 'scatter', 'radar', 'stock', 'paretoLine']);
 

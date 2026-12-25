@@ -8,7 +8,7 @@ import { encodeName, toLength, writeComplexColor } from '../../core/odf/values.t
 import { SIDES } from '../../core/odf/borders.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { NORMAL, resolveFormat, styleFormat } from '../format.ts';
+import { NORMAL, styleFormat } from '../format.ts';
 import type { CellAlign, CellBorder, CellFill, CellFont, CellFormat, Workbook } from '../model.ts';
 import { DEFAULT, HORIZONTAL, indentStep, LINES, READING, VERTICAL } from './formats.ts';
 
@@ -57,15 +57,15 @@ export class FormatWriter {
   }
 
   // What is said of characters.
-  text = (props: CharacterProps | undefined): XmlElement | undefined => writeCharacter(props, { font: (name) => this.#out.font(name), rgb: this.#rgb });
+  text = (props: CharacterProps | CellFont | undefined): XmlElement | undefined => writeCharacter(props?.outline === false ? { ...props, outline: { fill: { type: 'none' } } } as CharacterProps : props as CharacterProps, { font: (name) => this.#out.font(name), rgb: this.#rgb });
 
   // The common styles, when all others are known.
   common(): XmlElement[] {
-    const { styles } = this.#workbook, normal = styleFormat(styles), usual = this.text({ ...(normal.font && { font: normal.font.font, size: normal.font.size }) } as CharacterProps);
+    const { styles } = this.#workbook, normal = styleFormat(styles), usual = this.text({ ...(normal.font?.font && { font: normal.font.font }), ...(normal.font?.size && { size: normal.font.size }) });
     const named = Object.keys(styles).filter((name) => name !== NORMAL).map((name) => {
-      const format = styleFormat(styles, name), encoded = encodeName(name);
+      const format = styleFormat(styles, name), encoded = encodeName(name), isBased = Object.keys(normal).every((key) => saysAllOf(normal[key as 'font'], format[key as 'font']));
       return xml('style:style', {
-        'style:name': encoded === DEFAULT ? 'Default_20_1' : encoded, 'style:display-name': encoded === name ? undefined : name, 'style:family': FAMILY, 'style:parent-style-name': DEFAULT, 'style:data-style-name': this.#code(format.number, this.#common),
+        'style:name': encoded === DEFAULT ? 'Default_20_1' : encoded, 'style:display-name': encoded === name ? undefined : name, 'style:family': FAMILY, 'style:parent-style-name': isBased ? DEFAULT : undefined, 'style:data-style-name': this.#code(format.number, this.#common),
       }, this.#properties(format));
     });
     const first = xml('style:style', { 'style:name': DEFAULT, 'style:family': FAMILY, 'style:data-style-name': this.#code(normal.number, this.#common) }, this.#properties(normal));
@@ -99,7 +99,7 @@ export class FormatWriter {
     if (align) this.#align(align, cell, paragraph);
     const properties = (name: string, attributes: Record<string, string | undefined>, children: readonly (XmlElement | undefined)[] = []): XmlElement[] =>
       (Object.values(attributes).some((value) => value !== undefined) ? [xml(name, attributes, children)] : []);
-    const text = font && this.text(font as CharacterProps);
+    const text = font && this.text(font);
     return [...properties('style:table-cell-properties', cell, themed), ...properties('style:paragraph-properties', paragraph), ...(text ? [text] : [])];
   }
 
@@ -140,5 +140,5 @@ export class FormatWriter {
   }
 }
 
-// What a cell without a format of its own looks like.
-export const fontOf = (workbook: Pick<Workbook, 'styles'>, format: CellFormat | undefined): CellFont => resolveFormat(workbook, format).font ?? {};
+// Named styles do not take from each other in the model. One can be based on another here if it says all that the other does.
+const saysAllOf = (base: unknown, own: unknown): boolean => base === undefined || (own !== undefined && (typeof base !== 'object' || base === null || Object.keys(base).every((key) => saysAllOf((base as Record<string, unknown>)[key], (own as Record<string, unknown>)[key]))));

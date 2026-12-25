@@ -99,7 +99,7 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
   }
   // From the inside out: an object in a text stays where it is while what is in it changes, but not the other way around.
   const inside = [...texts.values()].sort((a, b) => b.path.length - a.path.length);
-  return [...first, ...inside.flatMap(({ path, splices }) => edited(path, splices))];
+  return [...first, ...memory.changes, ...inside.flatMap(({ path, splices }) => edited(path, splices))];
 }
 
 const isContents = (instruction: string): boolean => ['TOC', 'INDEX', 'TOA'].includes(parseInstruction(instruction).name);

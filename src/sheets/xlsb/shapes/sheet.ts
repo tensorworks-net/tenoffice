@@ -1,5 +1,5 @@
 // The records of sheets of all kinds, but for their cells: ../cells.ts.
-import { cellName, parseRange } from '../../refs.ts';
+import { cellName, parseCell, parseRange } from '../../refs.ts';
 import { escape, unescape } from '../../xlsx/fields.ts';
 import {
   cell, childText, color, count, custom, f64, flags, getAttribute, guid, header, hex16, i32, iso, NONE, range, ranges, readParsed, readRange, rel, setAttribute, skip, text, u16, u32, u8, word,
@@ -67,6 +67,17 @@ const PAGE: readonly Shape[] = [
 
 // ---- views ----
 
+// The first cell that shows in the lower right pane. Files as XML may leave it out: if rows and columns are frozen, it is
+// the one behind them.
+const PANE_CELL: Field = {
+  ...cell('topLeftCell'),
+  write: (out, from) => {
+    const split = (name: string): number => (/^frozen/.test(getAttribute(from, 'state') ?? '') && Number(getAttribute(from, name))) || 0;
+    const place = parseCell(getAttribute(from, 'topLeftCell') ?? ''), row = place?.row ?? split('ySplit'), column = place?.column ?? split('xSplit');
+    out.u32(row).u32(column);
+  },
+};
+
 const VIEWS: readonly Shape[] = [
   many(133, 134, 'x:sheetViews'),
   many(139, 140, 'x:sheetViews', [], { inside: 'x:chartsheet' }),
@@ -78,7 +89,7 @@ const VIEWS: readonly Shape[] = [
   ]),
   many(141, 142, 'x:sheetView', [flags(2, 'tabSelected'), u32('zoomScale', { usual: 100 }), u32('workbookViewId')], { inside: 'x:chartsheet' }),
   one(151, 'x:pane', [
-    f64('xSplit', { usual: 0 }), f64('ySplit', { usual: 0 }), cell('topLeftCell'), word('u32', 'activePane', PANES, 'topLeft'), flags(1, [2, 'state', ['split', 'frozenSplit', 'frozen']]),
+    f64('xSplit', { usual: 0 }), f64('ySplit', { usual: 0 }), PANE_CELL, word('u32', 'activePane', PANES, 'topLeft'), flags(1, [2, 'state', ['split', 'frozenSplit', 'frozen']]),
   ]),
   one(152, 'x:selection', [word('u32', 'pane', PANES, 'topLeft'), cell('activeCell', 'A1'), u32('activeCellId', { usual: 0 }), ranges()]),
 ];
@@ -116,7 +127,7 @@ const OLE: Field = custom(
     out.u32(getAttribute(from, 'dvAspect') === 'DVASPECT_ICON' ? 4 : 1).u32(link === undefined ? 0 : getAttribute(from, 'oleUpdate') === 'OLEUPDATE_ONCALL' ? 3 : 1);
     out.u32(Number(getAttribute(from, 'shapeId') ?? 0)).u16((link === undefined ? 0 : 1) | (getAttribute(from, 'autoLoad') === '1' ? 2 : 0));
     text('progId').write(out, from, book);
-    if (link !== undefined) writeParsed(out, unescape(link), book);
+    if (link !== undefined) writeParsed(out, unescape(link), book, undefined, 'R');
     else rel().write(out, from, book);
   },
 );

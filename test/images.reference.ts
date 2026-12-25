@@ -1,7 +1,7 @@
 // Collects the pictures inside the corpus's documents that browsers cannot show, once each, and has LibreOffice draw
 // them, for images.corpus.ts to compare with. Goes on where it stopped.
 //
-//   ./dev long node test/images.reference.ts [parts of paths] [--every=N] [--render]
+//   ./dev long node test/images.reference.ts [parts of paths] [--every=N]    with --render, only pictures that are there already
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,7 @@ import { LAB } from '../tools/corpus/source.ts';
 
 const root = join(LAB, 'tmp/images'), corpus = join(LAB, 'corpus');
 const run = promisify(execFile);
+const parts = process.argv.slice(2).filter((argument) => !argument.startsWith('--')), isWanted = (file: string): boolean => !parts.length || parts.some((part) => file.includes(part));
 const read = (path: string) => new Uint8Array(readFileSync(path));
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
@@ -43,8 +44,8 @@ async function* picturesIn(file: string): AsyncGenerator<[name: string, data: Ui
 async function collect(): Promise<void> {
   const seen = new Set(globSync('media/*/*', { cwd: root }).map((file) => /([0-9a-f]{12})\.\w+$/.exec(file)?.[1]));
   const origins = join(root, 'origin.json'), origin: Record<string, string> = existsSync(origins) ? JSON.parse(readFileSync(origins, 'utf8')) : {};
-  const every = Number(process.argv.find((argument) => argument.startsWith('--every='))?.slice(8) ?? 1), parts = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
-  const files = globSync('**/*.{docx,docm,dotx,xlsx,xlsm,pptx,pptm,potx,ppsx,odt,ods,odp,odg,ott,otp,ots,doc,ppt,xls,rtf}', { cwd: corpus }).filter((file) => !parts.length || parts.some((part) => file.includes(part)));
+  const every = Number(process.argv.find((argument) => argument.startsWith('--every='))?.slice(8) ?? 1);
+  const files = globSync('**/*.{docx,docm,dotx,xlsx,xlsm,pptx,pptm,potx,ppsx,odt,ods,odp,odg,ott,otp,ots,doc,ppt,xls,rtf}', { cwd: corpus }).filter(isWanted);
   for (const [i, file] of files.entries()) {
     if (i % every) continue;
     try {
@@ -119,8 +120,9 @@ async function render(files: readonly string[]): Promise<void> {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  if (!process.argv.includes('--render')) await collect();
-  const missing = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp}/*', { cwd: root }).sort().filter((file) => !existsSync(target(file)));
+  const isCollected = process.argv.includes('--render');
+  if (!isCollected) await collect();
+  const missing = globSync('{media,extra}/{emf,wmf,pct,tif,pcx,tga,eps,bmp}/*', { cwd: root }).sort().filter((file) => !existsSync(target(file)) && (!isCollected || isWanted(file)));
   const LOT = 40, lots = Array.from({ length: Math.ceil(missing.length / LOT) }, (_, i) => missing.slice(i * LOT, (i + 1) * LOT));
   console.log(`${missing.length} to render`);
   for (const lot of lots) await render(lot); // one LibreOffice at a time: the server is shared

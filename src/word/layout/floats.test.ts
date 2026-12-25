@@ -88,11 +88,16 @@ test.each<[string, Partial<Anchor>, [number, number]]>([
   expect([float!.x + 10, float!.y + 10]).toEqual(expected);
 });
 
-test('a text box that fits itself to its text is as high as that', () => {
-  const box = { ...drawing(50, 5), drawing: { ...drawing(50, 5).drawing, text: richText('one two three'),
+test.each([
+  ['without an outline', undefined, 37],
+  ['with an outline', { fill: { type: 'solid', color: { rgb: '000000' } }, width: 2 }, 39],
+  ['with one that is invisible but has a width', { fill: { type: 'none' }, width: 2 }, 39],
+  ['with one that is invisible', { fill: { type: 'none' } }, 37],
+])('a text box that fits itself to its text is as high as that, %s', (_, line, below) => {
+  const box = { ...drawing(52, 5), drawing: { ...drawing(52, 5).drawing, line, text: richText('one two three'),
     body: { insetLeft: 0, insetRight: 0, insetTop: 3, insetBottom: 2, fit: { type: 'shape' } } } } as InlineDrawing;
   // two lines, margins, and what is below the baseline
-  expect(places(paragraph([embedded(box), run('a')]), paragraph('b'))[0]!.at(-1)).toBe('10,37 b');
+  expect(places(paragraph([embedded(box), run('a')]), paragraph('b'))[0]!.at(-1)).toBe(`10,${below} b`);
 });
 
 test('small text over a word makes the line higher', () => {

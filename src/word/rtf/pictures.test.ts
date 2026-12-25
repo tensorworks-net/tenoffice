@@ -1,0 +1,81 @@
+import { expect, test } from 'vitest';
+import type { ObjectFrame, Picture } from '../../core/drawing/model.ts';
+import { bytes, concat } from '../../core/ole/records.ts';
+import { isParagraph } from '../../core/text/text.ts';
+import type { InlineDrawing, WordDocument } from '../model.ts';
+import { readOle, writeOle } from './pictures.ts';
+import { read as readFile } from './read.ts';
+import { write } from './write.ts';
+
+const read = (body: string): WordDocument => readFile(Uint8Array.from(`{\\rtf1\\ansi ${body}}`, (letter) => letter.charCodeAt(0)));
+const hexOf = (data: Uint8Array): string => Buffer.from(data).toString('hex');
+const drawingsIn = ({ body: { blocks } }: WordDocument): readonly InlineDrawing[] =>
+  blocks.filter(isParagraph).flatMap(({ content }) => content.flatMap(({ embed }) => (embed?.type === 'drawing' ? [embed as InlineDrawing] : [])));
+const PNG = '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da6364600000000600023081d02f0000000049454e44ae426082';
+
+// The smallest metafile there is: a header of nine words, and the record that ends it.
+const METAFILE = concat([bytes('u2 u2 u2 u4 u2 u4 u2', 1, 9, 0x300, 12, 0, 3, 0), bytes('u4 u2', 3, 0)]);
+
+test('a metafile is as large as is said beside it, and is written with the same size', () => {
+  const document = read(`{\\pict\\wmetafile8\\picw2540\\pich1270\\picwgoal1440\\pichgoal720 ${hexOf(METAFILE)}}`), [{ drawing } = { drawing: undefined }] = drawingsIn(document);
+  expect(drawing).toMatchObject({ type: 'picture', frame: { width: 72, height: 36 } });
+  expect(Object.values(document.media).map(({ type }) => type)).toEqual(['image/x-wmf']);
+  const file = new TextDecoder().decode(write(document));
+  expect(file).toMatch(/\\picwgoal1440\\pichgoal720\\wmetafile8/);
+  expect(file.replace(/\s/g, '')).toContain(hexOf(METAFILE));
+});
+
+test('a bitmap of Windows becomes a file, with the rows from below and filled up to four bytes', () => {
+  const document = read('{\\pict\\wbitmap0\\picw8\\pich2\\wbmbitspixel1\\wbmplanes1\\wbmwidthbytes2 f0000f00}'), [medium] = Object.values(document.media);
+  expect(medium!.type).toBe('image/bmp');
+  expect(hexOf(medium!.data.subarray(0, 2))).toBe('424d');
+  expect(hexOf(medium!.data.subarray(-8))).toBe('0f000000f0000000');
+  expect(drawingsIn(document)[0]!.drawing.frame).toMatchObject({ width: 6, height: 1.5 });
+});
+
+test('a bitmap without a head for its file gets one', () => {
+  const dib = concat([bytes('u4 i4 i4 u2 u2 u4 u4 u4 u4 u4 u4', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0), Uint8Array.of(0, 0, 255, 0)]), [medium] = Object.values(read(`{\\pict\\dibitmap0\\picw1\\pich1 ${hexOf(dib)}}`).media);
+  expect(medium!.type).toBe('image/bmp');
+  expect(hexOf(medium!.data.subarray(14))).toBe(hexOf(dib));
+});
+
+test('a picture is what its data says, whatever it is called', () => {
+  expect(Object.values(read(`{\\pict\\jpegblip ${PNG}}`).media).map(({ type }) => type)).toEqual(['image/png']);
+});
+
+test('data after \\bin is not hexadecimal, and may have brackets', () => {
+  const png = Buffer.from(PNG, 'hex').toString('latin1'), document = read(`{\\pict\\pngblip\\bin${png.length} ${png}}a`);
+  expect(hexOf(Object.values(document.media)[0]!.data)).toBe(PNG);
+});
+
+test('an embedded document has its data, its program and its picture, and keeps them', () => {
+  const data = Uint8Array.of(1, 2, 3), source = read(`{\\object\\objemb\\objw1440\\objh720{\\*\\objclass Package}{\\*\\objdata ${hexOf(writeOle('Package', data))}}{\\result{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}}`);
+  for (const document of [source, readFile(write(source))]) {
+    const object = drawingsIn(document)[0]!.drawing as ObjectFrame;
+    expect(object).toMatchObject({ type: 'object', program: 'Package', frame: { width: 72, height: 36 }, image: { type: 'image' } });
+    expect(document.media[object.data!]).toBeDefined();
+  }
+});
+
+test('an object that is linked has the place of its file', () => {
+  const source = read(`{\\object\\objautlink{\\*\\objclass Excel.Sheet.8}{\\*\\objdata ${hexOf(writeOle('Excel.Sheet.8', undefined, 'C:\\a.xls'))}}{\\result{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}}`);
+  for (const document of [source, readFile(write(source))]) expect(drawingsIn(document)[0]!.drawing).toMatchObject({ type: 'object', program: 'Excel.Sheet.8', url: 'C:\\a.xls' });
+});
+
+test('an object whose data is nothing is the picture that it shows', () => {
+  const [{ drawing } = { drawing: undefined }] = drawingsIn(read(`{\\object\\objemb{\\*\\objdata 00}{\\result{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}}`));
+  expect((drawing as Picture).type).toBe('picture');
+  expect(readOle(Uint8Array.of(0))).toBeUndefined();
+});
+
+test('a picture in the background of a line keeps its cut and its turn', () => {
+  const [{ drawing } = { drawing: undefined }] = drawingsIn(readFile(write(read(`{\\*\\shppict{\\pict{\\*\\picprop{\\sp{\\sn fFlipH}{\\sv 1}}}\\piccropl288\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`))));
+  expect(drawing).toMatchObject({ type: 'picture', frame: { width: 57.6, height: 36, flipH: true }, image: { crop: { left: 0.2 } } });
+});
+
+test('a picture that is a link', () => {
+  const [{ drawing }] = drawingsIn(read(`{\\*\\shppict{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`)) as [InlineDrawing], link = { url: 'https://a.org/', tooltip: 'tip' };
+  const document = read(`{\\*\\shppict{\\pict\\picwgoal1440\\pichgoal720\\pngblip ${PNG}}}`), [paragraph] = document.body.blocks.filter(isParagraph);
+  const linked = { ...document, body: { blocks: [{ ...paragraph!, content: [{ embed: { type: 'drawing', drawing: { ...drawing, link } } as InlineDrawing, props: {} }] }] } };
+  expect(drawingsIn(readFile(write(linked)))[0]!.drawing).toMatchObject({ link });
+});

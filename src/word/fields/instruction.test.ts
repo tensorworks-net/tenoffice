@@ -14,6 +14,7 @@ test('quotes and backslashes', () => {
   expect(parseInstruction('INCLUDETEXT C:\\\\dir\\\\file.txt').arguments).toEqual(['C:\\dir\\file.txt']);
   expect(parseInstruction('REF \u201cmy name\u201d').arguments).toEqual(['my name']);
   expect(parseInstruction('REF "open').arguments).toEqual(['open']);
+  expect(parseInstruction('DOCPROPERTY Label"  \\* MERGEFORMAT ').arguments[0]).toBe('Label');
 });
 
 test('fields within are one argument, whatever they say', () => {

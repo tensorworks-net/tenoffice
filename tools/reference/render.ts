@@ -116,7 +116,8 @@ const PROFILE = `<?xml version="1.0" encoding="UTF-8"?>
 ${[
   ['Common/Security/Scripting', 'MacroSecurityLevel', '3'],
   ['Common/Security/Scripting', 'DisableMacrosExecution', 'true'],
-  ['Common/Security/Scripting', 'DisableActiveContent', 'true'],
+  // Nothing is fetched for a document. Not DisableActiveContent, which leaves out charts and embedded objects as well.
+  ['Common/Security/Scripting', 'BlockUntrustedRefererLinks', 'true'],
   ['Common/Misc', 'FirstRun', 'false'],
   ['Common/Save/Document', 'AutoSave', 'false'],
   ['Recovery/RecoveryInfo', 'Enabled', 'false'],
@@ -199,7 +200,9 @@ class Worker {
     // Processor time, since the machine is shared: how long something takes by the clock says little about the document.
     const seconds = Math.ceil(timeout / 1000);
     const limits = [`--cpu=${seconds}:${seconds}`, `--as=${memory}`, `--fsize=${fileSize}`, '--core=0'];
-    const result = await run('prlimit', [...limits, command, ...args], {
+    // Documents can come from anywhere and link to anything: no network, whatever the settings of LibreOffice say.
+    const alone = ['bwrap', '--dev-bind', '/', '/', '--unshare-net', '--die-with-parent'];
+    const result = await run('prlimit', [...limits, ...alone, command, ...args], {
       timeout: timeout * patience,
       lenient: true,
       env: environment,

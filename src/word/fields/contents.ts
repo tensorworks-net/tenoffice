@@ -6,6 +6,7 @@ import { isParagraph } from '../../core/text/text.ts';
 import { sectionOf, type FieldEnd, type FieldStart, type SectionProps, type WordDocument } from '../model.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
+import { columnsOf, inColumns } from './index-columns.ts';
 import { parseInstruction, type Instruction } from './instruction.ts';
 import { copyOf, isBefore, length, textBetween, type FieldPlace, type ParagraphPlace } from './survey.ts';
 
@@ -164,7 +165,10 @@ export function tabs(document: WordDocument, style: string, width: number, numbe
 
 export function columnWidth({ body, section }: WordDocument, number: number): number {
   const sections = [...body.blocks.flatMap((block) => (isParagraph(block) ? sectionOf(block.props) ?? [] : [])), section], own = sections[number - 1] ?? section;
-  const { width, marginLeft, marginRight, gutter = 0, columns }: SectionProps = own, room = width - marginLeft - marginRight - gutter;
+  return widthIn(own);
+}
+function widthIn({ width, marginLeft, marginRight, gutter = 0, columns }: SectionProps): number {
+  const room = width - marginLeft - marginRight - gutter;
   return columns && columns.count > 1 ? columns.widths?.[0]?.width ?? (room - columns.gap * (columns.count - 1)) / columns.count : room;
 }
 
@@ -205,6 +209,7 @@ interface Term {
   readonly terms: Map<string, Term>;
 }
 
+const NO_ENTRIES = 'No index entries found.';
 export function indexOf(index: Instruction, here: Here): string | Insertion[] | undefined {
   const { switches } = index, { document } = here;
   if (!here.pagination) return undefined;
@@ -224,7 +229,8 @@ export function indexOf(index: Instruction, here: Here): string | Insertion[] | 
     if (other) term!.others.push(other);
     else if (reference) term!.pages.push(reference);
   }
-  if (!root.size) return 'No index entries found.';
+  const columns = columnsOf(index, here);
+  if (!root.size) return columns ? inColumns([insertion(NO_ENTRIES, {}), { insert: '\n' }], columns) : NO_ENTRIES;
 
   const { compare } = new Intl.Collator(here.locale.language || 'en'), out: Insertion[] = [], runIn = switches.has('r'), between = switches.get('e') || ', ';
   const write = (terms: ReadonlyMap<string, Term>, level: number, before = ''): void => {
@@ -243,7 +249,7 @@ export function indexOf(index: Instruction, here: Here): string | Insertion[] | 
     }
   };
   const end = (level: number): void => {
-    const style = styleFor(here, `index ${Math.min(level, 9)}`, `Index${Math.min(level, 9)}`), width = columnWidth(document, here.place.at.section);
+    const style = styleFor(here, `index ${Math.min(level, 9)}`, `Index${Math.min(level, 9)}`), width = columns ? widthIn(columns.section) : columnWidth(document, here.place.at.section);
     out.push({ insert: '\n', paragraph: { style, ...(between.includes('\t') && tabs(document, style, width, false, level, true)) } });
   };
   // The pages, each once, and what else to look at.
@@ -253,7 +259,7 @@ export function indexOf(index: Instruction, here: Here): string | Insertion[] | 
     return list;
   };
   write(root, 1);
-  return out;
+  return columns ? inColumns(out, columns) : out;
 }
 
 // 'a-m': only entries that begin with these. '!' is for those that do not begin with a letter.

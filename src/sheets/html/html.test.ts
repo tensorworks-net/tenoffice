@@ -87,4 +87,11 @@ describe('writing', () => {
     const { grid } = again({ cells: [[0, 0, { value: 'a' }], [0, 1, { value: 'secret' }], [1, 0, { value: 'secret' }], [2, 0, { value: 'b' }]], rows: [[1, 1, { hidden: true }]], columns: [[1, 1, { hidden: true }]] });
     expect([...grid.cells()].map(([row, column, { value }]) => [row, column, value])).toEqual([[0, 0, 'a'], [1, 0, 'b']]);
   });
+
+  test('texts stay texts, with all of their spaces', () => {
+    const texts = [' a  b ', 'a\tb', '#N/A', '007', 'x\n  y', 'plain text'];
+    const book = createWorkbook({ sheets: [{ name: 'S', grid: gridOf({ cells: texts.map((value, row) => [row, 0, { value }]) }) }] }), page = writeHtml(book);
+    expect([...readHtml(page).sheets[0]!.grid.cells()].map(([, , { value }]) => value)).toEqual(texts);
+    expect(page).toContain('<span style="mso-spacerun:yes">&nbsp;&nbsp;</span>b');
+  });
 });

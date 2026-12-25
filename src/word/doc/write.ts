@@ -17,7 +17,7 @@ import { writeFonts } from './fonts.ts';
 import { writePages, type Formatted } from './pages.ts';
 import { writePlc, writeStrings } from './plc.ts';
 import { HIDDEN_PROPERTIES, lockStreams } from './protect.ts';
-import { writeSection } from './section.ts';
+import { HEADER_KINDS, writeSection } from './section.ts';
 import { writeSettings } from './settings.ts';
 import { writeSmartTags } from './smart-tags.ts';
 import { Story } from './story.ts';
@@ -60,7 +60,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
 
   // ---- the texts ----
   const stories = Object.fromEntries(STORIES.map((name) => [name, new Story()])) as Record<StoryName, Story>, data = new Bytes();
-  const drawings = new DrawingWriter(document.media, colors, lock !== undefined), writer = new TextWriter(context, data, stories, drawings);
+  const drawings = new DrawingWriter(document, colors, lock !== undefined), writer = new TextWriter(context, data, stories, drawings);
   drawings.writer = writer;
   // The pictures of lists are hidden at the end of the text, for a list to refer to by their number.
   const bullets = bulletsOf(document);
@@ -162,7 +162,8 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   }
 
   // ---- the start of the file ----
-  const fib = new Bytes().u16(0xa5ec, VERSION, 0, ENGLISH, 0, (isTemplate ? TEMPLATE : 0) | (data.length || drawn.group ? HAS_PICTURES : 0) | (lock ? ENCRYPTED : 0) | IN_1TABLE | UNICODE | NO_QUICK_SAVES, BACK).u32(lock?.header.length ?? 0).u8(0, 0x10).u16(0, 0).u32(TEXT, textEnd);
+  const flags = (isTemplate ? TEMPLATE : 0) | (data.length || drawn.group ? HAS_PICTURES : 0) | (lock ? ENCRYPTED : 0) | IN_1TABLE | UNICODE | NO_QUICK_SAVES;
+  const fib = new Bytes().u16(0xa5ec, VERSION, 0, ENGLISH, 0, flags, BACK).u32(lock?.header.length ?? 0).u8(0, 0x10).u16(0, 0).u32(TEXT, textEnd);
   fib.u16(WORDS).zeros((WORDS - 1) * 2).u16(ENGLISH).u16(LONGS);
   const lengths = [stories.main, stories.footnotes, stories.headers, stories.macros, stories.comments, stories.endnotes, stories.textBoxes, stories.headerTextBoxes].map((story) => story.length);
   fib.u32(word.length, 0, 0, ...lengths).zeros((LONGS - 11) * 4).u16(PAIRS);
@@ -209,7 +210,6 @@ function withNotes(section: SectionProps, { footnotes, endnotes }: Settings): Se
 
 // ---- headers ----
 
-const KINDS = [['headers', 'even'], ['headers', 'default'], ['footers', 'even'], ['footers', 'default'], ['headers', 'first'], ['footers', 'first']] as const;
 const LINE: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'separator' }, props: {} }] }] };
 const LINE_CONTINUED: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [{ embed: { type: 'separator', continued: true } as never, props: {} }] }] };
 
@@ -231,7 +231,7 @@ function writeHeaders(writer: TextWriter, sections: readonly SectionProps[], hea
     put(own.notice);
   }
   for (const section of sections) {
-    for (const [place, page] of KINDS) {
+    for (const [place, page] of HEADER_KINDS) {
       const id = section[place]?.[page];
       put(id === undefined ? undefined : headers[id]);
     }

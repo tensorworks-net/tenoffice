@@ -115,7 +115,7 @@ export function tracePath(path: GeometryPath, guides: Guides, width: number, hei
         break;
       case 'arcTo':
         begin();
-        for (const [x1, y1, x2, y2, x3, y3] of arc(x, y, at(1), at(2), at(3) / DEGREES, at(4) / DEGREES)) {
+        for (const [x1, y1, x2, y2, x3, y3] of arc(x, y, at(1), at(2), at(3) / DEGREES, Math.min(360, Math.max(-360, at(4) / DEGREES)))) { // never more than once around
           out.push(['C', x1 * scaleX, y1 * scaleY, x2 * scaleX, y2 * scaleY, x3 * scaleX, y3 * scaleY]);
           x = x3;
           y = y3;

@@ -71,4 +71,9 @@ describe('writing', () => {
     const [sheet] = again(createWorkbook({ sheets: [{ name: 'S', comments: [{ id: '1', cell: 'C3', author: 'Me', text: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'hi', props: {} }] }] } }] }] })).sheets;
     expect(sheet!.comments).toMatchObject([{ cell: 'C3', author: 'Me' }]);
   });
+
+  test('a formula whose value is an empty text keeps that', () => {
+    const cell = { value: '', formula: 'IF(A1>0,1,"")' };
+    expect(again(createWorkbook({ sheets: [{ name: 'S', grid: gridOf({ cells: [[0, 1, cell]] }) }] })).sheets[0]!.grid.cell(0, 1)).toEqual(cell);
+  });
 });

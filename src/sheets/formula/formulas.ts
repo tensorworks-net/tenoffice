@@ -58,13 +58,19 @@ export class Formulas {
     this.#cells[sheet]!.delete(cellKey(row, column));
   }
 
-  // Compiles a formula and makes the cells it uses lead to it.
+  compile(formula: Formula): Program {
+    return (formula.program ??= this.#compile(formula));
+  }
+  // Makes the cells that a formula uses lead to it.
   link(formula: Formula): void {
-    if (formula.program) this.graph.remove(formula);
-    formula.program = this.#compile(formula);
+    this.compile(formula);
     this.graph.add(formula);
-    if (formula.program.volatile) this.volatile.add(formula);
-    else this.volatile.delete(formula);
+    if (formula.program!.volatile) this.volatile.add(formula);
+  }
+  relink(formula: Formula): void {
+    if (formula.program) this.unlink(formula);
+    formula.program = undefined;
+    this.link(formula);
   }
   unlink(formula: Formula): void {
     this.graph.remove(formula);

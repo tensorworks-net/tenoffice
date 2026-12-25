@@ -3,7 +3,7 @@
 import type { CellRange } from '../../grid.ts';
 import type { ConditionalFormat, ConditionalRule, Sheet, Threshold } from '../../model.ts';
 import { bounds, parseRanges } from '../../refs.ts';
-import type { Writer } from '../../biff/bytes.ts';
+import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { Tokens, WriteFormulaOptions } from '../../biff/formula/write.ts';
 import { ruleFormulas } from '../../biff/rule-formulas.ts';
 import {
@@ -11,8 +11,8 @@ import {
 } from '../../biff/rules.ts';
 import { writeDifferential, writeSized } from '../differential.ts';
 import { writeLongColor } from '../look.ts';
-import { RECORD, type RecordWriter } from '../records.ts';
-import { writeLong } from '../text.ts';
+import { RECORD, type RecordWriter } from '../../../core/ole/biff/records.ts';
+import { writeLong } from '../../../core/ole/biff/text.ts';
 import type { LinkTable } from './links.ts';
 import type { Losses } from './losses.ts';
 import { fits, writeRange, writeRanges } from './ranges.ts';
