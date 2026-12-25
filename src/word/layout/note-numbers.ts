@@ -1,14 +1,15 @@
 // The numbers of a document's notes, counted through it or through each section.
 import type { Block } from '../../core/text/text.ts';
-import type { Note, WordDocument } from '../model.ts';
+import type { Note, TableRow, WordDocument } from '../model.ts';
 import { formatNumber } from '../resolve/index.ts';
 import type { NoteReference } from './notes.ts';
 import type { Sections } from './sections.ts';
-import { within, type Within } from './within.ts';
+import { within, withinRow, type Within } from './within.ts';
 
 type FoundNote = Within & { readonly embed: Note };
 const isNote = (found: Within): found is FoundNote => found.embed.type === 'footnote' || found.embed.type === 'endnote';
 export const notesIn = (block: Block): readonly FoundNote[] => within(block).filter(isNote);
+export const notesInRow = (row: TableRow): readonly FoundNote[] => withinRow(row).filter(isNote);
 
 export class NoteNumbers {
   readonly #numbers = new Map<Note, string>();

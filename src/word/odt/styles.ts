@@ -178,6 +178,8 @@ export class StyleReader {
     if (result !== props) this.#origins.set(result, { below: props, attributes: () => this.#span(name).attributes });
     return result;
   }
+  // What an automatic style of a span says itself
+  ownOf = (name: string): CharacterProps => this.#span(name).own;
   #namedById(id: string): CharacterProps | undefined {
     for (const { style, named } of this.#spans.values()) if (style === id) return named;
     return undefined;

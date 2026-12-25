@@ -22,16 +22,21 @@ export class TablesAhead {
       if (this.#steps.next().done) this.#steps = undefined;
       return true;
     }
-    const { document: { body: { blocks } }, source } = this.#context;
+    const { blocks } = this.#context.document.body;
     this.#block = Math.max(this.#block, start.at.block);
     for (const end = Math.min(start.at.block + NEAR, sections.starts[start.section + 1]!); this.#block < end; this.#block++) {
       if (blocks[this.#block]!.type !== 'table') continue;
-      const format = source.body.format(this.#block++), { anywhere } = this.#context;
-      if (format.kind !== 'table' || isDynamic(format)) continue;
-      this.#steps = this.#context.measuring(format, this.#width(sections, start), anywhere);
+      this.#steps = this.#table(this.#block++, this.#width(sections, start));
       return true;
     }
     return false;
+  }
+
+  *#table(block: number, width: number): Generator<void, void> {
+    const { source: { body }, anywhere } = this.#context;
+    yield* body.preparing(block);
+    const format = body.format(block);
+    if (format.kind === 'table' && !isDynamic(format)) yield* this.#context.measuring(format, width, anywhere);
   }
 
   // Of the column that the table will most likely be in: the first.

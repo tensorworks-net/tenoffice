@@ -150,12 +150,36 @@ type Picture = (page: Page, what: string) => Promise<void>;
 async function scrollSheet(sheet: Page, name: string, picture: Picture): Promise<void> {
   await sheet.waitForTimeout(1000);
   await picture(sheet, 'sheet');
+  await writeCells(sheet, name, picture);
   const frames = await scroll(sheet, 4000, 40);
   check(`${name}: a sheet scrolls`, frames.end > 100_000 && frames.median < 50, frames);
   const shown = await sheet.locator('.page').textContent() ?? '';
   check(`${name}: and shows what is there`, /\d{4,}/.test(shown), shown.slice(0, 80));
   await picture(sheet, 'sheet-scrolled');
   await sheet.close();
+}
+
+// Beside the table, and not right beside it, where it would grow by a column.
+async function writeCells(sheet: Page, name: string, picture: Picture): Promise<void> {
+  const box = (await sheet.locator('.page').boundingBox())!, text = async (): Promise<string> => { await sheet.waitForTimeout(300); return await sheet.locator('.page').textContent() ?? ''; };
+  const devtools = await sheet.context().newCDPSession(sheet), { keyboard } = sheet;
+  await sheet.mouse.click(box.x + box.width - 120, box.y + 200);
+  await keyboard.type('=6*7000001');
+  const open = await sheet.locator('.cell').textContent();
+  check(`${name}: what is being written stands over the cell`, open === '=6*7000001', open);
+  await picture(sheet, 'sheet-writing');
+  await keyboard.press('Enter');
+  check(`${name}: a formula is entered and calculated`, (await text()).includes('42000006') && await sheet.locator('.cell').count() === 0, (await text()).slice(-80));
+  for (const composed of ['k', 'か', 'かん']) await devtools.send('Input.imeSetComposition', { text: composed, selectionStart: composed.length, selectionEnd: composed.length });
+  await devtools.send('Input.insertText', { text: '漢字' });
+  await keyboard.press('Enter');
+  check(`${name}: an input method writes in the cell below`, (await text()).includes('漢字'));
+  await keyboard.press('Control+z');
+  check(`${name}: undo takes back one cell`, !(await text()).includes('漢字') && (await text()).includes('42000006'));
+  await keyboard.press('Control+z');
+  check(`${name}: and the one before`, !(await text()).includes('42000006'));
+  await keyboard.press('Control+Shift+z');
+  check(`${name}: redo`, (await text()).includes('42000006'));
 }
 
 // Scrolls by so many pixels in each of some frames, and says how long they took.

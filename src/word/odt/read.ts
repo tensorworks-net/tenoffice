@@ -54,7 +54,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   };
   const fields = new Set([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => attributes['text:name'] ?? ''));
   const shared: OdtShared = {
-    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
+    repeats: { left: Math.min(MOST_REPEATED, limit('repeated')) }, lists, comments, count, marksNumbers: configuration.get('ApplyParagraphMarkFormatToNumbering') === true, room: () => pages.room, changes: readChanges(changes), ...referencesIn(root), noteStyles: { footnote: noteStyles('footnote'), endnote: noteStyles('endnote') }, onPages: [],
     fields: { format: (style) => formatCode(style, content), isUserField: (name) => fields.has(name) },
   };
   const id = drawingIds(), input = (part: 'content' | 'master'): OdtInput => ({

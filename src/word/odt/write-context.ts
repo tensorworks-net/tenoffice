@@ -44,27 +44,32 @@ export interface OdtTarget extends OdfTarget {
 // The names of styles in the file. The styles that all applications have go by LibreOffice's names.
 export class StyleNames {
   readonly #names = new Map<string, string>();
+  readonly #used = new Map<string, Set<string>>();
   readonly #document: WordDocument;
   readonly defaultParagraph: string | undefined;
 
   constructor(document: WordDocument, fromOdf: boolean) {
     this.#document = document;
-    const { styles } = document, used = new Map<string, Set<string>>();
+    const { styles } = document;
     this.defaultParagraph = Object.keys(styles).findLast((id) => entryOf(styles, id)!.type === 'paragraph' && entryOf(styles, id)!.default);
-    if (this.defaultParagraph !== undefined) this.#take(this.defaultParagraph, 'paragraph', 'Standard', used);
+    if (this.defaultParagraph !== undefined) this.#take(this.defaultParagraph, 'paragraph', 'Standard');
     for (const [id, style] of Object.entries(styles)) {
       if (this.#names.has(id) || (style.type !== 'paragraph' && style.type !== 'character')) continue;
       const own = fromOdf && isName(id) ? (style.type === 'character' && entryOf(styles, id.replace(/-text$/, ''))?.type === 'paragraph' ? id.replace(/-text$/, '') : id) : encodeName(displayName(style));
-      this.#take(id, style.type, own, used);
+      this.#take(id, style.type, own);
     }
   }
-  #take(id: string, type: string, wanted: string, used: Map<string, Set<string>>): void {
-    let names = used.get(type);
-    if (!names) used.set(type, (names = new Set()));
+  #take(id: string, type: string, wanted: string): void {
+    this.#names.set(id, this.free(type, wanted));
+  }
+  // The wanted name, unless a style of this type has it: what is given is taken.
+  free(type: string, wanted: string): string {
+    let names = this.#used.get(type);
+    if (!names) this.#used.set(type, (names = new Set()));
     let name = wanted || 'Style';
     for (let i = 2; names.has(name); i++) name = `${wanted}_${i}`;
     names.add(name);
-    this.#names.set(id, name);
+    return name;
   }
 
   // Undefined if there is no such style of this type.

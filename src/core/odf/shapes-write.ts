@@ -160,7 +160,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   // That one does not turn with the shape.
   const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
   const isBox = shape.textBox || placeholder || (target.inText && hasBlocks);
-  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && !place.inFlow)))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
+  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && (target.boxesAreShapes || !place.inFlow))))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
   if (outline && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame;

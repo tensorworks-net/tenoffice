@@ -15,6 +15,18 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [-] Calculation chain, revisions of shared workbooks, signatures: left out, for any change makes them wrong
 - [x] Alternate content: the best choice this library knows is read
 
+## Made from nothing (`sheets/create.ts`, `sheets/content.ts`)
+
+Seven workbooks in `examples/sheets`, made with the public functions alone, are checked by `test/examples-sheets.test.ts` and against the schemas; so are
+random ones (`create.fuzz.test.ts`): what is made comes back from a file as it was.
+
+- [x] `createWorkbook({ sheets, names, styles… })`: rows, columns, single cells and blocks by their place; values, dates, times, formulas (also by row), formats,
+  links, notes, names and merged cells said at the cell itself
+- [x] Tables with formulas and totals of columns, styles, filters
+- [x] Conditions, validations (lists written out or by place), charts and pivot tables of ranges, tables or their columns; page, print area and titles
+- [x] What Excel would have to repair is refused with a reason: names of sheets and tables that cannot be or are there twice, merged cells and tables over
+  each other, cells beyond the last row or column, dates there are not
+
 ## Workbook (§18.2)
 
 - [x] Sheets with their order, names, ids and visibility; chart sheets; dialog sheets and macro sheets (what the model has no room for is kept)

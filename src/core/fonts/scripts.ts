@@ -74,6 +74,9 @@ const LANGUAGES: Readonly<Record<string, string>> = {
 };
 export function languageTag(language: string | undefined): string | undefined {
   if (!language) return undefined;
+  if (language === last.language) return last.tag;
   const name = language.toLowerCase(), tag = entryOf(LANGUAGES, name) ?? entryOf(LANGUAGES, name.split('-')[0]!);
-  return tag?.padEnd(4);
+  last = { language, tag: tag?.padEnd(4) };
+  return last.tag;
 }
+let last: { readonly language?: string; readonly tag?: string | undefined } = {}; // the next word is in the same, mostly

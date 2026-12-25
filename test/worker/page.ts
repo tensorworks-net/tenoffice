@@ -2,6 +2,7 @@
 // long at a time it could do nothing else.
 import { read, write, type AnyDocument } from '@tensorworks-net/tenoffice';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
+import { select, typeText } from '@tensorworks-net/tenoffice/word/edit';
 import { layoutDocument, loadPainters } from '@tensorworks-net/tenoffice/word/layout';
 import { officeIn } from '@tensorworks-net/tenoffice/worker';
 
@@ -30,11 +31,18 @@ async function measure(url: string): Promise<object> {
   const opened = await watched(() => office.read(data, { name })), document = opened.result, laid = document.kind === 'word' ? await layOut(document) : undefined;
   const saved = await watched(() => office.write(document));
   office.close();
+  const copied = clock(() => structuredClone(document.kind === 'sheets' ? document.sheets.map(({ grid }) => grid.toJSON()) : document)), changes = document.kind === 'word' ? clock(() => structuredClone(typed(document))) : undefined;
   await read(data, { name });
   const alone = await watched(() => read(data, { name })), aloneSaved = await watched(() => write(document as never));
   const times = ({ took, blocked }: { readonly took: number; readonly blocked: number }): readonly [number, number] => [took, blocked];
-  return { opened: times(opened), ...(laid && { laid: times(laid), pages: laid.result }), saved: times(saved), alone: times(alone), aloneSaved: times(aloneSaved), size: saved.result.length };
+  return { copied, ...(changes !== undefined && { changes }), opened: times(opened), ...(laid && { laid: times(laid), pages: laid.result }), saved: times(saved), alone: times(alone), aloneSaved: times(aloneSaved), size: saved.result.length };
 }
+
+// The least of some times, in milliseconds: what it takes when nothing comes between.
+const clock = (work: () => unknown): number => Math.min(...Array.from({ length: 5 }, () => { const start = performance.now(); work(); return performance.now() - start; }));
+
+// What somebody changes who types a letter, which is all that has to be sent to one who has the document already.
+const typed = (document: Extract<AnyDocument, { kind: 'word' }>) => typeText(document, select(['body'], 0), 'x').ops;
 
 async function layOut(document: Extract<AnyDocument, { kind: 'word' }>) {
   const painters = await loadPainters(document), fonts = canvasFonts();
@@ -47,7 +55,7 @@ async function layOut(document: Extract<AnyDocument, { kind: 'word' }>) {
 const everything = async (url: string): Promise<unknown> => {
   const data = new Uint8Array(await (await fetch(url)).arrayBuffer()), own = worker();
   return new Promise((done, failed) => {
-    own.onmessage = ({ data }) => { done(data.everything); own.terminate(); };
+    own.onmessage = ({ data }) => { if (data.everything) { done(data.everything); own.terminate(); } };
     own.onerror = ({ message }) => { failed(new Error(message)); };
     own.postMessage({ everything: data, name: url });
   });

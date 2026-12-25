@@ -1,6 +1,6 @@
 // Rows and columns, for commands that treat both alike.
 import type { Op } from '../../core/document/op.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type Grid, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, whereOf, type CellRange, type Grid, type GridEdit } from '../grid.ts';
 import type { ColumnInfo, RowInfo, Sheet } from '../model.ts';
 import { cut, type Stretches } from '../stretches.ts';
 
@@ -81,10 +81,8 @@ export class LineEdits {
   }
 
   edits(): GridEdit[] {
-    return Array.from(this.#byChange.values(), ({ change, stretches }) => {
-      const [[at, count] = [0, 0]] = stretches, where = stretches.length > 1 ? { stretches } : { at, count };
-      return this.#axis === 'rows' ? { rows: change, ...where } : { columns: change, ...where };
-    });
+    return Array.from(this.#byChange.values(), ({ change, stretches }) =>
+      (this.#axis === 'rows' ? { rows: change, ...whereOf(stretches) } : { columns: change, ...whereOf(stretches) }));
   }
 
   ops(index: number): Op[] {

@@ -44,7 +44,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
       return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, inBox: true, marks: { open: 0 }, room: room > 0 ? room : inner.room }, place));
     };
     return {
-      out, book, text, theme, inText: true, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
+      out, book, text, theme, inText: true, boxesAreShapes: !fromOdf, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
       numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
     };
   };
@@ -53,7 +53,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
   const { names, noteStyles, lists } = shared, common = content.look.common(), characterStyle = (id: string | undefined): string | undefined => names.of('character', id);
   const notes = (['footnote', 'endnote'] as const).map((type) => writeNotesConfiguration(type, settings[`${type}s`] ?? document.section[`${type}s`], { anchor: characterStyle(noteStyles[type].anchor), symbol: characterStyle(noteStyles[type].symbol) }));
   const styles = [
-    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...lists.styles(out, out.content, characterStyle), ...notes, lineNumbering(document.section),
+    ...(fromOdf && theme === OFFICE_THEME ? [] : [writeTheme(theme, out.rgb.bind(out))]), ...common, ...lists.styles(out, out.content, names), ...notes, lineNumbering(document.section),
   ];
   const forms = keptPart(document, 'office:forms'), text = xml('office:text', kind === 'text-master' ? { 'text:global': 'true' } : null, forms, content.changes.element(settings.trackChanges), declarations(document, shared), body);
   return out.write({

@@ -243,6 +243,15 @@ test('a damaged file gives what can be read, and says what cannot', async () => 
   expect(warnings).toContain('/ppt/slides/slide1.xml');
 });
 
+test('only the first slides, for a picture of the file', async () => {
+  const [slide] = blank.slides, media = { a: { type: 'image/png', data: new Uint8Array(9) } };
+  const picture = (id: string): Slide => ({ ...slide!, id, background: { fill: { type: 'image', media: 'a' } } });
+  const file = await pptx.write!({ ...blank, media, slides: [{ ...slide!, id: '300' }, picture('301')] });
+  const first = await pptx.read!(file, { first: 1 }), whole = await pptx.read!(file);
+  expect(first).toEqual({ ...whole, slides: whole.slides.slice(0, 1), media: {} });
+  expect(Object.keys(whole.media)).toHaveLength(1);
+});
+
 test('a diagram that is on two slides has files of its own on each', async () => {
   const base = createPresentation(), slide = base.slides[0]!, encode = (text: string) => new TextEncoder().encode(text), dsp = 'http://schemas.microsoft.com/office/drawing/2008/diagram';
   const media = {

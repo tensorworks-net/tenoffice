@@ -1,7 +1,7 @@
 // Where cells have gone when rows, columns or whole sheets came, went or changed places, and what of a calculation can be
 // taken along: a formula that refers to the same cells as before still has the same result, wherever they are now.
 import { mapPath, type Op } from '../../core/document/op.ts';
-import { type GridEdit, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { type GridEdit, MAX_COLUMNS, MAX_ROWS, placesOf } from '../grid.ts';
 import { eachCell, type Formulas } from './formulas.ts';
 import { type Formula, precedentsOf } from './graph.ts';
 import { withReferences } from './references.ts';
@@ -19,9 +19,9 @@ export class Moves {
 
   // Takes note of an operation. Says no if it does not move cells.
   add(op: Op): boolean {
-    const step = stepOf(op);
-    if (step) this.#steps.push(step);
-    return step !== undefined;
+    const steps = stepsOf(op);
+    this.#steps.push(...steps);
+    return steps.length > 0;
   }
 
   // The same cells afterwards; undefined if some are gone, or others have come between them.
@@ -43,34 +43,36 @@ export class Moves {
   }
 }
 
-function stepOf(op: Op): Step | undefined {
-  if (op.path[0] !== 'sheets') return undefined;
+function stepsOf(op: Op): Step[] {
+  if (op.path[0] !== 'sheets') return [];
   if (op.path.length === 1 && ('at' in op || 'move' in op)) {
     const back: Op = 'move' in op ? { ...op, move: op.to, to: op.move } : { path: op.path, at: op.at, remove: op.insert.length, insert: new Array<unknown>(op.remove).fill(null) };
     const through = <T extends { readonly sheet: number }>(one: T, by: Op): T | undefined => {
       const sheet = mapPath(['sheets', one.sheet], by)?.[1] as number | undefined;
       return sheet === undefined ? undefined : sheet === one.sheet ? one : { ...one, sheet };
     };
-    return { area: (area) => through(area, op), origin: (cell) => through(cell, back) };
+    return [{ area: (area) => through(area, op), origin: (cell) => through(cell, back) }];
   }
-  if (op.path[2] !== 'grid' || !('edit' in op)) return undefined;
+  if (op.path[2] !== 'grid' || !('edit' in op)) return [];
   const edit = op.edit as GridEdit, sheet = op.path[1];
-  const what = 'insert' in edit ? edit.insert : 'delete' in edit ? edit.delete : undefined;
-  if (!what) return undefined;
-  const { at, count } = edit as { at: number; count: number };
-  const by = 'insert' in edit ? count : -count, [first, last, most] = what === 'rows' ? ['top', 'bottom', MAX_ROWS] as const : ['left', 'right', MAX_COLUMNS] as const;
+  if (!('insert' in edit || 'delete' in edit)) return [];
+  const what = 'insert' in edit ? edit.insert : edit.delete, [first, last, most] = what === 'rows' ? ['top', 'bottom', MAX_ROWS] as const : ['left', 'right', MAX_COLUMNS] as const;
   const line = what === 'rows' ? 'row' : 'column';
-  return {
-    area: (area) => {
-      if (area.sheet !== sheet || at > area[last]) return area;
-      if (area[first] < (by < 0 ? at + count : at) || area[last] + by >= most) return undefined;
-      return { ...area, [first]: area[first] + by, [last]: area[last] + by };
-    },
-    origin: (cell) => {
-      if (cell.sheet !== sheet || cell[line] < at) return cell;
-      return by > 0 && cell[line] < at + by ? undefined : { ...cell, [line]: cell[line] - by };
-    },
-  };
+  // From the last place to the first, so that each is still where it was.
+  return placesOf(edit).toReversed().map(([at, count]): Step => {
+    const by = 'insert' in edit ? count : -count;
+    return {
+      area: (area) => {
+        if (area.sheet !== sheet || at > area[last]) return area;
+        if (area[first] < (by < 0 ? at + count : at) || area[last] + by >= most) return undefined;
+        return { ...area, [first]: area[first] + by, [last]: area[last] + by };
+      },
+      origin: (cell) => {
+        if (cell.sheet !== sheet || cell[line] < at) return cell;
+        return by > 0 && cell[line] < at + by ? undefined : { ...cell, [line]: cell[line] - by };
+      },
+    };
+  });
 }
 
 // The last calculation, seen from where things are now.

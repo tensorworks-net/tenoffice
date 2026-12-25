@@ -2,7 +2,7 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { rectPath, solid, type Item, type Scene } from '../../core/paint/scene.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
-import { tableLines } from './borders.ts';
+import { tableLines, thickest } from './borders.ts';
 import { isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import type { TableFragment } from './types.ts';
 
@@ -38,19 +38,19 @@ function sharedBorders({ format, grid: { edges }, rows, width }: TableFragment, 
   };
   for (const [i, { row, y, height }] of rows.entries()) {
     if (!height) continue;
-    horizontal(across[row]!, y, down[row]!);
+    horizontal(across(row), y, down(row));
     const last = i === rows.length - 1;
     if (last) {
-      const lines = across[row + 1]!, end = row === format.rows.length - 1;
-      horizontal(lines, y + height - (end ? Math.max(0, ...lines.map(thicknessOf)) : 0), down[row]!);
+      const lines = across(row + 1), end = row === format.rows.length - 1;
+      horizontal(lines, y + height - (end ? thickest(lines) : 0), down(row));
     }
   }
   // Upright lines are centered on the edges of the columns, and drawn in one through as many rows as have the same.
   for (let c = 0; c < edges.length; c++) {
     for (let i = 0; i < rows.length; ) {
-      const line = down[rows[i]!.row]?.[c], { y } = rows[i]!;
+      const line = down(rows[i]!.row)[c], { y } = rows[i]!;
       let bottom = y;
-      for (; i < rows.length && same(down[rows[i]!.row]?.[c], line); i++) bottom = rows[i]!.y + rows[i]!.height;
+      for (; i < rows.length && same(down(rows[i]!.row)[c], line); i++) bottom = rows[i]!.y + rows[i]!.height;
       if (isVisible(line) && bottom > y) items.push(...strokeSide(line, colorOf(line, colors), x(c) - thicknessOf(line) / 2, y,
         bottom - y, 'right'));
     }

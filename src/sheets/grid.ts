@@ -13,14 +13,22 @@ export const MAX_ROWS = 1_048_576, MAX_COLUMNS = 16_384;
 export type GridEdit =
   // Cells to replace; null empties one.
   | { readonly cells: CellEdits }
-  // Rows or columns come in or go, and those after them move. What is moved past the last one is gone.
-  | { readonly insert: 'rows' | 'columns'; readonly at: number; readonly count: number }
-  | { readonly delete: 'rows' | 'columns'; readonly at: number; readonly count: number }
-  // Properties for `count` of them from `at`; a property that is null is taken away. Or for several stretches, from the
-  // first to the last: a filter hides thousands.
+  // Rows or columns come in before the one at `at` or go, and those after them move. What is moved past the last one is gone.
+  | { readonly insert: 'rows' | 'columns' } & Where
+  | { readonly delete: 'rows' | 'columns' } & Where
+  // Properties for `count` of them from `at`; a property that is null is taken away.
   | { readonly rows: { readonly [K in keyof RowInfo]?: RowInfo[K] | null } } & Where
   | { readonly columns: { readonly [K in keyof ColumnInfo]?: ColumnInfo[K] | null } } & Where;
-type Where = { readonly at: number; readonly count: number } | { readonly stretches: readonly (readonly [at: number, count: number])[] };
+// At one place or at several, from the first to the last, counted before anything comes or goes: a filter hides thousands of
+// stretches, and those between them are deleted.
+type Where = { readonly at: number; readonly count: number } | { readonly stretches: Places };
+type Places = readonly (readonly [at: number, count: number])[];
+
+export const placesOf = (where: Where): Places => ('stretches' in where ? where.stretches : [[where.at, where.count]]);
+export const whereOf = (stretches: Places): Where => {
+  const [[at, count] = [0, 0]] = stretches;
+  return stretches.length > 1 ? { stretches } : { at, count };
+};
 
 export interface CellRange {
   readonly top: number;
@@ -134,11 +142,13 @@ export class Grid implements Editable<GridEdit> {
   edited(edit: GridEdit): Grid {
     const parts = this.#parts;
     if ('cells' in edit) return edit.cells.length ? new Grid({ ...parts, chunks: withCells(parts.chunks, inRows(edit.cells), MAX_ROWS) }) : this;
-    const where = ('stretches' in edit ? edit.stretches : [[edit.at, edit.count] as const]).filter(([, count]) => count > 0);
+    const where = placesOf(edit).filter(([, count]) => count > 0);
     if (!where.length) return this;
     if ('rows' in edit) return new Grid({ ...parts, rows: changed(parts.rows, where, (info) => merged(info, edit.rows)) });
     if ('columns' in edit) return new Grid({ ...parts, columns: changed(parts.columns, where, (info) => merged(info, edit.columns)) });
-    const { at, count } = edit;
+    // Several from the last to the first, so that each is still where it was.
+    if (where.length > 1) return where.reduceRight<Grid>((grid, [at, count]) => grid.edited({ ...edit, ...whereOf([[at, count]]) }), this);
+    const [[at, count]] = where as [Places[number]];
     // What is before `at` stays, and what is from `from` on moves.
     const [what, from, by] = 'insert' in edit ? [edit.insert, at, count] : [edit.delete, at + count, -count];
     if (what === 'rows') {

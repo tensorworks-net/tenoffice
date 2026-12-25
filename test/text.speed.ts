@@ -37,9 +37,19 @@ const KINDS: Readonly<Record<string, readonly [usual: () => LayoutParagraph, fir
     () => make([{ text: strange(60, ARABIC_LETTERS), style: arabic }], { rtl: true, align: 'justify' })],
 };
 
+const COUNT = 1000, BATCH = 20;
 // Time on a processor, in milliseconds, for others use the machine too.
 const busy = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
-const timed = (count: number, run: () => void): number => { const start = busy(); run(); return (busy() - start) / count; };
+// The median of many short runs: what the others do counts as little as it can.
+function timed(paragraphs: readonly LayoutParagraph[], run: (paragraphs: readonly LayoutParagraph[]) => void): number {
+  const each: number[] = [];
+  for (let from = 0; from < paragraphs.length; from += BATCH) {
+    const some = paragraphs.slice(from, from + BATCH), start = busy();
+    run(some);
+    each.push((busy() - start) / some.length);
+  }
+  return each.sort((a, b) => a - b)[each.length >> 1]!;
+}
 const isWanted = (what: string): boolean => !only || only === what;
 
 function typed(paragraphs: readonly LayoutParagraph[], fonts: Fonts): void {    // a letter typed, drawn, and the caret placed
@@ -54,14 +64,14 @@ function typed(paragraphs: readonly LayoutParagraph[], fonts: Fonts): void {    
 }
 
 function measure(name: string, fonts: Fonts, [usual, first]: (typeof KINDS)[string]): void {
-  const COUNT = 1000, said: string[] = [], lay = (paragraphs: readonly LayoutParagraph[], width: number) => (): void => { for (const paragraph of paragraphs) layoutParagraph(paragraph, { fonts, width }); };
+  const said: string[] = [], lay = (width: number) => (paragraphs: readonly LayoutParagraph[]): void => { for (const paragraph of paragraphs) layoutParagraph(paragraph, { fonts, width }); };
   const paragraphs = Array.from({ length: COUNT }, usual), say = (what: string, each: number): void => { said.push(`${what} ${each.toFixed(3)}`); };
-  if (first) lay(Array.from({ length: 100 }, first), 450)();                      // until the code is as fast as it gets
-  lay(Array.from({ length: 300 }, usual), 450)();
-  if (first && isWanted('first')) say('first', timed(COUNT, lay(Array.from({ length: COUNT }, first), 450)));
-  if (isWanted('again')) say('known words', timed(COUNT, lay(paragraphs, 450)));
-  if (isWanted('width')) say('another width', timed(COUNT, lay(paragraphs, 300)));
-  if (isWanted('key')) say('a keystroke', timed(COUNT, () => typed(paragraphs, fonts)));
+  if (first) lay(450)(Array.from({ length: 200 }, first));                        // until the code is as fast as it gets
+  lay(450)(Array.from({ length: 300 }, usual));
+  if (first && isWanted('first')) say('first', timed(Array.from({ length: COUNT }, first), lay(450)));
+  if (isWanted('again')) say('known words', timed(paragraphs, lay(450)));
+  if (isWanted('width')) say('another width', timed(paragraphs, lay(300)));
+  if (isWanted('key')) say('a keystroke', timed(paragraphs, (some) => typed(some, fonts)));
   console.log(`  ${name.padEnd(24)}${said.join(', ')}`);
 }
 for (const [what, make] of [['fixed', () => fixedFonts(0.5)], ['files', labFonts]] as const) {

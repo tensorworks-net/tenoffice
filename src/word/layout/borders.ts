@@ -5,13 +5,15 @@ import { resolveColor, type ColorContext } from '../../core/color.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { TableBorders } from '../model.ts';
-import type { TableFormat } from './format.ts';
-import { gridCells, type TableGrid } from './grid.ts';
+import type { RowFormat, TableFormat } from './format.ts';
+import { columnCount, gridCells, type GridCell } from './grid.ts';
 import { isVisible, thicknessOf } from './strokes.ts';
 
+type Lines = readonly (BorderLine | undefined)[];
+// Those above a row, or below the last, by column, and those in it, before each column and after the last.
 export interface TableLines {
-  readonly across: readonly (readonly (BorderLine | undefined)[])[]; // above each row and below the last, by column
-  readonly down: readonly (readonly (BorderLine | undefined)[])[];   // in each row, before each column and after the last
+  readonly across: (row: number) => Lines;
+  readonly down: (row: number) => Lines;
 }
 
 const PRECEDENCE = [
@@ -41,39 +43,60 @@ function strongerLine(a: BorderLine | undefined, b: BorderLine | undefined, colo
   return first >= 0 && right[first]! < left[first]! ? b : a;
 }
 
-const remembered = new WeakMap<TableFormat, TableLines>();
+// The cell at each place of a row, and the borders it has there. A merged cell is one cell, with the lower border of its last row.
+interface Spot { readonly borders: TableBorders; readonly first: number; readonly last: number; readonly goesOn: boolean }
+interface RowLines {
+  readonly cells: readonly GridCell[] | undefined;
+  readonly spots: readonly (Spot | undefined)[];
+  readonly down: Lines;
+  above?: RowLines | undefined;            // what `across` was found with
+  across?: Lines;
+}
+
+// By the row, so that after an edit only the lines of the edited one are looked for again. What is below the last goes by itself.
+const inRows = new WeakMap<RowFormat, RowLines>(), below = new WeakMap<RowFormat, Lines>();
 
 export function tableLines(format: TableFormat, colors: ColorContext = {}): TableLines {
-  let lines = remembered.get(format);
-  if (!lines) remembered.set(format, (lines = findLines(format, gridCells(format.table), colors)));
-  return lines;
+  const { rows } = format, cells = gridCells(format.table), count = columnCount(format.table, cells);
+  const linesOf = (r: number): RowLines | undefined => {
+    const row = rows[r];
+    if (!row) return undefined;
+    let lines = inRows.get(row);
+    if (lines?.cells !== cells[r] || lines!.spots.length !== count) inRows.set(row, (lines = findRowLines(row, cells[r]!, count, colors)));
+    return lines;
+  };
+  const between = (above: RowLines | undefined, under: RowLines | undefined): Lines => Array.from({ length: count }, (_, c) => {
+    const one = above?.spots[c], other = under?.spots[c];
+    const same = one && other?.goesOn && above!.spots[other.first] === one;
+    return same ? undefined : strongerLine(one?.borders.bottom, other?.borders.top, colors);
+  });
+  return {
+    down: (r) => linesOf(r)!.down,
+    across(r) {
+      const above = linesOf(r - 1), own = linesOf(r);
+      if (!own) {
+        const last = rows[r - 1], known = last && below.get(last);
+        if (known?.length === count) return known;
+        const found = between(above, undefined);
+        if (last) below.set(last, found);
+        return found;
+      }
+      if (!own.across || own.above !== above) [own.above, own.across] = [above, between(above, own)];
+      return own.across;
+    },
+  };
 }
 
-function findLines({ rows }: TableFormat, cells: TableGrid['cells'], colors: ColorContext): TableLines {
-  const count = cells.reduce((most, row) => Math.max(most, row.reduce((end, cell) => Math.max(end, cell.column + cell.span), 0)), 0);
-  // The cell at each place, and the borders it has there. A merged cell is one cell, with the lower border of its last row.
-  type Spot = { readonly borders: TableBorders; readonly first: number; readonly last: number; readonly owner: object };
-  const spots: (Spot | undefined)[][] = [];
-  for (const [r, row] of cells.entries()) {
-    const line: (Spot | undefined)[] = new Array<Spot | undefined>(count).fill(undefined);
-    for (const [c, cell] of row.entries()) {
-      const owner = cell.rows ? cell : spots[r - 1]?.[cell.column]?.owner ?? cell;
-      const spot = { borders: rows[r]!.cells[c]!.props.borders ?? {}, first: cell.column, last: cell.column + cell.span - 1, owner };
-      line.fill(spot, cell.column, cell.column + cell.span);
-    }
-    spots.push(line);
+function findRowLines(row: RowFormat, cells: readonly GridCell[], count: number, colors: ColorContext): RowLines {
+  const spots = new Array<Spot | undefined>(count).fill(undefined);
+  for (const [c, { column, span, rows }] of cells.entries()) {
+    spots.fill({ borders: row.cells[c]!.props.borders ?? {}, first: column, last: column + span - 1, goesOn: !rows }, column, column + span);
   }
-  const across = Array.from({ length: rows.length + 1 }, (_, r) => Array.from({ length: count }, (_, c) => {
-    const above = spots[r - 1]?.[c], below = spots[r]?.[c];
-    return above && above.owner === below?.owner ? undefined : strongerLine(above?.borders.bottom, below?.borders.top, colors);
-  }));
-  const down = rows.map((_, r) => Array.from({ length: count + 1 }, (_, c) => {
-    const before = spots[r]![c - 1], after = spots[r]![c];
+  const down = Array.from({ length: count + 1 }, (_, c) => {
+    const before = spots[c - 1], after = spots[c];
     return before && before === after ? undefined : strongerLine(before?.borders.end, after?.borders.start, colors);
-  }));
-  return { across, down };
+  });
+  return { cells, spots, down };
 }
 
-// How thick the lines above each row are, and below the last.
-export const rowEdgeWidths = (format: TableFormat, colors?: ColorContext): readonly number[] =>
-  tableLines(format, colors).across.map((lines) => lines.reduce((most, line) => Math.max(most, thicknessOf(line)), 0));
+export const thickest = (lines: Lines): number => lines.reduce((most, line) => Math.max(most, thicknessOf(line)), 0);

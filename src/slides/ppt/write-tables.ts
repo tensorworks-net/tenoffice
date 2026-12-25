@@ -29,7 +29,8 @@ export function tableGroup(frame: TableFrame, environment: DrawingEnvironment, t
   const across = layout.columns.map((at) => x + at), down = layout.rows.map((at) => y + at), right = across.at(-1)!, bottom = down.at(-1)!;
   const inner = { x, y, width: right - x, height: bottom - y };
   // Rows grow with their text. How far is said by the frame, unless nobody has seen to that, for ours is a guess.
-  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || inner.height < given * SURE, box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
+  const grown = given > rows.reduce((sum, { height }) => sum + height, 0) + 1 || inner.height < given * SURE;
+  const box: Frame = { ...frame.frame, ...inner, height: grown ? given : inner.height }, atColumn = (column: number): number => (table.rtl ? x + right - across[column]! : across[column]!);
   const style = table.style === undefined ? table.ownStyle : environment.tableStyle?.(table.style) ?? builtInTableStyle(table.style), behind = table.fill ?? style?.background?.fill;
   const cells: Shape[] = [], lines: Shape[] = [], horizontal = new Map<string, Border>(), vertical = new Map<string, Border>();
   const put = (borders: Map<string, Border>, key: string, border: Border | undefined): void => {

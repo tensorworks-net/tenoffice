@@ -5,6 +5,7 @@ import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slid
 import type { Warning } from '../../core/document/document.ts';
 import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
+import { everyDrawing } from '../../core/drawing/edit/ids.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { writeColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
@@ -153,7 +154,7 @@ export function write(presentation: Presentation, { type, macros, onWarning, dia
     if (present.length) {
       const creation = creationId(write()), hex = (value: string | number) => Number(value).toString(16).toUpperCase();
       const target = `/ppt/comments/modernComment_${hex(number)}_${hex(creation)}.xml`;
-      const shapes = new Map([...allDrawings(slide.shapes)].map((drawing) => [drawing.id, drawing]));
+      const shapes = new Map(Array.from(everyDrawing(slide.shapes), (drawing) => [drawing.id, drawing]));
       file.set(target, 'application/vnd.ms-powerpoint.comments+xml', writeComments(present, { number, creation, shapes }, forPart(own, target)));
       root = write(writeExtensions({ [COMMENTS]: xml('p188:commentRel', { 'r:id': file.relate(part, 'comments', target, { uri: `${MICROSOFT}comments` }) }) }));
     }
@@ -220,13 +221,7 @@ function numbers(ids: Iterable<string>, first: number, end: number): Map<string,
   return result;
 }
 
-function* allDrawings(drawings: readonly Drawing[]): Generator<Drawing> {
-  for (const drawing of drawings) {
-    yield drawing;
-    if (drawing.type === 'group') yield* allDrawings(drawing.children);
-  }
-}
-const allIds = (drawings: readonly Drawing[]): string[] => [...allDrawings(drawings)].map(({ id }) => id);
+const allIds = (drawings: readonly Drawing[]): string[] => Array.from(everyDrawing(drawings), ({ id }) => id);
 
 // A p:sldLayout by itself, for .ppt files too.
 export const writeLayoutElement = (layout: Layout, context: WriteContext): XmlElement => merge(xml('p:sldLayout', writeAttributes(layout, LAYOUT),

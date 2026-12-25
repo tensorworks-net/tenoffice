@@ -1,7 +1,7 @@
 // What a table finally looks like: its style, with the parts of it that hold for each cell (§17.7.6), its own properties and
 // those of its rows and cells.
 import type { BorderLine } from '../../core/text/properties.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCondition, TableProps, WordDocument } from '../model.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCondition, TableProps, TableRow, WordDocument } from '../model.ts';
 import { shadingColor } from './color.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
 import type { Place } from './paragraph.ts';
@@ -21,17 +21,19 @@ export interface ResolvedCell {
   readonly place: Place;                   // for the paragraphs in it
 }
 
-const known = new WeakMap<StyleSheet, WeakMap<Place, WeakMap<Table, ResolvedTable>>>();
-const NOWHERE: Place = Object.freeze({});
+// A table with its rows to be resolved one by one.
+export interface TableRows {
+  readonly props: TableProps;
+  readonly row: (index: number) => ResolvedRow; // the same object as long as neither the row nor what it is in the table has changed
+}
 
 export function resolveTable(document: WordDocument, table: Table, around: Place = NOWHERE): ResolvedTable {
-  const sheet = styleSheet(document);
-  let places = known.get(sheet);
-  if (!places) known.set(sheet, (places = new WeakMap()));
-  let tables = places.get(around);
-  if (!tables) places.set(around, (tables = new WeakMap()));
+  const { tables } = partOf(document, table.props, around);
   let result = tables.get(table);
-  if (!result) tables.set(table, (result = resolve(sheet, table, around)));
+  if (!result) {
+    const { props, row } = tableRows(document, table, around);
+    tables.set(table, (result = { props, rows: table.rows.map((_, r) => row(r)) }));
+  }
   return result;
 }
 
@@ -39,32 +41,70 @@ const DEFAULT_MARGINS: Required<CellMargins> = { top: 0, bottom: 0, start: 5.4, 
 // In a document without any style for tables Word has them like this.
 const UNSTYLED: TableProps = { cellMargins: { top: 0, bottom: 0, start: 0.5, end: 0.5 }, indent: 0.5 };
 
-function resolve(sheet: StyleSheet, table: Table, around: Place): ResolvedTable {
-  const id = table.props.style !== undefined && sheet.chain(table.props.style).length ? table.props.style : sheet.tableStyle;
-  const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
-  const { conditions: _, ...whole } = style;
-  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : UNSTYLED, mergeTable(whole.table ?? NONE, style.conditions.whole?.table));
-  const props = mergeTable(base, table.props);
-  const grid = positions(table);
-  const columns = Math.max(table.columns.length, ...grid.map((cells) => cells.at(-1)?.end ?? 0));
+// What tables with the same properties have in common, and what is remembered of them. So after an edit only the rows are
+// resolved that it has changed.
+interface Part {
+  readonly id: string | undefined;         // of the style
+  readonly style: TableStyle;
+  readonly props: TableProps;
+  readonly tables: WeakMap<Table, ResolvedTable>;
+  readonly rows: WeakMap<TableRow, { readonly columns: number; readonly place: string; readonly resolved: ResolvedRow }>;
+}
+const NOWHERE: Place = Object.freeze({});
+const known = new WeakMap<StyleSheet, WeakMap<Place, WeakMap<TableProps, Part>>>();
 
-  const rows = table.rows.map((row, r): ResolvedRow => {
+function partOf(document: WordDocument, own: TableProps, around: Place): Part {
+  const sheet = styleSheet(document);
+  let places = known.get(sheet);
+  if (!places) known.set(sheet, (places = new WeakMap()));
+  let parts = places.get(around);
+  if (!parts) places.set(around, (parts = new WeakMap()));
+  let part = parts.get(own);
+  if (!part) parts.set(own, (part = findPart(sheet, own)));
+  return part;
+}
+
+function findPart(sheet: StyleSheet, own: TableProps): Part {
+  const id = own.style !== undefined && sheet.chain(own.style).length ? own.style : sheet.tableStyle;
+  const known = sheet.table(id), style: TableStyle = known ?? { conditions: {} };
+  const base = mergeTable(known ? { cellMargins: DEFAULT_MARGINS } : UNSTYLED, mergeTable(style.table ?? NONE, style.conditions.whole?.table));
+  return { id, style, props: mergeTable(base, own), tables: new WeakMap(), rows: new WeakMap() };
+}
+
+export function tableRows(document: WordDocument, table: Table, around: Place = NOWHERE): TableRows {
+  const { id, style, props, rows } = partOf(document, table.props, around), sheet = styleSheet(document), count = table.rows.length;
+  const columns = table.rows.reduce((most, row) => Math.max(most, spansOf(row).at(-1)?.end ?? 0), table.columns.length);
+  const headers = headerRows(table), { rowBandSize = 1 } = props, bandFrom = props.look?.firstRow ? 1 : 0;
+
+  const resolve = (row: TableRow, r: number, inRow: readonly TableCondition[], spans: readonly number[]): ResolvedRow => {
     const own = mergeTable(props, row.props.exceptions);
-    const inRow = rowConditions(table, r, props).filter((name) => style.conditions[name]);
-    const rowProps = mergeRow(inRow.reduce<RowProps>((below, name) => mergeRow(below, style.conditions[name]!.row), mergeRow(whole.row ?? NONE, style.conditions.whole?.row)), row.props);
+    const rowProps = mergeRow(inRow.reduce<RowProps>((below, name) => mergeRow(below, style.conditions[name]!.row), mergeRow(style.row ?? NONE, style.conditions.whole?.row)), row.props);
     const cells = row.cells.map((cell, c): ResolvedCell => {
-      const { start, end } = grid[r]![c]!;
-      const names = conditions(props, table.rows.length, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
-      const span = cell.props.merge === 'start' ? mergedRows(table, grid, r, start) : 1;
-      const edges: Edges = { top: r === 0, bottom: r + span >= table.rows.length, start: start === 0, end: end >= columns };
+      const { start, end } = spansOf(row)[c]!, span = spans[c]!;
+      const names = conditions(props, count, columns, r, start, end, inRow).filter((name) => style.conditions[name]);
+      const edges: Edges = { top: r === 0, bottom: r + span >= count, start: start === 0, end: end >= columns };
       return {
-        props: cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, table.rows.length, columns, r, r + span - 1, start, end, props)),
+        props: cellProps(style, names, inRow, own, cell.props, edges, conditionEdges(names, count, columns, r, r + span - 1, start, end, props)),
         place: placeOf(sheet, id, style, names, around, cell.props, own),
       };
     });
     return { props: rowProps, table: own, cells };
-  });
-  return { props, rows };
+  };
+  return {
+    props,
+    row(r) {
+      const row = table.rows[r]!, inRow = rowConditions(count, headers, r, props).filter((name) => style.conditions[name]);
+      const spans = row.cells.map(({ props: { merge } }, c) => (merge === 'start' ? mergedRows(table, r, spansOf(row)[c]!.start) : 1));
+      // All that the place of a row in its table decides, in what is above: its conditions, and which edges it is at.
+      const at = (index: number): string => `${index === 0} ${index >= count - 1} ${inBand(index, bandFrom, rowBandSize)}`;
+      const place = `${inRow.join()} ${at(r)} ${spans.some((span) => span > 1) ? spans.map((span) => at(r + span - 1)).join() : ''}`;
+      const found = rows.get(row);
+      if (found && found.columns === columns && found.place === place) return found.resolved;
+      const resolved = resolve(row, r, inRow, spans);
+      rows.set(row, { columns, place, resolved });
+      return resolved;
+    },
+  };
 }
 
 // ---- where cells are ----
@@ -72,18 +112,21 @@ function resolve(sheet: StyleSheet, table: Table, around: Place): ResolvedTable 
 interface Span { readonly start: number; readonly end: number }
 
 // Which columns of the grid each cell takes.
-function positions(table: Table): readonly (readonly Span[])[] {
-  return table.rows.map((row) => {
+const spansIn = new WeakMap<TableRow, readonly Span[]>();
+function spansOf(row: TableRow): readonly Span[] {
+  let spans = spansIn.get(row);
+  if (!spans) {
     let at = row.props.columnsBefore ?? 0;
-    return row.cells.map((cell) => ({ start: at, end: (at += cell.props.span ?? 1) }));
-  });
+    spansIn.set(row, (spans = row.cells.map((cell) => ({ start: at, end: (at += cell.props.span ?? 1) }))));
+  }
+  return spans;
 }
 
-function mergedRows(table: Table, grid: readonly (readonly Span[])[], row: number, start: number): number {
+function mergedRows({ rows }: Table, row: number, start: number): number {
   let count = 1;
-  for (let r = row + 1; r < table.rows.length; r++, count++) {
-    const c = grid[r]!.findIndex((cell) => cell.start === start);
-    if (c < 0 || table.rows[r]!.cells[c]!.props.merge !== 'continue') break;
+  for (let r = row + 1; r < rows.length; r++, count++) {
+    const c = spansOf(rows[r]!).findIndex((cell) => cell.start === start);
+    if (c < 0 || rows[r]!.cells[c]!.props.merge !== 'continue') break;
   }
   return count;
 }
@@ -97,9 +140,9 @@ const headerRows = (table: Table): number => {
 
 // Those of the row, in the order in which each goes over the one before ([MS-OI29500] 2.1.252). Bands are counted from below
 // the header; without a size there are none.
-function rowConditions(table: Table, row: number, { look = {}, rowBandSize = 0 }: TableProps): TableCondition[] {
-  const last = look.lastRow && row === table.rows.length - 1 && table.rows.length > 1;
-  const headers = look.firstRow ? headerRows(table) : 0;
+function rowConditions(rows: number, headerRows: number, row: number, { look = {}, rowBandSize = 0 }: TableProps): TableCondition[] {
+  const last = look.lastRow && row === rows - 1 && rows > 1;
+  const headers = look.firstRow ? headerRows : 0;
   if (look.firstRow && row < headers) return ['firstRow'];
   if (last) return ['lastRow'];
   if (!look.bandedRows || rowBandSize <= 0) return [];
@@ -131,12 +174,13 @@ function conditions(props: TableProps, rows: number, columns: number, row: numbe
 // a whole, and between its cells are its inside ones.
 interface Edges { readonly top: boolean; readonly bottom: boolean; readonly start: boolean; readonly end: boolean }
 
+const inBand = (at: number, from: number, size: number): number => (((at - from) % size) + size) % size;
+
 function conditionEdges(names: readonly TableCondition[], rows: number, columns: number, row: number, lastRow: number, start: number, end: number, props: TableProps): ReadonlyMap<TableCondition, Edges> {
   const result = new Map<TableCondition, Edges>();
   const { look = {}, rowBandSize = 1, columnBandSize = 1 } = props;
   const header = look.firstRow ? 1 : 0, side = look.firstColumn ? 1 : 0;
   for (const name of names) {
-    const inBand = (at: number, from: number, size: number): number => (((at - from) % size) + size) % size;
     const across = { start: start === 0, end: end >= columns }, down = { top: row === 0, bottom: lastRow >= rows - 1 };
     const all = { top: true, bottom: true, start: true, end: true };
     switch (name) {

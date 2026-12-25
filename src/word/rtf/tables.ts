@@ -86,12 +86,12 @@ export function tableProps(row: RawRow, left: number): TableProps {
   };
   const width = widthOf(preferred), between = pointsOf(spacing?.start ?? spacing?.top), { align } = row.row;
   const { floating, look, layout, ...rest } = table;
-  const inset = (indent?.unit ?? 3) === 3 && indent?.value !== undefined ? indent.value / 20 : left / 20 + (margins.start ?? 0);
+  const said = (indent?.unit ?? 3) === 3 ? indent?.value : undefined, inset = said === undefined ? left / 20 + (margins.start ?? 0) || undefined : said / 20; // none is not the same as 0, which a style can say otherwise
   return {
     ...rest,
     ...(width !== undefined && { width }),
     ...(align && align !== 'start' && { align }),
-    ...(inset && { indent: Math.round(inset * 20) / 20 }),
+    ...(inset !== undefined && { indent: Math.round(inset * 20) / 20 }),
     ...(layout !== 'auto' && { layout: 'fixed' }),
     ...(borders && Object.keys(borders).length && { borders: tidyBorders(borders) }),
     cellMargins: margins,

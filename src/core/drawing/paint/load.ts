@@ -4,7 +4,6 @@
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
-import { entryOf } from '../../entries.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Scene } from '../../paint/scene.ts';
 import { loadPresets, type Presets } from '../geometry/presets.ts';
@@ -62,9 +61,10 @@ const isAlike = (one: DiagramFrame, other: DiagramFrame): boolean =>
 
 // ---- what is in a document ----
 
-const SHAPES = 1, CHARTS = 2, DIAGRAMS = 4, EQUATIONS = 8, ALL = SHAPES | CHARTS | DIAGRAMS | EQUATIONS;
+const SHAPES = 1, CHARTS = 2, DIAGRAMS = 4, EQUATIONS = 8;
 const PLAIN = new Set(['rect', 'line']);   // known without their definitions
-const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra']);
+// Where nothing of the kind can be. What text looks like is most of all that is in a document.
+const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra', 'props', 'listStyle', 'fill', 'line']);
 
 const known = new WeakMap<object, number>();
 
@@ -73,10 +73,10 @@ function needsOf(value: unknown): number {
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return 0;
   let needs = known.get(value);
   if (needs === undefined) {
-    needs = ownNeeds(value as Readonly<Record<string, unknown>>);
-    for (const key in value) {
-      if (needs === ALL) break;
-      if (!ELSEWHERE.has(key)) needs |= needsOf(entryOf(value as Readonly<Record<string, unknown>>, key));
+    if (Array.isArray(value)) needs = value.reduce<number>((sum, item) => sum | needsOf(item), 0);
+    else {
+      needs = ownNeeds(value as Readonly<Record<string, unknown>>);
+      for (const [key, inner] of Object.entries(value)) if (typeof inner === 'object' && !ELSEWHERE.has(key)) needs |= needsOf(inner);
     }
     known.set(value, needs);
   }

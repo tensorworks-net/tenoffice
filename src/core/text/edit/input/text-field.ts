@@ -8,13 +8,23 @@ export interface TextFieldOptions {
   // `typeOver` does it. While something is being composed it comes again and again, and should be one step for undo.
   readonly type: (typing: Typing, composing: boolean) => void;
   readonly input: (input: Input, event: InputEvent) => void; // anything else that there is a command for
+  readonly label?: string;                 // what it is called for those who do not see what they write in: 'Document'
+}
+
+const NOTHING: Field = { text: '', from: 0, to: 0 }, NO_LINES: readonly number[] = [];
+
+function lineOf(text: string, page: Document): HTMLElement {
+  const line = page.createElement('span');
+  line.style.display = 'block';
+  line.append(text);
+  return line;
 }
 
 export class TextField {
   readonly element: HTMLElement;
   readonly #options: TextFieldOptions;
   readonly #ending = new AbortController();
-  #field: Field = { text: '', from: 0, to: 0 };
+  #field = NOTHING;
   #composing = false;
 
   constructor(options: TextFieldOptions, page: Document = document) {
@@ -23,6 +33,7 @@ export class TextField {
     element.contentEditable = 'true';
     element.setAttribute('role', 'textbox');
     element.setAttribute('aria-multiline', 'true');
+    if (options.label) element.setAttribute('aria-label', options.label);
     // As wide as nothing: what is before the caret is scrolled out of it, so that the caret is where the element is.
     Object.assign(element.style, { position: 'absolute', width: '1px', height: '1em', overflow: 'hidden', whiteSpace: 'pre', opacity: '0', outline: 'none', caretColor: 'transparent', pointerEvents: 'none' });
     element.addEventListener('beforeinput', this.#before, { signal });
@@ -50,12 +61,33 @@ export class TextField {
   // To be called when the text or the selection has changed. What is being composed must not be touched until that is done.
   refresh(): void {
     if (this.#composing) return;
-    this.#field = this.#options.read() ?? { text: '', from: 0, to: 0 };
-    const now = this.#read(), { text, from, to } = this.#field;
-    if (now.text !== text || this.element.childNodes.length !== 1) this.element.replaceChildren(text);
-    else if (now.from === from && now.to === to) return;
-    const node = this.element.firstChild, selection = this.element.ownerDocument.getSelection();
-    if (node && this.element.ownerDocument.activeElement === this.element) selection?.setBaseAndExtent(node, from, node, to);
+    this.#field = this.#options.read() ?? NOTHING;
+    const { element } = this, { text, from, to, lines = NO_LINES } = this.#field, now = this.#read(), page = element.ownerDocument;
+    const starts = [0, ...lines], said = starts.map((start, i) => text.slice(start, starts[i + 1]));
+    // What is as it should be is left alone, for keyboards and those who read aloud notice every other node.
+    const isSame = element.childNodes.length === said.length && said.every((line, i) => {
+      const node = element.childNodes[i]!;
+      return node.textContent === line && node.nodeType === (lines.length ? Node.ELEMENT_NODE : Node.TEXT_NODE);
+    });
+    if (!isSame) element.replaceChildren(...(lines.length ? said.map((line) => lineOf(line, page)) : [text]));
+    if (page.activeElement !== element || !element.firstChild) return;
+    // Between two lines it is at the start of the second.
+    const at = (offset: number): [Node, number] => {
+      const i = starts.findLastIndex((start) => start <= offset), node = element.childNodes[i]!;
+      return [node.firstChild ?? node, offset - starts[i]!];
+    };
+    if (!isSame || now.from !== from || now.to !== to) page.getSelection()?.setBaseAndExtent(...at(from), ...at(to));
+    this.#reveal(...at(to));
+  }
+
+  // Browsers scroll to what is typed on a keyboard, but not to all else that moves the caret, and then the windows of input methods
+  // open elsewhere.
+  #reveal(node: Node, offset: number): void {
+    const { element } = this, range = element.ownerDocument.createRange();
+    range.setStart(node, offset);
+    const own = element.getBoundingClientRect(), { left, top } = range.getClientRects()[0] ?? (node.parentElement ?? element).getBoundingClientRect(), scale = own.height / element.offsetHeight || 1;
+    element.scrollLeft += (left - own.left) / scale;
+    element.scrollTop += (top - own.top) / scale;
   }
 
   close(): void {

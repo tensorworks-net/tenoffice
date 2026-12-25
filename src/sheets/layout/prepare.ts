@@ -6,7 +6,7 @@ import type { Workbook } from '../model.ts';
 import { parseRanges } from '../refs.ts';
 import type { SheetEnvironment } from './environment.ts';
 
-export async function prepare<E extends SheetEnvironment>(workbook: Workbook, environment: E): Promise<E & Required<Pick<SheetEnvironment, 'cells'>>> {
+export async function prepare<E extends SheetEnvironment>(workbook: Workbook, environment: E): Promise<E & { readonly cells: Calculation }> {
   const { Calculation } = await import('../formula/calculation.ts'), cells = new Calculation(workbook);
   await cells.finish();
   await loadConditions(workbook, cells);

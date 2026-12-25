@@ -12,6 +12,7 @@ import type { WordDocument } from '../model.ts';
 import { TablesAhead } from './ahead.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
+import { editedTable } from './edited-table.ts';
 import { quoteOf } from './facts.ts';
 import type { SourceOptions } from './formatter.ts';
 import { firstPage, layPage } from './pages.ts';
@@ -127,7 +128,8 @@ export class WordLayout {
   }
 
   #takeOver(start: PageStart): LaidPage | undefined {
-    const ahead = this.#ahead, passed = ahead.findIndex((page) => page.start.at.block >= start.at.block);
+    const ahead = this.#ahead, { block, row = 0 } = start.at;
+    const passed = ahead.findIndex(({ start: { at } }) => at.block > block || (at.block === block && (at.row ?? 0) >= row));
     ahead.splice(0, passed < 0 ? ahead.length : passed);
     for (let i = 0; i < ahead.length && ahead[i]!.start.at.block === start.at.block; i++) {
       if (!equal(ahead[i]!.start, start)) continue;
@@ -184,19 +186,22 @@ export class WordLayout {
     while (head < least && same(head, head)) head++;
     while (tail < least - head && same(from.length - 1 - tail, to.length - 1 - tail)) tail++;
 
-    const unchanged = (page: LaidPage): boolean => page.reach <= head && page.next !== undefined;
+    const rest = from.length - tail, shift = to.length - from.length;
+    const isShown = [...this.#pages, ...this.#ahead].some(({ start, next }) => start.at.block <= head && next?.at.block === head);
+    const table = isShown && !shift && rest === head + 1 ? editedTable(this.context, context, head) : undefined;
+    const unchanged = (page: LaidPage): boolean => (page.reach <= head && page.next !== undefined) || table?.endsBefore(page) === true;
     const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
-    const ahead: LaidPage[] = [], rest = from.length - tail, shift = to.length - from.length;
+    const ahead: LaidPage[] = [];
     for (const page of [...this.#pages.slice(pages.length), ...this.#ahead]) {
       if (showsEndnotes(page) && !source.hasNotesOf(old)) continue;
-      if (unchanged(page)) ahead.push(page);
+      if (unchanged(page) || table?.beginsAfter(page)) ahead.push(page);
       else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
     }
     // A linked box may show something else without an edit on its page. That page has to be drawn again: it is another one.
     const boxes = source.linkedAnew(old).filter(({ path }) => path[0] === 'body')
       .map(({ path }) => locate(document.body, path[1] as number).index);
     const again = (page: LaidPage): LaidPage =>
-      (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : page);
+      (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : table?.kept(page) ?? page);
     return new WordLayout(context, pages.map(again), ahead.map(again), this.#totals);
   }
 

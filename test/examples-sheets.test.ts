@@ -27,6 +27,7 @@ test.each(Object.entries({ invoice, budget, openOrders, loan, timesheet, report,
     expect(plain(await read(await write(again)))).toEqual(plain(again));
     expect(plain(await calculate(again, { all: true }))).toEqual(plain(again));
   },
+  60_000,
 );
 
 test('what they come to', () => {

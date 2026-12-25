@@ -148,6 +148,8 @@ test('notes, bookmarks and fields', () => {
 test('a form field with all that it says', () => {
   const form = { type: 'text', name: 'T', enabled: true, default: 'x', maxLength: 5, format: 'UPPERCASE', extra: '<w:helpText w:type="text" w:val="h &quot;1&quot;"/><w:statusText w:type="text" w:val="s"/>' }, start = of({ type: 'fieldStart', instruction: 'FORMTEXT', form });
   expect(contentAgain(start, run('x'), of({ type: 'fieldEnd' }))[0]).toEqual(start);
+  const box = of({ type: 'fieldStart', instruction: 'FORMCHECKBOX', form: { type: 'checkbox', enabled: false, checked: true, extra: '<w:calcOnExit/>' } });
+  expect(contentAgain(box, of({ type: 'fieldEnd' }))[0]).toMatchObject({ embed: { form: { enabled: false, checked: true, extra: '<w:calcOnExit/>' } } });
 });
 
 test('comments, with answers', () => {

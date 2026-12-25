@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { read } from '@tensorworks-net/tenoffice';
-import { plainText } from '@tensorworks-net/tenoffice/core/text';
+import { plainText } from '@tensorworks-net/tenoffice/word';
 
 export async function load() {
   const document = await read(await readFile('static/letter.docx'), { name: 'letter.docx' });

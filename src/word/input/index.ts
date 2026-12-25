@@ -17,6 +17,7 @@
 import { EditorInput, fieldOf, typeOver, type Clipboard, type EditorInputOptions } from '../../core/text/edit/input/index.ts';
 import { isCaret, selectAll, selectOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { PagePoint } from '../../core/paint/stack.ts';
+import { PAGE_BREAK } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { clipboardWriter, fromClipboard } from '../edit/clipboard/exchange.ts';
 import { copy } from '../edit/clipboard/copy.ts';
@@ -63,7 +64,9 @@ export function wordInput({ layout, pointAt, ...options }: WordInputOptions): Ed
         column = next;
         return moved(next.selection);
       }
-      return press.does === 'tab' ? tab(document, selection, press.back) : press.does === 'all' ? moved(selectAll(document, selection)) : undefined;
+      if (press.does === 'tab') return tab(document, selection, press.back);
+      if (press.does === 'enter' && press.held === 'command') return typeText(document, selection, PAGE_BREAK);
+      return press.does === 'all' ? moved(selectAll(document, selection)) : undefined;
     },
     point(_, selection, { event, phase, clicks }) {
       const place = phase === 'up' ? undefined : pointAt(event);

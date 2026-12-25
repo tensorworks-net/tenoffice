@@ -137,13 +137,17 @@ export function runCustomShow(presentation: Presentation, state: ShowState, id: 
   return arrive(presentation, { ...state, slides, ...(comesBack ? { returns: { ...(slide !== undefined && { slide }), ...(before && { slides: before }) } } : returns && { returns }) }, first.id, now);
 }
 
-function arrive(presentation: Presentation, { screen: _, paused: __, from: ___, sounds: ____, slide: before, ...state }: ShowState, slide: string | undefined, now: number, how: { readonly atEnd?: boolean; readonly from?: string } = {}): ShowState {
-  const to = presentation.slides.find(({ id }) => id === slide), left = { ...state, ...(before !== undefined && { slide: before }) }, from = how.from ?? before;
-  const steps = how.atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, { ...left, ...(____ && { sounds: ____ }) }, to, now);
+// On another slide, or behind the last one. Which slides are shown, since when and where they lead back to stays as it was,
+// all else begins anew, and what stood still goes on.
+function arrive(
+  presentation: Presentation, state: ShowState, slide: string | undefined, now: number, { atEnd = false, from = state.slide }: { readonly atEnd?: boolean; readonly from?: string | undefined } = {},
+): ShowState {
+  const { slide: before, slides, started, viewed, returns } = state, to = presentation.slides.find(({ id }) => id === slide);
+  const steps = atEnd ? stepsOfSlide(presentation, to) : [], sounds = soundsAfter(presentation, resume(state, now), to, now);
   return {
-    ...state, began: now, ...(slide !== undefined && { slide }), clicks: steps.slice(1).map(() => ({ at: now - HOURS })),
-    ...(from !== undefined && !how.atEnd && { from: { slide: from, step: stepOf(left) } }), ...(sounds.length && { sounds }),
-    viewed: before === undefined || before === slide ? state.viewed : [...state.viewed.slice(-99), before],
+    began: now, started, clicks: steps.slice(1).map(() => ({ at: now - HOURS })), viewed: before === undefined || before === slide ? viewed : [...viewed.slice(-99), before],
+    ...(slide !== undefined && { slide }), ...(slides && { slides }), ...(returns && { returns }), ...(sounds.length && { sounds }),
+    ...(from !== undefined && !atEnd && { from: { slide: from, step: stepOf(state) } }),
   };
 }
 

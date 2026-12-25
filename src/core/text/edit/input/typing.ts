@@ -2,7 +2,7 @@
 // correct what was written a while ago, and take letters away without saying which key did it. What they all need is to see the
 // text around the caret. So they get a field with it, in which they may do what they like; what has changed there is what has
 // been typed, and is done to the document. No kind of keyboard has to be known by name.
-import { chain } from '../../../document/op.ts';
+import { chain, type Path } from '../../../document/op.ts';
 import { entryOf } from '../../../entries.ts';
 import { blockStarts, isParagraph, locate, textLength, type Block, type RichText } from '../../text.ts';
 import { BLOCK, lettersOf, MARKER, OBJECT } from '../letters.ts';
@@ -15,15 +15,30 @@ export interface Field {
   readonly text: string;
   readonly from: number;                   // what is selected
   readonly to: number;
+  // Where lines end on the page without a sign that says so. Who has the text read aloud line by line hears those of the page then.
+  readonly lines?: readonly number[];
 }
 
-const REACH = 500;                         // letters on each side
+const REACH = 500;                         // letters on each side, and as many again to the edge of a paragraph
 const MOST = 200;                          // that may be selected to be shown. More is one object
 
-export function fieldOf(document: unknown, selection: TextSelection, reach = REACH): Field {
-  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path);
-  const before = seen(text, Math.max(0, from - reach), from), selected = to - from > MOST ? OBJECT : seen(text, from, to);
-  return { text: before + selected + seen(text, to, Math.min(textLength(text), to + reach)), from: before.length, to: before.length + selected.length };
+// `linesOf` gives the offsets where lines begin on the page, between two others.
+export function fieldOf(document: unknown, selection: TextSelection, reach = REACH, linesOf?: (path: Path, from: number, to: number) => readonly number[]): Field {
+  const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), [first, last] = [edgeAt(text, from, -reach), edgeAt(text, to, reach)];
+  const before = seen(text, first, from), isFar = to - from > MOST, selected = isFar ? OBJECT : seen(text, from, to), field = before + selected + seen(text, to, last);
+  const lines = linesOf?.(path, first, last).flatMap((offset) => {
+    const isBehind = isFar && offset >= to, at = isFar && offset > from && offset < to ? 0 : isBehind ? before.length + 1 + seen(text, to, offset).length : seen(text, first, offset).length;
+    return at > 0 && at < field.length && field[at - 1] !== '\n' ? [at] : [];
+  });
+  return { text: field, from: before.length, to: before.length + selected.length, ...(lines?.length && { lines }) };
+}
+
+// So far from an offset, or on from there to the edge of the paragraph if that is no further once more: a keyboard does not mind
+// half a paragraph, but who has it read aloud does.
+function edgeAt(text: RichText, offset: number, reach: number): number {
+  const starts = blockStarts(text), length = textLength(text), at = Math.min(Math.max(offset + reach, 0), length), { index } = locate(text, at);
+  const edge = reach < 0 ? starts[index]! : at === starts[index] ? at : Math.min(starts[index + 1] ?? length, length);
+  return Math.abs(edge - at) <= Math.abs(reach) ? edge : at;
 }
 
 const signsOf = (block: Block): string => (isParagraph(block) ? lettersOf(block) + (block.open ? '' : '\n') : isMarker(block) ? MARKER : BLOCK);

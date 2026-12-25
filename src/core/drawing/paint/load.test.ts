@@ -33,7 +33,7 @@ test('what is kept of a file as it was is not shown, and not looked at', async (
 
 test('an edit that brings in a chart is seen, and the rest is not looked at again', async () => {
   let looks = 0;
-  const old = new Proxy([shape('rect')], { ownKeys: (target) => { looks++; return Reflect.ownKeys(target); } });
+  const old = new Proxy(shape('rect'), { ownKeys: (target) => { looks++; return Reflect.ownKeys(target); } });
   expect(await loaded([old])).toEqual([]);
   expect(await loaded([old, { type: 'chart', chart: {} }])).toEqual(['charts']);
   expect(looks).toBe(1);

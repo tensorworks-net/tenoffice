@@ -143,7 +143,7 @@ export class LookupTable {
   readonly view: DataView;
   private readonly extension: number;      // the type of lookup that only points to another
   private readonly lookups = new Map<number, Lookup>();
-  private readonly chosen = new Map<string, FeatureLookups>();
+  private readonly chosen = new WeakMap<readonly string[], Map<string | undefined, FeatureLookups>>();
 
   constructor(data: Uint8Array, extension: number) {
     this.view = viewOf(data);
@@ -152,9 +152,10 @@ export class LookupTable {
 
   // The features there are for a script, and for a language in it if the font tells that apart.
   featuresFor(scripts: readonly string[], language: string | undefined): FeatureLookups {
-    const key = `${scripts.join()} ${language ?? ''}`;
-    let found = this.chosen.get(key);
-    if (!found) this.chosen.set(key, (found = this.readFeatures(scripts, language)));
+    let known = this.chosen.get(scripts);
+    if (!known) this.chosen.set(scripts, (known = new Map()));
+    let found = known.get(language);
+    if (!found) known.set(language, (found = this.readFeatures(scripts, language)));
     return found;
   }
 

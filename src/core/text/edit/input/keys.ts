@@ -7,8 +7,9 @@ export type Goal = 'left' | 'right' | 'up' | 'down' | 'home' | 'end' | 'pageUp' 
 export type Press =
   // `reach`: with Ctrl, or Option on a Mac, 'far', to the next word or paragraph; with Command 'end', as far as it goes.
   | { readonly does: 'move'; readonly to: Goal; readonly reach?: 'far' | 'end'; readonly extend: boolean }
-  | { readonly does: 'tab'; readonly back: boolean }
-  | { readonly does: 'escape' | 'all' | 'undo' | 'redo' }
+  | { readonly does: 'tab' | 'delete'; readonly back: boolean } // 'delete' and Enter only for who does not leave them to the field
+  | { readonly does: 'enter'; readonly held: 'command' | 'alt' }
+  | { readonly does: 'escape' | 'all' | 'undo' | 'redo' | 'edit' }
   | Extract<Input, { readonly does: 'toggle' }>;
 
 export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
@@ -30,7 +31,10 @@ export function pressOf({ key, code, shiftKey, ctrlKey, altKey, metaKey }: KeyPr
   const goal = entryOf(GOALS, key), command = mac ? metaKey && !ctrlKey : ctrlKey && !metaKey, far = mac ? altKey : command;
   if (goal) return (mac ? ctrlKey : altKey || metaKey) ? undefined : { does: 'move', to: goal, extend: shiftKey, ...(mac && command ? { reach: 'end' } : far && { reach: 'far' }) };
   if (key === 'Tab' && !ctrlKey && !altKey && !metaKey) return { does: 'tab', back: shiftKey };
+  if ((key === 'Delete' || key === 'Backspace') && !command && !altKey) return { does: 'delete', back: key === 'Backspace' };
+  if (key === 'Enter' && (command || altKey)) return { does: 'enter', held: command ? 'command' : 'alt' };
   if (key === 'Escape') return { does: 'escape' };
+  if (key === 'F2') return { does: 'edit' };
   if (!command || altKey) return undefined;  // Ctrl and Alt together are AltGr, which types
   // On a keyboard for another script the key says a letter of that, and only its place which one of these it is.
   const letter = /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase() ?? '';

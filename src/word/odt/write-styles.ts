@@ -10,7 +10,7 @@ import { writeParagraph } from '../../core/odf/paragraph.ts';
 import { defined, type Mutable } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
-import { isEmpty, isParagraph, type Block, type Paragraph } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, type Block, type Inline, type Paragraph } from '../../core/text/text.ts';
 import type { Settings, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
@@ -103,8 +103,8 @@ export class StyleWriter {
   // Some things are one to LibreOffice: a style that says one of them takes the others back if it does not say them too.
   #together(own: ParagraphProps, { props }: ResolvedParagraph): ParagraphProps {
     if (this.#shared.fromOdf) return {};
-    return Object.assign({}, ...TOGETHER.filter((keys) => keys.some((key) => own[key] !== undefined))
-      .map((keys) => Object.fromEntries(keys.filter((key) => own[key] === undefined && props[key]).map((key) => [key, props[key]]))));
+    return Object.fromEntries(TOGETHER.filter((keys) => keys.some((key) => own[key] !== undefined))
+      .flatMap((keys) => keys.filter((key) => own[key] === undefined && props[key]).map((key) => [key, props[key]]))) as ParagraphProps;
   }
 
   // Automatic space is none at the edges of a text and between the items of a list, and else as much as in HTML.
@@ -150,8 +150,12 @@ export class StyleWriter {
     return [named, isEmpty(own) ? undefined : this.character(own)].filter((name) => name !== undefined);
   }
   // The same as one style, for the end of a paragraph, by which its number goes. Undefined if that is the text's.
-  mark(props: CharacterProps, written: WrittenParagraph): string | undefined {
-    const { named, own } = this.#split(props, written);
+  // LibreOffice takes it from a span around the whole text, if nothing else is said.
+  mark(props: CharacterProps, written: WrittenParagraph, content: readonly Inline[]): string | undefined {
+    const { document } = this.#shared, { resolved } = written, { named, own: said } = this.#split(props, written);
+    const text = resolved.level && named === undefined && isEmpty(said) ? content.find((inline) => inline.text !== undefined) : undefined, { own: others } = text ? this.#split(text.props, written) : { own: {} };
+    const all: CharacterProps = isEmpty(others) ? {} : { ...PLAIN, ...document.defaults.character, ...resolveRun(document, props, resolved).props };
+    const own: CharacterProps = isEmpty(others) ? said : Object.fromEntries(Object.keys(others).map((key) => [key, all[key as keyof CharacterProps]]));
     return isEmpty(own) ? named : this.#book.style('text', [writeCharacter(own, this.#writer)], { parent: named });
   }
   #split(props: CharacterProps, { common, resolved, inShape }: WrittenParagraph): { readonly named: string | undefined; readonly own: CharacterProps } {
@@ -171,7 +175,7 @@ export class StyleWriter {
 
   common(): XmlElement[] {
     const { document, names, lists, fromOdf } = this.#shared, { styles, defaults, settings } = document, result: XmlElement[] = [];
-    const usual: CharacterProps = { size: 10, ...(!fromOdf && { font: { latin: 'Times New Roman' } }), ...defaults.character };
+    const usual: CharacterProps = { size: 10, ...(!fromOdf && { font: { latin: 'Times New Roman' }, color: { auto: true } }), ...defaults.character }; // none is black for LibreOffice, on black as well
     const hyphens = settings.hyphenation?.auto ? { 'fo:hyphenate': defaults.paragraph.suppressHyphens ? 'false' : 'true', ...hyphensOf(settings) } : {};
     const paragraph = withMore(writeParagraph({ widowControl: true, ...defaults.paragraph }, this.#writer) ?? xml(PARAGRAPH), { 'style:tab-stop-distance': `${settings.defaultTabSize}pt`,
       ...(settings.hyphenation?.consecutive && { 'fo:hyphenation-ladder-count': `${settings.hyphenation.consecutive}` }) });

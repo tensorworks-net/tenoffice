@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { sourceFromCells } from '../../core/chart/cells.ts';
 import { createChart } from '../../core/chart/create.ts';
 import { applyAll } from '../../core/document/op.ts';
 import { plainText, richText } from '../../core/text/text.ts';
@@ -87,9 +88,10 @@ describe('put right:', () => {
 });
 
 test('put right: a chart in a group whose axes are gone', () => {
-  const chart = createChart({ kind: 'column', series: [{ name: 'a', values: [1, 2] }] }), frame = { x: 0, y: 0, width: 9, height: 9 };
-  const group = { type: 'group', id: '1', inner: frame, children: [{ type: 'chart', id: '2', chart: { ...chart, axes: [] } }] } as const;
-  const anchor = { ...frame }, book = one({}, { drawings: [{ anchor, drawing: group }] }), now = mended(book);
+  const cells = [['', 'a'], ['x', 1], ['y', 2]].map((row) => row.map((value) => ({ value })));
+  const chart = { ...createChart('column', sourceFromCells(cells)), axes: [] }, frame = { x: 0, y: 0, width: 9, height: 9 };
+  const group = { type: 'group', id: '1', inner: frame, children: [{ type: 'chart', id: '2', chart }] } as const;
+  const book = one({}, { drawings: [{ anchor: frame, drawing: group }] }), now = mended(book);
   expect([...validate(book)]).not.toEqual([]);
   expect([...validate(now)]).toEqual([]);
   expect(now.sheets[0]!.drawings![0]!.drawing).toMatchObject({ children: [{ chart: { axes: [{}, {}] } }] });

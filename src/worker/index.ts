@@ -17,6 +17,7 @@ import type { OpenOptions } from '../core/document/files.ts';
 import { DocumentError } from '../core/error.ts';
 import type { AnyDocument } from '../index.ts';
 import type { GridData } from '../sheets/grid.ts';
+import type { Sheet, Workbook } from '../sheets/model.ts';
 
 export interface Office {
   read(data: Uint8Array, options?: OpenOptions): Promise<AnyDocument>;
@@ -38,18 +39,19 @@ type Told = { readonly id: number; readonly warnings: readonly Parameters<NonNul
 interface Failure { readonly reason?: DocumentError['reason']; readonly message: string; readonly stack?: string }
 
 // A document is plain data but for the grids of sheets.
-type Sent = Exclude<AnyDocument, { readonly kind: 'sheets' }> | { readonly kind: 'sheets'; readonly sheets: readonly { readonly grid: GridData }[] };
+type Sent = Exclude<AnyDocument, Workbook> | (Omit<Workbook, 'sheets'> & { readonly sheets: readonly (Omit<Sheet, 'grid'> & { readonly grid: GridData })[] });
 const packed = (document: AnyDocument): Sent => (document.kind === 'sheets' ? { ...document, sheets: document.sheets.map((sheet) => ({ ...sheet, grid: sheet.grid.toJSON() })) } : document);
 async function unpacked(sent: Sent): Promise<AnyDocument> {
   if (sent.kind !== 'sheets') return sent;
   const { gridOf } = await import('../sheets/grid.ts');
-  return { ...sent, sheets: sent.sheets.map((sheet) => ({ ...sheet, grid: gridOf(sheet.grid) })) } as AnyDocument;
+  return { ...sent, sheets: sent.sheets.map((sheet) => ({ ...sheet, grid: gridOf(sheet.grid) })) };
 }
 
 // ---- in the worker ----
 
 export function serve(port: Port = globalThis as unknown as Port): void {
-  port.addEventListener('message', ({ data: asked }: MessageEvent<Asked>) => {
+  port.addEventListener('message', ({ data: asked }: MessageEvent<Asked | undefined>) => {
+    if (asked?.does !== 'read' && asked?.does !== 'write') return; // the application has more to say to its worker
     void answer(asked).then((told) => { port.postMessage(told, 'data' in told ? { transfer: [told.data.buffer] } : {}); });
   });
 }
@@ -76,8 +78,9 @@ export function officeIn(worker: Worker): Office {
     for (const { failed } of waiting.values()) failed(new Error(message));
     waiting.clear();
   };
-  worker.addEventListener('message', ({ data: told }: MessageEvent<Told>) => {
-    waiting.get(told.id)?.done(told);
+  worker.addEventListener('message', ({ data: told }: MessageEvent<Told | undefined>) => {
+    if (!told || !waiting.has(told.id)) return;
+    waiting.get(told.id)!.done(told);
     waiting.delete(told.id);
   });
   worker.addEventListener('error', ({ message }) => { giveUp(message || 'The worker did not load'); });

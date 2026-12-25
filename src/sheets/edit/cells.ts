@@ -16,7 +16,7 @@ import { equal } from '../../core/equal.ts';
 import { patch } from '../../core/text/delta.ts';
 import { isEmpty } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
-import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
+import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, placesOf, whereOf, WHOLE_SHEET, type GridData, type GridEdit } from '../grid.ts';
 import type { Cell, CellFormat, Sheet } from '../model.ts';
 import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
@@ -119,26 +119,27 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
     pieces: (content) => content,
     format: (content, _, { props }) => content.map((piece) => ({ length: piece.length, props: patch(piece.props, props) })),
     ops(steps, value) {
-      const edits: GridEdit[] = [], back: Run<unknown>[] = [];
+      const back: Run<unknown>[] = [], gone: [number, number][] = [], come: [number, number][] = [];
       const infos = new LineEdits(what);
       // As many go as come, for a sheet has always the same number of rows. If there are only insertions, the last rows
       // are pushed out by them; if there are only deletions, empty ones come up by themselves. What is deleted goes
       // first, or insertions would push out rows that are to stay.
       const end = LIMITS[what], isPushed = steps.some((step) => 'remove' in step && step.at + step.count === end);
-      let removed = 0;
       for (const step of steps) {
         if (!('remove' in step)) continue;
         putOutside(grid, what, value as Grid, step);
-        if (step.at + step.count < end) edits.push({ delete: what, at: step.at - removed, count: step.count });
-        removed += step.count;
+        if (step.at + step.count < end) gone.push([step.at, step.count]);
       }
-      let shift = 0;
+      let shift = 0, added = 0;
       for (const step of steps) {
         const { run, count } = step, at = step.at + shift;
         if ('format' in step) infos.add(at, count, step.format.props ?? NONE);
         else if ('remove' in step) shift -= count;
         else {
-          if (isPushed || at + count < end) edits.push({ insert: what, at, count });
+          const last = come.at(-1);
+          if (last?.[0] === at - added) last[1] += count;
+          else if (isPushed || at + count < end) come.push([at - added, count]);
+          added += count;
           let start = at;
           for (const { length, props } of step.insert) {
             infos.add(start, length, props);
@@ -148,9 +149,10 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
           shift += count;
         }
       }
-      edits.push(...infos.edits());
-      const cells = back.length ? takeBack(grid, what, back) : [];
-      if (cells.length) edits.push({ cells });
+      const cells = back.length ? takeBack(grid, what, back) : [], edits: GridEdit[] = [
+        ...(gone.length ? [{ delete: what, ...whereOf(gone) }] : []), ...(come.length ? [{ insert: what, ...whereOf(come) }] : []),
+        ...infos.edits(), ...(cells.length ? [{ cells }] : []),
+      ];
       if (steps.some((step) => !('format' in step))) moved(grid);
       return edits.map((edit): Op => ({ path: [], edit }));
     },
@@ -171,11 +173,12 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
 
   // The cells of rows or columns that have come back, if they are not missing the other way too.
   const takeBack = (grid: ObjectId, what: What, runs: readonly Run<unknown>[]): (readonly [number, number, Cell])[] => {
-    const { outside } = stateOf(grid), rows = axis(grid, 'rows'), columns = axis(grid, 'columns');
+    const { outside } = stateOf(grid);
+    if (!outside.rows.size) return [];
+    const rows = axis(grid, 'rows'), columns = axis(grid, 'columns');
     const found: [row: Id, column: Id, at: number, from: number, cell: Cell][] = [];
     const isBack = ([client, counter]: Id): boolean =>
       runs.some((run) => run.client === client && run.counter <= counter && counter < run.counter + run.length);
-    if (!outside.rows.size) return [];
     for (const [rowKey, cells] of outside.rows) {
       const row = idOf(rowKey), at = what === 'columns' || isBack(row) ? indexOf(rows, row) : undefined;
       if (at === undefined) continue;
@@ -209,15 +212,17 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
         return;
       }
       const what = 'insert' in edit ? edit.insert : 'delete' in edit ? edit.delete : 'rows' in edit ? 'rows' : 'columns';
-      const object = propertyId(grid, what);
-      for (const [at, wanted] of 'stretches' in edit ? edit.stretches : [[edit.at, edit.count] as const]) {
-        const count = Math.min(wanted, LIMITS[what] - at);
+      const object = propertyId(grid, what), places = placesOf(edit).flatMap(([at, count]): [number, number][] => {
         if (at < 0) throw new RangeError(`There are no ${what} before the first`);
-        if (count <= 0) continue;
-        const { sequence } = host.order(object);
-        if ('insert' in edit) yield { object, ...sequence.gapAt(at), add: count };
-        else if ('delete' in edit) yield { object, delete: sequence.idsAt(at, count) };
-        else yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
+        const left = Math.min(count, LIMITS[what] - at);
+        return left > 0 ? [[at, left]] : [];
+      });
+      if (!places.length) return;
+      const { sequence } = host.order(object);
+      if ('delete' in edit) yield { object, delete: places.flatMap(([at, count]) => sequence.idsAt(at, count)) };
+      else if ('insert' in edit) for (const [at, count] of places.reverse()) yield { object, ...sequence.gapAt(at), add: count };
+      else for (const [at, count] of places) {
+        yield { object, format: [sequence.idAt(at), sequence.idAt(at + count - 1)], props: 'rows' in edit ? edit.rows : edit.columns };
       }
     },
 

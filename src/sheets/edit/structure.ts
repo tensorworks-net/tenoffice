@@ -1,6 +1,6 @@
 // Rows, columns and cells that come and go, with everything that refers to them.
 import { applyAll, chain, type Op } from '../../core/document/op.ts';
-import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
+import { MAX_COLUMNS, MAX_ROWS, whereOf, type CellRange, type GridEdit } from '../grid.ts';
 import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
@@ -30,17 +30,20 @@ export function insertPieces(workbook: Workbook, index: number, axis: Axis, line
   if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
     return undefined;
   }
-  const grids = lines.toReversed().map(([first, last]): Op => (
-    { path: ['sheets', index, 'grid'], edit: { insert: axis, at: first, count: last - first + 1 } satisfies GridEdit }
-  ));
   const { ops } = chain<Workbook, undefined>(workbook, undefined,
-    () => ({ ops: [...grids, ...shiftReferences(workbook, sheet.id, { insert: axis, lines })], selection: undefined }),
+    () => ({
+      ops: [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, { insert: axis, lines })],
+      selection: undefined,
+    }),
     (book) => ({
       ops: [...wholeMerges(index, sheet, axis, lines[0]!), ...likeBefore(book, index, axis, inserted(lines))], selection: undefined,
     }),
     (book) => ({ ops: inTables(book, index, sheet, axis === 'rows' ? inserted(lines) : []), selection: undefined }));
   return [...ops];
 }
+
+const gridOp = (index: number, edit: GridEdit): Op => ({ path: ['sheets', index, 'grid'], edit });
+const counted = ([first, last]: Lines): [at: number, count: number] => [first, last - first + 1];
 
 // Where the new lines are among the others.
 function inserted(lines: readonly Lines[]): Lines[] {
@@ -121,9 +124,7 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
     () => ({
       ops: [
         ...filters.flatMap((filter) => unfiltered(index, sheet, filter)),
-        ...lines.toReversed().map(([first, last]): Op => (
-          { path: ['sheets', index, 'grid'], edit: { delete: axis, at: first, count: last - first + 1 } satisfies GridEdit }
-        )),
+        gridOp(index, { delete: axis, ...whereOf(lines.map(counted)) }),
         ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
       ],
       selection,

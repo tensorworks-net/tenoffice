@@ -4,7 +4,7 @@ import { Package } from '../../package/opc.ts';
 import { parseXml } from '../../package/xml.ts';
 import { isParagraph } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
-import type { Shape } from '../model.ts';
+import type { Frame, Shape } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
 import { MediaReader } from '../ooxml/context.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
@@ -248,6 +248,32 @@ test('an arrow that somebody turned or made longer does so about its middle, and
   isNear(after.frame!.width, 1.5 * before.frame!.width); isNear(middleOf(after), middleOf(before));
   expect(after.frame!.rotation).toBe(90);
   expect(frames(changed!.filter((shape) => !isArrow(shape)))).toEqual(frames(plain!.filter((shape) => !isArrow(shape))));
+});
+
+test('an arrow of a shape that is turned itself has that turn besides, and is as long as the space between', () => { // tdf84205.pptx, bProcess2
+  const arrowOf = (rot: string): Frame => {
+    const arrow = box('line', algorithm('conn'), `<dgm:shape type="triangle"${rot}/>`, constraints('type="h" val="10"'));
+    const row = box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="w" for="ch" forName="line" refType="w" refFor="ch" refForName="one" fact="0.4"'), each('ch', 'node', text('one'), next(arrow)));
+    return layOut(row, 'A B', 400, 200).find((shape) => words(shape) === '')!.frame!;
+  };
+  const [plain, own] = [arrowOf(''), arrowOf(' rot="90"')];
+  expect([own.rotation, own.width, own.height]).toEqual([90, plain.height, plain.width]);
+  isNear(own.x + own.width / 2, plain.x + plain.width / 2);
+});
+
+test('an arrow to a part that the next box does not have leads to that box, not to such a part elsewhere', () => { // tdf84205.pptx, bProcess2
+  const arrow = box('line', algorithm('conn', { srcNode: 'part', dstNode: 'part' }), '<dgm:shape type="conn"/>', constraints('type="h" val="5"'));
+  const inner = box('group', algorithm('composite'), constraints('type="w" for="ch" forName="part" refType="w"', 'type="h" for="ch" forName="part" refType="h"'), text('part'));
+  const either = `<dgm:choose name="which"><dgm:if name="last" axis="self" ptType="node" func="revPos" op="equ" val="1">${text('one')}</dgm:if><dgm:else name="others">${inner}</dgm:else></dgm:choose>`;
+  const row = box('row', algorithm('lin'), constraints('type="w" for="ch" ptType="node" refType="w"', 'type="w" for="ch" forName="line" refType="w" fact="0.4"'), each('ch', 'node', either, next(arrow).replace(' hideLastTrans="0"', '')));
+  const shapes = layOut(row, 'A B C', 400, 200), arrows = shapes.filter((shape) => words(shape) === ''), boxes = shapes.filter((shape) => words(shape) !== '');
+  expect(arrows.map(({ frame }) => boxes.filter((one) => one.frame!.x < frame!.x).length)).toEqual([1, 2]);
+  expect(arrows.map(({ frame }) => frame!.rotation ?? 0)).toEqual([0, 0]);
+});
+
+test('what is in a composite stands in its middle, whatever room an empty row beside it has', () => { // 0015-pptx.pptx, hierarchy6
+  const all = 'type="w" for="ch" refType="w"', group = box('group', algorithm('composite', { vertAlign: 'mid' }), constraints(all, 'type="h" for="ch" forName="empty" refType="h"', 'type="h" for="ch" forName="one" refType="h" fact="0.5"'), text('one'), box('empty', algorithm('lin')));
+  expect(frames(layOut(group, 'A', 400, 200))).toEqual([[0, 50, 400, 100]]);
 });
 
 test('a composite in a row has room for what somebody made larger in it, but only along the row', () => { // GeomLec1.pptx, vList3

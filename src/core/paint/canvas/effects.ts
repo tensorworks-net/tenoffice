@@ -2,7 +2,7 @@
 // silhouette in one color, and that is what canvas makes of any picture as its shadow, in every browser: the picture
 // itself is drawn far out of sight, and its shadow is moved back.
 import type { Rgba } from '../../color.ts';
-import { effectBounds, transformRect } from '../bounds.ts';
+import { effectBounds, effectSource, intersection, transformRect, union } from '../bounds.ts';
 import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
 import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
@@ -16,22 +16,24 @@ const BLACK: Rgba = [0, 0, 0, 1];
 // Draws the effects that lie behind the group on the painter's canvas, and gives the layer as the others leave it, to
 // go on top. `content` is what the group covers.
 export function applyEffects(painter: Painter, layer: Layer, content: Rect, effects: readonly Effect[]): Layer {
-  const { context } = painter;
+  const { context, visible } = painter;
   const matrix = matrixOf(context);
   const scale = scaleOf(matrix);
-  const onto = (effect: Effect): Rect => transformRect(matrix, effectBounds(effect, content));
+  // Where an effect paints, as far as it is seen itself or `others` that are seen are made from it.
+  const onto = (effect: Effect, ...others: readonly Effect[]): Rect => transformRect(matrix, intersection(
+    effectBounds(effect, content), others.reduce((all, other) => union(all, effectSource(other, visible)), visible)));
 
   for (const effect of effects) {
     if (effect.type === 'innerShadow') addInnerShadow(painter, layer, effect, matrix);
     else if (effect.type === 'softEdge') softenEdge(painter, layer, effect.radius * scale);
   }
   for (const effect of effects) {
-    if (effect.type === 'blur') layer = blurred(painter, layer, effect.radius * scale, onto(effect));
+    if (effect.type === 'blur') layer = blurred(painter, layer, effect.radius * scale, onto(effect, ...effects.filter((other) => other !== effect)));
   }
   for (const effect of effects) {
     if (effect.type === 'shadow') drawShadow(context, layer, effect, matrix);
     else if (effect.type === 'reflection') drawReflection(painter, layer, content, effect, matrix);
-    else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect));
+    else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect, effect)); // the glow is a blur of what is drawn there
   }
   return layer;
 }
@@ -129,8 +131,10 @@ function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }:
 }
 
 function softenEdge(painter: Painter, layer: Layer, radius: number): void {
+  const { canvas, context, x, y, scale } = layer;
+  // Of what is no wider than its edges nothing is left.
+  if (radius * scale >= Math.min(canvas.width, canvas.height)) return onLayer(layer, () => context.clearRect(x, y, canvas.width / scale, canvas.height / scale));
   const outside = complement(painter, layer, 2 * radius, 8);
-  const { canvas, x, y, scale } = layer;
   const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
   if (!spread) return;
   drawSpread(spread.context, outside, radius / 2);

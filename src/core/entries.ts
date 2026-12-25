@@ -13,8 +13,8 @@ export function setEntry<T, V extends T>(record: Record<string, T>, key: string,
   return value;
 }
 
-export function setEntries<T>(record: Record<string, T>, more: Readonly<Record<string, T>>): void {
-  for (const [key, value] of Object.entries(more)) setEntry(record, key, value);
+export function setEntries<T>(record: Record<string, T>, more: Readonly<Record<string, T>> | undefined): void {
+  for (const [key, value] of Object.entries(more ?? {})) setEntry(record, key, value);
 }
 
 // Without the properties that are undefined.

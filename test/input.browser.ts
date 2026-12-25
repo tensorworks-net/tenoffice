@@ -32,7 +32,7 @@ try {
   page.on('pageerror', (error) => { failed++; console.log('error in the page:', error.stack ?? error.message); });
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   await page.waitForFunction('globalThis.app');
-  const ask = <T>(code: string): Promise<T> => page.evaluate(`app.${code}`) as Promise<T>, open = (content: unknown, from: number, to = from): Promise<void> => ask(`open(${JSON.stringify(content)}, ${from}, ${to})`);
+  const ask = <T>(code: string): Promise<T> => page.evaluate(`app.${code}`) as Promise<T>, open = (content: unknown, from: number, to = from, letters?: number): Promise<void> => ask(`open(${JSON.stringify(content)}, ${from}, ${to}, ${letters})`);
   const press = async (...keys: readonly string[]): Promise<void> => { for (const key of keys) await keyboard.press(key); };
   const check = async (what: string, wanted: unknown, got?: unknown): Promise<void> => {
     const is = got ?? await ask('said()');
@@ -68,6 +68,27 @@ try {
   await open('one\ntwo', 4);
   await press('Delete', 'Backspace');
   await check('paragraphs are joined', 'one|wo');
+
+  // ---- lines that end on the page without a sign ----
+  const lined = async (what: string, wanted: string, lines: readonly string[]): Promise<void> => {
+    await check(what, wanted);
+    await check(`${what}, in its lines`, lines, await ask('lines()'));
+    await check(`${what}, with the caret in sight`, true, await ask('caretWithin()'));
+  };
+  await open('one two three four', 8, 8, 8);
+  await lined('at the start of a line', 'one two |three four', ['one two ', 'three ', 'four\n']);
+  await keyboard.type('x');
+  await lined('a letter there', 'one two x|three four', ['one two ', 'xthree ', 'four\n']);
+  await press('Backspace', 'Backspace', 'Backspace');
+  await lined('letters are taken away over the end of a line', 'one tw|three four', ['one ', 'twthree ', 'four\n']);
+  await open('one two three four', 7, 7, 8);
+  await keyboard.type('s and', { delay: 5 });
+  await lined('writing on to the next line', 'one twos and| three four', ['one twos ', 'and ', 'three ', 'four\n']);
+  await open('one two three four', 8, 14, 8);
+  await press('Backspace');
+  await lined('all letters of a line', 'one two |four', ['one two ', 'four\n']);
+  await press('Control+Backspace', 'Control+Backspace');
+  await lined('words over the ends of lines', '|four', ['four\n']);
 
   // ---- the clipboard ----
   const rich = [paragraph([run('A '), run('bold', { bold: true, boldComplex: true }), run(' word')]), table([['x', 'y'], ['1', '2']]), paragraph('end')];
@@ -116,6 +137,28 @@ try {
       document.execCommand('insertText', false, 'deux');
     });
     await check('a word is corrected', 'one deux| three');
+
+    // The same where lines end.
+    await open('one two three four', 8, 8, 8);
+    for (const text of ['k', '\u304b', '\u304bn', '\u304b\u3093']) await compose(text);
+    await check('composed at the start of a line', 'one two \u304b\u3093|three four');
+    await commit('\u611f');
+    await lined('and done with', 'one two \u611f|three four', ['one two ', '\u611fthree ', 'four\n']);
+    await open('one two three four', 7, 7, 8);
+    for (const text of ['k', '\u304b', '\u304bn', '\u304b\u3093']) await compose(text);
+    await commit('\u611f\u3058\u308b');
+    await lined('composed at the end of a line, which is too long then', 'one two\u611f\u3058\u308b| three four', ['one ', 'two\u611f\u3058\u308b ', 'three ', 'four\n']);
+    await open('abcdefghijkl mn', 12, 12, 8);
+    await compose('ABCDEFGHIJKL', { replacementStart: 0, replacementEnd: 13 });
+    await commit('ABCDEFGHIJKLM');
+    await lined('a word that the end of a line divides is composed anew', 'ABCDEFGHIJKLM| mn', ['ABCDEFGH', 'IJKLM mn\n']);
+    await open('one two three four', 18, 18, 8);
+    await page.evaluate(() => {
+      const node = document.activeElement!.childNodes[1]!.firstChild!;
+      getSelection()!.setBaseAndExtent(node, 0, node, 5);
+      document.execCommand('insertText', false, 'drei');
+    });
+    await lined('a word on another line is corrected', 'one two drei| four', ['one two ', 'drei ', 'four\n']);
   }
 } finally {
   await browser.close();

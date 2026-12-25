@@ -25,7 +25,7 @@ export class Source {
   readonly options: SourceOptions;
   readonly sections: Sections;
   readonly freshPages: readonly number[];  // the blocks that sections begin with on a page of their own
-  readonly body: Story;
+  readonly body: TextStory;
   readonly formatter: Formatter;
   readonly #notes: NoteNumbers;
   readonly #labels: TextLabels;

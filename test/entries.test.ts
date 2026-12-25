@@ -9,18 +9,22 @@ const isLookUp = (node: Node): node is ElementAccessExpression => node.kind === 
 const isIn = (node: Node): node is BinaryExpression => node.kind === SyntaxKind.BinaryExpression && (node as BinaryExpression).operatorToken.kind === SyntaxKind.InKeyword;
 const LITERALS = new Set<SyntaxKind>([SyntaxKind.StringLiteral, SyntaxKind.NumericLiteral]);
 
-// `Object.assign` sets entries like any other assignment. `{ ...one, ...other }` makes them, whatever they are called.
+// `Object.assign` sets entries like any other assignment. `{ ...one, ...other }` makes them, whatever they are called. Where all
+// entries are strings, as attributes are, nothing can happen: a string is nobody's ancestor.
 const isAssign = (node: Node): node is CallExpression => {
   if (node.kind !== SyntaxKind.CallExpression || (node as CallExpression).expression.kind !== SyntaxKind.PropertyAccessExpression) return false;
   const { expression, name } = (node as CallExpression).expression as PropertyAccessExpression;
   return 'text' in name && name.text === 'assign' && 'text' in expression && expression.text === 'Object';
 };
 function assigned(calls: readonly CallExpression[], checker: Checker): Node[] {
-  const hasNames = (type: Type | undefined): boolean => type !== undefined && checker.getIndexInfoOfType(checker.getNonNullableType(type), IndexKind.String) !== undefined;
+  const hasNames = (type: Type | undefined): boolean => {
+    const found = type && checker.getIndexInfoOfType(checker.getNonNullableType(type), IndexKind.String);
+    return found !== undefined && !(found.valueType.flags & TypeFlags.StringLike);
+  };
   return calls.filter((call) => call.arguments.slice(1).some((one) => {
     if (one.kind !== SyntaxKind.SpreadElement) return hasNames(checker.getTypeAtLocation(one));
     const list = checker.getTypeAtLocation((one as SpreadElement).expression);
-    return hasNames(list && checker.getIndexInfoOfType(list, IndexKind.Number)?.type);
+    return hasNames(list && checker.getIndexInfoOfType(list, IndexKind.Number)?.valueType);
   }));
 }
 

@@ -50,6 +50,7 @@ export interface OdfTarget {
   readonly lineHeight?: (shape: Shape) => ParagraphProps['lineHeight']; // of its text, if its style has to say it; else what its list style says
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
+  readonly boxesAreShapes?: boolean;       // there: text boxes are shapes too, whose borders are around them, and not frames with it inside
   readonly holdsText?: (shape: Shape) => boolean; // there: its text is a text frame's, as Word's are, with styles, tables and pictures
 }
 

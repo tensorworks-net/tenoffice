@@ -2,10 +2,9 @@
 // comments. What is on them is DrawingML, which core/drawing/ooxml reads.
 import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import type { Background, CommentAuthor, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Slide, SlideBase, SlideComment } from '../model.ts';
-import { DocumentError, type FontInfo, type ReadOptions } from '../../core/document/document.ts';
+import { DocumentError, type FontInfo, type ReadOptions, type Warning } from '../../core/document/document.ts';
 import { Keeper } from '../../core/document/kept.ts';
 import { PROPERTY_RELATIONSHIPS, readProperties } from '../../core/document/ooxml-properties.ts';
-import type { DrawingTableStyle } from '../../core/drawing/model.ts';
 import { readColor } from '../../core/drawing/ooxml/color.ts';
 import { forPart, MediaReader, type ReadContext } from '../../core/drawing/ooxml/context.ts';
 import { readControls } from '../../core/drawing/ooxml/controls.ts';
@@ -44,18 +43,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const file = Package.read(data);
   const source = file.related('', 'officeDocument') ?? PRESENTATION_PART;
   const warn = options.onWarning ?? (() => {});
-  const load = (part: string | undefined, what: string): XmlElement | undefined => {
-    if (part === undefined) return undefined;
-    try {
-      const root = file.xml(part);
-      if (root) return root;
-      warn({ message: `The ${what} is missing`, where: part });
-    } catch (error) {
-      if (!(error instanceof XmlError || error instanceof DocumentError)) throw error;
-      warn({ message: `The ${what} could not be read: ${error.message}`, where: part });
-    }
-    return undefined;
-  };
+  const load = loader(file, warn);
   const presentation = load(source, 'presentation');
   if (presentation?.name !== 'p:presentation') throw new DocumentError('damaged', 'There is no presentation in the file');
 
@@ -141,7 +129,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   // ---- slides ----
 
   let strayNotesMaster: string | undefined; // one that only notes know of
-  const slides = slideParts.flatMap(({ part, id }): Slide[] => {
+  const slides = slideParts.slice(0, options.first).flatMap(({ part, id }): Slide[] => {
     const root = load(part, 'slide');
     if (!root) return [];
     const own = forPart({ ...context, ids: new ShapeIds(root) }, part);
@@ -182,11 +170,12 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const sections = readSections(presentation), customShows = readCustomShows(presentation, context);
   const { guides: notesGuides } = readGuides(child(extension(presentation, NOTES_GUIDES), 'p15:notesGuideLst'));
 
-  const showPart = file.related(source, 'presProps'), show = load(showPart, 'settings of the show');
-  const viewPart = file.related(source, 'viewProps'), view = load(viewPart, 'settings of the view');
-  const showSettings = readShow(show, showPart ? forPart(context, showPart) : context), print = readPrint(show, showPart ? forPart(context, showPart) : context);
-  const stylesPart = file.related(source, 'tableStyles'), stylesRoot = load(stylesPart, 'table styles');
-  const tableStyles: { readonly styles: Readonly<Record<string, DrawingTableStyle>>; readonly default?: string } = stylesRoot ? readTableStyles(stylesRoot, forPart(context, stylesPart!)) : { styles: {} };
+  const settings = (kind: string, what: string): { readonly root: XmlElement | undefined; readonly own: ReadContext } => {
+    const part = file.related(source, kind);
+    return { root: load(part, what), own: part ? forPart(context, part) : context };
+  };
+  const show = settings('presProps', 'settings of the show'), view = settings('viewProps', 'settings of the view'), styles = settings('tableStyles', 'table styles');
+  const showSettings = readShow(show.root, show.own), print = readPrint(show.root, show.own), tableStyles = readTableStyles(styles.root, styles.own);
   const authors: Record<string, CommentAuthor> = {};
   for (const { type, target } of file.relationships(source)) {
     if (type === 'commentAuthors' || type === 'authors') setEntries(authors, readAuthors(load(target, 'authors of comments') ?? { name: '', attributes: {}, children: [] }));
@@ -200,8 +189,8 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
         'p:embeddedFontLst': true, 'p:custShowLst': true, 'p:defaultTextStyle': true, 'p:extLst': { extensions: [SECTIONS, SLIDE_GUIDES, NOTES_GUIDES] },
       },
     }, context),
-    show && keepLeftover(show, { children: { 'p:showPr': true, 'p:prnPr': true } }, forPart(context, showPart!)),
-    view && keepLeftover(view, { children: { 'p:outlineViewPr': { children: { 'p:sldLst': true } } } }, forPart(context, viewPart!)),
+    show.root && keepLeftover(show.root, { children: { 'p:showPr': true, 'p:prnPr': true } }, show.own),
+    view.root && keepLeftover(view.root, { children: { 'p:outlineViewPr': { children: { 'p:sldLst': true } } } }, view.own),
   ].map((kept) => (kept ? kept.extra ?? '' : '')).join('');
 
   readEmbeddedFonts(presentation, fonts, context);
@@ -242,6 +231,20 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
     ...(extra && { extra }),
   };
 }
+
+// Gives the root of a part. A presentation can do without most of them, so what cannot be read is only told of.
+const loader = (file: Package, warn: (warning: Warning) => void) => (part: string | undefined, what: string): XmlElement | undefined => {
+  if (part === undefined) return undefined;
+  try {
+    const root = file.xml(part);
+    if (root) return root;
+    warn({ message: `The ${what} is missing`, where: part });
+  } catch (error) {
+    if (!(error instanceof XmlError || error instanceof DocumentError)) throw error;
+    warn({ message: `The ${what} could not be read: ${error.message}`, where: part });
+  }
+  return undefined;
+};
 
 // Gives out ids: the one that is wanted if it is a number of its own, else the next that is free from `first` on.
 function claimer(first: number): (wanted: string | undefined) => string {

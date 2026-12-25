@@ -73,7 +73,11 @@ interface Chosen {
   readonly office: ReturnType<typeof officeFont>; // whose measures it is to have
   readonly ratio: number;                          // to the widths of that one, where a character's is not known
   readonly words: WordWidths;
+  readonly letters: Map<string, Shown>;            // what shows them, of those that were looked for
 }
+const MOST_LETTERS = 20_000;
+
+type Shown = Pick<Part, 'source' | 'face'>;
 
 // Latin letters that a font may join with the next one, and all that the next one may be.
 const JOINING = 'fFtTcsgjQ', LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', MAY_JOIN = /[fFtTcsgjQ][a-zA-Z]/;
@@ -94,7 +98,6 @@ class FontFiles implements FileFonts {
   private readonly shared: FontFiles | undefined;
   private readonly ofDocuments = new WeakMap<DocumentFonts, FontFiles>();
   private readonly chosen = new Map<string, Chosen | undefined>();
-  private readonly standIns = new Map<string, Pick<Part, 'source' | 'face'> | undefined>();
   private readonly files = new WeakMap<FaceSource, FaceFile>();
   private readonly joined = new Map<FaceFile, RegExp | false>();
 
@@ -231,7 +234,7 @@ class FontFiles implements FileFonts {
       const office = isOther && this.options.likeOffice !== false ? officeFont({ family: this.names.measuredAs(family), bold, italic })
         : undefined;
       chosen = { source, file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
-        slanted: italic && !source.italic, words: new Map() };
+        slanted: italic && !source.italic, words: new Map(), letters: new Map() };
     }
     this.chosen.set(key, chosen);
     return chosen;
@@ -253,7 +256,8 @@ class FontFiles implements FileFonts {
   }
 
   // The parts of a text that one font can show: the chosen one wherever it has the characters.
-  private split(text: string, font: Font, { source, file }: Chosen): Part[] {
+  private split(text: string, font: Font, chosen: Chosen): Part[] {
+    const { source, file } = chosen;
     let whole = true;
     for (let i = 0; whole && i < text.length; i++) {
       const code = text.charCodeAt(i);
@@ -264,7 +268,7 @@ class FontFiles implements FileFonts {
     let from = 0;
     for (const char of graphemes(text)) {
       const last = parts.at(-1), to = from + char.length;
-      const own = !char.trim() && last ? last : (!wantsPicture(char) && this.partOf(source, char)) || this.standIn(char, font) || { source, face: file };
+      const own = !char.trim() && last ? last : this.shownBy(char, font, chosen);
       if (last?.face === own.face) last.to = to;
       else parts.push({ source: own.source, face: own.face, from, to });
       from = to;
@@ -272,26 +276,32 @@ class FontFiles implements FileFonts {
     return parts;
   }
 
+  // What shows a letter. Text of East Asia in a font without it would ask for each of its letters every time.
+  private shownBy(char: string, font: Font, { source, file, letters }: Chosen): Shown {
+    let shown = letters.get(char);
+    if (!shown) {
+      shown = (!wantsPicture(char) && this.partOf(source, char)) || this.standIn(char, font) || { source, face: file };
+      if (letters.size > MOST_LETTERS) letters.clear();
+      letters.set(char, shown);
+    }
+    return shown;
+  }
+
   // The file of a font that has these characters: whole ones in any of its files go before those put together in this one.
-  private partOf(source: FaceSource, char: string): Pick<Part, 'source' | 'face'> | undefined {
+  private partOf(source: FaceSource, char: string): Shown | undefined {
     const file = this.load(source), face = hasWhole(file, char) ? file : source.part?.(char) ?? (hasAll(file, char) ? file : undefined);
     return face && { source, face };
   }
 
   // The font for characters that the chosen one lacks.
-  private standIn(char: string, font: Font): Pick<Part, 'source' | 'face'> | undefined {
+  private standIn(char: string, font: Font): Shown | undefined {
     const { family, bold = false, italic = false } = font;
     if (this.shared && !this.names.isOwn(font.family)) return this.shared.standIn(char, font);
-    const kind = this.names.kindOf(family), key = `${bold ? 1 : 0}${italic ? 1 : 0}${char}${family}`;
-    if (this.standIns.has(key)) return this.standIns.get(key);
-    let found: Pick<Part, 'source' | 'face'> | undefined;
-    for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, kind, family)]) {
-      const source = this.faceOf(name, bold, italic);
-      found = source && this.partOf(source, char);
-      if (found) break;
+    for (const name of [...(this.options.fallbacks ?? []), ...fallbackFamilies(char.codePointAt(0)!, this.names.kindOf(family), family)]) {
+      const source = this.faceOf(name, bold, italic), found = source && this.partOf(source, char);
+      if (found) return found;
     }
-    this.standIns.set(key, found);
-    return found;
+    return undefined;
   }
 }
 

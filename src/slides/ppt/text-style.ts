@@ -171,7 +171,8 @@ export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
 export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragraph): ParagraphProps {
   const { props, margin, first, marked, picture, numbered, scheme, start } = own, all = { ...under, ...own };
   const type = !all.marked ? 'none' : all.numbered ? 'number' : all.picture ? 'picture' : 'character';
-  const { text } = props.bullet ?? {}, { font, ...look } = { ...lookOf(own, under, 'font'), ...lookOf(own, under, 'color'), ...lookOf(own, under, 'size') }, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
+  const { text } = props.bullet ?? {}, { font, ...look } = { ...lookOf(own, under, 'font'), ...lookOf(own, under, 'color'), ...lookOf(own, under, 'size') };
+  const says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
   const typed = says && (all.marked !== undefined || picture !== undefined || numbered !== undefined), character = typed && type === 'character' ? text ?? under.props.bullet?.text : undefined;
   const bullet: Bullet = {
     ...(font && { font: font.name, ...(font.look && { fontLook: font.look }) }), ...look, ...(character !== undefined && { text: character }), ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),

@@ -17,4 +17,4 @@ export { labelsOf, writeLabel, type Label, type TextLabels } from './numbering.t
 export { listOf, placeWith, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
 export { resolveNumber, resolveRun, themeFont, type ResolvedRun } from './run.ts';
 export { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
-export { resolveTable, type ResolvedCell, type ResolvedRow, type ResolvedTable } from './table.ts';
+export { resolveTable, tableRows, type ResolvedCell, type ResolvedRow, type ResolvedTable } from './table.ts';

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isParagraph, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { isParagraph, plainText, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf } from '../model.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, Ruby, SectionProps, Table, WordDocument } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
@@ -236,6 +236,11 @@ test('a phonetic guide', () => {
   expect([texts(base), texts(text)]).toEqual([['X'], ['ka']]);
 });
 
+test('a phonetic guide with a bookmark in it', () => {
+  const { base } = embedIn<Ruby>("{\\field{\\*\\fldinst EQ \\\\* jc2 \\\\* hps10 \\\\o\\\\ad(\\\\s\\\\up 9(ka),X{\\*\\bkmkstart b}Y{\\*\\bkmkend b}Z)}{\\fldrslt}}", 'ruby');
+  expect(plainText(base, ({ type }) => `<${type}>`)).toBe('X<bookmarkStart>Y<bookmarkEnd>Z');
+});
+
 test('who wrote it, and the settings', () => {
   const document = read('a', '{\\info{\\title T}{\\author Ann}{\\creatim\\yr2020\\mo2\\dy3\\hr4\\min5}{\\*\\category c}}{\\*\\userprops{\\propname k}\\proptype30{\\staticval v}}\\deftab567\\facingp ');
   expect(document.properties).toMatchObject({ title: 'T', author: 'Ann', created: '2020-02-03T04:05:00Z', category: 'c', custom: { k: 'v' } });
@@ -316,6 +321,17 @@ test('what a file does not say that it does as today is done as of old', () => {
   expect(flags('')).not.toHaveProperty('doNotExpandShiftReturn');
   expect(flags('\\nolead\\noxlattoyen\\htmautsp')).toMatchObject({ noLeading: true, doNotExpandShiftReturn: true, balanceSingleByteDoubleByteWidth: true, spaceForUL: true });
   expect(Object.keys(flags('\\nolead\\noxlattoyen\\htmautsp'))).not.toContain('doNotUseHTMLParagraphAutoSpacing');
+});
+
+test('the text of a button has a look of its own, or that of the field', () => {
+  const start = (code: string): object => paragraphs(read(`{\\field{\\*\\fldinst {${code}}}{\\fldrslt}}\\par`).body)[0]!.content[0]!.embed!;
+  expect(start('\\b GOTOBUTTON Here click')).toEqual({ type: 'fieldStart', instruction: 'GOTOBUTTON Here click' });
+  expect(start('GOTOBUTTON Here {\\b click}')).toMatchObject({ instruction: 'GOTOBUTTON Here click', code: { blocks: [{ content: [{ text: 'GOTOBUTTON Here ' }, { text: 'click', props: { bold: true } }] }] } });
+});
+
+test('a table that is not indented is not one that says nothing', () => {
+  const indent = (words: string): unknown => (tableIn(`\\trowd\\trgaph100${words}\\cellx1000\\pard\\intbl a\\cell\\row\\pard b`) as Table).props.indent;
+  expect(['\\trleft-100', '\\trleft-100\\tblind0\\tblindtype3', '\\trleft0', '\\trleft0\\tblind200\\tblindtype3'].map(indent)).toEqual([undefined, 0, 5, 10]);
 });
 
 test('runs of blanks are widened, but not in files of Word 2002 and later', () => {

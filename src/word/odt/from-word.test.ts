@@ -61,6 +61,17 @@ test('what is at the end of a paragraph, a page break, is before the next', asyn
   expect(styleOf(table, [...all(table, 'table:table')][0]!.attributes['table:style-name'], 'table')['fo:break-before']).toBe('page');
 });
 
+test('what the numbers of a list look like is a style, and text of no color takes it from what is behind', async () => {
+  const levels = [{ format: 'decimal', text: '%1.', start: 1, character: { bold: true } }, { format: 'decimal', text: '%2.', start: 1, character: { bold: true } }, { format: 'decimal', text: '%3.', start: 1 }];
+  const document = createDocument([paragraph('a', { list: { id: '1', level: 0 } })]);
+  const root = await written({ ...document, listDefinitions: { 1: { levels } }, lists: { 1: { definition: '1' } } } as unknown as WordDocument);
+  const names = [...all(root, 'text:list-level-style-number')].map(({ attributes }) => attributes['text:style-name']);
+  expect(names).toEqual(['ListLabel_20_1', 'ListLabel_20_1', undefined]);
+  expect(styleOf(root, names[0], 'text')).toMatchObject({ 'fo:font-weight': 'bold' });
+  const usual = [...all(root, 'style:default-style')].find(({ attributes }) => attributes['style:family'] === 'paragraph');
+  expect(child(usual, 'style:text-properties')?.attributes).toMatchObject({ 'style:use-window-font-color': 'true' });
+});
+
 test('a frame that a style puts its paragraphs in is there', async () => {
   const Envelope = { type: 'paragraph', name: 'Envelope', paragraph: { frame: { width: 100, x: { relativeTo: 'page', align: 'center' } } } }, document = createDocument([paragraph('a', { style: 'Envelope' }), paragraph('b')]);
   const root = await written({ ...document, styles: { ...document.styles, Envelope } as WordDocument['styles'] });

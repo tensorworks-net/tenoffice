@@ -11,6 +11,7 @@ import { internFormat } from '../format.ts';
 import type { Cell, Sheet, Workbook } from '../model.ts';
 import { cellName, prefixName, rangeName } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
+import { repair, validate } from './check.ts';
 import { SharedWorkbook } from './shared.ts';
 import { pick, random, sheet, workbook, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
@@ -295,6 +296,8 @@ test(`${RUNS} random sessions converge`, () => {
     }
     for (let i = 0; i < 2; i++) for (const from of people) for (const to of people) to.merge(from.changes(to.version));
     for (const person of people) expect(plain(person.document), `seed ${seed}`).toEqual(plain(people[0]!.document));
+    const repaired = applyAll(people[0]!.document, repair(people[0]!.document));
+    expect([...validate(repaired)], `seed ${seed}, repaired`).toEqual([]);
     const late = new SharedWorkbook(START, 99);
     late.merge(JSON.parse(JSON.stringify(people[0]!.changes())));
     expect(plain(late.document), `seed ${seed}, someone new`).toEqual(plain(people[0]!.document));

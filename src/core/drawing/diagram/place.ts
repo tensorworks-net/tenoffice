@@ -37,7 +37,7 @@ const share = (name: string | undefined): number => entryOf(SHARE, name ?? 'ctr'
 
 // Moves all boxes together to where they are wanted.
 function align({ width, height, parameters: { horzAlign, vertAlign } }: Box, boxes: readonly Box[], edges: readonly Edges[] = boxes): void {
-  if (!boxes.length) return;
+  if (!edges.length) return;
   const { left, top, right, bottom } = bounds(edges);
   const x = horzAlign === 'none' ? 0 : share(horzAlign) * (width - (right - left)) - left, y = share(vertAlign) * (height - (bottom - top)) - top;
   for (const one of boxes) { one.x += x; one.y += y; }
@@ -62,8 +62,8 @@ export const isNode = (box: Box): boolean => !isSpace(box) && box.algorithm !== 
 function composite(box: Box): Overflow {
   for (const one of box.children) Object.assign(one, placeOf(one));
   for (const one of box.children) if (one.algorithm === 'sp') stretch(one, leaderOf(one));
-  // Circles and rows count by where their boxes are, not by the room they have.
-  align(box, box.children, box.children.map((one) => ((one.algorithm === 'cycle' || one.algorithm === 'lin') && one.children.length ? around(one) : one)));
+  // Circles and rows count by where their boxes are, not by the room they have, and without any not at all.
+  align(box, box.children, box.children.flatMap((one) => (one.algorithm !== 'cycle' && one.algorithm !== 'lin' ? [one] : one.children.length ? [around(one)] : [])));
   return 1;
 }
 

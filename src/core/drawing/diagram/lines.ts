@@ -99,11 +99,12 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   return from && to && (from !== to || (isRound(connRout) && begPts !== endPts)) ? [follow(from), follow(to)] : undefined;
 }
 
-// The nearest box of this name, looking further and further around.
+// The nearest box of this name, looking further and further around. None if there are several: each belongs to another box of the row.
 function named(from: Box, name: string): Box | undefined {
   for (let at: Box | undefined = from; at; at = at.parent) {
     if (at.name === name) return at;
-    for (const one of within(at)) if (one.name === name) return one;
+    const [one, another] = [...within(at)].filter((inner) => inner.name === name);
+    if (one) return another ? undefined : one;
   }
   return undefined;
 }

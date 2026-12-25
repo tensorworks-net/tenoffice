@@ -109,10 +109,8 @@ export class TextWriter {
     if (frame && !frame.dropCap && !this.#target.inCell && !this.#target.inBox) {
       let end = at + 1;
       for (let other = blocks[end]; isParagraph(other) && equal(other.props.frame, frame); other = blocks[++end]);
-      this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => {
-        const { frame: _, ...props } = (one as Paragraph).props;
-        return { ...(one as Paragraph), props };
-      })));
+      // In there they are in no other, whatever their style says.
+      this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => ({ ...(one as Paragraph), props: { ...(one as Paragraph).props, frame: {} } }))));
       return end;
     }
     const cap = dropCapOf(block);
@@ -143,7 +141,7 @@ export class TextWriter {
     const { name, attributes, list } = this.#kindOf(block, written);
     this.#content(chain, looks, nodes);
     nodes.push(...changes.enter({ ...(mark.inserted && { inserted: mark.inserted }), ...(mark.movedTo && { movedTo: mark.movedTo }) }));
-    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!) }, nodes);
+    const element = xml(name, { 'text:style-name': written.style, ...attributes, 'loext:marker-style-name': look.mark(mark, looks.at(-1)!, block.content) }, nodes);
     const done = list ? this.#nest.add(list, element) : this.#nest.end();
     if (done) this.#out.push(done);
     if (!list) this.#out.push(element);

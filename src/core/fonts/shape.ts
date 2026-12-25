@@ -122,14 +122,19 @@ function shapeRun(font: Shapeable, text: string, start: number, script: Script,
 
 // Those that go without saying, with those that were asked for, and without those that are not wanted ('-liga').
 function withFeatures(names: readonly string[], features: readonly string[]): readonly string[] {
-  let known = chosen.get(names);
-  if (!known) chosen.set(names, (known = new Map()));
-  const key = features.join();
-  let found = known.get(key);
-  if (!found) known.set(key, (found = [...names, ...features.filter((name) => !name.startsWith('-') && !names.includes(name))].filter((name) => !features.includes(`-${name}`))));
+  let known = chosen.get(features);                          // mostly the very list of the word before
+  if (!known) chosen.set(features, (known = new Map()));
+  let found = known.get(names);
+  if (!found) {
+    const key = `${names.join()} ${features.join()}`;
+    found = lists.get(key) ?? [...names, ...features.filter((name) => !name.startsWith('-') && !names.includes(name))].filter((name) => !features.includes(`-${name}`));
+    if (lists.size > 1000) lists.clear();
+    lists.set(key, found);
+    known.set(names, found);
+  }
   return found;
 }
-const chosen = new WeakMap<readonly string[], Map<string, readonly string[]>>();
+const chosen = new WeakMap<readonly string[], Map<readonly string[], readonly string[]>>(), lists = new Map<string, readonly string[]>();
 
 function stand(glyphs: readonly ShapedGlyph[], isMark: (glyph: ShapedGlyph) => boolean): void {
   for (const glyph of glyphs) if (isMark(glyph)) glyph.advance = 0;

@@ -71,6 +71,9 @@ export interface Warning {
 export interface ReadOptions {
   readonly password?: string;
   readonly onWarning?: (warning: Warning) => void;
+  // Only so many of the first slides, for a picture of the file, or to show something while all of it is read elsewhere;
+  // not for saving. Formats that hold everything in one piece give everything.
+  readonly first?: number;
 }
 
 export interface WriteOptions {

@@ -112,7 +112,10 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   function placeholderAtom(placeholder: Placeholder): readonly [atom: Uint8Array | undefined, newer?: Uint8Array] {
     const { type, vertical, size = 'full' } = placeholder, footer = type === 'date' || type === 'footer' || type === 'header' || type === 'slideNumber';
     const atom = (at: number, number: number) => writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', at, number, SIZES.indexOf(size), 0));
-    if (onMaster) return [atom(kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, footer || type === 'slideImage' || type === 'title' || type === 'centeredTitle' ? MASTER[type === 'centeredTitle' ? 'title' : type] : kind === 'master' ? MASTER.body : MASTER.notes)];
+    if (onMaster) {
+      const place = kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, own = type === 'centeredTitle' ? 'title' : type;
+      return [atom(place, footer || own === 'slideImage' || own === 'title' ? MASTER[own] : kind === 'master' ? MASTER.body : MASTER.notes)];
+    }
     if (footer) return [undefined, writeRecord(T.RoundTripFooterPlaceholder, bytes('u1', MASTER[type]))];
     if (kind === 'notes') return [type === 'slideImage' ? atom(0, ON_SLIDE.slideImage) : atom(1, ON_SLIDE.notes)];
     if (type === 'picture') return [atom(NOWHERE, ON_SLIDE.object), writeRecord(T.RoundTripNewPlaceholder, bytes('u1', ON_SLIDE.picture))];
@@ -121,7 +124,9 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
 
   const metroOf = (from: Background): Uint8Array => writePart({ part: '/drs/shapexml.xml', relationship: 'shapeXml', uri: 'http://schemas.microsoft.com/office/2006/relationships/shapeXml' }, deck.pictures.media, (context) => (
     { ...writeBackgroundElement(from, context), name: 'p:background' }));
-  const fill = background && fillOfBackground(background, sheet), { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) });
+  const fill = background && fillOfBackground(background, sheet);
+  const behind = { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) };
+  const { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, behind);
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts };
 }
 

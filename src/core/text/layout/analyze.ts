@@ -66,7 +66,7 @@ const BREAKS: Readonly<Record<string, 'line' | 'page' | 'column'>> = {
   '\v': 'line', '\n': 'line', '\u2028': 'line', '\f': 'page', '\x0e': 'column',
 };
 const BREAKS_IN = new RegExp(`[\t${Object.keys(BREAKS).join('')}]`);
-export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => entryOf(BREAKS, char);
+export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => (char < ' ' || char === '\u2028' ? entryOf(BREAKS, char) : undefined);
 
 const { CM: MARK, ZWJ: JOINER, ID: IDEOGRAPH, AL: LETTER, BA: SEPARATOR } = LINE_CLASS;
 const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
@@ -92,21 +92,30 @@ const scriptBefore = (text: string, at: number): string => {
 };
 
 interface Remembered { readonly fonts: Fonts; readonly vertical: Vertical; readonly analysis: Analysis }
-const remembered = new WeakMap<LayoutParagraph, Remembered>();
+// A paragraph takes more memory cut up than laid out, and after that it is seldom needed: so only those of late are kept.
+// Once there are so many pieces, some hundred pages, those that nobody has asked for since the last time are forgotten.
+const PIECES = 100_000;
+let recent = new WeakMap<LayoutParagraph, Remembered>(), older = recent, pieces = 0;
 
 export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Vertical): Analysis {
-  const known = remembered.get(paragraph);
+  let known = recent.get(paragraph);
   if (known && known.fonts === fonts && known.vertical === vertical) return known.analysis;
-  const analysis = new Analyzer(paragraph, fonts, vertical).run();
-  remembered.set(paragraph, { fonts, vertical, analysis });
-  return analysis;
+  known = older.get(paragraph);
+  if (!known || known.fonts !== fonts || known.vertical !== vertical) known = { fonts, vertical, analysis: new Analyzer(paragraph, fonts, vertical).run() };
+  if ((pieces += known.analysis.pieces.length) > PIECES) {
+    older = recent;
+    recent = new WeakMap();
+    pieces = known.analysis.pieces.length;
+  }
+  recent.set(paragraph, known);
+  return known.analysis;
 }
 
 export const hasEmphasis = ({ style }: Item): boolean => style.emphasis !== undefined && style.emphasis !== 'none';
 
 // Kerning of pairs of letters by font. The object of `settingOf` stands for the options too.
-const kerned = new WeakMap<Fonts, WeakMap<Font, Map<string, number>>>();
-function pairsOf(fonts: Fonts, font: Font): Map<string, number> {
+const kerned = new WeakMap<Fonts, WeakMap<Font, Map<number, number>>>();
+function pairsOf(fonts: Fonts, font: Font): Map<number, number> {
   let ofFonts = kerned.get(fonts);
   if (!ofFonts) kerned.set(fonts, (ofFonts = new WeakMap()));
   let pairs = ofFonts.get(font);
@@ -342,15 +351,15 @@ class Analyzer {
   }
 
   // How much closer two letters at the edges of pieces stand than each on its own would.
-  private kern({ font, options, style }: Item, at: number, pairs: Map<string, number>): number {
-    const a = this.shown[at - 1]!, b = this.shown[at]!, pair = a + b;
-    if (a > '\u02ff' || b > '\u02ff') return 0;                // East Asian text and marks: no pairs, and many edges
-    let kern = pairs.get(pair);
+  private kern({ font, options, style }: Item, at: number, pairs: Map<number, number>): number {
+    const first = this.shown.charCodeAt(at - 1), second = this.shown.charCodeAt(at), key = first * 0x300 + second;
+    if (first > 0x2ff || second > 0x2ff) return 0;             // East Asian text and marks: no pairs, and many edges
+    let kern = pairs.get(key);
     if (kern === undefined) {
-      const { fonts } = this, apart = fonts.width(a, font, options) + fonts.width(b, font, options);
+      const { fonts } = this, pair = this.shown.slice(at - 1, at + 1), apart = fonts.width(pair[0]!, font, options) + fonts.width(pair[1]!, font, options);
       kern = (fonts.width(pair, font, options) - apart) * (style.scale ?? 1);
       if (Math.abs(kern) < 1e-6) kern = 0;
-      pairs.set(pair, kern);
+      pairs.set(key, kern);
     }
     return kern;
   }

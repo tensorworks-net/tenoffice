@@ -127,7 +127,10 @@ function effectOf(old: Old, target: TimeTarget): TimeNode {
   const set = (value: string, more: Partial<TimeNode>): TimeNode => ({ type: 'set', duration: MOMENT, fill: 'hold', target, attribute: ['style.visibility'], to: value, ...more });
   const followers: TimeNode[] = [
     ...(old.sound ? [{ type: 'audio', follows: 'sameClick', target: { sound: old.sound }, extra: '<p:audio><p:cMediaNode><p:cTn display="0"/></p:cMediaNode></p:audio>' } satisfies TimeNode] : []),
-    ...(old.after === 1 ? [{ type: 'color', duration: MOMENT, fill: 'hold', follows: 'nextClick', afterEffect: true, target, attribute: ['ppt_c'], to: { color: readIndexedColor(old.color) ?? { rgb: '808080' } }, colorSpace: 'rgb', direction: 'clockwise' } satisfies TimeNode] : []),
+    ...(old.after === 1 ? [{
+      type: 'color', duration: MOMENT, fill: 'hold', follows: 'nextClick', afterEffect: true, target, attribute: ['ppt_c'],
+      to: { color: readIndexedColor(old.color) ?? { rgb: '808080' } }, colorSpace: 'rgb', direction: 'clockwise',
+    } satisfies TimeNode] : []),
     ...(old.after === 2 || old.after === 3 ? [set('hidden', { follows: old.after === 2 ? 'nextClick' : 'sameClick', afterEffect: true })] : []),
   ];
   return {

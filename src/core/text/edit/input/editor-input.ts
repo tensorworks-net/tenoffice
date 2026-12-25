@@ -88,9 +88,11 @@ export class EditorInput<D, S> {
   }
 
   // Where the caret is, in pixels from the corner of the element: windows of input methods open there, and if it was moved by
-  // the one who is writing the element is scrolled so far that it is seen. To be called when `changed` has been.
-  place(x: number, y: number, height: number): void {
+  // the one who is writing the element is scrolled so far that it is seen, with some room around it. To be called when
+  // `changed` has been.
+  place(x: number, y: number, height: number, { top = 20, right = 20, bottom = 20, left = 20 }: Partial<Record<'top' | 'right' | 'bottom' | 'left', number>> = {}): void {
     this.#field?.place(x, y, height);
+    if (this.#field) this.#field.element.style.scrollMargin = `${top}px ${right}px ${bottom}px ${left}px`;
     if (this.#isOwn) this.#field?.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     this.#isOwn = false;
   }
@@ -109,7 +111,6 @@ export class EditorInput<D, S> {
         if (input.does === 'enter' && commands.typed) this.run(commands.typed);
       },
     }, element.ownerDocument);
-    field.element.style.scrollMargin = '1.5em';
     element.append(field.element);
 
     field.element.addEventListener('keydown', (event) => {

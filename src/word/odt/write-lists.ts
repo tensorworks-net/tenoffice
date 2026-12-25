@@ -4,11 +4,13 @@
 import { entryOf } from '../../core/entries.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
-import { encodeName, isName } from '../../core/odf/values.ts';
-import { NO_LIST } from '../../core/text/properties.ts';
+import { decodeName, encodeName, isName } from '../../core/odf/values.ts';
+import { writeCharacter } from '../../core/odf/character.ts';
+import { NO_LIST, type CharacterProps } from '../../core/text/properties.ts';
 import type { ListDefinition, ListLevel, Style, WordDocument } from '../model.ts';
 import { definitionOf, styleSheet } from '../resolve/index.ts';
 import { OUTLINE, writeListStyle } from './lists.ts';
+import type { StyleNames } from './write-context.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;
 interface ListRef { readonly id: string; readonly level: number }
@@ -18,6 +20,7 @@ interface Look { readonly name: string; readonly definition: ListDefinition; rea
 
 export class ListWriter {
   readonly #document: WordDocument;
+  readonly #fromOdf: boolean;
   readonly #looks = new Map<string, Look>();            // by definition, or by the list that changes it
   readonly #ids: ReadonlyMap<ListDefinition, string>;
   readonly #names = new Set<string>([OUTLINE]);
@@ -26,6 +29,7 @@ export class ListWriter {
   readonly #outline: string | undefined;                // the id of the definition for headings
 
   constructor(document: WordDocument, fromOdf: boolean) {
+    this.#fromOdf = fromOdf;
     this.#document = document;
     this.#ids = new Map(Object.entries(document.listDefinitions).map(([id, definition]) => [definition, id]));
     this.#outline = fromOdf ? (OUTLINE in document.listDefinitions ? OUTLINE : undefined) : this.#findOutline();
@@ -92,11 +96,22 @@ export class ListWriter {
     return styleSheet(this.#document).chain(basedOn).findLast(({ paragraph }) => paragraph?.list !== undefined)?.paragraph?.list?.id;
   }
 
-  // The list styles: those of the document, and what goes with its other automatic styles.
-  styles(out: OdfOutput, book: StyleBook, characterStyle: (id: string | undefined) => string | undefined): XmlElement[] {
-    const common: XmlElement[] = [];
+  // The list styles: those of the document, and what goes with its other automatic styles. What the numbers look like
+  // LibreOffice only knows from common styles.
+  styles(out: OdfOutput, book: StyleBook, names: StyleNames): XmlElement[] {
+    const common: XmlElement[] = [], writer = { font: (family: string) => out.font(family), rgb: out.rgb.bind(out) }, known = new Map<string, string>();
+    const label = ({ style: id, ...look }: CharacterProps): string | undefined => {
+      const parent = names.of('character', id), looks = this.#fromOdf ? undefined : writeCharacter(look, writer), key = JSON.stringify([parent, looks]);
+      if (!looks) return parent;
+      let name = known.get(key);
+      if (name === undefined) {
+        known.set(key, (name = names.free('character', `ListLabel_20_${known.size + 1}`)));
+        common.push(xml('style:style', { 'style:name': name, 'style:display-name': decodeName(name), 'style:family': 'text', 'style:parent-style-name': parent }, looks));
+      }
+      return name;
+    };
     for (const look of this.#looks.values()) {
-      const { name, definition, outline } = look, element = writeListStyle(definition, outline ? undefined : name, out, characterStyle);
+      const { name, definition, outline } = look, element = writeListStyle(definition, outline ? undefined : name, out, label);
       if (!outline && this.#inText.has(look) && !this.#common.has(look) && definition.name === undefined) book.elements.push(element);
       else common.push(element);
     }

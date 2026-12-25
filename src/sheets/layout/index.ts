@@ -31,6 +31,7 @@ export {
   cellAtPoint, paneAt, scrollBy, scrollTo, toSheet, toWindow, visibleParts, windowOf,
   type Pane, type PaneName, type Scroll, type SheetWindow, type VisiblePart, type WindowSize,
 } from './panes.ts';
+export { extentOf, scrollAt, scrolledTo } from './scrolling.ts';
 export { fillHandleRect, sheetHit, type HitOptions, type SheetHit, type SheetLink } from './hit.ts';
 export { currentRegion, dataEdge, lastCell, neighbor, nextInSelection, withMerges } from './navigate.ts';
 export { sizeText, tooltipOf, widthOfPoints } from './tooltips.ts';

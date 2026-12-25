@@ -1,55 +1,77 @@
 <script lang="ts">
-  // A sheet that is scrolled, cell by cell however far. The canvas stays in the window, and the element that is as large as the
-  // sheet is only there for the browser to scroll.
+  // A sheet that is scrolled and written in. The browser scrolls an element as large as the sheet, and the canvas stays in sight.
+  import { untrack } from 'svelte';
   import type { WebFonts } from '@tensorworks-net/tenoffice/core/fonts/web';
   import { PIXELS_PER_POINT } from '@tensorworks-net/tenoffice/core/paint';
-  import type { Workbook } from '@tensorworks-net/tenoffice/sheets';
-  import { paintWindow, scrollBy, sheetHit, SheetTiles, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
+  import { parseCell, parseRanges, type Workbook } from '@tensorworks-net/tenoffice/sheets';
+  import { editWorkbook, select, type SheetSelection } from '@tensorworks-net/tenoffice/sheets/edit';
+  import type { Calculation } from '@tensorworks-net/tenoffice/sheets/formula';
+  import { sheetInput } from '@tensorworks-net/tenoffice/sheets/input';
+  import { cellRect, extentOf, geometryOf, paintWindow, scrollAt, SheetTiles, visibleParts, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
   import { accessSheet } from '@tensorworks-net/tenoffice/sheets/layout/access';
   import Page from './Page.svelte';
 
-  interface Props { document: Workbook; web: WebFonts; environment: SheetEnvironment; index?: number; scale?: number }
+  interface Props { document: Workbook; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; index?: number; scale?: number }
   const { document, web, environment, index = 0, scale = PIXELS_PER_POINT }: Props = $props();
-  const START = { row: 0, column: 0 }, MORE = 50, tiles = new SheetTiles();
 
-  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), active = $state.raw(START);
-  let fonts = $state.raw(web.fonts);
+  const editor = untrack(() => editWorkbook<SheetSelection>(document)), { cells } = untrack(() => environment), tiles = new SheetTiles();
+  editor.selection = untrack(() => select(index, 'A1'));
+  let workbook = $state.raw(editor.document), selection = $state.raw(editor.selection), fonts = $state.raw(untrack(() => web.fonts)), calculated = $state(0);
+  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), seen: HTMLElement;
 
-  const sheet = $derived(document.sheets[index]!), size = $derived({ width: width / scale, height: height / scale });
-  const now = $derived({ ...environment, fonts });
-  const start = $derived(windowOf(document, index, START, size, now));
-  const window = $derived(windowOf(document, index, scrollBy(start, START, sheet, x / scale, y / scale), size, now));
-  // A million rows are more than an element can be high, so there are always some more than have been seen.
-  const extent = $derived.by(() => {
-    const { geometry: { rows, columns }, panes } = window, { bottom, right } = panes.at(-1)!.cells, { used } = sheet.grid;
-    const row = Math.min(rows.count - 1, Math.max(used?.bottom ?? 0, bottom) + MORE), column = Math.min(columns.count - 1, Math.max(used?.right ?? 0, right) + 5);
-    return { width: columns.end(column) * scale, height: rows.end(row) * scale };
+  const sheet = $derived(workbook.sheets[index]!), now = $derived({ ...environment, fonts });
+  const window = $derived(windowOf(workbook, index, scrollAt(geometryOf(workbook, sheet, fonts), sheet, x / scale, y / scale), { width: width / scale, height: height / scale }, now));
+  const active = $derived(parseCell(selection.active)!), cell = $derived({ top: active.row, bottom: active.row, left: active.column, right: active.column });
+
+  const input = sheetInput({
+    editor,
+    view: () => ({ window, environment: now }),
+    pointAt({ clientX, clientY }) {
+      const { left, top } = seen.getBoundingClientRect();
+      return [(clientX - left) / scale, (clientY - top) / scale];
+    },
+    context: { calculation: cells },
+    changed() {
+      workbook = editor.document;
+      selection = { ...editor.selection! };
+    },
   });
-  const selection = $derived([{ top: active.row, bottom: active.row, left: active.column, right: active.column }]);
-  const page = $derived(paintWindow(document, index, window, now, { tiles, selection, active }));
+  editor.on(({ document, ops }) => {
+    cells.update(document, ops);
+    void cells.finish().then(() => { tiles.refresh(); calculated++; });
+  });
+
+  const editing = $derived((selection, input.editing)), place = $derived(visibleParts(window, cell)[0]?.rect);
+  const page = $derived((calculated, paintWindow(workbook, index, window, now, { tiles, selection: parseRanges(selection.ranges), active, ...(editing && { editing: active }) })));
+  const extent = $derived(extentOf(sheet, window));
 
   $effect(() => {
     void page;
     void web.load().then(() => { ({ fonts } = web); });
   });
-
-  function choose(event: MouseEvent & { currentTarget: HTMLElement }): void {
-    const { left, top } = event.currentTarget.getBoundingClientRect();
-    const hit = sheetHit(document, index, window, (event.clientX - left) / scale, (event.clientY - top) / scale, now);
-    if (hit?.type === 'cell') active = { row: hit.row, column: hit.column };
-  }
+  // The field is where the cell is on the sheet, not in the window: so the browser scrolls there when the cell is out of sight.
+  $effect(() => {
+    const at = cellRect(window.geometry, active.row, active.column), { cells: { x: left, y: top }, panes } = window, main = panes.at(-1)!.rect;
+    input.place((left + at.x) * scale, (top + at.y) * scale, at.height * scale, { left: main.x * scale, top: main.y * scale, right: at.width * scale + 20, bottom: 20 });
+  });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="window" bind:clientWidth={width} bind:clientHeight={height} onscroll={({ currentTarget }) => { ({ scrollLeft: x, scrollTop: y } = currentTarget); }}>
-  <div style:width="{extent.width}px" style:height="{extent.height}px">
-    <div class="seen" onmousedown={choose}>
-      <Page {page} access={accessSheet(document, index, window, now)} media={document.media} {fonts} {scale} />
+  <div class="all" style:width="{extent.width * scale}px" style:height="{extent.height * scale}px" {@attach input.listen}>
+    <div class="seen" bind:this={seen}>
+      <Page {page} access={accessSheet(workbook, index, window, now)} media={workbook.media} {fonts} {scale}>
+        {#if editing && place}
+          <div class="cell" style:left="{place.x * scale}px" style:top="{place.y * scale}px" style:min-width="{place.width * scale}px" style:min-height="{place.height * scale}px">{editing.text.slice(0, editing.to)}<i></i>{editing.text.slice(editing.to)}</div>
+        {/if}
+      </Page>
     </div>
   </div>
 </div>
 
 <style>
   .window { overflow: auto; }
+  .all { position: relative; cursor: cell; }
   .seen { position: sticky; top: 0; left: 0; width: fit-content; }
+  .cell { position: absolute; box-sizing: border-box; padding: 0 2px; white-space: pre; font: 14.7px Calibri, Carlito, sans-serif; background: white; box-shadow: 0 0 0 2px #107c41; }
+  .cell i { border-left: 1px solid black; margin-right: -1px; }
 </style>

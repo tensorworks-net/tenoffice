@@ -6,6 +6,7 @@ import { toBase64 } from '../../core/base64.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { sliceText } from '../../core/text/delta.ts';
+import { instructionOf } from '../fields/code.ts';
 import type { FieldStart, FormField, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
@@ -48,10 +49,10 @@ export function fieldCode(reader: Reader): Destination {
   const field = reader.fieldIn, { story } = reader.group, link = reader.group.link, at = reader.useCharacter();
   if (!field) return NOTHING;
   return newStory(reader, (code) => {
-    const { instruction, code: more, props = at } = instructionOf(code), here = link ? { ...props, link } : props;
+    const props = propsOf(code) ?? at, { instruction, code: more } = instructionOf(code, props), here = link ? { ...props, link } : props;
     field.props = here;
     if (!more || /^EQ\b/i.test(instruction)) {
-      const symbol = symbolOf(instruction, reader), target = symbol ? undefined : linkOf(instruction), ruby = symbol || target ? undefined : rubyOf(instruction, code);
+      const symbol = symbolOf(instruction, reader), target = symbol ? undefined : linkOf(instruction), ruby = symbol || target ? undefined : rubyOf(code);
       if (symbol) story.text(symbol.text, { ...here, ...symbol.props, ...(symbol.props.font && { font: { ...here.font, ...symbol.props.font } }) });
       if (ruby) story.embed(ruby, here);
       if (target) field.link = target;
@@ -80,24 +81,8 @@ export function fieldResult(reader: Reader): Destination | null {
 
 export const fieldData = (reader: Reader): Destination => captureData((data) => { if (reader.fieldIn && data.length) reader.fieldIn.data = toBase64(data); });
 
-// The code as text, and as it stood there if there is more to it than that.
-function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'> & { readonly props?: RawCharacter } {
-  let instruction = '', more = code.blocks.length > 1, props: RawCharacter | undefined;
-  for (const block of code.blocks) {
-    if (!isParagraph(block)) continue;
-    if (instruction) instruction += ' ';
-    for (const { text, embed, props: own } of block.content as readonly Inline[]) {
-      if (text?.trim()) props ??= own;
-      if (text !== undefined) instruction += text;
-      else if (embed?.type === 'fieldStart') {
-        instruction += `\x13 ${(embed as FieldStart).instruction} \x14`;
-        more ||= (embed as FieldStart).code !== undefined;
-      } else if (embed?.type === 'fieldEnd') instruction += '\x15';
-      else more = true;
-    }
-  }
-  return { instruction: instruction.trim(), ...(more && { code }), ...(props && { props }) };
-}
+// How the code is formatted, where it says something first.
+const propsOf = ({ blocks }: RichText): RawCharacter | undefined => (blocks.flatMap((block) => (isParagraph(block) ? block.content : [])) as readonly Inline[]).find(({ text }) => text?.trim())?.props;
 
 // ---- arguments ----
 
@@ -145,10 +130,11 @@ function symbolOf(instruction: string, reader: Reader): { readonly text: string;
 // EQ \* jc2 \* "Font:MS Mincho" \* hps10 \o\ad(\s\up 9(ruby),base)
 const RUBY = /^EQ\s+(?!\s)(.*?)\\o\s*(?:\\a[a-z]\s*)?\(\s*\\s\s*\\up\s*(?:(\d+)\s*)?\((.{0,1000}?)\)\s*[,;]/is;
 export const RUBY_ALIGN = ['center', 'distributeLetter', 'distributeSpace', 'left', 'right', 'rightVertical'];
-function rubyOf(instruction: string, code: RichText): Ruby | undefined {
-  const found = RUBY.exec(instruction);
+// Goes by the text itself, not by the instruction, which leaves out what else stands in it, such as a note.
+function rubyOf(code: RichText): Ruby | undefined {
+  const plain = plainOf(code), found = RUBY.exec(plain.trim());
   if (!found || !/\\\*/.test(found[1]!) || code.blocks.length !== 1 || !isParagraph(code.blocks[0])) return undefined;
-  const [all, options, raise, small] = found, lead = plainOf(code).search(/\S/), end = instruction.lastIndexOf(')');
+  const [all, options, raise, small] = found, lead = plain.search(/\S/), end = plain.trim().lastIndexOf(')');
   if (end < all.length) return undefined;
   const from = lead + all.lastIndexOf(`(${small})`) + 1, piece = (start: number, stop: number): RichText => {
     const { blocks } = sliceText(code, start, stop);
@@ -173,17 +159,18 @@ export function formField(reader: Reader): Destination {
   const form: Mutable<FormField> = { type: 'text', enabled: true }, entries: string[] = [], extra: string[] = [];
   let start: number | undefined, result: number | undefined, exact = false, size = 0, text: string | undefined;
   return {
-    word(name, value = 0) {
+    word(name, said) {
+      const value = said ?? 0, isOn = said !== 0; // flags are on without a number
       switch (name) {
         case 'fftype': form.type = FORM_TYPES[value] ?? 'text'; break;
         case 'fftypetxt': if (FORM_INPUTS[value]) form.input = FORM_INPUTS[value]!; break;
-        case 'ffprot': form.enabled = value === 0; break;
-        case 'ffsize': exact = value !== 0; break;
+        case 'ffprot': form.enabled = !isOn; break;
+        case 'ffsize': exact = isOn; break;
         case 'ffhps': size = value / 2; break;
         case 'ffmaxlen': if (value) form.maxLength = value; break;
         case 'ffdefres': start = value; break;
         case 'ffres': result = value; break;
-        case 'ffrecalc': if (value) extra.push('<w:calcOnExit/>'); break;
+        case 'ffrecalc': if (isOn) extra.push('<w:calcOnExit/>'); break;
         case 'ffname': reader.enter(capture((name) => { if (name) form.name = name; })); break;
         case 'ffdeftext': reader.enter(capture((content) => { text = content; })); break;
         case 'ffformat': reader.enter(capture((format) => { if (format) form.format = format; })); break;

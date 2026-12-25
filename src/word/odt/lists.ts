@@ -169,9 +169,9 @@ export class ListBook {
 
 // ---- writing ----
 
-export function writeListStyle(definition: ListDefinition, name: string | undefined, out: OdfOutput, characterStyle: (id: string | undefined) => string | undefined): XmlElement {
+export function writeListStyle(definition: ListDefinition, name: string | undefined, out: OdfOutput, label: (look: CharacterProps) => string | undefined): XmlElement {
   const outline = name === undefined, writer: CharacterWriter = { font: (family) => out.font(family), rgb: out.rgb.bind(out) };
-  const levels = definition.levels.slice(0, 10).map((level, i) => writeLevel(level, i, outline, out, writer, characterStyle(level.character?.style)));
+  const levels = definition.levels.slice(0, 10).map((level, i) => writeLevel(level, i, outline, out, writer, label(level.character ?? {})));
   if (outline) return xml('text:outline-style', { 'style:name': OUTLINE }, levels);
   return xml('text:list-style', { 'style:name': name, 'style:display-name': definition.name }, levels);
 }

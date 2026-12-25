@@ -7,16 +7,16 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { frameOf, type RowProps, type Table } from '../model.ts';
+import { frameOf, type RowProps, type Table, type TableRow } from '../model.ts';
 import {
-  plainLinksOf, resolveNumber, resolveParagraph, resolveRun, resolveTable, shadingColor,
-  type Label, type Place, type PlainLinks, type ResolvedParagraph, type StyleSheet, type TextLabels,
+  plainLinksOf, resolveNumber, resolveParagraph, resolveRun, shadingColor, tableRows,
+  type Label, type Place, type PlainLinks, type ResolvedParagraph, type ResolvedRow, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import { followsText } from './anchors.ts';
-import type { BlockFormat, CellFormat, PageFacts, ParagraphFormat, Story, TableFormat } from './format.ts';
+import type { BlockFormat, CellFormat, PageFacts, ParagraphFormat, RowFormat, Story, TableFormat } from './format.ts';
 import { givenOf, gridInCells, inGrid, type Given, type Grid } from './given.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
-import { notesIn, type NoteNumbers } from './note-numbers.ts';
+import { notesIn, notesInRow, type NoteNumbers } from './note-numbers.ts';
 import { baseOf, bordersOf, narrowed, spaceOf } from './paragraph.ts';
 import { roomOf, type Pageless } from './stretch.ts';
 import { verticalOf } from './turn.ts';
@@ -38,6 +38,8 @@ export interface Around {
   readonly notes?: NoteNumbers;            // of the notes in it
 }
 
+type TableLabels = readonly (readonly (TextLabels | undefined)[])[]; // by row, then by cell
+
 interface Remembered {
   readonly place: Place | undefined;
   readonly stamp: string;
@@ -53,6 +55,7 @@ export class Formatter {
   readonly sheet: StyleSheet;
   readonly options: SourceOptions;
   readonly #formats = new WeakMap<Block, Remembered[]>();
+  readonly #rows = new WeakMap<ResolvedRow, { readonly stamp: string; readonly format: RowFormat }>();
   readonly #stories = new WeakMap<RichText, { readonly place: Place | undefined; readonly stamp: string; readonly story: Story }>();
 
   constructor(sheet: StyleSheet, options: SourceOptions) {
@@ -61,8 +64,7 @@ export class Formatter {
   }
 
   story(text: RichText, around: Around): Story {
-    const stamps = text.blocks.map((block, i) => stampOf(block, i, around.labels) + notesStamp(block, around.notes));
-    const stamp = [around.ownNumber, around.given(0).key, ...stamps].join('\n');
+    const stamp = [around.ownNumber, around.given(0).key, ...stampsOf(text, around.labels, around.notes)].join('\n');
     const known = this.#stories.get(text);
     if (known && known.place === around.place && known.stamp === stamp) return known.story;
     const story = new TextStory(this, text, around);
@@ -165,7 +167,7 @@ export class Formatter {
   }
 
   // Without pages rows get higher than they were made for, and none may cut off its text.
-  #row(props: RowProps): RowProps {
+  #rowProps(props: RowProps): RowProps {
     return this.options.pageless && props.height ? { ...props, height: { ...props.height, rule: 'atLeast' } } : props;
   }
 
@@ -178,29 +180,48 @@ export class Formatter {
     };
   }
 
-  #table(table: Table, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined, { place: around, notes }: Around,
-    { grid, upright }: Given): TableFormat {
-    const resolved = resolveTable(this.sheet.document, table, around), rtl = resolved.props.rtl === true, { markup } = this.options;
-    return {
-      kind: 'table', table, props: resolved.props, ...(around && { nested: true }),
-      rows: resolved.rows.map((row, r) => ({
-        props: isShown(row.props, markup) ? this.#row(row.props) : { ...row.props, hidden: true },
-        cells: row.cells.map((cell, c): CellFormat => {
-          const { margins = {} } = cell.props, gone = row.props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
-            ?? row.props.inserted ?? cell.props.inserted : undefined;
-          const shading = changed ? (gone ? DELETED_CELL : INSERTED_CELL) : shadingColor(cell.props.shading, this.sheet.colors);
-          const { direction } = cell.props, vertical = direction ? verticalOf(direction) : upright ? 'eastAsian' : undefined;
-          const given = givenOf(gridInCells(grid), vertical !== undefined);
-          return {
-            props: cell.props, ...(vertical && { vertical }), story: this.story(table.rows[r]!.cells[c]!.content,
-              { place: cell.place, labels: labels?.[r]?.[c], given: () => given, ...(notes && { notes }) }),
-            ...(shading && { shading: solid(shading) }),
-            margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
-              right: (rtl ? margins.start : margins.end) ?? 0 },
-          };
-        }),
-      })),
+  #table(table: Table, labels: TableLabels | undefined, around: Around, given: Given): TableFormat {
+    const { props, row } = tableRows(this.sheet.document, table, around.place);
+    return { kind: 'table', table, props, ...(around.place && { nested: true }),
+      rows: table.rows.map((own, r) => this.#row(own, row(r), props.rtl === true, labels?.[r], around.notes, given)) };
+  }
+
+  // The same object for a row that was not edited, in all versions of its table.
+  #row(source: TableRow, resolved: ResolvedRow, rtl: boolean, labels: TableLabels[number] | undefined, notes: NoteNumbers | undefined,
+    { key, grid, upright }: Given): RowFormat {
+    const stamp = key + (labels?.some(Boolean) || (notes && notesInRow(source).length)
+      ? source.cells.map(({ content }, c) => stampsOf(content, labels?.[c], notes).join('\n')).join('\t') : '');
+    const known = this.#rows.get(resolved);
+    if (known?.stamp === stamp) return known.format;
+    const { props } = resolved, { markup } = this.options, base = gridInCells(grid);
+    const format: RowFormat = {
+      props: isShown(props, markup) ? this.#rowProps(props) : { ...props, hidden: true },
+      cells: resolved.cells.map((cell, c): CellFormat => {
+        const { margins = {} } = cell.props, gone = props.deleted ?? cell.props.deleted, changed = markup === 'all' ? gone
+          ?? props.inserted ?? cell.props.inserted : undefined;
+        const shading = changed ? (gone ? DELETED_CELL : INSERTED_CELL) : shadingColor(cell.props.shading, this.sheet.colors);
+        const { direction } = cell.props, vertical = direction ? verticalOf(direction) : upright ? 'eastAsian' : undefined;
+        const given = givenOf(base, vertical !== undefined);
+        return {
+          props: cell.props, ...(vertical && { vertical }), story: this.story(source.cells[c]!.content,
+            { place: cell.place, labels: labels?.[c], given: () => given, ...(notes && { notes }) }),
+          ...(shading && { shading: solid(shading) }),
+          margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
+            right: (rtl ? margins.start : margins.end) ?? 0 },
+        };
+      }),
     };
+    this.#rows.set(resolved, { stamp, format });
+    return format;
+  }
+
+  // Formats a table row by row, after which `format` has next to nothing to do.
+  *preparing(table: Table, index: number, around: Around): Generator<void, void> {
+    const { props, row } = tableRows(this.sheet.document, table, around.place), labels = around.labels?.tables.get(index);
+    for (const [r, own] of table.rows.entries()) {
+      this.#row(own, row(r), props.rtl === true, labels?.[r], around.notes, around.given(index));
+      yield;
+    }
   }
 }
 
@@ -212,6 +233,8 @@ const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'foo
 export const linksStamp = (links: PlainLinks, index: number): string => (links.has(index) ? `\f${[...links.get(index)!].join()}` : '');
 export const notesStamp = (block: Block, notes: NoteNumbers | undefined): string =>
   (notes ? notesIn(block).map(({ embed }) => notes.numberOf(embed)).join() : '');
+const stampsOf = ({ blocks }: RichText, labels: TextLabels | undefined, notes: NoteNumbers | undefined): readonly string[] =>
+  blocks.map((block, i) => stampOf(block, i, labels) + notesStamp(block, notes));
 export const stampOf = (block: Block, index: number, labels: TextLabels | undefined): string => {
   if (!labels) return '';
   const own = labels.paragraphs.get(index)?.text ?? '', fields = labels.fields.get(index);
@@ -246,6 +269,12 @@ export class TextStory implements Story {
 
   format(index: number): BlockFormat { return (this.#formats[index] ??= this.#formatter.format(this.text, index, this.#around)); }
   dynamic(): boolean { return this.#formats.some((format) => format && isDynamic(format)); }
+
+  // Makes the format of a table in steps of a row.
+  *preparing(index: number): Generator<void, void> {
+    const block = this.text.blocks[index];
+    if (block?.type === 'table') yield* this.#formatter.preparing(block as Table, index, this.#around);
+  }
 }
 
 export const isDynamic = (format: BlockFormat): boolean =>

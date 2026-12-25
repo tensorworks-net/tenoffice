@@ -37,3 +37,10 @@ test('Tab and Escape', () => {
   expect(pressOf(key('Tab', 'ctrl'), false)).toBeUndefined();
   expect(pressOf(key('Escape'), false)).toEqual({ does: 'escape' });
 });
+
+test('Enter by itself is for the field, with Ctrl or Alt it is a command', () => {
+  expect(pressOf(key('Enter'), false)).toBeUndefined();
+  expect(pressOf(key('Enter', 'ctrl'), false)).toEqual({ does: 'enter', held: 'command' });
+  expect(pressOf(key('Enter', 'alt'), true)).toEqual({ does: 'enter', held: 'alt' });
+  expect(pressOf(key('Backspace'), false)).toEqual({ does: 'delete', back: true });
+});

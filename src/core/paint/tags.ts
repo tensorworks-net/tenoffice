@@ -3,7 +3,8 @@
 // the same while others are edited, and also in a layout that keeps the pages an edit has not changed.
 import { numberOf } from './memory.ts';
 
-// A drawing is often painted from a copy, with what it inherits laid in. The copy is called what the original is.
+// A drawing is often painted from a copy, with what it inherits laid in. The copy is called what the original is. So is a long
+// table with an edited row, of which a layout keeps the pages before and after that row.
 const originals = new WeakMap<object, object>();
 export function copied<T extends object>(copy: T, original: T): T {
   if (copy !== original) originals.set(copy, originals.get(original) ?? original);
@@ -11,7 +12,7 @@ export function copied<T extends object>(copy: T, original: T): T {
 }
 export const drawingTag = (drawing: object): string => `d${numberOf(originals.get(drawing) ?? drawing)}`;
 export const paragraphTag = (paragraph: object): string => `p${numberOf(paragraph)}`;
-export const tableTag = (table: object): string => `t${numberOf(table)}`;
+export const tableTag = (table: object): string => `t${numberOf(originals.get(table) ?? table)}`;
 export const rowTag = (table: object, row: number): string => `${tableTag(table)}.${row}`;
 export const cellTag = (table: object, row: number, cell: number): string => `${rowTag(table, row)}.${cell}`;
 export const noteTag = (note: object): string => `n${numberOf(note)}`;

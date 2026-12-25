@@ -4,7 +4,7 @@ import type { Rgba } from '../color.ts';
 import { type Context, paintScene, type PaintOptions } from './canvas.ts';
 import type { NewCanvas } from './canvas/layer.ts';
 import type { LoadedImage } from './images.ts';
-import { type Item, type Paint, rectPath, type Scene, solid, type TextItem, translation } from './scene.ts';
+import { type Effect, type Item, type Paint, rectPath, type Scene, solid, type TextItem, translation } from './scene.ts';
 
 const RED: Rgba = [255, 0, 0, 1], GREEN: Rgba = [0, 128, 0, 1], BLACK: Rgba = [0, 0, 0, 1];
 const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
@@ -82,6 +82,17 @@ test('an inner shadow lies on the edges, and over what is translucent as far as 
 test('a soft edge leaves the middle of what is translucent alone', () => {
   const at = painted([{ type: 'group', items: [box(0, 0, 40, 40, solid([255, 0, 0, 0.5]))], effects: [{ type: 'softEdge', radius: 5 }] }]);
   expect(at(20, 20)[3]! / 255).toBeCloseTo(0.5, 1);
+});
+
+test('an effect takes no more canvas than there is to see of it, and nothing is left of what is all soft edge', () => {
+  const largest = (width: number, effect: Effect): number => {
+    let most = 0;
+    painted([{ type: 'group', items: [box(-width, 0, 2 * width, 40)], effects: [effect] }], { createCanvas: (width, height) => { most = Math.max(most, width * height); return newCanvas(width, height); } });
+    return most;
+  };
+  for (const type of ['glow', 'blur', 'softEdge'] as const) expect(largest(1e5, { type, radius: 5, color: BLACK }), type).toBeLessThan(100 * 100);
+  expect(largest(20, { type: 'softEdge', radius: 1e9 })).toBeLessThan(50 * 50);
+  expect(painted([{ type: 'group', items: [box(0, 0, 40, 40)], effects: [{ type: 'softEdge', radius: 1e9 }] }])(20, 20)[3]).toBe(0);
 });
 
 const picture = (width: number, height: number, colors: readonly string[]): LoadedImage => {

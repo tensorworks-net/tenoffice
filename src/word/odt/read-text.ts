@@ -10,7 +10,7 @@ import { renameTables } from '../../core/odf/tables.ts';
 import { characterReader } from '../../core/odf/text.ts';
 import { boolean, defined, integer, length, round, type Mutable } from '../../core/odf/values.ts';
 import { readCharacter } from '../../core/odf/character.ts';
-import { child, elements, type XmlElement } from '../../core/package/xml.ts';
+import { child, elements, isElement, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
@@ -119,11 +119,22 @@ export class TextReader {
     if (this.closing.length) content.push(...this.closing.splice(0));
     if (before === 'column') content.unshift({ text: COLUMN_BREAK, props: {} });
     if (prefix.length) content = [...prefix, ...content];
-    const marker = attributes['loext:marker-style-name'], spans = content.length || marker ? [] : [...elements(element, 'text:span')];
-    const mark = marker ? styles.span(marker, character, look.below) : spans[0] ? styles.span(spans[0].attributes['text:style-name'], character, look.below) : character;
+    const mark = this.#markOf(element, look, character, content.length > 0, Boolean(list || element.name === 'text:h' || styles.listOf(look.style)));
     this.#look = outer;
     const blocks = this.#changes.apply(paragraph(content, props, mark), character);
     this.blocks.push(...(look.dropCap && blocks.length === 1 ? withDropCap(blocks[0]!, look, styles) : blocks));
+  }
+
+  // How the end of a paragraph is formatted. Numbers go by that if the settings say so. Else they are as the paragraph is,
+  // or as a single span around all of it, which LibreOffice takes for the end's too.
+  #markOf(element: XmlElement, { below }: ParagraphLook, character: CharacterProps, isFilled: boolean, inList: boolean): CharacterProps {
+    const { look: styles, shared: { marksNumbers } } = this.input, marker = element.attributes['loext:marker-style-name'], isNumbered = inList && !this.#inShape;
+    if (marker && (marksNumbers || !isFilled || !isNumbered)) return styles.span(marker, character, below);
+    if (!isFilled) return styles.span([...elements(element, 'text:span')][0]?.attributes['text:style-name'], character, below);
+    if (marker || !isNumbered) return character;
+    const [whole, ...more] = element.children.filter((node) => typeof node === 'string' || (isElement(node) && !/^text:(bookmark|soft-page-break)/.test(node.name)));
+    const own = !more.length && isElement(whole) && whole.name === 'text:span' && !child(whole, 'text:span') ? styles.ownOf(whole.attributes['text:style-name'] ?? '') : {};
+    return isEmpty(own) ? character : { ...character, ...own };
   }
 
   // Where it stands in lists, and what is different from what its style says about that.

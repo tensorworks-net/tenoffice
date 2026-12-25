@@ -41,8 +41,8 @@ export function writeFormField({ type, name, enabled = true, checked, default: s
   const more = extra ? [...elements(parseXml(`<w:x xmlns:w="${namespaces.w}">${extra}</w:x>`))] : [];
   const recalculates = more.some((element) => element.name === 'w:calcOnExit' && !/^(0|false|off)$/.test(element.attributes['w:val'] ?? '1'));
   const has = (element: string): boolean => more.some(({ name }) => name === `w:${element}`);
-  return `{\\*\\formfield{\\fftype${FORM_TYPES.indexOf(type)}${result === undefined ? '' : `\\ffres${result}`}${enabled ? '' : '\\ffprot'}${input ? `\\fftypetxt${FORM_INPUTS.indexOf(input)}` : ''}`
-    + `${recalculates ? '\\ffrecalc' : ''}${maxLength ? `\\ffmaxlen${maxLength}` : ''}${size ? `\\ffsize1\\ffhps${Math.round(size * 2)}` : ''}${first === undefined ? '' : `\\ffdefres${first}`}${entries.length ? '\\ffhaslistbox' : ''}${has('helpText') ? '\\ffownhelp' : ''}${has('statusText') ? '\\ffownstat' : ''}`
+  return `{\\*\\formfield{\\fftype${FORM_TYPES.indexOf(type)}${result === undefined ? '' : `\\ffres${result}`}${enabled ? '' : '\\ffprot1'}${input ? `\\fftypetxt${FORM_INPUTS.indexOf(input)}` : ''}`
+    + `${recalculates ? '\\ffrecalc1' : ''}${maxLength ? `\\ffmaxlen${maxLength}` : ''}${size ? `\\ffsize1\\ffhps${Math.round(size * 2)}` : ''}${first === undefined ? '' : `\\ffdefres${first}`}${entries.length ? '\\ffhaslistbox1' : ''}${has('helpText') ? '\\ffownhelp1' : ''}${has('statusText') ? '\\ffownstat1' : ''}`
     + `${text('ffname', name)}${type === 'text' ? text('ffdeftext', start === undefined ? undefined : String(start)) : ''}${text('ffformat', format)}`
     + `${Object.entries(FORM_EXTRA).map(([word, element]) => text(word, more.find((found) => found.name === `w:${element}`)?.attributes['w:val'])).join('')}${entries.map((entry) => `{\\*\\ffl ${escapeRtf(entry)}}`).join('')}}}`;
 }

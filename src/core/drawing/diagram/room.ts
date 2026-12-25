@@ -25,7 +25,8 @@ export function geometryOf({ shape, values }: Box): Extract<Geometry, { preset: 
 }
 
 const handTurnOf = ({ written }: Box): number => Number(written?.settings['custAng'] ?? 0) / 60000;
-export const turnOf = (box: Box): number => (Number(box.shape?.attributes['rot'] ?? 0) + (box.values.get('turn') ?? 0) + handTurnOf(box)) % 360;
+const shapeTurnOf = ({ shape }: Box): number => Number(shape?.attributes['rot'] ?? 0);
+export const turnOf = (box: Box): number => (shapeTurnOf(box) + (box.values.get('turn') ?? 0) + handTurnOf(box)) % 360;
 // How far its text is turned back: so that it is upright, or at least not upside down where the box goes along a circle.
 // What somebody turned by hand turns the text as well.
 export function textTurnOf({ shape, values, parameters: { autoTxRot = 'upr' } }: Box): number {
@@ -47,7 +48,7 @@ export function roomOf(box: Box, { presets }: DrawingEnvironment): Room {
 export function join(box: Box, { presets }: DrawingEnvironment): void {
   const found = connect(box);
   if (!found) { delete box.connection; return; }
-  const connection = found.arrow ? { ...found, frame: byHand(found.frame, box) } : found;
+  const connection = found.arrow ? { ...found, frame: turned(found.frame, box) } : found;
   box.connection = connection;
   const { frame: { x, y, width, height, rotation = 0 }, arrow } = connection, angle = (rotation * Math.PI) / 180;
   const room = arrow ? resolveGeometry(arrow, width, height, presets).textRect : { x: 0, y: 0, width, height };
@@ -59,8 +60,9 @@ export function join(box: Box, { presets }: DrawingEnvironment): void {
   }
 }
 
-// An arrow that somebody made longer or thicker and turned, about its middle.
-function byHand({ x, y, width, height, rotation = 0 }: Frame, box: Box): Frame {
-  const wide = width * (changed(box, 'custScaleX') ?? 1), high = height * (changed(box, 'custScaleY') ?? 1), turn = (rotation + handTurnOf(box) + 360) % 360;
+// An arrow has its shape's own turn, a triangle that points up say, and that of somebody who also made it longer or thicker, all about its middle.
+function turned({ x, y, width, height, rotation = 0 }: Frame, box: Box): Frame {
+  const own = shapeTurnOf(box), [across, down] = isSideways(own) ? [height, width] : [width, height];
+  const wide = across * (changed(box, 'custScaleX') ?? 1), high = down * (changed(box, 'custScaleY') ?? 1), turn = (rotation + own + handTurnOf(box) + 720) % 360;
   return { x: x + (width - wide) / 2, y: y + (height - high) / 2, width: wide, height: high, ...(turn && { rotation: turn }) };
 }

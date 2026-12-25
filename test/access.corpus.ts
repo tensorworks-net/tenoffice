@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { nodesIn, type AccessNode } from '../src/core/access/index.ts';
+import { nodesIn, textIn, type AccessNode } from '../src/core/access/index.ts';
 import type { PageEnvironment } from '../src/core/paint/pages.ts';
 import type { Page, Scene, Tag } from '../src/core/paint/scene.ts';
 import { accessSlide } from '../src/slides/layout/access/index.ts';
@@ -43,7 +43,7 @@ function compare({ scene, access }: Page, where: string): void {
   counts.shown += shown.length;
   for (const [tag, nodes] of byName) {
     const own = named.get(tag) ?? [], [{ role, name = '' }] = nodes as [AccessNode];
-    if (!own.length) { if (nodes.some(({ children = [], text }) => text !== undefined || children.length)) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
+    if (!own.length) { if (nodes.some((node) => textIn(node).trim())) fault(`told and not shown: ${role}`, `${where} ${name}`); continue; }
     if (own.length !== nodes.length) fault(`shown another number of times than told: ${own[0]!.tag.role} and ${role}`, `${where} ${own.length} for ${nodes.length}`);
     else for (const [i, { continued = false }] of nodes.entries()) if ((own[i]!.tag.continued ?? false) !== continued) fault(`one of the two goes on: ${role}`, where);
   }

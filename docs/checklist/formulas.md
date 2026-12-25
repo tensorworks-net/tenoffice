@@ -117,9 +117,9 @@ calculating from scratch.
 
 | XML of the sheet | cells | opening | preparing formulas | first screen | a value typed | a row inserted at the top | saving | opens with a heap of |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 MB | 200,000 | 1.2 s (155 MB) | 0.3 s | 0.1 s | below 10 ms | 0.7 s | 1.2 s (236 MB) | 35 MB |
-| 50 MB | 1 million | 2.7 s (223 MB) | 1.4 s | 0.2 s | 10 to 20 ms | 3.5 s (395 MB) | 3.8 s (422 MB) | 59 MB |
+| 10 MB | 200,000 | 1.5 s (155 MB) | 0.5 s | 0.2 s | 20 ms | 1.1 s (230 MB) | 1.2 s (236 MB) | 35 MB |
+| 50 MB | 1 million | 2.7 s (223 MB) | 1.4 s | 0.2 s | 20 ms | 3.5 s (395 MB) | 3.8 s (422 MB) | 59 MB |
 | 300 MB | 6 million | 14 s (490 MB) | 10 s (822 MB) | 0.3 s | 10 ms | 20 s (1.4 GB) | 29 s (1.3 GB) | |
 
 - [x] Sheets are read from the file in pieces, row by row, without a tree of the XML, and written that way. Cells are kept in columns (`grid.ts`), values and the graph in blocks (`cells.ts`)
-- [~] A row inserted above more than a million formulas writes the text of each anew: 20 s, in slices for the calculation, but not for the change itself
+- [~] A row inserted above more than a million formulas writes the text of each anew: 20 s. The change itself is made at once, only what the calculation does about it is in slices

@@ -1,7 +1,7 @@
 // Whether everything runs in a worker of a browser, and what it saves the page: for how long at a time that can do nothing
 // else while a file is opened, laid out and saved.
 //
-//   ./dev long node test/worker.browser.ts                       the ten documents that take longest to read, and a few others
+//   ./dev long node test/worker.browser.ts                       the ten documents that take longest to read, and 100,000 rows
 //   ./dev node test/worker.browser.ts <parts of paths>           others
 //   … --browser firefox (or webkit)
 import { createServer } from 'node:http';
@@ -10,6 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
+import { sheetOfSales } from '../examples/sheets/export.ts';
+import { write } from '../src/index.ts';
 import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { findDocuments } from '../tools/documents.ts';
 
@@ -21,11 +23,11 @@ const { outputFiles } = await build({
   entryPoints: { page: join(import.meta.dirname, 'worker/page.ts'), worker: join(import.meta.dirname, 'worker/worker.ts') }, bundle: true, splitting: true, minify: true, write: false,
   format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
 });
-const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents])), files = new Map<string, string>();
+const scripts = new Map(outputFiles.map(({ path, contents }) => [path, contents])), files = new Map<string, () => Promise<Uint8Array>>();
 const server = createServer(({ url = '/' }, response) => {
   const script = scripts.get(url), file = files.get(url);
   if (script) response.setHeader('content-type', 'text/javascript').end(script);
-  else if (file) void readFile(file).then((data) => response.end(data));
+  else if (file) void file().then((data) => response.end(data));
   else response.setHeader('content-type', 'text/html').end('<!doctype html><meta charset=utf-8><body><script type=module src=/page.js></script>');
 }).listen(0, '127.0.0.1');
 await new Promise((done) => server.once('listening', done));
@@ -33,18 +35,19 @@ await new Promise((done) => server.once('listening', done));
 const browser = await openBrowser(name);
 let failed = false;
 console.log('milliseconds: how long it took, and for how long at a time the page could do nothing else');
-console.log(['read in a worker', 'laid out in pauses', 'saved in a worker', '| read on the page', 'saved there', 'pages', 'KB'].map((title) => title.padStart(19)).join(''));
-for (const wanted of positionals.length ? positionals : SLOWEST) {
-  const [found] = await findDocuments(wanted);
-  if (!found) { console.log('not there:', wanted); continue; }
+console.log(['read in a worker', 'laid out in pauses', 'saved in a worker', '| read on the page', 'saved there', 'copying', 'and a letter', 'pages', 'KB'].map((title) => title.padStart(19)).join(''));
+const ROWS = 'sales.xlsx';
+for (const wanted of positionals.length ? positionals : [...SLOWEST, ROWS]) {
+  const [found] = wanted === ROWS ? [{ path: ROWS }] : await findDocuments(wanted);
+  if (!found) { failed = true; console.log('not there:', wanted); continue; }
   const url = `/${encodeURIComponent(found.path.split('/').at(-1)!)}`, page = await browser.newPage();
-  files.set(url, found.path);
+  files.set(url, () => (wanted === ROWS ? write(sheetOfSales()) : readFile(found.path)));
   page.on('pageerror', (error) => { failed = true; console.log(error.stack); });
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
   await page.waitForFunction('globalThis.app');
   type Times = readonly [number, number] | undefined;
-  const { opened, laid, saved, alone, aloneSaved, pages, size } = await page.evaluate(`app.measure(${JSON.stringify(url)})`) as Record<'opened' | 'laid' | 'saved' | 'alone' | 'aloneSaved', Times> & { pages?: number; size: number };
-  console.log([opened, laid, saved, alone, aloneSaved].map((times) => (times ? times.join(', ') : '-').padStart(19)).join('') + String(pages ?? '').padStart(19) + String(Math.round(size / 1000)).padStart(19), wanted);
+  const { opened, laid, saved, alone, aloneSaved, copied, changes, pages, size } = await page.evaluate(`app.measure(${JSON.stringify(url)})`) as Record<'opened' | 'laid' | 'saved' | 'alone' | 'aloneSaved', Times> & { copied: number; changes?: number; pages?: number; size: number };
+  console.log([opened, laid, saved, alone, aloneSaved].map((times) => (times ? times.join(', ') : '-').padStart(19)).join('') + copied.toFixed(1).padStart(19) + (changes?.toFixed(2) ?? '-').padStart(19) + String(pages ?? '').padStart(19) + String(Math.round(size / 1000)).padStart(19), wanted);
   const everything = await page.evaluate(`app.everything(${JSON.stringify(url)})`) as { failed?: string; isPainted?: boolean };
   if (everything.failed || !everything.isPainted) failed = true;
   console.log('  all of it in the worker:', JSON.stringify(everything));

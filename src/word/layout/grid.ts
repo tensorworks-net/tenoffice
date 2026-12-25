@@ -4,7 +4,7 @@
 // itself to its content, from what is in them. What it came to the last time is saved as the grid, so that is where this
 // starts from. Only if a word does not fit into its cell is the content measured and the widths worked out again.
 import type { ContentWidth } from '../../core/text/layout.ts';
-import type { Table, TableWidth } from '../model.ts';
+import type { Table, TableRow, TableWidth } from '../model.ts';
 import type { TableFormat } from './format.ts';
 
 export interface GridCell {
@@ -20,6 +20,7 @@ export interface TableGrid {
 
 const WIDEST = 1000;                       // columns that a cell covers. Another person's program may say anything
 const grids = new WeakMap<Table, TableGrid['cells']>();
+const inRows = new WeakMap<TableRow, readonly GridCell[]>(); // the last seen of each
 
 export function gridCells(table: Table): TableGrid['cells'] {
   let result = grids.get(table);
@@ -27,11 +28,22 @@ export function gridCells(table: Table): TableGrid['cells'] {
   return result;
 }
 
+// Rows that cover the same cells as in an earlier version of the table are the same objects.
 function findCells(table: Table): TableGrid['cells'] {
-  const open = new Map<number, { rows: number }>(); // merged cells that may go on in the next row, by column
+  return withMerged(table).map((cells, r) => {
+    const row = table.rows[r]!, known = inRows.get(row);
+    if (known === cells || known?.every(({ rows }, c) => rows === cells[c]!.rows)) return known; // all else is the row's own
+    inRows.set(row, cells);
+    return cells;
+  });
+}
+
+function withMerged(table: Table): readonly (readonly GridCell[])[] {
+  let open = new Map<number, { rows: number }>(); // merged cells that may go on in the next row, by column
   return table.rows.map((row) => {
-    const above = new Map(open);
-    open.clear();
+    const above = open, isPlain = row.cells.every(({ props }) => !props.merge), known = isPlain && inRows.get(row);
+    if (above.size || !isPlain) open = new Map();
+    if (known) return known;
     let column = Math.max(0, Math.min(row.props.columnsBefore ?? 0, WIDEST));
     return row.cells.map(({ props }) => {
       const span = Math.max(1, Math.min(props.span ?? 1, WIDEST));

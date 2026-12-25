@@ -2,7 +2,7 @@
 // way to each, so that who finds something also knows where in the document it is.
 import type { Path } from '../../core/document/op.ts';
 import { blockLength, embeds, isParagraph, type Block, type RichText } from '../../core/text/text.ts';
-import type { Table, WordEmbed } from '../model.ts';
+import type { Table, TableRow, WordEmbed } from '../model.ts';
 
 export interface Within {
   readonly embed: WordEmbed;
@@ -20,9 +20,20 @@ export function within(block: Block): readonly Within[] {
 }
 
 function* inCells({ rows }: Table): Generator<Within> {
-  for (const [r, { cells }] of rows.entries()) {
-    for (const [c, { content }] of cells.entries()) yield* withPaths(content, [0, 'rows', r, 'cells', c, 'content']);
+  for (const [r, row] of rows.entries()) for (const { embed, path } of withinRow(row)) yield { embed, path: [0, 'rows', r, ...path] };
+}
+
+const inRows = new WeakMap<TableRow, readonly Within[]>();
+const NOTHING: readonly Within[] = [];
+
+// The same with paths from the row.
+export function withinRow(row: TableRow): readonly Within[] {
+  let found = inRows.get(row);
+  if (!found) {
+    const all = row.cells.flatMap(({ content }, c) => [...withPaths(content, ['cells', c, 'content'])]);
+    inRows.set(row, (found = all.length ? all : NOTHING));
   }
+  return found;
 }
 
 // All of that in a text, with paths that begin with `path`, which is the text's.

@@ -13,12 +13,12 @@ import {
 import { embedded, paragraph, plainText, richText, type RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, OlderSpacing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
-import type { Extents, PageFacts, Story, TableFormat } from './format.ts';
+import type { Extents, PageFacts, RowFormat, Story, TableFormat } from './format.ts';
 import type { Formatter } from './formatter.ts';
 import { sizeOfObject } from './objects.ts';
 import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
-import { measuring, type MeasuredTable } from './measure-table.ts';
+import { measuring, type MeasuredRow, type MeasuredTable } from './measure-table.ts';
 import type { StoryFragment } from './types.ts';
 
 export interface Memory {
@@ -26,12 +26,14 @@ export interface Memory {
     readonly layout: ParagraphLayout }[]>;
   readonly widths: WeakMap<LayoutParagraph, ContentWidth>;
   readonly cells: WeakMap<Story, { readonly width: number; readonly vertical: Vertical; readonly flowed: Flowed }>;
+  readonly rows: WeakMap<RowFormat, MeasuredRow>;
   readonly tables: WeakMap<TableFormat, { readonly available: number; readonly measured: MeasuredTable }>;
 }
 // Text that runs down the page, with the letters of East Asia (or all of them) upright in it.
 export type Vertical = LayoutOptions['vertical'];
 
-export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), tables: new WeakMap() });
+export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), rows: new WeakMap(),
+  tables: new WeakMap() });
 
 // Word's own numbers are not known. Since 2013 it uses gaps of 58 points, not of 48; in older documents it uses 34. Writer
 // uses all of them: 6 is the least that was tried.

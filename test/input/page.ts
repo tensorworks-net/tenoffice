@@ -18,8 +18,22 @@ function run(command: (document: WordDocument, selection: TextSelection) => Text
   field.refresh();
 }
 
+// Where lines of so many letters begin, as if the text were laid out.
+let width = Infinity;
+function linesOf(_: unknown, from: number, to: number): number[] {
+  const found: number[] = [], text = plainText(editor.document.body, () => '\ufffc');
+  for (let start = 0; start < text.length;) {
+    const end = text.indexOf('\n', start), most = text.lastIndexOf(' ', start + width);
+    if (end >= 0 && end <= start + width) start = end + 1;
+    else if (start + width >= text.length) break;
+    else found.push(start = most > start ? most + 1 : start + width);
+  }
+  return found.filter((offset) => offset > from && offset < to);
+}
+
 const field = new TextField({
-  read: () => fieldOf(editor.document, editor.selection!),
+  label: 'Document',
+  read: () => fieldOf(editor.document, editor.selection!, undefined, linesOf),
   type: (typing, composing) => {
     run((document, selection) => typeOver(document, selection, typing, typeText), 'typing');
     if (!composing && typing.text.length === 1) run((document, selection) => inputRule(document, selection));
@@ -68,7 +82,8 @@ element.addEventListener('keydown', (event) => {
 
 const app = {
   log,
-  open(content: Parameters<typeof createDocument>[0], from: number, to = from): void {
+  open(content: Parameters<typeof createDocument>[0], from: number, to = from, letters?: number): void {
+    width = letters ?? Infinity;
     editor = editDocument(createDocument(content));
     editor.selection = select(['body'], from, to);
     log.length = 0;
@@ -82,6 +97,12 @@ const app = {
   },
   body: () => editor.document.body,
   field: () => element.textContent,
+  lines: () => Array.from(element.childNodes, ({ textContent }) => textContent),
+  // Whether the caret is where the element is, which is all that is seen of the text in it.
+  caretWithin(): boolean {
+    const own = element.getBoundingClientRect(), range = getSelection()!.getRangeAt(0), { left, top, bottom } = range.getClientRects()[0] ?? range.startContainer.parentElement!.getBoundingClientRect();
+    return left >= own.left - 2 && left <= own.right + 2 && top >= own.top - 2 && bottom <= own.bottom + 2;
+  },
   onlyHtml(): void { foreign = true; },
   pasted: () => pasting,
 };

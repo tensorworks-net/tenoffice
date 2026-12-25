@@ -20,6 +20,7 @@ export interface OdtShared {
   readonly onPages: { readonly page: number; readonly embed: Embed }[]; // drawings that are anchored to a page
   readonly count: (what: string) => number; // for ids: 1, 2, 3…
   readonly repeats: { left: number };      // cells that are only there because the file says "so many times"
+  readonly marksNumbers: boolean;          // numbers are formatted as the ends of their paragraphs are
   readonly room: () => number;             // how wide the text is on the first page
 }
 

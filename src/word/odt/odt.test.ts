@@ -245,3 +245,18 @@ test('a section whose header is not in the document has none', async () => { // 
   const back = await odt.read!(await odt.write!({ ...document, section: { ...document.section, headers: { default: 'a', even: 'gone' } } }));
   expect(Object.values(back.headers ?? {}).map((text) => plainText(text)).join('')).toBe('first');
 });
+
+test('a number is formatted as a span around the whole text, or as the end of the paragraph if the settings say so', async () => {
+  const items = ['<text:p><text:span text:style-name="T">all</text:span></text:p>', '<text:p><text:span text:style-name="T">not</text:span> all</text:p>', '<text:p loext:marker-style-name="E"><text:span text:style-name="T">all</text:span></text:p>'];
+  const marks = async (settings: string) => {
+    const file = `<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+      xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+      ${settings}<office:styles><text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style></office:styles><office:automatic-styles>
+      <style:style style:name="T" style:family="text"><style:text-properties fo:font-size="20pt"/></style:style><style:style style:name="E" style:family="text"><style:text-properties fo:font-size="9pt"/></style:style></office:automatic-styles>
+      <office:body><office:text><text:list text:style-name="L">${items.map((item) => `<text:list-item>${item}</text:list-item>`).join('')}</text:list></office:text></office:body></office:document>`;
+    return (await fodt.read(new TextEncoder().encode(file))).body.blocks.filter(isParagraph).map(({ mark }) => mark?.size);
+  };
+  expect(await marks('')).toEqual([20, undefined, undefined]);
+  expect(await marks('<office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToNumbering" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>'))
+    .toEqual([20, undefined, 9]);
+});

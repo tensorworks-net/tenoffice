@@ -68,6 +68,20 @@ test('markers are not seen, objects are one sign, and what is selected far and w
   expect([walk(text, 0, 2), walk(text, 5, -3), walk(text, 3, 1000), walk(text, 3, -1000)]).toEqual([3, 0, 308, 0]);
 });
 
+test('the field goes on to the edges of its paragraphs, if these are not far', () => {
+  const text: RichText = { blocks: ['a', 'b', 'c'].map((letter) => paragraph(letter.repeat(20))) }, seen = (reach: number) => fieldOf(text, caret([], 31), reach).text;
+  const all = `${'a'.repeat(20)}\n${'b'.repeat(20)}\n${'c'.repeat(20)}\n`;
+  expect([seen(8), seen(12), seen(20)]).toEqual([all.slice(21, 42), all.slice(19, 43), all]);
+});
+
+test('where lines end on the page, in letters of the field, but not where a sign ends them', () => {
+  const text: RichText = { blocks: [paragraph([run('one'), embedded({ type: 'bookmarkStart' }), run(' two')]), paragraph('three four')] }, given = [0, 5, 9, 15];
+  const lines = (selection: TextSelection) => fieldOf(text, selection, 500, (_, from, to) => given.filter((offset) => offset >= from && offset < to)).lines;
+  expect(lines(caret([], 1))).toEqual([4, 14]);
+  const long: RichText = { blocks: [paragraph('x'.repeat(400))] };
+  expect(fieldOf(long, select([], 10, 300), 500, () => [5, 200, 350]).lines).toEqual([5, 61]);
+});
+
 test('a keyboard that moves the caret', () => {
   const moved = typingOf({ text: 'abc', from: 3, to: 3 }, { text: 'abc', from: 1, to: 1 });
   expect(typeOver(words, caret([], 5), moved)).toEqual({ ops: [], selection: caret([], 3) });
