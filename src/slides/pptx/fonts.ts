@@ -1,7 +1,7 @@
 // The fonts that are in the file, p:embeddedFontLst (19.2.1.9). PowerPoint takes them as Embedded OpenType only.
 import type { FontInfo } from '../../core/document/document.ts';
 import { readTarget, relateMedia, type ReadContext, type WriteContext } from '../../core/drawing/ooxml/context.ts';
-import { noteFace, writeFace } from '../../core/drawing/ooxml/fonts.ts';
+import { lookFrom, readFace, writeFace } from '../../core/drawing/ooxml/fonts.ts';
 import { EOT_FILE, packedFont } from '../../core/fonts/eot.ts';
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 
@@ -14,16 +14,16 @@ export function readEmbeddedFonts(presentation: XmlElement, fonts: Record<string
       const { media } = readTarget(child(element, `p:${face}`)?.attributes['r:id'], context);
       if (media !== undefined) embedded[face] = media;
     }
-    noteFace(font, context);
+    readFace(font, context);
     if (name && name !== '__proto__' && Object.keys(embedded).length) fonts[name] = { ...fonts[name], embedded };
   }
 }
 
 export function writeEmbeddedFonts({ fonts = {}, ...context }: WriteContext, failed: (name: string) => void): XmlElement | undefined {
   const { package: file, source } = context, list: XmlElement[] = [];
-  for (const [name, { embedded }] of Object.entries(fonts)) {
+  for (const [name, info] of Object.entries(fonts)) {
     const faces = FACES.flatMap((face) => {
-      const id = embedded?.[face], media = id === undefined ? undefined : context.media.get(id);
+      const id = info.embedded?.[face], media = id === undefined ? undefined : context.media.get(id);
       if (!media) return [];
       if (media.type === EOT_FILE) return [xml(`p:${face}`, { 'r:id': relateMedia(id, context, 'font') })];
       const data = packedFont(media);
@@ -34,7 +34,7 @@ export function writeEmbeddedFonts({ fonts = {}, ...context }: WriteContext, fai
       file.set(part, EOT_FILE, data);
       return [xml(`p:${face}`, { 'r:id': file.relate(source, 'font', part) })];
     });
-    if (faces.length) list.push(xml('p:embeddedFont', null, writeFace('p:font', name, { fonts }), faces));
+    if (faces.length) list.push(xml('p:embeddedFont', null, writeFace('p:font', name, lookFrom(name, info)), faces));
   }
   return list.length ? xml('p:embeddedFontLst', null, list) : undefined;
 }

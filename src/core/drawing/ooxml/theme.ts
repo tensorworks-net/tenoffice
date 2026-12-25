@@ -10,7 +10,7 @@ import type { ReadContext, WriteContext } from './context.ts';
 import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
-import { noteFace, writeFace } from './fonts.ts';
+import { readFace, writeFace } from './fonts.ts';
 import { readLine, writeLine } from './line.ts';
 import { readScene, writeScene } from './look.ts';
 import { defined } from './values.ts';
@@ -58,13 +58,11 @@ const readFills = (list: XmlElement | undefined, context: ReadContext): Fill[] =
   [...elements(list)].map((fill) => readFill({ name: 'x', attributes: {}, children: [fill] }, context) ?? { type: 'none' });
 
 function readFont(element: XmlElement | undefined, context: ReadContext): ThemeFont {
-  const face = (name: string): string => {
-    const found = child(element, name);
-    noteFace(found, context);
-    return attribute(found, 'typeface') ?? '';
-  };
+  const face = (name: string): string => attribute(child(element, name), 'typeface') ?? '';
+  const looks = defined<FontLooks>(Object.fromEntries(Object.entries(FONT_NAMES).map(([key, name]) => [key, readFace(child(element, name), context)])));
   const scripts = [...elements(element, 'a:font')].map((font) => [attribute(font, 'script') ?? '', attribute(font, 'typeface') ?? ''] as const);
-  return { latin: face(FONT_NAMES.latin), eastAsian: face(FONT_NAMES.eastAsian), complex: face(FONT_NAMES.complex), ...(scripts.length && { scripts: Object.fromEntries(scripts) }) };
+  return { latin: face(FONT_NAMES.latin), eastAsian: face(FONT_NAMES.eastAsian), complex: face(FONT_NAMES.complex), ...(scripts.length && { scripts: Object.fromEntries(scripts) }),
+    ...(Object.keys(looks).length && { looks }) };
 }
 
 export const writeTheme = (theme: Theme, context: WriteContext): XmlElement =>
@@ -77,7 +75,7 @@ function writeSchemes(theme: Partial<Theme>, context: WriteContext): (XmlElement
   const formats = fills && lines && effects && backgrounds;
   return [
     colors && xml('a:clrScheme', { name: theme.colorsName ?? name }, SLOTS.map((slot) => xml(`a:${slot}`, null, writeColor(colors[slot])))),
-    major && minor && xml('a:fontScheme', { name: theme.fontsName ?? name }, writeFont('a:majorFont', major, context), writeFont('a:minorFont', minor, context)),
+    major && minor && xml('a:fontScheme', { name: theme.fontsName ?? name }, writeFont('a:majorFont', major), writeFont('a:minorFont', minor)),
     formats && xml('a:fmtScheme', { name: theme.formatsName ?? name },
       xml('a:fillStyleLst', null, fills.map((fill) => writeFill(fill, context))),
       xml('a:lnStyleLst', null, lines.map((line) => writeLine(line, 'a:ln', context))),
@@ -86,8 +84,8 @@ function writeSchemes(theme: Partial<Theme>, context: WriteContext): (XmlElement
   ];
 }
 
-const writeFont = (name: string, font: ThemeFont, context: WriteContext): XmlElement => xml(name, null,
-  Object.entries(FONT_NAMES).map(([key, element]) => writeFace(element, font[key as keyof typeof FONT_NAMES], context)),
+const writeFont = (name: string, font: ThemeFont): XmlElement => xml(name, null,
+  FONT_KEYS.map((key) => writeFace(FONT_NAMES[key], font[key], font.looks?.[key])),
   Object.entries(font.scripts ?? {}).map(([script, typeface]) => xml('a:font', { script, typeface })));
 
 // ---- the color map ----

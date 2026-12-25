@@ -89,7 +89,7 @@ describe('writing', () => {
   });
 
   test('columns stay as wide as they are', () => {
-    const cells = [[0, 0, { value: 'a' }], [0, 1, { value: 'b' }], [0, 2, { value: 'c' }]] as const, columns = [[0, 0, { width: 20 }], [1, 1, { width: 90 / 7 }]] as const;
+    const cells = [[0, 0, { value: 'a' }], [0, 1, { value: 'b' }], [0, 2, { value: 'c' }]] as const, columns = [[0, 1, { width: 20 }], [1, 1, { width: 90 / 7 }]] as const;
     const page = writeHtml(createWorkbook({ sheets: [{ name: 'S', grid: gridOf({ cells: [...cells], columns: [...columns] }) }] }));
     expect(page.match(/width:\d+px/g)).toEqual(['width:140px', 'width:90px', 'width:64px']);
     const { grid } = readHtml(page).sheets[0]!;

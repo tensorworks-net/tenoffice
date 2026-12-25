@@ -12,7 +12,18 @@ export interface FontNames {
   readonly symbol?: string;
   readonly other?: string;     // Word's hAnsi: Latin letters beyond ASCII. Absent: same as `latin`
   readonly hint?: 'eastAsian' | 'complex'; // which takes the characters that could be of either, such as “ and …
+  readonly looks?: FontLooks;              // as the file has them, for writing it
 }
+
+// What DrawingML may say beside the name of a font, in its numbers: what to take where the font is missing. It is about
+// the font of that name, and means nothing any more when another took its place.
+export interface FontLook {
+  readonly name: string;
+  readonly panose?: string;
+  readonly pitchFamily?: number;
+  readonly charset?: number;
+}
+export type FontLooks = Readonly<Partial<Record<'latin' | 'eastAsian' | 'complex' | 'symbol', FontLook>>>;
 export const THEME_FONTS = ['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'] as const; // heading (major) and body (minor)
 
 export type UnderlineStyle =
@@ -130,6 +141,7 @@ export interface Bullet {
   readonly start?: number;
   readonly picture?: string;             // id of the media
   readonly font?: string;                // '': the text's, whatever is inherited
+  readonly fontLook?: FontLook;
   readonly color?: Color | 'text';       // 'text': the text's
   readonly size?: { readonly relative: number } | { readonly points: number };
 }

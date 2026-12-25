@@ -11,7 +11,7 @@ import { keepXml, readTarget, relateMedia, restoreXml, type ReadContext, type Wr
 import { readEffects, writeEffects } from './effects.ts';
 import { leftover, withExtra } from './extra.ts';
 import { readFill, writeFill } from './fill.ts';
-import { noteFace, writeFace } from './fonts.ts';
+import { readFace, writeFace } from './fonts.ts';
 import { readAdjustments, writeAdjustments } from './geometry.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLink, writeLink } from './link.ts';
@@ -269,7 +269,7 @@ const BULLETS: Readonly<Record<string, (element: XmlElement, context: ReadContex
   buSzPct: (element) => ({ size: { relative: fraction(attribute(element, 'val')) ?? 1 } }),
   buSzPts: (element) => ({ size: { points: hundredths(attribute(element, 'val')) ?? 0 } }),
   buFontTx: () => ({ font: '' }),
-  buFont: (element, context) => { noteFace(element, context); return { font: attribute(element, 'typeface') ?? '' }; },
+  buFont: (element, context) => defined<Bullet>({ font: attribute(element, 'typeface') ?? '', fontLook: readFace(element, context) }),
   buNone: () => ({ type: 'none' }),
   buAutoNum: (element) => defined<Bullet>({ type: 'number', scheme: attribute(element, 'type'), start: number(attribute(element, 'startAt')) }),
   buChar: (element) => ({ type: 'character', text: attribute(element, 'char') ?? '' }),
@@ -279,10 +279,10 @@ const BULLETS: Readonly<Record<string, (element: XmlElement, context: ReadContex
 const readBullet = (element: XmlElement, context: ReadContext): Bullet =>
   [...elements(element)].reduce<Bullet>((bullet, part) => ({ ...bullet, ...BULLETS[localName(part)]?.(part, context) }), NONE);
 
-function* writeBulletParts({ type, text, scheme, start, picture, font, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
+function* writeBulletParts({ type, text, scheme, start, picture, font, fontLook, color, size }: Bullet, context: WriteContext): Generator<XmlElement> {
   if (color) yield color === 'text' ? xml('a:buClrTx') : xml('a:buClr', null, writeColor(color));
   if (size) yield 'points' in size ? xml('a:buSzPts', { val: toHundredths(size.points) }) : size.relative === 1 ? xml('a:buSzTx') : xml('a:buSzPct', { val: toFraction(size.relative) });
-  if (font !== undefined) yield font ? writeFace('a:buFont', font, context) : xml('a:buFontTx');
+  if (font !== undefined) yield font ? writeFace('a:buFont', font, fontLook) : xml('a:buFontTx');
   if (type === 'none') yield xml('a:buNone');
   if (type === 'number') yield xml('a:buAutoNum', { type: scheme ?? 'arabicPeriod', startAt: start });
   if (type === 'character') yield xml('a:buChar', { char: text ?? '•' });
@@ -306,11 +306,10 @@ export function readCharacterProps(element: XmlElement | undefined, context: Rea
   const get = (name: string): string | undefined => attribute(element, name);
   const fill = readFill(element, context), line = child(element, 'a:ln'), link = child(element, 'a:hlinkClick');
   const underline = readFill(child(element, 'a:uFill'), context) ?? readFill(child(element, 'a:uLn'), context);
-  const font = defined<FontNames>(Object.fromEntries(FONTS.map(([name, role]) => {
-    const face = child(element, name);
-    noteFace(face, context);
-    return [role, attribute(face, 'typeface')];
-  })));
+  const looks = defined<FontLooks>(Object.fromEntries(FONTS.map(([name, role]) => [role, readFace(child(element, name), context)])));
+  const font = defined<FontNames>({
+    ...Object.fromEntries(FONTS.map(([name, role]) => [role, attribute(child(element, name), 'typeface')])), looks: isEmpty(looks) ? undefined : looks,
+  });
   return defined<CharacterProps>({
     font: isEmpty(font) ? undefined : font,
     size: hundredths(get('sz')),
@@ -349,7 +348,7 @@ export function writeCharacterProps(props: CharacterProps, name: string, context
     props.effects && writeEffects(props.effects, context),
     props.highlight && xml('a:highlight', null, writeColor(props.highlight)),
     props.underlineColor && xml('a:uFill', null, xml('a:solidFill', null, writeColor(props.underlineColor))),
-    FONTS.map(([element, role]) => props.font?.[role] !== undefined && writeFace(element, props.font[role]!, context)),
+    FONTS.map(([element, role]) => props.font?.[role] !== undefined && writeFace(element, props.font[role]!, props.font.looks?.[role])),
     props.link && writeLink(props.link, 'a:hlinkClick', context));
   return { ...withExtra(written, props.extra, context), name };
 }

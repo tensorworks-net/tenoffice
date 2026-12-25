@@ -1,6 +1,7 @@
 // A document's theme: its colors, its heading and body fonts, and three grades (subtle, moderate, intense) of fills,
 // lines and effects that shape styles point into.
 import type { Color, ThemeColorName } from '../color.ts';
+import type { FontLooks } from '../text/properties.ts';
 import type { Effects, Fill, Line } from './model.ts';
 
 export type ThemeSlot = 'dk1' | 'lt1' | 'dk2' | 'lt2' | 'accent1' | 'accent2' | 'accent3' | 'accent4' | 'accent5' | 'accent6' | 'hlink' | 'folHlink';
@@ -10,6 +11,7 @@ export interface ThemeFont {
   readonly eastAsian: string;              // '' where the script decides
   readonly complex: string;
   readonly scripts?: Readonly<Record<string, string>>; // 'Jpan' → 'ＭＳ Ｐゴシック'
+  readonly looks?: FontLooks;              // as the file has them, for writing it
 }
 
 // The scripts that languages are written in, by ISO 15924 as themes name them.
