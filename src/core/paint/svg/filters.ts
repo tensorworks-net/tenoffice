@@ -1,0 +1,125 @@
+// Effects on groups, and changes to the colors of pictures, as SVG filters.
+import type { Rgba } from '../../color.ts';
+import { effectBounds, effectSource, inflate, transformRect, union } from '../bounds.ts';
+import { luminance } from '../filters.ts';
+import { type Effect, type GradientPaint, IDENTITY, type ImageFilter, type Matrix, multiply, type Rect, translation } from '../scene.ts';
+import { area, type Attributes, color, element, type Element, numbers } from './element.ts';
+
+const filter = (region: Rect | undefined, children: readonly Element[]): Element =>
+  element('filter', { ...region && { filterUnits: 'userSpaceOnUse', ...area(region) }, 'color-interpolation-filters': 'sRGB' }, children);
+
+// ---- pictures ----
+
+export function pictureFilter(filters: readonly ImageFilter[]): Element | undefined {
+  const elements = filters.flatMap(pictureElements);
+  return elements.length ? filter(undefined, elements) : undefined;
+}
+
+const LUMA = '0.299 0.587 0.114 0 0';
+const GRAY = element('feColorMatrix', { values: `${LUMA} ${LUMA} ${LUMA} 0 0 0 1 0` });
+const channels = (attributes: (channel: number) => Attributes): Element =>
+  element('feComponentTransfer', {}, ['feFuncR', 'feFuncG', 'feFuncB'].map((name, channel) => element(name, attributes(channel))));
+
+function pictureElements(change: ImageFilter): Element[] {
+  switch (change.type) {
+    case 'grayscale': return [GRAY];
+    case 'threshold': return [GRAY, channels(() => ({ type: 'linear', slope: 255, intercept: 0.5 - 255 * change.at }))];
+    case 'duotone': return [GRAY, channels((i) => ({ type: 'table', tableValues: numbers(change.dark[i]! / 255, change.light[i]! / 255) }))];
+    case 'luminance': {
+      const { slope, offset } = luminance(change.brightness, change.contrast);
+      return [channels(() => ({ type: 'linear', slope, intercept: offset }))];
+    }
+    case 'recolor': return [];             // there is no filter that picks out one color
+  }
+}
+
+// ---- effects ----
+
+export interface EffectFilters {
+  readonly filter?: Element;               // for the group itself
+  readonly copies: readonly Copy[];        // more drawings of the group, behind it
+}
+interface Copy {
+  readonly transform: Matrix;
+  readonly look?: Element;                 // the filter on the copy itself
+  readonly fade?: { readonly bounds: Rect; readonly paint: Exclude<GradientPaint, { type: 'box' }> }; // what of it can be seen
+  readonly blur?: Element;                 // the filter on it once it is in place
+}
+
+const INSIDE: readonly Effect['type'][] = ['innerShadow', 'softEdge']; // these come in from around the group
+
+// `content` is what the group covers.
+export function effectFilters(effects: readonly Effect[], content: Rect): EffectFilters {
+  const copies = effects.flatMap((effect) => copyFor(effect, content));
+  const [inner, behind]: [Element[], Element[]] = [[], []];
+  let result = 'SourceGraphic';            // what the effects so far have made of the group
+  const next = (...elements: Element[]) => {
+    result = `content${inner.length + 1}`;
+    const last = elements.pop()!;
+    inner.push(...elements, element(last.name, { ...last.attributes, result }, last.children));
+  };
+  for (const effect of effects) {
+    if (effect.type === 'innerShadow') {
+      next(...silhouette(inverted(result), effect.color, effect, effect.blur / 2), element('feComposite', { operator: 'atop', in2: result }));
+    } else if (effect.type === 'softEdge') {
+      next(...blurred([...inverted(result), ...spread(undefined, effect.radius / 2)], effect.radius / 4),
+        element('feComposite', { operator: 'out', in: result, in2: 'mask' }));
+    }
+  }
+  for (const effect of effects) if (effect.type === 'blur') next(element('feGaussianBlur', { in: result, stdDeviation: effect.radius / 2 }));
+  const names: string[] = [];
+  for (const effect of effects) {
+    const name = `behind${names.length + 1}`;
+    let shadow: Element[];
+    if (effect.type === 'glow') {
+      shadow = silhouette(spread(result, effect.radius / 2), effect.color, undefined, effect.radius / 4);
+    } else if (effect.type === 'shadow' && !effect.transform) {
+      shadow = silhouette([element('feOffset', { in: result, dx: effect.dx, dy: effect.dy })], effect.color, undefined, effect.blur / 2);
+    } else continue;
+    names.push(name);
+    const last = shadow.pop()!;
+    behind.push(...shadow, element(last.name, { ...last.attributes, result: name }));
+  }
+  if (names.length) behind.push(element('feMerge', {}, [...names, result].map((name) => element('feMergeNode', { in: name }))));
+  const all = [...inner, ...behind];
+  const region = effects.reduce((all, effect) => union(all, INSIDE.includes(effect.type) ? effectSource(effect, content) : effectBounds(effect, content)), content);
+  return { copies, filter: all.length ? filter(region, all) : undefined };
+}
+
+// Grows a shape on all sides alike, for which feMorphology would grow it into a square: a blur has faded to 0.159 one
+// standard deviation away from an edge, and there the new edge is drawn.
+const spread = (name: string | undefined, by: number): Element[] => [
+  element('feGaussianBlur', { in: name, stdDeviation: by }),
+  element('feComponentTransfer', {}, [element('feFuncA', { type: 'linear', slope: 10, intercept: 0.5 - 10 * 0.159 })]),
+];
+
+// Each ends in what the next element takes up.
+const inverted = (name: string): Element[] => [element('feComponentTransfer', { in: name }, [element('feFuncA', { type: 'table', tableValues: '1 0' })])];
+const blurred = (shape: readonly Element[], deviation: number): Element[] => [...shape, element('feGaussianBlur', { stdDeviation: deviation, result: 'mask' })];
+const silhouette = (shape: readonly Element[], tint: Rgba, offset: { dx: number; dy: number } | undefined, deviation: number): Element[] => [
+  ...blurred(offset ? [...shape, element('feOffset', { dx: offset.dx, dy: offset.dy })] : shape, deviation),
+  element('feFlood', color('flood-color', tint, 'flood-opacity')),
+  element('feComposite', { operator: 'in', in2: 'mask' }),
+];
+
+function copyFor(effect: Effect, content: Rect): Copy[] {
+  if (effect.type === 'shadow' && effect.transform) {
+    const transform = multiply(translation(effect.dx, effect.dy), effect.transform);
+    const look = filter(inflate(content, 1), [element('feFlood', color('flood-color', effect.color, 'flood-opacity')), element('feComposite', { operator: 'in', in2: 'SourceAlpha' })]);
+    return [{ transform, look, blur: blurIn(effectBounds(effect, content), effect.blur) }];
+  }
+  if (effect.type === 'reflection') {
+    const { transform, from, to, startOpacity, endOpacity } = effect;
+    // The mask is on the copy in its place, so it is turned over with it.
+    const height = (part: number): readonly [number, number] => {
+      const y = content.y + content.height * (1 - part);
+      return [transform[2] * y + transform[4], transform[3] * y + transform[5]];
+    };
+    const white = (alpha: number): Rgba => [255, 255, 255, alpha];
+    const paint = { type: 'linear', from: height(from), to: height(to), stops: [{ at: 0, color: white(startOpacity) }, { at: 1, color: white(endOpacity) }] } as const;
+    return [{ transform, fade: { bounds: transformRect(transform, content), paint }, blur: blurIn(effectBounds(effect, content), effect.blur) }];
+  }
+  return [];
+}
+
+const blurIn = (region: Rect, radius: number): Element | undefined => (radius > 0 ? filter(region, [element('feGaussianBlur', { stdDeviation: radius / 2 })]) : undefined);

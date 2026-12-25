@@ -11,6 +11,7 @@ export interface FontNames {
   readonly complex?: string;   // Arabic, Hebrew, Thai, Indic…
   readonly symbol?: string;
   readonly other?: string;     // Word's hAnsi: Latin letters beyond ASCII. Absent: same as `latin`
+  readonly hint?: 'eastAsian' | 'complex'; // which takes the characters that could be of either, such as “ and …
 }
 export const THEME_FONTS = ['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'] as const; // heading (major) and body (minor)
 
@@ -24,6 +25,7 @@ export interface BorderLine {
   readonly color?: Color;
   readonly space?: number;     // between the line and the text
   readonly shadow?: boolean;
+  readonly frame?: boolean;    // Word: drawn as if the text stood out from the page
 }
 
 export interface Shading {
@@ -37,12 +39,14 @@ export interface Hyperlink {
   readonly anchor?: string;    // a bookmark, a cell, a slide
   readonly tooltip?: string;
   readonly action?: string;    // slides: 'nextslide', 'firstslide'…
+  readonly target?: string;    // the window or frame to open it in: '_blank'
 }
 
 export interface Revision {
   readonly id?: string;
   readonly author?: string;
-  readonly date?: string;
+  readonly date?: string;                // local time, as Word writes it, though it ends in Z
+  readonly utc?: string;
 }
 
 export interface CharacterProps {
@@ -73,10 +77,18 @@ export interface CharacterProps {
   readonly kerning?: number;             // kern pairs from this size up. 0: never
   readonly ligatures?: string;
   readonly numberForm?: string;
+  readonly numberSpacing?: string;
+  readonly stylisticSets?: readonly number[];
+  readonly contextualAlternates?: boolean;
   readonly hidden?: boolean;
+  readonly hiddenOnWeb?: boolean;
+  readonly runIn?: boolean;              // Word, on a hidden paragraph mark: the next paragraph goes on in the same line (specVanish)
   readonly emboss?: boolean;
   readonly engrave?: boolean;
   readonly shadow?: boolean;
+  readonly fitText?: { readonly width: number; readonly id?: string }; // Word: runs of the same id are spaced to fill this width together
+  readonly eastAsianLayout?: EastAsianLayout;
+  readonly snapToGrid?: boolean;
   readonly emphasis?: string;            // marks over East Asian text: 'dot', 'comma', 'circle', 'underDot'
   readonly rtl?: boolean;
   readonly complex?: boolean;            // treat as complex script whatever the characters are
@@ -93,22 +105,31 @@ export interface CharacterProps {
   readonly extra?: string;               // XML of properties not modeled here, kept for writing back
 }
 
+// East Asian text set two lines in one, or upright in vertical text.
+export interface EastAsianLayout {
+  readonly id?: string;
+  readonly combine?: 'none' | 'round' | 'square' | 'angle' | 'curly'; // two lines in one, within these brackets
+  readonly upright?: boolean;            // horizontal in vertical text
+  readonly compress?: boolean;           // and squeezed into the line's width
+}
+
 export interface TabStop {
   readonly at: number;
   readonly align?: 'start' | 'center' | 'end' | 'decimal' | 'bar' | 'clear';
   readonly leader?: 'none' | 'dot' | 'hyphen' | 'underscore' | 'heavy' | 'middleDot';
 }
 
-export type Alignment = 'start' | 'center' | 'end' | 'left' | 'right' | 'justify' | 'distribute' | 'justifyLow' | 'thaiDistribute';
+export type Alignment = 'start' | 'center' | 'end' | 'left' | 'right' | 'justify' | 'distribute' | 'justifyLow' | 'justifyMedium' | 'justifyHigh' | 'thaiDistribute';
 
+// Its parts are inherited one by one: a paragraph may change the color of the bullet that its level has.
 export interface Bullet {
-  readonly type: 'none' | 'character' | 'number' | 'picture';
+  readonly type?: 'none' | 'character' | 'number' | 'picture';
   readonly text?: string;                // the character
   readonly scheme?: string;              // 'arabicPeriod', 'romanLcParenBoth'…
   readonly start?: number;
   readonly picture?: string;             // id of the media
-  readonly font?: string;                // absent: the text's
-  readonly color?: Color;
+  readonly font?: string;                // '': the text's, whatever is inherited
+  readonly color?: Color | 'text';       // 'text': the text's
   readonly size?: { readonly relative: number } | { readonly points: number };
 }
 
@@ -140,21 +161,22 @@ export interface ParagraphProps {
   readonly borderBetween?: BorderLine;
   readonly borderBar?: BorderLine;
   readonly shading?: Shading;
-  readonly list?: { readonly id: string; readonly level: number } | null; // Word lists: numbering definitions. null: none, though the style has one
+  readonly list?: { readonly id: string; readonly level: number } | null; // Word lists: numbering definitions. null: none, though the style has one. An id of '': the style's list, at this level
   readonly bullet?: Bullet;              // slides: the bullet itself
   readonly level?: number;               // slides: the outline level, 0–8, which picks the list style
   readonly outlineLevel?: number;        // Word: 0–8 for headings, 9 for body text
   readonly rtl?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom'; // of the characters in a line
   readonly snapToGrid?: boolean;
+  readonly adjustRightIndent?: boolean;  // to whole characters of the document grid
   readonly wordWrap?: boolean;           // false: Latin words may break anywhere
   readonly eastAsianLineBreak?: boolean; // the rules on which characters may start or end a line (kinsoku)
   readonly hangingPunctuation?: boolean;
   readonly autoSpaceLatin?: boolean;     // space between East Asian and Latin text
   readonly autoSpaceNumbers?: boolean;
   readonly defaultTabSize?: number;
-  readonly frame?: unknown;              // Word: a positioned frame (drop caps, old text frames)
-  readonly section?: unknown;            // Word: this paragraph is the last of a section with these properties
+  readonly frame?: unknown;              // Word: a positioned frame (drop caps, old text frames), a FrameProps of word/model.ts
+  readonly section?: unknown;            // Word: this paragraph is the last of a section with these properties, a SectionProps of word/model.ts
   readonly conditional?: string;         // Word: which parts of the table style apply (cnfStyle)
   readonly formatChange?: Revision & { readonly before: ParagraphProps };
   readonly extra?: string;

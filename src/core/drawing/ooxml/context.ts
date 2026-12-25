@@ -1,0 +1,148 @@
+// What reading and writing DrawingML needs beside the XML itself: the package it is in, the part whose relationships are
+// meant, and the document's media. One context serves one part; `forPart` makes that of another part of the same file.
+import type { Media, Warning } from '../../document/document.ts';
+import type { Package } from '../../package/opc.ts';
+import { keepReferences, restoreReferences } from '../../package/references.ts';
+import { serialize, type XmlElement } from '../../package/xml.ts';
+import type { RichText } from '../../text/text.ts';
+import type { ShapeIds } from './ids.ts';
+
+export interface ReadContext {
+  readonly package: Package;
+  readonly source: string;                                   // the part the XML is in
+  readonly media: MediaReader;
+  readonly ids?: ShapeIds;                                   // of the drawings in this part; not needed for fills, text and the like
+  readonly warn?: (warning: Warning) => void;
+  readonly anchor?: (part: string) => string | undefined;    // what links call another part: a slide's id
+  readonly textBox?: (content: XmlElement) => RichText;      // Word's text in a shape (w:txbxContent)
+  readonly keep?: (part: string) => void;                    // told of the parts that kept XML leads to; default: they become media
+}
+
+export interface WriteContext {
+  readonly package: Package;
+  readonly source: string;
+  readonly media: MediaWriter;
+  readonly ids?: { write(id: string): number };              // numbers for the ids of drawings, see `ShapeNumbers`
+  readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
+  readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
+  readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media
+}
+
+export const forPart = <C extends ReadContext | WriteContext>(context: C, source: string): C => ({ ...context, source });
+
+// ---- media ----
+
+// Collects the parts of a file that become the document's media. A medium's id is the part's file name, 'image1.png',
+// so a file that is written and read again has the same ids.
+export class MediaReader {
+  readonly media: Record<string, Media> = {};
+  readonly #package: Package;
+  readonly #ids = new Map<string, string>();
+
+  constructor(source: Package) {
+    this.#package = source;
+  }
+
+  // The id of the medium that a part becomes, or undefined if there is no such part.
+  add(part: string): string | undefined {
+    const key = part.toLowerCase();
+    const known = this.#ids.get(key);
+    if (known !== undefined) return known;
+    const data = this.#package.data(part);
+    if (!data) return undefined;
+    const name = part.slice(part.lastIndexOf('/') + 1), dot = name.lastIndexOf('.');
+    let id = name;
+    for (let i = 2; id in this.media; i++) id = dot < 0 ? `${name}-${i}` : `${name.slice(0, dot)}-${i}${name.slice(dot)}`;
+    this.#ids.set(key, id);
+    const medium = this.media[id] = { type: this.#package.type(part), data, name: part };
+    const relationships = this.#package.relationships(part).flatMap((relationship) => {
+      const target = relationship.external ? relationship.target : this.add(relationship.target);
+      return target === undefined ? [] : [{ ...relationship, target }];
+    });
+    if (relationships.length) this.media[id] = { ...medium, relationships };
+    return id;
+  }
+}
+
+const DIRECTORIES: readonly (readonly [type: RegExp, directory: string])[] = [
+  [/^application\/vnd\.(openxmlformats-officedocument\.drawingml|ms-office\.drawingml)\.diagram/, 'diagrams'],
+  [/^application\/vnd\.(ms-|openxmlformats-officedocument\.(spreadsheetml|wordprocessingml|presentationml)).*(sheet|document|presentation|excel|word|powerpoint|package|main)/, 'embeddings'],
+  [/oleObject|^application\/(vnd\.ms-office|octet-stream)/, 'embeddings'],
+  [/^application\/inkml/, 'ink'],
+];
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpeg', 'image/svg+xml': 'svg', 'image/x-emf': 'emf', 'image/emf': 'emf', 'image/x-wmf': 'wmf', 'image/wmf': 'wmf', 'image/tiff': 'tiff',
+  'image/vnd.ms-photo': 'wdp', 'audio/mpeg': 'mp3', 'audio/x-wav': 'wav', 'audio/wav': 'wav', 'audio/mp4': 'm4a', 'video/quicktime': 'mov',
+  'video/x-ms-wmv': 'wmv', 'video/x-msvideo': 'avi', 'application/inkml+xml': 'xml',
+};
+
+// Puts a document's media into a package, each when something first refers to it, under `root` ('/ppt').
+export class MediaWriter {
+  readonly #media: Readonly<Record<string, Media>>;
+  readonly #package: Package;
+  readonly #root: string;
+  readonly #parts = new Map<string, string>();
+  readonly #byName: Map<string, string>;
+
+  constructor(target: Package, media: Readonly<Record<string, Media>>, root: string) {
+    this.#package = target;
+    this.#media = media;
+    this.#root = root;
+    this.#byName = new Map(Object.entries(media).flatMap(([id, { name }]) => (name?.startsWith('/') ? [[name.toLowerCase(), id]] : [])));
+  }
+
+  // The part that holds a medium.
+  add(id: string): string | undefined {
+    const known = this.#parts.get(id);
+    if (known !== undefined) return known;
+    const medium = this.#media[id];
+    if (!medium) return undefined;
+    const directory = `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
+    const extension = EXTENSIONS[medium.type] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
+    let name = /^[\w.() -]+\.\w{1,5}$/.test(id) ? id : `image1.${extension}`;
+    for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `image${i}.${extension}`;
+    const part = `${directory}/${name}`;
+    this.#parts.set(id, part);
+    this.#package.set(part, medium.type, medium.data);
+    for (const { target, type, id: relationship, external, uri } of medium.relationships ?? []) {
+      const to = external ? target : this.add(target);
+      if (to !== undefined) this.#package.relate(part, type, to, { id: relationship, ...(external && { external }), ...(uri && { uri }) });
+    }
+    return part;
+  }
+
+  // Where a part is now that was read under this name.
+  place(part: string): string | undefined {
+    const id = this.#byName.get(part.toLowerCase());
+    return id === undefined ? undefined : this.add(id);
+  }
+}
+
+// ---- relationships ----
+
+// What a relationship of the part leads to: a medium, or an address outside of the file.
+export function readTarget(id: string | undefined, context: ReadContext): { readonly media?: string; readonly url?: string } {
+  const found = id ? context.package.relationship(context.source, id) : undefined;
+  if (!found) return {};
+  if (found.external) return { url: found.target };
+  const media = context.media.add(found.target);
+  if (media === undefined) context.warn?.({ message: `The file has no ${found.target}`, where: context.source });
+  return media === undefined ? {} : { media };
+}
+
+// The id of a relationship to a medium, or to an address.
+export function relateMedia(media: string | undefined, context: WriteContext, type = 'image', uri?: string): string | undefined {
+  const part = media === undefined ? undefined : context.media.add(media);
+  return part === undefined ? undefined : context.package.relate(context.source, type, part, uri ? { uri } : {});
+}
+
+export const relateUrl = (url: string | undefined, context: WriteContext, type = 'image'): string | undefined =>
+  url === undefined ? undefined : context.package.relate(context.source, type, url, { external: true });
+
+// ---- XML that is kept ----
+
+export const keepXml = (element: XmlElement, context: ReadContext): string =>
+  serialize(keepReferences(element, context.package, context.source, context.keep ?? ((part) => context.media.add(part))));
+
+export const restoreXml = (text: string, context: WriteContext): string =>
+  restoreReferences(text, context.package, context.source, (part) => context.place?.(part) ?? context.media.place(part));

@@ -1,0 +1,239 @@
+// Draws scenes as SVG: for thumbnails, printing, copying a shape out, and for tests, which is why the result is laid
+// out to be read and is the same each time.
+import { toBase64 } from '../base64.ts';
+import { equal } from '../equal.ts';
+import type { Fonts } from '../fonts/fonts.ts';
+import { contentBounds } from './bounds.ts';
+import { simplified } from './gradient.ts';
+import type { Images } from './images.ts';
+import { type Effect, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, type Item, multiply, type Page, type Paint, type PathData, type Rect, type Scene, type Stroke, type TextItem, translation } from './scene.ts';
+import { area, type Attributes, color, type Element, element, lines, matrix, number, numbers } from './svg/element.ts';
+import { effectFilters, pictureFilter } from './svg/filters.ts';
+
+export interface SvgOptions {
+  readonly images?: Images;
+  readonly href?: (image: string) => string;   // what to write for a picture; default its data, or its id where that is not known
+  readonly fonts?: Pick<Fonts, 'resolve'>;
+  readonly idPrefix?: string;                  // when several are put in one HTML page
+}
+
+export function toSvg({ width, height, scene }: Page, options: SvgOptions = {}): string {
+  const writer = new Writer(options);
+  const content = writer.scene(scene);
+  return lines(element('svg', {
+    xmlns: 'http://www.w3.org/2000/svg', width: `${number(width)}pt`, height: `${number(height)}pt`, viewBox: numbers(0, 0, width, height),
+  }, [...writer.defs.size ? [element('defs', {}, [...writer.defs.values()].map(({ element }) => element))] : [], ...content]));
+}
+
+const LETTERS = { M: 'M', L: 'L', C: 'C', Q: 'Q', Z: 'Z' } as const;
+const pathText = (path: PathData): string => path.map(([letter, ...values]) => LETTERS[letter] + numbers(...values)).join('');
+
+// Shapes that have an element of their own are easier to read as that.
+function shape(path: PathData): Element {
+  const [a, b, c, d, end] = path;
+  if (path.length === 2 && a?.[0] === 'M' && b?.[0] === 'L') return element('line', { x1: a[1], y1: a[2], x2: b[1], y2: b[2] });
+  if (path.length === 5 && a?.[0] === 'M' && b?.[0] === 'L' && c?.[0] === 'L' && d?.[0] === 'L' && end?.[0] === 'Z'
+    && a[2] === b[2] && b[1] === c[1] && c[2] === d[2] && d[1] === a[1] && b[1] >= a[1] && c[2] >= b[2]) {
+    return element('rect', { x: a[1], y: a[2], width: b[1] - a[1], height: c[2] - a[2] });
+  }
+  return element('path', { d: pathText(path) });
+}
+
+// Small capitals by their CSS name, for that way fonts without any get them made from the large ones.
+function featureStyle(features: readonly string[]): string {
+  const settings = features.filter((name) => name !== 'smcp').map((name) => (name.startsWith('-') ? `'${name.slice(1)}' 0` : `'${name}'`));
+  return [...features.includes('smcp') ? ['font-variant-caps: small-caps'] : [], ...settings.length ? [`font-feature-settings: ${settings.join(', ')}`] : []].join('; ');
+}
+
+class Writer {
+  // By their content, so that what is used twice is there once.
+  readonly defs = new Map<string, { readonly id: string; readonly element: Element }>();
+  private readonly counts = new Map<string, number>();
+  private readonly options: SvgOptions;
+
+  constructor(options: SvgOptions) {
+    this.options = options;
+  }
+
+  private id(kind: string): string {
+    const count = (this.counts.get(kind) ?? 0) + 1;
+    this.counts.set(kind, count);
+    return `${this.options.idPrefix ?? ''}${kind}${count}`;
+  }
+
+  // The reference to a definition, made if it is not there yet.
+  private define(kind: string, { name, attributes, children }: Element): string {
+    const key = JSON.stringify([name, attributes, children]);
+    let known = this.defs.get(key);
+    if (!known) {
+      const id = this.id(kind);
+      this.defs.set(key, known = { id, element: element(name, { id, ...attributes }, children) });
+    }
+    return `url(#${known.id})`;
+  }
+
+  scene(scene: Scene): Element[] {
+    return scene.flatMap((item) => this.item(item));
+  }
+
+  private item(item: Item): Element[] {
+    switch (item.type) {
+      case 'text': return [this.text(item)];
+      case 'image': return [this.image(item)];
+      case 'group': return this.group(item);
+      case 'path': {
+        const { name, attributes } = shape(item.path);
+        return [element(name, {
+          ...attributes, ...item.fill ? this.paint('fill', item.fill) : { fill: 'none' }, 'fill-rule': item.rule === 'evenodd' ? 'evenodd' : undefined, ...this.stroke(item.stroke),
+        })];
+      }
+    }
+  }
+
+  // ---- paint ----
+
+  private paint(name: 'fill' | 'stroke', paint: Paint): Attributes {
+    const simple = simplified(paint);
+    switch (simple.type) {
+      case 'solid': return color(name, simple.color);
+      case 'pattern': return { [name]: this.define('pattern', element('pattern', {
+        width: simple.width, height: simple.height, patternUnits: 'userSpaceOnUse', patternTransform: simple.transform && matrix(simple.transform),
+      }, this.scene(simple.tile))) };
+      case 'box': return { [name]: this.box(simple) };
+      case 'linear':
+      case 'radial': return { [name]: this.gradient(simple) };
+    }
+  }
+
+  private gradient(paint: Exclude<GradientPaint, { type: 'box' }>): string {
+    const stops = paint.stops.map(({ at, color: value }) => element('stop', { offset: at, ...color('stop-color', value, 'stop-opacity') }));
+    const units = { gradientUnits: 'userSpaceOnUse' };
+    return this.define('gradient', paint.type === 'linear'
+      ? element('linearGradient', { ...units, x1: paint.from[0], y1: paint.from[1], x2: paint.to[0], y2: paint.to[1] }, stops)
+      : element('radialGradient', { ...units, cx: paint.center[0], cy: paint.center[1], r: paint.radius, gradientTransform: paint.transform && matrix(paint.transform) }, stops));
+  }
+
+  // The focus and the four sides around it, each a linear gradient. Within a pattern coordinates start at its corner.
+  private box({ bounds: { x, y, width, height }, focus, stops }: GradientPaint & { type: 'box' }): string {
+    const l = focus.x - x, t = focus.y - y, r = l + focus.width, b = t + focus.height;
+    const side = (from: [number, number], to: [number, number], ...corners: [number, number][]): Element =>
+      element('path', { d: `M${corners.map((corner) => numbers(...corner)).join('L')}Z`, fill: this.gradient({ type: 'linear', from, to, stops }) });
+    return this.define('pattern', element('pattern', { width, height, patternUnits: 'userSpaceOnUse', patternTransform: matrix(translation(x, y)), 'shape-rendering': 'crispEdges' }, [
+      ...r > l && b > t ? [element('rect', { x: l, y: t, width: r - l, height: b - t, ...color('fill', stops[0]!.color) })] : [],
+      ...l > 0 ? [side([l, 0], [0, 0], [0, 0], [l, t], [l, b], [0, height])] : [],
+      ...r < width ? [side([r, 0], [width, 0], [width, 0], [r, t], [r, b], [width, height])] : [],
+      ...t > 0 ? [side([0, t], [0, 0], [0, 0], [l, t], [r, t], [width, 0])] : [],
+      ...b < height ? [side([0, b], [0, height], [0, height], [l, b], [r, b], [width, height])] : [],
+    ]));
+  }
+
+  private stroke(stroke: Stroke | undefined): Attributes {
+    if (!stroke) return {};
+    const { paint, width, cap = 'butt', join = 'miter', miterLimit = 10, dash, dashOffset } = stroke;
+    return {
+      ...this.paint('stroke', paint),
+      'stroke-width': width || 1,
+      'vector-effect': width ? undefined : 'non-scaling-stroke',
+      'stroke-linecap': cap === 'butt' ? undefined : cap,
+      'stroke-linejoin': join === 'miter' ? undefined : join,
+      'stroke-miterlimit': join === 'miter' ? miterLimit : undefined,
+      'stroke-dasharray': dash?.some((length) => length > 0) ? numbers(...dash) : undefined,
+      'stroke-dashoffset': dashOffset || undefined,
+    };
+  }
+
+  // ---- text ----
+
+  private text({ x, y, text, font, fill, stroke, width, rtl, spacing, wordSpacing, scale = 1, features }: TextItem): Element {
+    return element('text', {
+      x, y,
+      'font-family': this.options.fonts?.resolve(font.family) ?? font.family,
+      'font-size': font.size,
+      'font-weight': font.bold ? 'bold' : undefined,
+      'font-style': font.italic ? 'italic' : undefined,
+      style: features?.length ? featureStyle(features) : undefined,
+      'letter-spacing': spacing ? spacing / scale : undefined,
+      'word-spacing': wordSpacing ? wordSpacing / scale : undefined,
+      direction: rtl ? 'rtl' : undefined,
+      'text-anchor': rtl ? 'end' : undefined,            // which is the left, for text that starts at the right
+      textLength: width > 0 ? width : undefined,
+      lengthAdjust: width > 0 ? 'spacingAndGlyphs' : undefined,
+      'xml:space': /^\s|\s\s|\s$/.test(text) ? 'preserve' : undefined,
+      ...fill ? this.paint('fill', fill) : { fill: 'none' },
+      ...this.stroke(stroke),
+    }, text);
+  }
+
+  // ---- pictures ----
+
+  private image({ image: id, bounds, crop, opacity, filters, smooth }: ImageItem): Element {
+    const image = this.options.images?.get(id);
+    const change = filters && pictureFilter(filters);
+    const looks: Attributes = {
+      opacity: opacity === 1 ? undefined : opacity,
+      filter: change && this.define('filter', change),
+      'image-rendering': smooth === false ? 'pixelated' : undefined,
+    };
+    // Where the whole picture is, so that the part to be seen is in the bounds.
+    const whole: Rect = crop ? {
+      x: bounds.x - (crop.x / crop.width) * bounds.width, y: bounds.y - (crop.y / crop.height) * bounds.height,
+      width: bounds.width / crop.width, height: bounds.height / crop.height,
+    } : bounds;
+    const clip = crop && { 'clip-path': this.clip([['M', bounds.x, bounds.y], ['L', bounds.x + bounds.width, bounds.y], ['L', bounds.x + bounds.width, bounds.y + bounds.height], ['L', bounds.x, bounds.y + bounds.height], ['Z']]) };
+    let content: Element;
+    if (image?.scene) {
+      const place = multiply(translation(whole.x, whole.y), [whole.width / image.width, 0, 0, whole.height / image.height, 0, 0]);
+      content = element('g', { transform: matrix(place), ...looks }, this.scene(image.scene));
+    } else {
+      content = element('image', { ...area(whole), preserveAspectRatio: 'none', href: this.href(id), ...looks });
+    }
+    return clip ? element('g', clip, [content]) : content;
+  }
+
+  private href(id: string): string {
+    const { href, images } = this.options;
+    if (href) return href(id);
+    const media = images?.get(id)?.media;
+    return media ? `data:${media.type};base64,${toBase64(media.data)}` : id;
+  }
+
+  // ---- groups ----
+
+  private clip(path: PathData, rule?: string): string {
+    const { name, attributes } = shape(path);
+    return this.define('clip', element('clipPath', {}, [element(name, { ...attributes, 'clip-rule': rule === 'evenodd' ? rule : undefined })]));
+  }
+
+  private group(group: GroupItem): Element[] {
+    const { items, transform, clip, clipRule, opacity = 1, effects = [], link, tag } = group;
+    let content = this.scene(items);
+    const own: Attributes = {
+      transform: transform && !equal(transform, IDENTITY) ? matrix(transform) : undefined,
+      opacity: opacity < 1 ? opacity : undefined,
+      role: tag?.alt ? 'img' : undefined,
+      'aria-label': tag?.alt,
+    };
+    // A clip comes before the effects, and within one element SVG has it the other way round.
+    const cut = clip && { 'clip-path': this.clip(clip, clipRule) };
+    if (effects.length) content = this.withEffects(cut ? [element('g', cut, content)] : content, contentBounds(group), effects);
+    if (link) {
+      const target = link.url ?? `#${link.anchor}`;
+      content = [element('a', { href: target }, [element('rect', { ...area(link.bounds), fill: 'none', 'pointer-events': 'all' }), ...content])];
+    }
+    const attributes = { ...own, ...effects.length ? {} : cut };
+    return Object.values(attributes).some((value) => value !== undefined) ? [element('g', attributes, content)] : content;
+  }
+
+  private withEffects(content: Element[], bounds: Rect, effects: readonly Effect[]): Element[] {
+    const { filter, copies } = effectFilters(effects, bounds);
+    if (filter) content = [element('g', { filter: this.define('filter', filter) }, content)];
+    if (!copies.length) return content;
+    // Shadows and reflections that turn or skew the group are drawn from a second use of it.
+    const id = this.id('group');
+    return [...copies.map(({ transform, look, blur, fade }) => {
+      let copy = element('use', { href: `#${id}`, transform: matrix(transform), filter: look && this.define('filter', look) });
+      if (fade) copy = element('g', { mask: this.define('mask', element('mask', { ...area(fade.bounds), maskUnits: 'userSpaceOnUse' }, [element('rect', { ...area(fade.bounds), fill: this.gradient(fade.paint) })])) }, [copy]);
+      return blur ? element('g', { filter: this.define('filter', blur) }, [copy]) : copy;
+    }), element('g', { id }, content)];
+  }
+}

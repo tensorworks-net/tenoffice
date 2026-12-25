@@ -1,0 +1,144 @@
+// What text has to go around, and the room it leaves. Everything here is in the coordinates of the page (or of the
+// table cell that the objects stand in).
+import type { Rect } from '../../core/paint/scene.ts';
+import type { Span } from '../../core/text/layout.ts';
+import type { Anchor } from '../model.ts';
+
+export interface Obstacle {
+  readonly owner: object;                  // the block or embed it is there for
+  readonly box: Rect;                      // with the margins kept free around it
+  readonly wrap: 'square' | 'tight' | 'topAndBottom';
+  readonly side?: Anchor['wrapSide'];
+  readonly outline?: readonly (readonly [x: number, y: number])[]; // 'tight': what is inside is kept free, instead of the box
+}
+
+// The obstacles of one page. They are found as the text is laid out, some of them only when it has gone past the place
+// they take: then the page is laid out again with those known from the start.
+export class Obstacles {
+  readonly #fixed: readonly Obstacle[];    // those of the header, which are there before any text
+  readonly #known = new Map<object, Obstacle>(); // from earlier attempts, by owner
+  readonly #elsewhere = new Set<object>(); // owners that turned out to belong on the next page
+  #found: Obstacle[] = [];                 // in this attempt
+  #text: Rect[] = [];                      // earlier columns, where there is text already
+  #attempts = 0;
+
+  constructor(fixed: readonly Obstacle[] = []) {
+    this.#fixed = fixed;
+  }
+
+  get count(): number { return this.#found.length; }
+  back(count: number): void { this.#found.length = count; }
+  settle(area: Rect): void { this.#text.push(area); }
+
+  again(): void {
+    this.#found = [];
+    this.#text = [];
+    this.#attempts++;
+  }
+
+  // False if text has been placed as if this were not there. Then everything is to begin again.
+  add(obstacle: Obstacle, text: Rect): boolean {
+    const known = this.#known.get(obstacle.owner), placed = [...this.#text, text];
+    const settled = this.#attempts > MOST_ATTEMPTS || (known ? sameBox(known.box, obstacle.box) : !placed.some((area) => overlaps(obstacle.box, area)));
+    if (settled) this.#found.push(obstacle);
+    else this.#known.set(obstacle.owner, obstacle);
+    return settled;
+  }
+
+  // Whether text went around something whose anchor has moved to the next page because of that. Then the page is to be
+  // laid out once more, without it and without the paragraph it is anchored in.
+  dismiss(): boolean {
+    const here = new Set(this.#found.map((obstacle) => obstacle.owner));
+    const gone = [...this.#known.keys()].filter((owner) => !here.has(owner));
+    for (const owner of gone) {
+      this.#known.delete(owner);
+      this.#elsewhere.add(owner);
+    }
+    return gone.length > 0;
+  }
+  unwanted(floats: readonly { readonly drawing: object }[]): boolean {
+    return floats.some(({ drawing }) => this.#elsewhere.has(drawing));
+  }
+
+  get #inForce(): readonly Obstacle[] {
+    if (!this.#known.size) return this.#fixed.length ? [...this.#fixed, ...this.#found] : this.#found;
+    const found = new Set(this.#found.map((obstacle) => obstacle.owner));
+    return [...this.#fixed, ...this.#found, ...[...this.#known.values()].filter((obstacle) => !found.has(obstacle.owner))];
+  }
+
+  near(x: number, width: number, top: number, height: number): boolean {
+    return this.#inForce.some(({ box }) => overlaps(box, { x, y: top, width, height }));
+  }
+
+  free(x: number, width: number, top: number, height: number): ReturnType<typeof freeSpans> {
+    return freeSpans(this.#inForce, x, width, top, height);
+  }
+
+  // A place for a box where it covers nothing: further down, if it has to be.
+  clearOf(box: Rect): Rect {
+    let clear = box;
+    for (const { box: other } of this.#inForce.toSorted((a, b) => a.box.y - b.box.y)) if (overlaps(clear, other)) clear = { ...clear, y: bottomOf(other) };
+    return clear;
+  }
+}
+
+const MOST_ATTEMPTS = 6;
+
+const sameBox = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1 && Math.abs(a.width - b.width) < 0.1 && Math.abs(a.height - b.height) < 0.1;
+const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01 && a.x + a.width > b.x + 0.01;
+
+const NARROWEST = 18; // text does not go into a gap thinner than this
+
+const bottomOf = (box: Rect): number => box.y + box.height;
+
+// The stretches between `x` and `x + width` that are free from `top` to `top + height`; if there is none, where to look next.
+export function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top: number, height: number): { spans: readonly Span[]; next?: number } {
+  let spans: Span[] = [{ x, width }];
+  let next = Infinity;
+  for (const obstacle of obstacles) {
+    if (!overlapsVertically(obstacle.box, top, height)) continue;
+    const taken = takenBy(obstacle, x, width, top, height);
+    if (!taken) continue;
+    next = Math.min(next, bottomOf(obstacle.box));
+    spans = spans.flatMap((span) => without(span, taken));
+  }
+  const wide = spans.filter((span) => span.width >= Math.min(NARROWEST, width));
+  return wide.length || next === Infinity ? { spans: wide.length ? wide : [{ x, width }] } : { spans: [], next };
+}
+
+export const overlapsVertically = (box: Rect, top: number, height: number): boolean => box.y < top + height - 0.01 && bottomOf(box) > top + 0.01;
+
+function takenBy(obstacle: Obstacle, x: number, width: number, top: number, height: number): readonly [number, number] | undefined {
+  const right = x + width;
+  let from = obstacle.box.x, to = from + obstacle.box.width;
+  if (obstacle.wrap === 'topAndBottom') return to > x && from < right ? [x, right] : undefined;
+  if (obstacle.outline) {
+    const extent = extentOf(obstacle.outline, top, top + height);
+    if (!extent) return undefined;
+    [from, to] = extent;
+  }
+  if (to <= x || from >= right) return undefined;
+  const side = obstacle.side === 'largest' ? (from - x >= right - to ? 'left' : 'right') : obstacle.side;
+  return [side === 'right' ? -Infinity : from, side === 'left' ? Infinity : to];
+}
+
+function without(span: Span, [from, to]: readonly [number, number]): Span[] {
+  const end = span.x + span.width;
+  if (to <= span.x || from >= end) return [span];
+  const parts: Span[] = [];
+  if (from > span.x) parts.push({ x: span.x, width: from - span.x });
+  if (to < end) parts.push({ x: to, width: end - to });
+  return parts;
+}
+
+// How far a polygon reaches left and right between two heights.
+function extentOf(outline: NonNullable<Obstacle['outline']>, top: number, bottom: number): readonly [number, number] | undefined {
+  let from = Infinity, to = -Infinity;
+  const add = (x: number) => { from = Math.min(from, x); to = Math.max(to, x); };
+  for (const [i, [x, y]] of outline.entries()) {
+    const [nextX, nextY] = outline[(i + 1) % outline.length]!;
+    if (y > top && y < bottom) add(x);
+    for (const height of [top, bottom]) if ((y < height) !== (nextY < height)) add(x + ((height - y) / (nextY - y)) * (nextX - x));
+  }
+  return from <= to ? [from, to] : undefined;
+}

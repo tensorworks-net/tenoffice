@@ -1,0 +1,115 @@
+import { expect, test } from 'vitest';
+import { equal } from '../core/equal.ts';
+import { EMPTY_GRID, Grid, gridOf, GridBuilder, MAX_COLUMNS, MAX_ROWS, type GridEdit } from './grid.ts';
+import type { Cell } from './model.ts';
+
+const cell = (value: number): Cell => ({ value });
+const values = (grid: Grid, range?: Parameters<Grid['cells']>[0]) => [...grid.cells(range)].map(([row, column, { value }]) => [row, column, value]);
+const square = (size: number) => gridOf({ cells: Array.from({ length: size * size }, (_, i) => [Math.floor(i / size), i % size, cell(i)] as const) });
+
+test('cells are found where they were put, whatever the order', () => {
+  const grid = gridOf({ cells: [[5, 3, cell(1)], [0, 9, cell(2)], [5, 1, cell(3)], [5, 3, cell(4)]] });
+  expect(values(grid)).toEqual([[0, 9, 2], [5, 1, 3], [5, 3, 4]]);
+  expect(grid.cell(5, 3)).toEqual(cell(4));
+  expect(grid.cell(5, 2)).toBeUndefined();
+  expect(grid.used).toEqual({ top: 0, left: 1, bottom: 5, right: 9 });
+});
+
+test('an edit leaves the old grid as it was, and what it did not touch the same', () => {
+  const before = square(20), after = before.edited({ cells: [[3, 3, cell(-1)], [4, 4, null]] });
+  expect(before.cell(3, 3)).toEqual(cell(63));
+  expect(after.cell(3, 3)).toEqual(cell(-1));
+  expect(after.cell(4, 4)).toBeUndefined();
+  expect(after.cell(9, 9)).toBe(before.cell(9, 9));
+});
+
+test('a range is read in order and only as far as it goes', () => {
+  expect(values(square(600), { top: 254, left: 598, bottom: 257, right: 700 }).map(([row, column]) => [row, column]))
+    .toEqual([254, 255, 256, 257].flatMap((row) => [[row, 598], [row, 599]]));
+});
+
+test('inserted rows and columns move what is after them, sizes too', () => {
+  const grid = gridOf({ cells: [[1, 1, cell(1)], [2, 2, cell(2)]], rows: [[1, 2, { height: 30 }]], columns: [[2, 1, { width: 5 }]] });
+  const rows = grid.edited({ insert: 'rows', at: 2, count: 3 });
+  expect(values(rows)).toEqual([[1, 1, 1], [5, 2, 2]]);
+  expect([...rows.rows()]).toEqual([[1, 1, { height: 30 }], [5, 1, { height: 30 }]]);
+  const columns = grid.edited({ insert: 'columns', at: 2, count: 1 });
+  expect(values(columns)).toEqual([[1, 1, 1], [2, 3, 2]]);
+  expect([...columns.columns()]).toEqual([[3, 1, { width: 5 }]]);
+});
+
+test('deleting what was inserted gives the same grid', () => {
+  const grid = square(30);
+  for (const what of ['rows', 'columns'] as const) {
+    expect(grid.edited({ insert: what, at: 7, count: 400 }).edited({ delete: what, at: 7, count: 400 }).equals(grid)).toBe(true);
+  }
+});
+
+test('what is pushed past the edge of the sheet is gone', () => {
+  const grid = gridOf({ cells: [[MAX_ROWS - 1, MAX_COLUMNS - 1, cell(1)], [0, 0, cell(2)]] });
+  expect(values(grid.edited({ insert: 'rows', at: 5, count: 1 }))).toEqual([[0, 0, 2]]);
+  expect(values(grid.edited({ insert: 'columns', at: 5, count: 1 }))).toEqual([[0, 0, 2]]);
+});
+
+test('properties of rows are set together and taken away with null', () => {
+  const grid = EMPTY_GRID.edited({ rows: { height: 20, hidden: true }, at: 0, count: 10 }).edited({ rows: { hidden: null }, at: 4, count: 2 });
+  expect([...grid.rows()]).toEqual([[0, 4, { height: 20, hidden: true }], [4, 2, { height: 20 }], [6, 4, { height: 20, hidden: true }]]);
+  expect([...grid.edited({ rows: { hidden: true }, at: 4, count: 2 }).rows()]).toEqual([[0, 10, { height: 20, hidden: true }]]);
+});
+
+test('a cell with nothing in it is no cell', () => {
+  expect(gridOf({ cells: [[0, 0, {}]] }).used).toBeUndefined();
+  expect(square(2).edited({ cells: [[1, 1, {}]] }).cell(1, 1)).toBeUndefined();
+});
+
+test('a grid survives being plain data', () => {
+  const grid = gridOf({ cells: [[3, 4, { formula: 'A1' }]], rows: [[0, 9, { level: 1 }]], columns: [[1, 2, { width: 9 }]] });
+  expect(gridOf(JSON.parse(JSON.stringify(grid))).equals(grid)).toBe(true);
+});
+
+// Random edits, against the plainest thing that does the same.
+test('any sequence of edits does what it does to a map of cells', () => {
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  let grid = EMPTY_GRID, plain = new Map<string, number>();
+  for (let step = 0; step < 600; step++) {
+    const at = random(900), count = 1 + random(random(4) ? 5 : 700), what = random(2) ? 'rows' as const : 'columns' as const;
+    const edit: GridEdit = [
+      { cells: Array.from({ length: 1 + random(30) }, () => [random(1500), random(40), random(4) ? cell(random(1e6)) : null] as const) },
+      { insert: what, at, count }, { delete: what, at, count },
+    ][Math.max(0, random(6) - 3)]!;
+    grid = grid.edited(edit);
+    if ('cells' in edit) {
+      for (const [row, column, c] of edit.cells) c ? plain.set(`${row},${column}`, c.value as number) : plain.delete(`${row},${column}`);
+    } else {
+      plain = new Map([...plain].flatMap(([key, value]) => {
+        const place = key.split(',').map(Number), axis = what === 'rows' ? 0 : 1, old = place[axis]!;
+        if ('delete' in edit && old >= at && old < at + count) return [];
+        if (old >= at) place[axis] = old + ('insert' in edit ? count : -count);
+        return [[place.join(), value] as const];
+      }));
+    }
+  }
+  const sorted = [...plain].map(([key, value]) => [...key.split(',').map(Number), value]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
+  expect(sorted.length).toBeGreaterThan(50);
+  expect(values(grid)).toEqual(sorted);
+});
+
+test('filling a sheet from the bottom up does not leave a chunk for every row', () => {
+  let grid = EMPTY_GRID;
+  const start = performance.now();
+  for (let row = 20_000; row >= 0; row--) grid = grid.edited({ cells: [[row, 0, cell(row)]] });
+  expect(grid.used).toEqual({ top: 0, left: 0, bottom: 20_000, right: 0 });
+  expect(performance.now() - start).toBeLessThan(2000);
+});
+
+test('the builder takes a cell again and keeps the last', () => {
+  const builder = new GridBuilder();
+  for (const value of [1, 2]) builder.cell(0, 0, cell(value));
+  expect(values(builder.build())).toEqual([[0, 0, 2]]);
+});
+
+test('equal() looks into grids', () => {
+  expect(equal({ grid: square(3) }, { grid: square(3) })).toBe(true);
+  expect(equal({ grid: square(3) }, { grid: square(3).edited({ cells: [[0, 0, cell(9)]] }) })).toBe(false);
+});

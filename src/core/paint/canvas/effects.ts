@@ -1,0 +1,171 @@
+// Shadows, glows and the like, made from the layer a group was drawn on. What they have in common is a blurred
+// silhouette in one color, and that is what canvas makes of any picture as its shadow, in every browser: the picture
+// itself is drawn far out of sight, and its shadow is moved back.
+import type { Rgba } from '../../color.ts';
+import { effectBounds, transformRect } from '../bounds.ts';
+import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
+import { composite, contextOf, type Layer, newLayer } from './layer.ts';
+import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
+import { cssColor } from './style.ts';
+
+type EffectOf<T extends Effect['type']> = Extract<Effect, { type: T }>;
+
+const AWAY = 1 << 14;
+const BLACK: Rgba = [0, 0, 0, 1];
+
+// Draws the layer with its effects on the painter's canvas. `content` is what the group covers, before the effects.
+export function applyEffects(painter: Painter, layer: Layer, content: Rect, effects: readonly Effect[]): void {
+  const { context } = painter;
+  const matrix = matrixOf(context);
+  const scale = scaleOf(matrix);
+  const onto = (effect: Effect): Rect => transformRect(matrix, effectBounds(effect, content));
+
+  for (const effect of effects) {
+    if (effect.type === 'innerShadow') addInnerShadow(painter, layer, effect, matrix);
+    else if (effect.type === 'softEdge') softenEdge(painter, layer, effect.radius * scale);
+  }
+  for (const effect of effects) {
+    if (effect.type === 'blur') layer = blurred(painter, layer, effect.radius * scale, onto(effect));
+  }
+  for (const effect of effects) {
+    if (effect.type === 'shadow') drawShadow(context, layer, effect, matrix);
+    else if (effect.type === 'reflection') drawReflection(painter, layer, content, effect, matrix);
+    else if (effect.type === 'glow') drawGlow(painter, layer, effect, scale, onto(effect));
+  }
+  composite(context, layer);
+}
+
+// ---- the parts ----
+
+// The layer's silhouette in a color. All measures are pixels of the target; `place` moves or skews it there.
+function drawSilhouette(context: Context, { canvas, x, y, scale }: Layer, color: Rgba, blur: number, place: Matrix = IDENTITY): void {
+  const [a, b, c, d, e, f] = multiply(translation(-AWAY, 0), place);
+  // Shadows are placed and blurred in the canvas's own pixels, whatever the transform.
+  const target = scaleOf(matrixOf(context)) || 1;
+  context.save();
+  context.transform(a, b, c, d, e, f);
+  context.shadowColor = cssColor(color);
+  context.shadowBlur = blur * target;
+  context.shadowOffsetX = AWAY * target;
+  context.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
+  context.restore();
+}
+
+// The opposite of the layer: opaque where it is transparent. It reaches further out by `margin`.
+function complement({ createCanvas }: Painter, { canvas, x, y, scale }: Layer, margin: number): Layer | undefined {
+  const width = canvas.width / scale, height = canvas.height / scale;
+  const result = newLayer(createCanvas, { x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin });
+  if (!result) return undefined;
+  const { context } = result;
+  context.fillRect(x - margin - 1, y - margin - 1, width + 2 * margin + 2, height + 2 * margin + 2);
+  context.globalCompositeOperation = 'destination-out';
+  context.drawImage(canvas, x, y, width, height);
+  return result;
+}
+
+// The layer drawn thicker by `by` pixels all around.
+function drawSpread(context: Context, { canvas, x, y, scale }: Layer, by: number): void {
+  const steps = by < 0.5 ? 1 : 16;
+  for (let i = 0; i < steps; i++) {
+    const angle = (i / steps) * 2 * Math.PI;
+    context.drawImage(canvas, x + Math.cos(angle) * by, y + Math.sin(angle) * by, canvas.width / scale, canvas.height / scale);
+  }
+}
+
+// ---- behind the group ----
+
+function drawShadow(context: Context, layer: Layer, { dx, dy, blur, color, transform = IDENTITY }: EffectOf<'shadow'>, matrix: Matrix): void {
+  // The transform and the offset are in the group's units; the layer is in pixels.
+  const place = multiply(multiply(matrix, multiply(translation(dx, dy), transform)), invertMatrix(matrix));
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  drawSilhouette(context, layer, color, blur * scaleOf(matrix), place);
+  context.restore();
+}
+
+function drawGlow({ context, createCanvas }: Painter, layer: Layer, { radius, color }: EffectOf<'glow'>, scale: number, area: Rect): void {
+  const spread = newLayer(createCanvas, area);
+  if (!spread) return;
+  drawSpread(spread.context, layer, (radius * scale) / 2);
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  drawSilhouette(context, spread, color, (radius * scale) / 2);
+  context.restore();
+}
+
+function drawReflection(painter: Painter, layer: Layer, content: Rect, effect: EffectOf<'reflection'>, matrix: Matrix): void {
+  const { context, createCanvas } = painter;
+  const { canvas, x, y, scale } = layer;
+  const faded = newLayer(createCanvas, { x, y, width: canvas.width / scale, height: canvas.height / scale });
+  if (!faded) return;
+  faded.context.drawImage(canvas, x, y, canvas.width / scale, canvas.height / scale);
+  faded.context.globalCompositeOperation = 'destination-in';
+  faded.context.transform(...matrix);
+  const bottom = content.y + content.height;
+  const gradient = faded.context.createLinearGradient(0, bottom - effect.from * content.height, 0, bottom - effect.to * content.height);
+  gradient.addColorStop(0, `rgba(0, 0, 0, ${effect.startOpacity})`);
+  gradient.addColorStop(1, `rgba(0, 0, 0, ${effect.endOpacity})`);
+  faded.context.fillStyle = gradient;
+  faded.context.fillRect(content.x - 1, content.y - 1, content.width + 2, content.height + 2);
+
+  context.save();
+  context.setTransform(...multiply(multiply(matrix, effect.transform), invertMatrix(matrix)));
+  drawBlurred(painter, context, faded, effect.blur * scaleOf(matrix));
+  context.restore();
+}
+
+// ---- on the group itself ----
+
+function addInnerShadow(painter: Painter, layer: Layer, { dx, dy, blur, color }: EffectOf<'innerShadow'>, matrix: Matrix): void {
+  const [a, b, c, d] = matrix;
+  const x = a * dx + c * dy, y = b * dx + d * dy, radius = blur * scaleOf(matrix);
+  const outside = complement(painter, layer, Math.abs(x) + Math.abs(y) + 2 * radius);
+  if (!outside) return;
+  const { context } = layer;
+  onLayer(layer, () => {
+    context.globalCompositeOperation = 'source-atop';
+    drawSilhouette(context, outside, color, radius, translation(x, y));
+  });
+}
+
+function softenEdge(painter: Painter, layer: Layer, radius: number): void {
+  const outside = complement(painter, layer, 2 * radius);
+  const { canvas, x, y, scale } = layer;
+  const spread = outside && newLayer(painter.createCanvas, { x: x - radius, y: y - radius, width: canvas.width / scale + 2 * radius, height: canvas.height / scale + 2 * radius });
+  if (!spread) return;
+  drawSpread(spread.context, outside, radius / 2);
+  onLayer(layer, () => {
+    layer.context.globalCompositeOperation = 'destination-out';
+    drawSilhouette(layer.context, spread, BLACK, radius / 2);
+  });
+}
+
+// Draws on the layer in the pixels of the canvas that the layer is for.
+function onLayer({ context, x, y, scale }: Layer, draw: () => void): void {
+  context.save();
+  context.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+  draw();
+  context.restore();
+}
+
+function blurred(painter: Painter, layer: Layer, radius: number, area: Rect): Layer {
+  const result = newLayer(painter.createCanvas, area);
+  if (!result) return layer;
+  drawBlurred(painter, result.context, layer, radius);
+  return result;
+}
+
+// Blurs in full color, which shadows cannot. Without filters (Safari) the picture is made small and large again.
+function drawBlurred({ createCanvas }: Painter, context: Context, { canvas, x, y, scale }: Layer, radius: number): void {
+  const width = canvas.width / scale, height = canvas.height / scale;
+  let source = canvas;
+  context.save();
+  if (radius >= 1 && 'filter' in context) context.filter = `blur(${(radius / 2) * (scaleOf(matrixOf(context)) || 1)}px)`;
+  else if (radius >= 1) {
+    source = createCanvas(Math.ceil(width / radius), Math.ceil(height / radius));
+    contextOf(source).drawImage(canvas, 0, 0, source.width, source.height);
+    context.imageSmoothingQuality = 'high';
+  }
+  context.drawImage(source, x, y, width, height);
+  context.restore();
+}

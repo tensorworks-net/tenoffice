@@ -1,0 +1,222 @@
+{
+	"sources": [
+		{
+			"name": "ecma-376",
+			"license": "Ecma International, free to use",
+			"note": "Office Open XML, 5th edition: part 1 the markup reference, 2 packages (OPC), 3 extensibility (mce), 4 transitional features. XSD and RELAX NG schemas (strict with part 1, transitional with part 4), presetShapeDefinitions.xml and presetTextWarpDefinitions.xml",
+			"archives": [
+				"https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip",
+				"https://ecma-international.org/wp-content/uploads/ECMA-376-2_5th_edition_december_2021.zip",
+				"https://ecma-international.org/wp-content/uploads/ECMA-376-3_5th_edition_december_2015.zip",
+				"https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_december_2016.zip"
+			],
+			"include": [
+				"**"
+			],
+			"exclude": [
+				"**/*.docx"
+			]
+		},
+		{
+			"name": "unicode",
+			"license": "Unicode-3.0",
+			"note": "Unicode 18.0 character data: UAX #9 (bidi), #14 (line breaking), #29 (segmentation), with their conformance tests, shaping and script data",
+			"urls": [
+				"https://www.unicode.org/Public/18.0.0/ucd/ReadMe.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/ArabicShaping.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/BidiBrackets.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/BidiCharacterTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/BidiTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/Blocks.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/CaseFolding.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/CompositionExclusions.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/DerivedAge.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/DerivedNormalizationProps.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/EastAsianWidth.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/HangulSyllableType.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/IndicPositionalCategory.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/IndicSyllabicCategory.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/LineBreak.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/NormalizationTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/PropList.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/PropertyAliases.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/PropertyValueAliases.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/ScriptExtensions.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/Scripts.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/SpecialCasing.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/StandardizedVariants.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/VerticalOrientation.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakProperty.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/LineBreakTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/SentenceBreakProperty.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/SentenceBreakTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/WordBreakProperty.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/auxiliary/WordBreakTest.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedBidiClass.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedJoiningType.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedJoiningGroup.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedGeneralCategory.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedCombiningClass.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedEastAsianWidth.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedLineBreak.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedNumericType.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/extracted/DerivedDecompositionType.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-data.txt",
+				"https://www.unicode.org/Public/18.0.0/ucd/emoji/emoji-variation-sequences.txt"
+			]
+		},
+		{
+			"name": "microsoft",
+			"license": "Microsoft Open Specifications",
+			"note": "[MS-*] documents, latest version",
+			"urls": [
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-DOC/%5bMS-DOC%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLS/%5bMS-XLS%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLSB/%5bMS-XLSB%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-PPT/%5bMS-PPT%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-ODRAW/%5bMS-ODRAW%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OSHARED/%5bMS-OSHARED%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OGRAPH/%5bMS-OGRAPH%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OFFCRYPTO/%5bMS-OFFCRYPTO%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OVBA/%5bMS-OVBA%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OFORMS/%5bMS-OFORMS%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-CTDOC/%5bMS-CTDOC%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OE376/%5bMS-OE376%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OI29500/%5bMS-OI29500%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-DOCX/%5bMS-DOCX%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLSX/%5bMS-XLSX%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-PPTX/%5bMS-PPTX%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-ODRAWXML/%5bMS-ODRAWXML%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OODF2/%5bMS-OODF2%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OODF3/%5bMS-OODF3%5d.pdf",
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-CUSTOMUI/%5bMS-CUSTOMUI%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-CFB/%5bMS-CFB%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-OLEPS/%5bMS-OLEPS%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-OLEDS/%5bMS-OLEDS%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-EMF/%5bMS-EMF%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-EMFPLUS/%5bMS-EMFPLUS%5d.pdf",
+				"https://winprotocoldocs-bhdugrdyduf5h2e4.b02.azurefd.net/MS-WMF/%5bMS-WMF%5d.pdf"
+			]
+		},
+		{
+			"name": "rtf",
+			"license": "Microsoft",
+			"note": "Rich Text Format 1.9.1 (March 2008)",
+			"urls": [
+				"https://officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/Archive_References/%5bMSFT-RTF%5d.pdf"
+			]
+		},
+		{
+			"name": "opendocument-1.4",
+			"license": "OASIS IPR policy",
+			"note": "OpenDocument 1.4, OASIS Standard: part 1 introduction, 2 packages, 3 schema, 4 formula (OpenFormula), RELAX NG schemas",
+			"archives": [
+				"https://docs.oasis-open.org/office/OpenDocument/v1.4/os/OpenDocument-v1.4-os.zip"
+			],
+			"include": [
+				"**/*.{pdf,rng,owl}"
+			]
+		},
+		{
+			"name": "opendocument-1.3",
+			"license": "OASIS IPR policy",
+			"note": "OpenDocument 1.3, OASIS Standard, the version most producers write",
+			"archives": [
+				"https://docs.oasis-open.org/office/OpenDocument/v1.3/os/OpenDocument-v1.3-os.zip"
+			],
+			"include": [
+				"**/*.{pdf,rng,owl}"
+			]
+		}
+	],
+	"titles": {
+		"part1": "The markup reference: WordprocessingML, SpreadsheetML, PresentationML, DrawingML, formulas (18.17)",
+		"part2": "Packages (OPC): parts, relationships, content types",
+		"part3": "Markup compatibility and extensibility (mc:)",
+		"part4": "What is only in the transitional variant: VML, legacy attributes and settings",
+		"presetShapeDefinitions.xml": "Geometry of every preset shape",
+		"presetTextWarpDefinitions.xml": "Geometry of WordArt warps",
+		"presetCellStyles.xml": "Built-in cell styles",
+		"presetTableStyles.xml": "Built-in table and pivot table styles",
+		"MS-DOC": "Word 97-2007 binary (.doc)",
+		"MS-XLS": "Excel 97-2007 binary (.xls)",
+		"MS-XLSB": "Excel binary package (.xlsb)",
+		"MS-PPT": "PowerPoint 97-2007 binary (.ppt)",
+		"MS-ODRAW": "Drawing records (Escher) of the binary formats",
+		"MS-OSHARED": "Structures the binary formats share: properties, hyperlinks, VBA digests",
+		"MS-OGRAPH": "Microsoft Graph charts embedded in binary files",
+		"MS-OFFCRYPTO": "Encryption, passwords, signatures, IRM",
+		"MS-OVBA": "VBA project storage",
+		"MS-OFORMS": "ActiveX form controls",
+		"MS-CTDOC": "Word custom toolbars",
+		"MS-OE376": "How Office 2007 implements ECMA-376",
+		"MS-OI29500": "How later Office versions implement ISO 29500, and where they differ",
+		"MS-DOCX": "Word extensions to OOXML (w14, w15, w16)",
+		"MS-XLSX": "Excel extensions to OOXML (x14, x15, dynamic arrays, …)",
+		"MS-PPTX": "PowerPoint extensions to OOXML (p14, p15)",
+		"MS-ODRAWXML": "DrawingML extensions (a14, wps, wpg, cx charts, SVG)",
+		"MS-OODF2": "How Office implements ODF 1.1",
+		"MS-OODF3": "How Office implements ODF 1.2",
+		"MS-CUSTOMUI": "Ribbon customization",
+		"MS-CFB": "OLE compound file container",
+		"MS-OLEPS": "Property sets (document properties)",
+		"MS-OLEDS": "Embedded and linked OLE objects",
+		"MS-EMF": "Enhanced metafiles",
+		"MS-EMFPLUS": "EMF+ records",
+		"MS-WMF": "Windows metafiles"
+	},
+	"layout": {
+		"ecma-376": [
+			[
+				"^ECMA-376-(\\d)[^/]*/Ecma Office Open XML[^/]*\\.(pdf|txt)$",
+				"part$1.$2"
+			],
+			[
+				"^[^/]*/OfficeOpenXML-XMLSchema-(\\w+)/",
+				"xsd/$1/"
+			],
+			[
+				"^[^/]*/OpenPackagingConventions-XMLSchema/",
+				"xsd/OPC/"
+			],
+			[
+				"^[^/]*/OfficeOpenXML-RELAXNG-(\\w+)/",
+				"relaxng/$1/"
+			],
+			[
+				"^[^/]*/OpenPackagingConventions-RELAXNG/",
+				"relaxng/OPC/"
+			],
+			[
+				"^[^/]*/OfficeOpenXML-(DrawingMLGeometries|SpreadsheetMLStyles)/",
+				""
+			],
+			[
+				"^[^/]*/OfficeOpenXML-WordprocessingMLArtBorders/",
+				"art-borders/"
+			]
+		],
+		"opendocument-1.4": [
+			[
+				"^part\\d-\\w+/[^/]*-(part\\d)-(\\w+)\\.(pdf|txt)$",
+				"$1-$2.$3"
+			]
+		],
+		"opendocument-1.3": [
+			[
+				"^part\\d-\\w+/[^/]*-(part\\d)-(\\w+)\\.(pdf|txt)$",
+				"$1-$2.$3"
+			]
+		],
+		"rtf": [
+			[
+				"^MSFT-RTF",
+				"rtf-1.9.1"
+			]
+		]
+	}
+}

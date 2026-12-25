@@ -1,0 +1,120 @@
+// WordprocessingML says what things look like in elements such as w:rPr, w:pPr or w:tblPr, which are lists of small
+// elements of one property each. A `Codecs` table lists those in the order the schema wants, each with how to read it
+// into the model and write it from there. Whatever a table does not list, or lists as `null`, is kept in `extra`.
+import { elements, isElement, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
+
+export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+export interface Codec<P> {
+  read(element: XmlElement, props: Mutable<P>, context: ReadContext): void;
+  write(props: P, name: string, context: WriteContext): XmlNode | undefined;
+}
+// By the name of the element. The entry '*' is where elements go that the table does not know.
+export type Codecs<P> = Readonly<Record<string, Codec<P> | null>>;
+
+type KeysOf<P, V> = { [K in keyof P]-?: NonNullable<P[K]> extends V ? K : never }[keyof P];
+
+// A property that is the whole of its element.
+export function property<P, K extends keyof P>(
+  key: K,
+  read: (element: XmlElement, context: ReadContext) => P[K] | undefined,
+  write: (value: NonNullable<P[K]>, name: string, context: WriteContext) => XmlNode | undefined,
+): Codec<P> {
+  return {
+    read(element, props, context) {
+      const value = read(element, context);
+      if (value !== undefined) (props as Mutable<P>)[key] = value;
+    },
+    write(props, name, context) {
+      const value = props[key];
+      return value === undefined || value === null ? undefined : write(value, name, context);
+    },
+  };
+}
+
+const OFF = new Set(['0', 'false', 'off']);
+export const isOn = (value: string | undefined): boolean => value === undefined || !OFF.has(value);
+export const optionalOn = (value: string | undefined): boolean | undefined => (value === undefined ? undefined : !OFF.has(value));
+
+// <w:b/>, <w:b w:val="0"/>
+export const flag = <P>(key: KeysOf<P, boolean>): Codec<P> =>
+  property<P, KeysOf<P, boolean>>(key, (element) => isOn(element.attributes['w:val']) as P[KeysOf<P, boolean>], (value, name) => writeFlag(name, value as boolean));
+export const writeFlag = (name: string, on: boolean): XmlElement => xml(name, on ? null : { 'w:val': 0 });
+
+// <w:name w:val="…"/> with a value converted both ways.
+export const value = <P, K extends keyof P>(
+  key: K, read: (text: string) => P[K] | undefined, write: (value: NonNullable<P[K]>) => string | number | undefined,
+): Codec<P> => property<P, K>(key, (element) => {
+    const text = element.attributes['w:val'];
+    return text === undefined ? undefined : read(text);
+  }, (inner, name) => {
+    const text = write(inner);
+    return text === undefined ? undefined : xml(name, { 'w:val': text });
+  });
+export const text = <P>(key: KeysOf<P, string>): Codec<P> => value<P, KeysOf<P, string>>(key, (inner) => inner as P[KeysOf<P, string>], (inner) => inner as string);
+
+// Words of the file and what the model calls them. The first word for a meaning is the one that is written.
+export interface Words<T extends string> {
+  read(word: string | undefined): T | undefined;
+  write(meaning: T | undefined): string | undefined;
+  readonly entries: readonly (readonly [word: string, meaning: T])[];
+}
+export function words<T extends string>(table: Readonly<Record<string, T>>): Words<T> {
+  const back = new Map<T, string>();
+  for (const word in table) if (!back.has(table[word]!)) back.set(table[word]!, word);
+  return {
+    read: (word) => (word !== undefined && Object.hasOwn(table, word) ? table[word] : undefined),
+    write: (meaning) => (meaning === undefined ? undefined : back.get(meaning)),
+    entries: Object.entries(table),
+  };
+}
+export const word = <P, K extends keyof P>(key: K, table: Words<NonNullable<P[K]> & string>): Codec<P> =>
+  value<P, K>(key, (inner) => table.read(inner) as P[K] | undefined, (inner) => table.write(inner as NonNullable<P[K]> & string));
+
+export const ignored: Codec<unknown> = { read() {}, write: () => undefined };
+
+// ---- whole properties elements ----
+
+export function readProps<P extends { readonly extra?: string }>(element: XmlElement | undefined, codecs: Codecs<P>, context: ReadContext): P {
+  const props = {} as Mutable<P>;
+  let extra = '';
+  for (const child of elements(element)) {
+    const codec = codecs[child.name];
+    if (codec) codec.read(child, props, context);
+    else extra += keepRaw(child, context);
+  }
+  if (extra) (props as { extra?: string }).extra = extra;
+  return props;
+}
+
+const orders = new WeakMap<object, ReadonlyMap<string, number>>();
+function orderOf(codecs: Codecs<never>): ReadonlyMap<string, number> {
+  let order = orders.get(codecs);
+  if (!order) orders.set(codecs, (order = new Map(Object.keys(codecs).map((name, i) => [name, i]))));
+  return order;
+}
+
+// The children in the schema's order: what the table writes, `more` that the caller has, and what was kept.
+export function writeChildren<P extends { readonly extra?: string }>(
+  props: P, codecs: Codecs<P>, context: WriteContext, more: readonly (XmlElement | undefined)[] = [],
+): XmlNode[] {
+  const nodes: XmlNode[] = [];
+  for (const name in codecs) {
+    const node = codecs[name]?.write(props, name, context);
+    if (node !== undefined) nodes.push(node);
+  }
+  const others = [...more.filter((node) => node !== undefined), ...(props.extra ? restoreRaw(props.extra, context) : [])];
+  if (!others.length) return nodes;
+  const order = orderOf(codecs as Codecs<never>);
+  const unknown = order.get('*') ?? order.size;
+  const place = (node: XmlNode): number => (isElement(node) ? order.get(node.name) ?? unknown : unknown);
+  return [...nodes, ...others].sort((a, b) => place(a) - place(b));
+}
+
+export function writeProps<P extends { readonly extra?: string }>(
+  name: string, props: P, codecs: Codecs<P>, context: WriteContext, more?: readonly (XmlElement | undefined)[],
+): XmlElement | undefined {
+  const children = writeChildren(props, codecs, context, more);
+  return children.length ? xml(name, null, children) : undefined;
+}

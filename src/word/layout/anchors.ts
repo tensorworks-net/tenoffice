@@ -1,0 +1,77 @@
+// Where something that floats goes: from what its anchor says to a place on the page.
+import type { Rect } from '../../core/paint/scene.ts';
+import type { Anchor, AnchorPosition } from '../model.ts';
+
+// What positions can be relative to, all in the same coordinates. In a table's cell, page and margin are the cell's.
+export interface Surroundings {
+  readonly page: Rect;
+  readonly margin: Rect;
+  readonly column: Rect;
+  readonly paragraph: Rect;
+  readonly line?: Rect;                    // the one the anchor stands in,
+  readonly character?: number;             // and where in it
+  readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
+}
+
+type Stretch = readonly [start: number, length: number];
+type Relation = AnchorPosition['relativeTo'];
+
+const across = (box: Rect): Stretch => [box.x, box.width];
+const down = (box: Rect): Stretch => [box.y, box.height];
+const right = (box: Rect) => box.x + box.width, bottom = (box: Rect) => box.y + box.height;
+
+const leftMargin = ({ page, margin }: Surroundings): Stretch => [page.x, margin.x - page.x];
+const rightMargin = ({ page, margin }: Surroundings): Stretch => [right(margin), right(page) - right(margin)];
+const topMargin = ({ page, margin }: Surroundings): Stretch => [page.y, margin.y - page.y];
+const bottomMargin = ({ page, margin }: Surroundings): Stretch => [bottom(margin), bottom(page) - bottom(margin)];
+
+const HORIZONTAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
+  page: (at) => across(at.page), margin: (at) => across(at.margin), column: (at) => across(at.column),
+  paragraph: (at) => across(at.column), line: (at) => across(at.column),
+  character: (at) => [at.character ?? at.paragraph.x, 0],
+  leftMargin, rightMargin, topMargin: leftMargin, bottomMargin: rightMargin,
+  insideMargin: (at) => (at.mirrored ? rightMargin(at) : leftMargin(at)),
+  outsideMargin: (at) => (at.mirrored ? leftMargin(at) : rightMargin(at)),
+};
+const VERTICAL: Readonly<Record<Relation, (at: Surroundings) => Stretch>> = {
+  page: (at) => down(at.page), margin: (at) => down(at.margin), column: (at) => down(at.margin),
+  paragraph: (at) => [at.paragraph.y, 0],
+  line: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]), character: (at) => (at.line ? down(at.line) : [at.paragraph.y, 0]),
+  topMargin, bottomMargin, leftMargin: topMargin, rightMargin: bottomMargin,
+  insideMargin: topMargin, outsideMargin: bottomMargin,
+};
+
+// How much of the free room (0–1) is before the object.
+const SHARE: Readonly<Record<NonNullable<AnchorPosition['align']>, number>> = { left: 0, top: 0, inside: 0, center: 0.5, right: 1, bottom: 1, outside: 1 };
+
+function along(position: AnchorPosition | undefined, [start, length]: Stretch, size: number, mirrored = false): number {
+  if (position?.align) {
+    const turned = mirrored && (position.align === 'inside' || position.align === 'outside');
+    return start + (length - size) * (turned ? 1 - SHARE[position.align] : SHARE[position.align]);
+  }
+  return start + (position?.percent === undefined ? position?.offset ?? 0 : position.percent * length);
+}
+
+export interface Positions {
+  readonly x?: AnchorPosition;
+  readonly y?: AnchorPosition;
+}
+
+export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings): Rect {
+  const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
+  let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
+  // What goes with the text is pushed up rather than off the paper.
+  if (followsText(y)) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
+  return { x: left, y: top, width: size.width, height: size.height };
+}
+
+export const followsText = (y: AnchorPosition | undefined): boolean =>
+  y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';
+export const needsLine = ({ x, y }: Positions): boolean => x?.relativeTo === 'character' || y?.relativeTo === 'line' || y?.relativeTo === 'character';
+
+// The size of a drawing whose anchor gives it in percent of the page or its margins.
+export function anchoredSize(anchor: Anchor, own: { readonly width: number; readonly height: number }, at: Surroundings): { readonly width: number; readonly height: number } {
+  const part = (size: Anchor['width'], table: typeof HORIZONTAL, length: number) =>
+    size?.percent ? table[size.relativeTo as Relation]?.(at)[1] * size.percent || length : length;
+  return { width: part(anchor.width, HORIZONTAL, own.width), height: part(anchor.height, VERTICAL, own.height) };
+}

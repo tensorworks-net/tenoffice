@@ -1,0 +1,110 @@
+// Numbers as people write them: '1,234.50', '-$5', '12%', '1 1/2', '3/14/2024 1:30 PM'. Used where a formula computes with
+// text, by VALUE and DATEVALUE, and for what is typed into a cell. The language is American English.
+import { daysInMonth, toSerial } from './dates.ts';
+
+export interface NumberInput {
+  readonly value: number;
+  readonly format?: string;                // the number format that what was typed suggests
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const monthNumber = (name: string): number | undefined => {
+  const lower = name.toLowerCase();
+  const index = lower.length < 3 ? -1 : MONTHS.findIndex((month) => month === lower || month.slice(0, 3) === lower || (lower === 'sept' && month === 'september'));
+  return index < 0 ? undefined : index + 1;
+};
+
+// Two digits are a year from 1930 to 2029.
+const fullYear = (text: string): number => (text.length > 2 ? Number(text) : Number(text) + (Number(text) < 30 ? 2000 : 1900));
+
+export function readNumber(text: string, date1904 = false): NumberInput | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return undefined;
+  const plain = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed);
+  if (plain) {
+    const value = Number(trimmed);
+    return Number.isFinite(value) ? (/e/i.test(trimmed) ? { value, format: '0.00E+00' } : { value }) : undefined;
+  }
+  if (!/\d/.test(trimmed)) return undefined;
+  return readFormatted(trimmed) ?? readFraction(trimmed) ?? readDateTime(trimmed, date1904);
+}
+
+const FORMATTED = /^(?<sign>[+-]?)\s*(?<open>\()?\s*(?<currency>[$€£¥])?\s*(?<inner>[+-]?)\s*(?<number>(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d*)?(?:e[+-]?\d+)?)\s*(?<after>[€])?\s*(?<percent>%)?\s*(?<close>\))?$/i;
+
+function readFormatted(text: string): NumberInput | undefined {
+  const parts = (text.startsWith('%') ? `${text.slice(1)}%` : text).match(FORMATTED)?.groups;
+  if (!parts || !/\d/.test(parts.number!) || (parts.open === undefined) !== (parts.close === undefined)) return undefined;
+  if ((parts.sign && parts.inner) || (parts.open && (parts.sign || parts.inner)) || (parts.currency && parts.after)) return undefined;
+  let value = Number(parts.number!.replaceAll(',', ''));
+  if (!Number.isFinite(value)) return undefined;
+  if (parts.percent) value = Number(`${Number(value.toPrecision(15))}e-2`);
+  if (parts.sign === '-' || parts.inner === '-' || parts.open) value = -value;
+  const decimals = parts.number!.includes('.');
+  const currency = parts.currency ?? parts.after;
+  const format = parts.percent ? (decimals ? '0.00%' : '0%')
+    : currency ? `${currency === '$' ? '$' : `"${currency}"`}#,##0${decimals ? '.00' : ''}_);[Red](${currency === '$' ? '$' : `"${currency}"`}#,##0${decimals ? '.00' : ''})`
+      : parts.number!.includes(',') ? `#,##0${decimals ? '.00' : ''}` : undefined;
+  return format ? { value, format } : { value };
+}
+
+function readFraction(text: string): NumberInput | undefined {
+  const parts = text.match(/^([+-]?)(\d+) +(\d{1,5})\/(\d{1,5})$/);
+  if (!parts || Number(parts[4]) === 0) return undefined;
+  const value = Number(parts[2]) + Number(parts[3]) / Number(parts[4]);
+  return { value: parts[1] === '-' ? -value : value, format: parts[4]!.length > 1 ? '# ??/??' : '# ?/?' };
+}
+
+const TIME = /(?:^|[\sT])(\d{1,4})(?::(\d{1,2}))?(?::(\d{1,2})(?:\.(\d*))?)?\s*([ap]m?)?$/i;
+
+function readDateTime(text: string, date1904: boolean): NumberInput | undefined {
+  const time = text.match(TIME);
+  if (time && (time[2] !== undefined || time[5])) {
+    const fraction = readTime(time);
+    if (fraction === undefined) return undefined;
+    const format = time[5] ? (time[3] ? 'h:mm:ss AM/PM' : 'h:mm AM/PM') : time[3] ? 'h:mm:ss' : 'h:mm';
+    const rest = text.slice(0, time.index).trim();
+    if (rest === '') return { value: fraction, format: fraction >= 1 ? '[h]:mm:ss' : format };
+    const date = readDate(rest, date1904);
+    return date && fraction < 1 ? { value: date.value + fraction, format: 'm/d/yyyy h:mm' } : undefined;
+  }
+  return readDate(text, date1904);
+}
+
+function readTime([, hours, minutes = '0', seconds = '0', fraction = '', half]: RegExpMatchArray): number | undefined {
+  let hour = Number(hours);
+  if (half) {
+    if (hour > 12 || hour === 0 && !half) return undefined;
+    hour = (hour % 12) + (/^p/i.test(half) ? 12 : 0);
+  }
+  if (Number(minutes) > 59 || Number(seconds) > 59) return undefined;
+  return (hour * 3600 + Number(minutes) * 60 + Number(`${seconds}.${fraction || 0}`)) / 86_400;
+}
+
+type DateReader = (parts: RegExpMatchArray) => readonly [year: number, month: number | undefined, day: number, format: string];
+const thisYear = (): number => new Date().getFullYear();
+
+const DATES: readonly (readonly [RegExp, DateReader])[] = [
+  [/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})T?$/, (p) => [Number(p[1]), Number(p[2]), Number(p[3]), 'm/d/yyyy']],
+  [/^(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})$/, (p) => [fullYear(p[3]!), Number(p[1]), Number(p[2]), 'm/d/yyyy']],
+  // 'month/day' of this year or, where that is no day, 'month/year'
+  [/^(\d{1,2})[-/](\d{1,2})$/, (p) => (Number(p[2]) <= daysInMonth(thisYear(), Number(p[1])) ? [thisYear(), Number(p[1]), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), Number(p[1]), 1, 'mmm-yy'])],
+  [/^(\d{1,2})[-/](\d{4})$/, (p) => [Number(p[2]), Number(p[1]), 1, 'mmm-yy']],
+  [/^(\d{1,2})(?:[-/ ]|, ?)?([a-z]{3,9})\.?(?:(?:[-/ ]|, ?)(\d{4}|\d{2}))?$/i, (p) => [p[3] ? fullYear(p[3]) : thisYear(), monthNumber(p[2]!), Number(p[1]), p[3] ? 'd-mmm-yy' : 'd-mmm']],
+  [/^([a-z]{3,9})\.?[-/ ](\d{1,2})(?:, ?| )(\d{4})$/i, (p) => [Number(p[3]), monthNumber(p[1]!), Number(p[2]), 'd-mmm-yy']],
+  [/^([a-z]{3,9})\.?(?:[-/ ]|, ?)(\d{4})$/i, (p) => [Number(p[2]), monthNumber(p[1]!), 1, 'mmm-yy']],
+  [/^([a-z]{3,9})\.?[-/ ]?(\d{1,2})$/i, (p) => (Number(p[2]) <= 31 ? [thisYear(), monthNumber(p[1]!), Number(p[2]), 'd-mmm'] : [fullYear(p[2]!), monthNumber(p[1]!), 1, 'mmm-yy'])],
+  [/^(\d{4})[-/ ]([a-z]{3,9})[-/ ](\d{1,2})$/i, (p) => [Number(p[1]), monthNumber(p[2]!), Number(p[3]), 'd-mmm-yy']],
+];
+
+function readDate(text: string, date1904: boolean): NumberInput | undefined {
+  const withoutWeekday = text.replace(/^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,? +/i, '');
+  for (const [pattern, read] of DATES) {
+    const parts = withoutWeekday.match(pattern);
+    if (!parts) continue;
+    const [year, month, day, format] = read(parts);
+    if (month === undefined || month < 1 || month > 12 || day < 1 || year < (date1904 ? 1904 : 1900) || year > 9999) return undefined;
+    if (day > daysInMonth(year, month) && !(year === 1900 && month === 2 && day === 29)) return undefined;
+    return { value: toSerial(year, month, day, date1904), format };
+  }
+  return undefined;
+}

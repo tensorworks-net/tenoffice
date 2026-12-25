@@ -1,0 +1,28 @@
+{
+	"sources": [
+		{ "name": "libreoffice", "license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)", "directory": "/opt/libreoffice26.8/share/fonts/truetype", "include": ["*.{ttf,otf}"], "note": "The fonts LibreOffice brings along, so that it and our renderer use the same files" },
+		{ "name": "noto", "license": "OFL-1.1", "deb": "fonts-noto-core", "flatten": true, "include": ["**/Noto{Sans,Serif}{,Devanagari,Bengali,Gujarati,Gurmukhi,Kannada,Malayalam,Oriya,Tamil,Telugu,Sinhala,Thai,Khmer,Myanmar,Tibetan,Ethiopic,Cherokee,Mongolian,Thaana,Syriac,Tifinagh,Javanese,CanadianAboriginal}-{Regular,Bold}.ttf", "**/NotoNastaliqUrdu-{Regular,Bold}.ttf", "**/NotoSans{Symbols,Symbols2,Math}-{Regular,Bold}.ttf"], "exclude": ["**/Noto{Sans,Serif}-*.ttf"] },
+		{ "name": "noto-cjk", "license": "OFL-1.1", "deb": "fonts-noto-cjk", "flatten": true, "include": ["**/*.ttc"] },
+		{ "name": "noto-emoji", "license": "OFL-1.1", "deb": "fonts-noto-color-emoji", "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "croscore", "license": "OFL-1.1", "deb": "fonts-croscore", "flatten": true, "include": ["**/{Arimo,Tinos,Cousine}-*.ttf"] },
+		{ "name": "open-sans", "license": "Apache-2.0", "deb": "fonts-open-sans", "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "roboto", "license": "Apache-2.0", "deb": "fonts-roboto-unhinted", "flatten": true, "include": ["**/*.{ttf,otf}"] },
+		{ "name": "lato", "license": "OFL-1.1", "deb": "fonts-lato", "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "montserrat", "license": "OFL-1.1", "deb": "fonts-montserrat", "flatten": true, "include": ["**/Montserrat-*.ttf"] },
+		{ "name": "stix", "license": "OFL-1.1", "deb": "fonts-stix", "flatten": true, "include": ["**/STIXTwo*.ttf"] },
+		{ "name": "comic-neue", "license": "OFL-1.1", "deb": "fonts-comic-neue", "flatten": true, "include": ["**/ComicNeue-*.otf"] },
+		{ "name": "urw-base35", "license": "AGPL-3.0 with font exception", "deb": "fonts-urw-base35", "flatten": true, "include": ["**/*.otf"] },
+		{ "name": "ipa", "license": "IPA", "deb": "fonts-ipafont-gothic", "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "ipa-mincho", "license": "IPA", "deb": "fonts-ipafont-mincho", "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "wine-tahoma", "license": "LGPL-2.1-or-later", "git": { "url": "https://github.com/wine-mirror/wine", "commit": "4b6832c74120862389b8a273a68a00efd1fbc288" }, "flatten": true, "include": ["fonts/tahoma*.ttf"] },
+		{ "name": "eb-garamond", "license": "OFL-1.1", "git": { "url": "https://github.com/octaviopardo/EBGaramond12", "commit": "106a4a6d377987459ae5e68673a4570f13b957fb" }, "flatten": true, "include": ["fonts/ttf/EBGaramond-{Regular,Italic,Medium,MediumItalic,SemiBold,SemiBoldItalic,Bold,BoldItalic}.ttf", "OFL.txt"] },
+		{ "name": "gelasio", "license": "OFL-1.1", "git": { "url": "https://github.com/SorkinType/Gelasio", "commit": "7ab20e7e5c42791e603b9ee3201a0b49849cfdb2" }, "flatten": true, "include": ["fonts/ttf/*.ttf", "OFL.txt"] },
+		{ "name": "libre-franklin", "license": "OFL-1.1", "git": { "url": "https://github.com/impallari/Libre-Franklin", "commit": "5e76d2f48045806a2d6827622df023aec97cd59e" }, "flatten": true, "include": ["fonts/TTF/LibreFranklin-{Regular,Italic,Medium,MediumItalic,SemiBold,SemiBoldItalic,Bold,BoldItalic}.ttf", "OFL.txt"] },
+		{ "name": "google", "license": "OFL-1.1", "git": { "url": "https://github.com/google/fonts", "commit": "ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9" }, "flatten": true, "include": ["ofl/{agdasima,bacasimeantique,belanosima,caprasimo,lunasima,lumanosimo,lugrasimo,anton}/*.ttf", "ofl/firasans/FiraSans-{Regular,Italic,Medium,MediumItalic,Bold,BoldItalic}.ttf", "ofl/inconsolata/static/Inconsolata-{SemiExpandedRegular,SemiExpandedBold,Regular,Bold}.ttf"] },
+		{ "name": "selawik", "license": "OFL-1.1", "archives": ["https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"], "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "comic-relief", "license": "OFL-1.1", "archives": ["https://github.com/loudifier/Comic-Relief/releases/download/v1.300/Comic-Relief-v1.300.zip"], "flatten": true, "include": ["**/*.{ttf,otf}"] },
+		{ "name": "source-code-pro", "license": "OFL-1.1", "archives": ["https://github.com/adobe-fonts/source-code-pro/releases/download/2.042R-u/1.062R-i/1.026R-vf/TTF-source-code-pro-2.042R-u_1.062R-i.zip"], "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "source-sans", "license": "OFL-1.1", "archives": ["https://github.com/adobe-fonts/source-sans/releases/download/3.052R/TTF-source-sans-3.052R.zip"], "flatten": true, "include": ["**/*.ttf"] },
+		{ "name": "source-serif", "license": "OFL-1.1", "archives": ["https://github.com/adobe-fonts/source-serif/releases/download/4.005R/source-serif-4.005_Desktop.zip"], "flatten": true, "include": ["**/TTF/SourceSerif4-*.ttf"] }
+	]
+}

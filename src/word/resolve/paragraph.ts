@@ -1,0 +1,168 @@
+// What a paragraph finally looks like. From the bottom up (§17.7.2): the document's defaults, the table style with its
+// conditions, the paragraph style with all it is based on, and the paragraph itself. The indents and tabs of a list's level
+// go in right below whatever names the list: above the paragraph's style if the paragraph does, but below what the style says
+// itself if the list comes from the style.
+import { luminance, type Rgba } from '../../core/color.ts';
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import type { ListLevel, WordDocument } from '../model.ts';
+import { mergeCharacter, mergeParagraph, NONE, toggleCharacter } from './merge.ts';
+import { shadingColor } from './color.ts';
+import { styleSheet, type StyleSheet } from './styles.ts';
+
+// Where a text stands, as far as that changes its looks: in a cell, or on something dark. `resolveTable` gives those of its
+// cells. The same place has to be the same object, for what is resolved is remembered by it.
+export interface Place {
+  readonly paragraph?: ParagraphProps;     // from the table style
+  readonly character?: CharacterProps;
+  readonly background?: Rgba;
+  readonly table?: boolean;
+}
+
+export interface ResolvedParagraph {
+  readonly props: ParagraphProps;          // complete. Indents are in points, those in characters have been converted
+  readonly style?: string;                 // its style's id, the default one if it names none
+  readonly level?: ListLevel;              // of `props.list`
+  readonly text: TextBase;
+}
+
+// What the text of a paragraph starts from, before formatting of its own. `resolveRun` remembers by it.
+export interface TextBase {
+  readonly props: CharacterProps;
+  readonly background?: Rgba;
+}
+
+interface Styled {
+  readonly paragraph: ParagraphProps;
+  readonly character: CharacterProps;
+  readonly bases: Map<string, TextBase>;   // by background
+  readonly known: WeakMap<ParagraphProps, ResolvedParagraph>;
+}
+const NOWHERE: Place = Object.freeze({});
+const styled = new WeakMap<StyleSheet, WeakMap<Place, Map<string, Styled>>>();
+
+export function resolveParagraph(document: WordDocument, props: ParagraphProps, place: Place = NOWHERE): ResolvedParagraph {
+  const sheet = styleSheet(document);
+  const style = props.style !== undefined && sheet.chain(props.style).length && document.styles[props.style]!.type === 'paragraph' ? props.style : sheet.paragraphStyle;
+  const below = styledBy(sheet, place, style, props.list === undefined);
+  let result = below.known.get(props);
+  if (!result) below.known.set(props, (result = resolve(sheet, place, style, below, props)));
+  return result;
+}
+
+// The list a paragraph is in, from itself or its style.
+export function listOf(document: WordDocument, props: ParagraphProps): ParagraphProps['list'] {
+  if (props.list && props.list.id) return props.list;
+  if (props.list === null) return null;
+  const sheet = styleSheet(document);
+  const style = props.style !== undefined && document.styles[props.style]?.type === 'paragraph' ? props.style : sheet.paragraphStyle;
+  const inherited = style === undefined ? undefined : styledBy(sheet, NOWHERE, style, true).paragraph.list;
+  return props.list && inherited ? { id: inherited.id, level: props.list.level } : inherited;
+}
+
+function styledBy(sheet: StyleSheet, place: Place, style: string | undefined, listed: boolean): Styled {
+  let places = styled.get(sheet);
+  if (!places) styled.set(sheet, (places = new WeakMap()));
+  let styles = places.get(place);
+  if (!styles) places.set(place, (styles = new Map()));
+  const key = `${listed ? '' : '-'}${style ?? ''}`;
+  let result = styles.get(key);
+  if (!result) styles.set(key, (result = applyStyles(sheet, place, style, listed)));
+  return result;
+}
+
+function applyStyles(sheet: StyleSheet, place: Place, style: string | undefined, listed: boolean): Styled {
+  const { defaults } = sheet.document;
+  const chain = sheet.chain(style);
+  let paragraph = mergeParagraph(defaults.paragraph, place.paragraph);
+  const inTable = mergeCharacter(defaults.character, place.character);
+  let own: CharacterProps = NONE;
+  // The first style from which the list is not replaced again: its indents are counted from the list's.
+  const naming = listed ? chain.findLastIndex((one) => one.paragraph?.list !== undefined && one.paragraph.list?.id !== '') : -1;
+  for (const [i, one] of chain.entries()) {
+    let props = one.paragraph ?? NONE as ParagraphProps, text = one.character ?? NONE as CharacterProps;
+    if (one.default && i === 0 && place.table) [props, text] = yieldToTable(sheet, place, props, text);
+    const { list } = props;
+    if (list === null) paragraph = { ...paragraph, list: null };
+    else if (list) {
+      // A level that has this style is the one meant, whatever the style says.
+      const id = list.id || paragraph.list?.id || '';
+      paragraph = { ...paragraph, list: { id, level: levelOfStyle(sheet, id, sheet.document.styles, one) ?? list.level } };
+      if (i >= naming && listed) paragraph = mergeParagraph(paragraph, fromLevel(sheet.level(paragraph.list)));
+    }
+    const { list: _, ...rest } = props;
+    paragraph = mergeParagraph(paragraph, rest);
+    own = mergeCharacter(own, text);
+  }
+  return { paragraph, character: toggleCharacter(inTable, own, defaults.character), bases: new Map(), known: new WeakMap() };
+}
+
+function levelOfStyle(sheet: StyleSheet, list: string, styles: WordDocument['styles'], style: WordDocument['styles'][string]): number | undefined {
+  for (let level = 0; level < 9; level++) {
+    const linked = sheet.level({ id: list, level })?.style;
+    if (linked !== undefined && styles[linked] === style) return level;
+  }
+  return undefined;
+}
+
+// Unless a document asks to be treated by the book, some of what Normal says does not count against a table style: a size of
+// 11 or 12 points, and alignment to the left ([MS-DOCX] 2.3.1).
+function yieldToTable(sheet: StyleSheet, place: Place, paragraph: ParagraphProps, character: CharacterProps): [ParagraphProps, CharacterProps] {
+  const strict = sheet.document.settings.compatibility['overrideTableStyleFontSizeAndJustification'];
+  if (strict === true || strict === '1' || strict === 'true') return [paragraph, character];
+  if (place.character?.size !== undefined && (character.size === 11 || character.size === 12)) character = without(character, 'size');
+  if (place.paragraph?.align !== undefined && paragraph.align === 'start') paragraph = without(paragraph, 'align');
+  return [paragraph, character];
+}
+
+function without<T extends object, K extends keyof T>(object: T, key: K): T {
+  const { [key]: _, ...rest } = object;
+  return rest as T;
+}
+
+// Of a level's paragraph properties Word takes only these ([MS-OI29500] 2.1.289).
+const fromLevel = (level: ListLevel | undefined): ParagraphProps => {
+  const result: Record<string, unknown> = {};
+  for (const key of ['align', 'indentStart', 'indentEnd', 'indentFirst', 'indentStartChars', 'indentEndChars', 'indentFirstChars', 'tabs'] as const) {
+    if (level?.paragraph?.[key] !== undefined) result[key] = level.paragraph[key];
+  }
+  return result;
+};
+
+function resolve(sheet: StyleSheet, place: Place, style: string | undefined, below: Styled, props: ParagraphProps): ResolvedParagraph {
+  let result = below.paragraph;
+  let direct = props;
+  if (props.list) {
+    const list = { id: props.list.id || result.list?.id || '', level: props.list.level };
+    direct = { ...props, list };
+    result = mergeParagraph(result, fromLevel(sheet.level(list)));
+  }
+  result = mergeParagraph(result, direct);
+  result = inPoints(result, below.character.size ?? 10);
+  // Word has no use for these in a table ([MS-OI29500] 2.1.46, 2.1.49, 2.1.66).
+  if (place.table) result = { ...result, keepLines: false, widowControl: false, mirrorIndents: false };
+  const heading = /^heading ([1-9])$/i.exec((style !== undefined && sheet.document.styles[style]?.name) || '');
+  if (heading) result = { ...result, outlineLevel: Number(heading[1]) - 1 };
+
+  const background = shadingColor(result.shading, sheet.colors) ?? place.background;
+  const key = background ? background.join() : '';
+  let text = below.bases.get(key);
+  if (!text) below.bases.set(key, (text = { props: below.character, ...(background && { background }) }));
+  const level = sheet.level(result.list);
+  return { props: result, ...(style !== undefined && { style }), ...(level && { level }), text };
+}
+
+// Indents in characters win over those in points, unless they are 0 ([MS-OI29500] 2.1.44). A character is as wide as the
+// paragraph's font is high.
+function inPoints(props: ParagraphProps, size: number): ParagraphProps {
+  if (!props.indentStartChars && !props.indentEndChars && !props.indentFirstChars) return props;
+  const { indentStartChars, indentEndChars, indentFirstChars, ...rest } = props;
+  const hanging = indentFirstChars !== undefined && indentFirstChars < 0 ? -indentFirstChars * size : 0;
+  return {
+    ...rest,
+    ...(indentStartChars && { indentStart: indentStartChars * size + hanging }),
+    ...(indentEndChars && { indentEnd: indentEndChars * size }),
+    ...(indentFirstChars && { indentFirst: indentFirstChars * size }),
+  };
+}
+
+export const isDark = (background: Rgba | undefined): boolean => background !== undefined && background[3] > 0.5 && luminance(background) < 0.18;

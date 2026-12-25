@@ -73,12 +73,28 @@ In each application:
   two people may add things at once.
 - Properties that change independently are separate properties, for they merge separately.
 
+## Pages, scenes and pictures
+
+- **Every application's `layout/index.ts` exports `pages(document, environment): Iterable<Page>`** (`Pages` in
+  `core/paint/pages.ts`): what printing the document gives, a page at a time. `tools/render.ts`, `tools/compare` and the
+  PDF export ask for nothing else. Whatever else a layout offers (a sheet's grid on the screen, one slide, where the
+  caret is) is its own affair.
+- A `Page` is a size and a scene. The scene starts with what is behind everything, the page's color or a slide's
+  background; paper that is simply white is left to whoever draws it.
+- Pictures are named by their id in `document.media`. Whoever draws loads them first:
+  `loadImages(document.media, imagesIn(page.scene))`, then `paintScene(context, page.scene, { images, fonts })`,
+  `toSvg(page, { images })` or `toPdf(pages, { images, fonts })`.
+- Text says how wide layout found it to be, and every backend draws it that wide, so what is drawn never disagrees with
+  where the caret is, whichever font a machine has.
+
 ## Reading and writing
 
 - Readers take whatever real files contain: match names after `parseXml` has normalized prefixes, accept missing parts,
   wrong case, unknown values. A damaged part costs that part, with a warning.
 - Writers write what the format's own application would accept without repair, in the order the schema asks for,
   the same bytes for the same document.
+- Relationship ids mean nothing outside of the part they were in. In an `extra`, `r:` attributes therefore say what they
+  lead to: `r:id="tags|/ppt/tags/tag1.xml"` (`core/package/references.ts` has the notation, and turns it both ways).
 - The test of a format is the round trip: `read(write(read(file)))` equals `read(file)`.
 
 ## Editing and collaboration

@@ -1,0 +1,42 @@
+// The 54 preset patterns: eight rows of eight pixels, the leftmost in the highest bit, as Windows has always drawn them.
+import type { Rgba } from '../../color.ts';
+import { rectPath, solid, type PathCommand, type PatternPaint } from '../../paint/scene.ts';
+
+const PATTERNS: Readonly<Record<string, string>> = {
+  pct5: '8000000008000000', pct10: '8000080080000800', pct20: '8800220088002200', pct25: '8822882288228822', pct30: 'aa44aa11aa44aa11',
+  pct40: 'aa55aa51aa55aa15', pct50: 'aa55aa55aa55aa55', pct60: 'ee55bb55ee55bb55', pct70: '77dd77dd77dd77dd', pct75: '77ffddff77ffddff',
+  pct80: 'effffeffeffffeff', pct90: 'fffffff7ffffff7f',
+  horz: 'ff00000000000000', vert: '8080808080808080', cross: 'ff80808080808080',
+  ltHorz: 'ff000000ff000000', ltVert: '8888888888888888', dkHorz: 'ffff0000ffff0000', dkVert: 'cccccccccccccccc',
+  narHorz: 'ff00ff00ff00ff00', narVert: 'aaaaaaaaaaaaaaaa', dashHorz: 'f00000000f000000', dashVert: '8080808008080808',
+  dnDiag: '8040201008040201', upDiag: '0102040810204080', diagCross: '8142241818244281',
+  ltDnDiag: '8844221188442211', ltUpDiag: '1122448811224488', dkDnDiag: 'cc663399cc663399', dkUpDiag: '3366cc993366cc99',
+  wdDnDiag: 'c1e070381c0e0783', wdUpDiag: '83070e1c3870e0c1', dashDnDiag: '0000884422110000', dashUpDiag: '0000112244880000',
+  smCheck: '9966669999666699', lgCheck: 'f0f0f0f00f0f0f0f', smGrid: 'ff888888ff888888', lgGrid: 'ff80808080808080', dotGrid: 'aa00800080008000',
+  smConfetti: '8008400220011004', lgConfetti: 'b130031bd8c00c8d', horzBrick: 'ff808080ff080808', diagBrick: '0102040818244281',
+  solidDmnd: '10387cfe7c381000', openDmnd: '8244281028448201', dotDmnd: '8000220008002200',
+  plaid: 'aa55aa55f0f0f0f0', sphere: '77898f8f7798f8f8', weave: '8854224588142251', divot: '0010081000018001', shingle: '038448300c020101',
+  wave: '001825c0001825c0', trellis: 'ff66ff99ff66ff99', zigZag: '8142241881422418',
+};
+
+const PIXEL = 0.75;
+export const PATTERN_SIZE = 8 * PIXEL;
+
+export function patternPaint(preset: string, foreground: Rgba, background: Rgba): PatternPaint {
+  const rows = (PATTERNS[preset] ?? PATTERNS['pct50']!).match(/../g)!.map((row) => parseInt(row, 16));
+  const path: PathCommand[] = [];
+  for (const [y, row] of rows.entries()) {
+    for (let x = 0; x < 8; x++) {
+      const start = x;
+      while (x < 8 && row & (128 >> x)) x++;
+      if (x > start) path.push(...rectPath({ x: start * PIXEL, y: y * PIXEL, width: (x - start) * PIXEL, height: PIXEL }));
+    }
+  }
+  return {
+    type: 'pattern', width: PATTERN_SIZE, height: PATTERN_SIZE,
+    tile: [
+      { type: 'path', path: rectPath({ x: 0, y: 0, width: PATTERN_SIZE, height: PATTERN_SIZE }), fill: solid(background) },
+      { type: 'path', path, fill: solid(foreground) },
+    ],
+  };
+}

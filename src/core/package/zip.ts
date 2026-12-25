@@ -1,112 +1,237 @@
-// Zip archives, the container of OOXML and OpenDocument files. Reading only looks at the directory; an entry is
-// inflated when it is asked for, so opening a large file costs what is used of it.
-import { inflateSync, zipSync, type Zippable } from 'fflate';
+// Zip archives (PKWARE's APPNOTE.TXT), the container of OOXML and OpenDocument files. Reading only looks at the
+// directory; an entry is inflated when it is asked for, so opening a large file costs what is used of it.
+//
+// Real files have junk before or after the archive, sizes and checksums that are wrong, and directories that are
+// missing. What can be read regardless is read: checksums are not even looked at.
+import { DamagedError } from '../error.ts';
+import { crc32 } from './checksum.ts';
+import { deflate, type Effort } from './deflate.ts';
+import { inflate, InflateError, Inflater } from './inflate.ts';
 
 export interface ZipEntry {
   readonly name: string;
-  readonly size: number;
-  read(): Uint8Array;
+  readonly size: number; // what the archive says
+  read(): Uint8Array<ArrayBuffer>;
 }
 
-export class ZipError extends Error {
+export class ZipError extends DamagedError {
   override name = 'ZipError';
 }
 
-const END = 0x06054b50, END64 = 0x06064b50, LOCATOR64 = 0x07064b50, CENTRAL = 0x02014b50, LOCAL = 0x04034b50;
-const utf8 = new TextDecoder();
+const LOCAL = 0x04034b50, CENTRAL = 0x02014b50, END = 0x06054b50, END64 = 0x06064b50, LOCATOR64 = 0x07064b50;
+const STORED = 0, DEFLATED = 8;
+const ENCRYPTED = 1, SIZES_FOLLOW = 8, UTF8 = 0x800;             // flags
+const LOCAL_LENGTH = 30, CENTRAL_LENGTH = 46, END_LENGTH = 22;   // of the headers, without names and the like
+const FULL16 = 0xffff, FULL32 = 0xffffffff;                      // the number is in a zip64 field
 
 export const isZip = (data: Uint8Array): boolean =>
   data[0] === 0x50 && data[1] === 0x4b && (data[2] === 3 || data[2] === 5 || data[2] === 7);
 
+// ---- reading ----
+
 // The entries by name, in the order of the archive's directory. A later entry replaces an earlier one of its name.
 export function readZip(data: Uint8Array): Map<string, ZipEntry> {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let end = data.length - 22;
-  const lowest = Math.max(0, end - 0xffff);
-  while (end >= lowest && view.getUint32(end, true) !== END) end--;
-  if (end < lowest || end < 0) return recover(data, view);
+  const entries = readDirectory(data, view) ?? readLocalHeaders(data, view);
+  if (!entries) throw new ZipError('Not a zip archive, or one that is damaged');
+  return entries;
+}
 
-  let count = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  if ((count === 0xffff || at === 0xffffffff) && end >= 20 && view.getUint32(end - 20, true) === LOCATOR64) {
-    const end64 = Number(view.getBigUint64(end - 12, true));
-    if (end64 + 56 <= data.length && view.getUint32(end64, true) === END64) {
-      count = Number(view.getBigUint64(end64 + 32, true));
-      at = Number(view.getBigUint64(end64 + 48, true));
+const signature = (view: DataView, at: number): number => (at >= 0 && at + 4 <= view.byteLength ? view.getUint32(at, true) : 0);
+const uint64 = (view: DataView, at: number): number => (at + 8 <= view.byteLength ? Number(view.getBigUint64(at, true)) : 0);
+const nameAt = (data: Uint8Array, at: number, length: number): string =>
+  new TextDecoder().decode(data.subarray(at, at + length)).replaceAll('\\', '/');
+
+// Where the directory is, and how far everything is from where the archive says, because of what was put before it.
+function findDirectory(view: DataView): { at: number; shift: number } | undefined {
+  let end = view.byteLength - END_LENGTH;
+  const lowest = Math.max(0, end - FULL16); // the archive's comment may follow
+  while (end >= lowest && signature(view, end) !== END) end--;
+  if (end < lowest) return undefined;
+  let size = view.getUint32(end + 12, true), offset = view.getUint32(end + 16, true);
+  if (signature(view, end - 20) === LOCATOR64) {
+    const said = uint64(view, end - 12);
+    const end64 = signature(view, said) === END64 ? said : end - 20 - 56;
+    if (signature(view, end64) === END64) {
+      size = uint64(view, end64 + 40);
+      offset = uint64(view, end64 + 48);
+      end = end64;
     }
   }
+  if (signature(view, offset) === CENTRAL || offset === end) return { at: offset, shift: 0 };
+  const at = end - size;
+  return signature(view, at) === CENTRAL && signature(view, 0) !== LOCAL ? { at, shift: at - offset } : undefined;
+}
 
+function readDirectory(data: Uint8Array, view: DataView): Map<string, ZipEntry> | undefined {
+  const directory = findDirectory(view);
+  if (!directory) return undefined;
   const entries = new Map<string, ZipEntry>();
-  for (let i = 0; i < count; i++) {
-    if (at + 46 > data.length || view.getUint32(at, true) !== CENTRAL) return entries.size ? entries : recover(data, view);
-    const method = view.getUint16(at + 10, true);
-    let packed = view.getUint32(at + 20, true);
-    let size = view.getUint32(at + 24, true);
-    const nameLength = view.getUint16(at + 28, true);
-    const extraLength = view.getUint16(at + 30, true);
-    const commentLength = view.getUint16(at + 32, true);
-    let offset = view.getUint32(at + 42, true);
-    const name = utf8.decode(data.subarray(at + 46, at + 46 + nameLength)).replaceAll('\\', '/');
+  let { at } = directory;
+  while (at + CENTRAL_LENGTH <= data.length && signature(view, at) === CENTRAL) {
+    const flags = view.getUint16(at + 8, true), method = view.getUint16(at + 10, true);
+    let packed = view.getUint32(at + 20, true), size = view.getUint32(at + 24, true), offset = view.getUint32(at + 42, true);
+    const nameLength = view.getUint16(at + 28, true), extraLength = view.getUint16(at + 30, true), commentLength = view.getUint16(at + 32, true);
+    const name = nameAt(data, at + CENTRAL_LENGTH, nameLength);
 
-    // Zip64: the real values of whichever fields are saturated, in this order.
-    for (let extra = at + 46 + nameLength, stop = extra + extraLength; extra + 4 <= stop; ) {
-      const id = view.getUint16(extra, true), length = view.getUint16(extra + 2, true);
+    at += CENTRAL_LENGTH + nameLength;
+    for (let extra = at; extra + 4 <= Math.min(at + extraLength, data.length); extra += 4 + view.getUint16(extra + 2, true)) {
+      if (view.getUint16(extra, true) !== 1) continue;
+      // Zip64: the values that did not fit, in this order.
       let field = extra + 4;
-      if (id === 1) {
-        if (size === 0xffffffff) { size = Number(view.getBigUint64(field, true)); field += 8; }
-        if (packed === 0xffffffff) { packed = Number(view.getBigUint64(field, true)); field += 8; }
-        if (offset === 0xffffffff) offset = Number(view.getBigUint64(field, true));
-      }
-      extra += 4 + length;
+      if (size === FULL32) { size = uint64(view, field); field += 8; }
+      if (packed === FULL32) { packed = uint64(view, field); field += 8; }
+      if (offset === FULL32) offset = uint64(view, field);
     }
-    if (!name.endsWith('/')) entries.set(name, entry(data, view, name, method, offset, packed, size));
-    at += 46 + nameLength + extraLength + commentLength;
+    at += extraLength + commentLength;
+    offset += directory.shift;
+    if (!name.endsWith('/')) entries.set(name, { name, size, read: () => readEntry(data, view, { name, flags, method, offset, packed, size }) });
   }
-  return entries;
+  const whole = [END, END64].includes(signature(view, at));
+  return whole ? entries : undefined;
 }
 
-function entry(data: Uint8Array, view: DataView, name: string, method: number, offset: number, packed: number, size: number): ZipEntry {
-  return {
-    name,
-    size,
-    read() {
-      if (offset + 30 > data.length || view.getUint32(offset, true) !== LOCAL) throw new ZipError(`${name} is damaged`);
-      const start = offset + 30 + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
-      const body = data.subarray(start, start + packed);
-      if (method === 0) return body;
-      if (method !== 8) throw new ZipError(`${name} is compressed in a way that is not supported (${method})`);
-      return inflateSync(body, { out: new Uint8Array(size) });
-    },
-  };
+interface Header {
+  readonly name: string;
+  readonly flags: number;
+  readonly method: number;
+  readonly offset: number;
+  readonly packed: number;
+  readonly size: number;
 }
 
-// An archive cut short has no directory: walk its local headers instead, and take what is whole.
-function recover(data: Uint8Array, view: DataView): Map<string, ZipEntry> {
+function readEntry(data: Uint8Array, view: DataView, { name, flags, method, offset, packed, size }: Header): Uint8Array<ArrayBuffer> {
+  if (signature(view, offset) !== LOCAL || offset + LOCAL_LENGTH > data.length) throw new ZipError(`${name} is damaged`);
+  if (flags & ENCRYPTED) throw new ZipError(`${name} is encrypted`);
+  if (method !== STORED && method !== DEFLATED) throw new ZipError(`${name} is compressed in a way that is not supported (${method})`);
+  const start = offset + LOCAL_LENGTH + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
+  if (method === STORED) return new Uint8Array(data.subarray(start, start + packed));
+  try {
+    // The compressed data says itself where it ends, should the directory be wrong.
+    return packed ? inflate(data.subarray(start, start + packed), size) : inflate(data.subarray(start));
+  } catch (error) {
+    if (!(error instanceof InflateError)) throw error;
+    try {
+      return inflate(data.subarray(start));
+    } catch {
+      throw new ZipError(`${name} is damaged`, { cause: error });
+    }
+  }
+}
+
+// An archive that was cut short has no directory. Every entry has a header of its own though: go from one to the next,
+// and take those that are whole.
+function readLocalHeaders(data: Uint8Array, view: DataView): Map<string, ZipEntry> | undefined {
   const entries = new Map<string, ZipEntry>();
-  let at = 0;
-  while (at + 30 <= data.length && view.getUint32(at, true) === LOCAL) {
-    const flags = view.getUint16(at + 6, true);
-    const packed = view.getUint32(at + 18, true);
-    const nameLength = view.getUint16(at + 26, true);
-    const start = at + 30 + nameLength + view.getUint16(at + 28, true);
-    if (flags & 8 || start + packed > data.length) break;
-    const name = utf8.decode(data.subarray(at + 30, at + 30 + nameLength));
-    entries.set(name, entry(data, view, name, view.getUint16(at + 8, true), at, packed, view.getUint32(at + 22, true)));
-    at = start + packed;
+  let offset = nextLocal(data, view, 0);
+  while (offset + LOCAL_LENGTH <= data.length) {
+    const flags = view.getUint16(offset + 6, true), method = view.getUint16(offset + 8, true);
+    let packed = view.getUint32(offset + 18, true);
+    const size = view.getUint32(offset + 22, true), nameLength = view.getUint16(offset + 26, true);
+    const name = nameAt(data, offset + LOCAL_LENGTH, nameLength);
+    const start = offset + LOCAL_LENGTH + nameLength + view.getUint16(offset + 28, true);
+    if (flags & SIZES_FOLLOW && !packed) packed = packedLength(data, view, start, method);
+    const whole = start + packed <= data.length && packed !== FULL32;
+    if (whole && name && !name.endsWith('/')) {
+      const header: Header = { name, flags, method, offset, packed, size };
+      entries.set(name, { name, size, read: () => readEntry(data, view, header) });
+    }
+    offset = nextLocal(data, view, whole ? start + packed : start);
   }
-  if (!entries.size) throw new ZipError('Not a zip archive, or one that is damaged');
-  return entries;
+  return entries.size ? entries : undefined;
 }
+
+// How long data is whose length was only known, and written down, after it.
+function packedLength(data: Uint8Array, view: DataView, start: number, method: number): number {
+  if (method === STORED) return nextLocal(data, view, start) - 16 - start; // before the next: signature, checksum, sizes
+  try {
+    const inflater = new Inflater(data, start);
+    inflater.run();
+    return inflater.at - start;
+  } catch {
+    return FULL32;
+  }
+}
+
+function nextLocal(data: Uint8Array, view: DataView, from: number): number {
+  let at = from;
+  while (at >= 0 && signature(view, at) !== LOCAL) at = data.indexOf(0x50, at + 1);
+  return at < 0 ? data.length : at;
+}
+
+// ---- writing ----
 
 export interface ZipFile {
   readonly name: string;
   readonly data: Uint8Array;
-  readonly store?: boolean; // kept uncompressed, as OpenDocument's `mimetype` must be and pictures might as well
+  readonly store?: boolean; // kept uncompressed, as OpenDocument's `mimetype` must be. Pictures that are already are too
 }
 
 // The same files always give the same bytes: entries carry no time of their own.
-export function writeZip(files: Iterable<ZipFile>): Uint8Array<ArrayBuffer> {
-  const zippable: Zippable = {};
-  for (const { name, data, store } of files) zippable[name] = [data, { level: store ? 0 : 6 }];
-  return zipSync(zippable, { mtime: '1980-01-01T00:00:00' }) as Uint8Array<ArrayBuffer>;
+export function writeZip(files: Iterable<ZipFile>, effort?: Effort): Uint8Array<ArrayBuffer> {
+  const chunks: Uint8Array[] = [], directory: Uint8Array[] = [];
+  let at = 0, count = 0;
+  const add = (chunk: Uint8Array): void => {
+    chunks.push(chunk);
+    at += chunk.length;
+  };
+
+  for (const file of files) {
+    const name = new TextEncoder().encode(file.name), size = file.data.length, offset = at;
+    const deflated = file.store || !size || isCompressed(file.data) ? undefined : deflate(file.data, effort);
+    const body = deflated && deflated.length < size ? deflated : file.data;
+    const large = Math.max(size, body.length, offset) >= FULL32;
+    const about: Field[] = [
+      [2, large ? 45 : 20], // the version of zip it takes
+      [2, name.length === file.name.length ? 0 : UTF8],
+      [2, body === file.data ? STORED : DEFLATED],
+      [2, 0], [2, 0x21],    // midnight, the first of January 1980: the least there is
+      [4, crc32(file.data)],
+      [4, large ? FULL32 : body.length],
+      [4, large ? FULL32 : size],
+      [2, name.length],
+    ];
+    const extra = large ? record([2, 1], [2, 24], [8, size], [8, body.length], [8, offset]) : new Uint8Array();
+    count++;
+    [record([4, LOCAL], ...about, [2, extra.length]), name, extra, body].forEach(add);
+    directory.push(record([4, CENTRAL], [2, 45], ...about, [2, extra.length], [2, 0], [2, 0], [2, 0], [4, 0], [4, large ? FULL32 : offset]), name, extra);
+  }
+
+  const start = at;
+  directory.forEach(add);
+  const size = at - start;
+  if (count >= FULL16 || at >= FULL32) {
+    const end64 = at;
+    add(record([4, END64], [8, 44], [2, 45], [2, 45], [4, 0], [4, 0], [8, count], [8, count], [8, size], [8, start]));
+    add(record([4, LOCATOR64], [4, 0], [8, end64], [4, 1]));
+  }
+  const entries = Math.min(count, FULL16);
+  add(record([4, END], [2, 0], [2, 0], [2, entries], [2, entries], [4, Math.min(size, FULL32)], [4, Math.min(start, FULL32)], [2, 0]));
+
+  const out = new Uint8Array(at);
+  at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }
+
+type Field = readonly [bytes: 2 | 4 | 8, value: number];
+
+function record(...fields: Field[]): Uint8Array {
+  const view = new DataView(new ArrayBuffer(fields.reduce((sum, [bytes]) => sum + bytes, 0)));
+  let at = 0;
+  for (const [bytes, value] of fields) {
+    if (bytes === 2) view.setUint16(at, value, true);
+    else if (bytes === 4) view.setUint32(at, value, true);
+    else view.setBigUint64(at, BigInt(value), true);
+    at += bytes;
+  }
+  return new Uint8Array(view.buffer);
+}
+
+// Whether trying to compress it would be a waste of time: PNG, JPEG, GIF, zip, gzip.
+const COMPRESSED = [0x89504e47, 0xffd8ffe0, 0xffd8ffe1, 0xffd8ffdb, 0xffd8ffee, 0x47494638, 0x504b0304, 0x1f8b0800];
+const isCompressed = (data: Uint8Array): boolean =>
+  data.length > 4 && COMPRESSED.includes(new DataView(data.buffer, data.byteOffset).getUint32(0));

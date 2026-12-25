@@ -1,0 +1,129 @@
+// The sixteen elements of kinds of charts (c:barChart, c:pie3DChart…). What they are made of is the same, so each is a
+// kind and the list of its children in the order of the schema.
+import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
+import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import type { ChartLook, Plot, PlotType, Series, UpDownBars } from '../model.ts';
+import {
+  byIndex, choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, struct, whole, type Field,
+} from './codec.ts';
+import { looked } from './looks.ts';
+import { isPie, readSeries, SHAPES, writeSeries } from './series.ts';
+import { labels } from './titles.ts';
+
+const f = fieldsOf<Plot>();
+const ofBars = fieldsOf<UpDownBars>();
+
+const FIELDS: readonly Field<Plot>[] = [
+  f('c:barDir', 'horizontal', {
+    read: (element) => attribute(element, 'val') === 'bar' || undefined,
+    write: (value, name) => xml(name, { val: value ? 'bar' : 'col' }),
+  }, false),
+  f('c:grouping', 'grouping', choice({ standard: 'standard', clustered: 'clustered', stacked: 'stacked', percentStacked: 'percentStacked' })),
+  f('c:scatterStyle', 'scatterStyle', choice({
+    none: 'none', line: 'line', lineMarker: 'lineMarker', marker: 'marker', smooth: 'smooth', smoothMarker: 'smoothMarker',
+  }, 'marker'), 'lineMarker'),
+  f('c:radarStyle', 'radarStyle', choice({ standard: 'standard', marker: 'marker', filled: 'filled' }, 'standard'), 'standard'),
+  f('c:ofPieType', 'second', choice({ pie: 'pie', bar: 'bar' }, 'pie'), 'pie'),
+  f('c:wireframe', 'wireframe', flag),
+  f('c:varyColors', 'varyColors', flag),
+  f('c:dLbls', 'labels', labels(false)),
+  f('c:bubble3D', 'bubble3D', flag),
+  f('c:bubbleScale', 'bubbleScale', whole),
+  f('c:showNegBubbles', 'negativeBubbles', flag),
+  f('c:sizeRepresents', 'sizeRepresents', choice({ area: 'area', w: 'width' }, 'area')),
+  f('c:dropLines', 'dropLines', looked()),
+  f('c:hiLowLines', 'highLowLines', looked()),
+  f('c:upDownBars', 'upDownBars', struct<UpDownBars>(
+    ofBars('c:gapWidth', 'gapWidth', whole), ofBars('c:upBars', 'up', looked()), ofBars('c:downBars', 'down', looked()),
+  )),
+  f('c:marker', 'markers', flag),
+  f('c:smooth', 'smooth', flag),
+  f('c:gapWidth', 'gapWidth', whole),
+  f('c:overlap', 'overlap', whole),
+  f('c:gapDepth', 'gapDepth', whole),
+  f('c:shape', 'shape', SHAPES),
+  f('c:splitType', 'splitBy', choice({ auto: 'auto', pos: 'position', val: 'value', percent: 'percent', cust: 'custom' }, 'auto')),
+  f('c:splitPos', 'splitAt', number),
+  f('c:custSplit', 'splitPoints', {
+    read: (element) => [...elements(element, 'c:secondPiePt')].map((point) => parseNumber(attribute(point, 'val'))).filter((value) => value !== undefined),
+    write: (value, name) => xml(name, null, value.map((val) => xml('c:secondPiePt', { val }))),
+  }),
+  f('c:secondPieSize', 'secondSize', whole),
+  f('c:serLines', 'seriesLines', looked()),
+  f('c:firstSliceAng', 'firstAngle', whole),
+  f('c:holeSize', 'holeSize', whole),
+  f('c:bandFmts', 'bands', {
+    read: (element, context) => {
+      const into: { bands?: Readonly<Record<number, ChartLook>> } = {};
+      BANDS.read(element, into, context);
+      return into.bands ?? {};
+    },
+    write: (bands, name, context) => xml(name, null, BANDS.write({ bands }, context) as XmlNode[]),
+  }),
+  extensions(),
+];
+const BANDS = byIndex<{ readonly bands?: Readonly<Record<number, ChartLook>> }>()('c:bandFmt', 'bands', looked());
+const FIELD = new Map(FIELDS.map((field) => [field.name, field]));
+
+interface Kind {
+  readonly type: PlotType;
+  readonly threeD?: boolean;
+  readonly children: string;               // 'ser' and 'axId' among them: where the series and the axes go
+}
+
+const KINDS: Readonly<Record<string, Kind>> = {
+  'c:areaChart': { type: 'area', children: 'grouping varyColors ser dLbls dropLines axId' },
+  'c:area3DChart': { type: 'area', threeD: true, children: 'grouping varyColors ser dLbls dropLines gapDepth axId' },
+  'c:lineChart': { type: 'line', children: 'grouping varyColors ser dLbls dropLines hiLowLines upDownBars marker smooth axId' },
+  'c:line3DChart': { type: 'line', threeD: true, children: 'grouping varyColors ser dLbls dropLines gapDepth axId' },
+  'c:stockChart': { type: 'stock', children: 'ser dLbls dropLines hiLowLines upDownBars axId' },
+  'c:radarChart': { type: 'radar', children: 'radarStyle varyColors ser dLbls axId' },
+  'c:scatterChart': { type: 'scatter', children: 'scatterStyle varyColors ser dLbls axId' },
+  'c:pieChart': { type: 'pie', children: 'varyColors ser dLbls firstSliceAng' },
+  'c:pie3DChart': { type: 'pie', threeD: true, children: 'varyColors ser dLbls' },
+  'c:doughnutChart': { type: 'doughnut', children: 'varyColors ser dLbls firstSliceAng holeSize' },
+  'c:barChart': { type: 'bar', children: 'barDir grouping varyColors ser dLbls gapWidth overlap serLines axId' },
+  'c:bar3DChart': { type: 'bar', threeD: true, children: 'barDir grouping varyColors ser dLbls gapWidth gapDepth shape axId' },
+  'c:ofPieChart': { type: 'ofPie', children: 'ofPieType varyColors ser dLbls gapWidth splitType splitPos custSplit secondPieSize serLines' },
+  'c:surfaceChart': { type: 'surface', children: 'wireframe ser bandFmts axId' },
+  'c:surface3DChart': { type: 'surface', threeD: true, children: 'wireframe ser bandFmts axId' },
+  'c:bubbleChart': { type: 'bubble', children: 'varyColors ser dLbls bubble3D bubbleScale showNegBubbles sizeRepresents axId' },
+};
+export const isPlot = (element: XmlElement): boolean => Object.hasOwn(KINDS, element.name);
+
+// Series that a filter hides are in an extension of their plot, an element for each kind.
+const FILTERED = '{02D57815-91ED-43cb-92C2-25804820EDAC}';
+const filteredName = (type: PlotType): string => `c15:filtered${type[0]!.toUpperCase()}${type.slice(1)}Series`;
+
+type Ordered = Series & { readonly order: number };
+
+export function readPlot(element: XmlElement, id: string, context: ReadContext): { readonly plot: Plot; readonly series: readonly Ordered[] } {
+  const { type, threeD } = KINDS[element.name]!;
+  const axes = [...elements(element, 'c:axId')].map((axis) => string.read(axis, context) ?? '');
+  const plot: Plot = { ...readFields(FIELDS, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
+  const shown = [...elements(element, 'c:ser')].map((series) => readSeries(series, id, context));
+  const extension = [...elements(child(element, 'c:extLst'))].find((found) => attribute(found, 'uri') === FILTERED);
+  const hidden = [...elements(extension)].flatMap((filtered) =>
+    [...elements(filtered, 'c15:ser')].map((series): Ordered => ({ ...readSeries(series, id, context), hidden: true })));
+  if (!hidden.length) return { plot, series: shown };
+  const { [FILTERED]: _, ...extra } = plot.extra ?? {};
+  const { extra: __, ...rest } = plot;
+  return { plot: Object.keys(extra).length ? { ...rest, extra } : rest, series: [...shown, ...hidden] };
+}
+
+export function writePlot(plot: Plot, series: readonly Series[], axis: (id: string) => string, context: WriteContext): XmlElement {
+  const [name, { children }] = Object.entries(KINDS).find(([, kind]) => kind.type === plot.type && !kind.threeD === !plot.threeD)
+    ?? Object.entries(KINDS).find(([, kind]) => kind.type === plot.type)!;
+  const own = [...series.entries()].filter(([, { plot: of }]) => of === plot.id);
+  const hidden = own.filter(([, { hidden: is }]) => is);
+  const labelled = isPie(plot.type) ? f('c:dLbls', 'labels', labels(true)) : FIELD.get('c:dLbls')!;
+  const written = children.split(' ').flatMap((part): readonly (XmlNode | undefined)[] => {
+    if (part === 'ser') return own.filter((item) => !hidden.includes(item)).map(([order, one]) => writeSeries(one, order, plot.type, 'c:ser', context));
+    if (part === 'axId') return (plot.axes ?? []).map((id) => xml('c:axId', { val: axis(id) }));
+    return (part === 'dLbls' ? labelled : FIELD.get(`c:${part}`)!).write(plot, context);
+  });
+  const filtered = hidden.length > 0 && xml('c:ext', { uri: FILTERED },
+    hidden.map(([order, one]) => xml(filteredName(plot.type), null, writeSeries(one, order, plot.type, 'c15:ser', context))));
+  const extension = FIELD.get('c:extLst')!.write(plot, context)[0] as XmlElement | undefined;
+  return xml(name, null, written as XmlNode[], (filtered || extension) && xml('c:extLst', null, extension?.children as XmlNode[], filtered));
+}

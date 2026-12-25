@@ -98,6 +98,8 @@ export const namespaces: Readonly<Record<string, string>> = {
   p16r3: MS + 'powerpoint/2017/3/main',
   p159: MS + 'powerpoint/2015/09/main',
   p188: MS + 'powerpoint/2018/8/main',
+  ac: MS + 'drawing/2013/main/command',
+  pc: MS + 'powerpoint/2013/main/command',
 
   // OpenDocument
   office: ODF + 'office:1.0',

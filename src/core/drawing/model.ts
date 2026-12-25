@@ -2,7 +2,7 @@
 // which VML, the old binary drawings and OpenDocument's draw elements are read as well.
 import type { Color } from '../color.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../text/properties.ts';
-import type { RichText } from '../text/text.ts';
+import type { Embed, RichText } from '../text/text.ts';
 import type { Chart } from '../chart/model.ts';
 
 // Where a drawing is: its box before rotation, in points. In a group these are the group's inner coordinates; on a
@@ -29,7 +29,7 @@ interface DrawingBase {
   readonly hoverLink?: Hyperlink;
   readonly locks?: readonly string[];      // 'aspect', 'move', 'resize', 'rotate', 'select', 'text', 'group'…
   readonly placeholder?: Placeholder;
-  readonly extra?: string;                 // XML not modeled, for writing back
+  readonly extra?: string;                 // XML not modeled, for writing back: what is left of the element, as ooxml/extra.ts has it
 }
 
 export type Drawing = Shape | Picture | Group | ChartFrame | TableFrame | DiagramFrame | ObjectFrame | InkDrawing;
@@ -41,6 +41,9 @@ export interface Shape extends DrawingBase, ShapeLook {
   readonly text?: RichText;
   readonly body?: TextBody;
   readonly listStyle?: ListStyle;          // the shape's own defaults for its text
+  readonly textFlow?: { readonly id: string; readonly part: number }; // Word: the boxes of one id share a text, which the first (0) holds
+  readonly formula?: string;               // sheets: the cell whose value is the text
+  readonly backgroundFill?: boolean;       // slides: filled with the slide's background
 }
 
 export interface ShapeLook {
@@ -93,6 +96,7 @@ export interface DiagramFrame extends DrawingBase {
   readonly type: 'diagram';
   readonly shapes?: readonly Drawing[];
   readonly parts: { readonly data?: string; readonly layout?: string; readonly style?: string; readonly colors?: string; readonly drawing?: string }; // ids of the media that hold them
+  readonly background?: { readonly fill?: Fill; readonly line?: Line; readonly effects?: Effects };
 }
 
 // An embedded or linked document, shown by its picture.
@@ -130,12 +134,22 @@ export type Geometry =
 export interface CustomGeometry {
   readonly adjust?: Readonly<Record<string, number>>;
   readonly guides?: readonly (readonly [name: string, formula: string])[];
-  readonly handles?: string;               // XML
+  readonly handles?: readonly AdjustHandle[];
   readonly sites?: readonly { readonly angle: Coordinate; readonly x: Coordinate; readonly y: Coordinate }[];
   readonly textRect?: { readonly left: Coordinate; readonly top: Coordinate; readonly right: Coordinate; readonly bottom: Coordinate };
   readonly paths: readonly GeometryPath[];
 }
 export type Coordinate = number | string;
+
+// What a person can drag to change the adjustments: sideways and up and down, or around the middle.
+export type AdjustHandle = { readonly x: Coordinate; readonly y: Coordinate } & (
+  | { readonly type: 'xy'; readonly horizontal?: AdjustRange; readonly vertical?: AdjustRange }
+  | { readonly type: 'polar'; readonly radius?: AdjustRange; readonly angle?: AdjustRange });
+export interface AdjustRange {
+  readonly adjust: string;                 // the adjustment that it changes
+  readonly min?: Coordinate;
+  readonly max?: Coordinate;
+}
 export interface GeometryPath {
   readonly width?: number;                 // of the path's own coordinates; absent: EMU of the shape
   readonly height?: number;
@@ -166,7 +180,7 @@ export interface GradientFill {
   readonly angle?: number;                 // linear: degrees clockwise from left-to-right
   readonly scaled?: boolean;               // the angle is stretched with the shape
   readonly path?: 'circle' | 'rect' | 'shape';
-  readonly focus?: Insets;                 // of the last stop, as fractions of the shape
+  readonly focus?: Insets;                 // path: the box of the first stop, from which the others spread, as fractions of the shape
   readonly rotateWithShape?: boolean;
   readonly tile?: Insets;
   readonly flip?: 'none' | 'x' | 'y' | 'xy';
@@ -217,6 +231,7 @@ export interface Line {
   readonly align?: 'center' | 'inside';
   readonly head?: LineEnd;                 // at the start of the path
   readonly tail?: LineEnd;                 // at its end
+  readonly extra?: string;
 }
 
 export interface LineEnd {
@@ -280,12 +295,27 @@ export interface TextBody {
   readonly upright?: boolean;
   readonly columns?: number;
   readonly columnGap?: number;
+  readonly columnsRtl?: boolean;
   readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number }; // grow the shape, or shrink the text to these fractions
   readonly spaceFirstLast?: boolean;       // space before the first and after the last paragraph counts
   readonly horizontalOverflow?: 'overflow' | 'clip';
   readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';
   readonly warp?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> }; // WordArt
   readonly scene3d?: string;
+  readonly extra?: string;
+}
+
+// Embeds in the text of shapes and tables.
+export interface TextField extends Embed { // a slide number, a date: shown as `text` was when last computed
+  readonly type: 'field';
+  readonly id?: string;
+  readonly field: string;                  // 'slidenum', 'datetime1'…
+  readonly text: string;
+}
+export interface TextMath extends Embed {
+  readonly type: 'math';
+  readonly omml: string;
+  readonly display?: boolean;
 }
 
 // Defaults for text by outline level: `levels[0]` is the first.
@@ -308,6 +338,7 @@ export interface DrawingTable {
   readonly effects?: Effects;
   readonly columns: readonly { readonly id: string; readonly width: number }[];
   readonly rows: readonly DrawingTableRow[];
+  readonly extra?: string;
 }
 export interface DrawingTableRow {
   readonly id: string;
@@ -322,6 +353,7 @@ export interface DrawingTableCell {
   readonly rowSpan?: number;
   readonly columnSpan?: number;
   readonly merged?: 'across' | 'down' | 'both';     // covered by the cell to the left or above
+  readonly extra?: string;
 }
 export interface CellBorders {
   readonly left?: Line;

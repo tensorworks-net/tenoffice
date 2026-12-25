@@ -36,12 +36,13 @@ export interface TextItem extends Source {
   readonly y: number;          // of the baseline
   readonly text: string;       // one font, one direction, in logical order
   readonly font: Font;
-  readonly fill: Paint;
+  readonly fill?: Paint;       // absent: only the outline, or, without one, text to find and select that is not seen
   readonly stroke?: Stroke;
-  readonly width: number;      // as laid out. The backend spreads the glyphs to it if its own font is wider or narrower
+  readonly width: number;      // as laid out, with all of the below. A backend whose font is wider or narrower stretches the glyphs to it
   readonly rtl?: boolean;
-  readonly spacing?: number;   // extra after each character, included in `width`
-  readonly scale?: number;     // horizontal, included in `width`
+  readonly spacing?: number;   // extra after each character (grapheme), the last one too
+  readonly wordSpacing?: number; // extra after each space, for justified text
+  readonly scale?: number;     // horizontal, of the glyphs, not of the spacing
   readonly features?: readonly string[]; // OpenType: 'smcp', '-liga'…
 }
 
@@ -90,7 +91,7 @@ export interface PatternPaint {
 
 export interface Stroke {
   readonly paint: Paint;
-  readonly width: number;
+  readonly width: number;      // 0: as thin as the device can
   readonly cap?: 'butt' | 'round' | 'square';
   readonly join?: 'miter' | 'round' | 'bevel';
   readonly miterLimit?: number;
@@ -119,6 +120,7 @@ export type ImageFilter =
 
 // ---- groups ----
 
+// Painted in this order: move by `transform`, cut to `clip`, draw the items, apply the effects, make transparent.
 export interface GroupItem extends Source {
   readonly type: 'group';
   readonly items: Scene;
@@ -128,20 +130,34 @@ export interface GroupItem extends Source {
   readonly opacity?: number;   // of the group as a whole
   readonly effects?: readonly Effect[];
   readonly link?: { readonly url?: string; readonly anchor?: string; readonly bounds: Rect }; // PDF and SVG make it clickable
+  readonly tag?: Tag;
 }
 
+// What a group is to someone who has it read aloud. PDF makes its structure tree of these.
+export interface Tag {
+  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
+    | 'Artifact';              // page headers, backgrounds, lines: passed over
+  readonly alt?: string;
+  readonly id?: string;        // a group with the same one on another page goes on with the same element
+}
+
+// Lengths are the group's own. `blur` is a radius as CSS has it, twice the standard deviation. A glow and a soft edge
+// fade over their radius, outwards and inwards. Shadow, glow and reflection lie behind the group; they are those of what
+// the other effects made of it.
 export type Effect =
   | { readonly type: 'shadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba; readonly transform?: Matrix } // the transform skews and scales
   | { readonly type: 'innerShadow'; readonly dx: number; readonly dy: number; readonly blur: number; readonly color: Rgba }
   | { readonly type: 'glow'; readonly radius: number; readonly color: Rgba }
   | { readonly type: 'blur'; readonly radius: number }
   | { readonly type: 'softEdge'; readonly radius: number }
+  // Turned over by `transform`. It fades between two heights of the group, given as fractions of it from its bottom.
   | { readonly type: 'reflection'; readonly transform: Matrix; readonly blur: number; readonly from: number; readonly to: number; readonly startOpacity: number; readonly endOpacity: number };
 
 export interface Page {
   readonly width: number;
   readonly height: number;
   readonly scene: Scene;
+  readonly anchors?: Readonly<Record<string, readonly [x: number, y: number]>>; // what the `anchor` of links leads to: bookmarks, headings, slides
 }
 
 export const solid = (color: Rgba): Paint => ({ type: 'solid', color });

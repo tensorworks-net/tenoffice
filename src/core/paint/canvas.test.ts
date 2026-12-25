@@ -1,0 +1,129 @@
+import { createCanvas } from '@napi-rs/canvas';
+import { expect, test } from 'vitest';
+import type { Rgba } from '../color.ts';
+import { type Context, paintScene, type PaintOptions } from './canvas.ts';
+import type { NewCanvas } from './canvas/layer.ts';
+import type { LoadedImage } from './images.ts';
+import { type Item, type Paint, rectPath, type Scene, solid, type TextItem, translation } from './scene.ts';
+
+const RED: Rgba = [255, 0, 0, 1], GREEN: Rgba = [0, 128, 0, 1], BLACK: Rgba = [0, 0, 0, 1];
+const newCanvas: NewCanvas = (width, height) => createCanvas(width, height) as unknown as OffscreenCanvas;
+const box = (x: number, y: number, width: number, height: number, fill: Paint = solid(RED)): Item => ({ type: 'path', path: rectPath({ x, y, width, height }), fill });
+
+// Paints on 40 by 40 transparent pixels, and gives what is at a place.
+function painted(scene: Scene, options: PaintOptions = {}, scale = 1) {
+  const context = createCanvas(40, 40).getContext('2d') as unknown as Context;
+  context.scale(scale, scale);
+  paintScene(context, scene, { createCanvas: newCanvas, ...options });
+  return (x: number, y: number): number[] => [...context.getImageData(x, y, 1, 1).data];
+}
+
+test('scenes are drawn at the scale of the context', () => {
+  const at = painted([box(10, 10, 5, 5)], {}, 2);
+  expect(at(29, 29)).toEqual([255, 0, 0, 255]);
+  expect(at(31, 31)).toEqual([0, 0, 0, 0]);
+});
+
+test('a group is made transparent as a whole', () => {
+  const at = painted([{ type: 'group', opacity: 0.5, items: [box(0, 0, 20, 20), box(10, 0, 20, 20, solid(GREEN))] }]);
+  expect(at(5, 5)[3]).toBeCloseTo(128, -1);
+  expect(at(15, 5).slice(0, 2)).toEqual([0, 128]);   // no red shows through
+});
+
+test('clips are in the coordinates of the group and end with it', () => {
+  const at = painted([
+    { type: 'group', transform: translation(10, 0), clip: rectPath({ x: 0, y: 0, width: 5, height: 40 }), items: [box(-10, 0, 40, 10)] },
+    box(0, 20, 40, 10),
+  ]);
+  expect([at(5, 5)[3], at(12, 5)[3], at(17, 5)[3], at(35, 25)[3]]).toEqual([0, 255, 0, 255]);
+});
+
+test('a box gradient grows from its focus to its bounds', () => {
+  const at = painted([box(0, 0, 40, 40, {
+    type: 'box', bounds: { x: 0, y: 0, width: 40, height: 40 }, focus: { x: 20, y: 20, width: 0, height: 0 }, stops: [{ at: 0, color: BLACK }, { at: 1, color: RED }],
+  })]);
+  expect(at(20, 20)[0]).toBeLessThan(15);
+  expect(at(10, 20)[0]).toBeCloseTo(at(20, 10)[0]!, -1);
+  expect(at(1, 20)[0]).toBeGreaterThan(230);
+});
+
+test('a tile repeats from its origin', () => {
+  const at = painted([box(0, 0, 40, 40, { type: 'pattern', width: 10, height: 10, transform: translation(5, 0), tile: [box(0, 0, 5, 10)] })]);
+  expect([at(2, 5)[3], at(7, 5)[3], at(12, 5)[3], at(17, 5)[3]]).toEqual([0, 255, 0, 255]);
+});
+
+test('a shadow falls where it is moved to, even from a group that is out of sight', () => {
+  const at = painted([{ type: 'group', items: [box(-30, 10, 10, 10)], effects: [{ type: 'shadow', dx: 40, dy: 0, blur: 0, color: BLACK }] }]);
+  expect(at(15, 15)).toEqual([0, 0, 0, 255]);
+  expect(at(25, 15)[3]).toBe(0);
+});
+
+test('a soft edge fades inwards and leaves the middle alone', () => {
+  const at = painted([{ type: 'group', items: [box(0, 0, 40, 40)], effects: [{ type: 'softEdge', radius: 10 }] }]);
+  expect(at(0, 20)[3]).toBeLessThan(20);
+  expect(at(20, 20)[3]).toBe(255);
+});
+
+const picture = (width: number, height: number, colors: readonly string[]): LoadedImage => {
+  const canvas = createCanvas(width, height), context = canvas.getContext('2d');
+  colors.forEach((color, i) => { context.fillStyle = color; context.fillRect(i % width, Math.floor(i / width), 1, 1); });
+  return { width, height, source: canvas as unknown as ImageBitmap, media: { type: 'image/png', data: new Uint8Array() } };
+};
+
+test('a crop that reaches outside the picture leaves room around it', () => {
+  const images = new Map([['a', picture(2, 1, ['#f00', '#008000'])]]);
+  const at = painted([{ type: 'image', image: 'a', smooth: false, bounds: { x: 0, y: 0, width: 40, height: 40 }, crop: { x: -0.5, y: 0, width: 2, height: 1 } }], { images });
+  expect([at(5, 20)[3], at(15, 20).slice(0, 3), at(25, 20).slice(0, 3), at(35, 20)[3]]).toEqual([0, [255, 0, 0], [0, 128, 0], 0]);
+});
+
+test('a picture that is a scene fills its bounds, and what reaches out of it is cut', () => {
+  const images = new Map<string, LoadedImage>([['a', { width: 10, height: 10, scene: [box(5, 0, 50, 10)], media: { type: 'image/x-emf', data: new Uint8Array() } }]]);
+  const at = painted([{ type: 'image', image: 'a', bounds: { x: 0, y: 0, width: 20, height: 20 } }], { images });
+  expect([at(5, 5)[3], at(15, 5)[3], at(25, 5)[3]]).toEqual([0, 255, 0]);
+});
+
+// ---- text, with a font in which every letter is as wide as it is high ----
+
+function writes(item: Partial<TextItem>, abilities: object = { letterSpacing: '', wordSpacing: '' }) {
+  const calls: { text: string; x: number; stretch: number }[] = [];
+  let stretch = 1, shift = 0;
+  const saved: [number, number][] = [];
+  const context = {
+    ...abilities,
+    canvas: { width: 1000, height: 1000 },
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    save: () => saved.push([stretch, shift]),
+    restore: () => ([stretch, shift] = saved.pop()!),
+    transform: (a: number, _b: number, _c: number, _d: number, e: number) => { shift += e * stretch; stretch *= a; },
+    measureText(this: { font: string; letterSpacing?: string; wordSpacing?: string }, text: string) {
+      const size = parseFloat(/([\d.]+)px/.exec(this.font)![1]!);
+      return { width: text.length * (size + (parseFloat(this.letterSpacing!) || 0)) + (text.split(' ').length - 1) * (parseFloat(this.wordSpacing!) || 0) };
+    },
+    fillText: (text: string, x: number) => calls.push({ text, x: x * stretch + shift, stretch }),
+  };
+  paintScene(context as unknown as Context, [{ type: 'text', x: 100, y: 100, text: 'ab cd', font: { family: 'F', size: 10 }, width: 50, fill: solid(BLACK), ...item }], {});
+  return { calls, context: context as typeof context & Record<string, unknown> };
+}
+
+test('text of the right width is drawn as it is', () => {
+  expect(writes({}).calls).toEqual([{ text: 'ab cd', x: 100, stretch: 1 }]);
+});
+
+test('text whose font is narrower here is stretched to its width, from its left edge', () => {
+  expect(writes({ width: 60 }).calls).toEqual([{ text: 'ab cd', x: 100, stretch: 1.2 }]);
+});
+
+test('spacing is not scaled with the glyphs', () => {
+  const { calls, context } = writes({ scale: 0.5, spacing: 2, width: 5 * 5 + 5 * 2 });
+  expect(context.letterSpacing).toBe('4px');
+  expect(calls[0]!.stretch).toBeCloseTo(0.5);
+});
+
+test('a canvas that cannot space letters gets them one by one, from the right in Hebrew', () => {
+  expect(writes({ spacing: 2, wordSpacing: 5, width: 65 }, {}).calls.map(({ x }) => x)).toEqual([100, 112, 124, 141, 153]);
+  expect(writes({ text: 'אבג', rtl: true, spacing: 2, width: 36 }, {}).calls.map(({ x }) => x)).toEqual([126, 114, 102]);
+});
+
+test('text out of sight is not drawn', () => {
+  expect(writes({ y: -100 }).calls).toEqual([]);
+});

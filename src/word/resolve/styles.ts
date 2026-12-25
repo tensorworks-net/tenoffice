@@ -1,0 +1,129 @@
+// A document's styles, ready to be looked up: each with all it is based on. Remembered for as long as the document's styles,
+// defaults and theme are the same objects, so an edit of the text costs nothing here.
+import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
+import type { ColorContext } from '../../core/color.ts';
+import type { ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
+import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
+
+export interface StyleSheet {
+  readonly document: WordDocument;         // of which only what is not text is used
+  readonly colors: ColorContext;
+  readonly paragraphStyle: string | undefined;                 // the default one, 'Normal'
+  readonly tableStyle: string | undefined;
+  // The style and those it is based on, the most basic first.
+  chain(id: string | undefined): readonly Style[];
+  // What a character style says, with all it is based on.
+  character(id: string): CharacterProps;
+  table(id: string | undefined): TableStyle | undefined;
+  level(list: ParagraphProps['list'] | undefined): ListLevel | undefined;
+  readonly memo: Map<string, unknown>;     // of the other files of this directory
+}
+
+export interface TableStyle extends StyleCondition {
+  readonly conditions: Readonly<Partial<Record<TableCondition, StyleCondition>>>;
+}
+
+const sheets = new WeakMap<WordDocument['styles'], StyleSheet>();
+const PARTS = ['defaults', 'theme', 'lists', 'listDefinitions', 'settings', 'fonts'] as const;
+
+export function styleSheet(document: WordDocument): StyleSheet {
+  const known = sheets.get(document.styles);
+  if (known && (known.document === document || PARTS.every((part) => known.document[part] === document[part]))) return known;
+  const sheet = makeSheet(document);
+  sheets.set(document.styles, sheet);
+  return sheet;
+}
+
+function makeSheet(document: WordDocument): StyleSheet {
+  const { styles, theme, settings } = document;
+  const defaultOf = (type: Style['type']): string | undefined => Object.keys(styles).findLast((id) => styles[id]!.type === type && styles[id]!.default);
+  const chains = new Map<string, readonly Style[]>(), characters = new Map<string, CharacterProps>(), tables = new Map<string, TableStyle>();
+  const levels = new Map<string, ListLevel | undefined>();
+
+  const chain = (id: string | undefined): readonly Style[] => {
+    if (id === undefined) return [];
+    let found = chains.get(id);
+    if (!found) {
+      const list: Style[] = [], seen = new Set<string>(), type = styles[id]?.type;
+      for (let next: string | undefined = id; next !== undefined && !seen.has(next); next = styles[next]?.basedOn) {
+        seen.add(next);
+        const style = styles[next];
+        if (!style || style.type !== type) break;
+        list.unshift(style);
+      }
+      chains.set(id, (found = list));
+    }
+    return found;
+  };
+
+  return {
+    document,
+    colors: { theme: theme.colors, ...(settings.colorMap && { map: settings.colorMap }) },
+    paragraphStyle: defaultOf('paragraph'),
+    tableStyle: defaultOf('table'),
+    chain,
+    character(id) {
+      let props = characters.get(id);
+      if (!props) characters.set(id, (props = chain(id).reduce((below, { character }) => mergeCharacter(below, character), NONE as CharacterProps)));
+      return props;
+    },
+    table(id) {
+      if (id === undefined || !chain(id).length) return undefined;
+      let style = tables.get(id);
+      if (!style) tables.set(id, (style = chain(id).reduce(mergeTableStyle, { conditions: {} } as TableStyle)));
+      return style;
+    },
+    level(list) {
+      if (!list?.id) return undefined;
+      const key = `${list.id} ${list.level}`;
+      if (!levels.has(key)) levels.set(key, findLevel(document, list.id, list.level));
+      return levels.get(key);
+    },
+    memo: new Map(),
+  };
+}
+
+const mergeCondition = (below: StyleCondition, above: StyleCondition): StyleCondition => ({
+  paragraph: mergeParagraph(below.paragraph ?? NONE, above.paragraph),
+  character: mergeCharacter(below.character ?? NONE, above.character),
+  table: mergeTable(below.table ?? NONE, above.table),
+  row: mergeRow(below.row ?? NONE, above.row),
+  cell: mergeCell(below.cell ?? NONE, above.cell),
+});
+
+function mergeTableStyle(below: TableStyle, style: Style): TableStyle {
+  const conditions = { ...below.conditions };
+  for (const name in style.conditions) {
+    const key = name as TableCondition, above = style.conditions[key]!;
+    conditions[key] = conditions[key] ? mergeCondition(conditions[key], above) : above;
+  }
+  return { ...mergeCondition(below, style), conditions };
+}
+
+// ---- lists ----
+
+// The definition a list goes by. One may leave it to a list style, which has the list with the definition.
+export function definitionOf(document: WordDocument, id: string): ListDefinition | undefined {
+  const { lists, listDefinitions, styles } = document;
+  const seen = new Set<string>();
+  for (let list = lists[id]; list && !seen.has(list.definition); ) {
+    seen.add(list.definition);
+    const definition = listDefinitions[list.definition];
+    if (!definition?.numberingStyle || definition.levels.length) return definition;
+    const linked = styles[definition.numberingStyle]?.paragraph?.list?.id;
+    const own = Object.values(listDefinitions).find((other) => other.styleLink === definition.numberingStyle);
+    if (own?.levels.length) return own;
+    if (linked === undefined) return definition;
+    list = lists[linked];
+  }
+  return undefined;
+}
+
+// A level as a list has it. An override replaces it whole, but for where to start and restart: Word keeps to the definition's
+// ([MS-OI29500] 2.1.282, 2.1.292).
+function findLevel(document: WordDocument, id: string, index: number): ListLevel | undefined {
+  const level = definitionOf(document, id)?.levels[index], own = document.lists[id]?.overrides?.[index]?.level;
+  if (!own) return level;
+  const { start: _start, restart: _restart, ...rest } = own;
+  return { ...rest, ...(level?.start !== undefined && { start: level.start }), ...(level?.restart !== undefined && { restart: level.restart }) };
+}

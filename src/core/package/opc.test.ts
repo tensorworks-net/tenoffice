@@ -46,3 +46,16 @@ test('alternate content: the first choice that is understood, else the fallback'
   expect(serialize(chooseAlternates(root, new Set(['wps'])))).toBe('<a><two/><b/></a>');
   expect(serialize(chooseAlternates(root, new Set()))).toBe('<a><three/><b/></a>');
 });
+
+test('the package’s own kinds of relationship keep their addresses', () => {
+  const pack = new Package();
+  for (const type of ['core-properties', 'thumbnail', 'officeDocument']) pack.relate('', type, `/${type}.x`);
+  const rels = new TextDecoder().decode(readZip(pack.write()).get('_rels/.rels')!.read());
+  expect([...rels.matchAll(/Type="([^"]*)"/g)].map((match) => match[1]!.split('/').slice(-2).join('/'))).toEqual(['metadata/core-properties', 'metadata/thumbnail', 'relationships/officeDocument']);
+});
+
+test('a link to a place in the document itself keeps its target', () => {
+  const pack = sample();
+  const id = pack.relate('/word/document.xml', 'hyperlink', '#Sheet2!A1');
+  expect(Package.read(pack.write()).relationship('/word/document.xml', id)?.target).toBe('#Sheet2!A1');
+});

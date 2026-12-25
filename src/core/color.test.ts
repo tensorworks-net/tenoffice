@@ -1,0 +1,41 @@
+import { expect, test } from 'vitest';
+import { resolveColor, toHex, type Color, type ColorContext } from './color.ts';
+
+const hex = (color: Color, context?: ColorContext): string => toHex(resolveColor(color, context));
+
+test('tint and shade mix amounts of light, as in the examples of the standard', () => {
+  expect(hex({ rgb: '00FF00', changes: [['shade', 0.5]] })).toBe('00BC00');
+  expect(hex({ rgb: '00FF00', changes: [['tint', 0.5]] })).toBe('BCFFBC');
+});
+
+test('luminance changes work on HSL', () => {
+  expect(hex({ rgb: '4472C4', changes: [['lumMod', 0.75]] })).toBe('2F5597');
+  expect(hex({ rgb: '4472C4', changes: [['lumMod', 0.4], ['lumOff', 0.6]] })).toBe('B4C7E7');
+  expect(hex({ rgb: '808080', changes: [['lumOff', 0.9]] })).toBe('FFFFFF');
+});
+
+test("SpreadsheetML's tint and Word's tints do the same in their own numbers", () => {
+  expect(hex({ rgb: '4472C4', changes: [['tintShade', -0.25]] })).toBe('2F5597');
+  expect(hex({ rgb: '4472C4', changes: [['tintShade', 0.6]] })).toBe('B4C7E7');
+  expect(hex({ rgb: '4472C4', changes: [['themeTint', 0.4]] })).toBe('B4C7E7');
+});
+
+test('theme colors go through the color map', () => {
+  const theme = { dk1: { rgb: '111111' }, lt1: { system: 'window', rgb: 'EEEEEE' }, dk2: { rgb: '222222' }, lt2: { rgb: 'DDDDDD' } } as unknown as NonNullable<ColorContext['theme']>;
+  expect(hex({ theme: 'bg1' }, { theme })).toBe('EEEEEE');
+  expect(hex({ theme: 'bg1' }, { theme, map: { bg1: 'dk2' } })).toBe('222222');
+  expect(hex({ theme: 'phClr' }, { placeholder: [1, 2, 3, 1] })).toBe('010203');
+});
+
+test('names, palettes and the application’s own choice', () => {
+  expect(hex({ preset: 'cornflowerBlue' })).toBe('6495ED');
+  expect(hex({ preset: 'dkSlateGray' })).toBe('2F4F4F');
+  expect(hex({ preset: 'medVioletRed' })).toBe('C71585');
+  expect(hex({ indexed: 10 })).toBe('FF0000');
+  expect(hex({ indexed: 10 }, { palette: Array(56).fill('123456') })).toBe('123456');
+  expect(hex({ auto: true }, { auto: [255, 0, 0, 1] })).toBe('FF0000');
+});
+
+test('alpha', () => {
+  expect(resolveColor({ rgb: '000000', changes: [['alpha', 0.5], ['alphaMod', 0.5]] })[3]).toBe(0.25);
+});

@@ -1,0 +1,150 @@
+// XML that the model has no place for. `leftover` takes out of an element all that the readers here understand; what
+// remains, with the elements around it, is the `extra` of the object that was read. `withExtra` lays it over the element
+// that is written for the object, so everything ends up in its place again:
+//
+//   <a:rPr b="1" kumimoji="1"><a:solidFill/><a:extLst>…</a:extLst></a:rPr>  leaves  <a:rPr kumimoji="1"><a:extLst>…</a:extLst></a:rPr>
+import { isElement, parseXml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
+import { localName } from './values.ts';
+
+const FILLS = 'noFill solidFill gradFill blipFill pattFill grpFill';
+const EFFECTS = 'effectLst effectDag';
+const LINK = '@r:id @action @tooltip @invalidUrl @history @tgtFrame';
+const LOCKS = '@noGrp @noSelect @noRot @noChangeAspect @noMove @noResize @noEditPoints @noAdjustHandles @noChangeArrowheads @noChangeShapeType '
+  + '@noTextEdit @noCrop @noUngroup @noDrilldown';
+
+// What the model has of each element: '@name' an attribute, 'name' a child with all that is in it, '>name' a child that
+// is looked into. An element that is not here is not understood at all.
+const UNDERSTOOD: Readonly<Record<string, string>> = {
+  // drawings
+  sp: '@useBgFill @textlink >nvSpPr >spPr style txBody txXfrm',
+  wsp: '>cNvPr >cNvSpPr >cNvCnPr >spPr style txbx linkedTxbx >bodyPr',
+  cxnSp: '>nvCxnSpPr >spPr style',
+  pic: '>nvPicPr blipFill >spPr style',
+  grpSp: '>nvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
+  wgp: '>cNvPr cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
+  graphicFrame: '>nvGraphicFramePr xfrm graphic',
+  nvSpPr: '>cNvPr >cNvSpPr >nvPr',
+  nvCxnSpPr: '>cNvPr >cNvCxnSpPr >nvPr',
+  nvPicPr: '>cNvPr >cNvPicPr >nvPr',
+  nvGrpSpPr: '>cNvPr >cNvGrpSpPr >nvPr',
+  nvGraphicFramePr: '>cNvPr >cNvGraphicFramePr >nvPr',
+  cNvPr: '@id @name @descr @title @hidden >hlinkClick >hlinkHover >extLst',
+  docPr: '@id @name @descr @title @hidden >hlinkClick >hlinkHover >extLst',
+  cNvSpPr: '@txBox >spLocks',
+  cNvCnPr: 'stCxn endCxn >cxnSpLocks',
+  cNvCxnSpPr: 'stCxn endCxn >cxnSpLocks',
+  cNvPicPr: '>picLocks',
+  cNvGrpSpPr: '>grpSpLocks',
+  cNvGraphicFramePr: '>graphicFrameLocks',
+  spLocks: LOCKS, cxnSpLocks: LOCKS, picLocks: LOCKS, grpSpLocks: LOCKS, graphicFrameLocks: LOCKS,
+  nvPr: 'ph audioFile videoFile wavAudioFile >extLst',
+  hlinkClick: LINK, hlinkHover: LINK,
+  spPr: `@bwMode xfrm custGeom prstGeom ${FILLS} >ln ${EFFECTS} scene3d sp3d`,
+  grpSpPr: `@bwMode xfrm ${FILLS} ${EFFECTS} scene3d`,
+  extLst: '',
+
+  // looks
+  blip: '@r:embed @r:link alphaModFix lum grayscl biLevel duotone clrChange >extLst',
+  ln: `@w @cap @cmpd @algn ${FILLS} prstDash custDash round bevel miter headEnd tailEnd`,
+  effectLst: 'blur glow innerShdw outerShdw reflection softEdge',
+
+  // text
+  bodyPr: '@rot @spcFirstLastPara @vertOverflow @horzOverflow @vert @wrap @lIns @tIns @rIns @bIns @numCol @spcCol @rtlCol @anchor @anchorCtr @upright '
+    + 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d',
+  pPr: '@marL @marR @lvl @indent @algn @defTabSz @rtl @eaLnBrk @fontAlgn @latinLnBrk @hangingPunct lnSpc spcBef spcAft '
+    + 'buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst',
+  rPr: `@lang @altLang @sz @b @i @u @strike @kern @cap @spc @baseline @noProof @dirty @err @smtClean @smtId @bmk ln ${FILLS} ${EFFECTS} highlight `
+    + 'uLnTx uLn uFillTx uFill latin ea cs sym >hlinkClick',
+
+  // tables
+  tblPr: `@rtl @firstRow @firstCol @lastRow @lastCol @bandRow @bandCol ${FILLS} ${EFFECTS} tableStyleId`,
+  tcPr: `@marL @marR @marT @marB @vert @anchor @anchorCtr @horzOverflow lnL lnR lnT lnB lnTlToBr lnBlToTr ${FILLS}`,
+};
+for (const [name, like] of [['defRPr', 'rPr'], ['endParaRPr', 'rPr'], ['defPPr', 'pPr']] as const) {
+  (UNDERSTOOD as Record<string, string>)[name] = UNDERSTOOD[like]! + (like === 'pPr' ? ' defRPr' : '');
+}
+
+// Extensions that are in the model, by their uri.
+const EXTENSIONS: ReadonlySet<string> = new Set([
+  '{C183D7F6-B498-43B3-948B-1728B52AA6E4}', // adec:decorative
+  '{96DAC541-7B7A-43D3-8B79-37D633B846F1}', // asvg:svgBlip
+  '{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}', // p14:media
+]);
+
+interface Known {
+  readonly attributes: ReadonlySet<string>;
+  readonly whole: ReadonlySet<string>;
+  readonly inside: ReadonlySet<string>;
+}
+const known = new Map<string, Known>();
+
+function understood(name: string): Known | undefined {
+  let result = known.get(name);
+  const text = UNDERSTOOD[name];
+  if (!result && text !== undefined) {
+    const starting = (mark: string): Set<string> => new Set(text.split(' ').filter((word) => word.startsWith(mark)).map((word) => word.slice(1)));
+    result = { attributes: starting('@'), inside: starting('>'), whole: new Set(text.split(' ')) };
+    known.set(name, result);
+  }
+  return result;
+}
+
+export function leftover(element: XmlElement | undefined, context: ReadContext): string | undefined {
+  const rest = element && strip(element);
+  return rest && keepXml(rest, context);
+}
+
+function strip(element: XmlElement): XmlElement | undefined {
+  const model = understood(localName(element));
+  if (!model) return element;
+  const attributes = Object.fromEntries(Object.entries(element.attributes).filter(([name, value]) => value !== '' && !model.attributes.has(name)));
+  const children = element.children.flatMap((node): XmlNode[] => {
+    if (!isElement(node)) return [];
+    const name = localName(node);
+    if (model.whole.has(name) || (name === 'ext' && EXTENSIONS.has(node.attributes['uri'] ?? ''))) return [];
+    return model.inside.has(name) ? [strip(node) ?? []].flat() : [node];
+  });
+  return children.length || Object.keys(attributes).length ? { name: element.name, attributes, children } : undefined;
+}
+
+// The order the schema wants the children in, where something may be left over between those that are written.
+const ORDER: Readonly<Record<string, string>> = {
+  spPr: `xfrm custGeom prstGeom ${FILLS} ln ${EFFECTS} scene3d sp3d`,
+  grpSpPr: `xfrm ${FILLS} ${EFFECTS} scene3d`,
+  nvPr: 'ph audioCd wavAudioFile audioFile videoFile quickTimeFile custDataLst',
+  ln: `${FILLS} prstDash custDash round bevel miter headEnd tailEnd`,
+  effectLst: 'blur fillOverlay glow innerShdw outerShdw prstShdw reflection softEdge',
+  bodyPr: 'prstTxWarp noAutofit normAutofit spAutoFit scene3d sp3d flatTx',
+  pPr: 'lnSpc spcBef spcAft buClrTx buClr buSzTx buSzPct buSzPts buFontTx buFont buNone buAutoNum buChar buBlip tabLst defRPr',
+  rPr: `ln ${FILLS} ${EFFECTS} highlight uLnTx uLn uFillTx uFill latin ea cs sym hlinkClick hlinkMouseOver rtl`,
+  tblPr: `${FILLS} ${EFFECTS} tableStyle tableStyleId`,
+  tcPr: `lnL lnR lnT lnB lnTlToBr lnBlToTr cell3D ${FILLS} headers`,
+  cNvPr: 'hlinkClick hlinkHover',
+  docPr: 'hlinkClick hlinkHover',
+};
+
+// The element with what was left over in its place. Kept XML of another kind of element (a shape of Word's in a slide) is dropped.
+export function withExtra(written: XmlElement, extra: string | undefined, context: WriteContext): XmlElement {
+  if (!extra) return written;
+  const kept = parseXml(`<kept>${restoreXml(extra, context)}</kept>`).children.find(isElement);
+  return kept && kept.name === written.name ? merge(written, kept) : written;
+}
+
+function merge(written: XmlElement, kept: XmlElement): XmlElement {
+  const children = [...written.children];
+  for (const node of kept.children) {
+    if (!isElement(node)) continue;
+    const same = node.name === 'a:ext' || node.name === 'p:ext' ? -1 : children.findIndex((other) => isElement(other) && other.name === node.name);
+    if (same < 0) children.push(node);
+    else children[same] = merge(children[same] as XmlElement, node);
+  }
+  const name = localName(written);
+  const order = (ORDER[name] ?? ORDER[({ defRPr: 'rPr', endParaRPr: 'rPr', defPPr: 'pPr' } as Record<string, string>)[name] ?? ''] ?? '').split(' ');
+  const place = (node: XmlNode): number => {
+    if (!isElement(node)) return 0;
+    const at = order.indexOf(localName(node));
+    return localName(node) === 'extLst' ? Infinity : at < 0 ? order.length : at;
+  };
+  return { name: written.name, attributes: { ...kept.attributes, ...written.attributes }, children: children.sort((a, b) => place(a) - place(b) || 0) };
+}

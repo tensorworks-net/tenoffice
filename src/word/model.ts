@@ -3,7 +3,7 @@
 // controls) are a start and an end marker in it, as in Word's own files, so they may cross paragraphs and each other.
 import type { Color } from '../core/color.ts';
 import type { OfficeDocument } from '../core/document/document.ts';
-import type { Drawing } from '../core/drawing/model.ts';
+import type { Drawing, Fill } from '../core/drawing/model.ts';
 import type { ColorMap, Theme } from '../core/drawing/theme.ts';
 import type { BorderLine, CharacterProps, ParagraphProps, Revision, Shading } from '../core/text/properties.ts';
 import type { Embed, RichText } from '../core/text/text.ts';
@@ -22,13 +22,31 @@ export interface WordDocument extends OfficeDocument {
   readonly theme: Theme;
   readonly fonts?: Readonly<Record<string, FontInfo>>;
   readonly background?: Color;
+  readonly backgroundFill?: Fill;          // when it is more than a color
+  readonly noteSeparators?: NoteSeparators;
+}
+
+// What stands between the text and the notes, where it is not the usual line. In it are `separator` embeds.
+export interface NoteSeparators {
+  readonly footnote?: NoteSeparator;
+  readonly endnote?: NoteSeparator;
+}
+export interface NoteSeparator {
+  readonly first?: RichText;               // above the notes that begin on the page
+  readonly continued?: RichText;           // above those that go on from the page before
+  readonly notice?: RichText;              // below those that go on on the next page
 }
 
 // ---- what stands in the text ----
 
 export type WordEmbed =
   | Table | InlineDrawing | FieldStart | FieldEnd | Note | NoteMark | BookmarkStart | BookmarkEnd | CommentStart | CommentEnd
-  | ControlStart | ControlEnd | MathEmbed | Ruby | PositionedTab | MoveMarker | RawEmbed;
+  | ControlStart | ControlEnd | MathEmbed | Ruby | PositionedTab | ClearingBreak | Separator | MoveMarker | PermissionStart | PermissionEnd
+  | RawEmbed;
+
+// Markers (starts and ends) take up no room. Those that stand between paragraphs in a file are at the start of the
+// paragraph after them. Only before a table, or around whole paragraphs and tables for content controls, are they
+// `block`. A text ends with a paragraph, after which there may be ends of controls but nothing else.
 
 export interface Table extends Embed {
   readonly type: 'table';
@@ -51,7 +69,9 @@ export interface InlineDrawing extends Embed {
   readonly drawing: Drawing;
   readonly anchor?: Anchor;                // absent: it stands in the line like a letter
   readonly margin?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // kept free around it
+  readonly overhang?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // how far its outline, shadow or rotation reach beyond its box: counts in the line
   readonly vml?: boolean;                  // it was VML (w:pict, w:object)
+  readonly alternative?: { readonly requires: string; readonly xml: string }; // the same in markup that is not understood here, of which this is the fallback
 }
 
 export interface Anchor {
@@ -78,10 +98,12 @@ export interface AnchorPosition {
 // The result, as it was last computed, is the text between start and end.
 export interface FieldStart extends Embed {
   readonly type: 'fieldStart';
-  readonly instruction: string;            // 'PAGE \* roman'. A field within stands between \x13 and \x15
+  readonly instruction: string;            // 'PAGE \* roman'. A field within is \x13 its instruction \x14 its result \x15
+  readonly code?: RichText;                // the same as it stands in the text, if there is more to it: paragraphs, pictures, tables
   readonly locked?: boolean;
   readonly dirty?: boolean;
   readonly form?: FormField;
+  readonly data?: string;                  // what an add-in keeps with it, base64
 }
 export interface FieldEnd extends Embed { readonly type: 'fieldEnd' }
 
@@ -109,21 +131,36 @@ export interface BookmarkEnd extends Embed { readonly type: 'bookmarkEnd'; reado
 export interface CommentStart extends Embed { readonly type: 'commentStart'; readonly id: string }
 export interface CommentEnd extends Embed { readonly type: 'commentEnd'; readonly id: string } // where its balloon points
 
-// Content controls. Around whole paragraphs or tables the markers are `block`.
+// Content controls, and the custom XML and smart tags that surround text in the same way. Around whole paragraphs or
+// tables the markers are `block`; around rows and cells they are in the table (`Controls`).
 export interface ControlStart extends Embed {
   readonly type: 'controlStart';
   readonly id?: string;
-  readonly kind: 'richText' | 'text' | 'checkbox' | 'dropdown' | 'comboBox' | 'date' | 'picture' | 'gallery' | 'group' | 'repeating' | 'repeatingItem' | 'citation' | 'bibliography' | 'equation';
+  readonly kind: 'richText' | 'text' | 'checkbox' | 'dropdown' | 'comboBox' | 'date' | 'picture' | 'gallery' | 'group' | 'repeating' | 'repeatingItem' | 'citation' | 'bibliography' | 'equation' | 'customXml' | 'smartTag';
+  readonly element?: { readonly name: string; readonly uri?: string }; // custom XML and smart tags
   readonly alias?: string;
   readonly tag?: string;
   readonly lock?: 'content' | 'control' | 'both';
   readonly placeholder?: boolean;          // what it shows is its placeholder text
   readonly checked?: boolean;
   readonly items?: readonly { readonly text: string; readonly value: string }[];
+  readonly symbols?: { readonly checked: ControlSymbol; readonly unchecked: ControlSymbol }; // of a checkbox
+  readonly multiline?: boolean;
+  readonly appearance?: 'box' | 'tags' | 'none';
+  readonly color?: Color;
+  readonly binding?: { readonly path: string; readonly store?: string; readonly prefixes?: string; readonly version?: 15 }; // what it shows is in a custom XML part
+  readonly character?: CharacterProps;     // for what is typed into it
   readonly date?: { readonly value?: string; readonly format?: string; readonly language?: string; readonly calendar?: string };
   readonly extra?: string;
 }
 export interface ControlEnd extends Embed { readonly type: 'controlEnd' }
+export interface ControlSymbol { readonly text: string; readonly font?: string }
+
+// Content controls around rows of a table or cells of a row: those that begin before this one, and how many end after it.
+export interface Controls {
+  readonly start?: readonly ControlStart[];
+  readonly end?: number;
+}
 
 export interface MathEmbed extends Embed {
   readonly type: 'math';
@@ -147,6 +184,24 @@ export interface PositionedTab extends Embed {
   readonly leader?: string;
 }
 
+// A line break that also goes past what floats on that side.
+export interface ClearingBreak extends Embed {
+  readonly type: 'clearingBreak';
+  readonly side: 'left' | 'right' | 'all';
+}
+
+export interface Separator extends Embed { readonly type: 'separator'; readonly continued?: boolean } // the line above notes
+
+// Who may edit this part of a protected document.
+export interface PermissionStart extends Embed {
+  readonly type: 'permissionStart';
+  readonly id: string;
+  readonly editor?: string;
+  readonly group?: string;                 // 'everyone', 'owners'…
+  readonly columns?: readonly [number, number];
+}
+export interface PermissionEnd extends Embed { readonly type: 'permissionEnd'; readonly id: string }
+
 export interface MoveMarker extends Embed {
   readonly type: 'moveFromStart' | 'moveFromEnd' | 'moveToStart' | 'moveToEnd';
   readonly id: string;
@@ -154,6 +209,7 @@ export interface MoveMarker extends Embed {
   readonly revision?: Revision;
 }
 
+// XML of the file that has no place in this model, kept for writing back.
 export interface RawEmbed extends Embed {
   readonly type: 'raw';
   readonly xml: string;
@@ -219,7 +275,8 @@ export interface RowProps {
   readonly widthBefore?: TableWidth;
   readonly widthAfter?: TableWidth;
   readonly exceptions?: Partial<TableProps>; // table properties this row overrides
-  readonly conditional?: string;
+  readonly conditional?: string;           // which parts of the table style apply (cnfStyle)
+  readonly controls?: Controls;
   readonly inserted?: Revision;
   readonly deleted?: Revision;
   readonly formatChange?: Revision & { readonly before: RowProps };
@@ -239,6 +296,7 @@ export interface CellProps {
   readonly fitText?: boolean;
   readonly hideMark?: boolean;
   readonly conditional?: string;
+  readonly controls?: Controls;
   readonly inserted?: Revision;
   readonly deleted?: Revision;
   readonly formatChange?: Revision & { readonly before: CellProps };
@@ -283,6 +341,8 @@ export interface SectionProps {
   readonly direction?: TextDirection;
   readonly rtl?: boolean;
   readonly formProtected?: boolean;
+  readonly paper?: number;                 // the printer's code for the paper size
+  readonly formatChange?: Revision & { readonly before: SectionProps };
   readonly extra?: string;
 }
 export interface PageVariants {
@@ -296,6 +356,23 @@ export interface NoteProps {
   readonly start?: number;
   readonly restart?: 'continuous' | 'section' | 'page';
 }
+
+// A paragraph that stands where it is told to: drop caps, and what text boxes were before there were any. Paragraphs
+// with equal frames that follow each other share one.
+export interface FrameProps {
+  readonly dropCap?: 'drop' | 'margin';
+  readonly lines?: number;                 // the height of a drop cap
+  readonly width?: number;
+  readonly height?: { readonly points: number; readonly rule: 'atLeast' | 'exactly' };
+  readonly x?: AnchorPosition;
+  readonly y?: AnchorPosition;
+  readonly marginX?: number;               // kept free on both sides
+  readonly marginY?: number;
+  readonly wrap?: 'auto' | 'around' | 'none' | 'notBeside' | 'through' | 'tight';
+  readonly locked?: boolean;
+}
+export const frameOf = (props: ParagraphProps): FrameProps | undefined => props.frame as FrameProps | undefined;
+export const sectionOf = (props: ParagraphProps): SectionProps | undefined => props.section as SectionProps | undefined;
 
 // ---- styles and lists ----
 
@@ -330,11 +407,14 @@ export interface ListDefinition {          // w:abstractNum
   readonly name?: string;
   readonly styleLink?: string;             // this is the definition of that list style
   readonly numberingStyle?: string;        // the definition is that list style's
+  readonly code?: string;                  // nsid: definitions with the same one are the same list to Word
+  readonly restartAfterBreak?: boolean;    // numbering starts again in every section
   readonly extra?: string;
 }
 export interface ListLevel {
   readonly start?: number;
   readonly format: string;                 // 'decimal', 'bullet', 'lowerRoman'…
+  readonly customFormat?: string;          // with format 'custom': '001, 002, 003, ...'
   readonly text: string;                   // '%1.%2'
   readonly align?: 'start' | 'center' | 'end';
   readonly follow?: 'tab' | 'space' | 'nothing';
@@ -342,6 +422,8 @@ export interface ListLevel {
   readonly legal?: boolean;                // all numbers in decimal
   readonly style?: string;                 // the paragraph style that goes with it
   readonly picture?: string;               // a picture bullet: id of the media
+  readonly pictureSize?: { readonly width: number; readonly height: number };
+  readonly tentative?: boolean;            // not used yet: Word may replace it
   readonly paragraph?: ParagraphProps;
   readonly character?: CharacterProps;
   readonly extra?: string;
@@ -356,15 +438,19 @@ export interface List {                    // w:num
 export interface Comment {
   readonly author: string;
   readonly initials?: string;
-  readonly date?: string;
+  readonly date?: string;                  // local time, though it ends in Z
+  readonly utc?: string;
+  readonly durableId?: string;             // the same in all copies of the document
   readonly content: RichText;
   readonly parent?: string;                // the comment this answers
   readonly resolved?: boolean;
+  readonly extra?: string;
 }
 
 export interface Settings {
   readonly evenAndOddHeaders?: boolean;
   readonly mirrorMargins?: boolean;
+  readonly gutterAtTop?: boolean;
   readonly defaultTabSize: number;
   readonly trackChanges?: boolean;
   readonly zoom?: number;
@@ -373,10 +459,16 @@ export interface Settings {
   readonly endnotes?: NoteProps;
   readonly protection?: { readonly type: 'readOnly' | 'comments' | 'trackedChanges' | 'forms'; readonly enforced?: boolean; readonly extra?: string };
   readonly colorMap?: ColorMap;
+  readonly themeLanguages?: { readonly latin?: string; readonly eastAsian?: string; readonly complex?: string }; // which of the theme's fonts by script are used
+  readonly decimalSymbol?: string;
+  readonly listSeparator?: string;
+  readonly lineBreakRules?: { readonly language?: string; readonly notAtStart?: string; readonly notAtEnd?: string }; // characters, instead of the language's own
   readonly bookFold?: boolean;
+  readonly updateFields?: boolean;         // compute all fields when the document is opened
   readonly characterSpacing?: 'none' | 'punctuation' | 'punctuationAndKana';
   readonly math?: string;
   readonly variables?: Readonly<Record<string, string>>;
+  readonly latentStyles?: string;          // XML: what Word shows of its built-in styles that are not in the document
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

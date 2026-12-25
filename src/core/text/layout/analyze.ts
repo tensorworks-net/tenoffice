@@ -1,0 +1,274 @@
+// A paragraph made ready for breaking into lines, which does not depend on how wide they will be. The text is cut into
+// items, stretches of one formatting, font and direction, and those into pieces: words, runs of spaces, tabs, objects.
+// A line is a row of pieces. This is remembered for each paragraph, so laying it out again in another place is cheap.
+import type { Fonts, FontMetrics, TextOptions } from '../../fonts/fonts.ts';
+import { isSymbolFont, symbolFor } from '../../fonts/symbols.ts';
+import type { Font } from '../../paint/scene.ts';
+import type { LayoutInline, LayoutParagraph, TextStyle } from '../layout.ts';
+import { bidiClassOf, bidiLevels, hasRightToLeft, R } from '../unicode/bidi.ts';
+import { BIDI_CLASS, LINE_BREAK } from '../unicode/data.ts';
+import { lineBreakClassOf } from '../unicode/line-break.ts';
+import { officeBreaks } from './breaks.ts';
+import { capitals, familyFor, fontRole, graphemes, letterCount, SMALL_CAPITALS, type FontRole } from './characters.ts';
+
+export type Vertical = 'eastAsian' | 'stacked' | undefined;
+
+export interface Item {
+  readonly kind: 'text' | 'tab' | 'object' | 'break' | 'mark'; // 'mark': takes no room
+  readonly start: number;
+  readonly end: number;
+  readonly inline: LayoutInline;
+  readonly style: TextStyle;
+  readonly level: number;                 // odd: right to left
+  readonly font: Font;
+  readonly options: TextOptions;
+  readonly metrics: FontMetrics;
+  readonly shows?: string;                // text that stands for the one character this is
+  readonly upright: boolean;
+  readonly eastAsian: boolean;
+}
+
+export interface Piece {
+  readonly item: Item;
+  readonly start: number;
+  readonly end: number;
+  readonly width: number;
+  readonly join: number;                  // kerning with the piece before, if that is on the same line
+  readonly space: boolean;                // only spaces: hangs at the end of a line
+  readonly breakBefore: boolean;          // a line may end before it
+}
+
+export interface Analysis {
+  readonly text: string;                  // as in the document, U+FFFC for every object
+  readonly shown: string;                 // the same with capitals and symbols applied, letter for letter
+  readonly pieces: readonly Piece[];
+  readonly baseLevel: 0 | 1;
+  readonly mark: FontMetrics;             // of the paragraph mark
+  measure(item: Item, start: number, end: number): number;
+  measureText(item: Item, text: string): number;
+}
+
+const OBJECT = '\ufffc', SPACE = 0x20, TAB = 9;
+const BREAKS: Readonly<Record<string, 'line' | 'page' | 'column'>> = { '\v': 'line', '\n': 'line', '\u2028': 'line', '\f': 'page', '\x0e': 'column' };
+export const breakKind = (char: string): 'line' | 'page' | 'column' | undefined => BREAKS[char];
+
+const lineClass = (name: (typeof LINE_BREAK.values)[number]): number => LINE_BREAK.values.indexOf(name);
+const MARK = lineClass('CM'), JOINER = lineClass('ZWJ'), IDEOGRAPH = lineClass('ID'), LETTER = lineClass('AL'), SEPARATOR = lineClass('BA');
+const BOUNDARY_NEUTRAL = BIDI_CLASS.values.indexOf('BN');
+
+const remembered = new WeakMap<LayoutParagraph, { readonly fonts: Fonts; readonly vertical: Vertical; readonly analysis: Analysis }>();
+
+export function analyze(paragraph: LayoutParagraph, fonts: Fonts, vertical?: Vertical): Analysis {
+  const known = remembered.get(paragraph);
+  if (known && known.fonts === fonts && known.vertical === vertical) return known.analysis;
+  const analysis = new Analyzer(paragraph, fonts, vertical).run();
+  remembered.set(paragraph, { fonts, vertical, analysis });
+  return analysis;
+}
+
+// ---- fonts ----
+
+interface Setting { readonly font: Font; readonly options: TextOptions }
+const settings = new WeakMap<TextStyle, (Setting | undefined)[]>();
+const ROLES: readonly FontRole[] = ['latin', 'other', 'eastAsian', 'complex'];
+
+// The font of a style for one of its roles, at the size it is shown in, and the features to measure and draw it with:
+// kerning unless the style says no, ligatures only if it asks for them. The same objects for the same style, which is
+// what makes looking them up in `Fonts` quick.
+export function settingOf(style: TextStyle, role: FontRole = 'latin', small = false, rtl = false): Setting {
+  let known = settings.get(style);
+  if (!known) settings.set(style, (known = []));
+  return (known[ROLES.indexOf(role) * 4 + Number(small) * 2 + Number(rtl)] ??= makeSetting(style, role, small, rtl));
+}
+
+function makeSetting(style: TextStyle, role: FontRole, small: boolean, rtl: boolean): Setting {
+  const complex = role === 'complex';
+  const size = ((complex && style.sizeComplex) || style.size) * (style.shift?.scale ?? 1) * (small ? SMALL_CAPITALS : 1);
+  const bold = (complex ? style.boldComplex : undefined) ?? style.bold, italic = (complex ? style.italicComplex : undefined) ?? style.italic;
+  const features = [...(style.kerning === false ? ['-kern'] : []), ...(style.features?.includes('liga') ? [] : ['-liga', '-clig']), ...(style.features ?? [])];
+  return {
+    font: { family: familyFor(style, role), size, ...(bold && { bold }), ...(italic && { italic }) },
+    options: { ...(rtl && { rtl }), features, ...(style.language && { language: style.language }) },
+  };
+}
+
+// The text of a style as it is shown: with capitals, and with characters for the pictures of a symbol font that is
+// missing. For letters that become longer than one unit, `longer` is told instead.
+function asShown(text: string, style: TextStyle, fonts: Fonts, longer: (index: number, text: string) => void): string {
+  const family = symbolFamily(style, fonts);
+  if (!family) return style.caps ? capitals(text, style.language) : text;
+  let shown = '';
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!, symbol = char < ' ' ? char : symbolFor(family, char);
+    if (symbol.length === 1) shown += symbol;
+    else { longer(i, symbol); shown += char; }
+  }
+  return shown;
+}
+
+export function symbolFamily({ font }: TextStyle, fonts: Fonts): string | undefined {
+  const family = font.symbol ?? font.latin;
+  return isSymbolFont(family) && fonts.resolve(family) !== family ? family : undefined;
+}
+
+// ---- a paragraph ----
+
+class Analyzer {
+  private readonly items: Item[] = [];
+  private readonly inlineAt: LayoutInline[] = [];           // for each unit of the text
+  private readonly longer = new Map<number, string>();      // symbols that take more than one unit
+  private text = '';
+  private shown = '';
+  private readonly paragraph: LayoutParagraph;
+  private readonly fonts: Fonts;
+  private readonly vertical: Vertical;
+
+  constructor(paragraph: LayoutParagraph, fonts: Fonts, vertical: Vertical) {
+    this.paragraph = paragraph;
+    this.fonts = fonts;
+    this.vertical = vertical;
+  }
+
+  run(): Analysis {
+    const { paragraph, fonts } = this;
+    for (const inline of paragraph.inlines) {
+      const start = this.text.length, text = 'text' in inline ? inline.text : OBJECT;
+      for (let i = 0; i < text.length; i++) this.inlineAt.push(inline);
+      this.text += text;
+      this.shown += 'text' in inline ? asShown(text, inline.style, fonts, (index, symbol) => this.longer.set(start + index, symbol)) : text;
+    }
+    const baseLevel = paragraph.rtl ? 1 : 0;
+    const bidi = baseLevel || hasRightToLeft(this.text) || paragraph.inlines.some((inline) => 'shows' in inline && hasRightToLeft(inline.shows));
+    this.itemize(bidi ? bidiLevels(this.text, baseLevel ? 'rtl' : 'ltr', { classOf: this.directionOf }).levels : undefined);
+    return {
+      text: this.text, shown: this.shown, baseLevel, measure: this.measure, measureText: this.measureText,
+      pieces: this.cut(officeBreaks(this.text, paragraph, this.breakClassOf)),
+      mark: fonts.metrics(settingOf(paragraph.mark).font),
+    };
+  }
+
+  // Objects that take no room, and hidden text, do not take part in finding directions and breaks.
+  private readonly directionOf = (code: number, index: number): number => {
+    const inline = this.inlineAt[index]!;
+    if ('embed' in inline) {
+      if ('shows' in inline) return bidiClassOf(inline.shows.codePointAt(0) ?? SPACE);
+      return 'width' in inline ? bidiClassOf(0xfffc) : 'tab' in inline ? bidiClassOf(TAB) : BOUNDARY_NEUTRAL;
+    }
+    if (inline.hidden) return BOUNDARY_NEUTRAL;
+    // A run marked as right to left turns the punctuation in it, which has no direction of its own.
+    return inline.style.rtl && code >= SPACE && /[\p{P}\p{S}\p{Zs}]/u.test(String.fromCodePoint(code)) ? R : bidiClassOf(code);
+  };
+
+  private readonly breakClassOf = (code: number, index: number): number => {
+    const inline = this.inlineAt[index]!;
+    if (!('embed' in inline)) return inline.hidden ? MARK : lineBreakClassOf(code);
+    return 'shows' in inline ? LETTER : 'width' in inline ? IDEOGRAPH : 'tab' in inline ? SEPARATOR : MARK;
+  };
+
+  private itemize(levels: Uint8Array | undefined): void {
+    let start = 0;
+    for (const inline of this.paragraph.inlines) {
+      if ('text' in inline && !inline.hidden) {
+        this.itemizeText(inline.style, start, start + inline.text.length, levels);
+        start += inline.text.length;
+      } else if ('text' in inline) {
+        if (inline.text) this.addItem('mark', start, start + inline.text.length, levels);
+        start += inline.text.length;
+      } else {
+        const kind = 'width' in inline ? 'object' : 'tab' in inline ? 'tab' : 'shows' in inline ? 'text' : 'mark';
+        if ('shows' in inline) this.addItem(kind, start, start + 1, levels, fontRole(inline.shows.codePointAt(0) ?? SPACE, inline.style.font.hint), false, inline.shows);
+        else this.addItem(kind, start, start + 1, levels);
+        start++;
+      }
+    }
+  }
+
+  private itemizeText(style: TextStyle, from: number, to: number, levels: Uint8Array | undefined): void {
+    const { text, shown, longer } = this;
+    const forced = style.rtl || style.complex ? 'complex' : undefined, smallCaps = style.caps === 'small';
+    let start = from, role: FontRole = 'latin', small = false;
+    const finish = (end: number): void => { if (end > start) this.addItem('text', start, end, levels, role, small); };
+    for (let i = from; i < to; i++) {
+      const code = text.codePointAt(i)!, symbol = longer.get(i);
+      const kind = code === TAB ? 'tab' : breakKind(text[i]!) ? 'break' : undefined;
+      if (kind || symbol) {
+        finish(i);
+        this.addItem(kind ?? 'text', i, i + 1, levels, 'latin', false, symbol);
+        start = i + 1;
+        continue;
+      }
+      let now = forced ?? fontRole(code, style.font.hint);
+      if (i > start && code >= 0x300) {                       // a mark stays with the letter it belongs to
+        const type = lineBreakClassOf(code);
+        if (type === MARK || type === JOINER || text[i - 1] === '\u200d') now = role;
+      }
+      const nowSmall = smallCaps && shown[i] !== text[i];
+      const changes = nowSmall !== small || (now !== role && settingOf(style, now).font.family !== settingOf(style, role).font.family)
+        || (now === 'complex') !== (role === 'complex') || (now === 'eastAsian') !== (role === 'eastAsian');
+      if (i > start && (changes || (levels && levels[i] !== levels[i - 1]))) { finish(i); start = i; }
+      if (i === start || now !== 'latin') role = now;
+      small = nowSmall;
+      if (code > 0xffff) i++;
+    }
+    finish(to);
+  }
+
+  private addItem(kind: Item['kind'], start: number, end: number, levels: Uint8Array | undefined, role: FontRole = 'latin', small = false, shows?: string): void {
+    const inline = this.inlineAt[start]!, { style } = inline, level = levels?.[start] ?? 0;
+    const { font, options } = settingOf(style, role, small, (level & 1) === 1);
+    this.items.push({
+      kind, start, end, inline, style, level, font, options, eastAsian: role === 'eastAsian',
+      upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian')),
+      metrics: this.fonts.metrics(font, kind === 'text' && role !== 'latin' ? shows ?? this.shown.slice(start, end) : undefined),
+      ...(shows !== undefined && { shows }),
+    });
+  }
+
+  private cut(breaks: Uint8Array): Piece[] {
+    const pieces: Piece[] = [];
+    for (const item of this.items) {
+      const pairs = new Map<string, number>();
+      let start = item.start, space = false;
+      const add = (end: number): void => {
+        const join = start > item.start && !item.upright ? this.kern(item, start, pairs) : 0;
+        pieces.push({ item, start, end, space, join, width: this.measure(item, start, end), breakBefore: breaks[start] !== 0 && start > 0 });
+        start = end;
+      };
+      if (item.kind === 'text' && item.shows === undefined) {
+        space = this.text.charCodeAt(start) === SPACE;
+        for (let i = start + 1; i < item.end; i++) {
+          const now = this.text.charCodeAt(i) === SPACE;
+          if (now !== space || (breaks[i] && !now)) { add(i); space = now; }
+        }
+      }
+      add(item.end);
+    }
+    return pieces;
+  }
+
+  // How much closer two letters at the edges of pieces stand than each on its own would.
+  private kern({ font, options, style }: Item, at: number, pairs: Map<string, number>): number {
+    const a = this.shown[at - 1]!, b = this.shown[at]!, pair = a + b;
+    if (a > '\u02ff' || b > '\u02ff') return 0;                // East Asian text and marks: no pairs, and many edges
+    let kern = pairs.get(pair);
+    if (kern === undefined) {
+      const { fonts } = this;
+      kern = (fonts.width(pair, font, options) - fonts.width(a, font, options) - fonts.width(b, font, options)) * (style.scale ?? 1);
+      if (Math.abs(kern) < 1e-6) kern = 0;
+      pairs.set(pair, kern);
+    }
+    return kern;
+  }
+
+  private readonly measure = (item: Item, start: number, end: number): number => {
+    if (item.kind === 'object') return 'width' in item.inline ? item.inline.width : 0;
+    return item.kind !== 'text' || end <= start ? 0 : this.measureText(item, item.shows ?? this.shown.slice(start, end));
+  };
+
+  private readonly measureText = (item: Item, text: string): number => {
+    const { style } = item;
+    const spacing = style.spacing ? style.spacing * letterCount(text) : 0;
+    const width = item.upright ? [...graphemes(text)].length * item.font.size : this.fonts.width(text, item.font, item.options);
+    return width * (style.scale ?? 1) + spacing;
+  };
+}

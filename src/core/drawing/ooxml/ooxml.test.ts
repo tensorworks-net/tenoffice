@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'vitest';
+import { Package } from '../../package/opc.ts';
+import { parseXml, serialize, type XmlElement } from '../../package/xml.ts';
+import { namespaces } from '../../package/namespaces.ts';
+import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
+import { readFill, writeFill } from './fill.ts';
+import { readLine, writeLine } from './line.ts';
+import { readLook, writeLook } from './look.ts';
+import { readCharacterProps, readText, writeCharacterProps, writeText } from './text.ts';
+
+const PART = '/ppt/slides/slide1.xml';
+const declared = ['a', 'a14', 'asvg', 'p', 'r', 'm'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
+const element = (xml: string): XmlElement => parseXml(xml.replace(/^<([\w:]+)/, `<$1 ${declared}`));
+
+function contexts(relate?: (pack: Package) => void): { read: ReadContext; write: WriteContext; written: Package } {
+  const pack = new Package(), written = new Package();
+  relate?.(pack);
+  const media = new MediaReader(pack);
+  return {
+    read: { package: pack, source: PART, media },
+    write: { package: written, source: PART, get media() { return new MediaWriter(written, media.media, '/ppt'); } },
+    written,
+  };
+}
+const same = <T>(xml: string, read: (element: XmlElement, context: ReadContext) => T, write: (value: T, context: WriteContext) => XmlElement): T => {
+  const context = contexts();
+  const value = read(element(xml), context.read);
+  expect(serialize(write(value, context.write))).toBe(xml);
+  return value;
+};
+
+describe('fills', () => {
+  const fill = (xml: string) => same(`<x>${xml}</x>`, readFill, (value, context) => ({ name: 'x', attributes: {}, children: [writeFill(value!, context)] }));
+
+  test('solid, with changes to the color', () => {
+    expect(fill('<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="75000"/><a:alpha val="50000"/></a:schemeClr></a:solidFill>'))
+      .toEqual({ type: 'solid', color: { theme: 'accent1', changes: [['lumMod', 0.75], ['alpha', 0.5]] } });
+  });
+
+  test('gradients', () => {
+    expect(fill('<a:gradFill flip="none" rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>'))
+      .toMatchObject({ angle: 90, scaled: false, rotateWithShape: true, stops: [{ at: 0 }, { at: 1 }] });
+    expect(fill('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill>'))
+      .toMatchObject({ path: 'circle', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 } });
+  });
+
+  test('pictures keep what is not understood, with what it refers to', () => {
+    const { read, write, written } = contexts((pack) => {
+      pack.set('/ppt/media/image1.png', 'image/png', new Uint8Array([1]));
+      pack.set('/ppt/media/hd.wdp', 'image/vnd.ms-photo', new Uint8Array([2]));
+      pack.relate(PART, 'image', '/ppt/media/image1.png', { id: 'rId7' });
+      pack.relate(PART, 'hdphoto', '/ppt/media/hd.wdp', { id: 'rId8', uri: 'http://schemas.microsoft.com/office/2007/relationships/hdphoto' });
+    });
+    const xml = element('<x><a:blipFill><a:blip r:embed="rId7" cstate="print"><a:alphaModFix amt="40000"/><a:extLst><a:ext uri="{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}"><a14:imgProps><a14:imgLayer r:embed="rId8"/></a14:imgProps></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></a:blipFill></x>');
+    const fill = readFill(xml, read)!;
+    expect(fill).toMatchObject({ type: 'image', media: 'image1.png', opacity: 0.4 });
+    const back = serialize(writeFill(fill, write));
+    expect(back).toContain('<a:blip cstate="print" r:embed="rId1"><a:alphaModFix amt="40000"/><a:extLst>');
+    expect(written.relationship(PART, /imgLayer r:embed="(\w+)"/.exec(back)![1])).toMatchObject({ target: '/ppt/media/hd.wdp', type: 'hdphoto' });
+    expect(written.data('/ppt/media/image1.png')).toEqual(new Uint8Array([1]));
+  });
+});
+
+test('lines', () => {
+  const line = same('<a:ln w="28575" cap="rnd" cmpd="dbl" algn="ctr"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill><a:prstDash val="sysDash"/><a:round/><a:headEnd type="triangle" w="lg" len="med"/><a:tailEnd type="none"/></a:ln>',
+    readLine, (value, context) => writeLine(value, 'a:ln', context));
+  expect(line).toMatchObject({ width: 2.25, cap: 'round', compound: 'double', dash: 'sysDash', join: 'round', head: { type: 'triangle', width: 'large', length: 'medium' } });
+  same('<a:lnL w="12700"><a:noFill/></a:lnL>', readLine, (value, context) => writeLine(value, 'a:lnL', context));
+});
+
+test('a look has geometry, effects and depth', () => {
+  same('<p:spPr bwMode="auto"><a:custGeom><a:avLst><a:gd name="adj" fmla="val 5"/></a:avLst><a:gdLst><a:gd name="x" fmla="*/ w adj 10"/></a:gdLst><a:ahLst><a:ahXY gdRefX="adj" minX="0" maxX="x"><a:pos x="x" y="t"/></a:ahXY></a:ahLst><a:cxnLst><a:cxn ang="0"><a:pos x="r" y="vc"/></a:cxn></a:cxnLst>'
+    + '<a:rect l="l" t="t" r="x" b="b"/><a:pathLst><a:path w="10" h="20" fill="none"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:arcTo wR="5" hR="5" stAng="0" swAng="cd4"/><a:cubicBezTo><a:pt x="1" y="2"/><a:pt x="3" y="4"/><a:pt x="x" y="6"/></a:cubicBezTo><a:close/></a:path></a:pathLst></a:custGeom><a:noFill/>'
+    + '<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw></a:effectLst><a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d><a:bevelT/></a:sp3d></p:spPr>',
+    readLook, (value, context) => writeLook(value, 'p:spPr', context));
+});
+
+describe('text', () => {
+  test('body, list style, paragraphs, fields and math come back as they were', () => {
+    const value = same('<p:txBody><a:bodyPr compatLnSpc="1" vert="vert270" wrap="none" lIns="0" anchor="ctr"><a:normAutofit fontScale="92500" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle><a:lvl1pPr algn="ctr"><a:buNone/><a:defRPr sz="1800" b="1"/></a:lvl1pPr></a:lstStyle>'
+      + '<a:p><a:pPr marL="342900" indent="-342900"><a:lnSpc><a:spcPct val="90000"/></a:lnSpc><a:spcBef><a:spcPts val="600"/></a:spcBef><a:buClr><a:srgbClr val="FF0000"/></a:buClr><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>'
+      + '<a:r><a:rPr kumimoji="1" lang="en-US" sz="2400"><a:latin typeface="+mj-lt"/></a:rPr><a:t>One</a:t></a:r><a:br/><a:r><a:t>two</a:t></a:r><a:fld id="{A}" type="slidenum"><a:t>3</a:t></a:fld><a14:m><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></a14:m><a:endParaRPr lang="en-US"/></a:p><a:p/></p:txBody>',
+      readText, (text, context) => writeText(text, 'p:txBody', context));
+    expect(value.body).toMatchObject({ direction: 'rotated270', wrap: false, insetLeft: 0, fit: { type: 'text', scale: 0.925, spacing: 0.8 } });
+    expect(value.text.blocks).toHaveLength(2);
+    expect(value.text.blocks[0]).toMatchObject({
+      props: { indentStart: 27, indentFirst: -27, lineSpacing: { multiple: 0.9 }, spaceBefore: 6, bullet: { type: 'character', text: '•', font: 'Arial', color: { rgb: 'FF0000' } } },
+      content: [{ text: 'One', props: { size: 24, font: { latin: '+mj-lt' } } }, { text: '\vtwo', props: {} }, { embed: { type: 'field', field: 'slidenum', text: '3' } }, { embed: { type: 'math' } }],
+    });
+  });
+
+  test('runs that look the same are one', () => {
+    const { read } = contexts();
+    const { text } = readText(element('<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>a</a:t></a:r><a:r><a:rPr lang="en-US" err="1"/><a:t>b</a:t></a:r></a:p></p:txBody>'), read);
+    expect(text.blocks[0]).toMatchObject({ content: [{ text: 'ab', props: { language: 'en-US' } }] });
+  });
+
+  test('links to slides, addresses, places and actions', () => {
+    const { read, write, written } = contexts((pack) => {
+      pack.relate(PART, 'slide', '/ppt/slides/slide2.xml');
+      pack.relate(PART, 'hyperlink', 'https://example.com/#a', { external: true });
+      pack.relate(PART, 'hyperlink', '#Sheet2!A1');
+    });
+    const reading = { ...read, anchor: (part: string) => (part.endsWith('slide2.xml') ? '257' : undefined) };
+    const link = (attributes: string) => readCharacterProps(element(`<a:rPr><a:hlinkClick ${attributes}/></a:rPr>`), reading).link;
+    expect(link('r:id="rId1" action="ppaction://hlinksldjump"')).toEqual({ anchor: '257' });
+    expect(link('r:id="rId2" tooltip="Go"')).toEqual({ url: 'https://example.com/#a', tooltip: 'Go' });
+    expect(link('r:id="rId3"')).toEqual({ anchor: 'Sheet2!A1' });
+    expect(link('r:id="" action="ppaction://hlinkshowjump?jump=nextslide"')).toEqual({ action: 'nextslide' });
+    const back = serialize(writeCharacterProps({ link: { anchor: '257' } }, 'a:rPr', { ...write, part: () => '/ppt/slides/slide9.xml' }));
+    expect(back).toBe('<a:rPr><a:hlinkClick r:id="rId1" action="ppaction://hlinksldjump"/></a:rPr>');
+    expect(written.relationship(PART, 'rId1')?.target).toBe('/ppt/slides/slide9.xml');
+  });
+});

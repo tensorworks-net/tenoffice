@@ -1,0 +1,64 @@
+// What a shape looks like: the *:spPr of any vocabulary, and the *:style that names the theme's looks for it.
+import type { Frame, ShapeLook, ShapeStyle, StyleReference } from '../model.ts';
+import { attribute, child, elements, serialize, xml, type XmlElement, type XmlRaw } from '../../package/xml.ts';
+import { readColor, writeColor } from './color.ts';
+import type { ReadContext, WriteContext } from './context.ts';
+import { readEffects, writeEffects } from './effects.ts';
+import { readFill, writeFill } from './fill.ts';
+import { readGeometry, writeFrame, writeGeometry } from './geometry.ts';
+import { readLine, writeLine } from './line.ts';
+import { defined, localName, number } from './values.ts';
+
+export function readLook(element: XmlElement | undefined, context: ReadContext): ShapeLook {
+  const line = child(element, 'a:ln');
+  return defined<ShapeLook>({
+    geometry: readGeometry(element),
+    fill: readFill(element, context),
+    line: line && readLine(line, context),
+    effects: readEffects(element, context),
+    scene3d: readScene(element),
+    blackWhite: attribute(element, 'bwMode'),
+  });
+}
+
+export function writeLook(look: ShapeLook, name: string, context: WriteContext, frame?: Frame): XmlElement {
+  return xml(name, { bwMode: look.blackWhite },
+    frame && writeFrame(frame),
+    look.geometry && writeGeometry(look.geometry),
+    look.fill && writeFill(look.fill, context),
+    look.line && writeLine(look.line, 'a:ln', context),
+    look.effects && writeEffects(look.effects, context),
+    writeScene(look.scene3d));
+}
+
+// The camera and lights (a:scene3d) and the depth of the shape (a:sp3d) are kept as XML, one after the other.
+export function readScene(parent: XmlElement | undefined): string | undefined {
+  const found = [...elements(parent)].filter((element) => element.name === 'a:scene3d' || element.name === 'a:sp3d');
+  return found.length ? found.map(serialize).join('') : undefined;
+}
+export const writeScene = (scene: string | undefined): XmlRaw | undefined => (scene ? { raw: scene } : undefined);
+
+// ---- the theme's looks ----
+
+export function readStyle(element: XmlElement | undefined): ShapeStyle | undefined {
+  if (!element) return undefined;
+  const reference = (name: string): StyleReference | undefined => {
+    const found = [...elements(element)].find((inner) => localName(inner) === name);
+    return found && defined<StyleReference>({ index: number(attribute(found, 'idx')) ?? 0, color: readColor(found) });
+  };
+  const font = child(element, 'a:fontRef'), role = attribute(font, 'idx');
+  return defined<ShapeStyle>({
+    line: reference('lnRef'),
+    fill: reference('fillRef'),
+    effect: reference('effectRef'),
+    font: font && defined<NonNullable<ShapeStyle['font']>>({ role: role === 'major' || role === 'minor' ? role : 'none', color: readColor(font) }),
+  });
+}
+
+// The schema wants all four.
+export function writeStyle(style: ShapeStyle, name: string): XmlElement {
+  const reference = (element: string, { index, color }: StyleReference = { index: 0 }): XmlElement =>
+    xml(element, { idx: index }, color && writeColor(color));
+  return xml(name, null, reference('a:lnRef', style.line), reference('a:fillRef', style.fill), reference('a:effectRef', style.effect),
+    xml('a:fontRef', { idx: style.font?.role ?? 'none' }, style.font?.color && writeColor(style.font.color)));
+}

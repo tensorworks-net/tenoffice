@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest';
+import { MAX_ROWS } from './grid.ts';
+import { areaName, cellName, columnIndex, columnName, parseArea, parseCell, parseRange, parseRanges, prefixName, r1c1Name, rangeName, scanPrefix, scanR1C1 } from './refs.ts';
+
+test('columns by name and back', () => {
+  for (const index of [0, 25, 26, 701, 702, 16_383]) expect(columnIndex(columnName(index))).toBe(index);
+  expect([columnName(0), columnName(26), columnName(16_383)]).toEqual(['A', 'AA', 'XFD']);
+  expect([columnIndex('xfe'), columnIndex('a')]).toEqual([-1, 0]);
+});
+
+test('cells and ranges', () => {
+  expect(cellName(8, 27)).toBe('AB9');
+  expect(parseCell('$AB$9')).toEqual({ row: 8, column: 27 });
+  expect(parseCell('A1:B2')).toBeUndefined();
+  expect(parseRange('C9:B2')).toEqual({ top: 1, left: 1, bottom: 8, right: 2 });
+  expect(parseRange('B:C')).toEqual({ top: 0, left: 1, bottom: MAX_ROWS - 1, right: 2 });
+  expect(parseRanges('A1 B2:C3').map(rangeName)).toEqual(['A1', 'B2:C3']);
+  expect(['B:C', '2:9', 'B2', 'B2:C9'].map((text) => rangeName(parseRange(text)!))).toEqual(['B:C', '2:9', 'B2', 'B2:C9']);
+});
+
+test.each(['$A1', 'A$1:$B2', '$A:B', '1:$2', 'Sheet1!A1', "'My sheet'!A1", "'It''s'!$A$1:B2", 'Jan:Dec!A1', "'Jan 1:Dec 1'!A1", '[1]Sheet1!A1', "'[1]My sheet'!A:A",
+  "'C:\\my files\\[Book 1.xlsx]Sheet1'!A1", "'2024'!A1", "'A1'!A1", "'RC'!A1", 'Über_1!A1'])('%s is written as it was read', (text) => {
+  expect(areaName(parseArea(text)!)).toBe(text);
+});
+
+test('sheets are told apart from books', () => {
+  expect(scanPrefix("'C:\\x\\[b.xlsx]S 1:S 2'!A1", 0)?.sheet).toEqual({ book: 'C:\\x\\b.xlsx', sheet: 'S 1', last: 'S 2' });
+  expect(scanPrefix('2024!A1', 0)?.sheet).toEqual({ sheet: '2024' });
+  expect(prefixName({ book: '1' })).toBe('[1]!');
+});
+
+test('R1C1 counts from a cell, and goes around the edge', () => {
+  const origin = { row: 4, column: 1 };
+  const read = (text: string) => scanR1C1(text, 0, origin)?.area;
+  expect(areaName(read('R[-1]C')!)).toBe('B4');
+  expect(areaName(read('R1C1:RC[2]')!)).toBe('$A$1:D5');
+  expect(areaName(read('C1:C')!)).toBe('$A:B');
+  expect(areaName(read('R[-5]C')!)).toBe(`B${MAX_ROWS}`);
+  for (const text of ['R[-1]C', 'R1C1:RC[2]', 'C1:C', 'R', 'R2:R[3]', 'RC']) expect(r1c1Name(read(text)!, origin)).toBe(text);
+});

@@ -1,15 +1,21 @@
 // The contract of paragraph layout, which Word pages, shapes on slides and cells share: styles are resolved by the
-// application, then `layoutParagraph` breaks the text into lines. All lengths are points.
-import type { Paint, Rect, Scene } from '../paint/scene.ts';
+// application, then `layoutParagraph` breaks the text into lines, `paintLines` draws them, and the functions of
+// layout/caret.ts go between offsets and places. All lengths are points.
 import type { Fonts } from '../fonts/fonts.ts';
+import type { Font, Paint, Rect, Scene } from '../paint/scene.ts';
 import type { Alignment, BorderLine, FontNames, LineSpacing, TabStop, UnderlineStyle } from './properties.ts';
 import type { Embed } from './text.ts';
 
+export { layoutParagraph } from './layout/paragraph.ts';
+export { paintLines } from './layout/paint.ts';
+export { caretAt, lineAt, moveByCharacter, moveByWord, moveVisually, offsetAt, selectionRects, wordAt, type Caret, type TextPoint } from './layout/caret.ts';
+export { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph } from './layout/block.ts';
+
 // Formatting with nothing left to inherit or look up. Fonts are names, colors are paint.
 export interface TextStyle {
-  readonly font: Required<Omit<FontNames, 'other' | 'symbol'>> & Pick<FontNames, 'other' | 'symbol'>;
+  readonly font: FontNames & { readonly latin: string }; // those absent are as `latin`
   readonly size: number;
-  readonly sizeComplex?: number;
+  readonly sizeComplex?: number;           // absent: the same as for other text; so with bold and italic
   readonly bold?: boolean;
   readonly italic?: boolean;
   readonly boldComplex?: boolean;
@@ -25,18 +31,23 @@ export interface TextStyle {
   readonly spacing?: number;
   readonly scale?: number;
   readonly kerning?: boolean;              // default true
+  readonly features?: readonly string[];   // OpenType: 'onum', 'dlig'… There are ligatures only with 'liga', as in Office
   readonly rtl?: boolean;
   readonly complex?: boolean;
   readonly language?: string;
   readonly emphasis?: string;
-  readonly effects?: unknown;
+  readonly effects?: unknown;              // nothing to layout; whoever paints finds it in `Fragment.style`
 }
 
 export type LayoutInline =
-  | { readonly text: string; readonly style: TextStyle }
+  | { readonly text: string; readonly style: TextStyle; readonly hidden?: boolean } // hidden: not shown, but counted
   // An object that takes up room in the line. It stands on the baseline, `descent` below it.
   | { readonly embed: Embed; readonly style: TextStyle; readonly width: number; readonly ascent: number; readonly descent: number; readonly scene?: Scene }
-  // One that takes none, but keeps its place in the count of characters: a bookmark, a floating picture's anchor.
+  // Text that is not in the document and counts as the one object it comes from: a field's result, a note's number.
+  | { readonly embed: Embed; readonly style: TextStyle; readonly shows: string }
+  // A tab that goes to a place of its own, whatever the tab stops: Word's w:ptab. `at` is from the edge of the text area.
+  | { readonly embed: Embed; readonly style: TextStyle; readonly tab: TabStop }
+  // One that takes no room, but keeps its place in the count of characters: a bookmark, a floating picture's anchor.
   | { readonly embed: Embed; readonly style: TextStyle };
 
 export interface LayoutParagraph {
@@ -49,16 +60,17 @@ export interface LayoutParagraph {
   readonly indentFirst?: number;
   readonly lineSpacing?: LineSpacing;
   readonly tabs?: readonly TabStop[];      // from the edge of the text area, not from the indent
-  readonly defaultTabSize?: number;
+  readonly defaultTabSize?: number;        // default 36
   readonly label?: LayoutLabel;            // the bullet or number
   readonly wordWrap?: boolean;             // false: words may break anywhere
   readonly wrap?: boolean;                 // false: one line, however long
-  readonly eastAsianLineBreak?: boolean;
+  readonly eastAsianLineBreak?: boolean;   // default true
   readonly hangingPunctuation?: boolean;
   readonly autoSpaceLatin?: boolean;
   readonly autoSpaceNumbers?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
-  readonly hyphenate?: (word: string) => readonly number[]; // where a word may be broken
+  readonly grid?: { readonly pitch: number }; // lines are as many pitches high as they need: Word's document grid
+  readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   readonly compatibility?: LineCompatibility;
 }
 
@@ -75,12 +87,19 @@ export interface LayoutLabel {
 
 // Ways in which the applications differ.
 export interface LineCompatibility {
+  // How high a line is, and where multiples of it go. 'word' (default): with the font's line gap, multiples add below.
+  // 'slides': multiples move the baseline down. 'cells': whole pixels.
   readonly lineHeight?: 'word' | 'slides' | 'cells';
-  readonly trailingSpaces?: 'hang' | 'count';
+  readonly trailingSpaces?: 'hang' | 'count'; // at the end of a line: outside of it (default), or part of its width
+  readonly breaks?: 'word' | 'unicode';    // after which characters a line may end: see layout/breaks.ts. ODF documents: 'unicode'
+  readonly shrinkSpaces?: boolean;         // justified lines may squeeze their spaces to take in one more word (Word 2013 on)
+  readonly expandBrokenLines?: boolean;    // justify also lines that end in a line break: Word unless told otherwise
+  readonly tabsPastMargin?: boolean;       // tab stops beyond the end of the line count: Word up to 2010
 }
 
-// Where a line may go. Asked for the top of the next line and how high it will be, it gives the free stretches there:
-// one, or more where something floats in the middle. An empty answer moves on to `next`.
+// Where a line may go, if not everywhere from 0 to the width. Asked for the top of the next line and how high it will be,
+// it gives the free stretches there, from left to right: one, or more where something floats in the middle. Where there
+// are none, or no word fits into them, the line moves down to `next`.
 export type LineRegion = (top: number, height: number) => { readonly spans: readonly Span[]; readonly next?: number };
 export interface Span {
   readonly x: number;
@@ -89,43 +108,49 @@ export interface Span {
 
 export interface LayoutOptions {
   readonly fonts: Fonts;
-  readonly width: number | LineRegion;
+  readonly width: number;                  // of the text area, which indents and tab stops are measured in
+  readonly region?: LineRegion;
   readonly top?: number;                   // where the first line goes, for the region
+  readonly from?: number;                  // lay out only from this offset, the start of a line: the rest of a paragraph on the next page
+  readonly vertical?: 'eastAsian' | 'stacked'; // the line will be turned to run down: letters of East Asia (or all) stand upright in it
 }
 
 export interface ParagraphLayout {
-  readonly lines: readonly Line[];
+  readonly paragraph: LayoutParagraph;     // what was laid out
+  readonly lines: readonly Line[];         // never empty
   readonly height: number;
-  readonly width: number;                  // of the widest line, for shapes that fit their text
+  readonly width: number;                  // of the widest line with its indents, for shapes that fit their text
 }
 
 export interface Line {
-  readonly start: number;                  // offsets in the paragraph
+  readonly start: number;                  // offsets in the paragraph. A line's end is the start of the next
   readonly end: number;
   readonly top: number;                    // from the paragraph's top
   readonly height: number;
   readonly baseline: number;               // from the line's top
+  readonly x: number;                      // where its text starts and how far it goes, without the spaces at its end
+  readonly width: number;
   readonly fragments: readonly Fragment[]; // in visual order, left to right
-  readonly hyphen?: boolean;
   readonly ends?: 'paragraph' | 'line' | 'page' | 'column'; // the break it ends with, if not simply full
 }
 
-// A piece of a line of one style and direction.
-export interface Fragment extends Rect {   // y is from the line's top
-  readonly kind: 'text' | 'tab' | 'object' | 'label' | 'break';
-  readonly start: number;
+// A piece of a line of one style, font and direction.
+export interface Fragment extends Rect {   // x is from the edge of the text area, y from the line's top: what a selection covers
+  readonly kind: 'text' | 'tab' | 'object' | 'label' | 'break' | 'mark'; // 'mark': of no width and nothing to see
+  readonly start: number;                  // a label, and a hyphen that is not in the document, start where they end
   readonly end: number;
-  readonly text?: string;                  // as shown: capitals applied
   readonly style: TextStyle;
-  readonly family?: string;
-  readonly size?: number;
-  readonly bold?: boolean;
-  readonly italic?: boolean;
-  readonly baseline?: number;              // from the line's top, with super- and subscript applied
+  readonly baseline: number;               // from the line's top, with super- and subscript applied
+  readonly text?: string;                  // as shown, capitals and symbols applied. A character for each in the document, unless `embed` is there
+  readonly font?: Font;                    // what it is set in, at the size it finally has
   readonly rtl?: boolean;
   readonly spacing?: number;               // extra per character, justification included
   readonly wordSpacing?: number;           // extra per space, from justification
+  readonly features?: readonly string[];
+  readonly upright?: boolean;              // in a line that runs down: each letter is turned back
   readonly leader?: TabStop['leader'];
+  readonly bar?: boolean;                  // a bar tab: a line from top to bottom at x
   readonly embed?: Embed;
+  readonly image?: string;                 // a label's picture
   readonly scene?: Scene;
 }

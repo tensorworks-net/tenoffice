@@ -1,0 +1,86 @@
+// Effects: the a:effectLst of a shape, a text or a theme. An a:effectDag, the general form that nothing but old files
+// has, is kept as it is.
+import { BLACK, toHex } from '../../color.ts';
+import type { Effects, Reflection, Shadow } from '../model.ts';
+import { attribute, child, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { readColor, writeColor } from './color.ts';
+import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
+import { leftover, withExtra } from './extra.ts';
+import { angle, bool, defined, fraction, length, toAngle, toFraction, toLength } from './values.ts';
+
+// The effects that are the parent's child, or undefined if it says nothing of them. An empty list means none.
+export function readEffects(parent: XmlElement | undefined, context: ReadContext): Effects | undefined {
+  const list = child(parent, 'a:effectLst');
+  if (!list) {
+    const graph = child(parent, 'a:effectDag');
+    return graph && { extra: keepXml(graph, context) };
+  }
+  const outer = child(list, 'a:outerShdw') ?? child(list, 'a:prstShdw'), inner = child(list, 'a:innerShdw');
+  const glow = child(list, 'a:glow'), soft = child(list, 'a:softEdge'), blur = child(list, 'a:blur'), reflection = child(list, 'a:reflection');
+  return defined<Effects>({
+    outerShadow: outer && readShadow(outer),
+    innerShadow: inner && readShadow(inner),
+    glow: glow && { radius: length(attribute(glow, 'rad')) ?? 0, color: readColor(glow) ?? { rgb: toHex(BLACK) } },
+    softEdge: soft && { radius: length(attribute(soft, 'rad')) ?? 0 },
+    blur: blur && defined({ radius: length(attribute(blur, 'rad')) ?? 0, grow: bool(attribute(blur, 'grow')) }),
+    reflection: reflection && readReflection(reflection),
+    extra: leftover(list, context),
+  });
+}
+
+const readShadow = (element: XmlElement): Shadow => defined<Shadow>({
+  color: readColor(element) ?? { rgb: toHex(BLACK) },
+  blur: length(attribute(element, 'blurRad')) ?? 0,
+  distance: length(attribute(element, 'dist')) ?? 0,
+  direction: angle(attribute(element, 'dir')) ?? 0,
+  ...readPlacement(element),
+});
+
+const readPlacement = (element: XmlElement) => ({
+  scaleX: fraction(attribute(element, 'sx')),
+  scaleY: fraction(attribute(element, 'sy')),
+  skewX: angle(attribute(element, 'kx')),
+  skewY: angle(attribute(element, 'ky')),
+  align: attribute(element, 'algn'),
+  rotateWithShape: bool(attribute(element, 'rotWithShape')),
+});
+
+const readReflection = (element: XmlElement): Reflection => defined<Reflection>({
+  blur: length(attribute(element, 'blurRad')) ?? 0,
+  distance: length(attribute(element, 'dist')) ?? 0,
+  direction: angle(attribute(element, 'dir')) ?? 0,
+  startOpacity: fraction(attribute(element, 'stA')) ?? 1,
+  startAt: fraction(attribute(element, 'stPos')) ?? 0,
+  endOpacity: fraction(attribute(element, 'endA')) ?? 0,
+  endAt: fraction(attribute(element, 'endPos')) ?? 1,
+  fadeDirection: angle(attribute(element, 'fadeDir')) ?? 90,
+  ...readPlacement(element),
+});
+
+export function writeEffects(effects: Effects, context: WriteContext): XmlElement {
+  if (effects.extra?.startsWith('<a:effectDag')) return parseXml(restoreXml(effects.extra, context));
+  const { blur, glow, innerShadow, outerShadow, reflection, softEdge } = effects;
+  return withExtra(xml('a:effectLst', null,
+    blur && xml('a:blur', { rad: toLength(blur.radius), grow: blur.grow }),
+    glow && xml('a:glow', { rad: toLength(glow.radius) }, writeColor(glow.color)),
+    innerShadow && xml('a:innerShdw', writeOffset(innerShadow), writeColor(innerShadow.color)),
+    outerShadow && xml('a:outerShdw', { ...writeOffset(outerShadow), ...writePlacement(outerShadow) }, writeColor(outerShadow.color)),
+    reflection && xml('a:reflection', {
+      blurRad: toLength(reflection.blur) || undefined,
+      stA: toFraction(reflection.startOpacity), stPos: toFraction(reflection.startAt) || undefined,
+      endA: toFraction(reflection.endOpacity) || undefined, endPos: toFraction(reflection.endAt),
+      dist: toLength(reflection.distance) || undefined, dir: toAngle(reflection.direction) || undefined,
+      fadeDir: reflection.fadeDirection === 90 ? undefined : toAngle(reflection.fadeDirection),
+      ...writePlacement(reflection),
+    }),
+    softEdge && xml('a:softEdge', { rad: toLength(softEdge.radius) })), effects.extra, context);
+}
+
+const writeOffset = ({ blur, distance, direction }: Shadow) => ({
+  blurRad: toLength(blur) || undefined, dist: toLength(distance) || undefined, dir: toAngle(direction) || undefined,
+});
+
+const writePlacement = (shadow: Pick<Shadow, 'scaleX' | 'scaleY' | 'skewX' | 'skewY' | 'align' | 'rotateWithShape'>) => ({
+  sx: toFraction(shadow.scaleX), sy: toFraction(shadow.scaleY), kx: toAngle(shadow.skewX), ky: toAngle(shadow.skewY),
+  algn: shadow.align, rotWithShape: shadow.rotateWithShape,
+});

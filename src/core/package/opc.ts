@@ -137,7 +137,7 @@ export class Package {
       if (!relationships.length) return;
       const root = xml('rel:Relationships', null, relationships.map((r) => xml('rel:Relationship', {
         Id: r.id,
-        Type: r.uri ?? (r.type === 'core-properties' ? PACKAGE_RELATIONSHIPS : RELATIONSHIPS) + r.type,
+        Type: r.uri ?? (r.type === 'core-properties' || r.type === 'thumbnail' ? PACKAGE_RELATIONSHIPS : RELATIONSHIPS) + r.type,
         Target: r.external ? r.target : relativeTarget(source, r.target),
         TargetMode: r.external ? 'External' : undefined,
       })));
@@ -162,6 +162,7 @@ function relationshipsOf(source: string): string {
 }
 
 function resolveTarget(source: string, target: string): string {
+  if (target.startsWith('#')) return target; // a place in the document itself
   const [path = ''] = target.replaceAll('\\', '/').split('#');
   const parts = path.startsWith('/') ? [] : source.split('/').slice(1, -1);
   for (const step of path.split('/')) {
@@ -181,6 +182,7 @@ function safeDecode(name: string): string {
 }
 
 function relativeTarget(source: string, target: string): string {
+  if (target.startsWith('#')) return target;
   if (!source) return target.slice(1);
   const from = source.split('/').slice(1, -1), to = target.split('/').slice(1);
   let same = 0;

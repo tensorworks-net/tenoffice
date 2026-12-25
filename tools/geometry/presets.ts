@@ -1,0 +1,56 @@
+// Makes src/core/drawing/geometry/{preset-shapes,preset-warps}.ts from the definitions that come with ECMA-376 part 1
+// (OfficeOpenXML-DrawingMLGeometries.zip), in the short form that geometry/presets.ts reads.
+//
+//   ./dev node tools/geometry/presets.ts <directory of the two XML files>
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { attribute, child, elements, parseXml, type XmlElement } from '../../src/core/package/xml.ts';
+
+const [directory = '.'] = process.argv.slice(2);
+const LETTERS: Readonly<Record<string, string>> = { moveTo: 'M', lnTo: 'L', arcTo: 'A', quadBezTo: 'Q', cubicBezTo: 'C', close: 'Z' };
+
+const local = (element: XmlElement): string => element.name.slice(element.name.indexOf(':') + 1);
+const list = (parent: XmlElement | undefined, write: (element: XmlElement) => string): string => [...elements(parent)].map(write).join(';');
+const values = (element: XmlElement, ...names: string[]): string => names.map((name) => attribute(element, name) ?? '-').join(' ');
+const position = (element: XmlElement): string => values(child(element, 'a:pos')!, 'x', 'y');
+const guide = (element: XmlElement): string => values(element, 'name', 'fmla');
+
+const handle = (element: XmlElement): string => `${position(element)} ${local(element) === 'ahXY'
+  ? `xy ${values(element, 'gdRefX', 'minX', 'maxX', 'gdRefY', 'minY', 'maxY')}`
+  : `polar ${values(element, 'gdRefR', 'minR', 'maxR', 'gdRefAng', 'minAng', 'maxAng')}`}`;
+
+function path(element: XmlElement): string {
+  const out = [`${attribute(element, 'fill') ?? 'norm'} ${attribute(element, 'stroke') === 'false' ? 0 : 1} ${values(element, 'w', 'h')}`];
+  for (const command of elements(element)) {
+    const letter = LETTERS[local(command)]!;
+    if (letter === 'Z' && out.at(-1)!.startsWith('M')) continue; // a slip in the callouts with an accent bar
+    const numbers = letter === 'A' ? values(command, 'wR', 'hR', 'stAng', 'swAng') : [...elements(command)].map((point) => values(point, 'x', 'y')).join(' ');
+    out.push(numbers ? `${letter} ${numbers}` : letter);
+  }
+  return out.join(' ');
+}
+
+function shape(element: XmlElement): string {
+  const rect = child(element, 'a:rect');
+  return [
+    [...elements(child(element, 'a:avLst'))].map(guide).join(';').replaceAll(' val ', ' '),
+    list(child(element, 'a:gdLst'), guide),
+    list(child(element, 'a:ahLst'), handle),
+    list(child(element, 'a:cxnLst'), (site) => `${values(site, 'ang')} ${position(site)}`),
+    rect ? values(rect, 'l', 't', 'r', 'b') : '',
+    list(child(element, 'a:pathLst'), path),
+  ].join('|').replace(/\s*(\n|\s)\s*/g, ' ');
+}
+
+for (const [source, target, name, what] of [
+  ['presetShapeDefinitions.xml', 'preset-shapes.ts', 'PRESET_SHAPES', 'The preset shapes'],
+  ['presetTextWarpDefinitions.xml', 'preset-warps.ts', 'PRESET_WARPS', 'The preset text warps'],
+] as const) {
+  const shapes = new Map([...elements(parseXml(readFileSync(join(directory, source))))].map((element) => [local(element), shape(element)]));
+  const lines = [...shapes].map(([key, text]) => `  ${key}: '${text}',\n`);
+  writeFileSync(resolve(import.meta.dirname, '../../src/core/drawing/geometry', target),
+    `// ${what} of DrawingML, made by tools/geometry/presets.ts from the definitions in ECMA-376 part 1. Do not edit.\n` +
+    `// Read by presets.ts: adjustments | guides | handles | connection sites | text rectangle | paths.\n` +
+    `export const ${name}: Readonly<Record<string, string>> = {\n${lines.join('')}};\n`);
+  console.log(target, shapes.size);
+}

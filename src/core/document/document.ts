@@ -1,10 +1,13 @@
 // What Word documents, workbooks and presentations have in common.
+export { DocumentError } from '../error.ts';
 
 // A picture, sound, embedded file or font. The bytes are kept as they came.
 export interface Media {
   readonly type: string;                   // 'image/png'
   readonly data: Uint8Array;
   readonly name?: string;                  // the file's or the part's
+  // Of a part that refers to others, as the data of a diagram does. Targets are ids of media, or addresses if external.
+  readonly relationships?: readonly { readonly id: string; readonly type: string; readonly target: string; readonly external?: boolean; readonly uri?: string }[];
 }
 
 export interface DocumentProperties {
@@ -26,6 +29,7 @@ export interface DocumentProperties {
   readonly manager?: string;
   readonly template?: string;
   readonly custom?: Readonly<Record<string, string | number | boolean>>;
+  readonly extra?: string;                 // XML: what docProps says beyond these, and custom properties of rarer types as they were
 }
 
 // Parts of the file that this library does not model (macros, custom XML, ribbon changes, printer settings), so that
@@ -64,15 +68,4 @@ export interface Format<D extends OfficeDocument> {
   readonly type: string;                   // MIME
   read?(data: Uint8Array, options?: ReadOptions): D | Promise<D>;
   write?(document: D): Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
-}
-
-// The file is not what it should be, or not one that can be opened. `reason` says which, for the application to act on.
-export class DocumentError extends Error {
-  override name = 'DocumentError';
-  readonly reason: 'damaged' | 'unsupported' | 'password';
-
-  constructor(reason: DocumentError['reason'], message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.reason = reason;
-  }
 }

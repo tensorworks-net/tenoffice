@@ -1,0 +1,7395 @@
+{
+	"root": "~/tenoffice/fonts",
+	"families": {
+		"Agdasima": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Agdasima-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "Agdasima-Bold",
+					"version": "2.002",
+					"size": 23012,
+					"sha256": "d75fd96cf62e06d172484ad158614546437a2a988b16feed8b751f9838447ec5"
+				},
+				{
+					"file": "google/Agdasima-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "Agdasima-Regular",
+					"version": "2.002",
+					"size": 23152,
+					"sha256": "512b6ec7aa802bb92cf3b816644ca11facf630b087d6e3ab3cd4b8d4eae77896"
+				}
+			]
+		},
+		"Alef": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Alef-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Alef-Bold",
+					"version": "1.001",
+					"size": 92660,
+					"sha256": "39c262cf1aedb7f404c03f35c629fd74a62630f1544e53b999e80b000bb33d20"
+				},
+				{
+					"file": "libreoffice/Alef-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Alef-Regular",
+					"version": "1.001",
+					"size": 91360,
+					"sha256": "d424d553c4b1ab0473ca7198a980d767c1e697f2d74a1d95705c9855c02f41de"
+				}
+			]
+		},
+		"Amiri": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Amiri-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Amiri-Bold",
+					"version": "1.001",
+					"size": 413500,
+					"sha256": "f6d598013a0a0a00dc732d8a22e5848d52384fbcd3771bfdde0e9f85f94d90d8"
+				},
+				{
+					"file": "libreoffice/Amiri-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Amiri-BoldItalic",
+					"version": "1.001",
+					"size": 409684,
+					"sha256": "1e608ac4a4c97916937fdb1c832856d92df89aad902e675a9b15b076c41de223"
+				},
+				{
+					"file": "libreoffice/Amiri-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Amiri-Italic",
+					"version": "1.001",
+					"size": 428520,
+					"sha256": "2e4cacd084ad74eb865cd132b2d3a51aa522ec3b740b747dcb0e041c880be3fe"
+				},
+				{
+					"file": "libreoffice/Amiri-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Amiri-Regular",
+					"version": "1.001",
+					"size": 431128,
+					"sha256": "72b2702e947f423f5e553224d4bb6f5e32bfbda230a42cad2830b052de24245f"
+				}
+			]
+		},
+		"Amiri Quran": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/AmiriQuran.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "AmiriQuran-Regular",
+					"version": "1.001",
+					"size": 133376,
+					"sha256": "a406aa685f307d96327deecaae6d69322d28e30cd7ec8929badbee19a7e6c585"
+				}
+			]
+		},
+		"Anton": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Anton-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Anton-Regular",
+					"version": "2.116",
+					"size": 170812,
+					"sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab"
+				}
+			]
+		},
+		"Arimo": {
+			"source": "croscore",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "croscore/Arimo-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Arimo-Bold",
+					"version": "1.330",
+					"size": 481924,
+					"sha256": "10724c3733f60cdec733da1a439de9100e1593ceb219cc4d03c443bef1feb9b6"
+				},
+				{
+					"file": "croscore/Arimo-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Arimo-BoldItalic",
+					"version": "1.330",
+					"size": 492528,
+					"sha256": "8e057ec4b127ee4242b35cf66f31b558aa46eb5e6808047324bf2a6f1e8c86a6"
+				},
+				{
+					"file": "croscore/Arimo-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Arimo-Italic",
+					"version": "1.330",
+					"size": 490776,
+					"sha256": "5f4917a32312ba8a011502e2147567d678984d820223367a2a4c5d6dda2a758c"
+				},
+				{
+					"file": "croscore/Arimo-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Arimo",
+					"version": "1.330",
+					"size": 478456,
+					"sha256": "5c315974260455a02fad62495a0ae9a783bb53f0eccf807deb75c7967e7a81d6"
+				}
+			]
+		},
+		"Bacasime Antique": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/BacasimeAntique-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "BacasimeAntique-Regular",
+					"version": "2.000",
+					"size": 30848,
+					"sha256": "7dac1e5f979df3deb933453ed8584a39099a38889d109c1384db1b8bab5f7d28"
+				}
+			]
+		},
+		"Belanosima": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Belanosima-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Belanosima-Bold",
+					"version": "2.000",
+					"size": 39888,
+					"sha256": "ff3fc9341c07ee4260b9f060d4b66b34f2b13d88a6798ac4ad3c8920a0dbc9b1"
+				},
+				{
+					"file": "google/Belanosima-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Belanosima-Regular",
+					"version": "2.000",
+					"size": 37968,
+					"sha256": "fe5f8af7696a801accff91511c4feecb51bc49516465a5557af3b0593c67685c"
+				},
+				{
+					"file": "google/Belanosima-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Belanosima-SemiBold",
+					"names": [
+						"Belanosima SemiBold"
+					],
+					"version": "2.000",
+					"size": 38476,
+					"sha256": "2394d701ecaede7bdcfb01906a4cfccd7d72108c7e66e41be6419dae7d8811ea"
+				}
+			]
+		},
+		"C059": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/C059-BdIta.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "C059-BdIta",
+					"version": "1.000",
+					"size": 103444,
+					"sha256": "60d0ab6a22e4018b1232806d98f4015e04f9a0a569db7a169c40d55e2a9f6252"
+				},
+				{
+					"file": "urw-base35/C059-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "C059-Bold",
+					"version": "1.000",
+					"size": 100692,
+					"sha256": "75dea10068264324522e7b96612083582eee0158eb728fa9c219279890f33e26"
+				},
+				{
+					"file": "urw-base35/C059-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "C059-Italic",
+					"version": "1.000",
+					"size": 101324,
+					"sha256": "77852deabd3a84f7d0213932239de522410309374c2255ccbd510f01dc7c6e80"
+				},
+				{
+					"file": "urw-base35/C059-Roman.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "C059-Roman",
+					"version": "1.000",
+					"size": 97476,
+					"sha256": "e00cc7b88f0cf25ae43f0e48de39d0043fe042b55719a3ac32669ab3369542ec"
+				}
+			]
+		},
+		"Caladea": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Caladea-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Caladea-Bold",
+					"version": "1.001",
+					"size": 58892,
+					"sha256": "74eda4fc5ffba0d8dc4aa76d41499f5ab76168d9ed6141c6417064c6244db9b6"
+				},
+				{
+					"file": "libreoffice/Caladea-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Caladea-BoldItalic",
+					"version": "1.001",
+					"size": 61828,
+					"sha256": "f47a35ad6cd0efa9914d93f9d03c93e30c55da43674bccfabac73b3c0d522c01"
+				},
+				{
+					"file": "libreoffice/Caladea-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Caladea-Italic",
+					"version": "1.001",
+					"size": 61860,
+					"sha256": "9c968bf60ba1e851cdfea77c71e3540c57792f77482dd241acc29d1425569c4e"
+				},
+				{
+					"file": "libreoffice/Caladea-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Caladea-Regular",
+					"version": "1.001",
+					"size": 58964,
+					"sha256": "d2f6cad33f191e65b68bd74e6d4f7708080a41b32db635866109df3090265d91"
+				}
+			]
+		},
+		"Caprasimo": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Caprasimo-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Caprasimo-Regular",
+					"version": "1.001",
+					"size": 41660,
+					"sha256": "786ab84ee787d40df55be78cb4361e485a1c6687195cbcccf3538cb5e46ced90"
+				}
+			]
+		},
+		"Carlito": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Carlito-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Carlito-Bold",
+					"version": "1.103",
+					"size": 690516,
+					"sha256": "0f62ab34ad5d079a0a28fac01bcf7c7a724a4db4d6cb99cab9cabff382fbb80f"
+				},
+				{
+					"file": "libreoffice/Carlito-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Carlito-BoldItalic",
+					"version": "1.103",
+					"size": 816716,
+					"sha256": "380764b6898d7b73ceae6384b2958b196d2a0428962ef3adf138d27947228666"
+				},
+				{
+					"file": "libreoffice/Carlito-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Carlito-Italic",
+					"version": "1.103",
+					"size": 623416,
+					"sha256": "718a0663864d37a4868220a19b9668a5fe10a46197f6df367b4c2c30c04c026c"
+				},
+				{
+					"file": "libreoffice/Carlito-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Carlito",
+					"version": "1.103",
+					"size": 635996,
+					"sha256": "b4ff23ba370cc95a3c349336b73f9c28514a1371210f89832efc85c4b1ea7131"
+				}
+			]
+		},
+		"Comic Neue": {
+			"source": "comic-neue",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "comic-neue/ComicNeue-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ComicNeue-Bold",
+					"version": "2.003",
+					"size": 30176,
+					"sha256": "190cb1e57533ae580f4444a82ad10fa9dcebd5eb163bd0e074a6b2f39d1cb010"
+				},
+				{
+					"file": "comic-neue/ComicNeue-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "ComicNeue-BoldItalic",
+					"version": "2.003",
+					"size": 30552,
+					"sha256": "e837a696d61545aa350c5c25041a511c49ef4a8054689ca9ff066b3745d97ae5"
+				},
+				{
+					"file": "comic-neue/ComicNeue-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "ComicNeue-Italic",
+					"version": "2.003",
+					"size": 35320,
+					"sha256": "2146369510d8a812ec5567f699e252a466f2c451beb708a7e2f06e5b000f7e06"
+				},
+				{
+					"file": "comic-neue/ComicNeue-Light.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ComicNeue-Light",
+					"names": [
+						"Comic Neue Light"
+					],
+					"version": "2.003",
+					"size": 31140,
+					"sha256": "277b51ed0795ab34c9cef84fdc695822ec9c3945d2f1d3825d2392193fc436fb"
+				},
+				{
+					"file": "comic-neue/ComicNeue-LightItalic.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "ComicNeue-LightItalic",
+					"names": [
+						"Comic Neue Light"
+					],
+					"version": "2.003",
+					"size": 30112,
+					"sha256": "c06e7e72c11753d3d03daa06382f318fbb2e45cd0a2fe1a5ebe24d08925d3d8d"
+				},
+				{
+					"file": "comic-neue/ComicNeue-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ComicNeue-Regular",
+					"version": "2.003",
+					"size": 35592,
+					"sha256": "39ddc49d0e64c49f8d787041b7c80d20d4a630b82623902c56a68438c45a1130"
+				}
+			]
+		},
+		"Comic Relief": {
+			"source": "comic-relief",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "comic-relief/ComicRelief-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ComicRelief-Bold",
+					"version": "1.300",
+					"size": 69184,
+					"sha256": "6d2160d7eb68523cc26afe77d295a1b8cc104112cdf931fb0eb5cbac4cea3ed9"
+				},
+				{
+					"file": "comic-relief/ComicRelief-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ComicRelief-Regular",
+					"version": "1.300",
+					"size": 58320,
+					"sha256": "be384e0328ee9623a4d39676314d7b99df81cd7320932e6adcfc4f821f13e98e"
+				}
+			]
+		},
+		"Cousine": {
+			"source": "croscore",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "croscore/Cousine-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Cousine-Bold",
+					"version": "1.230",
+					"size": 298032,
+					"sha256": "1f224341677c5ceaa717417d1cb94efbdb276801b3ab1ccea697eb3a8057b6ac"
+				},
+				{
+					"file": "croscore/Cousine-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Cousine-BoldItalic",
+					"version": "1.230",
+					"size": 308612,
+					"sha256": "82755a6d4b12067daabf89eb5bf48d52b9fea4073a59792d331651510a901728"
+				},
+				{
+					"file": "croscore/Cousine-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Cousine-Italic",
+					"version": "1.230",
+					"size": 306828,
+					"sha256": "64e8ed603232b28eceebe0d18838a5e62297605203b33720d775ed628cdc222b"
+				},
+				{
+					"file": "croscore/Cousine-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Cousine",
+					"version": "1.230",
+					"size": 296800,
+					"sha256": "829e776e4929eb6467838b92c7b700085fac2073801e6b54b224661affb34688"
+				}
+			]
+		},
+		"D050000L": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/D050000L.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "D050000L",
+					"version": "2.000",
+					"size": 29832,
+					"sha256": "a7bd946b69ae526328f26b5339fb31057dd40950d7b60598f36b2bd06542f105"
+				}
+			]
+		},
+		"David CLM": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DavidCLM-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DavidCLM-Bold",
+					"version": "0.140",
+					"size": 57568,
+					"sha256": "9eab2bf76bbd24e44efc78cf372bb70b1310a92c4bd41eaac7f0ccdce1621703"
+				},
+				{
+					"file": "libreoffice/DavidCLM-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "DavidCLM-BoldItalic",
+					"version": "0.140",
+					"size": 64964,
+					"sha256": "b2c50c677491b11f39cb4149cb3c746856698a6460f32c3d928dc31d59fbb830"
+				},
+				{
+					"file": "libreoffice/DavidCLM-Medium.otf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DavidCLM-Medium",
+					"version": "0.140",
+					"size": 55080,
+					"sha256": "5122bf1c6351da6c5ceddad533c473082a3bd2e48c3e875c952b235419097c5d"
+				},
+				{
+					"file": "libreoffice/DavidCLM-MediumItalic.otf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "DavidCLM-MediumItalic",
+					"version": "0.140",
+					"size": 74892,
+					"sha256": "1f62726d3e6a2433212b126b97f1d56061be6f92449f6c4fb5aa72db83bdb857"
+				}
+			]
+		},
+		"David Libre": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DavidLibre-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DavidLibre-Bold",
+					"version": "1.002",
+					"size": 121848,
+					"sha256": "f7e9f02f5fcf400b65d8c44137e8e1a0b85945e6c874b266943c4434167b1833"
+				},
+				{
+					"file": "libreoffice/DavidLibre-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DavidLibre-Regular",
+					"version": "1.002",
+					"size": 116676,
+					"sha256": "127235d6c9a01b004487506968a5bf3af70de22312da68b57ba62cc2d6a0287d"
+				}
+			]
+		},
+		"DejaVu Math TeX Gyre": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DejaVuMathTeXGyre.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuMathTeXGyre-Regular",
+					"version": "2.370",
+					"size": 577708,
+					"sha256": "40da67c0b6b03076504fbda4bf3e7b4f20b35999c98063019a3392fe9b1294fe"
+				}
+			]
+		},
+		"DejaVu Sans": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DejaVuSans-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSans-Bold",
+					"version": "2.370",
+					"size": 705684,
+					"sha256": "e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724"
+				},
+				{
+					"file": "libreoffice/DejaVuSans-BoldOblique.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "DejaVuSans-BoldOblique",
+					"version": "2.370",
+					"size": 643292,
+					"sha256": "eb436dca0c2594b73d8b603b892e374fdfd8d885d25ffb4f18df4c4c0b49e50f"
+				},
+				{
+					"file": "libreoffice/DejaVuSans-ExtraLight.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSans-ExtraLight",
+					"names": [
+						"DejaVu Sans Light"
+					],
+					"version": "2.370",
+					"size": 355380,
+					"sha256": "6cb0746a1f68d176bebe83752cee35ebdf726cb1a1e88a01fc038ddf76de9ea8"
+				},
+				{
+					"file": "libreoffice/DejaVuSans-Oblique.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "DejaVuSans-Oblique",
+					"version": "2.370",
+					"size": 635416,
+					"sha256": "4af75fa16ee6d3ad43e1ecec41862c24954af26a55c6bb1ebb27bd486a50f5f4"
+				},
+				{
+					"file": "libreoffice/DejaVuSans.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSans",
+					"version": "2.370",
+					"size": 757076,
+					"sha256": "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954"
+				},
+				{
+					"file": "libreoffice/DejaVuSansCondensed-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "DejaVuSansCondensed-Bold",
+					"names": [
+						"DejaVu Sans Condensed"
+					],
+					"version": "2.370",
+					"size": 665028,
+					"sha256": "38098d0b8edd8430a0f53fb2831b5d36037563a998a620d3c87a4d7591766d20"
+				},
+				{
+					"file": "libreoffice/DejaVuSansCondensed-BoldOblique.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 87,
+					"postscript": "DejaVuSansCondensed-BoldOblique",
+					"names": [
+						"DejaVu Sans Condensed"
+					],
+					"version": "2.370",
+					"size": 611836,
+					"sha256": "43f9fd6b77edf174553cf94857c77c63de7ddb0c6751fd1390e73223518e128f"
+				},
+				{
+					"file": "libreoffice/DejaVuSansCondensed-Oblique.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 87,
+					"postscript": "DejaVuSansCondensed-Oblique",
+					"names": [
+						"DejaVu Sans Condensed"
+					],
+					"version": "2.370",
+					"size": 599292,
+					"sha256": "dc3526fa25fae4278c4e34b47d4c049b6923421c70921032a0db11bfe9c1b0cf"
+				},
+				{
+					"file": "libreoffice/DejaVuSansCondensed.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "DejaVuSansCondensed",
+					"names": [
+						"DejaVu Sans Condensed"
+					],
+					"version": "2.370",
+					"size": 680264,
+					"sha256": "8550cd5ca1acb65a8fc7877c46939cd0b4d909f8e7bc1e24716873d918c5e549"
+				}
+			]
+		},
+		"DejaVu Sans Mono": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DejaVuSansMono-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSansMono-Bold",
+					"version": "2.370",
+					"size": 331992,
+					"sha256": "bce60f1b4421acd9ea51ba6623d7024ecbe6817a953e3654df62a5e6bdf8f769"
+				},
+				{
+					"file": "libreoffice/DejaVuSansMono-BoldOblique.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "DejaVuSansMono-BoldOblique",
+					"version": "2.370",
+					"size": 253580,
+					"sha256": "91713a71d550bba22c2a6b2bb2a9ad8f9a159e12e4e9f0a5b2677998ba21213e"
+				},
+				{
+					"file": "libreoffice/DejaVuSansMono-Oblique.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "DejaVuSansMono-Oblique",
+					"version": "2.370",
+					"size": 251932,
+					"sha256": "742097840c541870e8d6dc5c9b37bb1ceeea6c0dedd1d475faf903ef9df734b0"
+				},
+				{
+					"file": "libreoffice/DejaVuSansMono.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSansMono",
+					"version": "2.370",
+					"size": 340712,
+					"sha256": "b4a6c3e4faab8773f4ff761d56451646409f29abedd68f05d38c2df667d3c582"
+				}
+			]
+		},
+		"DejaVu Serif": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/DejaVuSerif-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSerif-Bold",
+					"version": "2.370",
+					"size": 356088,
+					"sha256": "c47b5527bcdc8dcf9ea8c77054454c5a884beaca2f44851a2a823ee639cbf07f"
+				},
+				{
+					"file": "libreoffice/DejaVuSerif-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "DejaVuSerif-BoldItalic",
+					"version": "2.370",
+					"size": 347460,
+					"sha256": "8d3dd3d31350309042ed226af82b34539bd773518e6107cb352712853ba80308"
+				},
+				{
+					"file": "libreoffice/DejaVuSerif-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "DejaVuSerif-Italic",
+					"version": "2.370",
+					"size": 345996,
+					"sha256": "2e39b1d50f90b933b00c7bb54a96afd3f86419b3d717c7cf202e36f2d4973e47"
+				},
+				{
+					"file": "libreoffice/DejaVuSerif.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "DejaVuSerif",
+					"version": "2.370",
+					"size": 380132,
+					"sha256": "42d1edeb7952f31b1f96d767ed7030b08a39e0c372b0071641518864e2bffb51"
+				},
+				{
+					"file": "libreoffice/DejaVuSerifCondensed-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "DejaVuSerifCondensed-Bold",
+					"names": [
+						"DejaVu Serif Condensed"
+					],
+					"version": "2.370",
+					"size": 331244,
+					"sha256": "e09aa87c60c3e8de7f4e6c7bfeec8fd9489b6cd975e3033259bca3d6009aed18"
+				},
+				{
+					"file": "libreoffice/DejaVuSerifCondensed-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 87,
+					"postscript": "DejaVuSerifCondensed-BoldItalic",
+					"names": [
+						"DejaVu Serif Condensed"
+					],
+					"version": "2.370",
+					"size": 346508,
+					"sha256": "4cfc5a3700c72413f51c4bb54f09617401a0a63eccb9ff577713e20afa047fa5"
+				},
+				{
+					"file": "libreoffice/DejaVuSerifCondensed-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 87,
+					"postscript": "DejaVuSerifCondensed-Italic",
+					"names": [
+						"DejaVu Serif Condensed"
+					],
+					"version": "2.370",
+					"size": 345324,
+					"sha256": "dfe5bf5336d62ca71de419cccf7fd18ab19a57245dc392891ee76347129807e1"
+				},
+				{
+					"file": "libreoffice/DejaVuSerifCondensed.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "DejaVuSerifCondensed",
+					"names": [
+						"DejaVu Serif Condensed"
+					],
+					"version": "2.370",
+					"size": 346664,
+					"sha256": "685dcdfb8daf32a453d3426a4eb8d881c72146ddd999229354fb757511357995"
+				}
+			]
+		},
+		"EB Garamond": {
+			"source": "eb-garamond",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "eb-garamond/EBGaramond-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "EBGaramond-Bold",
+					"version": "1.002",
+					"size": 687396,
+					"sha256": "0cfed122e51e3fd44ccedaef7637efed6d5bdc4ad89a6117d70241510309a186"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "EBGaramond-BoldItalic",
+					"version": "1.001",
+					"size": 631696,
+					"sha256": "3437cf76a720b01580218614e7f0ce9d66035a075c34a98394cec9a888cf38d6"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "EBGaramond-Italic",
+					"version": "1.001",
+					"size": 602136,
+					"sha256": "d4ad1d0a9390d26d6d3f176117a1d121441edb8c8632bfca52cfad084b9059cb"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "EBGaramond-Medium",
+					"names": [
+						"EB Garamond Medium"
+					],
+					"version": "1.002",
+					"size": 680636,
+					"sha256": "57f9e2a5881ac1a3a7bf02935ceb604ba0ca21961fb161d7a535bae4f74a52b1"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "EBGaramond-MediumItalic",
+					"names": [
+						"EB Garamond Medium"
+					],
+					"version": "1.001",
+					"size": 654728,
+					"sha256": "c372201fe6ffdfdde02087752359c2aacffab68bedbdc9132d83fc3b68960025"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "EBGaramond-Regular",
+					"version": "1.002",
+					"size": 627304,
+					"sha256": "2028dc06d3c130b4761693481436a32a8e35ed500bf58c25c53de004106125b8"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "EBGaramond-SemiBold",
+					"names": [
+						"EB Garamond SemiBold"
+					],
+					"version": "1.002",
+					"size": 687548,
+					"sha256": "ebf827a102983972abb2a1a3964afd5a7b79ca04f2ddd9e53917ce623cefdf2c"
+				},
+				{
+					"file": "eb-garamond/EBGaramond-SemiBoldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "EBGaramond-SemiBoldItalic",
+					"names": [
+						"EB Garamond SemiBold"
+					],
+					"version": "1.001",
+					"size": 626624,
+					"sha256": "fdabccaecc4f7cfbb8cb130742f376a70e76e5f2c63ca3b0dfac30fd5c06823e"
+				}
+			]
+		},
+		"Fira Sans": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/FiraSans-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FiraSans-Bold",
+					"version": "4.203",
+					"size": 489720,
+					"sha256": "a4d8e149ecdd4874a0726eb0af894488b3b31c423d6b0017c8f415ed1b795b45"
+				},
+				{
+					"file": "google/FiraSans-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "FiraSans-BoldItalic",
+					"version": "4.203",
+					"size": 506864,
+					"sha256": "1b96c16db9819bcaa9d588068bb397bb6e977c4874965d3d50d789a1943757eb"
+				},
+				{
+					"file": "google/FiraSans-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "FiraSans-Italic",
+					"version": "4.203",
+					"size": 472396,
+					"sha256": "a4204f9a8029c1c55daa5385ac95936f74abea3e232770f1fb2862a19d1dfa13"
+				},
+				{
+					"file": "google/FiraSans-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FiraSans-Medium",
+					"names": [
+						"Fira Sans Medium"
+					],
+					"version": "4.203",
+					"size": 457248,
+					"sha256": "cbc1842cbed8c1d1146ba7c9db97d8f28c9bedfd25f41c5b0e1259ca48622328"
+				},
+				{
+					"file": "google/FiraSans-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "FiraSans-MediumItalic",
+					"names": [
+						"Fira Sans Medium"
+					],
+					"version": "4.203",
+					"size": 472624,
+					"sha256": "d892b7a6e874d839bc7e712b1d57cf64bcf8013ae143c3eab09e0fd9a0604411"
+				},
+				{
+					"file": "google/FiraSans-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FiraSans-Regular",
+					"version": "4.203",
+					"size": 456996,
+					"sha256": "c29556a2719bf613ef3d5e070e40d903a8965d9c081beca1375dc1e6e0f93c23"
+				}
+			]
+		},
+		"Frank Ruehl CLM": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/FrankRuehlCLM-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FrankRuehlCLM-Bold",
+					"version": "0.140",
+					"size": 95596,
+					"sha256": "0f836360f6861474ba1c156d9e145d73c7fbd6c4eadf7d6ca28603e4915f2f28"
+				},
+				{
+					"file": "libreoffice/FrankRuehlCLM-BoldOblique.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "FrankRuehlCLM-BoldOblique",
+					"version": "0.140",
+					"size": 108376,
+					"sha256": "f2a3f47822f859f98420ebde4d1bdaa03d27023de4003fddffdfeed415a582b1"
+				},
+				{
+					"file": "libreoffice/FrankRuehlCLM-Medium.otf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FrankRuehlCLM-Medium",
+					"version": "0.140",
+					"size": 151340,
+					"sha256": "6c0ab8bb2fb605160dbb348abad5de33e47719ab1af7b5df3324c9c338afad58"
+				},
+				{
+					"file": "libreoffice/FrankRuehlCLM-MediumOblique.otf",
+					"index": 0,
+					"weight": 500,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "FrankRuehlCLM-MediumOblique",
+					"version": "0.140",
+					"size": 108680,
+					"sha256": "42d8c68b5c4e12e51a8a4f49380e941cd0c37a98546c68fc57e663023e2782f5"
+				}
+			]
+		},
+		"Frank Ruhl Hofshi": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/FrankRuhlHofshi-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FrankRuhlHofshi-Bold",
+					"version": "5.001",
+					"size": 61952,
+					"sha256": "738df99ce285d69e83e2cd2809c340591d805f4af9b2609ca9ec50c14c3f9691"
+				},
+				{
+					"file": "libreoffice/FrankRuhlHofshi-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "FrankRuhlHofshi-Regular",
+					"version": "5.001",
+					"size": 61680,
+					"sha256": "4c949aee5e93d7f816e9e76ef807d964ab2ba821c4533b77f4d451f89f581698"
+				}
+			]
+		},
+		"Gelasio": {
+			"source": "gelasio",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "gelasio/Gelasio-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Gelasio-Bold",
+					"version": "1.008",
+					"size": 148380,
+					"sha256": "e0ef3addf1acf35f5c6aef2be00d0a2c01363bf70a5950e16650976051a0c462"
+				},
+				{
+					"file": "gelasio/Gelasio-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Gelasio-BoldItalic",
+					"version": "1.008",
+					"size": 160812,
+					"sha256": "aa87e21b46aef3dcb50a68dc6e1946f0c0a9819d067e4be6a98a6daa8f5b3c16"
+				},
+				{
+					"file": "gelasio/Gelasio-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Gelasio-Italic",
+					"version": "1.008",
+					"size": 160268,
+					"sha256": "1d8bda4ff258bb8251eae4f7d7500c8d97d084136192bb264bc2305168765d1b"
+				},
+				{
+					"file": "gelasio/Gelasio-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Gelasio-Medium",
+					"names": [
+						"Gelasio Medium"
+					],
+					"version": "1.008",
+					"size": 148932,
+					"sha256": "dd316254b3de799f14148e83179450cf600cee3ce9f059fc931a0443c116ab44"
+				},
+				{
+					"file": "gelasio/Gelasio-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Gelasio-MediumItalic",
+					"names": [
+						"Gelasio Medium"
+					],
+					"version": "1.008",
+					"size": 162420,
+					"sha256": "414a89e3ef8bf1cf0e4c32ff755d57beca26e1fdd06e0d971069eb445f8d697c"
+				},
+				{
+					"file": "gelasio/Gelasio-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Gelasio-Regular",
+					"version": "1.008",
+					"size": 147572,
+					"sha256": "48c797fbe0e07c48a18cb962e7bdfa23f19618327dddf54093265328dc9eb39d"
+				},
+				{
+					"file": "gelasio/Gelasio-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Gelasio-SemiBold",
+					"names": [
+						"Gelasio SemiBold"
+					],
+					"version": "1.008",
+					"size": 147480,
+					"sha256": "f5eb3f3e395d1958bef5449bacda5e815aeab40cf40a24f71c2ad163c196a6ba"
+				},
+				{
+					"file": "gelasio/Gelasio-SemiBoldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Gelasio-SemiBoldItalic",
+					"names": [
+						"Gelasio SemiBold"
+					],
+					"version": "1.008",
+					"size": 159796,
+					"sha256": "9ab9c9363546116bea8296a66e0bde426cdcecebafc406c417cd4ade4188f48c"
+				}
+			]
+		},
+		"Inconsolata": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Inconsolata-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Inconsolata-Bold",
+					"names": [
+						"Inconsolata Bold"
+					],
+					"version": "3.001",
+					"size": 107220,
+					"sha256": "69deb4d3626bcdce00331458e62de49e0ae58236626841014939dd8c5119abb4"
+				},
+				{
+					"file": "google/Inconsolata-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Inconsolata-Regular",
+					"version": "3.001",
+					"size": 105628,
+					"sha256": "0f11ac40d1618e1aa1adb7322a14980a0b0c943421124022073f83236d15f0d5"
+				},
+				{
+					"file": "google/Inconsolata-SemiExpandedBold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 113,
+					"postscript": "Inconsolata-SemiExpandedBold",
+					"names": [
+						"Inconsolata SemiExpanded Bold"
+					],
+					"version": "3.001",
+					"size": 108012,
+					"sha256": "05ba7a06a4da343ebad20a46c290202494c39d41c83b9acd941306722c6528b0"
+				},
+				{
+					"file": "google/Inconsolata-SemiExpandedRegular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 113,
+					"postscript": "Inconsolata-SemiExpandedRegular",
+					"names": [
+						"Inconsolata SemiExpanded"
+					],
+					"version": "3.001",
+					"size": 106288,
+					"sha256": "067b9f8aa2f00e301513f92e80e31c5ba670b4b401273d0ae9c0078dd83bc354"
+				}
+			]
+		},
+		"IPAGothic": {
+			"source": "ipa",
+			"license": "IPA",
+			"faces": [
+				{
+					"file": "ipa/ipag.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "IPAGothic",
+					"names": [
+						"IPAゴシック"
+					],
+					"version": "3.030",
+					"size": 6235344,
+					"sha256": "503af4a8b84d1079b8e2e358dc7f7a7fb8cb7a1f212f35eaef6782dbfc75a55e"
+				}
+			]
+		},
+		"IPAMincho": {
+			"source": "ipa-mincho",
+			"license": "IPA",
+			"faces": [
+				{
+					"file": "ipa-mincho/ipam.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "IPAMincho",
+					"names": [
+						"IPA明朝"
+					],
+					"version": "3.030",
+					"size": 8046712,
+					"sha256": "ab923870b9ea047179c14fa78eede8d3957b6bfed26577253b5f08f75c102a34"
+				}
+			]
+		},
+		"IPAPGothic": {
+			"source": "ipa",
+			"license": "IPA",
+			"faces": [
+				{
+					"file": "ipa/ipagp.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "IPAPGothic",
+					"names": [
+						"IPA Pゴシック"
+					],
+					"version": "3.030",
+					"size": 6235712,
+					"sha256": "a63f6153841e56ec9df1b31a54d98d3f41d8aaa1c3d8df30a33502296f5b8068"
+				}
+			]
+		},
+		"IPAPMincho": {
+			"source": "ipa-mincho",
+			"license": "IPA",
+			"faces": [
+				{
+					"file": "ipa-mincho/ipamp.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "IPAPMincho",
+					"names": [
+						"IPA P明朝"
+					],
+					"version": "3.030",
+					"size": 8046048,
+					"sha256": "75c2fd0b6f3f2b2c56a95b7ac2236034a04e0b83605ffb6d149b6dcbbcfb06fb"
+				}
+			]
+		},
+		"Lato": {
+			"source": "lato",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "lato/Lato-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Black",
+					"names": [
+						"Lato Black"
+					],
+					"version": "2.015",
+					"size": 614544,
+					"sha256": "4ed66fa3928ae769205635c916b4f9e6a63f6a77f5d9693ac31a83d0d96ae1ef"
+				},
+				{
+					"file": "lato/Lato-BlackItalic.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-BlackItalic",
+					"names": [
+						"Lato Black"
+					],
+					"version": "2.015",
+					"size": 672480,
+					"sha256": "0ae5310fe1ed156ab6af26a8c0be61aee44c166896765d5a9473670ad9c28dbc"
+				},
+				{
+					"file": "lato/Lato-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Bold",
+					"version": "2.015",
+					"size": 657188,
+					"sha256": "bf1b8130069b44b9148eeece35e5423bedac49777ba746615b826b8276574a7b"
+				},
+				{
+					"file": "lato/Lato-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-BoldItalic",
+					"version": "2.015",
+					"size": 699008,
+					"sha256": "e2f9244fdcd20840f2480f91370cea885bf99230c49d153199fa64853ad74b69"
+				},
+				{
+					"file": "lato/Lato-Hairline.ttf",
+					"index": 0,
+					"weight": 250,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Hairline",
+					"names": [
+						"Lato Hairline"
+					],
+					"version": "2.015",
+					"size": 584784,
+					"sha256": "80dc280e8a05b80d7a566a15b379bba422a776e5bc58b92a9b8f3a9bbea7eb03"
+				},
+				{
+					"file": "lato/Lato-HairlineItalic.ttf",
+					"index": 0,
+					"weight": 250,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-HairlineItalic",
+					"names": [
+						"Lato Hairline"
+					],
+					"version": "2.015",
+					"size": 609436,
+					"sha256": "9e469d156b0471556f202358939cc7fd2cab421659e3a3638136431d3c46ec8b"
+				},
+				{
+					"file": "lato/Lato-Heavy.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Heavy",
+					"names": [
+						"Lato Heavy"
+					],
+					"version": "2.015",
+					"size": 665420,
+					"sha256": "4ce7ec20cd9c391b271b4149ad8cf5a71301d98965403f14fc5530d017146dbb"
+				},
+				{
+					"file": "lato/Lato-HeavyItalic.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-HeavyItalic",
+					"names": [
+						"Lato Heavy"
+					],
+					"version": "2.015",
+					"size": 698924,
+					"sha256": "4c9af8df580f1b7a2e3336d69b225a38364a636dc014d8fd9c2b72adea68dd2d"
+				},
+				{
+					"file": "lato/Lato-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-Italic",
+					"version": "2.015",
+					"size": 723544,
+					"sha256": "8c863f833b12bc8486671d26e3a58b13b0f9eaff1d6b10398e7c107a9b7ee05a"
+				},
+				{
+					"file": "lato/Lato-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Light",
+					"names": [
+						"Lato Light"
+					],
+					"version": "2.015",
+					"size": 644556,
+					"sha256": "e9d59afb6d9cb9cf6e8d8159d4639d5b577e29efc64a15182f228659cfc1e818"
+				},
+				{
+					"file": "lato/Lato-LightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-LightItalic",
+					"names": [
+						"Lato Light"
+					],
+					"version": "2.015",
+					"size": 658212,
+					"sha256": "8926c41622b7400d7f6f7dbf31cea50495f31230cf40904b8b83e634bf3cf6c6"
+				},
+				{
+					"file": "lato/Lato-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Medium",
+					"names": [
+						"Lato Medium"
+					],
+					"version": "2.015",
+					"size": 637068,
+					"sha256": "be8bbf7105500e8fc1f9429307fb396905a0e6cff63fe1eb751bb319d0f1b0db"
+				},
+				{
+					"file": "lato/Lato-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-MediumItalic",
+					"names": [
+						"Lato Medium"
+					],
+					"version": "2.015",
+					"size": 695588,
+					"sha256": "0739be048a122e3abb0cb731b49f6c07ac212a54eb182ebaa25a65829d5ac0cf"
+				},
+				{
+					"file": "lato/Lato-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Regular",
+					"version": "2.015",
+					"size": 657212,
+					"sha256": "6f6940be0835c3ddec9199e5fc42be4cbc61ebcfd58c623fdf719366253f1780"
+				},
+				{
+					"file": "lato/Lato-Semibold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Semibold",
+					"names": [
+						"Lato Semibold"
+					],
+					"version": "2.015",
+					"size": 669228,
+					"sha256": "2dc5d31e2cf1e29f3430eb2dfa1ba9911e08ee401b61dd12f40e0acb047a17a3"
+				},
+				{
+					"file": "lato/Lato-SemiboldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-SemiboldItalic",
+					"names": [
+						"Lato Semibold"
+					],
+					"version": "2.015",
+					"size": 698028,
+					"sha256": "0aa594079c213d1dba417a2fc34b8170445d0f03af02a3b35f16b9b775eef398"
+				},
+				{
+					"file": "lato/Lato-Thin.ttf",
+					"index": 0,
+					"weight": 275,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lato-Thin",
+					"names": [
+						"Lato Thin"
+					],
+					"version": "2.015",
+					"size": 627220,
+					"sha256": "11b51a8bb6361be3e4642de40b49c210ecb4a19b8bf630f3335ff07813726f3b"
+				},
+				{
+					"file": "lato/Lato-ThinItalic.ttf",
+					"index": 0,
+					"weight": 275,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Lato-ThinItalic",
+					"names": [
+						"Lato Thin"
+					],
+					"version": "2.015",
+					"size": 654216,
+					"sha256": "c8ad5351e800f8286890a4c8a57d849207cb930287caeb40c4ffbe538f2f3e0e"
+				}
+			]
+		},
+		"Liberation Mono": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LiberationMono-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationMono-Bold",
+					"version": "2.100",
+					"size": 307996,
+					"sha256": "bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb"
+				},
+				{
+					"file": "libreoffice/LiberationMono-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationMono-BoldItalic",
+					"version": "2.100",
+					"size": 284068,
+					"sha256": "79451f3c09fe25116098853b7a2ca6e2436220ccc11af022979adbcf195be130"
+				},
+				{
+					"file": "libreoffice/LiberationMono-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationMono-Italic",
+					"version": "2.100",
+					"size": 281536,
+					"sha256": "605c01c711b44480a7508d349dfbf3264e81fa43d69e61cfa7d10b86e764c4d1"
+				},
+				{
+					"file": "libreoffice/LiberationMono-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationMono",
+					"version": "2.100",
+					"size": 319508,
+					"sha256": "f2b83c763e8afd21709333370bed4774337fae82267937e2b5aea7e2fbd922c1"
+				}
+			]
+		},
+		"Liberation Sans": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LiberationSans-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationSans-Bold",
+					"version": "2.100",
+					"size": 414456,
+					"sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
+				},
+				{
+					"file": "libreoffice/LiberationSans-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationSans-BoldItalic",
+					"version": "2.100",
+					"size": 408996,
+					"sha256": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee"
+				},
+				{
+					"file": "libreoffice/LiberationSans-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationSans-Italic",
+					"version": "2.100",
+					"size": 415816,
+					"sha256": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0"
+				},
+				{
+					"file": "libreoffice/LiberationSans-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationSans",
+					"version": "2.100",
+					"size": 410712,
+					"sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
+				}
+			]
+		},
+		"Liberation Sans Narrow": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LiberationSansNarrow-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "LiberationSansNarrow-Bold",
+					"version": "1.070",
+					"size": 110260,
+					"sha256": "8e5eb5090ef4a3143794c230b82f174f7f2fbbfcd6cb789ccfa1f90bf8795d54"
+				},
+				{
+					"file": "libreoffice/LiberationSansNarrow-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 75,
+					"postscript": "LiberationSansNarrow-BoldItalic",
+					"version": "1.070",
+					"size": 128476,
+					"sha256": "57fe1513fa84379d36e7da6fd9a45d053ded5e895042ab36692d8d05a8c4f4d8"
+				},
+				{
+					"file": "libreoffice/LiberationSansNarrow-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 75,
+					"postscript": "LiberationSansNarrow-Italic",
+					"version": "1.070",
+					"size": 132460,
+					"sha256": "c5de4127c273dbcfc173414d170448cbe800c3a7fb1f97beaeee1b076d6a5eea"
+				},
+				{
+					"file": "libreoffice/LiberationSansNarrow-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "LiberationSansNarrow",
+					"version": "1.070",
+					"size": 113036,
+					"sha256": "546e8957e5dccece4ac07ea02f57a5cdb3dc3b0e902ea75a837a7784ba4b7eef"
+				}
+			]
+		},
+		"Liberation Serif": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LiberationSerif-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationSerif-Bold",
+					"version": "2.100",
+					"size": 370096,
+					"sha256": "d754ba427cfe0bca54ae052384baa8f842da5bd6550ad4da024ac441e7a7d5ce"
+				},
+				{
+					"file": "libreoffice/LiberationSerif-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationSerif-BoldItalic",
+					"version": "2.100",
+					"size": 376772,
+					"sha256": "f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7"
+				},
+				{
+					"file": "libreoffice/LiberationSerif-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LiberationSerif-Italic",
+					"version": "2.100",
+					"size": 375632,
+					"sha256": "0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e"
+				},
+				{
+					"file": "libreoffice/LiberationSerif-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LiberationSerif",
+					"version": "2.100",
+					"size": 393576,
+					"sha256": "058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74"
+				}
+			]
+		},
+		"Libre Franklin": {
+			"source": "libre-franklin",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "libre-franklin/LibreFranklin-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LibreFranklin-Bold",
+					"version": "3.000",
+					"size": 142736,
+					"sha256": "3134a143a2a801a0e80198ea03cd7cc99066bcaeeaaecda758e852725c225303"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LibreFranklin-BoldItalic",
+					"version": "3.000",
+					"size": 154184,
+					"sha256": "1fc68fec9cb180ab2e67f39682903a59480a17b8c4da045fb2b983ff0b9f6a33"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LibreFranklin-Italic",
+					"names": [
+						"Libre Franklin Italic"
+					],
+					"version": "3.000",
+					"size": 152180,
+					"sha256": "739ab7053f08bb9e2cd38921ff75e5f1fe9f7ced84af709fda72ef27921a581e"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LibreFranklin-Medium",
+					"names": [
+						"Libre Franklin Medium"
+					],
+					"version": "3.000",
+					"size": 141932,
+					"sha256": "72b6de5d4dd950a17e28b5ac3d459ec5291b9039c985c6089763facbc96d91a9"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LibreFranklin-MediumItalic",
+					"names": [
+						"Libre Franklin Medium Italic"
+					],
+					"version": "3.000",
+					"size": 152940,
+					"sha256": "c5cf96ca213d940c097dead48d9fe4e8d85ac3ace6cc7e2e2f3606fef77331f5"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LibreFranklin-Regular",
+					"version": "3.000",
+					"size": 141724,
+					"sha256": "01e26222a56e141e3abae670ab22be77f063999fc4ef64c4a9651de19b7728a8"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LibreFranklin-SemiBold",
+					"names": [
+						"Libre Franklin SemiBold"
+					],
+					"version": "3.000",
+					"size": 143020,
+					"sha256": "d9bc4e45291495f350d0653e3250cfadfe2fd2f3f166c6f6ee2d68cab7fc9692"
+				},
+				{
+					"file": "libre-franklin/LibreFranklin-SemiBoldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LibreFranklin-SemiBoldItalic",
+					"names": [
+						"Libre Franklin SemiBold Italic"
+					],
+					"version": "3.000",
+					"size": 154028,
+					"sha256": "843f7cde8e24ce1dc653eca67199f58d11e1cbfc658fed0864d774bedd5a464f"
+				}
+			]
+		},
+		"Linux Biolinum G": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LinBiolinum_RB_G.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxBiolinumGB",
+					"version": "1.100",
+					"size": 1988092,
+					"sha256": "a6071ef33992942eeb6cd476fc7f94c5c886ea504b5f2329296ddb129416d649"
+				},
+				{
+					"file": "libreoffice/LinBiolinum_RI_G.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LinuxBiolinumGI",
+					"version": "1.100",
+					"size": 2001216,
+					"sha256": "c575bb983083bb6939a17d8d605b3a353a514b6bd9a576ac653b166ad7a22913"
+				},
+				{
+					"file": "libreoffice/LinBiolinum_R_G.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxBiolinumG",
+					"version": "1.100",
+					"size": 1937644,
+					"sha256": "b4928a849043c5e5d82b258bf485861a7b2e3f11d7fc2fc38127a7479f942ef2"
+				}
+			]
+		},
+		"Linux Libertine Display G": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LinLibertine_DR_G.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxLibertineDG",
+					"version": "5.000",
+					"size": 2007364,
+					"sha256": "ca753adfa44deeb4dd0508d385911d96df27ae107cf70899b1c4ade4e594f4b4"
+				}
+			]
+		},
+		"Linux Libertine G": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/LinLibertine_RBI_G.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LinuxLibertineGBI",
+					"version": "5.100",
+					"size": 1578296,
+					"sha256": "ac81a23c8436e2c00dbb32b12bf346e7d091e18fb2e6ef986441faed818558fb"
+				},
+				{
+					"file": "libreoffice/LinLibertine_RB_G.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxLibertineGB",
+					"version": "5.000",
+					"size": 2105948,
+					"sha256": "392338c6e2926d7b435ecea51807b597b0937ce718226bf8468f60cfdd109a14"
+				},
+				{
+					"file": "libreoffice/LinLibertine_RI_G.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LinuxLibertineGI",
+					"version": "5.100",
+					"size": 2050040,
+					"sha256": "96f10a95e199601143b0d511c8c2731f9fc8d1482abe48e9d832abd097e0ee04"
+				},
+				{
+					"file": "libreoffice/LinLibertine_RZI_G.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "LinuxLibertineGZI",
+					"version": "5.100",
+					"size": 1955464,
+					"sha256": "0673c58840e04974af40c7661883541e05f9012c0473d3402590625390fa5954"
+				},
+				{
+					"file": "libreoffice/LinLibertine_RZ_G.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxLibertineGZ",
+					"version": "5.100",
+					"size": 1972756,
+					"sha256": "8980dee9eb4c43b75392a1d2ab6a1fa3d00cd223b214c0fb74abcdab80f887ca"
+				},
+				{
+					"file": "libreoffice/LinLibertine_R_G.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "LinuxLibertineG",
+					"version": "5.100",
+					"size": 2567492,
+					"sha256": "dbbdbc37105a59dbd64a4a552b5841002c0990c30fd225fdcac198058e60266a"
+				}
+			]
+		},
+		"Lugrasimo": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Lugrasimo-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lugrasimo-Regular",
+					"version": "1.001",
+					"size": 32492,
+					"sha256": "5a8a7b736bfb38c4fa32b0dc82591e5cddc46a52905866d79a4f8050fe40d0c6"
+				}
+			]
+		},
+		"Lumanosimo": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Lumanosimo-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lumanosimo-Regular",
+					"version": "1.010",
+					"size": 38736,
+					"sha256": "768d2bbe3b9dcfe5cdd89a01cf4f90b9729b58ae565233a2fab0f7f48b42f662"
+				}
+			]
+		},
+		"Lunasima": {
+			"source": "google",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "google/Lunasima-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lunasima-Bold",
+					"version": "2.009",
+					"size": 196420,
+					"sha256": "6e5b8c0227c163d22de73ae127cf99f65b33bfd767aa294989f514dd294fe0bf"
+				},
+				{
+					"file": "google/Lunasima-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Lunasima-Regular",
+					"version": "2.009",
+					"size": 195140,
+					"sha256": "833ded9502e6553eece11f587f27640cab1ef44900785abe8c3b09ba11690b62"
+				}
+			]
+		},
+		"Miriam CLM": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/MiriamCLM-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "MiriamCLM-Bold",
+					"names": [
+						"מרים"
+					],
+					"version": "0.140",
+					"size": 80632,
+					"sha256": "e119adeffcc47301d1cce9b6dc61e8c8f0b228af406401005fe32b6f6a4f0b56"
+				},
+				{
+					"file": "libreoffice/MiriamCLM-Book.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "MiriamCLM-Book",
+					"names": [
+						"מרים"
+					],
+					"version": "0.140",
+					"size": 57700,
+					"sha256": "b6bf0af80cf77817ce47b687bad28e11ecc9f3f7a07ff0f0bfbbee2f44be9b5c"
+				}
+			]
+		},
+		"Miriam Libre": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/MiriamLibre-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "MiriamLibre-Bold",
+					"version": "1.000",
+					"size": 65920,
+					"sha256": "8c88ae118709ac4606f42356bed7a1ec68f6493a66424d030de5b270f6421c4b"
+				},
+				{
+					"file": "libreoffice/MiriamLibre-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "MiriamLibre-Regular",
+					"version": "1.000",
+					"size": 64252,
+					"sha256": "6c366f3f075dedfd88824caba785ab5374c1c45eb5d97994137e5fdbe982a635"
+				}
+			]
+		},
+		"Miriam Mono CLM": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/MiriamMonoCLM-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "MiriamMonoCLM-Bold",
+					"version": "0.140",
+					"size": 53748,
+					"sha256": "d7382ff624ee873791f55636378100fa27f316572317e1572e424498deab25ce"
+				},
+				{
+					"file": "libreoffice/MiriamMonoCLM-BoldOblique.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "MiriamMonoCLM-BoldOblique",
+					"version": "0.140",
+					"size": 57088,
+					"sha256": "42eb2b5f70044dc17cb2349e8f963d778f90c4a47fc449f4989d7abdf1f54866"
+				},
+				{
+					"file": "libreoffice/MiriamMonoCLM-Book.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "MiriamMonoCLM-Book",
+					"version": "0.140",
+					"size": 50956,
+					"sha256": "8fc659fa1a7ffd7ec78ed0b061267adc9e08ff57873f21d7487af7c07f5d37bd"
+				},
+				{
+					"file": "libreoffice/MiriamMonoCLM-BookOblique.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "MiriamMonoCLM-BookOblique",
+					"version": "0.140",
+					"size": 54176,
+					"sha256": "19d2ca80a0244ef4a14c67c956a24a32f95a98d94d5985f819be7d4216d35b4c"
+				}
+			]
+		},
+		"Montserrat": {
+			"source": "montserrat",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "montserrat/Montserrat-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Black",
+					"names": [
+						"Montserrat Black"
+					],
+					"version": "9.000",
+					"size": 350392,
+					"sha256": "31dad02c86a180f260594811fefa2f0b5db441dfd2ee386c2fb635dff5f43be4"
+				},
+				{
+					"file": "montserrat/Montserrat-BlackItalic.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-BlackItalic",
+					"names": [
+						"Montserrat Black"
+					],
+					"version": "9.000",
+					"size": 356268,
+					"sha256": "3ab4b57599960c5b5fce8ea4b627e36df0fd78b5b9fd6564e20d35960afc8527"
+				},
+				{
+					"file": "montserrat/Montserrat-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Bold",
+					"version": "9.000",
+					"size": 361692,
+					"sha256": "bc6bf9bf92b9c95711019528cc78fcce720ce414f6739c83a2aa74c00ba934da"
+				},
+				{
+					"file": "montserrat/Montserrat-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-BoldItalic",
+					"version": "9.000",
+					"size": 367368,
+					"sha256": "e40d3b0c6b0faa734753225113ca7e2345ccf586a499c3b05a9778a4839b6cc7"
+				},
+				{
+					"file": "montserrat/Montserrat-ExtraBold.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-ExtraBold",
+					"names": [
+						"Montserrat ExtraBold"
+					],
+					"version": "9.000",
+					"size": 361104,
+					"sha256": "0a55e82ed800420a65da4a999398c08d378e4526dd1d0846cde040cba52f9d1e"
+				},
+				{
+					"file": "montserrat/Montserrat-ExtraBoldItalic.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-ExtraBoldItalic",
+					"names": [
+						"Montserrat ExtraBold"
+					],
+					"version": "9.000",
+					"size": 366460,
+					"sha256": "9d75b86abba718a07985f76debfcb0b68ecc7b8a55c9e93b5d231963c505ced1"
+				},
+				{
+					"file": "montserrat/Montserrat-ExtraLight.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-ExtraLight",
+					"names": [
+						"Montserrat ExtraLight"
+					],
+					"version": "9.000",
+					"size": 360216,
+					"sha256": "26557388a566d0f9b7fd992bec2666fccd956f5533f211490be27ab01faf1dcd"
+				},
+				{
+					"file": "montserrat/Montserrat-ExtraLightItalic.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-ExtraLightItalic",
+					"names": [
+						"Montserrat ExtraLight"
+					],
+					"version": "9.000",
+					"size": 365284,
+					"sha256": "8bafb9271b962dd05094b616ca4c034b38fb9602185e3baa6e099fba1da91493"
+				},
+				{
+					"file": "montserrat/Montserrat-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-Italic",
+					"version": "9.000",
+					"size": 364844,
+					"sha256": "7fc56fe2c1e436f52b1d196bbffdaff986109fad6b9edbbaac4a6f7bfe9d3a94"
+				},
+				{
+					"file": "montserrat/Montserrat-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Light",
+					"names": [
+						"Montserrat Light"
+					],
+					"version": "9.000",
+					"size": 359976,
+					"sha256": "425d60d849c394c4289cc7261f5f2a53e9e7feb8c58f9e648619389051132fe6"
+				},
+				{
+					"file": "montserrat/Montserrat-LightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-LightItalic",
+					"names": [
+						"Montserrat Light"
+					],
+					"version": "9.000",
+					"size": 365232,
+					"sha256": "650f8be36568d152b183c4dd89d84b6c019be030a374dee27ccbac46ac8e6b17"
+				},
+				{
+					"file": "montserrat/Montserrat-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Medium",
+					"names": [
+						"Montserrat Medium"
+					],
+					"version": "9.000",
+					"size": 359024,
+					"sha256": "bafdeebe02a69731618153c9c8bb82b62dae7cf41e7f7998885c3fb24b1cff33"
+				},
+				{
+					"file": "montserrat/Montserrat-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-MediumItalic",
+					"names": [
+						"Montserrat Medium"
+					],
+					"version": "9.000",
+					"size": 364496,
+					"sha256": "00c358053a7c9b830b26b61066530313d506a22df9125c79a9d552f1de25d44d"
+				},
+				{
+					"file": "montserrat/Montserrat-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Regular",
+					"version": "9.000",
+					"size": 359576,
+					"sha256": "a6307f3c09c9ba6381b76173fa3be08c91919c9c904b72dec9107f0e57d206d7"
+				},
+				{
+					"file": "montserrat/Montserrat-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-SemiBold",
+					"names": [
+						"Montserrat SemiBold"
+					],
+					"version": "9.000",
+					"size": 362572,
+					"sha256": "e446e4ca252b7fe8182be84f282b13705515740ba2316c3be4e869fa62315f28"
+				},
+				{
+					"file": "montserrat/Montserrat-SemiBoldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-SemiBoldItalic",
+					"names": [
+						"Montserrat SemiBold"
+					],
+					"version": "9.000",
+					"size": 368400,
+					"sha256": "2282032baf34893feb984d33f172e944696da5fb23eeeec0f2dff8947ed5a319"
+				},
+				{
+					"file": "montserrat/Montserrat-Thin.ttf",
+					"index": 0,
+					"weight": 100,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Montserrat-Thin",
+					"names": [
+						"Montserrat Thin"
+					],
+					"version": "9.000",
+					"size": 354500,
+					"sha256": "cdbeb2cef21c388f970e72201f29b2e6d0b2785c3c37d53d0b4716a3e817e084"
+				},
+				{
+					"file": "montserrat/Montserrat-ThinItalic.ttf",
+					"index": 0,
+					"weight": 100,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Montserrat-ThinItalic",
+					"names": [
+						"Montserrat Thin"
+					],
+					"version": "9.000",
+					"size": 359544,
+					"sha256": "a33aea121c2c447017fa0088089abac2b091628f7b107bc1f5987131f0314240"
+				}
+			]
+		},
+		"Nachlieli CLM": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NachlieliCLM-Bold.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NachlieliCLM-Bold",
+					"version": "0.140",
+					"size": 59764,
+					"sha256": "4b43572203b7fb64ef50ec93a48b104ef5536d2c1179b4d08dd5fad96a95b509"
+				},
+				{
+					"file": "libreoffice/NachlieliCLM-BoldOblique.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "NachlieliCLM-BoldOblique",
+					"version": "0.140",
+					"size": 79092,
+					"sha256": "08b6d6783e351a9b016bd7f31bbd47b71d9af745afc7250c742389f32870ba1f"
+				},
+				{
+					"file": "libreoffice/NachlieliCLM-Light.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NachlieliCLM-Light",
+					"version": "0.140",
+					"size": 49572,
+					"sha256": "41a9ea4e896702036c2cae75368fcde2ac3042611eefb38d22f92463098a64a7"
+				},
+				{
+					"file": "libreoffice/NachlieliCLM-LightOblique.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "NachlieliCLM-LightOblique",
+					"version": "0.140",
+					"size": 74484,
+					"sha256": "ac622e7c34566584568631af14693f218f56ea8979f7bcae2362e38f0fada0c0"
+				}
+			]
+		},
+		"Nimbus Mono PS": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/NimbusMonoPS-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusMonoPS-Bold",
+					"version": "1.000",
+					"size": 87520,
+					"sha256": "f036d05d2168c7f71cb11d31e81d11133f3d09711e24ebde19d08a24842384d5"
+				},
+				{
+					"file": "urw-base35/NimbusMonoPS-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusMonoPS-BoldItalic",
+					"version": "1.000",
+					"size": 89580,
+					"sha256": "a67ed9e364c933c79fc3ce88e17a0265334697c184b065407e754d43cbbf6d0a"
+				},
+				{
+					"file": "urw-base35/NimbusMonoPS-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusMonoPS-Italic",
+					"version": "1.000",
+					"size": 82648,
+					"sha256": "7f1f85498027e07befadd3c7592518909b9e8c7f96ee5615e0b21be0c399c4b4"
+				},
+				{
+					"file": "urw-base35/NimbusMonoPS-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusMonoPS-Regular",
+					"version": "1.000",
+					"size": 77936,
+					"sha256": "4f225ca8e13acb16f733ce741693105e527d5f7a5443901b9ecc190fca4e149b"
+				}
+			]
+		},
+		"Nimbus Roman": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/NimbusRoman-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusRoman-Bold",
+					"version": "1.000",
+					"size": 100984,
+					"sha256": "e0ad81923bc6d85d5426f796217c87963ca1ae3c65e22c87a25b6c6353de299e"
+				},
+				{
+					"file": "urw-base35/NimbusRoman-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusRoman-BoldItalic",
+					"version": "1.000",
+					"size": 104772,
+					"sha256": "c84bcb17ab4ee54f16dadad6a3b0b2df37a24f9fc812897c4a59eeca785a5dec"
+				},
+				{
+					"file": "urw-base35/NimbusRoman-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusRoman-Italic",
+					"version": "1.000",
+					"size": 105684,
+					"sha256": "b7c424e6cb79baddfcdcd9a9d87f9fc4fdd06f0e5160066e2b2e47bcd647c7b9"
+				},
+				{
+					"file": "urw-base35/NimbusRoman-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusRoman-Regular",
+					"version": "1.000",
+					"size": 98200,
+					"sha256": "fd41669443616a7ae890c42e53a58f47fa24a940fd1e367acaff665cf5b6e9d8"
+				}
+			]
+		},
+		"Nimbus Sans": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/NimbusSans-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusSans-Bold",
+					"version": "1.000",
+					"size": 83264,
+					"sha256": "7f33328e6b4d4cd21b45fa625791928c9407dc702db6780e56b09ca9a3ecaa67"
+				},
+				{
+					"file": "urw-base35/NimbusSans-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusSans-BoldItalic",
+					"version": "1.100",
+					"size": 95396,
+					"sha256": "3f47fb34fcb7de09f8cbc9f305191340ddebf7a068419f4bb5f49287dea59b87"
+				},
+				{
+					"file": "urw-base35/NimbusSans-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NimbusSans-Italic",
+					"version": "1.100",
+					"size": 95244,
+					"sha256": "7b0bef5686aa58c0fd0f0d01beeae56664208490e30ca6a25431281c9a0c6402"
+				},
+				{
+					"file": "urw-base35/NimbusSans-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NimbusSans-Regular",
+					"version": "1.000",
+					"size": 82264,
+					"sha256": "7c25be4d78155523080ab85b10277150657ff7dabbcad7037bdd536c9b6d0d08"
+				}
+			]
+		},
+		"Nimbus Sans Narrow": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/NimbusSansNarrow-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "NimbusSansNarrow-Bold",
+					"version": "1.000",
+					"size": 81340,
+					"sha256": "6d7cec07f5a9035e208532dab35a51312aef4a7f26eb524dd614c9fcd97c3264"
+				},
+				{
+					"file": "urw-base35/NimbusSansNarrow-BoldOblique.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "oblique",
+					"stretch": 87,
+					"postscript": "NimbusSansNarrow-BoldOblique",
+					"version": "1.000",
+					"size": 87956,
+					"sha256": "3cefbe4a602a08a0400798fc4aba2d48f7b7e05fa6ed54c2009d68adc6eccef9"
+				},
+				{
+					"file": "urw-base35/NimbusSansNarrow-Oblique.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 87,
+					"postscript": "NimbusSansNarrow-Oblique",
+					"version": "1.000",
+					"size": 87068,
+					"sha256": "6fd8dd67ab951f36f66563ef8443bafdf10836e73ebe856f85f4a9c282293585"
+				},
+				{
+					"file": "urw-base35/NimbusSansNarrow-Regular.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 87,
+					"postscript": "NimbusSansNarrow-Regular",
+					"version": "1.000",
+					"size": 80864,
+					"sha256": "0111cf7c05377c4f1685d37bfa8b3edd2033278122f69e0a9803a8514e352b99"
+				}
+			]
+		},
+		"Noto Color Emoji": {
+			"source": "noto-emoji",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-emoji/NotoColorEmoji.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoColorEmoji",
+					"version": "2.051",
+					"size": 11020136,
+					"sha256": "9fd0a3d0ce84d77e3185dfbae77bd1abf3926aa49a032e354d076c4f17151f10"
+				}
+			]
+		},
+		"Noto Kufi Arabic": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoKufiArabic-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoKufiArabic-Bold",
+					"version": "2.110",
+					"size": 287368,
+					"sha256": "ffd4190ce8cb521cb186cc2cbaca2a2fdff1d848d1189bb499ded060ce3517d9"
+				},
+				{
+					"file": "libreoffice/NotoKufiArabic-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoKufiArabic-Regular",
+					"version": "2.110",
+					"size": 265300,
+					"sha256": "e07e440b4310bc6081992f9dacedc8f69700b5682281b8062aae4d392798cf35"
+				}
+			]
+		},
+		"Noto Naskh Arabic": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoNaskhArabic-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoNaskhArabic-Bold",
+					"version": "2.021",
+					"size": 325232,
+					"sha256": "d328b92b6bb762fd61d6438dddb7b00dd0663115afb292a358101808efe117b2"
+				},
+				{
+					"file": "libreoffice/NotoNaskhArabic-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoNaskhArabic-Regular",
+					"version": "2.021",
+					"size": 291980,
+					"sha256": "c9a039ce48a477243c1eb7d561b13de115cfd651d8a83fa42e2f4d63c2e11b00"
+				}
+			]
+		},
+		"Noto Nastaliq Urdu": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoNastaliqUrdu-Bold.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoNastaliqUrdu-Bold",
+					"version": "2.000",
+					"size": 590824,
+					"sha256": "6b81290dc928bac40fa4b71370f4ef260ad8c33d17be38eab05376490077ebc4"
+				},
+				{
+					"file": "noto/NotoNastaliqUrdu-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoNastaliqUrdu-Regular",
+					"version": "2.000",
+					"size": 570552,
+					"sha256": "fe24c4a05b19482beac11e4b90a0f6754214f1cb5e925cf9e86b48283ac37522"
+				}
+			]
+		},
+		"Noto Sans": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSans-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSans-Bold",
+					"version": "2.015",
+					"size": 838072,
+					"sha256": "3a08a47daa00cade516425c15c57615aef2fd418ec9811a7b9f465088f92cc05"
+				},
+				{
+					"file": "libreoffice/NotoSans-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NotoSans-BoldItalic",
+					"version": "2.015",
+					"size": 853344,
+					"sha256": "2e34b41a4b9c234b1be7dff6d06cba18811ecb694b41350873edf0ec16a0f0fa"
+				},
+				{
+					"file": "libreoffice/NotoSans-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NotoSans-Italic",
+					"version": "2.015",
+					"size": 845312,
+					"sha256": "126522ae1bb9cd92120287fc47dfc74ef981e73931d93e52c565fb7e09b2d74a"
+				},
+				{
+					"file": "libreoffice/NotoSans-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSans-Regular",
+					"version": "2.015",
+					"size": 825628,
+					"sha256": "f5f552c8c5edb61fe6efb824baf4d4de47b1a8689ab4925ff43f7bd6a4ebece5"
+				}
+			]
+		},
+		"Noto Sans Arabic": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansArabic-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansArabic-Bold",
+					"version": "2.010",
+					"size": 260904,
+					"sha256": "457926cb001ac787dc7415c89e6f5b1c4ce3a0f2c91d0cabc1bc19a05638e7de"
+				},
+				{
+					"file": "libreoffice/NotoSansArabic-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansArabic-Regular",
+					"version": "2.010",
+					"size": 250880,
+					"sha256": "d6efa4c9fac8ecefd2de19676acc3a396ba7aee99ba7a2d513950246841b6725"
+				}
+			]
+		},
+		"Noto Sans Armenian": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansArmenian-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansArmenian-Bold",
+					"version": "2.008",
+					"size": 68972,
+					"sha256": "1607ef2d90b3c7c7796a9dcee7c8f5e323c7196c5753e4219bcc80b0cb7ec542"
+				},
+				{
+					"file": "libreoffice/NotoSansArmenian-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansArmenian-Regular",
+					"version": "2.008",
+					"size": 69172,
+					"sha256": "ae242d055bb82f7c00ae02f10e8880197725805b0e4586d1b33b384a099f362a"
+				}
+			]
+		},
+		"Noto Sans Bengali": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansBengali-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansBengali-Bold",
+					"version": "2.001",
+					"size": 210996,
+					"sha256": "22c9ff99baca4d31c531ce450a1369beed889467e1ad964f4b8a6f810aa46955"
+				},
+				{
+					"file": "noto/NotoSansBengali-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansBengali-Regular",
+					"version": "2.001",
+					"size": 201964,
+					"sha256": "9bb35b3547829ecc42041b6017e87fd4c5f1da1edcd00f59171777050f346018"
+				}
+			]
+		},
+		"Noto Sans Canadian Aboriginal": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansCanadianAboriginal-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCanadianAboriginal-Bold",
+					"names": [
+						"Noto Sans CanAborig"
+					],
+					"version": "2.000",
+					"size": 87356,
+					"sha256": "7e6bf0f2b0795a238f090380a180d545a4d911b5a404dc1f478436b7c4c1b067"
+				},
+				{
+					"file": "noto/NotoSansCanadianAboriginal-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCanadianAboriginal-Regular",
+					"names": [
+						"Noto Sans CanAborig"
+					],
+					"version": "2.000",
+					"size": 86372,
+					"sha256": "66b4f453f27d176045bab8e168397ec46322d74306931c807f500eb41c984157"
+				}
+			]
+		},
+		"Noto Sans Cherokee": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansCherokee-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCherokee-Bold",
+					"version": "2.000",
+					"size": 108512,
+					"sha256": "2b09b627a4cf27aa1c4ddd72377509de07f0445f3f1a480dec14ca5211a07eef"
+				},
+				{
+					"file": "noto/NotoSansCherokee-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCherokee-Regular",
+					"version": "2.000",
+					"size": 94592,
+					"sha256": "bda37783ba22f62d71a647f5ddce6f8e4b4d6959eba3afd5a7eccbcaaa85f72c"
+				}
+			]
+		},
+		"Noto Sans CJK HK": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 4,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKhk-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 4,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKhk-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans CJK JP": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKjp-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKjp-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans CJK KR": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 1,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKkr-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 1,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKkr-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans CJK SC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 2,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKsc-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 2,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKsc-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans CJK TC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 3,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKtc-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 3,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansCJKtc-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Devanagari": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansDevanagari-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansDevanagari-Bold",
+					"version": "2.001",
+					"size": 237660,
+					"sha256": "77ad688cfe1dc55185bf4edb4db3c614202c65dd23a1463ad0e23fc52bcc9a5c"
+				},
+				{
+					"file": "noto/NotoSansDevanagari-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansDevanagari-Regular",
+					"version": "2.001",
+					"size": 229336,
+					"sha256": "79a470365ccb210fa3c7d8d8ff2e005ef9d983cfd067f735a0caf7e15070ca9f"
+				}
+			]
+		},
+		"Noto Sans Ethiopic": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansEthiopic-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansEthiopic-Bold",
+					"version": "2.000",
+					"size": 340980,
+					"sha256": "cc16f0c43be76a2ecb5f6d08de4fe6705886b9be90251bfb5959a90955be7f1d"
+				},
+				{
+					"file": "noto/NotoSansEthiopic-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansEthiopic-Regular",
+					"version": "2.000",
+					"size": 343168,
+					"sha256": "58bc43b062961b38ee45757d2e74e6a991a12011aa0399fb03004ac432e5c852"
+				}
+			]
+		},
+		"Noto Sans Georgian": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansGeorgian-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGeorgian-Bold",
+					"names": [
+						"Noto Sans Georgian Bold"
+					],
+					"version": "2.005",
+					"size": 90460,
+					"sha256": "0c9a27690575bc2753b7a24d0a823bb0d33936ce8828dd8ad4c294b778abf053"
+				},
+				{
+					"file": "libreoffice/NotoSansGeorgian-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGeorgian-Regular",
+					"version": "2.005",
+					"size": 88660,
+					"sha256": "89207521ae620f9988e85f0afc26070af34fffd454c3f0cb0655e494f3f3364d"
+				}
+			]
+		},
+		"Noto Sans Gujarati": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansGujarati-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGujarati-Bold",
+					"version": "2.001",
+					"size": 202944,
+					"sha256": "db2b642c28b021da8cb0f3463bf41376549c850aa718ca863ec3ff5d5df0f2f7"
+				},
+				{
+					"file": "noto/NotoSansGujarati-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGujarati-Regular",
+					"version": "2.001",
+					"size": 205124,
+					"sha256": "4468a3a24516831874fb4a867b760a22257944584e478d32a97e3c4d4bfc6400"
+				}
+			]
+		},
+		"Noto Sans Gurmukhi": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansGurmukhi-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGurmukhi-Bold",
+					"version": "2.001",
+					"size": 52856,
+					"sha256": "ded9c1f56a7ed0b835cfef5dd642f26cfc0f41a16fbc08008d376ddcc91d606e"
+				},
+				{
+					"file": "noto/NotoSansGurmukhi-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansGurmukhi-Regular",
+					"version": "2.001",
+					"size": 52852,
+					"sha256": "1db960ff6f506a98f5b3ece78f54618388c6187e7edf8ceee5ab63389c0db3ab"
+				}
+			]
+		},
+		"Noto Sans Hebrew": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansHebrew-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansHebrew-Bold",
+					"version": "3.001",
+					"size": 66608,
+					"sha256": "96f88305d31a8432f0fe6648c853cb9ef77db8e52ada8948ed0c577037d45423"
+				},
+				{
+					"file": "libreoffice/NotoSansHebrew-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansHebrew-Regular",
+					"version": "3.001",
+					"size": 66156,
+					"sha256": "671951828bd5c95db818e5bb12dcea2d0c0dda00311888522be061ee6835125e"
+				}
+			]
+		},
+		"Noto Sans Javanese": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansJavanese-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansJavanese-Bold",
+					"version": "2.000",
+					"size": 120160,
+					"sha256": "5f22e4a45700f7ec3f1eb36d36fbc9669f7c2fe418fa32088857b9f7c214d764"
+				},
+				{
+					"file": "noto/NotoSansJavanese-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansJavanese-Regular",
+					"version": "2.000",
+					"size": 127040,
+					"sha256": "faff63a3ea4c5a882508d85935f02e4f80e923551d4716e27706dd3c6cb07d67"
+				}
+			]
+		},
+		"Noto Sans Kannada": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansKannada-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansKannada-Bold",
+					"version": "2.001",
+					"size": 156336,
+					"sha256": "fcb9918669a24e33b1464b33eeac24e9a0f54a50393dfdaeb1e596cfcf2dac47"
+				},
+				{
+					"file": "noto/NotoSansKannada-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansKannada-Regular",
+					"version": "2.001",
+					"size": 152168,
+					"sha256": "892b841b0b87ca3c2702bdc78d3031c8220f53e8f5f496ec5e37ccf0ca03ddf7"
+				}
+			]
+		},
+		"Noto Sans Khmer": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansKhmer-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansKhmer-Bold",
+					"version": "2.001",
+					"size": 112372,
+					"sha256": "cc74e7ac685da9a84e18b773ec8d80d06765aa1754bb14acc390c3620023c4dc"
+				},
+				{
+					"file": "noto/NotoSansKhmer-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansKhmer-Regular",
+					"version": "2.001",
+					"size": 113376,
+					"sha256": "bc9a5e2afcee249849e409aabe6e22330c479b878ea3e59bf5e7c84482d7ee53"
+				}
+			]
+		},
+		"Noto Sans Lao": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansLao-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansLao-Bold",
+					"version": "2.003",
+					"size": 76096,
+					"sha256": "9f7d30ce049ceac2a24e9d3b8799249e734bc2b42be9f240dbed5dc451a1796e"
+				},
+				{
+					"file": "libreoffice/NotoSansLao-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansLao-Regular",
+					"version": "2.003",
+					"size": 75480,
+					"sha256": "123d912762592efc26466671be8443958bd117aeac2e4beee0310b5b834e63f9"
+				}
+			]
+		},
+		"Noto Sans Lisu": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSansLisu-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansLisu-Bold",
+					"version": "2.102",
+					"size": 54280,
+					"sha256": "2940c8397a096f2bb295a869a318a5d91fbbf3b70e09995308febe9c483eb9e2"
+				},
+				{
+					"file": "libreoffice/NotoSansLisu-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansLisu-Regular",
+					"version": "2.102",
+					"size": 54508,
+					"sha256": "7aa2279848cc8647198185807616555759bd68b8a3edb21ecc467d071aa7a6a4"
+				}
+			]
+		},
+		"Noto Sans Malayalam": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansMalayalam-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMalayalam-Bold",
+					"version": "2.001",
+					"size": 115944,
+					"sha256": "abe54dff7c6539899f1208672ae4235207b3e6b8d49594e9ff02d972d5975a81"
+				},
+				{
+					"file": "noto/NotoSansMalayalam-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMalayalam-Regular",
+					"version": "2.001",
+					"size": 110568,
+					"sha256": "5433f4a642b4325aa169a55c4c6b8d1c4a45c4e08bcd9cbe72888229709a8f2d"
+				}
+			]
+		},
+		"Noto Sans Math": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansMath-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMath-Regular",
+					"version": "2.001",
+					"size": 590896,
+					"sha256": "8242bd1e55368b27e32455260754cf9aa58f3ad7ea80664b66c21f1b09910d6c"
+				}
+			]
+		},
+		"Noto Sans Mongolian": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansMongolian-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMongolian-Regular",
+					"version": "2.001",
+					"size": 242252,
+					"sha256": "601afb9f08fbbc39f0cf72cb7e11079ada6fa3feed1fadca8e6e5095e7957687"
+				}
+			]
+		},
+		"Noto Sans Mono CJK HK": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 9,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKhk-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 9,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKhk-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Mono CJK JP": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 5,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKjp-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 5,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKjp-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Mono CJK KR": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 6,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKkr-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 6,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKkr-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Mono CJK SC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 7,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKsc-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 7,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKsc-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Mono CJK TC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSansCJK-Bold.ttc",
+					"index": 8,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKtc-Bold",
+					"version": "2.004",
+					"size": 20050760,
+					"sha256": "faa5f3656a78b2e2d450d27fe8382c778bc2b6bb5ea29c986664a6a435056ceb"
+				},
+				{
+					"file": "noto-cjk/NotoSansCJK-Regular.ttc",
+					"index": 8,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMonoCJKtc-Regular",
+					"version": "2.004",
+					"size": 19484784,
+					"sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a"
+				}
+			]
+		},
+		"Noto Sans Myanmar": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansMyanmar-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMyanmar-Bold",
+					"version": "2.001",
+					"size": 210224,
+					"sha256": "e37e2ef189431020b1eaf4fb8d43252666dc24265d628145fff119613afea174"
+				},
+				{
+					"file": "noto/NotoSansMyanmar-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansMyanmar-Regular",
+					"version": "2.001",
+					"size": 196608,
+					"sha256": "3fe9a4babc12081adc979e0313433e6ec85bb3ad069681c23ee8d8ea8b91332b"
+				}
+			]
+		},
+		"Noto Sans Oriya": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansOriya-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansOriya-Bold",
+					"version": "2.000",
+					"size": 92964,
+					"sha256": "d563e031a325aa1d5fa7975a7fed3f34409b3ef10036f75d275653e7e4bad5c2"
+				},
+				{
+					"file": "noto/NotoSansOriya-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansOriya-Regular",
+					"version": "2.000",
+					"size": 95800,
+					"sha256": "20751837a8cac9d0e610ffdf91c43d3391e2b267ca2cad07f6e3866798436369"
+				}
+			]
+		},
+		"Noto Sans Sinhala": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansSinhala-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSinhala-Bold",
+					"version": "2.001",
+					"size": 339844,
+					"sha256": "9ac3c2da2562fd3ce449e600a9954a3c5dad982145c85159449fe1c31f648a6e"
+				},
+				{
+					"file": "noto/NotoSansSinhala-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSinhala-Regular",
+					"version": "2.001",
+					"size": 307684,
+					"sha256": "31f83eec724a27779d1434afc84beabee239c0ff77dc8d04bee9f49c60b23fdd"
+				}
+			]
+		},
+		"Noto Sans Symbols": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansSymbols-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSymbols-Bold",
+					"version": "2.001",
+					"size": 258912,
+					"sha256": "c46ee5f6447f99edf6a69e24969bcfee891e3699cff9fc45bfb98ec1b7d684fa"
+				},
+				{
+					"file": "noto/NotoSansSymbols-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSymbols-Regular",
+					"version": "2.001",
+					"size": 258148,
+					"sha256": "24b615ceb7d50a2c09060664ca9e24a160c9beb6bfca0563e8359369a4bc0993"
+				}
+			]
+		},
+		"Noto Sans Symbols2": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansSymbols2-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSymbols2-Regular",
+					"version": "2.003",
+					"size": 656852,
+					"sha256": "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688"
+				}
+			]
+		},
+		"Noto Sans Syriac": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansSyriac-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansSyriac-Regular",
+					"version": "2.000",
+					"size": 233508,
+					"sha256": "49917b4472e91dfb37291ef4f4821957f4225edaddb6100b1d8736df3910b237"
+				}
+			]
+		},
+		"Noto Sans Tamil": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansTamil-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansTamil-Bold",
+					"version": "2.001",
+					"size": 75740,
+					"sha256": "7ef7071ba2fad67dcae397dc7f5bfd4dbce69d86cdc453c2cc4abe640df0b442"
+				},
+				{
+					"file": "noto/NotoSansTamil-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansTamil-Regular",
+					"version": "2.001",
+					"size": 72608,
+					"sha256": "a7bb7f92f165479af2f0556c4fd669b74c5959f464f603e18389b532f4d07a71"
+				}
+			]
+		},
+		"Noto Sans Telugu": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansTelugu-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansTelugu-Bold",
+					"version": "2.001",
+					"size": 202444,
+					"sha256": "34e3a81c02ea8474f00b1046cbb183461648fd253a56475140d6b025db828b5b"
+				},
+				{
+					"file": "noto/NotoSansTelugu-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansTelugu-Regular",
+					"version": "2.001",
+					"size": 194732,
+					"sha256": "cb3165071121b1e80c55a041d0c1f79b3bbc68e4b0eab37b0d881958dfc3ed7a"
+				}
+			]
+		},
+		"Noto Sans Thaana": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansThaana-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansThaana-Bold",
+					"version": "2.000",
+					"size": 18536,
+					"sha256": "ea6d654f9bf355cde351a0ec89a3520b26f02b7f360edb161551efe0ccac5fc0"
+				},
+				{
+					"file": "noto/NotoSansThaana-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansThaana-Regular",
+					"version": "2.000",
+					"size": 18728,
+					"sha256": "241b4be4717d495a72cf7eb8e69891e63a6eb1cc18d98fa357f5af7f58c02446"
+				}
+			]
+		},
+		"Noto Sans Thai": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansThai-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansThai-Bold",
+					"version": "2.000",
+					"size": 37788,
+					"sha256": "97bbc8ea98328325285f2f552228c7aac1db39d8f38f0096a61ba7df1f1f780e"
+				},
+				{
+					"file": "noto/NotoSansThai-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansThai-Regular",
+					"version": "2.000",
+					"size": 37744,
+					"sha256": "dfbd5ed0f1e68c3cbc51aa08f646d1ab0e68e7c4ceab70a69e465225ff701f93"
+				}
+			]
+		},
+		"Noto Sans Tifinagh": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSansTifinagh-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSansTifinagh-Regular",
+					"version": "2.002",
+					"size": 39208,
+					"sha256": "176233c9dd5649184f3206680debc1a50b411a9229049e0b5d212776af1e2034"
+				}
+			]
+		},
+		"Noto Serif": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSerif-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerif-Bold",
+					"version": "2.015",
+					"size": 747144,
+					"sha256": "96656aa5cec8f1d6fd0e804c1fad397e1a1cfa082e6642124e0bda68cd8363ce"
+				},
+				{
+					"file": "libreoffice/NotoSerif-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NotoSerif-BoldItalic",
+					"version": "2.015",
+					"size": 779236,
+					"sha256": "c710c5b9cf354ae46e7a10472a08019b28220fafeb5887a482a76856f8f6fc0b"
+				},
+				{
+					"file": "libreoffice/NotoSerif-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "NotoSerif-Italic",
+					"version": "2.015",
+					"size": 756796,
+					"sha256": "749e80e313ef711f9373c6cce17c72297ef05490b3dcda7967d1d5d90bf1183f"
+				},
+				{
+					"file": "libreoffice/NotoSerif-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerif-Regular",
+					"version": "2.015",
+					"size": 712444,
+					"sha256": "19e72cd8d595fae5bd74a5206f5d938512e1183d4fed7abb1ec1be1d7efa5f88"
+				}
+			]
+		},
+		"Noto Serif Armenian": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSerifArmenian-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifArmenian-Bold",
+					"version": "2.008",
+					"size": 77348,
+					"sha256": "5b972a930590304f9e853ea6a4dfd956980365d726536f8514025188d463ecce"
+				},
+				{
+					"file": "libreoffice/NotoSerifArmenian-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifArmenian-Regular",
+					"version": "2.008",
+					"size": 76808,
+					"sha256": "240b3884bb5002e049bb1ea945e904777fada7bb86214e01da5c8774881937b2"
+				}
+			]
+		},
+		"Noto Serif Bengali": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifBengali-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifBengali-Bold",
+					"version": "2.001",
+					"size": 258152,
+					"sha256": "96cc17640329810e2ac1b53d61ec4f429ba9bf729d4f37623a296581d79a5133"
+				},
+				{
+					"file": "noto/NotoSerifBengali-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifBengali-Regular",
+					"version": "2.001",
+					"size": 263204,
+					"sha256": "32b4aeb731e3819d7a31216c885208a96e402ceeebb30fc39723b99220708fef"
+				}
+			]
+		},
+		"Noto Serif CJK HK": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSerifCJK-Bold.ttc",
+					"index": 4,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKhk-Bold",
+					"version": "2.003",
+					"size": 27397052,
+					"sha256": "1505ee3b9c0890fae6302ee0e9c6fd74d690f4a55a6ace1d9944f3f6352d622d"
+				},
+				{
+					"file": "noto-cjk/NotoSerifCJK-Regular.ttc",
+					"index": 4,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKhk-Regular",
+					"version": "2.003",
+					"size": 26411360,
+					"sha256": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d"
+				}
+			]
+		},
+		"Noto Serif CJK JP": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSerifCJK-Bold.ttc",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKjp-Bold",
+					"version": "2.003",
+					"size": 27397052,
+					"sha256": "1505ee3b9c0890fae6302ee0e9c6fd74d690f4a55a6ace1d9944f3f6352d622d"
+				},
+				{
+					"file": "noto-cjk/NotoSerifCJK-Regular.ttc",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKjp-Regular",
+					"version": "2.003",
+					"size": 26411360,
+					"sha256": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d"
+				}
+			]
+		},
+		"Noto Serif CJK KR": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSerifCJK-Bold.ttc",
+					"index": 1,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKkr-Bold",
+					"version": "2.003",
+					"size": 27397052,
+					"sha256": "1505ee3b9c0890fae6302ee0e9c6fd74d690f4a55a6ace1d9944f3f6352d622d"
+				},
+				{
+					"file": "noto-cjk/NotoSerifCJK-Regular.ttc",
+					"index": 1,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKkr-Regular",
+					"version": "2.003",
+					"size": 26411360,
+					"sha256": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d"
+				}
+			]
+		},
+		"Noto Serif CJK SC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSerifCJK-Bold.ttc",
+					"index": 2,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKsc-Bold",
+					"version": "2.003",
+					"size": 27397052,
+					"sha256": "1505ee3b9c0890fae6302ee0e9c6fd74d690f4a55a6ace1d9944f3f6352d622d"
+				},
+				{
+					"file": "noto-cjk/NotoSerifCJK-Regular.ttc",
+					"index": 2,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKsc-Regular",
+					"version": "2.003",
+					"size": 26411360,
+					"sha256": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d"
+				}
+			]
+		},
+		"Noto Serif CJK TC": {
+			"source": "noto-cjk",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto-cjk/NotoSerifCJK-Bold.ttc",
+					"index": 3,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKtc-Bold",
+					"version": "2.003",
+					"size": 27397052,
+					"sha256": "1505ee3b9c0890fae6302ee0e9c6fd74d690f4a55a6ace1d9944f3f6352d622d"
+				},
+				{
+					"file": "noto-cjk/NotoSerifCJK-Regular.ttc",
+					"index": 3,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifCJKtc-Regular",
+					"version": "2.003",
+					"size": 26411360,
+					"sha256": "5d9c31a059600193c9d7968a998bde886ccdc77e934006ad243b41794c496a7d"
+				}
+			]
+		},
+		"Noto Serif Devanagari": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifDevanagari-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifDevanagari-Bold",
+					"version": "2.001",
+					"size": 279792,
+					"sha256": "42a0d0664b51212894c8bb226ad8947c194f1ab1903555a41979877d3b9267be"
+				},
+				{
+					"file": "noto/NotoSerifDevanagari-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifDevanagari-Regular",
+					"version": "2.001",
+					"size": 263856,
+					"sha256": "662c3cd6e17dd0561f53fe28ce6c32d7d64e650119f4bb0428fc50206bbc46fe"
+				}
+			]
+		},
+		"Noto Serif Ethiopic": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifEthiopic-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifEthiopic-Bold",
+					"version": "2.000",
+					"size": 283084,
+					"sha256": "57ae343eee78a8cb40532dc21edf7740001a39f557c61d85c06f66894cc15474"
+				},
+				{
+					"file": "noto/NotoSerifEthiopic-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifEthiopic-Regular",
+					"version": "2.000",
+					"size": 289600,
+					"sha256": "30bd9e21c81cd95a3004bbf75aba9b2ab5f861408a3fbb4f82b10fe82072952b"
+				}
+			]
+		},
+		"Noto Serif Georgian": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSerifGeorgian-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGeorgian-Bold",
+					"version": "2.003",
+					"size": 108636,
+					"sha256": "f7fc391a93f8d50a5e19649c2e6706a00c9c8412cd820c860fc2e3c28c2c5084"
+				},
+				{
+					"file": "libreoffice/NotoSerifGeorgian-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGeorgian-Regular",
+					"version": "2.003",
+					"size": 104660,
+					"sha256": "eea3e8415a37dd496dbb6fad16e95b1513d3fc14863c6cc8886456f273eb1cdf"
+				}
+			]
+		},
+		"Noto Serif Gujarati": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifGujarati-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGujarati-Bold",
+					"version": "2.002",
+					"size": 147628,
+					"sha256": "3ffd3aca4b23f250f3d1370375ae8c70884370bb7c5078a3733769045ae31472"
+				},
+				{
+					"file": "noto/NotoSerifGujarati-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGujarati-Regular",
+					"version": "2.002",
+					"size": 144936,
+					"sha256": "fcd8029bb13fb27a410977bd10472bfa3cd195c9a35e5145916ab59bac5ed9da"
+				}
+			]
+		},
+		"Noto Serif Gurmukhi": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifGurmukhi-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGurmukhi-Bold",
+					"version": "2.001",
+					"size": 53616,
+					"sha256": "a1550839d8dda8e422cc05b94ba13af13595f677255f106ad52b7fe020a7899a"
+				},
+				{
+					"file": "noto/NotoSerifGurmukhi-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifGurmukhi-Regular",
+					"version": "2.001",
+					"size": 52680,
+					"sha256": "7f7310c46abbe834227000c7bf854fbe1b31d470fb43c26aac22ec90a924c181"
+				}
+			]
+		},
+		"Noto Serif Hebrew": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSerifHebrew-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifHebrew-Bold",
+					"version": "2.004",
+					"size": 79304,
+					"sha256": "8b450085462e6692df13688585ffe2bc1537a38fd2cccbdffec19b807b5e7071"
+				},
+				{
+					"file": "libreoffice/NotoSerifHebrew-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifHebrew-Regular",
+					"version": "2.004",
+					"size": 77536,
+					"sha256": "1aa72c35d0510d1ce8a61389db01ed5b765026bee0f26b7f4b52492e90276193"
+				}
+			]
+		},
+		"Noto Serif Kannada": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifKannada-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifKannada-Bold",
+					"version": "2.002",
+					"size": 214840,
+					"sha256": "201c469f27e419ad5676f9a293dbcc76d2fc9cf4b0ad831efbf2723da3631236"
+				},
+				{
+					"file": "noto/NotoSerifKannada-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifKannada-Regular",
+					"version": "2.002",
+					"size": 195288,
+					"sha256": "ced7b7899a1c20cc17ec4e6bc9209c911ccf4f469ee5fd6bc4cb4bf0335bd88e"
+				}
+			]
+		},
+		"Noto Serif Khmer": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifKhmer-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifKhmer-Bold",
+					"version": "2.001",
+					"size": 148960,
+					"sha256": "642cc0a8da68b6a2cb53017144eff68057c6731c42f5829601d15a25f28a9221"
+				},
+				{
+					"file": "noto/NotoSerifKhmer-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifKhmer-Regular",
+					"version": "2.001",
+					"size": 151180,
+					"sha256": "98a2e27f6bc1d6ed58e6c9d32d84b84aa9dae4cdf727f3b3f36d03f3c06ff123"
+				}
+			]
+		},
+		"Noto Serif Lao": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/NotoSerifLao-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifLao-Bold",
+					"version": "2.003",
+					"size": 93356,
+					"sha256": "bdf8a669685277125be9a0071ede42baf80147180bbd4bbb541301c7266250a4"
+				},
+				{
+					"file": "libreoffice/NotoSerifLao-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifLao-Regular",
+					"version": "2.003",
+					"size": 89808,
+					"sha256": "ff5ab4f3270c448b99b113a8ac6275bc6e4a4ca922ed2271df9a95132b5c2db6"
+				}
+			]
+		},
+		"Noto Serif Malayalam": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifMalayalam-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifMalayalam-Bold",
+					"version": "2.001",
+					"size": 111200,
+					"sha256": "f76f82ffac39f7490b3608761b14e8c416aa4554b1591725de86d36ab51745b4"
+				},
+				{
+					"file": "noto/NotoSerifMalayalam-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifMalayalam-Regular",
+					"version": "2.001",
+					"size": 109996,
+					"sha256": "644e763e02252bc8674865aa78defdfdecbdbde71c9b408ff643f76337201dde"
+				}
+			]
+		},
+		"Noto Serif Myanmar": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifMyanmar-Bold.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifMyanmar-Bold",
+					"version": "2.001",
+					"size": 271320,
+					"sha256": "37ce93b711966fbade660e2f9173c04aa80d1232c16cb5458e22cb8f6d0560fd"
+				},
+				{
+					"file": "noto/NotoSerifMyanmar-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifMyanmar-Regular",
+					"version": "2.001",
+					"size": 260396,
+					"sha256": "f88d1da5a75a8e09ff0b073fe3c861d095a72e94fea3235f09f80e6c5b2c9933"
+				}
+			]
+		},
+		"Noto Serif Sinhala": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifSinhala-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifSinhala-Bold",
+					"version": "2.002",
+					"size": 334560,
+					"sha256": "a7b73afecc64acc2cf1aaf7a8eb2ab9eb2cc75bce6497240be29563fa450c87a"
+				},
+				{
+					"file": "noto/NotoSerifSinhala-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifSinhala-Regular",
+					"version": "2.002",
+					"size": 322832,
+					"sha256": "c124f62c75ab6829e49ff46fb56ceda7ee18f99b8f90740fab5e27b605eeb193"
+				}
+			]
+		},
+		"Noto Serif Tamil": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifTamil-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTamil-Bold",
+					"version": "2.001",
+					"size": 78452,
+					"sha256": "1cb01b8096603e16917c67769f0f6b3faad390cab02b35fa81662dd5611dcc22"
+				},
+				{
+					"file": "noto/NotoSerifTamil-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTamil-Regular",
+					"version": "2.001",
+					"size": 79628,
+					"sha256": "f9c887e6c0b61f474b1916fdadd64d495321208efc0ecd1335e6526ca3d05488"
+				}
+			]
+		},
+		"Noto Serif Telugu": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifTelugu-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTelugu-Bold",
+					"version": "2.001",
+					"size": 327660,
+					"sha256": "3ccec8830f3a55b4395ae24ab73aae25b92ca05e293a352726b89cf5b06a16ad"
+				},
+				{
+					"file": "noto/NotoSerifTelugu-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTelugu-Regular",
+					"version": "2.001",
+					"size": 308116,
+					"sha256": "c5ac5a077a35eb18288fad9be81f55dec392d0ddb134a366a0d3a9b615c3df3a"
+				}
+			]
+		},
+		"Noto Serif Thai": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifThai-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifThai-Bold",
+					"version": "2.000",
+					"size": 46992,
+					"sha256": "befef873c46740e20a49e8762c151d5fe1dddd0ecdddaf48766c709eae51f086"
+				},
+				{
+					"file": "noto/NotoSerifThai-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifThai-Regular",
+					"version": "2.000",
+					"size": 45992,
+					"sha256": "8e1bcaa4fef346b247092cf4327c4744eda2fa72afed96e2145dc30a3b04fdd1"
+				}
+			]
+		},
+		"Noto Serif Tibetan": {
+			"source": "noto",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "noto/NotoSerifTibetan-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTibetan-Bold",
+					"version": "2.001",
+					"size": 588444,
+					"sha256": "829c6fb19fed2dedfa5ba651009bbdea1eb71a84a237239345bc5b03c0cfb7b2"
+				},
+				{
+					"file": "noto/NotoSerifTibetan-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "NotoSerifTibetan-Regular",
+					"version": "2.001",
+					"size": 595476,
+					"sha256": "5893c1e0aefb250bcbeff5c0f8ee4bb27cd3dc19b47d14954b154b094e10ee63"
+				}
+			]
+		},
+		"Open Sans": {
+			"source": "open-sans",
+			"license": "Apache-2.0",
+			"faces": [
+				{
+					"file": "open-sans/OpenSans-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSans-Bold",
+					"version": "1.100",
+					"size": 224592,
+					"sha256": "5894a3649b213cf5b2d673b6e7a871815fd1d120fa68a463592f27db14eae323"
+				},
+				{
+					"file": "open-sans/OpenSans-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "OpenSans-BoldItalic",
+					"version": "1.100",
+					"size": 213292,
+					"sha256": "3ca680f2444cc9e50447d057c006464566e92f2e77b0b6e26491e5bd757ed4e7"
+				},
+				{
+					"file": "open-sans/OpenSans-CondLight.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "OpenSans-CondensedLight",
+					"names": [
+						"Open Sans Condensed Light"
+					],
+					"version": "1.100",
+					"size": 221108,
+					"sha256": "d406b798f7c073d64e0b143accc363f5dbc9f5c735b3c8c1dd7d00500b81906a"
+				},
+				{
+					"file": "open-sans/OpenSans-CondLightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 75,
+					"postscript": "OpenSans-CondensedLightItalic",
+					"names": [
+						"Open Sans Condensed Light"
+					],
+					"version": "1.100",
+					"size": 210804,
+					"sha256": "78192c6fac88767e8ea1d2b8971af5e9af617f6375bf50b39ead92841f90337c"
+				},
+				{
+					"file": "open-sans/OpenSans-ExtraBold.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSans-Extrabold",
+					"names": [
+						"Open Sans Extrabold"
+					],
+					"version": "1.100",
+					"size": 222584,
+					"sha256": "0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8"
+				},
+				{
+					"file": "open-sans/OpenSans-ExtraBoldItalic.ttf",
+					"index": 0,
+					"weight": 800,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "OpenSans-ExtraboldItalic",
+					"names": [
+						"Open Sans Extrabold"
+					],
+					"version": "1.100",
+					"size": 213420,
+					"sha256": "0eeca981116621a96a484ecc58fbfcdc78fda0065fd21fd13707b63bf8a9912c"
+				},
+				{
+					"file": "open-sans/OpenSans-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "OpenSans-Italic",
+					"version": "1.100",
+					"size": 212896,
+					"sha256": "a54dc8488f8193bf30c3820cf6f261f911f9d328d699e1a1b8042641554cec70"
+				},
+				{
+					"file": "open-sans/OpenSans-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSans-Light",
+					"names": [
+						"Open Sans Light"
+					],
+					"version": "1.100",
+					"size": 222412,
+					"sha256": "cf5f5184c1441a1660aa52526328e9d5c2793e77b6d8d3a3ad654bdb07ab8424"
+				},
+				{
+					"file": "open-sans/OpenSans-LightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "OpenSansLight-Italic",
+					"names": [
+						"Open Sans Light"
+					],
+					"version": "1.100",
+					"size": 213128,
+					"sha256": "4482d18b30c4534b5481d594b7c0bc7a9913a7c4c261985e452010a89ab755fc"
+				},
+				{
+					"file": "open-sans/OpenSans-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSans",
+					"version": "1.100",
+					"size": 217360,
+					"sha256": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee"
+				},
+				{
+					"file": "open-sans/OpenSans-Semibold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSans-Semibold",
+					"names": [
+						"Open Sans Semibold"
+					],
+					"version": "1.100",
+					"size": 221328,
+					"sha256": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2"
+				},
+				{
+					"file": "open-sans/OpenSans-SemiboldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "OpenSans-SemiboldItalic",
+					"names": [
+						"Open Sans Semibold"
+					],
+					"version": "1.100",
+					"size": 212820,
+					"sha256": "30536248e59274548d51245662f9deec7fb52946faba33aade28c41473bdd39b"
+				}
+			]
+		},
+		"Open Sans Condensed": {
+			"source": "open-sans",
+			"license": "Apache-2.0",
+			"faces": [
+				{
+					"file": "open-sans/OpenSans-CondBold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 75,
+					"postscript": "OpenSans-CondensedBold",
+					"version": "1.110",
+					"size": 264372,
+					"sha256": "a859a438018739aee16c306586d91a453c208ee500c827d9e9aa063155c8a6e8"
+				}
+			]
+		},
+		"OpenSymbol": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/opens___.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "OpenSymbol",
+					"version": "102.120",
+					"size": 207992,
+					"sha256": "f543e6e2d7275557a839a164941c0a86e5f2c3f2a0042bfc434c88c6dde9e140"
+				}
+			]
+		},
+		"P052": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/P052-Bold.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "P052-Bold",
+					"version": "1.000",
+					"size": 110980,
+					"sha256": "ba6503baaf0f9e4e40a69cc4c0e57049fbde313fe183aba8fe823208337a94af"
+				},
+				{
+					"file": "urw-base35/P052-BoldItalic.otf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "P052-BoldItalic",
+					"version": "1.000",
+					"size": 110928,
+					"sha256": "63e15828175e55559ae09c9bdcd09fc0354537657d43109edb6e2a5509f8299f"
+				},
+				{
+					"file": "urw-base35/P052-Italic.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "P052-Italic",
+					"version": "1.000",
+					"size": 109824,
+					"sha256": "1feac6055211cf5c6c812c026e398195070f174064cc4d390f0db01647443b0e"
+				},
+				{
+					"file": "urw-base35/P052-Roman.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "P052-Roman",
+					"version": "1.000",
+					"size": 110236,
+					"sha256": "f054a7389d8d0e9f4c5f7b4c21feb7e2b14bec8004a1e92778a78d149524eea9"
+				}
+			]
+		},
+		"Reem Kufi": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/ReemKufi.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "ReemKufi",
+					"version": "2.000",
+					"size": 127152,
+					"sha256": "33ead1986cd48c138c4d906c9e5a6341877268461f97623409a2014de1cd4aa4"
+				}
+			]
+		},
+		"Roboto": {
+			"source": "roboto",
+			"license": "Apache-2.0",
+			"faces": [
+				{
+					"file": "roboto/Roboto-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Black",
+					"names": [
+						"Roboto Black"
+					],
+					"version": "2.138",
+					"size": 306428,
+					"sha256": "bbd81322180b38dee7c61668970af6159f7fd180eac6bf615f3d1e06f878d3f0"
+				},
+				{
+					"file": "roboto/Roboto-BlackItalic.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-BlackItalic",
+					"names": [
+						"Roboto Black"
+					],
+					"version": "2.138",
+					"size": 330448,
+					"sha256": "923a413d6185c47543a9d6eaf517c6fb168bc745f90157d3d6092dfde3eef338"
+				},
+				{
+					"file": "roboto/Roboto-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Bold",
+					"version": "2.138",
+					"size": 306940,
+					"sha256": "36f3709dea3e3ce3c6aedc058079e55980825f898f1e901d091c73c40de8bab1"
+				},
+				{
+					"file": "roboto/Roboto-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-BoldItalic",
+					"version": "2.138",
+					"size": 332160,
+					"sha256": "63d368b094a9bde61447b410b4261b30569eef1bf2094a52de9828121ba7baf7"
+				},
+				{
+					"file": "roboto/Roboto-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-Italic",
+					"version": "2.138",
+					"size": 328640,
+					"sha256": "5cd9337020d0b1593bae42dcca5cfc0fb86f5806ef469d66d09eae1e56ce346b"
+				},
+				{
+					"file": "roboto/Roboto-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Light",
+					"names": [
+						"Roboto Light"
+					],
+					"version": "2.138",
+					"size": 307192,
+					"sha256": "e5c6b2b3cad15fd7dd820970eb859635d75bb2155b1a70f78a0668f8ba6d6eef"
+				},
+				{
+					"file": "roboto/Roboto-LightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-LightItalic",
+					"names": [
+						"Roboto Light"
+					],
+					"version": "2.138",
+					"size": 332172,
+					"sha256": "a9d2a1c8bbd8b4fea43d2d4027e8d71c39d821831cff4cde97a8e0a723e310bf"
+				},
+				{
+					"file": "roboto/Roboto-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Medium",
+					"names": [
+						"Roboto Medium"
+					],
+					"version": "2.138",
+					"size": 306536,
+					"sha256": "7984aafeaf437899ce89b251d2875fc5048cb7d290152eac070239cca7ff726c"
+				},
+				{
+					"file": "roboto/Roboto-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-MediumItalic",
+					"names": [
+						"Roboto Medium"
+					],
+					"version": "2.138",
+					"size": 330796,
+					"sha256": "48eefc3c8e548f21df2e9b18e06e40834a203e2ff09deed0a09a2c83536c0582"
+				},
+				{
+					"file": "roboto/Roboto-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Regular",
+					"version": "2.138",
+					"size": 305608,
+					"sha256": "797e35f7f5d6020a5c6ea13b42ecd668bcfb3bbc4baa0e74773527e5b6cb3174"
+				},
+				{
+					"file": "roboto/Roboto-Thin.ttf",
+					"index": 0,
+					"weight": 250,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Roboto-Thin",
+					"names": [
+						"Roboto Thin"
+					],
+					"version": "2.138",
+					"size": 307664,
+					"sha256": "52cab88c2fe93c21152b483763745976861be2e3cc093554155f8a3b24de5b97"
+				},
+				{
+					"file": "roboto/Roboto-ThinItalic.ttf",
+					"index": 0,
+					"weight": 250,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Roboto-ThinItalic",
+					"names": [
+						"Roboto Thin"
+					],
+					"version": "2.138",
+					"size": 329700,
+					"sha256": "07af4624ab4233724dce0cc0a8e96e59114f754d8fdea94755fcc867445de6ac"
+				}
+			]
+		},
+		"Roboto Condensed": {
+			"source": "roboto",
+			"license": "Apache-2.0",
+			"faces": [
+				{
+					"file": "roboto/RobotoCondensed-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-Bold",
+					"version": "2.138",
+					"size": 303944,
+					"sha256": "7f109b2b6d72e7563522d3c3d2c6c8b79ec5a711bfdf483b93e345eab5b5ef94"
+				},
+				{
+					"file": "roboto/RobotoCondensed-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-BoldItalic",
+					"version": "2.138",
+					"size": 330504,
+					"sha256": "6dcbc5c98d5d61038a7cb5f4e7d53d628ec4e29dd4a37239018d8c377ed1daa3"
+				},
+				{
+					"file": "roboto/RobotoCondensed-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-Italic",
+					"version": "2.138",
+					"size": 329372,
+					"sha256": "718ec69846837362c43937caf7fe1a72a5392ee60454ee54981050ee389ed43b"
+				},
+				{
+					"file": "roboto/RobotoCondensed-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-Light",
+					"names": [
+						"Roboto Condensed Light"
+					],
+					"version": "2.138",
+					"size": 302300,
+					"sha256": "54ac590712c9e832c0980b9c647520c93052d24f2d610b6bafde3a08ed93ace6"
+				},
+				{
+					"file": "roboto/RobotoCondensed-LightItalic.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-LightItalic",
+					"names": [
+						"Roboto Condensed Light"
+					],
+					"version": "2.138",
+					"size": 332504,
+					"sha256": "dcb71d1f714be7850c359334ecfa0d3342809b9418e10adaa80987d6ed15144c"
+				},
+				{
+					"file": "roboto/RobotoCondensed-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-Medium",
+					"names": [
+						"Roboto Condensed Medium"
+					],
+					"version": "2.138",
+					"size": 303604,
+					"sha256": "660d652c17a99d0b4a3f9b7072701bfb4421bb0bce29b2baf096a193d5564bde"
+				},
+				{
+					"file": "roboto/RobotoCondensed-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-MediumItalic",
+					"names": [
+						"Roboto Condensed Medium"
+					],
+					"version": "2.138",
+					"size": 330348,
+					"sha256": "a000e42780bb486ecb7bc842ee699257d7399997886f9b7d7884d39106ccfd6f"
+				},
+				{
+					"file": "roboto/RobotoCondensed-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "RobotoCondensed-Regular",
+					"version": "2.138",
+					"size": 300664,
+					"sha256": "936069d5e46da383bff37b629a73e0bfb8b8ac7bc54cfb927fb700f6a890e9aa"
+				}
+			]
+		},
+		"Rubik": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Rubik-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Rubik-Bold",
+					"version": "1.100",
+					"size": 140396,
+					"sha256": "b1c36dfcbc5fe5011c552c76725c84d989a71d56440e8bfbfa0cb68b593dbad6"
+				},
+				{
+					"file": "libreoffice/Rubik-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Rubik-BoldItalic",
+					"version": "1.100",
+					"size": 146128,
+					"sha256": "38638b7aef713b932ad19976f614d5ae14658269c4c9d879b409022675525fbf"
+				},
+				{
+					"file": "libreoffice/Rubik-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Rubik-Italic",
+					"version": "1.100",
+					"size": 143392,
+					"sha256": "be159c7ef033367c65fb31d4a8461edfbdb23665e37a0bc75d6adccc0b7444dc"
+				},
+				{
+					"file": "libreoffice/Rubik-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Rubik-Regular",
+					"version": "1.100",
+					"size": 136624,
+					"sha256": "bd1490f4314d27ca1ac5d8869fdda068852edd623318c9bee13e812b793b301b"
+				}
+			]
+		},
+		"Scheherazade": {
+			"source": "libreoffice",
+			"license": "OFL-1.1 (Liberation, Carlito, Noto, Amiri, Gentium, Rubik, …), Bitstream Vera (DejaVu), Apache-2.0 (Caladea), GPL-2.0 with font exception (Culmus), LGPL-3.0 (OpenSymbol)",
+			"faces": [
+				{
+					"file": "libreoffice/Scheherazade-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Scheherazade-Bold",
+					"version": "2.100",
+					"size": 547772,
+					"sha256": "62dde529b296df074efbf75b40a986e8ff82e997b98cec9ad7ab6795bb17a622"
+				},
+				{
+					"file": "libreoffice/Scheherazade-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Scheherazade-Regular",
+					"version": "2.100",
+					"size": 500396,
+					"sha256": "034c3ed203ccf91e20a75181350759cc5878e0e369bb0e2e83acee15a829184f"
+				}
+			]
+		},
+		"Selawik": {
+			"source": "selawik",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "selawik/selawk.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Selawik-Regular",
+					"version": "1.010",
+					"size": 44224,
+					"sha256": "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c"
+				},
+				{
+					"file": "selawik/selawkb.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Selawik-Bold",
+					"version": "1.010",
+					"size": 44068,
+					"sha256": "f0db5e174a90e0956ad7d2844bdca1d5e6da92ec65b2c04e57ba9b180668c904"
+				},
+				{
+					"file": "selawik/selawkl.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Selawik-Light",
+					"names": [
+						"Selawik Light"
+					],
+					"version": "1.010",
+					"size": 44232,
+					"sha256": "8e19d073091a1e869b5b0d48b925e605c0a4c6ece7df7b22a364fb065314c4c5"
+				},
+				{
+					"file": "selawik/selawksb.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Selawik-Semibold",
+					"names": [
+						"Selawik Semibold"
+					],
+					"version": "1.010",
+					"size": 44192,
+					"sha256": "0a9e9d0549a10f24bef9b3a29e06fe6e0b5c21e7a784c503b048a307841a7783"
+				},
+				{
+					"file": "selawik/selawksl.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Selawik-Semilight",
+					"names": [
+						"Selawik Semilight"
+					],
+					"version": "1.010",
+					"size": 44260,
+					"sha256": "8620960344f12093482cded984a1aafa5a57d24cbf7e9299da125ccf0e9d4102"
+				}
+			]
+		},
+		"Source Code Pro": {
+			"source": "source-code-pro",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "source-code-pro/SourceCodePro-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Black",
+					"names": [
+						"Source Code Pro Black"
+					],
+					"version": "2.042",
+					"size": 207424,
+					"sha256": "37a4fd8a65b8d27580676cf956e8af3a2a6204dbc76dec4318ad0fed660bc89d"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-BlackIt.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-BlackIt",
+					"names": [
+						"Source Code Pro Black"
+					],
+					"version": "1.062",
+					"size": 170304,
+					"sha256": "8b60e510e39f085e202447106cfd994394b5b76c55541ca6554c42e44b58918d"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Bold",
+					"version": "2.042",
+					"size": 206804,
+					"sha256": "b2095e0d657e6d28dc32444a9dacabab0c9241d0bf39d96371756cc9bdbc3a5f"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-BoldIt.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-BoldIt",
+					"version": "1.062",
+					"size": 169140,
+					"sha256": "1b49d9304012bf8db9e5dd4104183d5c122c445d0570a2259125f71977595b90"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-ExtraLight.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-ExtraLight",
+					"names": [
+						"Source Code Pro ExtraLight"
+					],
+					"version": "2.042",
+					"size": 198692,
+					"sha256": "8f4deb0901f375797fe51c2351abf2059e4ebbab2ec0ac390d040c3e802ddec6"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-ExtraLightIt.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-ExtraLightIt",
+					"names": [
+						"Source Code Pro ExtraLight"
+					],
+					"version": "1.062",
+					"size": 164360,
+					"sha256": "201b24b465e7882ff93365ce731c6129cbda11fed265d1114510efee30dedaab"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-It.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-It",
+					"version": "1.062",
+					"size": 166548,
+					"sha256": "9c9e0f4d016210a3c5bdfba5262637c5b26ddff4ccc382ebbc781de5961d0042"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Light",
+					"names": [
+						"Source Code Pro Light"
+					],
+					"version": "2.042",
+					"size": 199136,
+					"sha256": "e9bb1870b0765b2cf06f797039d3dba4a78bb90360b20840bfc6a0c024d8f756"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-LightIt.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-LightIt",
+					"names": [
+						"Source Code Pro Light"
+					],
+					"version": "1.062",
+					"size": 164996,
+					"sha256": "784e689ed03d1738f65dd4537c41ba25ac336f9f34a86bf298e24a44260c20aa"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Medium",
+					"names": [
+						"Source Code Pro Medium"
+					],
+					"version": "2.042",
+					"size": 205728,
+					"sha256": "f9dbc746f60c83f5cb1503b19f90729d8195cab6bb67f2b861d4eb257ed86536"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-MediumIt.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-MediumIt",
+					"names": [
+						"Source Code Pro Medium"
+					],
+					"version": "1.062",
+					"size": 167316,
+					"sha256": "d34387901d96871f3521cbe69fe95e65396bed83eeb579de9abac510a683253d"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Regular",
+					"version": "2.042",
+					"size": 210312,
+					"sha256": "74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-Semibold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceCodePro-Semibold",
+					"names": [
+						"Source Code Pro Semibold"
+					],
+					"version": "2.042",
+					"size": 206536,
+					"sha256": "014a0fdf42504ee1faf719a96eab5f9ffdade793f1d5c5729ad4606f2aedc765"
+				},
+				{
+					"file": "source-code-pro/SourceCodePro-SemiboldIt.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceCodePro-SemiboldIt",
+					"names": [
+						"Source Code Pro Semibold"
+					],
+					"version": "1.062",
+					"size": 169484,
+					"sha256": "600253b4aae951db5b90882a866718d99dfb0e40ef3db5b5d2d8433a412ebc85"
+				}
+			]
+		},
+		"Source Sans 3": {
+			"source": "source-sans",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "source-sans/SourceSans3-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Black",
+					"names": [
+						"Source Sans 3 Black"
+					],
+					"version": "3.052",
+					"size": 422244,
+					"sha256": "ac3a8e48c6076b8dd800bdd6e69f20321ee039fa81aeca57ca630afd6d514d07"
+				},
+				{
+					"file": "source-sans/SourceSans3-BlackIt.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-BlackIt",
+					"names": [
+						"Source Sans 3 Black"
+					],
+					"version": "3.052",
+					"size": 318288,
+					"sha256": "ab2a57c339ff7beea3456c8857301cd121448aa9302151dae40a37ec435fc55e"
+				},
+				{
+					"file": "source-sans/SourceSans3-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Bold",
+					"version": "3.052",
+					"size": 428176,
+					"sha256": "9214b9d95e4231c609802815c2646c98174e2102d0d37f88978a7f8e71006e6a"
+				},
+				{
+					"file": "source-sans/SourceSans3-BoldIt.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-BoldIt",
+					"version": "3.052",
+					"size": 318700,
+					"sha256": "7978291fc1bf314db887e0366853b33c5cf2e964c7b95cfb9ce403a6ec46a842"
+				},
+				{
+					"file": "source-sans/SourceSans3-ExtraLight.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-ExtraLight",
+					"names": [
+						"Source Sans 3 ExtraLight"
+					],
+					"version": "3.052",
+					"size": 409912,
+					"sha256": "a6f1bda5ddc9125b7e6b882528e898d42e0573dd17c4b9ebd1449990246aa44e"
+				},
+				{
+					"file": "source-sans/SourceSans3-ExtraLightIt.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-ExtraLightIt",
+					"names": [
+						"Source Sans 3 ExtraLight"
+					],
+					"version": "3.052",
+					"size": 307604,
+					"sha256": "103ad6ff4c8ed1480bf52d2612693f8ffa083ed51f0c11032a2e3cb327f9693a"
+				},
+				{
+					"file": "source-sans/SourceSans3-It.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-It",
+					"version": "3.052",
+					"size": 315812,
+					"sha256": "192afd78f0f54a3c69eaf02d43f4d9a821e9d6110e41d3d25d61a7385cd580e4"
+				},
+				{
+					"file": "source-sans/SourceSans3-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Light",
+					"names": [
+						"Source Sans 3 Light"
+					],
+					"version": "3.052",
+					"size": 414692,
+					"sha256": "fcc10d83a12844e7dc699b1bb85f65f0d1bb0179de216feb5d28f806500f7cef"
+				},
+				{
+					"file": "source-sans/SourceSans3-LightIt.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-LightIt",
+					"names": [
+						"Source Sans 3 Light"
+					],
+					"version": "3.052",
+					"size": 310156,
+					"sha256": "d80928830815a06f805760ff386f0919ab077816b360ca17f146394716e2eca0"
+				},
+				{
+					"file": "source-sans/SourceSans3-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Medium",
+					"names": [
+						"Source Sans 3 Medium"
+					],
+					"version": "3.052",
+					"size": 424748,
+					"sha256": "a7af35c1cab5dd0b29d742f86f2edfdf83fa7ec213643e765c5c51a2dc24edbc"
+				},
+				{
+					"file": "source-sans/SourceSans3-MediumIt.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-MediumIt",
+					"names": [
+						"Source Sans 3 Medium"
+					],
+					"version": "3.052",
+					"size": 318204,
+					"sha256": "abb47f35400c01bc23406bea4ba3319f4aafc02c19703efe98efedb799719753"
+				},
+				{
+					"file": "source-sans/SourceSans3-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Regular",
+					"version": "3.052",
+					"size": 431196,
+					"sha256": "4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f"
+				},
+				{
+					"file": "source-sans/SourceSans3-Semibold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSans3-Semibold",
+					"names": [
+						"Source Sans 3 Semibold"
+					],
+					"version": "3.052",
+					"size": 425904,
+					"sha256": "a3f4f8dcf343a8f24dc61951de93f3ba1558b15cd250ba24af8a40e957081b7d"
+				},
+				{
+					"file": "source-sans/SourceSans3-SemiboldIt.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSans3-SemiboldIt",
+					"names": [
+						"Source Sans 3 Semibold"
+					],
+					"version": "3.052",
+					"size": 319172,
+					"sha256": "8221d5e4bd3cf249e8023a5f8fad024d37c2def0f3d3aa7fd1f5830afda51f34"
+				}
+			]
+		},
+		"Source Serif 4": {
+			"source": "source-serif",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "source-serif/SourceSerif4-Black.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-Black",
+					"names": [
+						"Source Serif 4 Black"
+					],
+					"version": "4.005",
+					"size": 267008,
+					"sha256": "9e99d6a487c6f4fab39c119b763d41cb2d849284521ce91620cb6286b58f97e6"
+				},
+				{
+					"file": "source-serif/SourceSerif4-BlackIt.ttf",
+					"index": 0,
+					"weight": 900,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-BlackIt",
+					"names": [
+						"Source Serif 4 Black"
+					],
+					"version": "4.005",
+					"size": 189860,
+					"sha256": "2511c7ec916d3ee9d9cd3266b64fcd0cca4fe7da9aa78b159276e778c3a500a5"
+				},
+				{
+					"file": "source-serif/SourceSerif4-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-Bold",
+					"version": "4.005",
+					"size": 271568,
+					"sha256": "7cf4f4e1ad74f45058d5bc61716b82560442fbdcd9d3654d2dea96bf6c683d86"
+				},
+				{
+					"file": "source-serif/SourceSerif4-BoldIt.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-BoldIt",
+					"version": "4.005",
+					"size": 191832,
+					"sha256": "7b215b37f8873f5579f3f8d2ded3ca7c588e2f435cd996605ebfc5befe2cd5eb"
+				},
+				{
+					"file": "source-serif/SourceSerif4-ExtraLight.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-ExtraLight",
+					"names": [
+						"Source Serif 4 ExtraLight"
+					],
+					"version": "4.005",
+					"size": 262552,
+					"sha256": "c5f076816eadc1165296be461e883c20c15df410d0e2e934ccdc04fff44c1300"
+				},
+				{
+					"file": "source-serif/SourceSerif4-ExtraLightIt.ttf",
+					"index": 0,
+					"weight": 200,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-ExtraLightIt",
+					"names": [
+						"Source Serif 4 ExtraLight"
+					],
+					"version": "4.005",
+					"size": 186104,
+					"sha256": "415944388bc4bd73f70797f82b5f8ea19f2cb54b673015e6dc5423c2e3b567d5"
+				},
+				{
+					"file": "source-serif/SourceSerif4-It.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-It",
+					"version": "4.005",
+					"size": 187808,
+					"sha256": "9d2950a8f1da66e21502c35d646a1d2148e79f9ea43fd2158cf02f5232e7f430"
+				},
+				{
+					"file": "source-serif/SourceSerif4-Light.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-Light",
+					"names": [
+						"Source Serif 4 Light"
+					],
+					"version": "4.005",
+					"size": 266492,
+					"sha256": "3051ab89b702d23474f0dccbc183b3004ff843f5c343d1ee31eca3d927fee0db"
+				},
+				{
+					"file": "source-serif/SourceSerif4-LightIt.ttf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-LightIt",
+					"names": [
+						"Source Serif 4 Light"
+					],
+					"version": "4.005",
+					"size": 190108,
+					"sha256": "f77ca75d8612072fe7bdae336a46d0727d3d729b56ffefa9700030198da892a1"
+				},
+				{
+					"file": "source-serif/SourceSerif4-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-Regular",
+					"version": "4.005",
+					"size": 261868,
+					"sha256": "e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b"
+				},
+				{
+					"file": "source-serif/SourceSerif4-Semibold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "SourceSerif4-Semibold",
+					"names": [
+						"Source Serif 4 Semibold"
+					],
+					"version": "4.005",
+					"size": 272088,
+					"sha256": "36db62940cb5728b12b1802476dc7fcf4c6c519a7bdd476ba23a4e555fc4655f"
+				},
+				{
+					"file": "source-serif/SourceSerif4-SemiboldIt.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "SourceSerif4-SemiboldIt",
+					"names": [
+						"Source Serif 4 Semibold"
+					],
+					"version": "4.005",
+					"size": 192392,
+					"sha256": "d6a0a4317102a255a55850640332ba3acc7c872606a555516b4ecdb66f3c9899"
+				}
+			]
+		},
+		"Standard Symbols PS": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/StandardSymbolsPS.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "StandardSymbolsPS",
+					"version": "2.000",
+					"size": 21176,
+					"sha256": "df570efda2df425dbfc004e4e5f77c55ca1b47f8ff28ad60dfad0fccf422b0bd"
+				}
+			]
+		},
+		"STIX Two Math": {
+			"source": "stix",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "stix/STIXTwoMath-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "STIXTwoMath-Regular",
+					"version": "2.130",
+					"size": 1518116,
+					"sha256": "49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b"
+				}
+			]
+		},
+		"STIX Two Text": {
+			"source": "stix",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "stix/STIXTwoText-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "STIXTwoText-Bold",
+					"version": "2.130",
+					"size": 395644,
+					"sha256": "89adbb9907c40465e061f084598dbebd5a802e30c6e2d38612205b9c87281cae"
+				},
+				{
+					"file": "stix/STIXTwoText-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "STIXTwoText-BoldItalic",
+					"version": "2.130",
+					"size": 420164,
+					"sha256": "f11eced04bcd8919ad92ccc0251878be9a46fa45fa76c514e3abfbf605a3160f"
+				},
+				{
+					"file": "stix/STIXTwoText-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "STIXTwoText-Italic",
+					"version": "2.130",
+					"size": 424488,
+					"sha256": "5a0ed1c0c1d3d4f83f2d00bcd4a0a991a7b0755beacee0a57b26762327a84c22"
+				},
+				{
+					"file": "stix/STIXTwoText-Medium.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "STIXTwoText-Medium",
+					"names": [
+						"STIX Two Text Medium"
+					],
+					"version": "2.130",
+					"size": 397140,
+					"sha256": "b4e1e8e889ce42836b5d20dd75981b0f531cf43d93be3cd41ec5eb1b79584d04"
+				},
+				{
+					"file": "stix/STIXTwoText-MediumItalic.ttf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "STIXTwoText-MediumItalic",
+					"names": [
+						"STIX Two Text Medium"
+					],
+					"version": "2.130",
+					"size": 427048,
+					"sha256": "c25aec1b2b25dce4bb13dd1047384a736100786d4f89ad1a70644b5284aae537"
+				},
+				{
+					"file": "stix/STIXTwoText-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "STIXTwoText-Regular",
+					"version": "2.130",
+					"size": 395068,
+					"sha256": "0566a1be411c0b2463fad8563b33f1c299442b8882c7fce9ef95e079f43233da"
+				},
+				{
+					"file": "stix/STIXTwoText-SemiBold.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "STIXTwoText-SemiBold",
+					"names": [
+						"STIX Two Text SemiBold"
+					],
+					"version": "2.130",
+					"size": 392232,
+					"sha256": "242c7cfb1e8ffb0b52e85faf18e9b18bacc45ce8d4046dc47215b2cf06ac77e0"
+				},
+				{
+					"file": "stix/STIXTwoText-SemiBoldItalic.ttf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "STIXTwoText-SemiBoldItalic",
+					"names": [
+						"STIX Two Text SemiBold"
+					],
+					"version": "2.130",
+					"size": 422328,
+					"sha256": "0aaa247dda367d751c8a5609b28bb5eb2a0f26833c3ee72a455fdc25989dffae"
+				}
+			]
+		},
+		"Tahoma": {
+			"source": "wine-tahoma",
+			"license": "LGPL-2.1-or-later",
+			"faces": [
+				{
+					"file": "wine-tahoma/tahoma.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "WineTahoma",
+					"version": "0.001",
+					"size": 144036,
+					"sha256": "f1e0bfc7e7102145f2416fdc19e375fe61d0038910dcf4e8c07750aaaeb8e801"
+				},
+				{
+					"file": "wine-tahoma/tahomabd.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "WineTahomaBold",
+					"version": "0.001",
+					"size": 139012,
+					"sha256": "287d63199b931de89a76ea80551df50f74dba9a9a800034f4eb584887684d272"
+				}
+			]
+		},
+		"Tinos": {
+			"source": "croscore",
+			"license": "OFL-1.1",
+			"faces": [
+				{
+					"file": "croscore/Tinos-Bold.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Tinos-Bold",
+					"version": "1.330",
+					"size": 570480,
+					"sha256": "971d6af5fcb3a0c05535a92a635fb63a86ea5eb935639c9b864be33f3bfaba80"
+				},
+				{
+					"file": "croscore/Tinos-BoldItalic.ttf",
+					"index": 0,
+					"weight": 700,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Tinos-BoldItalic",
+					"version": "1.330",
+					"size": 552500,
+					"sha256": "0cd67b90617a03a69a815e758d0649d00f2be48a0cb570615e94e8e5a13aae2e"
+				},
+				{
+					"file": "croscore/Tinos-Italic.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Tinos-Italic",
+					"version": "1.330",
+					"size": 539624,
+					"sha256": "0f949a3fa0e23cd0ca94a0c4784bd8f9efb99c20070b9f73b5fd592b49c092ad"
+				},
+				{
+					"file": "croscore/Tinos-Regular.ttf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "Tinos",
+					"version": "1.330",
+					"size": 535480,
+					"sha256": "cf264a22292950ca1679b2ade07e9e6ecb26c649ab70975d0e113f979efa827a"
+				}
+			]
+		},
+		"URW Bookman": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/URWBookman-Demi.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "URWBookman-Demi",
+					"version": "1.000",
+					"size": 97208,
+					"sha256": "ab8b2fe57cbea9783c6179188dc013c76cfc5717c22cf59bbf3016ef2d7d93ee"
+				},
+				{
+					"file": "urw-base35/URWBookman-DemiItalic.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "URWBookman-DemiItalic",
+					"version": "1.000",
+					"size": 101584,
+					"sha256": "4d9dbaae8178ffa2f5d557245d09dc968eeac9eed7e453cc2db4cc6a9aacb44d"
+				},
+				{
+					"file": "urw-base35/URWBookman-Light.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "URWBookman-Light",
+					"version": "1.000",
+					"size": 98396,
+					"sha256": "7b1bc8e6a16cef53785ce03d4848f8971f3ba38cd9e266e4786a50e08bd9235b"
+				},
+				{
+					"file": "urw-base35/URWBookman-LightItalic.otf",
+					"index": 0,
+					"weight": 300,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "URWBookman-LightItalic",
+					"version": "1.000",
+					"size": 102764,
+					"sha256": "ed722e6c2996b08e8516d27a7c017972cfabf5d1736b496b6526da78fd17691a"
+				}
+			]
+		},
+		"URW Gothic": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/URWGothic-Book.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "URWGothic-Book",
+					"version": "1.000",
+					"size": 82968,
+					"sha256": "04318316cee29950805110c9c8949eea189ef5575132881f4d4d7e03e5299903"
+				},
+				{
+					"file": "urw-base35/URWGothic-BookOblique.otf",
+					"index": 0,
+					"weight": 400,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "URWGothic-BookOblique",
+					"version": "1.000",
+					"size": 85336,
+					"sha256": "ec4e947734950fd344918e560bc8ad0c5d8b17d0ab4853988824f13b9f77e53f"
+				},
+				{
+					"file": "urw-base35/URWGothic-Demi.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "normal",
+					"stretch": 100,
+					"postscript": "URWGothic-Demi",
+					"version": "1.000",
+					"size": 83580,
+					"sha256": "5b009410cf5231dcb1e45b155c1afedcfc63d82042fd8c414d0dd7705c9fbbae"
+				},
+				{
+					"file": "urw-base35/URWGothic-DemiOblique.otf",
+					"index": 0,
+					"weight": 600,
+					"style": "oblique",
+					"stretch": 100,
+					"postscript": "URWGothic-DemiOblique",
+					"version": "1.000",
+					"size": 86232,
+					"sha256": "d57abaa6d40718cfbf735ad50080d0b095e7194e451992e02786a7c0113db35c"
+				}
+			]
+		},
+		"Z003": {
+			"source": "urw-base35",
+			"license": "AGPL-3.0 with font exception",
+			"faces": [
+				{
+					"file": "urw-base35/Z003-MediumItalic.otf",
+					"index": 0,
+					"weight": 500,
+					"style": "italic",
+					"stretch": 100,
+					"postscript": "Z003-MediumItalic",
+					"version": "1.000",
+					"size": 114052,
+					"sha256": "a04947e59fc9339ea3c4b34c31fd46764f22af7512afc2c074ce190e79ed7a09"
+				}
+			]
+		}
+	},
+	"aliases": {
+		"Calibri": {
+			"family": "Carlito",
+			"kind": "metric"
+		},
+		"Cambria": {
+			"family": "Caladea",
+			"kind": "metric"
+		},
+		"Arial": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Helvetica": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Helvetica Neue": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Arial Unicode MS": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"ArialMT": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Albany": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Albany AMT": {
+			"family": "Liberation Sans",
+			"kind": "metric"
+		},
+		"Arial Narrow": {
+			"family": "Liberation Sans Narrow",
+			"kind": "metric"
+		},
+		"Helvetica Narrow": {
+			"family": "Liberation Sans Narrow",
+			"kind": "metric"
+		},
+		"Times New Roman": {
+			"family": "Liberation Serif",
+			"kind": "metric"
+		},
+		"Times": {
+			"family": "Liberation Serif",
+			"kind": "metric"
+		},
+		"TimesNewRomanPSMT": {
+			"family": "Liberation Serif",
+			"kind": "metric"
+		},
+		"Thorndale": {
+			"family": "Liberation Serif",
+			"kind": "metric"
+		},
+		"Thorndale AMT": {
+			"family": "Liberation Serif",
+			"kind": "metric"
+		},
+		"Courier New": {
+			"family": "Liberation Mono",
+			"kind": "metric"
+		},
+		"Courier": {
+			"family": "Liberation Mono",
+			"kind": "metric"
+		},
+		"Cumberland": {
+			"family": "Liberation Mono",
+			"kind": "metric"
+		},
+		"Cumberland AMT": {
+			"family": "Liberation Mono",
+			"kind": "metric"
+		},
+		"Georgia": {
+			"family": "Gelasio",
+			"kind": "metric"
+		},
+		"Segoe UI": {
+			"family": "Selawik",
+			"kind": "metric"
+		},
+		"Segoe UI Light": {
+			"family": "Selawik",
+			"weight": 300,
+			"kind": "metric"
+		},
+		"Segoe UI Semilight": {
+			"family": "Selawik",
+			"weight": 300,
+			"kind": "metric"
+		},
+		"Segoe UI Semibold": {
+			"family": "Selawik",
+			"weight": 600,
+			"kind": "metric"
+		},
+		"Comic Sans MS": {
+			"family": "Comic Relief",
+			"kind": "metric"
+		},
+		"Century Gothic": {
+			"family": "URW Gothic",
+			"kind": "metric"
+		},
+		"ITC Avant Garde Gothic": {
+			"family": "URW Gothic",
+			"kind": "metric"
+		},
+		"AvantGarde": {
+			"family": "URW Gothic",
+			"kind": "metric"
+		},
+		"Book Antiqua": {
+			"family": "P052",
+			"kind": "metric"
+		},
+		"Palatino Linotype": {
+			"family": "P052",
+			"kind": "metric"
+		},
+		"Palatino": {
+			"family": "P052",
+			"kind": "metric"
+		},
+		"Bookman Old Style": {
+			"family": "URW Bookman",
+			"kind": "metric"
+		},
+		"ITC Bookman": {
+			"family": "URW Bookman",
+			"kind": "metric"
+		},
+		"Century Schoolbook": {
+			"family": "C059",
+			"kind": "metric"
+		},
+		"New Century Schoolbook": {
+			"family": "C059",
+			"kind": "metric"
+		},
+		"Monotype Corsiva": {
+			"family": "Z003",
+			"kind": "metric"
+		},
+		"ITC Zapf Chancery": {
+			"family": "Z003",
+			"kind": "metric"
+		},
+		"ITC Zapf Dingbats": {
+			"family": "D050000L",
+			"kind": "metric"
+		},
+		"Zapf Dingbats": {
+			"family": "D050000L",
+			"kind": "metric"
+		},
+		"Agency FB": {
+			"family": "Agdasima",
+			"kind": "metric"
+		},
+		"Baskerville Old Face": {
+			"family": "Bacasime Antique",
+			"kind": "metric"
+		},
+		"Berlin Sans FB": {
+			"family": "Belanosima",
+			"kind": "metric"
+		},
+		"Cooper Black": {
+			"family": "Caprasimo",
+			"kind": "metric"
+		},
+		"Lucida Grande": {
+			"family": "Lunasima",
+			"kind": "metric"
+		},
+		"Lucida Sans Unicode": {
+			"family": "Lunasima",
+			"kind": "metric"
+		},
+		"Lucida Handwriting": {
+			"family": "Lumanosimo",
+			"kind": "metric"
+		},
+		"Lucida Calligraphy": {
+			"family": "Lugrasimo",
+			"kind": "metric"
+		},
+		"MS Gothic": {
+			"family": "IPAGothic",
+			"kind": "metric"
+		},
+		"ＭＳ ゴシック": {
+			"family": "IPAGothic",
+			"kind": "metric"
+		},
+		"MS PGothic": {
+			"family": "IPAPGothic",
+			"kind": "metric"
+		},
+		"ＭＳ Ｐゴシック": {
+			"family": "IPAPGothic",
+			"kind": "metric"
+		},
+		"MS Mincho": {
+			"family": "IPAMincho",
+			"kind": "metric"
+		},
+		"ＭＳ 明朝": {
+			"family": "IPAMincho",
+			"kind": "metric"
+		},
+		"MS PMincho": {
+			"family": "IPAPMincho",
+			"kind": "metric"
+		},
+		"ＭＳ Ｐ明朝": {
+			"family": "IPAPMincho",
+			"kind": "metric"
+		},
+		"Calibri Light": {
+			"family": "Carlito",
+			"kind": "similar"
+		},
+		"Cambria Math": {
+			"family": "STIX Two Math",
+			"kind": "similar"
+		},
+		"Aptos": {
+			"family": "Open Sans",
+			"kind": "similar"
+		},
+		"Aptos Display": {
+			"family": "Open Sans",
+			"kind": "similar"
+		},
+		"Aptos Narrow": {
+			"family": "Liberation Sans Narrow",
+			"kind": "similar"
+		},
+		"Aptos Serif": {
+			"family": "Liberation Serif",
+			"kind": "similar"
+		},
+		"Aptos Mono": {
+			"family": "Source Code Pro",
+			"kind": "similar"
+		},
+		"Arial Black": {
+			"family": "Lato",
+			"weight": 900,
+			"kind": "similar"
+		},
+		"Verdana": {
+			"family": "DejaVu Sans",
+			"kind": "similar"
+		},
+		"MS Sans Serif": {
+			"family": "Tahoma",
+			"kind": "similar"
+		},
+		"Microsoft Sans Serif": {
+			"family": "Tahoma",
+			"kind": "similar"
+		},
+		"MS Shell Dlg": {
+			"family": "Tahoma",
+			"kind": "similar"
+		},
+		"MS Shell Dlg 2": {
+			"family": "Tahoma",
+			"kind": "similar"
+		},
+		"MS Serif": {
+			"family": "Liberation Serif",
+			"kind": "similar"
+		},
+		"System": {
+			"family": "Tahoma",
+			"kind": "similar"
+		},
+		"Segoe UI Black": {
+			"family": "Selawik",
+			"kind": "similar"
+		},
+		"Segoe UI Historic": {
+			"family": "Selawik",
+			"kind": "similar"
+		},
+		"Segoe UI Emoji": {
+			"family": "Noto Color Emoji",
+			"kind": "similar"
+		},
+		"Segoe UI Symbol": {
+			"family": "Noto Sans Symbols2",
+			"kind": "similar"
+		},
+		"Apple Color Emoji": {
+			"family": "Noto Color Emoji",
+			"kind": "similar"
+		},
+		"Segoe Print": {
+			"family": "Comic Relief",
+			"kind": "similar"
+		},
+		"Segoe Script": {
+			"family": "Z003",
+			"kind": "similar"
+		},
+		"Bahnschrift": {
+			"family": "Roboto",
+			"kind": "similar"
+		},
+		"Trebuchet MS": {
+			"family": "Fira Sans",
+			"kind": "similar"
+		},
+		"Candara": {
+			"family": "Carlito",
+			"kind": "similar"
+		},
+		"Corbel": {
+			"family": "Lato",
+			"kind": "similar"
+		},
+		"Constantia": {
+			"family": "Gelasio",
+			"kind": "similar"
+		},
+		"Consolas": {
+			"family": "Inconsolata",
+			"weight": 400,
+			"stretch": 113,
+			"kind": "similar"
+		},
+		"Lucida Console": {
+			"family": "DejaVu Sans Mono",
+			"kind": "similar"
+		},
+		"Lucida Sans Typewriter": {
+			"family": "DejaVu Sans Mono",
+			"kind": "similar"
+		},
+		"Cascadia Code": {
+			"family": "Source Code Pro",
+			"kind": "similar"
+		},
+		"Cascadia Mono": {
+			"family": "Source Code Pro",
+			"kind": "similar"
+		},
+		"Menlo": {
+			"family": "DejaVu Sans Mono",
+			"kind": "similar"
+		},
+		"Monaco": {
+			"family": "DejaVu Sans Mono",
+			"kind": "similar"
+		},
+		"Lucida Sans": {
+			"family": "Lunasima",
+			"kind": "similar"
+		},
+		"Lucida Bright": {
+			"family": "Gelasio",
+			"kind": "similar"
+		},
+		"Franklin Gothic Book": {
+			"family": "Libre Franklin",
+			"kind": "similar"
+		},
+		"Franklin Gothic Medium": {
+			"family": "Libre Franklin",
+			"weight": 500,
+			"kind": "similar"
+		},
+		"Franklin Gothic Demi": {
+			"family": "Libre Franklin",
+			"weight": 600,
+			"kind": "similar"
+		},
+		"Franklin Gothic Medium Cond": {
+			"family": "Liberation Sans Narrow",
+			"kind": "similar"
+		},
+		"Gill Sans": {
+			"family": "Lato",
+			"kind": "similar"
+		},
+		"Gill Sans MT": {
+			"family": "Lato",
+			"kind": "similar"
+		},
+		"Tw Cen MT": {
+			"family": "URW Gothic",
+			"kind": "similar"
+		},
+		"Futura": {
+			"family": "URW Gothic",
+			"kind": "similar"
+		},
+		"Optima": {
+			"family": "Lato",
+			"kind": "similar"
+		},
+		"Rockwell": {
+			"family": "Caladea",
+			"kind": "similar"
+		},
+		"Impact": {
+			"family": "Anton",
+			"kind": "similar"
+		},
+		"Haettenschweiler": {
+			"family": "Anton",
+			"kind": "similar"
+		},
+		"Garamond": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Adobe Garamond Pro": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Perpetua": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Goudy Old Style": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Bell MT": {
+			"family": "Gelasio",
+			"kind": "similar"
+		},
+		"Bodoni MT": {
+			"family": "Gelasio",
+			"kind": "similar"
+		},
+		"Californian FB": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Centaur": {
+			"family": "EB Garamond",
+			"kind": "similar"
+		},
+		"Century": {
+			"family": "C059",
+			"kind": "similar"
+		},
+		"Bradley Hand ITC": {
+			"family": "Comic Neue",
+			"kind": "similar"
+		},
+		"Kristen ITC": {
+			"family": "Comic Neue",
+			"kind": "similar"
+		},
+		"Ink Free": {
+			"family": "Comic Neue",
+			"kind": "similar"
+		},
+		"Myriad Pro": {
+			"family": "Source Sans 3",
+			"kind": "similar"
+		},
+		"Source Sans Pro": {
+			"family": "Source Sans 3",
+			"kind": "similar"
+		},
+		"Source Serif Pro": {
+			"family": "Source Serif 4",
+			"kind": "similar"
+		},
+		"Minion Pro": {
+			"family": "Source Serif 4",
+			"kind": "similar"
+		},
+		"Helvetica Light": {
+			"family": "Liberation Sans",
+			"kind": "similar"
+		},
+		"Liberation Sans Regular": {
+			"family": "Liberation Sans",
+			"kind": "similar"
+		},
+		"Droid Sans": {
+			"family": "Open Sans",
+			"kind": "similar"
+		},
+		"Droid Serif": {
+			"family": "Noto Serif",
+			"kind": "similar"
+		},
+		"Bitstream Vera Sans": {
+			"family": "DejaVu Sans",
+			"kind": "similar"
+		},
+		"Bitstream Vera Serif": {
+			"family": "DejaVu Serif",
+			"kind": "similar"
+		},
+		"Bitstream Vera Sans Mono": {
+			"family": "DejaVu Sans Mono",
+			"kind": "similar"
+		},
+		"Linux Libertine": {
+			"family": "Linux Libertine G",
+			"kind": "similar"
+		},
+		"Linux Libertine O": {
+			"family": "Linux Libertine G",
+			"kind": "similar"
+		},
+		"Linux Biolinum": {
+			"family": "Linux Biolinum G",
+			"kind": "similar"
+		},
+		"Latin Modern Math": {
+			"family": "STIX Two Math",
+			"kind": "similar"
+		},
+		"XITS Math": {
+			"family": "STIX Two Math",
+			"kind": "similar"
+		},
+		"Asana Math": {
+			"family": "STIX Two Math",
+			"kind": "similar"
+		},
+		"SimSun": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"宋体": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"NSimSun": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"新宋体": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"FangSong": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"仿宋": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"KaiTi": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"楷体": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"STSong": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"SimHei": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"黑体": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"Microsoft YaHei": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"微软雅黑": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"DengXian": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"等线": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"DengXian Light": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"PingFang SC": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"Source Han Sans SC": {
+			"family": "Noto Sans CJK SC",
+			"kind": "similar"
+		},
+		"Source Han Serif SC": {
+			"family": "Noto Serif CJK SC",
+			"kind": "similar"
+		},
+		"MingLiU": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"細明體": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"PMingLiU": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"新細明體": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"DFKai-SB": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"標楷體": {
+			"family": "Noto Serif CJK TC",
+			"kind": "similar"
+		},
+		"Microsoft JhengHei": {
+			"family": "Noto Sans CJK TC",
+			"kind": "similar"
+		},
+		"微軟正黑體": {
+			"family": "Noto Sans CJK TC",
+			"kind": "similar"
+		},
+		"PingFang TC": {
+			"family": "Noto Sans CJK TC",
+			"kind": "similar"
+		},
+		"Meiryo": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"メイリオ": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"Meiryo UI": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"MS UI Gothic": {
+			"family": "IPAPGothic",
+			"kind": "similar"
+		},
+		"Yu Gothic": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"游ゴシック": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"Yu Gothic UI": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"Yu Gothic Light": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"游ゴシック Light": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"Yu Mincho": {
+			"family": "Noto Serif CJK JP",
+			"kind": "similar"
+		},
+		"游明朝": {
+			"family": "Noto Serif CJK JP",
+			"kind": "similar"
+		},
+		"Hiragino Kaku Gothic Pro": {
+			"family": "Noto Sans CJK JP",
+			"kind": "similar"
+		},
+		"Hiragino Mincho Pro": {
+			"family": "Noto Serif CJK JP",
+			"kind": "similar"
+		},
+		"Malgun Gothic": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"맑은 고딕": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"Gulim": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"굴림": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"Dotum": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"돋움": {
+			"family": "Noto Sans CJK KR",
+			"kind": "similar"
+		},
+		"Batang": {
+			"family": "Noto Serif CJK KR",
+			"kind": "similar"
+		},
+		"바탕": {
+			"family": "Noto Serif CJK KR",
+			"kind": "similar"
+		},
+		"Gungsuh": {
+			"family": "Noto Serif CJK KR",
+			"kind": "similar"
+		},
+		"궁서": {
+			"family": "Noto Serif CJK KR",
+			"kind": "similar"
+		},
+		"Traditional Arabic": {
+			"family": "Amiri",
+			"kind": "similar"
+		},
+		"Simplified Arabic": {
+			"family": "Noto Naskh Arabic",
+			"kind": "similar"
+		},
+		"Arabic Typesetting": {
+			"family": "Amiri",
+			"kind": "similar"
+		},
+		"Sakkal Majalla": {
+			"family": "Noto Naskh Arabic",
+			"kind": "similar"
+		},
+		"Arabic Transparent": {
+			"family": "Liberation Sans",
+			"kind": "similar"
+		},
+		"Urdu Typesetting": {
+			"family": "Noto Nastaliq Urdu",
+			"kind": "similar"
+		},
+		"David": {
+			"family": "David CLM",
+			"kind": "similar"
+		},
+		"Miriam": {
+			"family": "Miriam CLM",
+			"kind": "similar"
+		},
+		"Miriam Fixed": {
+			"family": "Miriam Mono CLM",
+			"kind": "similar"
+		},
+		"FrankRuehl": {
+			"family": "Frank Ruehl CLM",
+			"kind": "similar"
+		},
+		"Gisha": {
+			"family": "Noto Sans Hebrew",
+			"kind": "similar"
+		},
+		"Aharoni": {
+			"family": "Noto Sans Hebrew",
+			"kind": "similar"
+		},
+		"Narkisim": {
+			"family": "Noto Serif Hebrew",
+			"kind": "similar"
+		},
+		"Mangal": {
+			"family": "Noto Sans Devanagari",
+			"kind": "similar"
+		},
+		"Nirmala UI": {
+			"family": "Noto Sans Devanagari",
+			"kind": "similar"
+		},
+		"Kokila": {
+			"family": "Noto Serif Devanagari",
+			"kind": "similar"
+		},
+		"Aparajita": {
+			"family": "Noto Serif Devanagari",
+			"kind": "similar"
+		},
+		"Utsaah": {
+			"family": "Noto Sans Devanagari",
+			"kind": "similar"
+		},
+		"Lohit Devanagari": {
+			"family": "Noto Sans Devanagari",
+			"kind": "similar"
+		},
+		"Lohit Hindi": {
+			"family": "Noto Sans Devanagari",
+			"kind": "similar"
+		},
+		"Vrinda": {
+			"family": "Noto Sans Bengali",
+			"kind": "similar"
+		},
+		"Shruti": {
+			"family": "Noto Sans Gujarati",
+			"kind": "similar"
+		},
+		"Raavi": {
+			"family": "Noto Sans Gurmukhi",
+			"kind": "similar"
+		},
+		"Tunga": {
+			"family": "Noto Sans Kannada",
+			"kind": "similar"
+		},
+		"Kartika": {
+			"family": "Noto Sans Malayalam",
+			"kind": "similar"
+		},
+		"Kalinga": {
+			"family": "Noto Sans Oriya",
+			"kind": "similar"
+		},
+		"Latha": {
+			"family": "Noto Sans Tamil",
+			"kind": "similar"
+		},
+		"Gautami": {
+			"family": "Noto Sans Telugu",
+			"kind": "similar"
+		},
+		"Iskoola Pota": {
+			"family": "Noto Sans Sinhala",
+			"kind": "similar"
+		},
+		"Angsana New": {
+			"family": "Noto Serif Thai",
+			"kind": "similar"
+		},
+		"AngsanaUPC": {
+			"family": "Noto Serif Thai",
+			"kind": "similar"
+		},
+		"Browallia New": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"Cordia New": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"CordiaUPC": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"TH Sarabun New": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"TH SarabunPSK": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"Leelawadee": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"Leelawadee UI": {
+			"family": "Noto Sans Thai",
+			"kind": "similar"
+		},
+		"DaunPenh": {
+			"family": "Noto Serif Khmer",
+			"kind": "similar"
+		},
+		"MoolBoran": {
+			"family": "Noto Serif Khmer",
+			"kind": "similar"
+		},
+		"Khmer UI": {
+			"family": "Noto Sans Khmer",
+			"kind": "similar"
+		},
+		"DokChampa": {
+			"family": "Noto Sans Lao",
+			"kind": "similar"
+		},
+		"Lao UI": {
+			"family": "Noto Sans Lao",
+			"kind": "similar"
+		},
+		"Myanmar Text": {
+			"family": "Noto Sans Myanmar",
+			"kind": "similar"
+		},
+		"Microsoft Himalaya": {
+			"family": "Noto Serif Tibetan",
+			"kind": "similar"
+		},
+		"Nyala": {
+			"family": "Noto Sans Ethiopic",
+			"kind": "similar"
+		},
+		"Ebrima": {
+			"family": "Noto Sans Ethiopic",
+			"kind": "similar"
+		},
+		"Sylfaen": {
+			"family": "Noto Serif Georgian",
+			"kind": "similar"
+		},
+		"Mongolian Baiti": {
+			"family": "Noto Sans Mongolian",
+			"kind": "similar"
+		},
+		"MV Boli": {
+			"family": "Noto Sans Thaana",
+			"kind": "similar"
+		},
+		"Estrangelo Edessa": {
+			"family": "Noto Sans Syriac",
+			"kind": "similar"
+		},
+		"Gadugi": {
+			"family": "Noto Sans Cherokee",
+			"kind": "similar"
+		},
+		"Plantagenet Cherokee": {
+			"family": "Noto Sans Cherokee",
+			"kind": "similar"
+		},
+		"Euphemia": {
+			"family": "Noto Sans Canadian Aboriginal",
+			"weight": 700,
+			"kind": "similar"
+		},
+		"Symbol": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"SymbolMT": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Wingdings": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Wingdings 2": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Wingdings 3": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Webdings": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"StarSymbol": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Marlett": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"MT Extra": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Bookshelf Symbol 7": {
+			"family": "OpenSymbol",
+			"kind": "symbol"
+		},
+		"Monotype Sorts": {
+			"family": "D050000L",
+			"kind": "symbol"
+		}
+	},
+	"generic": {
+		"sans-serif": [
+			"Liberation Sans",
+			"Noto Sans",
+			"DejaVu Sans",
+			"Noto Sans CJK SC",
+			"Noto Sans Arabic",
+			"Noto Sans Hebrew",
+			"Noto Sans Devanagari",
+			"Noto Sans Thai",
+			"Noto Sans Math",
+			"Noto Sans Symbols",
+			"Noto Sans Symbols2",
+			"Noto Color Emoji",
+			"OpenSymbol"
+		],
+		"serif": [
+			"Liberation Serif",
+			"Noto Serif",
+			"DejaVu Serif",
+			"Noto Serif CJK SC",
+			"Noto Naskh Arabic",
+			"Noto Serif Hebrew",
+			"Noto Serif Devanagari",
+			"Noto Serif Thai",
+			"STIX Two Math",
+			"Noto Sans Symbols",
+			"Noto Sans Symbols2",
+			"Noto Color Emoji",
+			"OpenSymbol"
+		],
+		"monospace": [
+			"Liberation Mono",
+			"DejaVu Sans Mono",
+			"Noto Sans Mono CJK SC",
+			"Noto Sans Symbols2"
+		],
+		"cursive": [
+			"Comic Relief"
+		],
+		"fantasy": [
+			"Anton"
+		],
+		"system-ui": [
+			"Selawik",
+			"Liberation Sans"
+		],
+		"emoji": [
+			"Noto Color Emoji"
+		],
+		"math": [
+			"STIX Two Math",
+			"Noto Sans Math"
+		]
+	},
+	"language": {
+		"zh-cn": {
+			"sans-serif": "Noto Sans CJK SC",
+			"serif": "Noto Serif CJK SC",
+			"monospace": "Noto Sans Mono CJK SC"
+		},
+		"zh-sg": {
+			"sans-serif": "Noto Sans CJK SC",
+			"serif": "Noto Serif CJK SC",
+			"monospace": "Noto Sans Mono CJK SC"
+		},
+		"zh-tw": {
+			"sans-serif": "Noto Sans CJK TC",
+			"serif": "Noto Serif CJK TC",
+			"monospace": "Noto Sans Mono CJK TC"
+		},
+		"zh-hk": {
+			"sans-serif": "Noto Sans CJK HK",
+			"serif": "Noto Serif CJK HK",
+			"monospace": "Noto Sans Mono CJK HK"
+		},
+		"ja": {
+			"sans-serif": "Noto Sans CJK JP",
+			"serif": "Noto Serif CJK JP",
+			"monospace": "Noto Sans Mono CJK JP"
+		},
+		"ko": {
+			"sans-serif": "Noto Sans CJK KR",
+			"serif": "Noto Serif CJK KR",
+			"monospace": "Noto Sans Mono CJK KR"
+		}
+	},
+	"default": "Liberation Sans"
+}

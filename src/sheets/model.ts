@@ -1,6 +1,6 @@
 // A workbook. Cells are in a grid of their own (grid.ts); everything else is plain data. Rows and columns count from 0.
 // Places in sheets are written as text wherever they are stored ('B2:C9', 'Data!$A$1', formulas), because they are what
-// moves when rows and columns come and go: refs.ts finds them all through `REFERENCES` below, and shifts them.
+// moves when rows and columns come and go: shift.ts says where they all are (`REFERENCES`), and shifts them.
 import type { Color } from '../core/color.ts';
 import type { OfficeDocument } from '../core/document/document.ts';
 import type { Drawing } from '../core/drawing/model.ts';
@@ -77,8 +77,8 @@ export interface CellFormat {
   readonly quotePrefix?: boolean;          // typed with a leading ', so it is text
   readonly pivotButton?: boolean;
 }
-export type CellFont = Pick<CharacterProps, 'font' | 'size' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'script' | 'outline' | 'shadow'>
-  & { readonly scheme?: 'major' | 'minor'; readonly family?: number; readonly charset?: number; readonly accounting?: boolean }; // accounting: underlines as wide as the cell
+export type CellFont = Pick<CharacterProps, 'font' | 'size' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'script' | 'shadow'>
+  & { readonly outline?: boolean; readonly scheme?: 'major' | 'minor'; readonly family?: number; readonly charset?: number; readonly accounting?: boolean }; // accounting: underlines as wide as the cell
 export type CellFill =
   | { readonly type: 'pattern'; readonly pattern: string; readonly color?: Color; readonly background?: Color } // 'solid' shows `color`
   | { readonly type: 'gradient'; readonly angle?: number; readonly box?: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }; readonly stops: readonly { readonly at: number; readonly color: Color }[] };

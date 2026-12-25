@@ -1,0 +1,297 @@
+// Deflate decompression (RFC 1951) and the wrappers around it: zlib (RFC 1950: PNG, PDF, PowerPoint 97) and gzip
+// (RFC 1952: .emz, .wmz, .svgz). Opening an office file is mostly this, so `decode` is written for speed.
+//
+// It keeps the next bits of the stream in `hold`, 16 or more whenever it looks something up, and finds what they mean
+// in a table that is indexed with the bits themselves. An entry of a table holds
+//
+//   bits 0–3    how many bits the code has
+//   bits 4–7    how many extra bits follow it
+//   bits 8–30   the value the extra bits are added to
+//   bit 31      set if the code is longer than the index: then the value is where the table for its other bits starts,
+//               and the length how many those are
+import { DamagedError } from '../error.ts';
+
+export class InflateError extends DamagedError {
+  override name = 'InflateError';
+}
+
+// The values for literals and lengths: a byte is itself, a length has END added to it. As no length is less than 3,
+// there is room for BAD, what is found where no code is.
+const END = 256, BAD = 257, SHORTEST = END + 3;
+const LITERAL_BITS = 10, DISTANCE_BITS = 9, CODE_LENGTH_BITS = 7;
+
+// The order in which a block gives the lengths of the codes for code lengths.
+export const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15] as const;
+
+// Deflate cannot do better than 258 bytes for two bits, so a size beyond that is a lie. What is larger than MOST is
+// not a document but an attempt to use up the memory.
+const BEST_RATIO = 1032;
+const MOST = 2 ** 30;
+
+// Raw deflate data. `size` is what the result is expected to have; a wrong one costs time, not the result.
+export const inflate = (source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> => new Inflater(source, 0, size).run();
+
+export class Inflater {
+  at: number; // when it has run: where the compressed data ends
+  readonly #source: Uint8Array;
+  #out: Uint8Array<ArrayBuffer>;
+  #written = 0;
+  #hold = 0;
+  #bits = 0;
+  readonly #literals = new Int32Array(tableSize(LITERAL_BITS, 288));
+  readonly #distances = new Int32Array(tableSize(DISTANCE_BITS, 32));
+
+  constructor(source: Uint8Array, at: number, size?: number) {
+    const rest = Math.max(0, source.length - at);
+    this.#source = source;
+    this.at = at;
+    this.#out = new Uint8Array(Math.min(size ?? rest * 4, rest * BEST_RATIO, MOST / 4));
+  }
+
+  run(): Uint8Array<ArrayBuffer> {
+    for (let last = 0; !last; ) {
+      last = this.#take(1);
+      const type = this.#take(2);
+      if (type === 0) this.#copyStored();
+      else if (type === 1) this.#useFixedCodes();
+      else if (type === 2) this.#readCodes();
+      else throw new InflateError('Not deflated data');
+      if (type) this.#decode();
+    }
+    this.at -= this.#bits >> 3;
+    if (this.at > this.#source.length) throw new InflateError('The compressed data ends too early');
+    return this.#written === this.#out.length ? this.#out : this.#out.slice(0, this.#written);
+  }
+
+  #take(count: number): number {
+    if (this.#bits < count) {
+      this.#hold |= next16(this.#source, this.at) << this.#bits;
+      this.at += 2;
+      this.#bits += 16;
+    }
+    const value = this.#hold & ((1 << count) - 1);
+    this.#hold >>>= count;
+    this.#bits -= count;
+    return value;
+  }
+
+  #peek(count: number): number {
+    const value = this.#take(count);
+    this.#hold = (this.#hold << count) | value;
+    this.#bits += count;
+    return value;
+  }
+
+  // The output, with room for this many bytes in all.
+  #room(size: number): Uint8Array<ArrayBuffer> {
+    if (size > this.#out.length) {
+      if (size > MOST) throw new InflateError('More than a gigabyte');
+      const larger = new Uint8Array(Math.max(size, this.#out.length * 2, 1024));
+      larger.set(this.#out);
+      this.#out = larger;
+    }
+    return this.#out;
+  }
+
+  // From the next whole byte on: the length twice, the second time inverted, then the bytes.
+  #copyStored(): void {
+    const source = this.#source, from = this.at - (this.#bits >> 3) + 4;
+    if (from > source.length) throw new InflateError('The compressed data ends too early');
+    const count = source[from - 4]! | (source[from - 3]! << 8);
+    if ((count ^ (source[from - 2]! | (source[from - 1]! << 8))) !== 0xffff) throw new InflateError('Not deflated data');
+    this.at = from + count;
+    if (this.at > source.length) throw new InflateError('The compressed data ends too early');
+    this.#room(this.#written + count).set(source.subarray(from, this.at), this.#written);
+    this.#written += count;
+    this.#hold = this.#bits = 0;
+  }
+
+  #useFixedCodes(): void {
+    buildTable(this.#literals, LITERAL_BITS, FIXED_LITERALS, LITERALS);
+    buildTable(this.#distances, DISTANCE_BITS, FIXED_DISTANCES, DISTANCES);
+  }
+
+  // The lengths of the block's codes, which are themselves in a Huffman code.
+  #readCodes(): void {
+    const literalCount = this.#take(5) + 257, distanceCount = this.#take(5) + 1, codeLengthCount = this.#take(4) + 4;
+    const codeLengths = new Uint8Array(19);
+    for (let i = 0; i < codeLengthCount; i++) codeLengths[CODE_LENGTH_ORDER[i]!] = this.#take(3);
+    const codes = this.#distances; // not in use yet, and large enough
+    buildTable(codes, CODE_LENGTH_BITS, codeLengths, CODE_LENGTHS);
+
+    const lengths = new Uint8Array(literalCount + distanceCount);
+    for (let i = 0; i < lengths.length; ) {
+      const entry = codes[this.#peek(CODE_LENGTH_BITS)]!, code = entry >>> 8;
+      this.#take(entry & 15);
+      if (code < 16) { lengths[i++] = code; continue; }
+      const times = code === 16 ? 3 + this.#take(2) : code === 17 ? 3 + this.#take(3) : 11 + this.#take(7);
+      if (code > 18 || (code === 16 && i === 0) || i + times > lengths.length) throw new InflateError('Not deflated data');
+      if (code === 16) lengths.fill(lengths[i - 1]!, i, i + times);
+      i += times;
+    }
+    buildTable(this.#literals, LITERAL_BITS, lengths.subarray(0, literalCount), LITERALS);
+    buildTable(this.#distances, DISTANCE_BITS, lengths.subarray(literalCount), DISTANCES);
+  }
+
+  // The bytes and matches of a block. Everything is in local variables, which makes it several times as fast.
+  #decode(): void {
+    const source = this.#source, literals = this.#literals, distances = this.#distances;
+    let out = this.#out, written = this.#written, at = this.at, hold = this.#hold, bits = this.#bits;
+    for (;;) {
+      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+      let entry = literals[hold & ((1 << LITERAL_BITS) - 1)]!;
+      if (entry < 0) entry = literals[((entry >>> 8) & 0x7fffff) + ((hold >>> LITERAL_BITS) & ((1 << (entry & 15)) - 1))]!;
+      hold >>>= entry & 15;
+      bits -= entry & 15;
+      const value = entry >>> 8;
+      if (value < END) {
+        if (written === out.length) out = this.#room(written + 1);
+        out[written++] = value;
+        continue;
+      }
+      if (value === END) break;
+      if (value < SHORTEST) throw new InflateError('Not deflated data');
+
+      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+      let extra = (entry >>> 4) & 15;
+      const count = value - END + (hold & ((1 << extra) - 1));
+      hold >>>= extra;
+      bits -= extra;
+
+      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+      entry = distances[hold & ((1 << DISTANCE_BITS) - 1)]!;
+      if (entry < 0) entry = distances[((entry >>> 8) & 0x7fffff) + ((hold >>> DISTANCE_BITS) & ((1 << (entry & 15)) - 1))]!;
+      hold >>>= entry & 15;
+      bits -= entry & 15;
+
+      if (bits < 16) { hold |= next16(source, at) << bits; at += 2; bits += 16; }
+      extra = (entry >>> 4) & 15;
+      const distance = (entry >>> 8) + (hold & ((1 << extra) - 1));
+      hold >>>= extra;
+      bits -= extra;
+
+      let from = written - distance;
+      if (distance === 0 || from < 0) throw new InflateError('Not deflated data');
+      const end = written + count;
+      if (end > out.length) out = this.#room(end);
+      if (count > 48 && distance >= count) {
+        out.copyWithin(written, from, from + count);
+        written = end;
+      } else while (written < end) out[written++] = out[from++]!; // may repeat what it has just written
+    }
+    this.#written = written;
+    this.at = at;
+    this.#hold = hold;
+    this.#bits = bits;
+  }
+}
+
+// Two bytes. Behind the end are zeros, but only a few: enough for the last code, which may be shorter than what is
+// looked up.
+function next16(source: Uint8Array, at: number): number {
+  return at + 1 < source.length ? source[at]! | (source[at + 1]! << 8) : last8(source, at);
+}
+
+function last8(source: Uint8Array, at: number): number {
+  if (at > source.length + 4) throw new InflateError('The compressed data ends too early');
+  return source[at] ?? 0;
+}
+
+// ---- tables ----
+
+// What the symbols of each alphabet mean, as entries that lack the length of the code.
+const CODE_LENGTHS = Int32Array.from({ length: 19 }, (_, symbol) => symbol << 8);
+const LITERALS = Int32Array.from({ length: 288 }, (_, symbol) => {
+  if (symbol <= END) return symbol << 8;
+  if (symbol >= 285) return (symbol === 285 ? END + 258 : BAD) << 8;
+  const [base, extra] = steps(symbol - 257, 4);
+  return ((SHORTEST + base) << 8) | (extra << 4);
+});
+const DISTANCES = Int32Array.from({ length: 32 }, (_, symbol) => {
+  if (symbol >= 30) return 0;
+  const [base, extra] = steps(symbol, 2);
+  return ((1 + base) << 8) | (extra << 4);
+});
+
+// Lengths and distances both go up in groups of symbols, each group with one more extra bit than the one before.
+export function steps(symbol: number, group: number): [base: number, extra: number] {
+  const extra = Math.max(0, Math.floor(symbol / group) - 1);
+  return [extra ? (group + (symbol % group)) << extra : symbol, extra];
+}
+
+export const FIXED_LITERALS = Uint8Array.from({ length: 288 }, (_, symbol) => (symbol < 144 ? 8 : symbol < 256 ? 9 : symbol < 280 ? 7 : 8));
+export const FIXED_DISTANCES = new Uint8Array(32).fill(5);
+
+// Room for the index and for the tables of the longer codes behind it, of which there is at most one for two symbols.
+function tableSize(index: number, symbols: number): number {
+  return (1 << index) + ((symbols / 2 + 1) << (15 - index));
+}
+
+// Fills a table for the canonical Huffman code that has these code lengths.
+function buildTable(table: Int32Array, index: number, lengths: Uint8Array, meanings: Int32Array): void {
+  const next = firstCodes(lengths);
+  const longest = Math.max(...lengths);
+  const size = 1 << index, rest = longest - index;
+  const missing = meanings === DISTANCES ? 1 : (BAD << 8) | 1;
+  table.fill(missing, 0, size);
+  let used = size;
+  for (let symbol = 0; symbol < lengths.length; symbol++) {
+    const length = lengths[symbol]!;
+    if (!length) continue;
+    const entry = meanings[symbol]! | length;
+    const bits = reverse(next[length]!++, length);
+    if (length <= index) {
+      for (let i = bits; i < size; i += 1 << length) table[i] = entry;
+      continue;
+    }
+    const start = bits & (size - 1);
+    if (table[start]! >= 0) {
+      table[start] = (1 << 31) | (used << 8) | rest;
+      table.fill(missing, used, (used += 1 << rest));
+    }
+    const inner = (table[start]! >>> 8) & 0x7fffff;
+    for (let i = bits >> index; i < 1 << rest; i += 1 << (length - index)) table[inner + i] = entry;
+  }
+}
+
+// Canonical codes count up through the symbols of each length, shorter ones first: these are where each length starts.
+export function firstCodes(lengths: Uint8Array): Uint16Array {
+  const counts = new Uint16Array(16), first = new Uint16Array(16);
+  for (const length of lengths) if (length) counts[length]!++;
+  let code = 0;
+  for (let length = 1; length < 16; length++) {
+    code = (code + counts[length - 1]!) << 1;
+    first[length] = code;
+    if (code + counts[length]! > 1 << length) throw new InflateError('Not deflated data');
+  }
+  return first;
+}
+
+// Codes are in the stream with their first bit first, other numbers with their last.
+export function reverse(code: number, length: number): number {
+  let result = 0;
+  for (; length; length--, code >>= 1) result = (result << 1) | (code & 1);
+  return result;
+}
+
+// ---- wrappers ----
+
+// Zlib data. The checksum behind it is not looked at: whoever has a damaged picture would rather see it.
+export function unzlib(source: Uint8Array, size?: number): Uint8Array<ArrayBuffer> {
+  const [method = 0, flags = 0] = source;
+  if ((method & 15) !== 8 || ((method << 8) | flags) % 31) throw new InflateError('Not zlib data');
+  return new Inflater(source, flags & 32 ? 6 : 2, size).run();
+}
+
+export const isGzip = (data: Uint8Array): boolean => data[0] === 0x1f && data[1] === 0x8b && data[2] === 8;
+
+export function gunzip(source: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (!isGzip(source)) throw new InflateError('Not gzip data');
+  const flags = source[3]!;
+  let at = 10;
+  if (flags & 4) at += 2 + (source[at]! | (source[at + 1]! << 8));
+  if (flags & 8) at = source.indexOf(0, at) + 1 || source.length;  // the file's name
+  if (flags & 16) at = source.indexOf(0, at) + 1 || source.length; // a comment
+  if (flags & 2) at += 2;
+  return new Inflater(source, at).run();
+}

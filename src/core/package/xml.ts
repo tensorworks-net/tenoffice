@@ -1,6 +1,7 @@
 // XML, as office files use it. Elements are plain objects, named with the prefixes of namespaces.ts whatever the
 // file calls them, so `w:p` is always a Word paragraph. `scanXml` calls back as it goes and builds nothing, for parts
 // that are too large for a tree (sheets); `parseXml` builds the tree; `writeXml` turns one back into text.
+import { DamagedError } from '../error.ts';
 import { namespaces, prefixOf } from './namespaces.ts';
 
 export interface XmlElement {
@@ -16,7 +17,7 @@ export interface XmlRaw {
 
 export type XmlNode = XmlElement | XmlRaw | string;
 
-export class XmlError extends Error {
+export class XmlError extends DamagedError {
   override name = 'XmlError';
 }
 

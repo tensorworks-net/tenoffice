@@ -1,0 +1,46 @@
+import { expect, test } from 'vitest';
+import { Package } from '../../core/package/opc.ts';
+import { child, parseXml } from '../../core/package/xml.ts';
+import { Keeper, restore, writeKeptParts } from './kept.ts';
+
+const CONTROLS = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><controls><control shapeId="1" r:id="rId7"/></controls></worksheet>`;
+const SHEET = '/xl/worksheets/sheet1.xml', CONTROL = '/xl/activeX/activeX1.xml', BINARY = '/xl/activeX/activeX1.bin';
+
+function file(): Package {
+  const pkg = new Package();
+  pkg.set(SHEET, 'application/sheet+xml', CONTROLS);
+  pkg.set(CONTROL, 'application/activeX+xml', '<ocx id="rId1"/>');
+  pkg.set(BINARY, 'application/activeX', new Uint8Array([1, 2, 3]));
+  pkg.relate(SHEET, 'control', CONTROL, { id: 'rId7' });
+  pkg.relate(CONTROL, 'activeXControlBinary', BINARY, { id: 'rId1' });
+  return pkg;
+}
+const read = (keeper: Keeper) => keeper.keep(child(parseXml(CONTROLS), 'x:controls')!, SHEET);
+const same = (part: string) => part;
+
+test('kept XML names the part it leads to, and that part is kept with all it leads to', () => {
+  const keeper = new Keeper(file());
+  expect(read(keeper)).toBe(`<x:controls><x:control shapeId="1" r:id="control|${CONTROL}"/></x:controls>`);
+  expect(Object.keys(keeper.parts)).toEqual([CONTROL, BINARY]);
+});
+
+test('a control still leads to its part when its sheet is written under another name', () => {
+  const keeper = new Keeper(file()), text = read(keeper), to = new Package(), sheet = '/xl/worksheets/sheet4.xml';
+  to.relate(sheet, 'drawing', '/xl/drawings/drawing1.xml');
+  writeKeptParts(keeper.parts, to, same);
+  expect(restore(text, to, sheet, same)).toContain('r:id="rId2"');
+  expect(to.relationship(sheet, 'rId2')?.target).toBe(CONTROL);
+  expect(to.relationship(CONTROL, 'rId1')?.target).toBe(BINARY);
+  expect(to.data(BINARY)).toEqual(new Uint8Array([1, 2, 3]));
+});
+
+test('parts the model has a place for are not kept twice', () => {
+  const keeper = new Keeper(file(), (part) => part === BINARY);
+  read(keeper);
+  expect(Object.keys(keeper.parts)).toEqual([CONTROL]);
+});
+
+test('XML that needs a part that is gone is not written', () => {
+  expect(restore(read(new Keeper(file())), new Package(), SHEET, () => undefined)).toBeUndefined();
+});
