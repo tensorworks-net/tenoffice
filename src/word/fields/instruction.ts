@@ -42,6 +42,7 @@ export function parseInstruction(text: string, nested: Nested = (_, result) => r
 }
 
 // The names, in capitals, of a field and of those within its code.
+export const fieldName = (instruction: string): string => /^\s*([^\s\\"]+)/.exec(instruction)?.[1]?.toUpperCase() ?? '';
 export const namesIn = (instruction: string): string[] => [...instruction.matchAll(/(?:^|\x13)\s*(=|[^\s\\"\x13-\x15]+)/g)].map(([, name = '']) => name.toUpperCase());
 
 function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'inOrder' | 'formats'> {

@@ -238,6 +238,23 @@ export function lineEdges(layout: WordLayout, position: TextPosition, side: -1 |
   return { start: { path, offset: start + Math.ceil(line.start), side: 1 }, end: { path, offset: start + endOf(line).offset, side: -1 } };
 }
 
+// Where lines begin after one offset of a text and before another, for whoever has it read aloud line by line.
+export function lineStarts(layout: WordLayout, path: Path, from: number, to: number): number[] {
+  const found = new Set<number>();         // a header is on many pages
+  for (const page of pagesBetween(layout, path, from, to)) {
+    for (const { path: own, fragment: { text, from: { block }, blocks } } of areasOf(layout.context, page)) {
+      if (!samePath(own, path)) continue;
+      const starts = blockStarts(text);
+      for (const [i, paragraph] of blocks.entries()) {
+        const start = starts[block + i]!;
+        if (paragraph.type !== 'paragraph' || start >= to || start + paragraph.layout.lines.at(-1)!.end < from) continue;
+        for (const line of paragraph.layout.lines.slice(paragraph.first, paragraph.last)) found.add(start + Math.ceil(line.start));
+      }
+    }
+  }
+  return [...found].filter((offset) => offset > from && offset < to).sort((a, b) => a - b);
+}
+
 const STEP = 4; // points: less than any line is high
 
 // A line up or down, to the place nearest `x`, which the caller keeps while the arrow is pressed again.

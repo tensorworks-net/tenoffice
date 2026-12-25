@@ -3,6 +3,7 @@
 import type { Media, WriteOptions } from '../../core/document/document.ts';
 import { entryOf } from '../../core/entries.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
+import { safeLink, safeSource } from '../../core/links.ts';
 import { isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { plainNodes } from '../html/write.ts';
 import type { WordDocument } from '../model.ts';
@@ -18,9 +19,18 @@ export async function write(document: WordDocument, { picture, onWarning }: Writ
 }
 
 export function toMarkdown(nodes: readonly XmlNode[]): string {
-  const lines = blocks(nodes);
+  const lines = blocks(nodes.map(inLines));
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
+
+// An empty line ends a tag, wherever it is in it, and what comes next would be markup of its own. So there are no line breaks in names,
+// addresses and other attributes, and only one kind of them in the text.
+function inLines(node: XmlNode): XmlNode {
+  if (typeof node === 'string') return node.replace(/\r\n?/g, '\n');
+  if (!isElement(node)) return node;
+  return { ...node, attributes: Object.fromEntries(Object.entries(node.attributes).map(([name, value]) => [name, value.replace(/[\r\n]+/g, ' ')])), children: node.children.map(inLines) };
+}
+const tag = (name: string, attributes: XmlElement['attributes']): string => writeHtml({ ...html(name), attributes }).slice(0, -`</${name}>`.length);
 
 // ---- blocks: each gives its lines ----
 
@@ -96,7 +106,9 @@ function list({ name, attributes: { start }, children }: XmlElement, isOther: bo
 const noteName = (id = ''): string => id.replace(/^footnote/, '').replace(/^endnote/, 'e');
 function noteOf({ attributes: { id }, children }: XmlElement): string[] {
   const [first = '', ...rest] = blocks(children.map(withoutBack));
-  return [`[^${noteName(id)}]: ${first}`, ...rest.map((line) => (line ? `    ${line}` : ''))];
+  // Where there are no notes this says where the link `[^1]` leads, if it is a single word.
+  const isTarget = safeLink(/^\S*/.exec(first)![0].replace(/\\/g, '')) === undefined;
+  return [`[^${noteName(id)}]: ${isTarget ? `<span>${first}</span>` : first}`, ...rest.map((line) => (line ? `    ${line}` : ''))];
 }
 const withoutBack = (node: XmlNode): XmlNode => {
   if (!isElement(node)) return node;
@@ -169,7 +181,10 @@ function piece(node: XmlNode, options: InlineOptions): string {
     case 'br': return isLine ? '<br>' : '\\\n';
     case 'code': return codeSpan(textContent(node));
     case 'span': return inner();
-    case 'img': return `![${escapeText(attributes.alt ?? '', { before: '[', after: ']', isLinked: true })}](${target(attributes.src ?? '')}${titleOf(attributes.title)})`;
+    case 'img': {
+      const source = safeSource(attributes.src ?? '');
+      return source ? `![${escapeText(attributes.alt ?? '', { before: '[', after: ']', isLinked: true })}](${target(source)}${titleOf(attributes.title)})` : escapeText(attributes.alt ?? '', options);
+    }
     case 'a': return link(node, inner('[', ']'));
     case 'sup': {
       const [only] = children;
@@ -177,13 +192,14 @@ function piece(node: XmlNode, options: InlineOptions): string {
       return `<sup>${inner('>', '<')}</sup>`;
     }
     case 'u': case 'sub': return `<${name}>${inner('>', '<')}</${name}>`;
-    case 'ins': return `<ins${Object.entries(attributes).map(([key, value]) => ` ${key}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join('')}>${inner('>', '<')}</ins>`;
-    default: return writeHtml(node).replace(/\n/g, '&#10;');
+    case 'ins': return `${tag(name, attributes)}${inner('>', '<')}</ins>`;
+    // Between the tags is Markdown as well.
+    default: return children.length ? `${tag(name, attributes)}${inner('>', '<')}</${name}>` : writeHtml(node);
   }
 }
 
 function link({ attributes: { href, title, id }, children }: XmlElement, text: string): string {
-  if (href === undefined) return `<a id="${(id ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></a>${text}`;
+  if (href === undefined) return `${tag('a', { id: id ?? '' })}</a>${text}`;
   const written = children.map(textContent).join('');
   if (!title && (written === href || `mailto:${written}` === href) && /^[a-z][a-z\d+.-]+:[^\s<>]+$/i.test(href)) return `<${written}>`;
   return `[${text}](${target(href)}${titleOf(title)})`;
@@ -192,7 +208,8 @@ function link({ attributes: { href, title, id }, children }: XmlElement, text: s
 const target = (url: string): string => (/[\s()<>\\]/.test(url) || !url ? `<${url.replace(/[<>\\]/g, '\\$&').replace(/\s/g, '%20')}>` : url).replace(/&(?=#?\w+;)/g, '\\&');
 const titleOf = (title: string | undefined): string => (title ? ` "${title.replace(/[\\"]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&').replace(/\s+/g, ' ')}"` : '');
 
-function codeSpan(text: string): string {
+function codeSpan(content: string): string {
+  const text = content.replace(/\n/g, ' ');
   if (!text.trim()) return text;
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map(({ length }) => length)), ticks = '`'.repeat(longest === 0 ? 1 : longest === 1 ? 2 : longest + 1), needsSpace = /^`|`$|^ +[^ ].* $/.test(text);
   return `${ticks}${needsSpace ? ` ${text} ` : text}${ticks}`;

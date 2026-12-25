@@ -151,7 +151,7 @@ const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], ma
   ...(props.eastAsianLineBreak !== undefined && { eastAsianLineBreak: props.eastAsianLineBreak }),
   ...(props.wordWrap !== undefined && { wordWrap: props.wordWrap }),
   ...(props.hangingPunctuation !== undefined && { hangingPunctuation: props.hangingPunctuation }),
-  ...(hyphenate && props.suppressHyphens === false && { hyphenate, hyphenation: { word: LEAST_WORD } }),
+  ...(hyphenate && props.suppressHyphens === false && { hyphenate, hyphenation: { word: LEAST_WORD, room: 'letter' } as const }),
 });
 
 // Counts by level. A paragraph on a higher level, or one there without a number, starts those below it over.

@@ -10,6 +10,7 @@ import type { XmlNode } from '../../core/package/xml.ts';
 import type { DecodeImage } from '../../core/paint/images.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
+import { styleSheet } from '../resolve/index.ts';
 import { drawingsIn, embedsIn } from '../walk.ts';
 import { points, written, type Css } from './write-look.ts';
 import type { WriteHtmlOptions } from './write.ts';
@@ -49,8 +50,8 @@ export class PictureWriter {
     }
     const others = [...drawings].filter((drawing) => !this.#isPicture(drawing));
     if (!others.length) return;
-    const [{ paintDrawing }, { loadPainters, paintingWith }, { sniff, naturalSize }, { styleSheet }] = await Promise.all([
-      import('../../core/drawing/paint/drawing.ts'), import('../../core/drawing/paint/load.ts'), import('../../core/image/sniff.ts'), import('../resolve/index.ts'),
+    const [{ paintDrawing }, { loadPainters, paintingWith }, { sniff, naturalSize }] = await Promise.all([
+      import('../../core/drawing/paint/drawing.ts'), import('../../core/drawing/paint/load.ts'), import('../../core/image/sniff.ts'),
     ]);
     const environment = {
       fonts, theme, colors: styleSheet(this.#document).colors, ...paintingWith(await loadPainters(this.#document), media, { transparentCharts: true }),

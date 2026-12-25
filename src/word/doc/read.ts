@@ -78,7 +78,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     sections: new Map(sections.slice(0, -1).map((section) => [section.end - 1, section])),
     notes: readNotes(part, starts, lengths), comments: commented.points, ...readFields(characters.text, starts, fib, part),
     picture: (at) => drawings.inline(at), shape: (position) => drawings.floating(position), object: (...object) => drawings.object(...object),
-    form: (at) => { const content = binaryData(streams.data, at); return content && readForm(content); },
+    form: (at) => { const content = binaryData(streams.data, at); return content && readForm(content, codepageOfLanguage(fib.language)); },
     symbolFont: (number) => context.fonts[number], ...(numbers && { numbers }), ...(bookmarks.pictureBullets && { hidden: bookmarks.pictureBullets }),
     ...(dialect.rawText && { decode: fontDecoder(fonts, fib.isWide) }),
   };

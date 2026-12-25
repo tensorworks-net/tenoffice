@@ -41,7 +41,7 @@ async function main(): Promise<void> {
 
     const opened = await readDocument(file);
     for (const { message, where } of opened.warnings) console.log(`warning: ${message}${where ? ` (${where})` : ''}`);
-    const pages = (await layOut(opened, last, { fileName: basename(file.path), now: new Date() })).slice(first - 1), images = await picturesOf(opened, pages);
+    const pages = (await layOut(opened, last, { fileName: basename(file.path), now: new Date(), tagged: to.includes('pdf') })).slice(first - 1), images = await picturesOf(opened, pages);
     const save = async (name: string, data: Uint8Array | string) => {
       const path = join(out, `${basename(file.path)}${name}`);
       await writeFile(path, data);

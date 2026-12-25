@@ -9,7 +9,7 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type RowProps, type Table, type TableRow } from '../model.ts';
 import {
-  plainLinksOf, resolveNumber, resolveParagraph, resolveRun, shadingColor, tableRows,
+  plainLinksOf, resolveNumber, resolveParagraph, resolveRun, retyped, shadingColor, tableRows, withRows,
   type Label, type Place, type PlainLinks, type ResolvedParagraph, type ResolvedRow, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import { followsText } from './anchors.ts';
@@ -92,7 +92,7 @@ export class Formatter {
     if (found) return found.format;
     const format = isParagraph(block)
       ? this.#paragraph(group as Paragraph[], index, around, given.grid, links)
-      : this.#table(block as Table, labels?.tables.get(index), around, given);
+      : this.#table(block as Table, labels?.tables.get(index), around, given, stamp);
     if (known.length >= REMEMBERED) known.shift();
     known.push({ place, stamp, group, format });
     return format;
@@ -180,10 +180,12 @@ export class Formatter {
     };
   }
 
-  #table(table: Table, labels: TableLabels | undefined, around: Around, given: Given): TableFormat {
-    const { props, row } = tableRows(this.sheet.document, table, around.place);
-    return { kind: 'table', table, props, ...(around.place && { nested: true }),
-      rows: table.rows.map((own, r) => this.#row(own, row(r), props.rtl === true, labels?.[r], around.notes, given)) };
+  #table(table: Table, labels: TableLabels | undefined, { place, notes }: Around, given: Given, stamp: string): TableFormat {
+    const { props, row } = tableRows(this.sheet.document, table, place), edit = retyped(table);
+    const old = edit && this.#formats.get(edit.before as unknown as Block)?.find((entry) => entry.place === place && entry.stamp === stamp)?.format as TableFormat | undefined;
+    const rowAt = (r: number): RowFormat => this.#row(table.rows[r]!, row(r), props.rtl === true, labels?.[r], notes, given);
+    return { kind: 'table', table, props, ...(place && { nested: true }), rows: old ? withRows(old.rows, edit!.rows, rowAt) : table.rows.map((_, r) => rowAt(r)),
+      ...(old && { edited: { before: new WeakRef(old), rows: edit!.rows } }) };
   }
 
   // The same object for a row that was not edited, in all versions of its table.

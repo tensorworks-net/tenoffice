@@ -40,6 +40,7 @@ process.on('SIGTERM', () => { report(); process.exit(1); });
 const names = Object.keys(COMMANDS), who = { author: 'A', date: '2024-01-01T00:00:00Z' }, start: TextSelection = { anchor: { path: ['body'], offset: 0 }, focus: { path: ['body'], offset: 0 } };
 
 for (const [index, { path }] of documents.entries()) {
+  await new Promise(setImmediate); // or no signal would ever get through
   counts.files++;
   let document: WordDocument;
   try { document = await docx.read!(readFileSync(join(LAB, 'corpus', path))); } catch { counts.refused++; continue; }

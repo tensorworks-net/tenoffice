@@ -11,7 +11,7 @@ import type { PageFacts } from './format.ts';
 import { numberLines } from './line-numbers.ts';
 import { NoteArea } from './notes.ts';
 import { Obstacles, type Obstacle } from './obstacles.ts';
-import { columnBoxes, continues, marginBox, variantOf, type ColumnBox, type Section, type Sections } from './sections.ts';
+import { columnBoxes, continues, marginBox, propsOn, variantOf, type ColumnBox, type Section, type Sections } from './sections.ts';
 import { turnedRect, turnMatrix, turnOf, verticalOf } from './turn.ts';
 import type { Band, Cursor, HeaderFragment, LaidPage, NoteFragment, NoteRest, PageStart, StoryFragment, Totals } from './types.ts';
 
@@ -20,7 +20,7 @@ export const firstPage = ({ list }: Sections): PageStart =>
 
 // `totals`: how many pages there are, as far as it is known, for the fields that say so.
 export function layPage(context: Context, sections: Sections, start: PageStart, index: number, totals: Totals | undefined): LaidPage {
-  const section = sections.list[start.section]!, { props } = section, { settings } = context.document;
+  const section = sections.list[start.section]!, { settings } = context.document, props = propsOn(section, start.fresh === true);
   const { width, height } = props, number = context.source.pageNumber(start.number, props, start.at.block);
   const margins = marginBox(props, start.number, settings);
   const parity = start.fresh && index > 0 ? props.start : undefined;

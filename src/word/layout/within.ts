@@ -3,6 +3,7 @@
 import type { Path } from '../../core/document/op.ts';
 import { blockLength, embeds, isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import type { Table, TableRow, WordEmbed } from '../model.ts';
+import { retyped } from '../resolve/index.ts';
 
 export interface Within {
   readonly embed: WordEmbed;
@@ -15,12 +16,14 @@ export function within(block: Block): readonly Within[] {
   let found = known.get(block);
   if (!found) known.set(block, (found = isParagraph(block)
     ? [...embeds({ blocks: [block] } as RichText)].map(({ embed, offset }) => ({ embed: embed as WordEmbed, path: [offset] }))
-    : block.type === 'table' ? [...inCells(block as Table)] : [{ embed: block as WordEmbed, path: [0] }]));
+    : block.type === 'table' ? inCells(block as Table) : [{ embed: block as WordEmbed, path: [0] }]));
   return found;
 }
 
-function* inCells({ rows }: Table): Generator<Within> {
-  for (const [r, row] of rows.entries()) for (const { embed, path } of withinRow(row)) yield { embed, path: [0, 'rows', r, ...path] };
+function inCells(table: Table): readonly Within[] {
+  const edit = retyped(table), old = edit && known.get(edit.before as unknown as Block), isEmpty = ({ rows }: Table) => edit!.rows.every((r) => !withinRow(rows[r]!).length);
+  if (old && isEmpty(edit.before) && isEmpty(table)) return old;
+  return table.rows.flatMap((row, r) => withinRow(row).map(({ embed, path }) => ({ embed, path: [0, 'rows', r, ...path] })));
 }
 
 const inRows = new WeakMap<TableRow, readonly Within[]>();

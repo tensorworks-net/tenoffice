@@ -71,7 +71,7 @@ function readGradient(element: XmlElement): GradientFill {
       const color = readColor(stop);
       return color ? [{ at: fraction(attribute(stop, 'pos')) ?? 0, color }] : [];
     }),
-    angle: linear && (angle(attribute(linear, 'ang')) ?? 0),
+    angle: linear ? angle(attribute(linear, 'ang')) ?? 0 : path ? undefined : 90, // where nothing is said, it goes down
     scaled: bool(attribute(linear, 'scaled')),
     path: path && (kind === 'circle' || kind === 'rect' ? kind : 'shape'),
     focus: readInsets(child(path, 'a:fillToRect')),

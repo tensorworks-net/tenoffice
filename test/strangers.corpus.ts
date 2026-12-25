@@ -19,7 +19,7 @@ import { FORMATS, troubleWith } from './slides-bear.ts';
 import { extremeOps, Places, strangeOp } from './strange.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '10' }, times: { type: 'string', default: '30' }, seed: { type: 'string', default: '1' }, largest: { type: 'string', default: '300' }, formats: { type: 'string', default: 'pptx' }, random: { type: 'boolean' }, last: { type: 'string', default: '' }, out: { type: 'string', default: '' }, each: { type: 'boolean' },
+  every: { type: 'string', default: '10' }, times: { type: 'string', default: '30' }, seed: { type: 'string', default: '1' }, largest: { type: 'string', default: '300' }, formats: { type: 'string', default: 'pptx,ppt,odp' }, random: { type: 'boolean' }, last: { type: 'string', default: '' }, out: { type: 'string', default: '' }, each: { type: 'boolean' },
 } });
 const counts = { files: 0, 'not read': 0, 'troubled before': 0, refused: 0, 'nobody would take': 0, taken: 0, trouble: 0 }, fonts = fixedFonts(), first = Number(values.seed);
 const formats = values.formats.split(',').filter((one): one is keyof typeof FORMATS => Object.hasOwn(FORMATS, one));

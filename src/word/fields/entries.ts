@@ -3,7 +3,7 @@
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
 import type { SectionProps, WordDocument } from '../model.ts';
-import { resolveParagraph } from '../resolve/index.ts';
+import { resolveParagraph } from '../resolve/paragraph.ts';
 import { allSections } from '../sections.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { parseInstruction, type Instruction } from './instruction.ts';

@@ -146,11 +146,14 @@ export class Grid implements Editable<GridEdit> {
     if (!where.length) return this;
     if ('rows' in edit) return new Grid({ ...parts, rows: changed(parts.rows, where, (info) => merged(info, edit.rows)) });
     if ('columns' in edit) return new Grid({ ...parts, columns: changed(parts.columns, where, (info) => merged(info, edit.columns)) });
-    // Several from the last to the first, so that each is still where it was.
-    if (where.length > 1) return where.reduceRight<Grid>((grid, [at, count]) => grid.edited({ ...edit, ...whereOf([[at, count]]) }), this);
-    const [[at, count]] = where as [Places[number]];
-    // What is before `at` stays, and what is from `from` on moves.
-    const [what, from, by] = 'insert' in edit ? [edit.insert, at, count] : [edit.delete, at + count, -count];
+    // The last place first, so that each is still where it was.
+    return where.reduceRight<Grid>((grid, [at, count]) =>
+      ('insert' in edit ? grid.#moved(edit.insert, at, at, count) : grid.#moved(edit.delete, at, at + count, -count)), this);
+  }
+
+  // What is before `at` stays, and what is from `from` on moves.
+  #moved(what: 'rows' | 'columns', at: number, from: number, by: number): Grid {
+    const parts = this.#parts;
     if (what === 'rows') {
       const to = MAX_ROWS - Math.max(by, 0);
       return new Grid({

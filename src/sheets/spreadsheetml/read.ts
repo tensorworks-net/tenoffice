@@ -8,7 +8,7 @@ import { isRichText, richText } from '../../core/text/text.ts';
 import { createSheet, createWorkbook } from '../create.ts';
 import { toSerial } from '../formula/dates.ts';
 import { fromR1C1 } from '../formula/rewrite.ts';
-import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+import { type CellRange, GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type {
   CalculationSettings, Cell, CellComment, CellFormat, CellValue, ColumnInfo, DefinedName, ErrorCode, RowInfo, Sheet, SheetView,
   Workbook,
@@ -108,12 +108,15 @@ function readProperties(root: XmlElement): DocumentProperties {
   return { ...properties, ...(Object.keys(custom).length && { custom }) };
 }
 
+const MOST_COVERED = 20_000; // cells under a merged one that get its look
+
 class SheetReader {
   readonly #formats: ReadonlyMap<string, CellFormat>;
   readonly #date1904: boolean;
   readonly #options: ReadOptions;
   readonly #grid = new GridBuilder();
   readonly #merges: string[] = [];
+  readonly #covered: (readonly [CellRange, CellFormat])[] = [];
   readonly #links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly #comments: CellComment[] = [];
 
@@ -128,6 +131,7 @@ class SheetReader {
       table = child(element, 'ss:Table'),
       options = child(element, 'xvml:WorksheetOptions');
     this.#table(table);
+    this.#cover();
     const { view, state, tabColor } = readView(options),
       rtl = isTrue(said(element, 'RightToLeft')) || view.rtl,
       page = readPage(element, options),
@@ -217,11 +221,22 @@ class SheetReader {
           ...content,
           ...(format ? { format } : Object.keys(content).length ? {} : { format: this.#formats.get('Default') ?? {} }),
         });
-        if (across || down) this.#merges.push(rangeName(range));
+        if (across || down) {
+          this.#merges.push(rangeName(range));
+          if (format && (across + 1) * (down + 1) <= MOST_COVERED) this.#covered.push([range, format]);
+        }
         this.#attached(cell, row, column);
       }
       column += 1 + across;
     }
+  }
+
+  // A merged cell has one look here. In a workbook the lines around it are those of the cells at its edges.
+  #cover(): void {
+    for (const [{ top, left, bottom, right }, format] of this.#covered)
+      for (let row = top; row <= bottom; row++)
+        for (let column = left; column <= right; column++)
+          if (!this.#grid.has(row, column)) this.#grid.cell(row, column, { format });
   }
 
   #content(cell: XmlElement, row: number, column: number): Cell {

@@ -157,6 +157,21 @@ test('several stretches of rows at once come to the same as one after the other'
   expect(grid.edited({ rows: { hidden: true }, stretches: [] })).toBe(grid);
 });
 
+test('rows and columns that come or go at several places are counted before any does', () => {
+  const grid = gridOf({
+    cells: Array.from({ length: 12 }, (_, i) => [i, i, cell(i)] as const), rows: [[4, 3, { height: 20 }]], columns: [[2, 1, { width: 9 }]],
+  });
+  for (const what of ['rows', 'columns'] as const) {
+    for (const stretches of [[[1, 2], [4, 1], [9, 5]], [[0, 1], [1, 1]]] as const) {
+      for (const edit of [{ insert: what }, { delete: what }]) {
+        const oneByOne = stretches.reduceRight((now, [at, count]) => now.edited({ ...edit, at, count }), grid);
+        expect(grid.edited({ ...edit, stretches }).toJSON()).toEqual(oneByOne.toJSON());
+      }
+    }
+  }
+  expect(values(grid.edited({ delete: 'rows', stretches: [[0, 10], [11, 1]] }))).toEqual([[0, 10, 10]]);
+});
+
 test('goes through the cells with formulas, where they are after an edit too', () => {
   const formula = (text: string) => ({ formula: text }), seen = (grid: Grid): unknown[] => {
     const all: unknown[] = [];

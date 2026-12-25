@@ -37,7 +37,8 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
   const body = tables.flatMap(({ name, table }) => (tables.length > 1 ? [html('h2', {}, name), table!] : [table!]));
   if (notes.length)
     body.push(html('div', { style: 'mso-element:comment-list' }, ...notes.map((note, i) => noteOf(note, i + 1, looks))));
-  const title = workbook.properties.title ?? sheets[0]?.name ?? '';
+  const { title = '', author, subject, keywords, description } = workbook.properties,
+    said = Object.entries({ author, subject, keywords, description }).filter(([, content]) => content);
   return `<!DOCTYPE html>\n${serialize(
     html(
       'html',
@@ -46,7 +47,13 @@ export function writeHtml(workbook: Workbook, options: HtmlWriteOptions = {}): s
         'xmlns:x': 'urn:schemas-microsoft-com:office:excel',
         'xmlns:o': 'urn:schemas-microsoft-com:office:office',
       },
-      html('head', {}, html('meta', { charset: 'utf-8' }), html('title', {}, title), html('style', {}, looks.css())),
+      html(
+        'head', {},
+        html('meta', { charset: 'utf-8' }),
+        html('title', {}, title),
+        ...said.map(([name, content]) => html('meta', { name, content })),
+        html('style', {}, looks.css()),
+      ),
       html('body', {}, ...body),
     ),
   )}\n`;

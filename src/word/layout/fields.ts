@@ -1,8 +1,7 @@
 // The fields that say something about the page they are on. All others show the result they were saved with.
+import { fieldName } from '../fields/instruction.ts';
 import { asNumberFormat } from '../fields/pictures.ts';
 import type { PageFacts } from './format.ts';
-
-export const fieldName = (instruction: string): string => /^\s*([^\s\\"]+)/.exec(instruction)?.[1]?.toUpperCase() ?? '';
 
 // Undefined for other fields, and as long as the answer is not known.
 export function pageField(instruction: string, facts: PageFacts): string | undefined {

@@ -339,6 +339,7 @@ export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizo
 
 // ---- sections ----
 
+export type PageMargins = Pick<SectionProps, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance'>;
 export interface SectionProps {
   readonly start?: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn';
   readonly width: number;
@@ -361,6 +362,7 @@ export interface SectionProps {
   readonly headers?: PageVariants;         // absent ones are those of the section before
   readonly footers?: PageVariants;
   readonly firstPageDiffers?: boolean;     // the 'first' header and footer are used
+  readonly laterPages?: Partial<PageMargins> & { readonly extra?: string }; // of all but the first, where they have other margins. Only OpenDocument knows that
   readonly pageNumbers?: { readonly start?: number; readonly format?: string; readonly chapterStyle?: number; readonly chapterSeparator?: string };
   readonly lineNumbers?: { readonly every: number; readonly start?: number; readonly distance?: number; readonly restart?: 'page' | 'section' | 'continuous' };
   readonly verticalAlign?: 'top' | 'center' | 'justify' | 'bottom';

@@ -43,6 +43,7 @@
 
   const input = wordInput({
     editor,
+    label: 'Document',
     layout: () => layout,
     pointAt({ clientX, clientY }) {
       const { left, top } = all.getBoundingClientRect();

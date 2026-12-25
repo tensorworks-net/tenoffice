@@ -143,7 +143,8 @@ export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten';
 
 // What a group is to someone who has it read aloud. PDF makes its structure tree of these, and bookmarks of the headings.
 export interface Tag {
-  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'LBody' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
+  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'Lbl' | 'LBody' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
+    // 'Lbl' is the bullet or the number before a paragraph
     | 'Artifact';              // page headers, backgrounds, lines: passed over
   readonly alt?: string;
   readonly columns?: number;   // that a TH or TD spans, if more than one

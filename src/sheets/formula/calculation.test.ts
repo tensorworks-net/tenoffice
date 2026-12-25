@@ -133,6 +133,11 @@ test('what cannot be calculated here keeps its result when sheets and rows move'
   expect([bench.at('B3', 1), bench.at('C3', 1)]).toEqual([7, 14]);
   await bench.apply({ path: ['sheets', 1, 'grid'], edit: { insert: 'rows', at: 1, count: 1 } }, { path: ['sheets', 1, 'grid'], edit: { cells: [[3, 2, { formula: 'B4*2' }]] } });
   expect([bench.at('B4', 1), bench.at('C4', 1)]).toEqual([7, 14]);
+  const grid = ['sheets', 1, 'grid'];
+  await bench.apply({ path: grid, edit: { insert: 'rows', stretches: [[1, 1], [2, 2]] } }, { path: grid, edit: { cells: [[6, 2, { formula: 'B7*2' }]] } });
+  expect([bench.at('B7', 1), bench.at('C7', 1)]).toEqual([7, 14]);
+  await bench.apply({ path: grid, edit: { delete: 'rows', stretches: [[1, 1], [3, 1]] } }, { path: grid, edit: { cells: [[4, 2, { formula: 'B5*2' }]] } });
+  expect([bench.at('B5', 1), bench.at('C5', 1)]).toEqual([7, 14]);
 });
 
 test('what a formula takes from a range changes with its row', async () => {

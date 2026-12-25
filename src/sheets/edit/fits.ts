@@ -4,7 +4,7 @@ import { chartsOf } from '../../core/edit/shapes/chart.ts';
 import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
 import { drawingsOf, EFFECTS, EMBEDS, FILL, IMAGE, LINE, THEMED } from '../../core/edit/shapes/drawing.ts';
 import {
-  between, both, byType, either, fitsIn, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape,
+  between, both, byType, either, fitsIn, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape,
 } from '../../core/edit/shapes/shape.ts';
 import { charactersOf, COLOR, COUNT, FONT, LINK, NUMBER, paragraphsOf, textOf } from '../../core/edit/shapes/text.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';

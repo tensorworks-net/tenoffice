@@ -47,3 +47,12 @@ test('a password is asked for if one was given', async () => {
   expect((await read(data, { password: 'secret' })).sheets[0]!.grid.cell(0, 1)?.value).toBe(12);
   await expect(write(workbook, 'csv', { password: 'secret' })).rejects.toThrow('cannot have a password');
 });
+
+test('formulas that nobody has worked out are said to be missing where only results are written', async () => {
+  const workbook = createWorkbook({ sheets: [{ name: 'S', rows: [[1, { formula: 'A1+1' }, { formula: 'A1+2', value: 3 }]] }] });
+  const said: string[] = [], options = { onWarning: ({ message }: { readonly message: string }) => said.push(message) };
+  await write(workbook, 'xlsx', options);
+  expect(said).toEqual([]);
+  expect(new TextDecoder().decode(await write(workbook, 'csv', options))).toBe('1,,3\r\n');
+  expect(said).toEqual(['1 formulas have no result yet and are left empty: see calculate']);
+});

@@ -20,7 +20,7 @@ function write(node: XmlNode, out: string[]): void {
   if ('raw' in node) { out.push(node.raw); return; }
   let tag = `<${node.name}`;
   for (const name in node.attributes) {
-    const value = name === 'href' ? safeLink(entryOf(node.attributes, name)!) : name === 'src' ? safeSource(entryOf(node.attributes, name)!) : entryOf(node.attributes, name)!;
+    const value = name === 'href' ? safeLink(entryOf(node.attributes, name)!) : name === 'src' || name === 'data-src' ? safeSource(entryOf(node.attributes, name)!) : entryOf(node.attributes, name)!;
     if (value === undefined) continue;
     tag += value === '' && name !== 'alt' && name !== 'value' ? ` ${name}` : ` ${name}="${escapeHtml(value).replaceAll('"', '&quot;')}"`;
   }

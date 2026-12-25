@@ -146,6 +146,6 @@ const CHAPTER_SEPARATORS: Readonly<Record<string, string>> = { hyphen: '-', peri
 const notesAlike = (before: readonly Block[], after: readonly Block[]): boolean =>
   before.length === after.length && before.every((block, i) => {
     const now = after[i]!;
-    return block === now || (isParagraph(block) && isParagraph(now) && block.props === now.props && !notesIn(block).length
-      && !notesIn(now).length);
+    return block === now || ((isParagraph(block) ? isParagraph(now) && block.props === now.props : block.type === now.type)
+      && !notesIn(block).length && !notesIn(now).length);
   });

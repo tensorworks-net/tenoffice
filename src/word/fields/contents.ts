@@ -3,7 +3,7 @@
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
 import type { FieldEnd, FieldStart } from '../model.ts';
-import { resolveParagraph } from '../resolve/index.ts';
+import { resolveParagraph } from '../resolve/paragraph.ts';
 import { isSequence, pageNumber, styleNamed, type Here } from './context.ts';
 import { chapter, columnWidth, entryFields, isInside, propsOfStyle, styleFor, tabs } from './entries.ts';
 import type { Instruction } from './instruction.ts';

@@ -11,6 +11,8 @@ import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { SCREEN } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
+import { accessSlide } from '../../src/slides/layout/access/index.ts';
+import { accessPage } from '../../src/word/layout/access/index.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
 import type { Pixels } from './pictures.ts';
@@ -22,14 +24,16 @@ export const fontsOfPage = (page: Page | undefined): Fonts => (page && ofPages.g
 
 interface LayOutOptions extends Pick<PageEnvironment, 'fileName' | 'now'> {
   readonly likeLibreOffice?: boolean;      // with its rows and columns, which it prints in another size than Excel does
+  readonly tagged?: boolean;               // the pages say what is on them, for a PDF
 }
+const READERS = { word: accessPage, slides: accessSlide, sheets: undefined };
 
 // Not more than so many pages. Some show the file's name, and LibreOffice was given all files by the same one.
-export async function layOut(opened: OpenedDocument, most: number, { likeLibreOffice, ...more }: LayOutOptions = {}): Promise<Page[]> {
+export async function layOut(opened: OpenedDocument, most: number, { likeLibreOffice, tagged, ...more }: LayOutOptions = {}): Promise<Page[]> {
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...more };
   const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
-  for (const page of await pagesOf(opened, { ...environment, paper } as PageEnvironment)) {
+  for (const page of await pagesOf(opened, { ...environment, paper, access: tagged && READERS[opened.app] } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

@@ -2,7 +2,6 @@
 // not fit, with their heights, by the header rows, and by the columns. If those are the same, so is the page.
 import { copied } from '../../core/paint/tags.ts';
 import type { Context } from './context.ts';
-import { isDynamic } from './formatter.ts';
 import { sameEdges, type MeasuredTable } from './measure-table.ts';
 import type { Cursor, LaidPage } from './types.ts';
 
@@ -18,9 +17,9 @@ export function editedTable(before: Context, after: Context, index: number): Edi
   const old = before.source.body.format(index), now = after.source.body.format(index);
   if (old.kind !== 'table' || now.kind !== 'table' || old.props !== now.props || old.props.floating) return undefined;
   const known = before.memory.tables.get(old);
-  if (!known || isDynamic(now)) return undefined;
+  if (!known) return undefined;
   const a = known.measured, b = after.table(now, known.available, after.anywhere), most = Math.min(old.rows.length, now.rows.length);
-  if (a.x !== b.x || a.headerRows !== b.headerRows || !sameEdges(a.grid.edges, b.grid.edges)) return undefined;
+  if (b.dynamic || a.x !== b.x || a.headerRows !== b.headerRows || !sameEdges(a.grid.edges, b.grid.edges)) return undefined;
 
   const same = (i: number, j: number): boolean => a.format.rows[i] === b.format.rows[j] && a.rows[i] === b.rows[j]
     && a.edges[i] === b.edges[j] && a.grid.cells[i] === b.grid.cells[j];

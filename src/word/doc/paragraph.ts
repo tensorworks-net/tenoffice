@@ -106,8 +106,9 @@ const indent80 = (side: 'left' | 'right'): Codec<RawParagraph> => {
 };
 
 const lineSpacing: Codec<RawParagraph> = property('lineSpacing', (value) => {
+  // Less than nothing is an exact height, whatever is said about multiples ([MS-DOC] 2.9.146).
   const line = value.i16(), multiple = value.u16() === 1;
-  return multiple ? (line ? { multiple: line / 240 } : undefined) : line < 0 ? { exactly: -line / 20 } : line ? { atLeast: line / 20 } : { multiple: 1 };
+  return line < 0 ? { exactly: -line / 20 } : multiple ? (line ? { multiple: line / 240 } : undefined) : line ? { atLeast: line / 20 } : { multiple: 1 };
 }, (spacing) => ('multiple' in spacing ? [...i16(spacing.multiple * 240), 1, 0]
   : [...i16('exactly' in spacing ? -spacing.exactly * 20 : spacing.atLeast * 20), 0, 0]));
 

@@ -15,7 +15,7 @@ const OPERATORS: Readonly<Record<string, readonly [strength: number, apply: (a: 
   '+': [1, (a, b) => a + b], '-': [1, (a, b) => a - b], '*': [2, (a, b) => a * b], '/': [2, (a, b) => (b ? a / b : 0)], '%': [2, (a, b) => (b ? a % b : 0)], '^': [3, (a, b) => a ** b],
 };
 const TOKENS = /\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|#?[a-z_][\w.]*|[-+*/%^(),$])/iy;
-const DEPTH = 100;
+const DEPTH = 100, LENGTH = 1000;           // more than anybody writes, and less than what overflows the stack
 
 const parsed = new Map<string, Formula | undefined>();
 
@@ -31,9 +31,9 @@ export function parseFormula(text: string): Formula | undefined {
 function parse(text: string): Formula | undefined {
   const tokens: string[] = [];
   TOKENS.lastIndex = 0;
-  for (let at = 0; at < text.trimEnd().length; at = TOKENS.lastIndex) {
+  for (let at = 0, end = text.trimEnd().length; at < end; at = TOKENS.lastIndex) {
     const match = TOKENS.exec(text);
-    if (!match) return undefined;
+    if (!match || tokens.length >= LENGTH) return undefined;
     tokens.push(match[1]!);
   }
   let next = 0, depth = 0;

@@ -2,11 +2,12 @@
 import { OPTIONS } from '../src/core/chart/edit/parts.ts';
 import type { Plot, PlotType } from '../src/core/chart/model.ts';
 import { isControl } from '../src/core/drawing/ooxml/controls.ts';
+import { standsOnAxes } from '../src/core/chart/chartml/plots.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
 import { entryOf } from '../src/core/entries.ts';
 
 const isPlainBox = (geometry: unknown): boolean => ['{}', '{"preset":"rect"}'].includes(JSON.stringify(geometry ?? {})); // what is said of none
-const hasOption = (type: PlotType, key: string): boolean => (key === 'axes' ? !['pie', 'doughnut', 'ofPie'].includes(type) : entryOf(OPTIONS, key)?.includes(type) ?? true);
+const hasOption = (type: PlotType, key: string): boolean => (key === 'axes' ? standsOnAxes({ type } as Plot) : entryOf(OPTIONS, key)?.includes(type) ?? true);
 
 // Where two presentations differ, but for what a file cannot keep apart: parts of the unit it measures in, nothing said
 // and nothing in it, the names of parts, and what is kept of a file that was not there before it was written. Shapes, plots

@@ -1,9 +1,9 @@
 // Reads a page: a file, what the clipboard has, or an MHT archive. walk.ts makes text of it that says everything about
 // itself; settle.ts leaves out what its styles say anyway.
-import type { DocumentProperties, ReadOptions } from '../../core/document/document.ts';
-import { entryOf } from '../../core/entries.ts';
+import type { ReadOptions } from '../../core/document/document.ts';
 import { openPage } from '../../core/html/page.ts';
-import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { propertiesOf } from '../../core/html/properties.ts';
+import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
@@ -46,16 +46,4 @@ function isFromWord(root: XmlElement): boolean {
   if (Object.values(root.attributes).includes('urn:schemas-microsoft-com:office:word')) return true;
   for (const { attributes: { name = '', content = '' } } of elements(child(root, 'head'), 'meta')) if (/^(?:generator|progid)$/i.test(name) && /microsoft word|word\.document/i.test(content)) return true;
   return false;
-}
-
-const PROPERTIES: Readonly<Record<string, keyof DocumentProperties>> = {
-  author: 'author', keywords: 'keywords', description: 'description', subject: 'subject', generator: 'application', classification: 'category', changedby: 'lastAuthor', created: 'created', changed: 'modified', 'dcterms.created': 'created', 'dcterms.modified': 'modified',
-};
-function propertiesOf(root: XmlElement): DocumentProperties {
-  const head = child(root, 'head'), title = textContent(child(head, 'title')).replace(/\s+/g, ' ').trim(), found: Record<string, string> = {};
-  for (const { attributes: { name = '', content = '' } } of elements(head, 'meta')) {
-    const key = entryOf(PROPERTIES, name.toLowerCase()), value = content.trim();
-    if (key && value && !(/^(?:created|modified)$/.test(key) && !/^\d{4}-\d\d-\d\d/.test(value))) found[key] ??= value;
-  }
-  return { ...(title && { title }), ...found };
 }

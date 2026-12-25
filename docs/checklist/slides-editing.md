@@ -129,7 +129,6 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Two people's random commands and undos come to the same presentation, which `repair` makes valid whatever they did
 - [x] The same slide moved by both, typed on, or deleted while it is moved; a move undone
-- [x] What a stranger sends is refused if it could not be laid out, played or written (`fits.ts`, asked by `editPresentation`). `fits.fuzz.test.ts` and `test/strangers.corpus.ts` damage presentations at random and then paint, play, repair, write and read them; `test/risky.corpus.ts` goes through a table of values that are likely to go wrong (steps too small, counts too large, names that are none)
-- [~] That is asked of presentations written as pptx; writing ppt and odp after such damage has not been tried
+- [x] What a stranger sends is refused if it could not be laid out, played or written (`fits.ts`, asked by `editPresentation`). `fits.fuzz.test.ts` and `test/strangers.corpus.ts` damage presentations at random and then paint, play, repair, write (pptx, ppt, odp) and read them; `test/risky.corpus.ts` goes through a table of values that are likely to go wrong (steps too small, counts too large, names that are none)
 - [x] A presentation that lost its last layout, master or theme gets those of a new one
 - [x] `validate` names everything that is wrong with a presentation. Of the files in the corpus that is so for about 1 in 30, mostly two empty placeholders for the same place

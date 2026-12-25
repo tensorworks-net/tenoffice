@@ -3,8 +3,9 @@
 import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
+import { richText, paragraph, run, type Inline, type RichText } from '../../core/text/text.ts';
 import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { instructionOf, labelOf } from '../fields/code.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
 import { childProps, REVISION_KINDS } from './character.ts';
@@ -240,24 +241,32 @@ export class TextReader {
         this.#endCode();
         break;
       case 'end':
-        this.#endCode();
+        this.#label(this.#endCode());
         this.#fields.pop();
         this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
     }
   }
 
-  #endCode(): void {
+  #endCode(): RichText | undefined {
     const field = this.#fields.at(-1);
-    if (!field?.code) return;
+    if (!field?.code) return undefined;
+    const code = field.code.piece();
     this.flow = field.outer;
-    this.flow.embed({ ...field.start, ...instructionOf(field.code.piece()) } as FieldStart, field.props);
+    this.flow.embed({ ...field.start, ...instructionOf(code) } as FieldStart, field.props);
     this.#fields[this.#fields.length - 1] = { ...field, code: undefined };
+    return code;
+  }
+
+  // What a button shows, whose field has no result.
+  #label(code: RichText | undefined): void {
+    if (code) for (const { text, embed, props } of labelOf(code)) if (embed) this.flow.embed(embed, props); else this.flow.text(text!, props);
   }
 
   // `element` says more about the field: a `w:fldSimple`, or the `w:fldChar` that begins one.
   field(instruction: string, props: CharacterProps, element?: XmlElement, result?: () => void): void {
     this.flow.embed({ type: 'fieldStart', instruction: instruction.trim().replace(/\r\n?|\n/g, '\v'), ...(element && fieldState(element)) } as FieldStart, props);
-    result?.();
+    if (element && !elements(element).length) this.#label(richText([paragraph([run(instruction, props)])]));
+    else result?.();
     this.flow.embed({ type: 'fieldEnd' } as WordEmbed, props);
   }
 
@@ -268,24 +277,6 @@ export class TextReader {
 function fieldState(element: XmlElement): Pick<FieldStart, 'locked' | 'dirty' | 'data'> {
   const { 'w:fldLock': locked, 'w:dirty': dirty } = element.attributes, data = textContent(child(element, 'w:fldData')).replace(/\s+/g, '');
   return { ...(locked !== undefined && isOn(locked) && { locked: true }), ...(dirty !== undefined && isOn(dirty) && { dirty: true }), ...(data && { data }) };
-}
-
-// The code of a field as text, and as it stood there if there is more to it than that.
-function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'> {
-  let instruction = '', more = code.blocks.length > 1;
-  for (const block of code.blocks) {
-    if (!isParagraph(block)) continue;
-    if (instruction) instruction += ' ';
-    for (const { text, embed } of block.content) {
-      if (text !== undefined) instruction += text;
-      else if (embed?.type === 'fieldStart') {
-        instruction += `\x13 ${(embed as FieldStart).instruction} \x14`;
-        more ||= (embed as FieldStart).code !== undefined;
-      } else if (embed?.type === 'fieldEnd') instruction += '\x15';
-      else more = true;
-    }
-  }
-  return { instruction: instruction.trim(), ...(more && { code }) };
 }
 
 // ---- between paragraphs ----

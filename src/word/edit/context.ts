@@ -5,7 +5,10 @@ import { equal } from '../../core/equal.ts';
 import type { TextContext } from '../../core/text/edit/index.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
 import type { Style, Table, WordDocument } from '../model.ts';
-import { resolveParagraph, resolveRun, resolveTable, styleSheet, type Place } from '../resolve/index.ts';
+import { resolveCharacter } from '../resolve/character.ts';
+import { resolveParagraph, type Place } from '../resolve/paragraph.ts';
+import { styleSheet } from '../resolve/styles.ts';
+import { resolveTable } from '../resolve/table.ts';
 import { rangesOf } from './cells.ts';
 
 // What the paragraphs of a text have from the tables around it.
@@ -22,7 +25,7 @@ export function placeAt(document: WordDocument, path: Path): Place | undefined {
 export const WORD: TextContext<WordDocument> = {
   ranges: rangesOf,
   paragraph: (document, path, paragraph) => resolveParagraph(document, paragraph.props, placeAt(document, path)).props,
-  character: (document, path, paragraph, props) => resolveRun(document, props, resolveParagraph(document, paragraph.props, placeAt(document, path))).props,
+  character: (document, path, paragraph, props) => resolveCharacter(document, props, resolveParagraph(document, paragraph.props, placeAt(document, path))),
 };
 
 export const defaultStyle = (document: WordDocument): string | undefined => styleSheet(document).paragraphStyle;

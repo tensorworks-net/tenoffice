@@ -14,15 +14,17 @@ const STYLES: Readonly<Record<string, (w: number) => readonly number[]>> = {
   thinThickSmallGap: (w) => [w, SMALL_GAP, THIN],
   thickThinSmallGap: (w) => [THIN, SMALL_GAP, w],
   thinThickThinSmallGap: (w) => [THIN, SMALL_GAP, w, SMALL_GAP, THIN],
-  thinThickMediumGap: (w) => [w / 2, w / 4, w / 4],
-  thickThinMediumGap: (w) => [w / 4, w / 4, w / 2],
-  thinThickThinMediumGap: (w) => [w / 4, w / 4, w / 2, w / 4, w / 4],
+  thinThickMediumGap: (w) => [w, w / 2, w / 2],
+  thickThinMediumGap: (w) => [w / 2, w / 2, w],
+  thinThickThinMediumGap: (w) => [w / 2, w / 2, w, w / 2, w / 2],
   thinThickLargeGap: (w) => [LARGE_LINE, w, THIN],
   thickThinLargeGap: (w) => [THIN, w, LARGE_LINE],
   thinThickThinLargeGap: (w) => [THIN, w, LARGE_LINE, w, THIN],
   doubleWave: (w) => [w, w * 2, w],
-  threeDEmboss: (w) => [w / 4, w / 2, w / 4],
-  threeDEngrave: (w) => [w / 4, w / 2, w / 4],
+  threeDEmboss: (w) => [w / 2, w, w / 2],
+  threeDEngrave: (w) => [w / 2, w, w / 2],
+  outset: (w) => [THIN, w, w],
+  inset: (w) => [w, w, THIN],
 };
 
 // Dashes and gaps, as multiples of the width.
@@ -88,4 +90,4 @@ function shade(style: string, color: Rgba, inward: 'down' | 'up' | 'right' | 'le
 
 // Page borders may also be made of little pictures (apples, hearts…), which the file only names.
 export const drawnStyle = (style: string): boolean => Object.hasOwn(STYLES, style) || Object.hasOwn(DASHES, style) || PLAIN.has(style);
-const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave', 'inset', 'outset']);
+const PLAIN: ReadonlySet<string> = new Set(['single', 'thick', 'wave']);

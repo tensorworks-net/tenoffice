@@ -3,7 +3,7 @@
 import { chartsOf } from '../../core/edit/shapes/chart.ts';
 import { DOCUMENT, MORE } from '../../core/edit/shapes/document.ts';
 import { COLOR_MAP, drawingsOf, EFFECTS, FILL, INSETS, LINE, THEMED, type Texts } from '../../core/edit/shapes/drawing.ts';
-import { both, byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
+import { byType, either, ELEMENT, fitsIn, later, listOf, NEVER, objectOf, only, recordOf, TEXT, tupleOf, WORD, XML, type OfType, type Shape } from '../../core/edit/shapes/shape.ts';
 import { BORDER, changeOf, charactersOf, COLOR, COUNT, NUMBER, paragraphsOf, REVISION, SHADING, textOf } from '../../core/edit/shapes/text.ts';
 import type { TextField } from '../../core/drawing/model.ts';
 import type {
@@ -30,6 +30,7 @@ const SECTION: Shape<SectionProps> = objectOf<SectionProps>({
   width: NUMBER, height: NUMBER, marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER,
 }, {
   start: WORD, gutter: NUMBER, gutterSide: WORD, headers: VARIANTS, footers: VARIANTS, verticalAlign: WORD, footnotes: NOTES, endnotes: NOTES, direction: WORD, paper: NUMBER, extra: XML,
+  laterPages: objectOf<At<SectionProps, 'laterPages'>>({}, { marginTop: NUMBER, marginBottom: NUMBER, marginLeft: NUMBER, marginRight: NUMBER, headerDistance: NUMBER, footerDistance: NUMBER, extra: XML }),
   columns: objectOf<At<SectionProps, 'columns'>>({ count: COUNT, gap: NUMBER }, { widths: listOf(objectOf<{ width: number; gap: number }>({ width: NUMBER, gap: NUMBER }, {})) }),
   pageNumbers: objectOf<At<SectionProps, 'pageNumbers'>>({}, { start: NUMBER, format: WORD, chapterStyle: NUMBER, chapterSeparator: WORD }),
   lineNumbers: objectOf<At<SectionProps, 'lineNumbers'>>({ every: COUNT }, { start: NUMBER, distance: NUMBER, restart: WORD }),
@@ -70,7 +71,7 @@ const CELL: Shape<CellProps> = objectOf<CellProps>({}, {
 // ---- what stands in the text ----
 
 const SOURCE = objectOf<DrawingSource>({ xml: XML, of: TEXT }, {}), RELATIVE = objectOf<At<Anchor, 'width'>>({ relativeTo: WORD, percent: NUMBER }, {});
-const FORM = objectOf<FormField>({ type: WORD }, {
+const FORM = objectOf<FormField>({ type: only('text', 'checkbox', 'dropdown') }, {
   name: TEXT, default: either(TEXT, NUMBER, only(true, false)), entries: listOf(TEXT), selected: NUMBER, input: WORD, maxLength: NUMBER, format: TEXT, size: NUMBER, extra: XML,
 });
 const NAMED = objectOf<{ id: string }>({ id: TEXT }, {}), NOTHING = objectOf<object>({}, {});
@@ -121,8 +122,8 @@ export const fits = fitsIn(objectOf<Omit<WordDocument, 'kind'>>({
 }, {
   background: COLOR, backgroundFill: FILL, noteSeparators: objectOf<NoteSeparators>({}, { footnote: NOTE_LINES, endnote: NOTE_LINES }),
   bibliography: objectOf<Bibliography>({
-    style: either(WORD, objectOf<{ name: string; file: string; version?: string }>({ name: TEXT, file: TEXT }, { version: TEXT })),
-    sources: listOf(both(objectOf<{ tag: string; type: string }>({ tag: TEXT, type: WORD }, {}), recordOf(either(TEXT, recordOf(either(listOf(PERSON), TEXT))))) as Shape<Source>),
+    style: either(only('APA', 'MLA', 'Chicago', 'IEEE'), objectOf<{ name: string; file: string; version?: string }>({ name: TEXT, file: TEXT }, { version: TEXT })),
+    sources: listOf(objectOf<Pick<Source, 'tag' | 'type' | 'people' | 'extra'>>({ tag: TEXT, type: WORD }, { people: recordOf(either(listOf(PERSON), TEXT)), extra: XML }, TEXT) as Shape<Source>),
   }, {}),
   ...MORE,
 }));

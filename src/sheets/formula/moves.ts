@@ -1,6 +1,6 @@
 // Where cells have gone when rows, columns or whole sheets came, went or changed places, and what of a calculation can be
 // taken along: a formula that refers to the same cells as before still has the same result, wherever they are now.
-import { mapPath, type Op } from '../../core/document/op.ts';
+import { mapPath, type Op, type Path } from '../../core/document/op.ts';
 import { type GridEdit, MAX_COLUMNS, MAX_ROWS, placesOf } from '../grid.ts';
 import { eachCell, type Formulas } from './formulas.ts';
 import { type Formula, precedentsOf } from './graph.ts';
@@ -19,9 +19,9 @@ export class Moves {
 
   // Takes note of an operation. Says no if it does not move cells.
   add(op: Op): boolean {
-    const steps = stepsOf(op);
-    this.#steps.push(...steps);
-    return steps.length > 0;
+    const step = stepOf(op);
+    if (step) this.#steps.push(step);
+    return step !== undefined;
   }
 
   // The same cells afterwards; undefined if some are gone, or others have come between them.
@@ -43,36 +43,50 @@ export class Moves {
   }
 }
 
-function stepsOf(op: Op): Step[] {
-  if (op.path[0] !== 'sheets') return [];
+function stepOf(op: Op): Step | undefined {
+  if (op.path[0] !== 'sheets') return undefined;
   if (op.path.length === 1 && ('at' in op || 'move' in op)) {
     const back: Op = 'move' in op ? { ...op, move: op.to, to: op.move } : { path: op.path, at: op.at, remove: op.insert.length, insert: new Array<unknown>(op.remove).fill(null) };
     const through = <T extends { readonly sheet: number }>(one: T, by: Op): T | undefined => {
       const sheet = mapPath(['sheets', one.sheet], by)?.[1] as number | undefined;
       return sheet === undefined ? undefined : sheet === one.sheet ? one : { ...one, sheet };
     };
-    return [{ area: (area) => through(area, op), origin: (cell) => through(cell, back) }];
+    return { area: (area) => through(area, op), origin: (cell) => through(cell, back) };
   }
-  if (op.path[2] !== 'grid' || !('edit' in op)) return [];
-  const edit = op.edit as GridEdit, sheet = op.path[1];
-  if (!('insert' in edit || 'delete' in edit)) return [];
-  const what = 'insert' in edit ? edit.insert : edit.delete, [first, last, most] = what === 'rows' ? ['top', 'bottom', MAX_ROWS] as const : ['left', 'right', MAX_COLUMNS] as const;
-  const line = what === 'rows' ? 'row' : 'column';
-  // From the last place to the first, so that each is still where it was.
-  return placesOf(edit).toReversed().map(([at, count]): Step => {
-    const by = 'insert' in edit ? count : -count;
-    return {
-      area: (area) => {
-        if (area.sheet !== sheet || at > area[last]) return area;
-        if (area[first] < (by < 0 ? at + count : at) || area[last] + by >= most) return undefined;
-        return { ...area, [first]: area[first] + by, [last]: area[last] + by };
-      },
-      origin: (cell) => {
-        if (cell.sheet !== sheet || cell[line] < at) return cell;
-        return by > 0 && cell[line] < at + by ? undefined : { ...cell, [line]: cell[line] - by };
-      },
-    };
-  });
+  if (op.path[2] !== 'grid' || !('edit' in op)) return undefined;
+  const edit = op.edit as GridEdit;
+  return 'insert' in edit ? stepOfLines(op.path[1], edit.insert, placesOf(edit), 1) : 'delete' in edit ? stepOfLines(op.path[1], edit.delete, placesOf(edit), -1) : undefined;
+}
+
+// Rows or columns that came or went, at a few places or at thousands: for each range the place that counts is looked up.
+function stepOfLines(sheet: Path[number] | undefined, what: 'rows' | 'columns', places: ReturnType<typeof placesOf>, sign: 1 | -1): Step {
+  const [first, last, line, most] = what === 'rows' ? ['top', 'bottom', 'row', MAX_ROWS] as const : ['left', 'right', 'column', MAX_COLUMNS] as const;
+  const sums = [0];                        // how far what is behind the first so many places has moved
+  for (const [, count] of places) sums.push(sums.at(-1)! + sign * count);
+  // How many of the places are before something.
+  const placesBefore = (isBefore: (place: number) => boolean): number => {
+    let low = 0, high = places.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (isBefore(middle)) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  return {
+    area: (area) => {
+      if (area.sheet !== sheet) return area;
+      const passed = placesBefore((i) => places[i]![0] + (sign < 0 ? places[i]![1] : 0) <= area[first]), by = sums[passed]!;
+      if (passed < places.length && places[passed]![0] <= area[last]) return undefined;
+      return !by ? area : area[last] + by >= most ? undefined : { ...area, [first]: area[first] + by, [last]: area[last] + by };
+    },
+    origin: (cell) => {
+      if (cell.sheet !== sheet) return cell;
+      const passed = placesBefore((i) => places[i]![0] + sums[i]! <= cell[line]), by = sums[passed]!;
+      if (sign > 0 && passed && cell[line] < places[passed - 1]![0] + by) return undefined;
+      return by ? { ...cell, [line]: cell[line] - by } : cell;
+    },
+  };
 }
 
 // The last calculation, seen from where things are now.

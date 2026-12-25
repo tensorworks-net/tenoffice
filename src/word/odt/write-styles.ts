@@ -10,8 +10,8 @@ import { writeParagraph } from '../../core/odf/paragraph.ts';
 import { defined, type Mutable } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
-import { isEmpty, isParagraph, type Block, type Inline, type Paragraph } from '../../core/text/text.ts';
-import type { Settings, WordDocument } from '../model.ts';
+import { isEmpty, isParagraph, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
+import type { InlineDrawing, Settings, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
@@ -60,8 +60,8 @@ export class StyleWriter {
   // ---- paragraphs ----
 
   paragraph({ props, mark = {}, content }: Paragraph, { place = NOWHERE, attributes, paragraph = {}, dropCap, tabs, inShape = false, beside }: ParagraphExtras = {}): WrittenParagraph {
-    const { document, names } = this.#shared, resolved = resolveParagraph(document, props, place), { style: id } = resolved;
-    const around = inShape ? this.#inShape(resolved) : place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && isMarker(embed.type) && isEmpty(own) ? [] : [own]))]);
+    const { document, names, fromOdf } = this.#shared, resolved = resolveParagraph(document, props, place), { style: id } = resolved;
+    const around = inShape ? this.#inShape(resolved) : place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && ((isMarker(embed.type) && isEmpty(own)) || (!fromOdf && isFloating(embed))) ? [] : [own]))]);
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
     Object.assign(all, this.#together(all, resolved), beside && this.#automatic(resolved, beside));
@@ -220,6 +220,9 @@ function withMore(element: XmlElement | undefined, more: Attributes, child?: Xml
 }
 
 // What all of them say alike
+// Of a drawing beside the text it says nothing what the text is like where it is anchored.
+export const isFloating = (embed: Embed): boolean => embed.type === 'drawing' && Boolean((embed as InlineDrawing).anchor);
+
 function sharedBy(all: readonly CharacterProps[]): CharacterProps {
   const [first = {}, ...others] = all, result: Record<string, unknown> = {};
   for (const key in first) {

@@ -2,7 +2,7 @@
 import { omit } from '../../core/text/edit/index.ts';
 import { isParagraph, paragraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type ListDefinition, type SectionProps, type WordDocument } from '../model.ts';
-import { definitionOf } from '../resolve/index.ts';
+import { definitionOf } from '../resolve/styles.ts';
 import { withFirstSection } from '../sections.ts';
 import { onlyNeeded, rewrite } from './clipboard/content.ts';
 import { Host } from './clipboard/host.ts';

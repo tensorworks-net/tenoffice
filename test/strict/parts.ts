@@ -138,7 +138,7 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
       if (flags & 0x80) tell('fPub is set in a bookmark');
       if (flags & 0x8000 && (inMain || (flags & 0x7f) >= ((flags >> 8) & 0x3f))) tell('A bookmark over columns does not say which', what);
     });
-    for (const [name, { positions }] of [[starts, from], [ends, to]] as const) if (positions.length && positions.at(-1)! !== most + 1) tell('A list of bookmarks does not end one after the last position there may be', `${name}: ${positions.at(-1)! - most}`);
+    for (const [name, { positions }] of [[starts, from], [ends, to]] as const) if (positions.length && (positions.at(-1)! <= most || positions.at(-1)! > most + 2)) tell('A list of bookmarks does not end after the last position there may be', `${name}: ${positions.at(-1)! - most}`);
   };
   const named = strings(fib.part('bookmarkNames'), 'bookmarkNames', 0, tell).texts;
   if (!without(named.map((name) => name.toLowerCase()))) tell('Two bookmarks have the same name');
@@ -155,7 +155,7 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   return { fonts: checkFonts(fib.part('fonts'), tell), authors: authors.length };
 }
 
-const CHARSETS = [0, 1, 2, 77, 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 255];
+const CHARSETS = [0, 1, 2, 77, 78, 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 254, 255];
 function checkFonts(data: Uint8Array, tell: Tell): number {
   const count = u16(data);
   if (u16(data, 2)) tell('The table of fonts says that it has extra data');
@@ -201,13 +201,14 @@ export function checkAnchors(fib: Fib, text: TextOf, drawn: readonly [Shapes, Sh
       if (isFree) { chain.push(k); if (k !== last && (to - from !== 1 || id)) tell('A free text box is not empty', boxes); return; }
       if (to - from < 2) tell('A text box has less than two characters', to - from);
       if (text.char(text.start[boxStory] + to - 1) !== 13) tell('The text of a box does not end with a paragraph mark');
-      if (owned.get(id) !== k + 1) tell('A text box and its shape do not name each other', `text ${k + 1}, shape says ${owned.get(id)}`);
+      // Word leaves texts of shapes that are gone.
+      if (owned.has(id) && owned.get(id) !== k + 1) tell('A text box and its shape do not name each other', `text ${k + 1}, shape says ${owned.get(id)}`);
       checkTables(text.paragraphs.filter((one) => one.from >= text.start[boxStory] + from && one.end < text.start[boxStory] + to - 1), boxes, tell);
     });
-    // Free ones are a chain that begins with the last.
+    // Free ones are a chain that begins with the last. The last of the chain should name -1, but in Word's files names anything.
     for (let at = last, left = chain.length - 1; left >= 0; left--) {
       const entry = texts.entries[at];
-      if (!entry || i32(entry, 4) !== left || i32(entry) !== (left ? i32(entry) : -1)) { tell('The free text boxes are not one chain', boxes); break; }
+      if (!entry || !chain.includes(at) || i32(entry, 4) !== left) { tell('The free text boxes are not one chain', `${boxes}: ${entry && i32(entry, 4)} for ${left}`); break; }
       at = i32(entry);
     }
     const parts = stretches(fib.part(breaks), 6, breaks, tell);

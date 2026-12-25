@@ -92,8 +92,11 @@ export function writeSources({ style, sources }: Bibliography, file: Package): v
   file.relate(name, 'customXmlProps', props);
 }
 
+// In a document that is shared anyone may add others, which are left out if no element can be called that.
+const named = <T>(values: Readonly<Record<string, T>>): [string, T][] => Object.entries(values).filter(([key]) => /^[a-z]\w*$/i.test(key));
+
 const writeSource = ({ tag, type, people, extra, ...texts }: Source): XmlElement => xml('b:Source', null,
-  Object.entries({ tag, type, ...texts }).map(([key, text]) => xml(elementOf(key), null, text)),
-  people && xml('b:Author', null, Object.entries(people).map(([role, who]) => xml(elementOf(role), null, typeof who === 'string' ? xml('b:Corporate', null, who) : xml('b:NameList', null, who.map(writePerson))))),
+  named({ tag, type, ...texts }).map(([key, text]) => xml(elementOf(key), null, text)),
+  people && xml('b:Author', null, named(people).map(([role, who]) => xml(elementOf(role), null, typeof who === 'string' ? xml('b:Corporate', null, who) : xml('b:NameList', null, who.map(writePerson))))),
   extra !== undefined && { raw: extra });
 const writePerson = (person: Person): XmlElement => xml('b:Person', null, (['last', 'first', 'middle'] as const).map((key) => person[key] !== undefined && xml(elementOf(key), null, person[key])));

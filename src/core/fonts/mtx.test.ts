@@ -122,6 +122,16 @@ describe('MicroType Express', () => {
     }
     check(pack(out, out.length, true));
   });
+  test('a glyph that says it has a program and has none', () => { // glyph 1249 of Ubuntu Mono
+    const tables = tinyTables(), maxp = concat([tables.get('maxp')!.subarray(0, 6), new Uint8Array(26)]), triangle = GLYPHS.slice(0, GLYPHS.indexOf(3, 12) + 2);
+    maxp.set(u16(3, 0, 2), 4);
+    const glyphs = [...triangle, ...u16(-1, 1, 2, 3, 4, 0x0103, 0, 7, 8), ...triangle];
+    const data = writeSfnt(new Map([...tables, ['maxp', maxp], ['glyf', Uint8Array.from(glyphs)], ['loca', new Uint8Array()]]));
+    const unpacked = unpackMtx(pack([...data], data.length)), loca = new DataView(unpacked.get('loca')!.buffer), glyf = unpacked.get('glyf')!;
+    const at = (glyph: number): number[] => [...glyf.subarray(loca.getUint32(4 * glyph), loca.getUint32(4 * glyph + 4))];
+    expect(at(2)).toEqual(at(0));
+    expect(at(0).length).toBeGreaterThan(20);
+  });
   test('outlines of the other kind stay as they are', () => {
     const cff = Uint8Array.of(1, 0, 4, 1), file = writeSfnt(new Map([['CFF ', cff], ['head', new Uint8Array(54)]]), 0x4f54544f);
     expect([...unpackMtx(pack([...file], file.length)).get('CFF ')!]).toEqual([...cff]);

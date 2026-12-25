@@ -328,6 +328,22 @@ it('writes shapes on their side, of a size that depends on the page, and letters
   const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: shape, anchor })])])), content = [{ text: 'DRAFT', props: { color } }];
   expect(made!.embed).toMatchObject({ drawing: { frame: shape.frame, text: { blocks: [{ content }] } }, anchor });
 });
+it('reads a height of lines below nothing as an exact one, even where it is said to be a multiple', () => {
+  const data = write(createDocument(text(paragraph('a', { lineSpacing: { exactly: 14 } })))), at = Buffer.from(data).indexOf(Buffer.from([0x12, 0x64, 0xe8, 0xfe, 0, 0]));
+  data[at + 4] = 1;
+  expect(read(data).body.blocks[0]).toMatchObject({ props: { lineSpacing: { exactly: 14 } } });
+});
+it('leaves the distance of line numbers to who shows them where Word does', () => {
+  const { section } = createDocument(), data = write(createDocument(text(paragraph('a')), { section: { ...section, lineNumbers: { every: 1, distance: 10 } } })), distance = (): number | undefined => read(data).section.lineNumbers?.distance;
+  expect(distance()).toBe(10);
+  data.set([0x01, 0x80], Buffer.from(data).indexOf(Buffer.from([0x16, 0x90, 200, 0])) + 2);
+  expect(distance()).toBeUndefined();
+});
+it('says of a drawing with text around it that nothing is kept free, which would not be so otherwise', () => {
+  const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'square' }, drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30 }, geometry: { preset: 'rect' } };
+  const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing, anchor })])]));
+  expect(made!.embed).toMatchObject({ margin: { top: 0, right: 0, bottom: 0, left: 0 } });
+});
 it('writes charts as shapes, with the chart beside them', () => {
   const chart = createChart('column', { series: [{ name: { values: ['Sold'] }, values: { values: [1, 2, 3] } }], categories: { values: ['a', 'b', 'c'] } }), drawing = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart };
   const lost: string[] = [], data = write(createDocument(text(paragraph([embed({ type: 'drawing', drawing })]))), false, { onWarning: ({ message }) => lost.push(message) });

@@ -120,6 +120,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     });
   }
 
+  acknowledge(): Change {
+    return this.#replica.acknowledge();
+  }
+
   // Cells are remembered too: any other text that a place in a sheet has is taken for ranges there.
   anchor(place: PlaceIn, side?: -1 | 1): Anchor {
     const anchor = this.#replica.anchor(place, side), sheet = this.#sheetAt(place.path);

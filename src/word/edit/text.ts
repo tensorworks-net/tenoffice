@@ -9,9 +9,9 @@ import {
 import type { Patch } from '../../core/text/delta.ts';
 import { NO_LIST, type ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, embedAt, LINE_BREAK, PAGE_BREAK, textLength, type RichText } from '../../core/text/text.ts';
-import { fieldName } from '../layout/fields.ts';
+import { fieldName } from '../fields/instruction.ts';
 import type { ControlStart, FieldStart, WordDocument } from '../model.ts';
-import { listOf } from '../resolve/index.ts';
+import { listOf } from '../resolve/paragraph.ts';
 import { cellsAround, cellsIn, contentPath, selectedCells } from './cells.ts';
 import { defaultStyle, WORD } from './context.ts';
 import { enterTable } from './move.ts';

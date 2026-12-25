@@ -29,6 +29,8 @@ export interface WebFonts {
   readonly fonts: FileFonts;
   readonly hyphenate: Hyphenate;
   // Loads what has been asked for and is not there. Whether anything has come, so that there is something to lay out again.
+  // Everybody who waits for the same files is told so. Where several parts of a page share this, each compares `fonts` and
+  // `hyphenate` with those it has laid out with: what it needs may have come while another waited.
   load(): Promise<boolean>;
 }
 

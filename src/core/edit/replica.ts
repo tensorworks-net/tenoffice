@@ -44,6 +44,9 @@ export interface ReplicaOptions {
   // Whether somebody may undo what somebody else has done, by their client numbers: a server that puts back what a stranger
   // did, say. Default: nobody. Like `fits`, it has to be the same for everyone, and at all times.
   readonly mayUndo?: (who: number, whose: number) => boolean;
+  // Whether changes that build on others which are not here are kept until those come, which is the default. A server that is
+  // sent everything in order has no use for that, and somebody could fill it with such ones: then they are refused.
+  readonly waits?: boolean;
   readonly grids?: (host: Host) => Grids;
 }
 
@@ -152,7 +155,16 @@ export class Replica<D> {
     });
   }
 
-  // A change in which nothing happened is not kept.
+  // A change that does nothing but know of all there is here. Whoever builds on it has to name only this one, and not the last
+  // of each of the fifty who are writing at the moment: something for a server to do now and then.
+  acknowledge(): Change {
+    const history = this.#history, { client } = this;
+    const change: Change = { client, seq: history.known(client) + 1, after: history.newsFor(client), ops: [] };
+    history.add(change);
+    return change;
+  }
+
+  // Otherwise a change in which nothing happened is not kept.
   #record(make: (perform: (op: ChangeOp) => void) => void): { change: Change; ops: Op[] } {
     const history = this.#history, { client } = this, ops: ChangeOp[] = [];
     const change: Change = { client, seq: history.known(client) + 1, after: history.newsFor(client), ops };
@@ -226,6 +238,7 @@ export class Replica<D> {
         }
       }
     }
+    if (this.#options.waits === false) refused.push(...this.#inbox.empty());
     return { ops: this.done(), refused };
   }
 

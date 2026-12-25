@@ -18,7 +18,7 @@ export function paintShading({ format, rows }: TableFragment): Scene {
 }
 
 export function paintBorders(table: TableFragment, colors: ColorContext): Scene {
-  const spaced = table.format.rows.some(({ props }) => (props.cellSpacing ?? table.format.props.cellSpacing ?? 0) > 0);
+  const spaced = table.rows.some(({ row }) => (table.format.rows[row]!.props.cellSpacing ?? table.format.props.cellSpacing ?? 0) > 0);
   return [...(spaced ? separateBorders(table, colors) : sharedBorders(table, colors)), ...diagonals(table, colors)];
 }
 

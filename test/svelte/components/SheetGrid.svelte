@@ -8,7 +8,7 @@
   import type { Calculation } from '@tensorworks-net/tenoffice/sheets/formula';
   import { sheetInput } from '@tensorworks-net/tenoffice/sheets/input';
   import { cellRect, extentOf, geometryOf, paintWindow, scrollAt, SheetTiles, visibleParts, windowOf, type SheetEnvironment } from '@tensorworks-net/tenoffice/sheets/layout';
-  import { accessSheet } from '@tensorworks-net/tenoffice/sheets/layout/access';
+  import { accessSheet, cellPath } from '@tensorworks-net/tenoffice/sheets/layout/access';
   import Page from './Page.svelte';
 
   interface Props { document: Workbook; web: WebFonts; environment: SheetEnvironment & { cells: Calculation }; index?: number; scale?: number }
@@ -17,7 +17,7 @@
   const editor = untrack(() => editWorkbook<SheetSelection>(document)), { cells } = untrack(() => environment), tiles = new SheetTiles();
   editor.selection = untrack(() => select(index, 'A1'));
   let workbook = $state.raw(editor.document), selection = $state.raw(editor.selection), fonts = $state.raw(untrack(() => web.fonts)), calculated = $state(0);
-  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), seen: HTMLElement;
+  let width = $state(0), height = $state(0), x = $state(0), y = $state(0), seen: HTMLElement, field = $state.raw<HTMLElement>();
 
   const sheet = $derived(workbook.sheets[index]!), now = $derived({ ...environment, fonts });
   const window = $derived(windowOf(workbook, index, scrollAt(geometryOf(workbook, sheet, fonts), sheet, x / scale, y / scale), { width: width / scale, height: height / scale }, now));
@@ -25,6 +25,7 @@
 
   const input = sheetInput({
     editor,
+    label: 'Cell',
     view: () => ({ window, environment: now }),
     pointAt({ clientX, clientY }) {
       const { left, top } = seen.getBoundingClientRect();
@@ -42,7 +43,8 @@
   });
 
   const editing = $derived((selection, input.editing)), place = $derived(visibleParts(window, cell)[0]?.rect);
-  const page = $derived((calculated, paintWindow(workbook, index, window, now, { tiles, selection: parseRanges(selection.ranges), active, ...(editing && { editing: active }) })));
+  const ranges = $derived(parseRanges(selection.ranges)), follow = $derived(field && { field, place: editing ? undefined : { path: cellPath(index, active.row, active.column) } });
+  const page = $derived((calculated, paintWindow(workbook, index, window, now, { tiles, selection: ranges, active, ...(editing && { editing: active }) })));
   const extent = $derived(extentOf(sheet, window));
 
   $effect(() => {
@@ -57,9 +59,9 @@
 </script>
 
 <div class="window" bind:clientWidth={width} bind:clientHeight={height} onscroll={({ currentTarget }) => { ({ scrollLeft: x, scrollTop: y } = currentTarget); }}>
-  <div class="all" style:width="{extent.width * scale}px" style:height="{extent.height * scale}px" {@attach input.listen}>
+  <div class="all" style:width="{extent.width * scale}px" style:height="{extent.height * scale}px" {@attach (all) => { const stop = input.listen(all); field = input.field; return stop; }}>
     <div class="seen" bind:this={seen}>
-      <Page {page} access={accessSheet(workbook, index, window, now)} media={workbook.media} {fonts} {scale}>
+      <Page {page} access={accessSheet(workbook, index, window, now, { selection: ranges })} {follow} media={workbook.media} {fonts} {scale}>
         {#if editing && place}
           <div class="cell" style:left="{place.x * scale}px" style:top="{place.y * scale}px" style:min-width="{place.width * scale}px" style:min-height="{place.height * scale}px">{editing.text.slice(0, editing.to)}<i></i>{editing.text.slice(editing.to)}</div>
         {/if}

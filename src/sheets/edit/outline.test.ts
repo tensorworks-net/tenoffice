@@ -3,7 +3,7 @@ import { outlineGroups } from '../layout/headings.ts';
 import { environment } from '../layout/testing.ts';
 import type { Workbook } from '../model.ts';
 import { clearFilter, filterColumn } from './filter.ts';
-import { addSubtotals, clearOutline, foldGroup, groupLines, removeSubtotals, showLevels } from './outline.ts';
+import { addSubtotals, clearOutline, foldGroup, foldHere, groupLines, removeSubtotals, showLevels } from './outline.ts';
 import { autofit, hideLines, setSize, showLines } from './sizes.ts';
 import { insertLines } from './structure.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
@@ -29,6 +29,13 @@ describe('outlines', () => {
     ]);
     const open = after(all, foldGroup(all, at('A1'), 'rows', group(1), false));
     expect(rows(open)).toEqual(rows(inner));
+  });
+  test('without a pointer: around the active cell, and again from where the button is', () => {
+    const fold = foldHere(both, at('B4'), 'rows', true), inner = after(both, fold), all = foldHere(inner, fold.selection, 'rows', true);
+    expect([String(fold.selection.active), rows(inner)]).toEqual(['B5', rows(after(both, foldGroup(both, at('A1'), 'rows', group(2), true)))]);
+    expect(rows(after(after(inner, all), foldHere(after(inner, all), all.selection, 'rows', false)))).toEqual(rows(inner));
+    expect(foldHere(both, at('A12'), 'rows', true).ops).toEqual([]);
+    expect(foldHere(both, at('B4'), 'columns', true).ops).toEqual([]);
   });
   test('levels at once, and none', () => {
     const one = after(both, showLevels(both, at('A1'), 'rows', 2));

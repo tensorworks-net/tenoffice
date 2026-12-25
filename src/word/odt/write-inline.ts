@@ -19,7 +19,7 @@ import { toOdfDate } from './changes.ts';
 import { readFieldMark, writeControl, writeDropDown, writeFieldMark } from './controls.ts';
 import { writeField } from './write-fields.ts';
 import type { OdtTarget } from './write-context.ts';
-import type { WrittenParagraph } from './write-styles.ts';
+import { isFloating, type WrittenParagraph } from './write-styles.ts';
 
 export type StoryWriter = (text: RichText, target: OdtTarget) => XmlElement[];
 
@@ -113,7 +113,11 @@ export class InlineWriter {
         return next;
       }
       case 'footnote': case 'endnote': nodes.push(...this.#note(embed as Note, props)); return next;
-      case 'drawing': nodes.push(...this.#styled(this.#drawing(embed as InlineDrawing, props.raise), without(props, 'raise'))); return next;
+      case 'drawing': {
+        const drawn = this.#drawing(embed as InlineDrawing, props.raise);
+        nodes.push(...(isFloating(embed) && !shared.fromOdf && !props.hidden ? drawn : this.#styled(drawn, without(props, 'raise'))));
+        return next;
+      }
       case 'math': nodes.push(...this.#styled([this.#formula(embed as MathEmbed, props)], props)); return next;
       case 'ruby': nodes.push(...this.#styled([this.#ruby(embed as Ruby)], props)); return next;
       case 'positionedTab': nodes.push(...this.#styled([xml('text:tab')], props)); return next;

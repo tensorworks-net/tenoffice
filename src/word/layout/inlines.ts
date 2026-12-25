@@ -8,10 +8,10 @@ import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
 import { inlineLength, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
-import { linkOf } from '../fields/instruction.ts';
+import { fieldName, linkOf } from '../fields/instruction.ts';
 import { withoutStyle } from '../resolve/index.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, WordEmbed } from '../model.ts';
-import { fieldName, pageField } from './fields.ts';
+import { pageField } from './fields.ts';
 import type { PageFacts } from './format.ts';
 
 // Which version of a document with tracked changes is shown: with all of them marked, as it will be if they are

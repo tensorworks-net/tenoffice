@@ -9,9 +9,9 @@
 // Only what has changed is touched, for a screen reader reads elements that are new, or loses its place in those that are gone.
 import { entryOf } from '../entries.ts';
 import type { FontNames } from '../fonts/css.ts';
-import { CLASS, elementFor, isLines, LINE_END, linesIn, RULES, type ElementLook, type InLine, type Measure } from './elements.ts';
+import { CLASS, elementFor, isLines, LINE_END, linesIn, referring, RULES, type ElementLook, type InLine, type Measure } from './elements.ts';
 import { pairs } from './pairs.ts';
-import { positionOf, samePosition, trailTo, type AccessNode, type Trail } from './tree.ts';
+import { nodesIn, positionOf, samePosition, trailTo, type AccessNode, type Trail } from './tree.ts';
 import { ENGLISH, type AccessWords } from './words.ts';
 
 export interface AccessLayerOptions {
@@ -51,6 +51,7 @@ export class AccessLayer {
   readonly #words: AccessWords;
   readonly #prefix = `access${++count}-`;
   readonly #mounted = new WeakMap<Node, Mounted>();
+  readonly #referring = new Set<Mounted>(); // those with something elsewhere on the page about them
   #root: Mounted | undefined;
   #following: HTMLElement | undefined;
   #followed = 0;
@@ -74,6 +75,7 @@ export class AccessLayer {
     const { element } = this, { width = 0, height = 0 } = node?.box ?? {}, style = `width:${width}px;height:${height}px;contain-intrinsic-size:${width}px ${height}px;transform:scale(${scale})`;
     if (element.style.cssText !== style) element.style.cssText = style;
     const root = this.#root;
+    if (root?.node === node) return;
     if (!node || (root && this.#lookOf(node, ALONE).tag !== root.look.tag)) {
       root?.element.remove();
       this.#root = undefined;
@@ -81,6 +83,23 @@ export class AccessLayer {
     if (!node) return;
     if (this.#root) this.#update(this.#root, node, ALONE);
     else element.append((this.#root = this.#create(node, undefined, ALONE)).element);
+    this.#refer(node);
+  }
+
+  // Leads from a number to its note and from a text to what is said about it, as far as that is on the same page.
+  #refer(root: AccessNode): void {
+    if (!this.#referring.size) return;
+    const ids = new Set<string>();
+    for (const { id } of nodesIn(root)) if (id) ids.add(id);
+    for (const mounted of this.#referring) {
+      const { node, element } = mounted, attributes = referring(node, this.#prefix, ids);
+      for (const name in attributes) {
+        const value = entryOf(attributes, name);
+        if (value === undefined) element.removeAttribute(name);
+        else if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+      }
+      if (!node.refers || !this.element.contains(element)) this.#referring.delete(mounted);
+    }
   }
 
   // The element at a position in the document: of the innermost node there.
@@ -151,6 +170,7 @@ export class AccessLayer {
     if (isEnd) element.className = LINE_END;
     if (node.text !== undefined) element.textContent = node.text;
     this.#mounted.set(element, mounted);
+    if (node.refers) this.#referring.add(mounted);
     this.#fill(mounted, undefined, around);
     return mounted;
   }
@@ -168,6 +188,7 @@ export class AccessLayer {
       else element.textContent = node.text;
     }
     Object.assign(mounted, { node, look, isEnd });
+    if (node.refers) this.#referring.add(mounted);
     this.#fill(mounted, before, around);
   }
 

@@ -5,6 +5,7 @@ import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCondit
 import { shadingColor } from './color.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
 import type { Place } from './paragraph.ts';
+import { retyped, withRows } from './retyped.ts';
 import { styleSheet, type StyleSheet, type TableStyle } from './styles.ts';
 
 export interface ResolvedTable {
@@ -31,8 +32,8 @@ export function resolveTable(document: WordDocument, table: Table, around: Place
   const { tables } = partOf(document, table.props, around);
   let result = tables.get(table);
   if (!result) {
-    const { props, row } = tableRows(document, table, around);
-    tables.set(table, (result = { props, rows: table.rows.map((_, r) => row(r)) }));
+    const { props, row } = tableRows(document, table, around), edit = retyped(table), old = edit && tables.get(edit.before);
+    tables.set(table, (result = { props, rows: old ? withRows(old.rows, edit.rows, row) : table.rows.map((_, r) => row(r)) }));
   }
   return result;
 }
@@ -73,8 +74,7 @@ function findPart(sheet: StyleSheet, own: TableProps): Part {
 
 export function tableRows(document: WordDocument, table: Table, around: Place = NOWHERE): TableRows {
   const { id, style, props, rows } = partOf(document, table.props, around), sheet = styleSheet(document), count = table.rows.length;
-  const columns = table.rows.reduce((most, row) => Math.max(most, spansOf(row).at(-1)?.end ?? 0), table.columns.length);
-  const headers = headerRows(table), { rowBandSize = 1 } = props, bandFrom = props.look?.firstRow ? 1 : 0;
+  const { columns, headers } = shapeOf(table), { rowBandSize = 1 } = props, bandFrom = props.look?.firstRow ? 1 : 0;
 
   const resolve = (row: TableRow, r: number, inRow: readonly TableCondition[], spans: readonly number[]): ResolvedRow => {
     const own = mergeTable(props, row.props.exceptions);
@@ -131,12 +131,21 @@ function mergedRows({ rows }: Table, row: number, start: number): number {
   return count;
 }
 
-// ---- conditions ----
+// How many columns a table has, and header rows as its style sees them.
+interface Shape { readonly columns: number; readonly headers: number }
+const shapes = new WeakMap<Table, Shape>();
+function shapeOf(table: Table): Shape {
+  let shape = shapes.get(table);
+  if (!shape) {
+    const edit = retyped(table);
+    shape = (edit && shapes.get(edit.before)) ?? { headers: Math.max(1, table.rows.findIndex((row) => !row.props.header)),
+      columns: table.rows.reduce((most, row) => Math.max(most, spansOf(row).at(-1)?.end ?? 0), table.columns.length) };
+    shapes.set(table, shape);
+  }
+  return shape;
+}
 
-const headerRows = (table: Table): number => {
-  const count = table.rows.findIndex((row) => !row.props.header);
-  return Math.max(1, count);
-};
+// ---- conditions ----
 
 // Those of the row, in the order in which each goes over the one before ([MS-OI29500] 2.1.252). Bands are counted from below
 // the header; without a size there are none.

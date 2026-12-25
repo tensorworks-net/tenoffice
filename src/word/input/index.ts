@@ -27,7 +27,7 @@ import { inputRule } from '../edit/input-rules.ts';
 import { tab } from '../edit/keys.ts';
 import { deleteSelection, typeText } from '../edit/text.ts';
 import type { WordLayout } from '../layout/layout.ts';
-import { lineEdges } from '../layout/positions.ts';
+import { lineEdges, lineStarts } from '../layout/positions.ts';
 import { moveTo, pointTo, sideOf } from './moving.ts';
 
 export { moveTo, pointTo, selectedRects, sideOf, type Moved } from './moving.ts';
@@ -49,7 +49,8 @@ export function wordInput({ layout, pointAt, ...options }: WordInputOptions): Ed
   };
 
   return new EditorInput({ ...options, changed }, {
-    field: fieldOf,
+    // Of a layout that is not up to date yet nobody knows where the lines end.
+    field: (document, selection) => fieldOf(document, selection, undefined, layout().document === document ? (path, from, to) => lineStarts(layout(), path, from, to) : undefined),
     type: (document, selection, typing) => typeOver(document, selection, typing, typeText),
     typed: inputRule,
     input(document, selection, input) {

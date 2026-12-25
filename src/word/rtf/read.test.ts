@@ -323,6 +323,11 @@ test('what a file does not say that it does as today is done as of old', () => {
   expect(Object.keys(flags('\\nolead\\noxlattoyen\\htmautsp'))).not.toContain('doNotUseHTMLParagraphAutoSpacing');
 });
 
+test('the text of a button is there where a result would be', () => {
+  const texts = (rest: string): unknown[] => paragraphs(read(`{\\field{\\*\\fldinst {GOTOBUTTON Here {\\b click}}}${rest}}\\par`).body)[0]!.content.map(({ text, embed, props }) => (embed ? embed.type : [text, props.bold]));
+  for (const rest of ['', '{\\fldrslt}', '{\\fldrslt {\\b click}}']) expect(texts(rest)).toEqual(['fieldStart', ['click', true], 'fieldEnd']);
+});
+
 test('the text of a button has a look of its own, or that of the field', () => {
   const start = (code: string): object => paragraphs(read(`{\\field{\\*\\fldinst {${code}}}{\\fldrslt}}\\par`).body)[0]!.content[0]!.embed!;
   expect(start('\\b GOTOBUTTON Here click')).toEqual({ type: 'fieldStart', instruction: 'GOTOBUTTON Here click' });

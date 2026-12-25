@@ -2,6 +2,7 @@
 // the elements of core/access above them. test/access.browser.ts looks at what comes of it.
 import { read } from '@tensorworks-net/tenoffice';
 import { AccessLayer, nodesIn, positionOf, trailTo, type AccessNode } from '@tensorworks-net/tenoffice/core/access';
+import { applyAll, type Op } from '@tensorworks-net/tenoffice/core/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { imagesIn, loadImages, paintScene, rectPath, translation, type Item, type Scene } from '@tensorworks-net/tenoffice/core/paint';
 import type { Workbook } from '@tensorworks-net/tenoffice/sheets';
@@ -11,19 +12,28 @@ import type { WordDocument } from '@tensorworks-net/tenoffice/word';
 const fonts = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d')!);
 const SCALE = 4 / 3;                       // pixels for a point
 
-interface Shown { readonly canvas: HTMLCanvasElement; readonly layer: AccessLayer; readonly node: AccessNode }
+interface Shown extends Pick<Sheetful, 'node' | 'write'> { readonly canvas: HTMLCanvasElement; readonly layer: AccessLayer }
 let shown: Shown[] = [];
 
-interface Sheetful { readonly node: AccessNode; readonly scene: Scene; readonly width: number; readonly height: number; readonly treeTime: number }
+// `write` puts letters in the document at a place that the tree gives, and says what the page is then.
+interface Sheetful { readonly node: AccessNode; readonly scene: Scene; readonly width: number; readonly height: number; readonly treeTime: number; readonly write: (at: Place, text: string) => AccessNode | undefined }
+type Place = ReturnType<typeof positionOf>;
+const written = ({ path, offset }: Place, text: string): Op[] => [{ path, delta: [...(offset ? [{ retain: offset }] : []), text ? { insert: text } : { delete: 1 }] }];
 
 const timed = <T>(work: () => T): [T, number] => { const start = performance.now(), result = work(); return [result, performance.now() - start]; };
+let lastTree = 0;
+const timedTree = <T>(work: () => T): T => { const [node, time] = timed(work); lastTree = time; return node; };
 
 async function word(document: WordDocument, most: number): Promise<Sheetful[]> {
   const [layouts, { accessPage }] = await Promise.all([import('@tensorworks-net/tenoffice/word/layout'), import('@tensorworks-net/tenoffice/word/layout/access')]);
   const layout = layouts.layoutDocument(document, { fonts, ...await layouts.loadPainters(document) }), pages: Sheetful[] = [];
   for (let i = 0; i < most && layout.pageAt(i); i++) {
     const { width, height, scene } = layouts.paintPage(layout.context, layout.pageAt(i)!), [node, treeTime] = timed(() => accessPage(layout, i)!);
-    pages.push({ node, scene, width, height, treeTime });
+    let now = layout;
+    pages.push({ node, scene, width, height, treeTime, write: (at, text) => {
+      now = now.update(applyAll(now.document, written(at, text)));
+      return timedTree(() => accessPage(now, i));
+    } });
   }
   return pages;
 }
@@ -31,22 +41,27 @@ async function word(document: WordDocument, most: number): Promise<Sheetful[]> {
 async function slides(document: Presentation, most: number): Promise<Sheetful[]> {
   const [layouts, { accessSlide }] = await Promise.all([import('@tensorworks-net/tenoffice/slides/layout'), import('@tensorworks-net/tenoffice/slides/layout/access')]);
   const environment = { fonts, ...await layouts.loadPainters(document) }, { width, height } = document;
-  return document.slides.slice(0, most).map((slide) => {
+  return document.slides.slice(0, most).map((slide, i) => {
     const scene = layouts.paintSlide(document, slide, environment), [node, treeTime] = timed(() => accessSlide(document, slide, environment));
-    return { node, scene, width, height, treeTime };
+    let now = document;
+    return { node, scene, width, height, treeTime, write: (at, text) => {
+      now = applyAll(now, written(at, text));
+      return timedTree(() => accessSlide(now, now.slides[i]!, environment));
+    } };
   });
 }
 
 // The upper left of each sheet, as in the window of an application.
 async function sheets(document: Workbook, most: number): Promise<Sheetful[]> {
-  const [layouts, { accessSheet, accessChartSheet }] = await Promise.all([import('@tensorworks-net/tenoffice/sheets/layout'), import('@tensorworks-net/tenoffice/sheets/layout/access')]);
+  const [layouts, { accessSheet, accessChartSheet }, { enterText, select }] = await Promise.all([
+    import('@tensorworks-net/tenoffice/sheets/layout'), import('@tensorworks-net/tenoffice/sheets/layout/access'), import('@tensorworks-net/tenoffice/sheets/edit')]);
   const environment = await layouts.prepare(document, { fonts, ...await layouts.loadPainters(document) }), size = { width: 750, height: 500 }, start = { row: 0, column: 0 };
   return document.sheets.flatMap((sheet, i): Sheetful[] => {
     if (i >= most) return [];
     if (layouts.isChartSheet(sheet)) {
       const window = layouts.chartWindowOf(sheet, size), { rect: { x, y }, zoom } = window, items = layouts.paintChartSheet(document, i, window, environment);
       const [node, treeTime] = timed(() => accessChartSheet(document, i, window, environment));
-      return [{ node, scene: [{ type: 'group', items, transform: [zoom, 0, 0, zoom, x, y] }], ...size, treeTime }];
+      return [{ node, scene: [{ type: 'group', items, transform: [zoom, 0, 0, zoom, x, y] }], ...size, treeTime, write: () => undefined }];
     }
     const window = layouts.windowOf(document, i, start, size, environment), { geometry, panes, cells: room } = window;
     const scene = panes.map(({ rect, scroll, cells }): Item => {
@@ -55,7 +70,12 @@ async function sheets(document: Workbook, most: number): Promise<Sheetful[]> {
         items: [...layouts.paintCells(document, i, cells, environment, {}, geometry), ...layouts.paintDrawings(document, i, drawings, geometry, environment)] }] };
     });
     const [node, treeTime] = timed(() => accessSheet(document, i, window, environment));
-    return [{ node, scene, width: room.x + room.width, height: room.y + room.height, treeTime }];
+    let now = document;
+    return [{ node, scene, width: room.x + room.width, height: room.y + room.height, treeTime, write: ({ path: [, , , row, column] }, text) => {
+      const at = { row: row as number, column: column as number };
+      now = applyAll(now, enterText(now, select(i, { top: at.row, bottom: at.row, left: at.column, right: at.column }), text).ops);
+      return timedTree(() => accessSheet(now, i, layouts.windowOf(now, i, start, size, environment), environment));
+    } }];
   });
 }
 
@@ -69,7 +89,7 @@ async function open(url: string, most: number): Promise<object> {
   const opened = await read(new Uint8Array(await (await fetch(url)).arrayBuffer()), { name: url });
   const main = document.body.appendChild(document.createElement('main')), times: object[] = [];
   const pages = opened.kind === 'word' ? await word(opened, most) : opened.kind === 'slides' ? await slides(opened, most) : await sheets(opened, most);
-  for (const { node, scene, width, height, treeTime } of pages) {
+  for (const { node, scene, width, height, treeTime, write } of pages) {
     const frame = main.appendChild(document.createElement('div')), canvas = frame.appendChild(document.createElement('canvas')), layer = new AccessLayer({ fonts });
     frame.style.cssText = `position:relative;margin:10px;width:${width * SCALE}px;height:${height * SCALE}px`;
     Object.assign(canvas, { width: Math.round(width * SCALE), height: Math.round(height * SCALE) });
@@ -81,7 +101,7 @@ async function open(url: string, most: number): Promise<object> {
     const [, paintTime] = timed(() => { paintScene(context, scene, { fonts, images, crisp: true }); });
     frame.append(layer.element);
     const [, layerTime] = timed(() => { layer.show(node, SCALE); }), [, styleTime] = timed(() => layer.element.getBoundingClientRect().height + layer.element.offsetHeight);
-    shown.push({ canvas, layer, node });
+    shown.push({ canvas, layer, node, write });
     times.push({ nodes: [...nodesIn(node)].length, tree: treeTime, layer: layerTime, style: styleTime, paint: paintTime });
   }
   return { pages: times };
@@ -148,6 +168,34 @@ function lost(): string[] {
   return wrong;
 }
 
+// Writes in the middle of each page, letter by letter, and takes it out again. The elements have to be the same then as if they had been
+// made for that tree, and only those touched in which something has changed.
+function edits(): object[] {
+  return shown.flatMap(({ layer, node, write }, page) => {
+    const places = [...layer.element.querySelectorAll(node.role === 'sheet' ? '[role=gridcell]' : 'p > span, h1 > span, h2 > span, li > p > span')].flatMap((element) => {
+      const trail = layer.trailOf(element), at = positionOf(trail);
+      return node.role === 'sheet' ? (at.path[2] === 'grid' ? [at] : []) : at.offset === undefined || !trail.at(-1)!.text?.trim() ? [] : [at];
+    });
+    const at = places[Math.floor(places.length / 2)];
+    if (!at) return [];
+    const count = layer.element.querySelectorAll('*').length, steps: object[] = [];
+    for (const text of ['x', 'yz ', ...(node.role === 'sheet' ? [''] : ['', '', '', ''])]) {
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(layer.element, { subtree: true, childList: true, characterData: true, attributes: true });
+      const next = write(at, text), [, layerTime] = timed(() => { layer.show(next, SCALE); }), records = observer.takeRecords();
+      observer.disconnect();
+      const [, styleTime] = timed(() => layer.element.getBoundingClientRect().height + layer.element.offsetHeight), fresh = new AccessLayer({ fonts });
+      fresh.show(next, SCALE);
+      const plain = ({ element }: AccessLayer): string => element.innerHTML.replace(/access\d+-/g, ''), [is, wanted] = [plain(layer), plain(fresh)];
+      const from = is === wanted ? 0 : Math.max(0, [...wanted].findIndex((letter, i) => letter !== is[i]) - 60);
+      steps.push({ page, count, come: records.reduce((sum, { addedNodes }) => sum + addedNodes.length, 0), gone: records.reduce((sum, { removedNodes }) => sum + removedNodes.length, 0),
+        touched: new Set(records.filter(({ type }) => type !== 'childList').map(({ target }) => target)).size, tree: lastTree, layer: layerTime, style: styleTime,
+        ...(is !== wanted && { wrong: `${is.slice(from, from + 160)} instead of ${wanted.slice(from, from + 160)}` }) });
+    }
+    return steps;
+  });
+}
+
 // The elements made visible on the page, to see how they lie on the letters.
 function reveal(): void {
   const sheet = new CSSStyleSheet();
@@ -155,6 +203,6 @@ function reveal(): void {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
-const app = { open, places, lost, reveal };
+const app = { open, places, lost, edits, reveal };
 export type AccessApp = typeof app;
 Object.assign(globalThis, { app });

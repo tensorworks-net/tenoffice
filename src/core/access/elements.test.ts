@@ -24,7 +24,10 @@ test('a link leads only to where a link may', () => {
 });
 
 test('what refers to another does so by the ids of this layer', () => {
-  expect(element({ role: 'marked', refers: 'comment-1' }).attributes['aria-details']).toBe('p-comment-1');
+  const ids = new Set(['comment-1', 'note-1']);
+  expect(referring({ role: 'marked', refers: 'comment-1' }, 'p-', ids)).toEqual({ 'aria-details': 'p-comment-1' });
+  expect(referring({ role: 'noteLink', refers: 'note-1' }, 'p-', ids)).toEqual({ 'aria-details': 'p-note-1', href: '#p-note-1', role: 'doc-noteref' });
+  expect(referring({ role: 'noteLink', refers: 'note-2' }, 'p-', ids)).toEqual({ role: 'link' }); // on the next page
   expect(element({ role: 'comment', id: 'comment-1' }).attributes['id']).toBe('p-comment-1');
 });
 

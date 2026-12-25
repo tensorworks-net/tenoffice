@@ -63,7 +63,7 @@ function composite(box: Box): Overflow {
   for (const one of box.children) Object.assign(one, placeOf(one));
   for (const one of box.children) if (one.algorithm === 'sp') stretch(one, leaderOf(one));
   // Circles and rows count by where their boxes are, not by the room they have, and without any not at all.
-  align(box, box.children, box.children.flatMap((one) => (one.algorithm !== 'cycle' && one.algorithm !== 'lin' ? [one] : one.children.length ? [around(one)] : [])));
+  align(box, box.children, box.children.flatMap((one) => (one.algorithm !== 'cycle' && one.algorithm !== 'lin' ? [one] : one.children.some(isPlaced) ? [around(one)] : [])));
   return 1;
 }
 
@@ -90,9 +90,10 @@ export function extentOf(box: Box): { readonly width: number; readonly height: n
   return { width: right - left, height: bottom - top };
 }
 
+const isPlaced = ({ algorithm }: Box): boolean => algorithm !== 'conn'; // connections go where the others are
 function around(box: Box): Edges {
   place(box);
-  const { left, top, right, bottom } = bounds(box.children.filter(({ algorithm }) => algorithm !== 'conn'));
+  const { left, top, right, bottom } = bounds(box.children.filter(isPlaced));
   return { x: box.x + left, y: box.y + top, width: right - left, height: bottom - top };
 }
 

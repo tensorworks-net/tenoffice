@@ -26,7 +26,9 @@ file ──read──▶ document ──layout──▶ scene ──paint──�
 4. **Layout makes scenes, backends draw them.** A scene (`core/paint/scene.ts`) is a list of text, paths, pictures and
    groups in points. Layout never touches a canvas; it measures through `Fonts`.
 5. **Pay for what you use.** No module has effects on import. Formats, chart kinds, metafile players and whatever else is
-   rare are reached by `import()` or by their own entry point. A viewer never loads editing.
+   rare are reached by `import()` or by their own entry point. A viewer never loads editing. What is loaded at once imports
+   from the file that has it, not from an `index.ts`: with that a bundler takes along whatever else of it is used anywhere.
+   `tools/size.ts --why` says who brings in what.
 6. **No dependencies at runtime.** Development uses TypeScript, Vitest, a canvas for Node and Playwright.
 7. **Nothing is lost quietly.** What a file says and the model has no place for goes in an `extra` (XML as it was) or in
    `kept` parts, and is written back to the same format. What cannot be read is a `Warning`, not an exception.
@@ -103,6 +105,8 @@ In each application:
   the same bytes for the same document.
 - Relationship ids mean nothing outside of the part they were in. In an `extra`, `r:` attributes therefore say what they
   lead to: `r:id="tags|/ppt/tags/tag1.xml"` (`core/package/references.ts` has the notation, and turns it both ways).
+- `read(data, { first: 1 })` reads no more than the first slide of a presentation: for a picture of the file, or to show something
+  while a worker reads the rest. Of 130 slides with 22 MB of XML that is a fifth of the time or less.
 - The test of a format is the round trip: `read(write(read(file)))` equals `read(file)`.
 
 ## Files from strangers
@@ -268,8 +272,22 @@ identified elements, formatting is a register for each property of each characte
 no metadata: its elements are identified by where they were. Undo switches a person's own change off and leaves
 everyone else's in place. `editor.changes(since)` and `editor.merge(changes)` are all a transport needs.
 
-## For the web application to come
+## In a web application
 
 Everything a user interface asks for is a function here: what is at this point, where is the caret, which rectangles
 does the selection cover, what formatting is in force, which operations does this key make. Results are plain data, so
-Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store contract. Layout can run in a worker.
+Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store contract.
+
+- **Showing.** `showPage` of `core/paint` draws a page on a canvas, pictures and all, and draws it again once they are there.
+  `stackPages` says where the pages of a document are below each other, and which are in sight: only they are laid out at once and
+  drawn, and `layout.finishLater` does the rest in the pauses. After a change `layout.expected` has the pages from before it until
+  the new ones are there, so that the scroll bar does not jump with every letter. A sheet has no pages: `paintWindow` of `sheets/layout` draws what a window shows of it, and
+  `extentOf` and `scrollAt` let the browser scroll it.
+- **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
+  `word/input` and `sheets/input` are such commands. Slides have none yet.
+- **For those who do not see it** there is the tree of `…/layout/access`, shown by the `AccessLayer` of `core/access`.
+- **In a worker** everything runs, laying out and painting included. `worker` opens and saves there. Documents are laid out on the
+  page, because every click asks the layout something.
+
+`test/svelte` has components that do all this, each of a hundred lines at most, and `test/svelte.browser.ts` tries them in an
+application of Vite and one of SvelteKit that have installed the package. What a component would need more lines for is missing here.

@@ -3,7 +3,7 @@ import type { Path } from '../../core/document/op.ts';
 import { setEquations } from '../../core/math/in-text.ts';
 import { embedded, isParagraph, paragraph, richText, run, type Block, type RichText } from '../../core/text/text.ts';
 import type { MathEmbed, Table } from '../model.ts';
-import { caret, enterShape, leaveShape, lineEdges, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
+import { caret, enterShape, leaveShape, lineEdges, lineStarts, moveLine, movePage, positionAt, selectionRects } from './positions.ts';
 import { commentAnchors, commentRects, drawingAt, tableEdgeAt } from './hits.ts';
 import { paintPage } from './paint.ts';
 import { bodiesOf, lay, wordDocument } from './testing.ts';
@@ -229,4 +229,13 @@ test('after an edit before them, the positions on pages that it has not changed 
     expect(edited.pages.length).toBeGreaterThan(2);
     expect(placesIn(edited)).toEqual(placesIn(afresh));
   }
+});
+
+test('where lines begin, over pages and in cells', () => {
+  const layout = lay(wordDocument([paragraph(words(30)), table([100], [words(12)]), paragraph('end')])).finish();
+  const all = lineStarts(layout, ['body'], 0, 10_000);
+  expect(all.length).toBeGreaterThan(5);
+  for (const offset of all) expect(lineEdges(layout, { path: ['body'], offset })!.start.offset).toBe(offset);
+  expect(lineStarts(layout, ['body'], all[1]!, all[3]!)).toEqual([all[2]]);
+  expect(lineStarts(layout, ['body', words(30).length + 1, 'rows', 0, 'cells', 0, 'content'], 0, 1000).length).toBeGreaterThan(1);
 });

@@ -274,6 +274,9 @@ test('an arrow to a part that the next box does not have leads to that box, not 
 test('what is in a composite stands in its middle, whatever room an empty row beside it has', () => { // 0015-pptx.pptx, hierarchy6
   const all = 'type="w" for="ch" refType="w"', group = box('group', algorithm('composite', { vertAlign: 'mid' }), constraints(all, 'type="h" for="ch" forName="empty" refType="h"', 'type="h" for="ch" forName="one" refType="h" fact="0.5"'), text('one'), box('empty', algorithm('lin')));
   expect(frames(layOut(group, 'A', 400, 200))).toEqual([[0, 50, 400, 100]]);
+  const alone = group.replace('</dgm:layoutNode></dgm:layoutNode>', `${box('line', algorithm('conn'), '<dgm:shape type="conn"/>')}</dgm:layoutNode></dgm:layoutNode>`);
+  expect(alone).not.toBe(group);
+  expect(frames(layOut(alone, 'A', 400, 200))).toEqual([[0, 50, 400, 100]]);
 });
 
 test('a composite in a row has room for what somebody made larger in it, but only along the row', () => { // GeomLec1.pptx, vList3

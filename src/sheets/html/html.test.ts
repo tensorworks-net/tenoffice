@@ -237,3 +237,8 @@ test('notes come back from what is written', () => {
   expect(valuesOf(written).filter(([, , value]) => value !== undefined)).toEqual([[0, 0, 'x'], [0, 2, 3]]);
   expect(written).toMatch(/Note"><x:Row>0<\/x:Row><x:Column>2</);
 });
+
+test('a page has the title and the author of its workbook', () => {
+  const properties = { title: 'Sales & <more>', author: 'Ann "A"', keywords: 'a, b' };
+  expect(readHtml(writeHtml(createWorkbook({ properties }))).properties).toEqual(properties);
+});

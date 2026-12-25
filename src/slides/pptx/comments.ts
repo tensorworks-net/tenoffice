@@ -31,7 +31,7 @@ export function readAuthors(list: XmlElement): Record<string, CommentAuthor> {
 // The numbered ones, each with the number of its last comment.
 export const writeNumberedAuthors = (authors: Authors, comments: readonly SlideComment[]): XmlElement =>
   xml('p:cmAuthorLst', null, Object.entries(authors).filter(([id]) => isNumbered(id)).map(([id, author], i) => xml('p:cmAuthor', {
-    id, name: author.name, initials: author.initials ?? '', lastIdx: Math.max(0, ...comments.filter((comment) => comment.author === id).map(numberOf)),
+    id, name: author.name, initials: author.initials ?? '', lastIdx: comments.reduce((last, comment) => (comment.author === id ? Math.max(last, numberOf(comment)) : last), 0),
     clrIdx: author.color ?? i,
   }, (author.user || author.provider) && writeExtensions({ [PRESENCE]: xml('p15:presenceInfo', { userId: author.user ?? 'None', providerId: author.provider ?? 'None' }) }))));
 

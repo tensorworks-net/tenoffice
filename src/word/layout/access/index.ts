@@ -75,8 +75,8 @@ class Reader {
     for (const area of ofKind('header')) children.push(this.#area('header', area, IDENTITY, { name: words.header }));
     for (const area of ofKind('body')) children.push(this.#area('group', area, IDENTITY));
     for (const [i, area] of ofKind('note').entries()) {
-      const { note } = notes[i]!, said = page.facts.noteNumber(note);
-      children.push(this.#area('note', area, IDENTITY, { name: words[note.type](said), id: noteId(area.path), tag: noteTag(note), ...(isBegun(notes[i]!.content.from) && { continued: true }) }));
+      const { note, content } = notes[i]!, name = words[note.type](page.facts.noteNumber(note)), tag = noteTag(note);
+      children.push(this.#area('note', area, IDENTITY, { name, tag, ...(isBegun(content.from) ? { continued: true } : { id: tag }) }));
     }
     for (const area of ofKind('footer')) children.push(this.#area('footer', area, IDENTITY, { name: words.footer }));
     const comments = this.#options.comments === false ? [] : this.#comments();
@@ -145,7 +145,7 @@ class Reader {
     const one = embed as WordEmbed;
     switch (one.type) {
       case 'footnote': case 'endnote':
-        return { role: 'noteLink', name: this.#words[one.type](shown?.text ?? this.#page.facts.noteNumber(one)), refers: noteId([...area.path, start + at, 'content']), start: at, ...(shown && { children: [shown] }) };
+        return { role: 'noteLink', name: this.#words[one.type](shown?.text ?? this.#page.facts.noteNumber(one)), refers: noteTag(one), start: at, ...(shown && { children: [shown] }) };
       case 'noteMark': return null;        // the note is called by its number already
       case 'math': return equationNode(one, at, box, this.#words, this.#options.mathWords);
       case 'ruby': return textOfRuby(one, box, at);
@@ -214,7 +214,6 @@ class Reader {
 const texts = new WeakMap<ParagraphLayout, { readonly first: number; readonly last: number; readonly marks: readonly TextMark[]; readonly language: string | undefined; readonly words: AccessWords;
   readonly children: readonly AccessNode[] }[]>();
 
-const noteId = (path: Path): string => `note-${path.slice(1, -1).join('-')}`;
 const hasObjects = (block: TextArea['fragment']['blocks'][number]): boolean =>
   block.type === 'paragraph' && block.layout.lines.some(({ fragments }) => fragments.some(({ kind, embed }) => kind === 'object' && embed?.type === 'drawing'));
 const languageOf = ({ lines, paragraph: { mark } }: ParagraphLayout): string | undefined => {

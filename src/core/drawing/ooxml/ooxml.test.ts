@@ -2,11 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { Package } from '../../package/opc.ts';
 import { parseXml, serialize, type XmlElement } from '../../package/xml.ts';
 import { namespaces } from '../../package/namespaces.ts';
+import type { Geometry } from '../model.ts';
 import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
 import { readFill, writeFill } from './fill.ts';
 import { readLine, writeLine } from './line.ts';
 import { readLook, writeLook } from './look.ts';
-import { readFrame } from './geometry.ts';
+import { readFrame, writeGeometry } from './geometry.ts';
 import { readTable, writeTable } from './table.ts';
 import { readEffects, writeEffects } from './effects.ts';
 import { readCharacterProps, readListStyle, readParagraph, readText, writeCharacterProps, writeListStyle, writeText } from './text.ts';
@@ -185,4 +186,9 @@ test('a table with a style of its own, in a frame without a size', () => {
   expect(table.ownStyle).toMatchObject({ id: '{1}', name: 'Own', parts: { whole: { fill: { type: 'solid' } } } });
   expect(readFrame(element('<p:xfrm><a:off x="12700" y="25400"/></p:xfrm>'))).toEqual({ x: 1, y: 2, width: 0, height: 0 });
   expect(readFrame(element('<p:xfrm/>'))).toBeUndefined();
+});
+
+test('a command of a path that nobody knows is left out', () => { // what a stranger may put into a shared document
+  const written = (commands: unknown[]): string => serialize(writeGeometry({ custom: { paths: [{ width: 9, height: 9, commands }] } } as unknown as Geometry)), known = [['moveTo', 0, 0], ['lineTo', 9, 9]];
+  expect(written([...known, ['jumpTo', 1, 1], ['__proto__']])).toBe(written(known));
 });

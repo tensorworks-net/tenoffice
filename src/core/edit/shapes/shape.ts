@@ -75,12 +75,13 @@ type Shapes<T> = { readonly [K in keyof T as Exclude<T[K], undefined> extends bo
 interface Written { readonly isWritten: true }
 type ShapeOf<T> = Shape<T> & (string extends T ? unknown : { readonly isWritten?: never });
 
-// The properties that have to be there, and those that may.
-export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes<Pick<T, Optional<T>>>): Shape<T> {
+// The properties that have to be there, those that may, and what belongs at any other name if that can be said.
+export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes<Pick<T, Optional<T>>>, rest?: Shape): Shape<T> {
   const parts: Record<string, Shape> = { ...needed as Record<string, Shape> };
   for (const [key, part] of Object.entries(others as Record<string, Shape>)) setEntry(parts, key, maybe(part));
-  const entries = Object.entries(parts);
-  return shape((value) => isObject(value) && entries.every(([key, { is }]) => is(entryOf(value, key))), (key) => entryOf(parts, key));
+  const entries = Object.entries(parts), any = rest && maybe(rest);
+  return shape((value) => isObject(value) && entries.every(([key, { is }]) => is(entryOf(value, key))) && (!any || Object.keys(value).every((key) => Object.hasOwn(parts, key) || any.is(value[key]))),
+    (key) => entryOf(parts, key) ?? any);
 }
 
 // One that says what it is by which of the first it has, such as a color: at least one is there, and none can be taken away.

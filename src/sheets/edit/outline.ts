@@ -67,6 +67,19 @@ export function foldGroup(
   };
 }
 
+// The same for who has no pointer: folds the innermost group around the active cell, or unfolds the outermost that is folded beside it.
+// The active cell goes to the button's row or column, for its own is no longer seen, and there the group can be unfolded again.
+export function foldHere(workbook: Workbook, selection: SheetSelection, axis: Axis, fold: boolean): SheetCommand {
+  const { index, sheet, active } = selected(workbook, selection), line = axis === 'rows' ? active.row : active.column;
+  const here = outlineGroups(sheet, axis, line, line).filter(({ from, to, button, collapsed }) => collapsed !== fold && (button === line || (line >= from && line <= to)));
+  const group = here.at(fold ? -1 : 0);
+  if (!group) return nothing(selection);
+  const { ops } = foldGroup(workbook, selection, axis, group, fold), { button } = group;
+  if (button < 0 || button >= limitOf(axis)) return { ops, selection };
+  const { row, column } = axis === 'rows' ? { row: button, column: active.column } : { row: active.row, column: button };
+  return { ops, selection: select(index, { top: row, bottom: row, left: column, right: column }) };
+}
+
 // Shows this many levels of the outline: what the buttons 1, 2, 3 do. 1 is only what is in no group.
 export function showLevels(workbook: Workbook, selection: SheetSelection, axis: Axis, levels: number): SheetCommand {
   const { index, sheet } = selected(workbook, selection), infos = axis === 'rows' ? sheet.grid.rowInfos : sheet.grid.columnInfos;

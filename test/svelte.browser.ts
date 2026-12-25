@@ -106,13 +106,17 @@ const MODES: Readonly<Record<string, readonly (readonly [mode: string, port: num
 };
 
 async function serve(place: string, port: number, [command, ...args]: readonly string[]): Promise<ChildProcess> {
+  const answers = (): Promise<boolean> => fetch(`http://localhost:${port}/`).then(({ ok }) => ok, () => false);
+  if (await answers()) throw new Error(`Port ${port} is taken, perhaps by what a run that was stopped has left`);
   const server = spawn(command!, args, { cwd: place, env: { ...env, PORT: String(port), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  servers.add(server);
   let output = '';
   for (const stream of [server.stdout, server.stderr]) stream.on('data', (data) => { output += data; });
   for (let i = 0; i < 400; i++) { // the disk is slow when many work there
-    if (await fetch(`http://localhost:${port}/`).then(({ ok }) => ok, () => false)) return server;
+    if (await answers()) return server;
     await new Promise((done) => setTimeout(done, 500));
   }
+  stop(server);
   throw new Error(`${command} does not answer: ${output.slice(-2000)}`);
 }
 
@@ -264,12 +268,16 @@ for (const app of has('build') ? apps : []) {
   const place = join(WORK, app), output = run(place, 'npm', ['run', 'build']), chunks = output.split('\n').filter((line) => /\.js\s+[\d.,]+ kB/.test(line));
   said(`       ${app}: ${chunks.length} chunks. The largest`, `\n${chunks.toSorted((a, b) => sizeIn(b) - sizeIn(a)).slice(0, 8).join('\n')}`);
 }
+const servers = new Set<ChildProcess>(), stop = (server: ChildProcess): void => { if (servers.delete(server)) process.kill(-server.pid!); };
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { servers.forEach(stop); process.exit(1); });
 const browser = has('built') || has('dev') ? await openBrowser('chromium') : undefined;
 for (const app of browser ? apps : []) {
   for (const [mode, port, command, path] of MODES[app]!) {
     if (!has(mode)) continue;
-    const server = await serve(join(WORK, app), port, command), address = `http://localhost:${port}`;
+    const address = `http://localhost:${port}`;
+    let server: ChildProcess | undefined;
     try {
+      server = await serve(join(WORK, app), port, command);
       if (app === 'kit') {
         const html = await (await fetch(address)).text();
         check(`${app}, ${mode}: rendered on the server`, html.includes('3 views, on the server'), /<p>.*?<\/p>/.exec(html)?.[0] ?? html.slice(0, 500));
@@ -278,7 +286,7 @@ for (const app of browser ? apps : []) {
     } catch (error) {
       check(`${app}, ${mode}`, false, String((error as Error).stack));
     } finally {
-      process.kill(-server.pid!);
+      if (server) stop(server);
     }
   }
 }

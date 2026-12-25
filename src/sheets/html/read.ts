@@ -6,6 +6,7 @@ import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import type { Media, ReadOptions } from '../../core/document/document.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { openPage, type HtmlPage } from '../../core/html/page.ts';
+import { propertiesOf } from '../../core/html/properties.ts';
 import { Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
 import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
@@ -49,7 +50,7 @@ export function readHtml(source: string | Uint8Array, options: HtmlReadOptions =
   const parts = sheetsOfArchive(page);
   for (const { page: part, name } of parts) add(part, name);
   if (!parts.length) add(page, options.name ?? 'Sheet1');
-  return { ...createWorkbook(), sheets, media };
+  return { ...createWorkbook(), sheets, media, properties: propertiesOf(page.root) };
 }
 
 // Excel saves a workbook of several sheets as a frame around pages, which it lists as links and in a script.

@@ -48,6 +48,12 @@ test('what no table knows is let through, for it may come from a later version',
   expect(fits(['children', '*', 'shade'], 5)).toBe(true);
 });
 
+test('what belongs at all other names can be said too', () => {
+  const source = fitsIn(objectOf<{ readonly tag: string; readonly year?: number }>({ tag: TEXT }, { year: NUMBER }, TEXT));
+  expect([{ tag: 'a', title: 'b' }, { tag: 'a', title: 5 }, { title: 'b' }].map((value) => source([], value))).toEqual([true, false, false]);
+  expect([source(['title'], 5), source(['title'], undefined), source(['year'], 5)]).toEqual([false, true, true]);
+});
+
 test('a text is no object of another kind', () => {
   const text = { blocks: [] };
   expect([objectOf<{ readonly note?: string }>({}, { note: TEXT }), recordOf(TEXT)].map((shape) => shape.is(text))).toEqual([false, false]);

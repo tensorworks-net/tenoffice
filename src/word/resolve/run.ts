@@ -1,16 +1,15 @@
-// What the characters of a run finally look like: the paragraph's text, with the character style and then the run's own
-// formatting over it, and that turned into the `TextStyle` that layout takes.
+// What the characters of a run finally look like: their properties (character.ts), turned into the `TextStyle` that layout
+// takes.
 import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
 import { letterLook } from '../../core/drawing/paint/letters.ts';
-import { themeFace, type Theme, type ThemeFont } from '../../core/drawing/theme.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { solid, type Paint } from '../../core/paint/scene.ts';
 import type { TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, EastAsianLayout, FontNames } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
+import { applyRun, themeFont } from './character.ts';
 import { shadingColor } from './color.ts';
-import { mergeCharacter, toggleCharacter } from './merge.ts';
 import { isDark, type ResolvedParagraph, type TextBase } from './paragraph.ts';
 import { styleSheet, type StyleSheet } from './styles.ts';
 
@@ -41,11 +40,6 @@ export function resolveRun(document: WordDocument, props: CharacterProps, paragr
     runs.byObject.set(props, result);
   }
   return result;
-}
-
-function applyRun(sheet: StyleSheet, base: CharacterProps, props: CharacterProps): CharacterProps {
-  const styled = props.style === undefined ? base : toggleCharacter(base, sheet.character(props.style), sheet.document.defaults.character);
-  return mergeCharacter(styled, props);
 }
 
 // The style of a list's number: that of the paragraph mark, and what the level says over it.
@@ -148,11 +142,4 @@ function fontsOf(font: FontNames, document: WordDocument): TextStyle['font'] {
     ...(font.symbol && { symbol: font.symbol }),
     ...(font.hint && { hint: font.hint }),
   };
-}
-
-// '+mn-ea' is the font the theme has for the document's East Asian language, if the theme does not name one outright.
-export function themeFont(role: string, { theme, settings }: { readonly theme: Theme; readonly settings: WordDocument['settings'] }): string | undefined {
-  const font: ThemeFont = role.startsWith('+mj') ? theme.major : theme.minor;
-  if (role.endsWith('lt')) return font.latin;
-  return role.endsWith('ea') ? themeFace(font, 'eastAsian', settings.themeLanguages?.eastAsian) : themeFace(font, 'complex', settings.themeLanguages?.complex);
 }

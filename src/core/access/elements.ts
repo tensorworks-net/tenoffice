@@ -40,7 +40,7 @@ const KINDS: Readonly<Record<AccessRole, Kind>> = {
   table: { tag: 'div', role: 'table' }, grid: { tag: 'div', role: 'grid' }, row: { tag: 'div', role: 'row' }, cell: { tag: 'div', role: 'cell' },
   columnHeader: { tag: 'div', role: 'columnheader' }, rowHeader: { tag: 'div', role: 'rowheader' },
   picture: { tag: 'span', role: 'img' }, math: { tag: 'span', role: 'math' }, button: { tag: 'div', role: 'button' }, radio: { tag: 'div', role: 'radio' },
-  text: { tag: 'span', name: 'none' }, link: { tag: 'a', role: 'link' }, noteLink: { tag: 'a', role: 'doc-noteref' },
+  text: { tag: 'span', name: 'none' }, link: { tag: 'a', role: 'link' }, noteLink: { tag: 'a', role: 'link' },
   inserted: { tag: 'ins', name: 'title' }, deleted: { tag: 'del', name: 'title' }, marked: { tag: 'mark', name: 'title' },
   checkbox: { tag: 'span', role: 'checkbox' }, field: { tag: 'span', role: 'textbox' }, choice: { tag: 'span', role: 'combobox' },
 };
@@ -53,16 +53,17 @@ function kindOf({ role, level = 1, ordered, name, look }: AccessNode, inGrid: bo
   return role === 'group' && !name ? { tag: 'div' } : KINDS[role];
 }
 
+const LANGUAGE = /^[a-z]{2,3}(?:-|$)/i;     // Word's x-none is none that a voice could speak
 const REACHED: ReadonlySet<AccessRole> = new Set(['link', 'noteLink', 'checkbox', 'field', 'choice', 'button', 'radio']); // by a screen reader, not by Tab
 
 export function elementFor(node: AccessNode, context: ElementContext): ElementLook {
-  const { role, name, description, language, rtl, id, refers, level = 1, rows, columns, row, column, checked, locked, required, selected } = node, { words, prefix, inGrid = false } = context;
+  const { role, name, description, language, rtl, id, level = 1, rows, columns, row, column, checked, locked, required, selected } = node, { words, prefix, inGrid = false } = context;
   const { tag, role: own, name: named = 'label' } = kindOf(node, inGrid), isTable = role === 'table' || role === 'grid', isCell = role === 'cell' || role === 'columnHeader' || role === 'rowHeader';
   const url = role === 'link' && node.url !== undefined ? safeLink(node.url) : undefined, isLabeled = named === 'label', about = isLabeled ? description : [name, description].filter(Boolean).join('. ');
   const all: Readonly<Record<string, string | number | boolean | undefined>> = {
-    role: own, id: id && `${prefix}${id}`, lang: language, dir: rtl === undefined ? undefined : rtl ? 'rtl' : 'ltr', href: url, tabindex: REACHED.has(role) ? -1 : undefined,
+    role: own, id: id && `${prefix}${id}`, lang: language && LANGUAGE.test(language) ? language : undefined, dir: rtl === undefined ? undefined : rtl ? 'rtl' : 'ltr', href: url, tabindex: REACHED.has(role) ? -1 : undefined,
     'aria-label': isLabeled ? name : undefined, 'aria-description': isLabeled ? about : undefined, title: isLabeled ? undefined : about,
-    'aria-details': refers && `${prefix}${refers}`, 'aria-roledescription': role === 'slide' ? words.slideRole : undefined,
+    'aria-roledescription': role === 'slide' ? words.slideRole : undefined,
     'aria-level': role === 'heading' && level > 6 ? level : undefined,
     'aria-rowcount': isTable ? rows : undefined, 'aria-colcount': isTable ? columns : undefined, 'aria-rowindex': role === 'row' && row !== undefined ? row + 1 : undefined,
     'aria-colindex': isCell && column !== undefined ? column + 1 : undefined, 'aria-rowspan': isCell && (rows ?? 1) > 1 ? rows : undefined, 'aria-colspan': isCell && (columns ?? 1) > 1 ? columns : undefined,
@@ -72,6 +73,12 @@ export function elementFor(node: AccessNode, context: ElementContext): ElementLo
   const attributes: Record<string, string> = {};
   for (const key in all) if (entryOf(all, key) !== undefined && entryOf(all, key) !== '') setEntry(attributes, key, String(entryOf(all, key)));
   return { tag, attributes, style: styleOf(node, context) };
+}
+
+// What leads from a number to its note, and from a text or a cell to what is said about it, if that is on the same page: `ids` are those there.
+export function referring({ role, refers }: AccessNode, prefix: string, ids: ReadonlySet<string>): Readonly<Record<string, string | undefined>> {
+  const id = refers && ids.has(refers) ? `${prefix}${refers}` : undefined;
+  return { 'aria-details': id, ...(role === 'noteLink' && { href: id && `#${id}`, role: id ? 'doc-noteref' : 'link' }) };
 }
 
 // ---- where it is and how large the letters are ----

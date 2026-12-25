@@ -59,7 +59,11 @@ function intoParagraph(document: unknown, selection: TextSelection): TextEdit {
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path);
   if (from < to) return isParagraph(text.blocks[locate(text, from).index]) ? { ops: [], selection } : chain(document, selection, deleteSelection, intoParagraph);
   const at = settle(text, from);
-  if (at !== undefined) return { ops: [], selection: at === selection.focus.offset ? selection : caret(path, at) };
+  if (at !== undefined) {
+    const { index } = locate(text, at), standing = isParagraph(text.blocks[index]) ? undefined : text.blocks[index - 1] as Paragraph;
+    // At the end of text that others' edits have left before a table without a mark: it gets one.
+    return { ops: standing ? edited(path, [{ at, insert: [newMark(standing.props, standing.mark)] }]) : [], selection: at === selection.focus.offset ? selection : caret(path, at) };
+  }
   const end = text.blocks.findLastIndex((block) => !block.type.endsWith('End')) + 1;
   return { ops: edited(path, [{ at: end, insert: [newMark()] }]), selection: caret(path, end) };
 }

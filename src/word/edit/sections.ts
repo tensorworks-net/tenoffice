@@ -53,8 +53,14 @@ function change(document: WordDocument, { props, to, last }: SectionAt, by: Patc
 export function setSectionProps(document: WordDocument, selection: TextSelection, by: Patch<SectionProps> | ((props: SectionProps) => Patch<SectionProps>), scope: 'selection' | 'onward' | 'document' = 'selection'): TextEdit {
   const chosen = sectionsIn(document, selection), first = chosen[0]?.index ?? 0;
   const sections = scope === 'selection' ? chosen : sectionsOf(document).slice(scope === 'onward' ? first : 0);
-  return { ops: sections.flatMap((section) => change(document, section, typeof by === 'function' ? by(section.props) : by)), selection };
+  return { ops: sections.flatMap((section) => {
+    const changes = typeof by === 'function' ? by(section.props) : by;
+    // Margins that are set are for all pages.
+    return change(document, section, section.props.laterPages && Object.keys(changes).some((key) => SIZES.test(key)) ? { ...changes, laterPages: null } : changes);
+  }), selection };
 }
+
+const SIZES = /^(width|height|margin|headerDistance|footerDistance)/;
 
 // On its side, or back: the margins turn with the page.
 export const setOrientation = (document: WordDocument, selection: TextSelection, landscape: boolean, scope?: 'selection' | 'onward' | 'document'): TextEdit =>

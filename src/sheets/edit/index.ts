@@ -46,7 +46,7 @@ export type { HowToFill, SeriesOptions } from './series.ts';
 export { deleteCells, deleteLines, insertCells, insertLines } from './structure.ts';
 export { autofit, hideLines, setSize, showLines } from './sizes.ts';
 export {
-  addSubtotals, clearOutline, foldGroup, groupLines, removeSubtotals, showLevels, type SubtotalFunction, type SubtotalOptions,
+  addSubtotals, clearOutline, foldGroup, foldHere, groupLines, removeSubtotals, showLevels, type SubtotalFunction, type SubtotalOptions,
 } from './outline.ts';
 export {
   addSheet, deleteSheets, duplicateSheet, moveSheet, renameSheet, setTabColor, sheetNameProblem, showSheets,

@@ -21,20 +21,20 @@ export function binaryData(data: Uint8Array, at: number): Uint8Array | undefined
 }
 export const wrapBinary = (content: Uint8Array): Uint8Array => new Bytes().u32(HEADER + content.length).u16(HEADER).zeros(HEADER - 6).bytes(content).take();
 
-const text = (reader: Reader): string => {
-  const result = decodeText(reader.bytes(reader.u16() * 2), 1200);
-  reader.skip(2);
-  return result;
-};
-
-export function readForm(data: Uint8Array): FormField | undefined {
+export function readForm(data: Uint8Array, codepage = 1252): FormField | undefined {
   const reader = new Reader(data);
   try {
-    if (reader.u32() !== VERSION) return undefined;
+    // What a file has kept from Word 95 is without a version, and has strings of one byte for each letter after two more bytes.
+    const isOld = reader.u32() !== VERSION;
+    if (isOld) reader.seek(0);
+    const text = (): string => {
+      const result = isOld ? decodeText(reader.bytes(reader.u8()), codepage) : decodeText(reader.bytes(reader.u16() * 2), 1200);
+      if (isOld ? reader.u8() : reader.u16()) throw new RangeError('A string of a form field does not end');
+      return result;
+    };
     const bits = reader.u16(), most = reader.u16(), size = reader.u16(), type = TYPES[bits & 3], result = (bits >> 2) & 31;
-    if (!type) return undefined;
-    const name = text(reader), start = type === 'text' ? text(reader) : reader.u16(), format = text(reader);
-    const [help, status, entry, exit] = [text(reader), text(reader), text(reader), text(reader)];
+    if (!type || (isOld && reader.u16())) return undefined;
+    const name = text(), start = type === 'text' ? text() : reader.u16(), format = text(), [help, status, entry, exit] = [text(), text(), text(), text()];
     const extra = [
       bits & RECALCULATE && '<w:calcOnExit/>', entry && `<w:entryMacro w:val="${escapeAttribute(entry)}"/>`, exit && `<w:exitMacro w:val="${escapeAttribute(exit)}"/>`,
       help && bits & OWN_HELP && `<w:helpText w:type="text" w:val="${escapeAttribute(help)}"/>`, status && bits & OWN_STATUS && `<w:statusText w:type="text" w:val="${escapeAttribute(status)}"/>`,
@@ -44,7 +44,7 @@ export function readForm(data: Uint8Array): FormField | undefined {
       const input = INPUTS[(bits >> 11) & 7];
       Object.assign(form, { ...(input && { input }), ...(start && { default: start }), ...(most && { maxLength: most }), ...(format && { format }) });
     } else if (type === 'checkbox') Object.assign(form, { default: start === 1, ...(result !== UNDEFINED && { checked: result === 1 }), ...(bits & EXACT_SIZE && size && { size: size / 2 }) });
-    else Object.assign(form, { default: start, ...(result !== UNDEFINED && { selected: result }), entries: readStrings(data.subarray(reader.at)).texts });
+    else Object.assign(form, { default: start, ...(result !== UNDEFINED && { selected: result }), entries: readStrings(data.subarray(reader.at), codepage).texts });
     return form;
   } catch (error) {
     if (error instanceof RangeError) return undefined;

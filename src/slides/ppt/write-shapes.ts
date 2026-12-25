@@ -113,8 +113,8 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
     const { type, vertical, size = 'full' } = placeholder, footer = type === 'date' || type === 'footer' || type === 'header' || type === 'slideNumber';
     const atom = (at: number, number: number) => writeRecord(T.Placeholder, bytes('i4 u1 u1 u2', at, number, SIZES.indexOf(size), 0));
     if (onMaster) {
-      const place = kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, own = type === 'centeredTitle' ? 'title' : type;
-      return [atom(place, footer || own === 'slideImage' || own === 'title' ? MASTER[own] : kind === 'master' ? MASTER.body : MASTER.notes)];
+      const place = kind === 'master' && PLACES.includes(type) ? PLACES.indexOf(type) : position++, body = kind === 'master' ? MASTER.body : MASTER.notes;
+      return [atom(place, type === 'title' || type === 'centeredTitle' ? MASTER.title : footer || type === 'slideImage' ? MASTER[type] : body)];
     }
     if (footer) return [undefined, writeRecord(T.RoundTripFooterPlaceholder, bytes('u1', MASTER[type]))];
     if (kind === 'notes') return [type === 'slideImage' ? atom(0, ON_SLIDE.slideImage) : atom(1, ON_SLIDE.notes)];

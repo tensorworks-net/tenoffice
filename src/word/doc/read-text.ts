@@ -2,10 +2,10 @@
 // a page, is a character of its own; what else stands in the text has a character too, and is looked up by its position
 // ([MS-DOC] 2.4).
 import { entryOf } from '../../core/entries.ts';
-import { sliceText } from '../../core/text/delta.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
+import type { Embed, RichText } from '../../core/text/text.ts';
 import { Flow } from '../docx/flow.ts';
+import { instructionOf, labelOf } from '../fields/code.ts';
 import type { ClearingBreak, FieldStart, FormField, InlineDrawing, Note, SectionProps } from '../model.ts';
 import type { AutoNumbers } from './auto-numbers.ts';
 import type { Characters, Run } from './characters.ts';
@@ -394,34 +394,6 @@ export class TextReader {
     const drawing = number === undefined ? undefined : this.#attached.object(instruction, number, picture ?? shape);
     return drawing && { drawing, props };
   }
-}
-
-// The code of a field as text, and as it stood there if there is more to it than that.
-function instructionOf(code: RichText): Pick<FieldStart, 'instruction' | 'code'> {
-  let instruction = '', more = code.blocks.length > 1;
-  for (const block of code.blocks) {
-    if (!isParagraph(block)) continue;
-    if (instruction) instruction += ' ';
-    for (const { text, embed: inner } of block.content as readonly Inline[]) {
-      if (text !== undefined) instruction += text;
-      else if (inner?.type === 'fieldStart') {
-        instruction += `\x13 ${(inner as FieldStart).instruction} \x14`;
-        more ||= (inner as FieldStart).code !== undefined;
-      } else if (inner?.type === 'fieldEnd') instruction += '\x15';
-      else more = true;
-    }
-  }
-  more ||= labelOf(code).some(({ props }) => Object.keys(props).length);
-  return { instruction: instruction.trim(), ...(more && { code }) };
-}
-
-// Buttons have no result: they show what their code says after the name of a macro or place, as it is formatted there.
-function labelOf(code: RichText): readonly Inline[] {
-  const [block] = code.blocks;
-  if (!block || !isParagraph(block)) return [];
-  const text = block.content.map(({ text: own }) => own ?? '\ufffc').join(''), name = /^\s*(?:MACRO|GOTO)BUTTON\s+[^\s\\\ufffc][^\s\ufffc]*\s/i.exec(text)?.[0];
-  const label = name && name.length < text.length ? sliceText({ blocks: [block] }, name.length, text.length).blocks[0] : undefined;
-  return label && isParagraph(label) ? label.content : [];
 }
 
 // Which characters begin, divide and end fields, in a stretch of text that they do not cross. Word has at most 20 in each

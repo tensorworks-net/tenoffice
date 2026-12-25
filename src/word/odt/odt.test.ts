@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { readZip, writeZip } from '../../core/package/zip.ts';
-import { COLUMN_BREAK, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
+import { COLUMN_BREAK, isParagraph, paragraph, plainText, richText, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { fodt, odt } from './index.ts';
@@ -254,7 +254,7 @@ test('a number is formatted as a span around the whole text, or as the end of th
       ${settings}<office:styles><text:list-style style:name="L"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style></office:styles><office:automatic-styles>
       <style:style style:name="T" style:family="text"><style:text-properties fo:font-size="20pt"/></style:style><style:style style:name="E" style:family="text"><style:text-properties fo:font-size="9pt"/></style:style></office:automatic-styles>
       <office:body><office:text><text:list text:style-name="L">${items.map((item) => `<text:list-item>${item}</text:list-item>`).join('')}</text:list></office:text></office:body></office:document>`;
-    return (await fodt.read(new TextEncoder().encode(file))).body.blocks.filter(isParagraph).map(({ mark }) => mark?.size);
+    return (await fodt.read!(new TextEncoder().encode(file))).body.blocks.filter(isParagraph).map(({ mark }) => mark?.size);
   };
   expect(await marks('')).toEqual([20, undefined, undefined]);
   expect(await marks('<office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToNumbering" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>'))

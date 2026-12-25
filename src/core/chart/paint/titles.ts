@@ -4,7 +4,7 @@ import { isParagraph } from '../../text/text.ts';
 import type { TextField } from '../../drawing/model.ts';
 import { rectPath, type Rect, type Scene } from '../../paint/scene.ts';
 import type { ChartTitle, ManualLayout } from '../model.ts';
-import type { ChartElement } from './elements.ts';
+import { inBox, type ChartElement } from './elements.ts';
 import { draw, type Kit, together } from './look.ts';
 import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
 import type { CharacterProps } from '../../text/properties.ts';
@@ -53,5 +53,5 @@ export function moved({ x, y, width, height }: Rect, layout: ManualLayout | unde
 export function paintTitle({ title, label }: TitleBox, x: number, y: number, source: ChartElement, kit: Kit): { readonly scene: Scene; readonly box: Rect } {
   const { width: _, height: __, ...place } = title.layout ?? {};
   const box = moved({ x, y, width: label.width, height: label.height }, title.layout && place, kit);
-  return { box, scene: [together([...draw(kit, rectPath(box), title, { box }), ...label.paint(box.x, box.y)], source)] };
+  return { box, scene: [inBox(together([...draw(kit, rectPath(box), title, { box }), ...label.paint(box.x, box.y)], source), box)] };
 }

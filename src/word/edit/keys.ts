@@ -3,7 +3,7 @@ import { get } from '../../core/document/op.ts';
 import { anythingBefore, isCaret, paragraphsIn, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { textLength } from '../../core/text/text.ts';
 import type { Table, WordDocument } from '../model.ts';
-import { listOf } from '../resolve/index.ts';
+import { listOf } from '../resolve/paragraph.ts';
 import { cellsAround, contentPath, rangesOf } from './cells.ts';
 import { WORD } from './context.ts';
 import { formatParagraphs } from './format.ts';

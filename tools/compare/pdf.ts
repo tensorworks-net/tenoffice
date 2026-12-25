@@ -31,7 +31,7 @@ const run = promisify(execFile);
 
 export async function checkPdf({ file, path, output }: Task & { type: 'pdf' }): Promise<PdfResult> {
   try {
-    const opened = await readDocument(file), pages = await layOut(opened, MOST_PAGES);
+    const opened = await readDocument(file), pages = await layOut(opened, MOST_PAGES, { tagged: true });
     if (!pages.length) return { path, status: 'empty' };
     const images = await picturesOf(opened, pages), start = process.cpuUsage();
     const data = pdfOf(pages, images, { properties: opened.document.properties });

@@ -18,6 +18,7 @@ export interface EditorOptions<D = unknown> {
   readonly joinWithin?: number;          // milliseconds between edits that become one step. Default 1000
   readonly fits?: ReplicaOptions['fits']; // whether a value may be put somewhere, by anyone
   readonly mayUndo?: ReplicaOptions['mayUndo']; // whether someone may undo what someone else has done: see `revert`
+  readonly waits?: boolean;              // false: what builds on changes that are not here is refused, and not kept for later
   readonly session?: Session;            // what `session` was when the same person had the document open before
   readonly shared?: (document: D, options: ReplicaOptions) => SharedDocument<D>; // default: a Replica
 }
@@ -26,7 +27,7 @@ export interface EditorOptions<D = unknown> {
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
 export type SharedDocument<D> = Pick<
   Replica<D>,
-  'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
+  'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'acknowledge' | 'incomplete' | 'anchor' | 'place' | 'find' | 'inside'
 > & { at(version: Version): SharedDocument<D> };
 
 // A document to be looked at, together with how it came about: what versions.ts compares.
@@ -75,11 +76,12 @@ export class Editor<D, S = unknown> {
   #selection: S | undefined;
 
   constructor(document: D, options: EditorOptions<D> = {}) {
-    const { epoch, fits, mayUndo, changes = [], session, shared = (document, replica) => new Replica(document, replica) } = options;
+    const { epoch, fits, mayUndo, waits, changes = [], session, shared = (document, replica) => new Replica(document, replica) } = options;
     const client = options.client ?? (session?.epoch === epoch && session && isWhole(session, changes) ? session.client : undefined);
     this.#epoch = epoch;
     this.#replica = shared(document, {
       ...(client !== undefined && { client }), ...(epoch !== undefined && { epoch }), ...(fits && { fits }), ...(mayUndo && { mayUndo }),
+      ...(waits !== undefined && { waits }),
     });
     this.#joinWithin = options.joinWithin ?? 1000;
     this.#replica.merge(changes);
@@ -100,6 +102,10 @@ export class Editor<D, S = unknown> {
       client, ...(this.#epoch !== undefined && { epoch: this.#epoch }), made: version[client] ?? 0,
       done: saved(this.#done), undone: saved(this.#undone),
     };
+  }
+
+  get client(): number {
+    return this.#replica.client;
   }
 
   get document(): D {
@@ -213,6 +219,11 @@ export class Editor<D, S = unknown> {
       this.#tell(before, ops, 'remote');
     }
     return refused;
+  }
+
+  // A change that says only what is known here, so that others need to name no more than that: see `Replica`.
+  acknowledge(): Change {
+    return this.#replica.acknowledge();
   }
 
   // Whether changes have come that build on others that have not. Whoever has them all can be asked for `changes(version)`.

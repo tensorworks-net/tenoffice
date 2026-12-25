@@ -178,7 +178,7 @@ const TRUTH: Readonly<Record<string, string>> = { true: '1', on: '1', false: '0'
 function compare(has: string | number, op: string, wanted: string): boolean {
   const a = Number(has), b = Number(wanted);
   if (op === 'equ' || op === 'neq') {
-    const isSame = Number.isNaN(a) || Number.isNaN(b) ? (TRUTH[has] ?? String(has)) === (entryOf(TRUTH, wanted) ?? wanted) : a === b;
+    const isSame = Number.isNaN(a) || Number.isNaN(b) ? (entryOf(TRUTH, String(has)) ?? String(has)) === (entryOf(TRUTH, wanted) ?? wanted) : a === b;
     return isSame === (op === 'equ');
   }
   return op === 'gt' ? a > b : op === 'lt' ? a < b : op === 'gte' ? a >= b : a <= b;

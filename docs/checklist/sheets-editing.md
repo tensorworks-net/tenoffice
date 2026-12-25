@@ -1,50 +1,57 @@
 # Editing spreadsheets (`sheets/edit`, and `core/edit` for what all documents share)
 
-What the ribbon, menus, dialogs, keys and mouse of Excel and Calc do to a workbook, as functions `(workbook, selection, …) =>
-{ ops, selection }` ("Editing" in architecture.md), and how several people edit one workbook (collaboration.md). No operations
-means that there is nothing to do, or that it cannot be done there: over the end of the sheet, into a part of an array formula, into
-a table.
+What the ribbon, menus, dialogs, keys and mouse of Excel and Calc do to a workbook, as functions
+`(workbook, selection, …) => { ops, selection }` ("Editing" in architecture.md), and how several people edit one workbook
+(collaboration.md). No operations means that there is nothing to do, or that it cannot be done there: over the end of the sheet, into a part of an array formula,
+into a table.
 
-`commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right (references
-that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the same, and whether
-undo gives back what was there. A second part has two people do them at once, and repairs what they came to. `shared.fuzz.test.ts` does the same for several people
-and single operations. `test/sheets-editing.corpus.ts` does all commands (`trying.ts`) to the workbooks of the corpus.
+`commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right
+(references that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the
+same, and whether undo gives back what was there. A second part has two people do them at once, and repairs what they came to.
+`shared.fuzz.test.ts` does the same for several people and single operations. `test/sheets-editing.corpus.ts` does all commands
+(`trying.ts`) to the workbooks of the corpus.
 
 ## Together (`shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
 
-- [x] Rows, columns and sheets that come, go and move, cells, sizes, and everything else of a workbook, by several people in any order
+- [x] Rows, columns and sheets that come, go and move, cells, sizes, and everything else of a workbook, by several people in any
+  order
 - [x] Cells are found by their row and column, whoever inserted what. Two people's value and color for one cell are both there
-- [x] References in all places that `shift.ts` knows: formulas, names, conditions, validations, merges, tables, charts, print areas…
-- [x] What is lost with a deleted row, column or sheet, or pushed over the end of the sheet, is there again when that is undone, whatever
-  others did meanwhile
+- [x] References in all places that `shift.ts` knows: formulas, names, conditions, validations, merges, tables, charts, print
+  areas…
+- [x] What is lost with a deleted row, column or sheet, or pushed over the end of the sheet, is there again when that is undone,
+  whatever others did meanwhile
 - [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
 - [x] Pictures and notes: sized with their cells, only moved with them, or neither
 - [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
-- [x] What makes no sense in others' changes is refused: anything that is not what the model says (`fits.ts`, held against the corpus by
-  `test/fits.corpus.ts`). References that mean nothing are `#REF!`
+- [x] What makes no sense in others' changes is refused: anything that is not what the model says (`fits.ts`, held against the
+  corpus by `test/fits.corpus.ts`). References that mean nothing are `#REF!`
 - [x] Changes as bytes with pictures (`core/edit/binary`), a byte or two for a letter typed
-- [~] Moving rows between others is an insertion, a move of the cells and a deletion. What someone else writes in those rows at the same
-  time is lost with the rows it was written in
-- [~] Moving and pasting cells carries over what is there. What someone else writes at the same time in the place they came from stays there
-- [~] Page breaks, frozen rows and columns and the columns of a filter are plain numbers. Who inserts a row sets them right, but two people who
-  insert at once may leave them one off
-- [x] What was right where each made it and is not together (two tables or names `Sales`, merged cells, tables or arrays over each other, two
-  notes on a cell, an answer to a comment that is gone, no sheet left) is found by `validate` and put right by `repair` (`check.ts`):
-  the second gets another name or goes back to plain cells, notes are joined. An application calls `repair` when it likes, best before
-  it writes a file; what is opened is repaired by `editWorkbook`
+- [~] Moving rows between others is an insertion, a move of the cells and a deletion. What someone else writes in those rows at
+  the same time is lost with the rows it was written in
+- [~] Moving and pasting cells carries over what is there. What someone else writes at the same time in the place they came from
+  stays there
+- [~] Page breaks, frozen rows and columns and the columns of a filter are plain numbers. Who inserts a row sets them right, but
+  two people who insert at once may leave them one off
+- [x] What was right where each made it and is not together (two tables or names `Sales`, merged cells, tables or arrays over
+  each other, two notes on a cell, an answer to a comment that is gone, no sheet left) is found by `validate` and put right by
+  `repair` (`check.ts`): the second gets another name or goes back to plain cells, notes are joined. An application calls
+  `repair` when it likes, best before it writes a file; what is opened is repaired by `editWorkbook`
 - [~] Two pivot tables over each other: said when they are refreshed, not repaired
 - [~] A relative formula given to a condition whose cells are all deleted is `#REF!` until they are back
 - [ ] Taking back what an editor has forgotten: the log grows until the document is written out and started over from
 
 ## Typing (`enter.ts`, `formulas.ts`)
 
-- [x] Numbers, percentages, currencies, fractions, dates, times, truth values, errors, text after `'`, each with the number format Excel gives it
+- [x] Numbers, percentages, currencies, fractions, dates, times, truth values, errors, text after `'`, each with the number
+  format Excel gives it
 - [x] In the language of a country, formulas too: separators, names of months, and in German and French the names of functions
-- [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the mistake
+- [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the
+  mistake
 - [x] Into all selected cells, relative references moving along; array formulas; formulas that spill
 - [x] What a cell has to say when it is edited again
 - [x] Line breaks turn on wrapping; web and mail addresses become links (if wanted)
-- [x] Below or beside a table: it grows, its formulas go on, a formula in an empty column fills it; headers name columns, in formulas too
+- [x] Below or beside a table: it grows, its formulas go on, a formula in an empty column fills it; headers name columns, in
+  formulas too
 - [x] Checkboxes
 - [~] A cell under a merge stands for the merged one, wherever it is typed
 - [ ] Formats and formulas that go on by themselves below a list ("extend data range formats")
@@ -53,7 +60,8 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 
 ## Formats (`formats.ts`, `borders.ts`, `clear.ts`)
 
-- [x] Fonts, fills, alignment, number formats, protection, of cells, whole rows, whole columns and the whole sheet, which keep them themselves
+- [x] Fonts, fills, alignment, number formats, protection, of cells, whole rows, whole columns and the whole sheet, which keep
+  them themselves
 - [x] Bold and its like: on for all if the active cell has it not
 - [x] Named styles, Excel's own too; more and fewer decimals; what the selected cells have in common, for the buttons
 - [x] Borders: outline, inside, single sides, diagonals, none. The cell beside gives up its line
@@ -63,23 +71,24 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 
 ## What a filter hides (`visible.ts`)
 
-- [x] Typing into all selected cells, clearing, formatting, links, filling, series, one cell pasted into many, and deleting rows leave it
-  alone, as in Excel. Rows that somebody hid are changed like others; `visibleCells` leaves these out too (Alt+;)
+- [x] Typing into all selected cells, clearing, formatting, links, filling, series, one cell pasted into many, and deleting rows
+  leave it alone, as in Excel. Rows that somebody hid are changed like others; `visibleCells` leaves these out too (Alt+;)
 - [~] Borders, merging and pasting several cells do change it; so does everything if only hidden rows are selected
 
 ## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `clipboard/`, `move.ts`, `fill.ts`, `series.ts`)
 
-- [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its styles
-- [x] Pasting: all, formulas, values, formats, with number formats or widths, without borders, comments, validations, conditions; adding,
-  subtracting, multiplying, dividing; without blanks; turned; as links; as often as it fits
+- [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its
+  styles
+- [x] Pasting: all, formulas, values, formats, with number formats or widths, without borders, comments, validations,
+  conditions; adding, subtracting, multiplying, dividing; without blanks; turned; as links; as often as it fits
 - [x] What hangs on cells comes along: merges, links, conditions, validations, comments, whole tables under a new name
 - [x] Cutting and dragging: whatever refers to the cells follows, also to other sheets. Rows and columns between others
 - [x] Text with tabs in and out
-- [x] HTML tables (Excel, Calc, Google Sheets, web pages) in and out, with looks, merges and links (`sheets/edit/clipboard`, an entry point of
-  its own, for it reads and writes pages)
+- [x] HTML tables (Excel, Calc, Google Sheets, web pages) in and out, with looks, merges and links (`sheets/edit/clipboard`, an
+  entry point of its own, for it reads and writes pages)
 - [x] The fill handle down, right, up and left, and back into the selection to clear; double click; Ctrl+D and Ctrl+R
-- [x] Series: linear trends, growth, dates by day, weekday, month (the end of a month stays), year, times, weekdays and months in any
-  language, lists of one's own, texts with numbers (`Item 1`, `1st`), several kinds beside each other
+- [x] Series: linear trends, growth, dates by day, weekday, month (the end of a month stays), year, times, weekdays and months
+  in any language, lists of one's own, texts with numbers (`Item 1`, `1st`), several kinds beside each other
 - [x] Only formats, or without them
 - [~] Pasting whole columns turned: only their used part. More than a million cells at once: only the used part
 - [~] Moving cells to another sheet: names and conditions of the sheet they leave go as Excel has it, charts follow
@@ -103,25 +112,30 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [x] Formulas are as if copied, links and comments go along
 - [~] Conditions and validations stay where they are when rows are sorted, as in Excel
 - [~] Cells that one formula fills (also by spilling), merged cells and pivot tables cannot be sorted
-- [x] Rows that a filter hides are seen again when it goes, with its table or its columns too, also where a sheet hides all empty rows
-- [x] Filters of a sheet and of tables: chosen values, dates by year to second, two comparisons with `*` and `?`, top and bottom, above and
-  below average, periods (today, last quarter…), colors, icons; by the active cell; applied again, with rows added below
+- [x] Rows that a filter hides are seen again when it goes, with its table or its columns too, also where a sheet hides all
+  empty rows
+- [x] Filters of a sheet and of tables: chosen values, dates by year to second, two comparisons with `*` and `?`, top and
+  bottom, above and below average, periods (today, last quarter…), colors, icons; by the active cell; applied again, with rows
+  added below
 - [x] What a filter's menu shows: values with counts, dates, blanks, colors, icons, what kind the column is
 - [x] Text to columns: delimiters, quotes, fixed widths, orders of dates, columns left out
 - [x] Duplicates removed, by some columns or all
-- [x] Find: in formulas, values or comments, by format, whole cells, wildcards, regular expressions, sheet, selection or workbook. Replace, with
-  formats, keeping the look of rich text
-- [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated columns, back to cells
+- [x] Find: in formulas, values or comments, by format, whole cells, wildcards, regular expressions, sheet, selection or
+  workbook. Replace, with formats, keeping the look of rich text
+- [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated
+  columns, back to cells
 - [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
 - [ ] Data tables, scenarios, goal seek, forecasts
-- [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them: `sheets/pivots`
+- [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them:
+  `sheets/pivots`
 
 ## What belongs to cells (`names.ts`, `conditions.ts`, `comments.ts`, `links.ts`, `drawings.ts`)
 
-- [x] Names for the workbook or a sheet, relative ones, from the edges of a list; formulas follow a new name; what is wrong with a name
-- [x] Conditional formats and validations: formulas are typed for the active cell; add, change, other cells, order, off some cells or all. Ranges
-  are split and joined, and formulas stay right for each cell
+- [x] Names for the workbook or a sheet, relative ones, from the edges of a list; formulas follow a new name; what is wrong with
+  a name
+- [x] Conditional formats and validations: formulas are typed for the active cell; add, change, other cells, order, off some
+  cells or all. Ranges are split and joined, and formulas stay right for each cell
 - [x] Choices of a list, whether a value is valid, all cells with invalid values
 - [x] Notes, and comments with answers, done or not, with their people
 - [x] Links to the web and to places
@@ -138,19 +152,21 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [x] Frozen panes, print areas, titles, page breaks, page setup, headers and footers, settings of the view
 - [~] Panes that are split but not frozen: a plain property
 - [~] A sheet that is only a chart has no cells. Commands do not ask; the interface shows no cells to select there
-- [x] Protection with what is still allowed, and whether cells may be changed. Commands do not ask; the interface does before calling them
+- [x] Protection with what is still allowed, and whether cells may be changed. Commands do not ask; the interface does before
+  calling them
 - [~] Passwords of protection are kept, not checked and not made. Protecting the workbook is a plain property
 
 ## Speed
 
-`test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were inserted;
-opening a million cells costs nothing; a row inserted there 16 ms.
+`test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were
+inserted; opening a million cells costs nothing; a row inserted there 16 ms.
 
 - [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
-- [x] Filtering 100,000 rows: 0.05 s, in a shared workbook 4 s for whoever does it and the same for the others (40,000 rows: 2 s)
+- [x] Deleting its 5,000 visible rows, all separate: 0.9 s, in a shared workbook 1.5 s more and 1.3 s for the others
+- [x] Filtering 100,000 rows: 0.05 s, in a shared workbook 4 s for whoever does it and for the others (40,000 rows: 2 s)
 - [x] Subtotals of 4,000 groups: 1 s, of 30,000 groups 10 s
-- [x] Finding out what to repair: below 0.1 s for each of some 700 workbooks of the corpus
-- [~] Deleting its 5,000 visible rows, all separate, takes 12 s in a shared workbook (1,000 of 2,000: 0.7 s), as each is a deletion of its own
-- [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of its own
-- [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were wanted.
-  Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better
+- [x] Finding out what to repair: below 0.1 s for each of some 500 workbooks of the corpus
+- [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of
+  its own
+- [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were
+  wanted. Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better

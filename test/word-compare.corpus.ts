@@ -42,6 +42,7 @@ process.on('SIGTERM', () => { report(); process.exit(1); });
 
 let last: { readonly path: string; readonly document: WordDocument } | undefined;
 for (const [index, { path }] of documents.entries()) {
+  await new Promise(setImmediate); // or no signal would ever get through
   counts.files++;
   let document: WordDocument, old: WordDocument | undefined;
   try {

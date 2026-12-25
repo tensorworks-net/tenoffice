@@ -185,7 +185,7 @@ function readTables(data: Uint8Array): Map<string, Uint8Array> {
   const head = tables.get('head'), maxp = tables.get('maxp');
   if (!glyf || !head || !maxp || head.length < 54 || maxp.length < 6) throw new RangeError('The font has no outlines');
 
-  const glyphs = Array.from({ length: maxp[4]! * 256 + maxp[5]! }, () => readGlyph(glyf)), loca = new DataView(new ArrayBuffer(4 * glyphs.length + 4));
+  const most = maxp[8]! * 256 + maxp[9]!, glyphs = Array.from({ length: maxp[4]! * 256 + maxp[5]! }, () => readGlyph(glyf, most)), loca = new DataView(new ArrayBuffer(4 * glyphs.length + 4));
   const outlines = new Uint8Array(glyphs.reduce((sum, { length }) => sum + length, 0));
   let at = 0;
   for (const [i, glyph] of glyphs.entries()) {
@@ -223,9 +223,10 @@ const WORDS = 1, SCALE = 8, MORE = 32, TWO_SCALES = 64, MATRIX = 128, HAS_PROGRA
 const u16 = (...values: number[]): number[] => values.flatMap((value) => [(value >> 8) & 0xff, value & 0xff]);
 const padded = (bytes: number[]): Uint8Array => { while (bytes.length & 3) bytes.push(0); return Uint8Array.from(bytes); };
 
-function readGlyph(input: Input): Uint8Array {
+// `most`: how many contours the font says that a glyph has at most.
+function readGlyph(input: Input, most: number): Uint8Array {
   let contours = input.i16(), box: number[] | undefined;
-  if (contours < 0) return readComposite(input);
+  if (contours < 0) return readComposite(input, most);
   if (contours === HAS_BOX) {
     contours = input.u16();
     box = [input.i16(), input.i16(), input.i16(), input.i16()];
@@ -280,15 +281,29 @@ function writeStep(step: number, out: number[], short: number, same: number): nu
   return short | (step > 0 ? same : 0);
 }
 
-// Made of others: as in the font, but for the lengths of its programs.
-function readComposite(input: Input): Uint8Array {
+// Whether the next glyph may begin here.
+function mayBegin(input: Input, most: number): boolean {
+  if (input.left < 2) return input.left === 0;
+  const contours = input.i16();
+  input.skip(-2);
+  return (contours >= -1 && contours <= most) || contours === HAS_BOX;
+}
+
+// Made of others: as in the font, but for the lengths of its programs. Some glyphs say that they have a program and have none, and
+// then there are no lengths either: one in Ubuntu Mono.
+function readComposite(input: Input, most: number): Uint8Array {
   const out = u16(-1, input.i16(), input.i16(), input.i16(), input.i16());
   for (let flags = MORE; flags & MORE;) {
     flags = input.u16();
     out.push(...u16(flags & ~HAS_PROGRAM, input.u16()));
     const size = (flags & WORDS ? 4 : 2) + (flags & SCALE ? 2 : flags & TWO_SCALES ? 4 : flags & MATRIX ? 8 : 0);
     for (let i = 0; i < size; i++) out.push(input.u8());
-    if (flags & HAS_PROGRAM && !(flags & MORE)) { input.short(); input.short(); }
+    if (flags & HAS_PROGRAM && !(flags & MORE) && input.left) {
+      const start = input.at, isLast = mayBegin(input, most);
+      input.short();
+      input.short();
+      if (isLast && !mayBegin(input, most)) input.skip(start - input.at);
+    }
   }
   return padded(out);
 }

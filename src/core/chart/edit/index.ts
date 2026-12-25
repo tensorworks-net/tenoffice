@@ -8,6 +8,7 @@ export { hideCategories, insertCategories, moveCategories, newChart, removeCateg
 export { sourceOf, tableOf, type ChartColumn, type ChartTable } from '../table.ts';
 export { mapChartSelection, pathOf } from './elements.ts';
 export { formatPart, insertShape, placePart, removePart, setColor, unplacePart, type PartLook } from './format.ts';
+export { nextPart, stepPart } from './keys.ts';
 export { canCombine, kindOf, setKind, setSecondary, setSeriesKind } from './kind.ts';
 export {
   setAxis, setChart, setCrossing, setDataTable, setElements, setErrorBars, setGridlines, setLabels, setLabelText, setLegend, setPlot, setSeries, setTitle, setTrendline, setView, showEntry,

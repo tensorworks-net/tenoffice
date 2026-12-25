@@ -10,7 +10,7 @@ import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
 import type { Spacing } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
-import { themeFont } from '../resolve/run.ts';
+import { themeFont } from '../resolve/character.ts';
 import { definitionOf, styleSheet } from '../resolve/styles.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';

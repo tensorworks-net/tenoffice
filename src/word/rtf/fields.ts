@@ -6,7 +6,7 @@ import { toBase64 } from '../../core/base64.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import { sliceText } from '../../core/text/delta.ts';
-import { instructionOf } from '../fields/code.ts';
+import { instructionOf, labelOf } from '../fields/code.ts';
 import type { FieldStart, FormField, Ruby } from '../model.ts';
 import type { RawCharacter } from './character.ts';
 import type { Mutable } from './codec.ts';
@@ -23,6 +23,7 @@ export interface Field {
   kind?: 'field' | 'link' | 'done';        // done: its result is not needed
   link?: Hyperlink;
   props?: RawCharacter;                    // of its code
+  label?: readonly Inline[];               // what a button shows
 }
 
 const NOTHING: Destination = { word: () => false };
@@ -40,7 +41,9 @@ export function fieldGroup(reader: Reader): Destination {
     },
     close() {
       reader.fieldIn = outer;
-      if (field.kind === 'field') story.marker({ type: 'fieldEnd' }, field.props);
+      if (field.kind !== 'field') return;
+      if (story.last?.type === 'fieldStart') for (const { text, embed, props } of field.label ?? []) if (embed) story.embed(embed, props); else story.text(text!, props);
+      story.marker({ type: 'fieldEnd' }, field.props);
     },
   };
 }
@@ -63,6 +66,7 @@ export function fieldCode(reader: Reader): Destination {
     }
     if (!instruction && !more) return;
     field.kind = 'field';
+    field.label = labelOf(code);
     const { form, data, isLocked, isDirty } = field;
     story.marker({
       type: 'fieldStart', instruction, ...(more && { code: more }), ...(isLocked && { locked: true }), ...(isDirty && { dirty: true }), ...(form && { form }), ...(data && !form && { data }),

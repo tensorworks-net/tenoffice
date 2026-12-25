@@ -5,10 +5,11 @@ import type { Counts } from './parts.ts';
 import { checkLook, type TextOf } from './text.ts';
 import { CODE, KIND, NAME, i16, i32, u16, u32, type Modification } from './values.ts';
 
+const OLD_NUMBERS = 2047;                  // those of Word 6, which a paragraph says in full
 const NONE = 0xfff, OWN = 0xffe, FIXED = 15, KINDS = { paragraph: 1, character: 2, table: 3, list: 4 } as const;
 // Which modifications a style may not have, by its kind and what they modify.
 const NOT_FOR_CHARACTERS = ['CFSpecVanish', 'CIstd', 'CIstdPermute', 'CPlain', 'CMajority', 'CDispFldRMark', 'CIdslRMarkDel', 'CLbcCRJ', 'CPbiIBullet', 'CPbiGrf'];
-const NOT_FOR_PARAGRAPHS = ['PIstd', 'PIstdPermute', 'PIncLvl', 'PNest80', 'PChgTabs', 'PDcs', 'PHugePapx', 'PFInnerTtp', 'PFOpenTch', 'PNest', 'PFNoAllowOverlap', 'PIstdListPermute', 'PTableProps', 'PTIstdInfo'];
+const NOT_FOR_PARAGRAPHS = ['PIstd', 'PIstdPermute', 'PIncLvl', 'PNest80', 'PDcs', 'PHugePapx', 'PFInnerTtp', 'PFOpenTch', 'PNest', 'PFNoAllowOverlap', 'PIstdListPermute', 'PTableProps', 'PTIstdInfo'];
 const NOT_FOR_TABLES = ['TDxaLeft', 'TDefTable', 'TDefTableShd80', 'TDefTableShd3rd', 'TDefTableShd', 'TDefTableShd2nd', 'TWidthAfter', 'TFKeepFollow', 'TBrcTopCv', 'TBrcLeftCv', 'TBrcBottomCv', 'TBrcRightCv', 'TSetBrc80', 'TInsert', 'TDelete', 'TDxaCol', 'TMerge', 'TSplit'];
 const isBad = (look: readonly Modification[], names: readonly string[]): string | undefined => names.find((name) => look.some(({ code }) => code === CODE[name]));
 
@@ -42,7 +43,7 @@ function checkStyles(data: Uint8Array, tell: Tell): readonly (Style | undefined)
     for (const part of parts) {
       const long = u16(style, from), isParagraph = part === KIND.paragraph, own = style.subarray(from + 2 + (isParagraph ? 2 : 0), from + 2 + long);
       if (from + 2 + long > style.length) { tell('The formatting of a style is cut off', name); break; }
-      if (isParagraph && long >= 2 && u16(style, from + 2) !== index) tell('The formatting of a style is for another one', `${u16(style, from + 2)} in ${index}`);
+      if (isParagraph && long >= 2 && u16(style, from + 2) !== index && kind !== KINDS.list) tell('The formatting of a style is for another one', `${u16(style, from + 2)} in ${index}`);
       const look = checkLook(own, [part], `a style of kind ${kind}`, tell);
       const bad = part === KIND.character ? isBad(look, kind === KINDS.table ? NOT_FOR_CHARACTERS : [...NOT_FOR_CHARACTERS, 'CCnf']) : part === KIND.table ? isBad(look, NOT_FOR_TABLES)
         : kind === KINDS.list ? NAME.get(look.find(({ code }) => code !== CODE.PIlfo)?.code ?? 0) : isBad(look, kind === KINDS.table ? NOT_FOR_PARAGRAPHS : [...NOT_FOR_PARAGRAPHS, 'PCnf']);
@@ -88,7 +89,7 @@ function checkLevel(data: Uint8Array, at: number, level: number, tell: Tell): nu
     const number = u16(data, text + place * 2);
     if (place > letters || number > level) tell('A place in a level is for a number that is not there', `${number} at ${place} of ${letters} in ${level}`);
   }
-  if (format === BULLET && (letters !== 1 || used.length)) tell('A bullet is not one character', letters);
+  if (format === BULLET && (letters > 1 || used.length)) tell('A bullet is more than one character', letters);
   checkLook(data.subarray(at + 28, at + 28 + paragraphs), [KIND.paragraph], 'a level of a list', tell);
   checkLook(data.subarray(at + 28 + paragraphs, text), [KIND.character], 'a level of a list', tell);
   return text + 2 + letters * 2;
@@ -144,7 +145,7 @@ export function checkStylesAndLists(table: Uint8Array, fib: Fib, text: TextOf, l
       if (CHANGES.includes(code) && value[0] && u16(value, 1) >= Math.max(1, authors)) tell('A change is by somebody who is not in the list', `${u16(value, 1)} of ${authors}`);
       if (code === CODE.CIstd && styles[u16(value)]?.kind !== KINDS.character) tell('A style of characters is used that is not there', u16(value));
       if (code === CODE.TIstd && u16(value) !== NONE && styles[u16(value)]?.kind !== KINDS.table) tell('A table style is used that is not there', u16(value));
-      if (code === CODE.PIlfo) { const use = u16(value) > 0xf801 ? -i16(value) : u16(value) === 0xf801 ? 0 : u16(value); if (use > uses) tell('A list is used that is not there', `${use} of ${uses}`); }
+      if (code === CODE.PIlfo) { const use = u16(value) > 0xf801 ? -i16(value) : u16(value) === 0xf801 ? 0 : u16(value); if (use > uses && use !== OLD_NUMBERS) tell('A list is used that is not there', `${use} of ${uses}`); }
     }
   };
   for (const { style, look } of text.paragraphs) {

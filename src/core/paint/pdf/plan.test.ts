@@ -1,0 +1,59 @@
+import { expect, test } from 'vitest';
+import type { AccessNode } from '../../access/tree.ts';
+import { toPdf } from '../pdf.ts';
+import { type Item, type Page, rectPath, type Scene, solid, type Tag, type TextItem } from '../scene.ts';
+import { readable } from './testing.ts';
+
+const BLACK = solid([0, 0, 0, 1]), box = rectPath({ x: 10, y: 20, width: 30, height: 40 });
+const page = (scene: Scene, access?: AccessNode): Page => ({ width: 100, height: 200, scene, ...(access && { access }) });
+const read = (pages: readonly Page[]): string => readable(toPdf(pages));
+const said = (text: string, more: Partial<TextItem> = {}): Item => ({ type: 'text', x: 5, y: 50, text, width: 5, font: { family: 'Arial', size: 10 }, fill: BLACK, ...more });
+
+// The elements as a tree in brackets: 'Document(P, L(LI(Lbl, LBody(P))))'. In the file each comes after those that are in it.
+function tree(all: string): string {
+  const done: string[] = [];
+  for (const [, role, more, kids] of all.matchAll(/<<\/Type \/StructElem\/S \/(\w+)\/P \d+ 0 R(.*)\/K \[(.*)\]>>/g)) {
+    const inside = done.splice(done.length - (kids!.replace(/<<.*?>>/g, '').match(/\d+ 0 R/g)?.length ?? 0));
+    done.push(role! + more! + (inside.length ? `(${inside.join(', ')})` : ''));
+  }
+  return done.join();
+}
+const shows = (role: Tag['role'], id: string, items: Scene, more: Partial<Tag> = {}): Item => ({ type: 'group', tag: { role, id, ...more }, items });
+const told = (...children: AccessNode[]): AccessNode => ({ role: 'page', children });
+const paragraph = (tag: string, more: Partial<AccessNode> = {}): AccessNode => ({ role: 'paragraph', tag, children: [{ role: 'text', text: 'x' }], ...more });
+
+test('a page that says what is on it is tagged by that: in the order of reading, and without what is not shown', () => {
+  const access = told({ role: 'header', children: [paragraph('h')] }, { role: 'heading', level: 8, tag: 'a' }, { role: 'group', children: [paragraph('b'), paragraph('empty'), paragraph('twice'), paragraph('twice')] });
+  const scene = [shows('Artifact', 'h', [said('page 1')]), shows('P', 'twice', [said('1')]), shows('P', 'b', [said('b')]), said('nobody knows'), shows('P', 'a', [said('a')]), shows('P', 'twice', [said('2')])];
+  expect(tree(read([page(scene, access)]))).toBe('Document(H6, P, P, P, P)');
+});
+
+const label: Item = { type: 'group', items: [said('•')], tag: { role: 'Lbl' } };
+test('lists have items with a bullet and a body, and go on on the next page', () => {
+  const item = (...children: AccessNode[]): AccessNode => ({ role: 'item', children }), list = (...children: AccessNode[]): AccessNode => ({ role: 'list', children });
+  const point = (id: string, continued = false): Item => shows('P', id, [...continued ? [] : [label], said('text')], { continued });
+  const pages = [
+    page(['a', 'b', 'c'].map((id) => point(id)), told(list(item(paragraph('a')), item(paragraph('b'), list(item(paragraph('c'))))))),
+    page([point('c', true), point('d'), point('e')], told({ ...list(item(list(item(paragraph('c', { continued: true })), item(paragraph('d')))), item(paragraph('e'))), continued: true })),
+    page([point('f')], told(list(item(paragraph('f'))))),
+  ];
+  const plain = 'LI(Lbl, LBody(P))';
+  expect(tree(read(pages))).toBe(`Document(L(${plain}, LI(Lbl, LBody(P, L(${plain}, ${plain}))), ${plain}), L(${plain}))`);
+  expect(tree(read([page([shows('H1', 'a', [label, said('text')])])]))).toBe('Document(H1)');
+});
+
+test('a table has all cells of the rows that are shown, and what it is about', () => {
+  const cell = (tag: string, more: Partial<AccessNode> = {}): AccessNode => ({ role: 'cell', tag, ...more }), row = (tag: string, ...children: AccessNode[]): AccessNode => ({ role: 'row', tag, children });
+  const table = (...children: AccessNode[]): AccessNode => ({ role: 'table', tag: 't', name: 'Sales', children }), head = row('r0', cell('00'), cell('01', { role: 'columnHeader', columns: 2 }));
+  const pages = [
+    page([shows('Table', 't', [shows('TR', 'r0', [shows('TH', '01', [said('x')])])])], told(table(head, row('r1', cell('10'))))),
+    page([shows('Table', 't', [shows('Artifact', 'r0', [said('x')]), shows('TR', 'r2', [shows('TD', '21', [said('x')])])], { continued: true })], told({ ...table(head, row('r2', cell('20', { role: 'rowHeader' }), cell('21'))), continued: true })),
+  ];
+  expect(tree(read(pages))).toBe('Document(Table/A <</O /Table/Summary (Sales)>>(TR(TD, TH/A <</O /Table/Scope /Column/ColSpan 2>>), TR(TH/A <</O /Table/Scope /Row>>, TD)))');
+});
+
+test('pictures are called what their author says, or else what can be made of what they show', () => {
+  const figure = (id: string, alt?: string): Item => shows('Figure', id, [{ type: 'path', path: box, fill: BLACK }], alt === undefined ? {} : { alt });
+  const access = told({ role: 'picture', tag: 'photo', name: 'Picture' }, { role: 'picture', tag: 'chart', name: 'Chart: A', description: 'from 1 to 2' }, { role: 'picture', tag: 'own', name: 'Mine', description: 'from 1 to 2' }, { role: 'group', tag: 'diagram', name: 'Diagram: B', children: [] });
+  expect(tree(read([page([said('x'), figure('photo'), figure('chart'), figure('own', 'Mine'), figure('diagram')], access)]))).toBe('Document(P, Figure, Figure/Alt (Chart: A. from 1 to 2), Figure/Alt (Mine), Figure/Alt (Diagram: B))');
+});

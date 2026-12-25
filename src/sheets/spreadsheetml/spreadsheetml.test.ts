@@ -29,6 +29,14 @@ describe('reading', () => {
     expect(grid.cell(0, 3)?.value).toBe(2);
   });
 
+  test('the lines around merged cells are those of the cells at the edges', () => {
+    const styles = '<Style ss:ID="s1"><Borders><Border ss:Position="Right" ss:LineStyle="Double"/></Borders></Style>';
+    const book = bookOf('<Row><Cell ss:MergeAcross="1" ss:MergeDown="1" ss:StyleID="s1"/></Row>', { styles });
+    expect(book.sheets[0]!.grid.cell(1, 1)?.format?.borders?.right?.style).toBe('double');
+    const text = writeSpreadsheetml(book);
+    expect(text.match(/<Cell[^>]*>/g)).toEqual(['<Cell ss:StyleID="s1" ss:MergeAcross="1" ss:MergeDown="1"/>']);
+  });
+
   test('formulas count from their cell', () => {
     expect(
       bookOf(

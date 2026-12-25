@@ -113,10 +113,10 @@ export function stateAt(presentation: Presentation, timing: Timing | undefined, 
   for (const [whole, { keys }] of inTurns) if (!isThere(keys)) whole.visible = false;
   // The click on a film may have come before one on the slide.
   for (const { node, target, since } of commands.sort((a, b) => b.since - a.since)) { const shape = target!.shape!; setEntry(media, shape, played(entryOf(media, shape), node, since)); }
-  const shapes: Record<string, ShapeState> = {};
+  const shapes: Record<string, ShapeDraft> = {};
   for (const { target, look: { path, center: _, ...look } } of drafts.values()) {
     const done: Look = path ? { ...look, x: look.x + path[0], y: look.y + path[1] } : look;
-    setEntry(shapes, target.shape!, placed(entryOf(shapes, target.shape!) ?? AT_REST, target, done));
+    place(entryOf(shapes, target.shape!) ?? setEntry(shapes, target.shape!, { ...AT_REST }), target, done);
   }
   return { shapes, media };
 }
@@ -140,12 +140,15 @@ const turnsOf = remember((among: readonly TimeTarget[], whole: TimeTarget) => {
   return { targets, keys: new Set(targets.map((piece) => keyOf(piece))) };
 });
 
-function placed(state: ShapeState, target: TimeTarget, look: Look): ShapeState {
+type ShapeDraft = { -readonly [K in keyof Look]: Look[K] } & { background?: Look; paragraphs?: Record<number, Look>; letters?: { from: number; to: number; look: Look }[]; parts?: Record<string, Look> };
+
+function place(state: ShapeDraft, target: TimeTarget, look: Look): void {
   const part = partKey(target);
-  if (part !== undefined) return { ...state, parts: { ...state.parts, [part]: look } };
-  if (target.characters) return { ...state, letters: [...state.letters ?? [], { from: target.characters[0], to: target.characters[1], look }] };
-  if (target.paragraphs) return { ...state, paragraphs: { ...state.paragraphs, [target.paragraphs[0]]: look } };
-  return target.background ? { ...state, background: look } : { ...state, ...look };
+  if (part !== undefined) setEntry(state.parts ??= {}, part, look);
+  else if (target.characters) (state.letters ??= []).push({ from: target.characters[0], to: target.characters[1], look });
+  else if (target.paragraphs) (state.paragraphs ??= {})[target.paragraphs[0]] = look;
+  else if (target.background) state.background = look;
+  else Object.assign(state, look);
 }
 
 // What is not there until it is shown: whatever is made visible before anything hides it.
@@ -311,7 +314,7 @@ function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share:
     if (kind === 'fade') { look.opacity *= there; return; }
     if (kind === 'image') { look.opacity *= Number(/opacity:\s*([\d.]+)/.exec(settings ?? '')?.[1] ?? 1) || 0; return; }
     if (kind === 'slide') { const [x, y] = entryOf(SLIDES, option) ?? [0, 1]; look.slide = [x * (1 - there), y * (1 - there)]; return; }
-    const mask = kind === 'wheel' ? wheel(Math.min(32, Math.max(1, Number(option) || 1))) : BY_NAME.get(name.replaceAll(' ', '')) ?? BY_NAME.get(kind);
+    const mask = kind === 'wheel' ? wheel(Number(option) || 1) : BY_NAME.get(name.replaceAll(' ', '')) ?? BY_NAME.get(kind);
     if (!mask) continue;
     look.masks = [...look.masks, transition === 'out' ? without(mask(share)) : mask(share)];
     return;

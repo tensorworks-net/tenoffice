@@ -10,7 +10,7 @@ import type { Presentation, Slide } from '../model.ts';
 import { sheetAt, sheetOf, sheetOfNotes } from '../resolve/index.ts';
 import { fieldText } from './fields.ts';
 import {
-  boundsOf, caretAt, fitShape, fitText, frameAt, hitTest, lineEdges, measureText, moveLine, offsetAt, pages, paintLayout, paintNotes, paintShapes, paintSlide, selectionRects, tableEdges, type DrawingSource,
+  boundsOf, caretAt, fitShape, fitText, frameAt, hitTest, lineEdges, lineStarts, measureText, moveLine, offsetAt, pages, paintLayout, paintNotes, paintShapes, paintSlide, selectionRects, tableEdges, type DrawingSource,
   type PlacedPosition, type SlideEnvironment,
 } from './index.ts';
 
@@ -145,6 +145,7 @@ test('from line to line, and to the ends of one', () => { // 22 letters and a sp
   const sheet = sheetWith(text('a wide line that wraps here\ni\na third paragraph')), path = [...FIRST, 'text'], seen: number[] = [];
   let at: PlacedPosition & { readonly x?: number } | undefined = { path, offset: 10, side: 1 };
   expect(lineEdges(sheet, at, environment)).toEqual({ start: { path, offset: 0, side: 1 }, end: { path, offset: 23, side: -1 } });
+  expect(lineStarts(sheet, path, 0, 100, environment)).toEqual([23, 28, 30]);
   for (; at; at = moveLine(sheet, at, 1, environment, at.x)) seen.push(at.offset);
   expect(seen).toEqual([10, 27, 29, 40]);
   expect(moveLine(sheet, { path, offset: 40, side: 1 }, -1, environment, 90)).toMatchObject({ offset: 29, x: 90 });

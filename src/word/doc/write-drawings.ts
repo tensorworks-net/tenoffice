@@ -255,16 +255,17 @@ function putObject(to: Bytes, file: Uint8Array): number {
   return at;
 }
 
-function anchorProps({ anchor, margin }: InlineDrawing): ArtProps {
+const NO_MARGIN = { top: 0, right: 0, bottom: 0, left: 0 };       // to be said: what is not is an eighth of an inch at the sides
+function anchorProps({ anchor, margin = NO_MARGIN }: InlineDrawing): ArtProps {
   if (!anchor) return { posh: 0, posrelh: AT_CHARACTER, posv: 0, posrelv: AT_CHARACTER, fPseudoInline: true, fAllowOverlap: true };
   const { x, y, wrapPolygon, overlap, inCell, behind, width, height } = anchor;
-  const sides = margin && { dxWrapDistLeft: margin.left, dyWrapDistTop: margin.top, dxWrapDistRight: margin.right, dyWrapDistBottom: margin.bottom };
+  const { top, right, bottom, left } = margin, emu = (points: number): number => Math.round(points * EMU);
   return {
     posh: numberOf(AT_X, x.align), posrelh: numberOf(TO_X, x.relativeTo), posv: numberOf(AT_Y, y.align), posrelv: numberOf(TO_Y, y.relativeTo),
     ...(x.percent !== undefined && { pctHorizPos: Math.round(x.percent * WHOLE) }), ...(y.percent !== undefined && { pctVertPos: Math.round(y.percent * WHOLE) }),
     ...(width && { pctHoriz: Math.round(width.percent * WHOLE), sizerelh: numberOf(SIZES_X, width.relativeTo) }),
     ...(height && { pctVert: Math.round(height.percent * WHOLE), sizerelv: numberOf(SIZES_Y, height.relativeTo) }),
-    ...(sides && Object.fromEntries(Object.entries(sides).map(([name, length]) => [name, Math.round(length * EMU)]))),
+    dxWrapDistLeft: emu(left), dyWrapDistTop: emu(top), dxWrapDistRight: emu(right), dyWrapDistBottom: emu(bottom),
     ...(wrapPolygon && { pWrapPolygonVertices: polygonOf(wrapPolygon) }), fBehindDocument: behind ?? false, fAllowOverlap: overlap ?? true, fLayoutInCell: inCell ?? true,
   };
 }

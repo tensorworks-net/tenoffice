@@ -72,6 +72,14 @@ export class Inbox {
     return this.#strangers.has(client) ? 'It was made to another document, or to this one before its history was shortened' : undefined;
   }
 
+  // Nobody waits any longer.
+  empty(): Refused[] {
+    const left = [...this.#waiting.values()].flatMap(({ changes, next }) => changes.slice(next));
+    this.#waiting.clear();
+    this.#turn = undefined;
+    return left.map((change) => ({ change, reason: 'It builds on something that is not here' }));
+  }
+
   hold(changes: Iterable<Change>): void {
     this.#turn = undefined;
     for (const change of changes) {

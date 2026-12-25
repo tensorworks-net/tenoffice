@@ -41,6 +41,7 @@ export interface EditorInputOptions<D, S> {
   readonly editor: Editor<D, S>;
   // The document is another, or what is selected, by whomever. Not told of what the browser does by itself.
   readonly changed?: () => void;
+  readonly label?: string;                 // what the text is called for those who do not see it: 'Document'
   // What every edit goes through before it is done: `tracked` in Word, `settled` on slides.
   readonly through?: (document: D, selection: S, edit: Edit<S>) => Edit<S>;
 }
@@ -59,7 +60,7 @@ export class EditorInput<D, S> {
   // Does what a command says, for buttons and menus as well. `join`: one step for undo with the one before if that has the
   // same. False if there was nothing to do.
   run(command: Command<D, S>, join?: string): boolean {
-    const { editor, through, changed } = this.#options, { document, selection } = editor;
+    const { editor, through } = this.#options, { document, selection } = editor;
     if (selection === undefined) return false;
     let edit = command(document, selection);
     if (!edit || (!edit.ops.length && edit.selection === selection)) return false;
@@ -68,8 +69,7 @@ export class EditorInput<D, S> {
     if (edit.ops.length) editor.apply(edit.ops, { selection: edit.selection, ...(join !== undefined && { join }) }); // which tells everybody
     if (editor.document === document) {
       editor.selection = edit.selection;
-      this.#field?.refresh();
-      changed?.();
+      this.#tell();
     }
     return true;
   }
@@ -77,14 +77,21 @@ export class EditorInput<D, S> {
   undo(): void { this.#isOwn = this.#options.editor.canUndo; this.#options.editor.undo(); }
   redo(): void { this.#isOwn = this.#options.editor.canRedo; this.#options.editor.redo(); }
   focus(): void { this.#field?.focus(); }
+  // What has the focus while one works here, for `AccessLayer.follow`. Undefined while nobody listens.
+  get field(): HTMLElement | undefined { return this.#field?.element; }
 
   // Selects something, a found word for instance, and shows it.
   select(selection: S): void {
-    const { editor, changed } = this.#options;
+    const { editor } = this.#options;
     this.#isOwn = true;
     editor.selection = selection;
+    this.#tell();
+  }
+
+  // The application first, for the field has to know where the lines end that it lays out.
+  #tell(): void {
+    this.#options.changed?.();
     this.#field?.refresh();
-    changed?.();
   }
 
   // Where the caret is, in pixels from the corner of the element: windows of input methods open there, and if it was moved by
@@ -99,8 +106,9 @@ export class EditorInput<D, S> {
 
   // What to call for it to end is what comes back.
   readonly listen = (element: HTMLElement): (() => void) => {
-    const { editor, changed } = this.#options, commands = this.#commands, ending = new AbortController(), { signal } = ending;
+    const { editor, label } = this.#options, commands = this.#commands, ending = new AbortController(), { signal } = ending;
     const field = this.#field = new TextField({
+      ...(label && { label }),
       read: () => (editor.selection === undefined ? undefined : commands.field(editor.document, editor.selection)),
       type: (typing, composing) => {
         this.run((document, selection) => commands.type(document, selection, typing), 'typing');
@@ -123,7 +131,7 @@ export class EditorInput<D, S> {
       cut: () => { this.#do({ does: 'cut' }); },
       paste: (clipboard, files) => void commands.paste?.(clipboard, files).then((command) => command && this.run(command)),
     }, signal);
-    const stop = editor.on(() => { field.refresh(); changed?.(); });
+    const stop = editor.on(() => { this.#tell(); });
     return () => {
       ending.abort();
       stop();

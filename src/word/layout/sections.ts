@@ -55,6 +55,9 @@ export function variantOf(section: Section, first: boolean, number: number, sett
   return settings.evenAndOddHeaders && number % 2 === 0 ? 'even' : 'default';
 }
 
+// What holds on a page of it.
+export const propsOn = ({ props }: Section, first: boolean): SectionProps => (!first && props.laterPages ? { ...props, ...props.laterPages } : props);
+
 // The room inside the margins, before a tall header or footer takes from it.
 export function marginBox(props: SectionProps, number: number, settings: Settings): Rect {
   let { marginLeft: left, marginRight: right } = props;

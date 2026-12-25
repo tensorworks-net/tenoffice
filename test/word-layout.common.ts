@@ -2,9 +2,9 @@
 // costs only itself, and following random edits.
 import { type ChildProcess, fork } from 'node:child_process';
 import { equal } from '../src/core/equal.ts';
-import { isParagraph, paragraph, richText, run } from '../src/core/text/text.ts';
+import { isParagraph, paragraph, richText, run, type Block } from '../src/core/text/text.ts';
 import { layoutDocument, paintPage, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
-import type { WordDocument } from '../src/word/model.ts';
+import type { Table, WordDocument } from '../src/word/model.ts';
 
 // ---- processes ----
 
@@ -67,7 +67,8 @@ export function followsEdits(from: WordLayout, options: WordLayoutOptions): stri
     const { document } = layout, { blocks } = document.body, at = random(blocks.length), block = blocks[at]!,
       kind = ['type', 'insert', 'remove', 'type'][random(4)]!;
     let next = blocks;
-    if (kind === 'type' && isParagraph(block)) next = blocks.with(at,
+    if (block.type === 'table' && kind !== 'insert') next = blocks.with(at, inTable(block as unknown as Table, random) as unknown as Block);
+    else if (kind === 'type' && isParagraph(block)) next = blocks.with(at,
       { ...block, content: [...block.content, run(' some more words that were typed at the end of it')] });
     else if (kind === 'insert') next = blocks.toSpliced(at, 0, paragraph('A new paragraph.'));
     else if (kind === 'remove' && isParagraph(block) && !block.props.section && at < blocks.length - 1) next = blocks.toSpliced(at, 1);
@@ -81,6 +82,17 @@ export function followsEdits(from: WordLayout, options: WordLayoutOptions): stri
     if (differs) return `${done} ${differs}`;
   }
   return undefined;
+}
+
+// Types into a cell, or puts in or takes out a row.
+function inTable(table: Table, random: (below: number) => number): Table {
+  const { rows } = table, at = random(rows.length), row = rows[at], cell = random(row?.cells.length ?? 1), own = row?.cells[cell], first = own?.content.blocks[0];
+  if (!row || !own || !isParagraph(first)) return table;
+  const kind = random(6);
+  if (kind === 0) return { ...table, rows: rows.toSpliced(at, 0, { ...row, cells: row.cells.map((one) => ({ ...one, content: richText('A new cell.') })) }) };
+  if (kind === 1 && rows.length > 1) return { ...table, rows: rows.toSpliced(at, 1) };
+  const blocks = own.content.blocks.with(0, { ...first, content: [...first.content, run(kind < 4 ? ' some more words that were typed at the end of it' : 'x')] });
+  return { ...table, rows: rows.with(at, { ...row, cells: row.cells.with(cell, { ...own, content: richText(blocks) }) }) };
 }
 
 function pagesDiffer(layout: WordLayout, anew: WordLayout): string | undefined {

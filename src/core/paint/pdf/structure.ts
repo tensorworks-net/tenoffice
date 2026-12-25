@@ -1,13 +1,21 @@
 // What the content of a tagged PDF is: paragraphs, headings, tables… (ISO 32000-1, 14.7). Each element knows the
 // stretches of marked content that show it, and what these say.
+import type { AccessNode } from '../../access/tree.ts';
 import type { Tag } from '../scene.ts';
 import { name, type PdfFile, type PdfValue, type Ref } from './file.ts';
+import { planPage } from './plan.ts';
 
+export type Role = Tag['role'] | 'Document' | 'Link';
 export interface Element {
-  readonly role: Tag['role'] | 'Document' | 'Link';
-  readonly tag?: Tag;
+  readonly role: Role;
+  tag?: Partial<Tag>;
   readonly target?: string;                // of a link
   readonly children: (Element | Mark | Annotation)[];
+  // Of one that is planned (plan.ts): where it belongs, its number in the order of all, and what belongs in it.
+  readonly around?: Element;
+  readonly order?: number;
+  readonly parts?: Element[];
+  isShown?: boolean;                       // it is among the children of the one around it
 }
 // A stretch of the content of a page, by its number there.
 export interface Mark {
@@ -31,23 +39,48 @@ export interface Heading extends Place {
 }
 
 export class Structure {
-  readonly #root: Element = { role: 'Document', children: [] };
-  readonly #known = new Map<string, Element>();
+  readonly root: Element = { role: 'Document', children: [], parts: [], isShown: true };
+  readonly #known = new Map<string, Element>(); // the last one of each tag
+  #planned = new Map<string, Element[]>();  // of the page that is drawn, those that are still to come
+  #count = 0;
   // By their number in the tree: the elements of a page's marks, or that of an annotation.
   readonly #parents: (Element | readonly Element[])[] = [];
 
-  // The element of a tag: the one that it goes on with, or a new one.
-  element(tag: Tag, parent = this.#root): Element {
-    const known = tag.id === undefined || !tag.continued ? undefined : this.#known.get(tag.id);
-    if (known) return known;
-    const element: Element = { role: tag.role, tag, children: [] };
-    parent.children.push(element);
-    if (tag.id !== undefined) this.#known.set(tag.id, element);
+  // The next page, and what it says that is on it.
+  startPage(access: AccessNode | undefined): void {
+    this.#planned = access ? planPage(access, this) : new Map();
+  }
+
+  plan(role: Role, around: Element, tag?: Partial<Tag>): Element {
+    const element: Element = { role, tag, children: [], around, order: ++this.#count, parts: [] };
+    around.parts?.push(element);
     return element;
   }
 
+  known = (id: string | undefined): Element | undefined => (id === undefined ? undefined : this.#known.get(id));
+
+  // The element of a tag: the one that is planned for it, that it goes on with, or a new one.
+  element(tag: Tag, parent = this.root): Element {
+    const { id, alt, continued } = tag, planned = id === undefined ? undefined : this.#planned.get(id)?.shift(), known = planned ?? (continued ? this.known(id) : undefined);
+    const element = known ?? { role: tag.role, tag, children: [] };
+    if (planned) show(planned);
+    else if (!known) parent.children.push(element);
+    if (planned && alt) planned.tag = { ...planned.tag, alt };
+    if (id !== undefined) this.#known.set(id, element);
+    return element;
+  }
+
+  // For the bullet or the number before a paragraph: a part of its own in an item of a list, and of the text anywhere else.
+  label(paragraph: Element, tag: Tag): Element {
+    const body = paragraph.around, item = body?.role === 'LBody' ? body.around : undefined, [first] = item?.children ?? [];
+    if (!item || (first && 'role' in first && first.role === 'Lbl')) return paragraph;
+    const label: Element = { role: 'Lbl', tag, children: [] };
+    item.children.unshift(label);
+    return label;
+  }
+
   // A link often comes in several pieces, one after the other.
-  link(target: string, parent = this.#root): Element {
+  link(target: string, parent = this.root): Element {
     const last = parent.children.at(-1);
     if (last && 'role' in last && last.target === target) return last;
     const element: Element = { role: 'Link', target, children: [] };
@@ -65,7 +98,7 @@ export class Structure {
   }
 
   // In the order of the text, for the outline.
-  *headings({ role, children }: Element = this.#root): Generator<Heading> {
+  *headings({ role, children }: Element = this.root): Generator<Heading> {
     const level = /^H(\d)$/.exec(role)?.[1], marks = level ? [...marksOf(children)] : [], place = marks.find((mark) => mark.place)?.place;
     const title = marks.map(({ text }) => text).join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
     if (place && title) yield { level: Number(level), title, ...place };
@@ -74,7 +107,7 @@ export class Structure {
 
   // Writes the tree, if there is any, or if there has to be one.
   finish(file: PdfFile, always = false): Ref | undefined {
-    if (!this.#root.children.length && !always) return undefined;
+    if (!this.root.children.length && !always) return undefined;
     const tree = file.reserve();
     const refs = new Map<Element, Ref>();
     const kid = (child: Element['children'][number], parent: Ref): PdfValue => ('role' in child ? add(child, parent)
@@ -83,17 +116,35 @@ export class Structure {
       const ref = file.reserve();
       refs.set(element, ref);
       return file.add({
-        Type: name('StructElem'), S: name(element.role), P: parent, Alt: element.tag?.alt, A: attributesOf(element.tag), K: element.children.map((child) => kid(child, ref)),
+        Type: name('StructElem'), S: name(element.role), P: parent, Alt: element.role === 'Table' ? undefined : element.tag?.alt, A: attributesOf(element), K: element.children.map((child) => kid(child, ref)),
       }, ref);
     };
-    const root = add(this.#root, tree);
+    const root = add(this.root, tree);
     const parents = this.#parents.flatMap((known, number): PdfValue[] => [number, 'role' in known ? refs.get(known)! : known.map((element) => refs.get(element)!)]);
     return file.add({ Type: name('StructTreeRoot'), K: root, ParentTree: { Nums: parents }, ParentTreeNextKey: this.#parents.length }, tree);
   }
 }
 
-// What a cell of a table spans, and what a head is the head of (14.8.5.7).
-function attributesOf({ role, columns = 1, rows = 1, scope = 'Column' }: Partial<Tag> = {}): PdfValue | undefined {
+// Puts a planned element into the one around it, before those that come later. A row has all its cells, also the empty ones.
+function show(element: Element): void {
+  const { around, order = 0, role, parts = [] } = element;
+  if (element.isShown || !around) return;
+  element.isShown = true;
+  show(around);
+  let at = around.children.length;
+  for (let i = at - 1; i >= 0; i--) {
+    const child = around.children[i]!;
+    if (!('role' in child) || (child.order ?? Infinity) < order) break;
+    if (child.order !== undefined) at = i; // what nobody has planned stays behind what it came after
+  }
+  around.children.splice(at, 0, element);
+  if (role === 'TR') parts.forEach(show);
+}
+
+// What a table is about, what a cell of it spans, and what a head is the head of (14.8.5.7). An alternative text would be read
+// instead of the table.
+function attributesOf({ role, tag: { alt, columns = 1, rows = 1, scope = 'Column' } = {} }: Element): PdfValue | undefined {
+  if (role === 'Table' && alt) return { O: name('Table'), Summary: alt };
   if (role !== 'TH' && (role !== 'TD' || (columns < 2 && rows < 2))) return undefined;
   return { O: name('Table'), Scope: role === 'TH' ? name(scope) : undefined, ColSpan: columns > 1 ? columns : undefined, RowSpan: rows > 1 ? rows : undefined };
 }

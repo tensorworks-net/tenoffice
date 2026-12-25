@@ -61,9 +61,9 @@ editor.apply(toggleText(editor.document, select(['body'], 0, 4), 'bold').ops);
 editor.undo();
 ```
 
-For keys, the pointer, input methods and the clipboard there is `word/input`, which turns what happens in the browser into these
-commands. [test/svelte/components](test/svelte/components) shows a document of any length that is written in, a sheet that is scrolled
-and a slide, each as a component of some hundred lines at most.
+For keys, the pointer, input methods and the clipboard there are `word/input` and `sheets/input`, which turn what happens in the
+browser into these commands. [test/svelte/components](test/svelte/components) shows a document of any length and a sheet, both to
+write in, and a slide, each as a component of a hundred lines at most.
 
 ## Together
 
@@ -100,6 +100,9 @@ const pages = [...await pagesOf(orders, { fonts })];
 const pdf: Uint8Array = toPdf(pages, { fonts, images: await loadImages(orders.media, pages.flatMap(({ scene }) => [...imagesIn(scene)])) });
 ```
 
+A large file takes seconds to open. `worker` does it beside the page: `serve()` in a worker of yours, and on the page
+`officeIn(worker)`, which has the same `read` and `write`.
+
 ## What there is
 
 Every directory of `src` with an `index.ts` can be imported, and says at the top of that file what is in it. The sizes are
@@ -110,14 +113,16 @@ those a browser has to load, compressed, for each alone; what several of them ne
 | (the package itself) | 17 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
 | `/word`, `/sheets`, `/slides` | 104, 92, 138 | open, make and save one kind of document |
 | `/word/layout` | 145 | pages of a document, and what is where on them |
-| `/word/edit` | 101 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/edit` | 86 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
 | `/word/input` | 146 | keys, pointer, input methods and clipboard |
 | `/sheets/layout` | 168 | the window of a sheet, and its pages on paper |
 | `/sheets/edit` | 217 | commands on cells, rows, tables, charts and pivot tables |
+| `/sheets/input` | 183 | keys, writing in cells, pointer and clipboard |
 | `/sheets/formula` | 65 | calculates; functions are loaded as they are needed |
 | `/slides/layout` | 100 | slides as pictures, and what is where on them |
 | `/slides/edit` | 102 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
 | `/slides/show` | 117 | plays a presentation, with transitions and animations |
+| `/worker` | 1 | opens and saves in a worker |
 | `/core/paint` | 16 | draws pages on a canvas or as SVG |
 | `/core/paint/pdf` | 31 | writes them as PDF |
 | `/core/fonts`, `/core/fonts/web` | 30, 58 | the fonts of the computer, or those of your server |

@@ -24,10 +24,14 @@ const isOne = ({ top, bottom, left, right }: CellRange): boolean => top === bott
 // The corner of a range that moves while the active cell stays.
 const cornerOf = ({ top, bottom, left, right }: CellRange, { row, column }: Place): Place => ({ row: row === top ? bottom : top, column: column === left ? right : left });
 
-export function moveTo(workbook: Workbook, selection: SheetSelection, { to, reach, extend }: Extract<Press, { readonly does: 'move' }>, { window, environment }: SheetView): SheetSelection {
+// `adds`: what was selected before stays selected too, as with Ctrl and the pointer. Excel does so after Shift+F8.
+export function moveTo(
+  workbook: Workbook, selection: SheetSelection, { to, reach, extend }: Extract<Press, { readonly does: 'move' }>, { window, environment }: SheetView, adds?: SheetSelection,
+): SheetSelection {
   const { index, sheet, ranges, active } = selected(workbook, selection), range = ranges.findLast((one) => holds(one, active)) ?? cell(active);
   const ground: Ground = { sheet, index, geometry: window.geometry, cells: cellsOf(workbook, environment) }, from = extend ? cornerOf(range, active) : active, there = goal(ground, window, from, to, reach !== undefined);
-  return extend ? select(index, withMerges(sheet, around(active, there)), active) : one(index, sheet, there);
+  const next = extend ? select(index, withMerges(sheet, around(active, there)), active) : one(index, sheet, there);
+  return adds ? { ...next, ranges: `${adds.ranges} ${next.ranges}` } : next;
 }
 
 // A cell, with those it is merged with.
@@ -52,6 +56,12 @@ export function moveOn(workbook: Workbook, selection: SheetSelection, by: 'row' 
   return { ...selection, active: select(index, cell(nextInSelection({ sheet, geometry }, ranges, active, by === 'column', back))).active };
 }
 const same = (a: CellRange, b: CellRange): boolean => a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right;
+
+// The whole rows or columns of what is selected, as Shift and Ctrl with the space bar do, and a press on their headings.
+export const selectLines = (workbook: Workbook, selection: SheetSelection, axis: 'rows' | 'columns'): SheetSelection => {
+  const { index, ranges, active } = selected(workbook, selection);
+  return select(index, ranges.map((range) => ({ ...range, ...(axis === 'rows' ? { left: 0, right: LAST_COLUMN } : { top: 0, bottom: LAST_ROW }) })), active);
+};
 
 // Ctrl+A: what hangs together around the active cell, and then everything.
 export function selectMore(workbook: Workbook, selection: SheetSelection, { environment }: Pick<SheetView, 'environment'>): SheetSelection {

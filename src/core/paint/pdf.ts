@@ -45,6 +45,7 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
   for (const page of pages) {
     const { width, height, scene, anchors = {} } = page, ref = file.reserve();
     const content = new Content(shared, saysAnything(scene) ? { ref, number: kids.length, height } : undefined);
+    structure.startPage(page.access);
     content.page(page);
     const annotations = content.links.map((link) => {
       const own = file.reserve();

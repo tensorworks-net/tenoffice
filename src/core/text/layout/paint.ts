@@ -26,7 +26,7 @@ function paintLine(line: Line, x: number, y: number): Item[] {
   const isEmpty = visible.every(isBlank);
   for (const fragment of isEmpty ? [] : fragments.filter((one) => takesRoom(one) || one.kind === 'break')) {
     if (!fragment.style.fillAt || fragment.kind === 'label')
-      items.push(...withEffects(fragment, content(fragment, line, x, y), x, y));
+      items.push(...tagged(fragment, withEffects(fragment, content(fragment, line, x, y), x, y)));
   }
   for (const group of stretches(visible, ({ style }) => style.fillAt, (a, b) => a.style === b.style)) {
     const fill = group[0]!.style.fillAt!(around(group, x, y));
@@ -75,6 +75,10 @@ function around(group: readonly Fragment[], x: number, y: number): Rect {
 }
 
 // ---- what is in the line ----
+
+// The bullet or the number before a paragraph. One that is a drawing is read as what it stands for.
+const tagged = (fragment: Fragment, items: Item[]): Item[] => (fragment.kind !== 'label' || !items.length || isBlank(fragment) ? items
+  : [{ type: 'group', items, tag: { role: 'Lbl', ...(!items.some(({ type }) => type === 'text') && { alt: fragment.text || '•' }) } }]);
 
 // Spaces, tabs and the ends of lines are not seen, but whoever copies the text or has it read to them needs them.
 const isBlank = ({ kind, text = '', image, scene, leader }: Fragment): boolean =>

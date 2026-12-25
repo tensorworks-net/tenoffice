@@ -96,8 +96,13 @@ function randomCommand(book: Workbook, dice: Dice): Op[] {
   switch (dice(15)) {
     case 0: case 1: case 2: {
       const what = dice(2) ? 'rows' as const : 'columns' as const, at = dice(what === 'rows' ? 11 : 7), count = 1 + dice(3);
-      const edit = dice(2) ? { insert: what, at, count } : { delete: what, at, count };
-      return shifted([{ path: [...path, 'grid'], edit }], edit);
+      const edit = dice(2) ? { insert: what } : { delete: what };
+      if (dice(3)) return shifted([{ path: [...path, 'grid'], edit: { ...edit, at, count } }], { ...edit, at, count });
+      const next = at + count + 1 + dice(3), more = 1 + dice(2);
+      return shifted(
+        [{ path: [...path, 'grid'], edit: { ...edit, stretches: [[at, count], [next, more]] } }],
+        { ...edit, lines: [[at, at + count - 1], [next, next + more - 1]] },
+      );
     }
     case 3: case 4: case 5: case 6: {
       const cells = Array.from({ length: 1 + dice(4) }, (): [number, number, Cell | null] => {

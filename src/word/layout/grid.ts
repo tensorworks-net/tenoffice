@@ -5,6 +5,7 @@
 // starts from. Only if a word does not fit into its cell is the content measured and the widths worked out again.
 import type { ContentWidth } from '../../core/text/layout.ts';
 import type { Table, TableRow, TableWidth } from '../model.ts';
+import { retyped } from '../resolve/retyped.ts';
 import type { TableFormat } from './format.ts';
 
 export interface GridCell {
@@ -24,7 +25,10 @@ const inRows = new WeakMap<TableRow, readonly GridCell[]>(); // the last seen of
 
 export function gridCells(table: Table): TableGrid['cells'] {
   let result = grids.get(table);
-  if (!result) grids.set(table, (result = findCells(table)));
+  if (!result) {
+    const edit = retyped(table);
+    grids.set(table, (result = (edit && grids.get(edit.before)) ?? findCells(table)));
+  }
   return result;
 }
 
@@ -57,14 +61,31 @@ function withMerged(table: Table): readonly (readonly GridCell[])[] {
   });
 }
 
-export const columnCount = (table: Table, cells: TableGrid['cells']): number =>
-  Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
-    + Math.min(table.rows[i]!.props.columnsAfter ?? 0, WIDEST)), 0));
+const counts = new WeakMap<TableGrid['cells'], number>();
+export function columnCount(table: Table, cells: TableGrid['cells']): number {
+  let count = counts.get(cells);
+  if (count === undefined) {
+    count = Math.max(1, cells.reduce((most, row, i) => Math.max(most, row.reduce((sum, cell) => Math.max(sum, cell.column + cell.span), 0)
+      + Math.min(table.rows[i]!.props.columnsAfter ?? 0, WIDEST)), 0));
+    counts.set(cells, count);
+  }
+  return count;
+}
 
 const points = (width: TableWidth | undefined, whole: number): number | undefined =>
   width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined;
 
 export const tableWidth = (format: TableFormat, available: number): number | undefined => points(format.props.width, available);
+
+// The columns' edges before anything is known of what is in the cells. They are the same object as long as the grid is.
+const plain = new WeakMap<TableGrid['cells'], { readonly props: TableFormat['props']; readonly available: number; readonly edges: readonly number[] }>();
+export function plainEdges(format: TableFormat, available: number): readonly number[] {
+  const { props, table } = format, cells = gridCells(table), known = plain.get(cells);
+  if (known?.props === props && known.available === available) return known.edges;
+  const edges = columnEdges(format, available);
+  plain.set(cells, { props, available, edges });
+  return edges;
+}
 
 // The columns' edges. `content`, if the table has to be fitted to it, gives what a cell needs, its margins included.
 export function columnEdges(format: TableFormat, available: number, content?: (row: number, cell: number) =>

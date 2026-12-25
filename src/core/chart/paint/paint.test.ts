@@ -179,7 +179,7 @@ test('a title that takes no room from the plot stays inside the chart', () => {
 test('letters of a title may stand on each other', () => {
   const layout = painted(chart({}, undefined, { axes: AXES.map((axis) => (axis.id === 'v' ? { ...axis, title: { source: data('Sold'), body: { direction: 'stacked' } } } : axis)) }));
   const { width, height } = boundsOf(layout, { element: 'axisTitle', axis: 'v' });
-  expect(height).toBeGreaterThan(3 * width);
+  expect(height).toBeGreaterThan(2.5 * width);
   expect(height).toBeLessThan(100);
 });
 

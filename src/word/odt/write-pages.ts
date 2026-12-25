@@ -162,12 +162,13 @@ class MasterWriter {
   // it are not of another style anyway, that takes one more, which has the same look.
   write({ props, stories }: Pick<Section, 'props' | 'stories'>, usage: Usage | undefined): string {
     const kept = parseKept(props.extra ?? ''), { 'style:name': name, 'style:display-name': shown, 'style:next-style-name': next } = kept.find((element) => element.name === 'style:master-page')?.attributes ?? {}, base = name ?? (this.#masters.length ? 'Page_20_Style' : 'Standard');
-    const add = (wanted: string, of: Stories, more: Partial<Pick<Master, 'shown' | 'next' | 'guessed'>> = {}, side?: Usage, usual = of): string =>
-      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#stories(of, props), layout: (own) => this.#layout(own, props, kept, of, usual, side) });
+    const { laterPages, ...first } = props, { extra = '', ...margins } = laterPages ?? {}, later = { props: { ...first, ...margins }, kept: laterPages ? parseKept(extra) : kept };
+    const add = (wanted: string, of: Stories, more: Partial<Pick<Master, 'shown' | 'next' | 'guessed'>> = {}, side?: Usage, usual = of, { props, kept: known } = { props: first, kept }): string =>
+      this.#add({ name: wanted, shown: undefined, next: undefined, guessed: false, ...more, content: this.#stories(of, props), layout: (own) => this.#layout(own, props, known, of, usual, side) });
     // One page style and another for the pages after, if the file had it like that.
-    if (next && props.firstPageDiffers && KINDS.some((kind) => 'first' in stories[kind])) {
-      const others = both(({ first: _, ...rest }) => rest, stories), first = both((of) => (of.first === undefined ? {} : { default: of.first }), stories);
-      return add(base, first, { shown, next: add(next, others, { guessed: true }) }, usage, others);
+    if (next && props.firstPageDiffers && (laterPages || KINDS.some((kind) => 'first' in stories[kind]))) {
+      const others = both(({ first: _, ...rest }) => rest, stories), ones = both((of) => (of.first === undefined ? {} : { default: of.first }), stories);
+      return add(base, ones, { shown, next: add(next, others, { guessed: true }, undefined, others, later) }, usage, laterPages ? ones : others);
     }
     const main = add(base, stories, { shown, next: next === base ? undefined : next });
     return usage ? add(encodeName(`${decodeName(main)} ${usage}`), stories, { next: main }, usage) : main;

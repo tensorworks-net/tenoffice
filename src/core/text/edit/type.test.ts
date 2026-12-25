@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { parse, show } from '../../../../test/notation.ts';
 import { applyAll } from '../../document/op.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
-import { embedded, paragraph, richText, run as text, type RichText } from '../text.ts';
+import { embedded, isParagraph, paragraph, richText, run as text, type RichText } from '../text.ts';
 import { caret, select, type TextEdit, type TextSelection } from './selection.ts';
 import { insertEmbed, insertFragment, propsAt, splitParagraph, typeText } from './type.ts';
 
@@ -12,6 +12,15 @@ const run = (notation: string, command: (document: unknown, selection: TextSelec
   return show(applyAll(text, edit.ops), edit.selection);
 };
 const typing = (letters: string) => (document: unknown, selection: TextSelection) => typeText(document, selection, letters);
+
+test('text that stands before a table without a mark gets one when somebody goes on at its end', () => {
+  const box = { type: 'table', block: true, rows: [] } as const, open = (text: string) => ({ ...paragraph(text), open: true }) as const, document: RichText = { blocks: [open('ab'), box, paragraph('')] };
+  const after = ({ ops, selection }: TextEdit) => [...applyAll(document, ops).blocks.map((block) => (isParagraph(block) ? `${block.content.map((inline) => inline.text).join('')}${block.open ? '' : '¶'}` : block.type)), selection.focus.offset];
+  expect(after(typeText(document, caret([], 2), 'c'))).toEqual(['abc¶', 'table', '¶', 3]);
+  expect(after(splitParagraph(document, caret([], 2)))).toEqual(['ab¶', '¶', 'table', '¶', 3]);
+  expect(after(insertFragment(document, caret([], 2), { blocks: [paragraph('x'), open('y')] }))).toEqual(['abx¶', 'y¶', 'table', '¶', 5]);
+  expect(after(typeText(document, caret([], 1), 'c'))).toEqual(['acb', 'table', '¶', 2]);
+});
 
 describe('typing', () => {
   test.each([

@@ -8,7 +8,7 @@ import { markersIn } from '../../core/text/edit/index.ts';
 import { insertion, newText, type Insertion } from '../../core/text/edit/pieces.ts';
 import { blockStarts, inlineLength, isParagraph, locate, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type BookmarkStart, type FieldStart, type InlineDrawing, type Note, type Ruby, type Table, type WordDocument, type WordEmbed } from '../model.ts';
-import { labelsOf, type Label, type TextLabels } from '../resolve/index.ts';
+import { labelsOf, type Label, type TextLabels } from '../resolve/numbering.ts';
 
 export type Part = 'body' | 'note' | 'header' | 'comment';
 

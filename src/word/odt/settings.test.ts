@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { richText } from '../../core/text/text.ts';
+import { plainText, richText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
 import { odt } from './index.ts';
 
@@ -17,4 +17,10 @@ test('how words are divided goes to OpenDocument and back', async () => {
   expect(await back({ ...document, settings: { ...document.settings, hyphenation } })).toEqual(hyphenation);
   expect(await back({ ...document, settings: { ...document.settings, hyphenation: { auto: true } } })).toEqual({ auto: true });
   expect(await back(document)).toBeUndefined();
+});
+
+test('kept settings that somebody has broken are left out', async () => {
+  const kept = { format: 'odf', parts: { 'office:settings': { type: 'text/xml', data: new TextEncoder().encode('<a><b>') } } };
+  const back = await odt.read!(await odt.write!({ ...createDocument('x'), kept }));
+  expect(plainText(back.body)).toBe('x');
 });

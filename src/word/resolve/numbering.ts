@@ -2,10 +2,11 @@
 // its nine levels, which the lists made from it share; a list that says where to start does so when it is first met.
 import { entryOf } from '../../core/entries.ts';
 import { isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { sectionOf, type ListDefinition, type ListLevel, type Table, type WordDocument } from '../model.ts';
+import { sectionOf, type ListDefinition, type ListLevel, type Table, type TableRow, type WordDocument } from '../model.ts';
 import { formatNumber } from './number-format.ts';
 import { AutoNumbers, numberFields, placeOf, type NumberField, type Place } from './number-fields.ts';
 import { listOf } from './paragraph.ts';
+import { retyped } from './retyped.ts';
 import { definitionOf, ownStart, styleSheet, type StyleSheet } from './styles.ts';
 
 export interface Label {
@@ -34,7 +35,7 @@ interface Known {
   long?: Counted;                          // the long text that was counted last
 }
 const known = new WeakMap<StyleSheet, Known>();
-const LONG = 200;                          // blocks: what is shorter is as quickly counted
+const LONG = 200;                          // blocks, or rows of a table: what is shorter is as quickly counted
 
 // A text by itself: the body with its tables, a header, a note, a text box. Remembered by the text.
 export function labelsOf(document: WordDocument, text: RichText): TextLabels {
@@ -45,7 +46,7 @@ export function labelsOf(document: WordDocument, text: RichText): TextLabels {
   if (found) return found;
   const labels = (memory.long && carryOver(document, memory.long, text)) ?? new Numbering(document).number(text);
   memory.texts.set(text, labels);
-  if (text.blocks.length >= LONG) memory.long = { text, labels };
+  if (text.blocks.length >= LONG || text.blocks.some((block) => block.type === 'table' && (block as Table).rows.length >= LONG)) memory.long = { text, labels };
   return labels;
 }
 
@@ -64,6 +65,11 @@ function carryOver(document: WordDocument, { text, labels }: Counted, { blocks }
   while (same < shorter - from && old[old.length - 1 - same] === blocks[blocks.length - 1 - same]) same++;
   const until = old.length - same, moved = blocks.length - old.length;
   if (until - from + until + moved - from > MANY) return undefined;
+  const edit = until - from === 1 && !moved && blocks[from]!.type === 'table' ? retyped(blocks[from] as Table) : undefined;
+  if (edit && edit.before === old[from]) {
+    const counts = ({ rows }: Table): boolean => edit.rows.some((r) => countsIn(document, rows[r]!));
+    if (!counts(edit.before) && !counts(blocks[from] as Table)) return labels;
+  }
 
   const [before, after] = [counting(document, old, from, until), counting(document, blocks, from, until + moved)];
   if (before.length !== after.length || before.some(({ what }, i) => what !== after[i]!.what)) return undefined;
@@ -84,7 +90,9 @@ function counting(document: WordDocument, blocks: readonly Block[], from: number
 }
 
 const hasLists = (document: WordDocument, table: Table): boolean =>
-  table.rows.some((row) => row.cells.some(({ content }) => counting(document, content.blocks, 0, content.blocks.length).length > 0));
+  table.rows.some((row) => countsIn(document, row));
+const countsIn = (document: WordDocument, row: TableRow): boolean =>
+  row.cells.some(({ content }) => counting(document, content.blocks, 0, content.blocks.length).length > 0);
 
 // The list a paragraph counts in. None if there is nothing to be seen of it.
 const countedList = (document: WordDocument, { props, mark, content }: Paragraph): ReturnType<typeof listOf> =>

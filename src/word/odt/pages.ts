@@ -9,7 +9,7 @@ import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
-import type { PageVariants, SectionProps, WordDocument } from '../model.ts';
+import type { PageMargins, PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { roomFor, type Kind } from './areas.ts';
 import { END } from './ends.ts';
 import { readNumberFormat } from './numbers.ts';
@@ -160,23 +160,24 @@ export class PageBook {
     return EMPTY;
   }
 
-  sameLayout(a: MasterPage, b: MasterPage): boolean {
-    const [one, other] = [this.#frame(a, a), this.#frame(b, b)];
-    return Object.entries(one).every(([key, value]) => Math.abs(value - entryOf(other, key)!) < (key.endsWith('Distance') || key === 'marginTop' || key === 'marginBottom' ? 60 : 1));
-  }
+  // Whether one section can have both of them: Word has one kind of paper and the same columns for all of its pages.
+  sharesPaper = ({ layout: { page: a } }: MasterPage, { layout: { page: b } }: MasterPage): boolean =>
+    Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && a.direction === b.direction && equal(a.columns, b.columns);
 
   // The size of a page and where the text begins on it: below the header, which stands at the margin.
-  #frame({ layout: { page, areas } }: MasterPage, { stories }: MasterPage, first?: MasterPage): Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance'> & Record<string, number> {
+  #frame({ layout: { page, areas }, stories }: MasterPage): PageMargins {
     const area = (kind: Kind, margin: number): readonly [margin: number, distance: number] => {
-      const ids = Object.values(stories[kind]) as string[], attributes = areas[kind];
-      if (!ids.length) return [margin, Math.min(margin, INCH / 2)];
-      // Where the first page has none, its text begins at the margin. A header makes room for itself, but for what is below it.
-      const said = roomFor(kind, attributes, [], this.#looks);
-      if (first && said < CLOSE && !Object.keys(first.stories[kind]).length) return [round(margin + said, 2), margin];
-      return [round(margin + roomFor(kind, attributes, ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin];
+      const ids = Object.values(stories[kind]) as string[];
+      return ids.length ? [round(margin + roomFor(kind, areas[kind], ids.map((id) => entryOf(this.headers, id)!), this.#looks), 2), margin] : [margin, Math.min(margin, INCH / 2)];
     };
     const [marginTop, headerDistance] = area('header', page.marginTop), [marginBottom, footerDistance] = area('footer', page.marginBottom);
-    return { width: page.width, height: page.height, marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance };
+    return { marginTop, marginBottom, marginLeft: page.marginLeft, marginRight: page.marginRight, headerDistance, footerDistance };
+  }
+  // What is different on the pages of the other one.
+  #laterPages(first: MasterPage, next: MasterPage): SectionProps['laterPages'] {
+    const [one, other] = [this.#frame(first), this.#frame(next)], [own, theirs] = [first, next].map(({ layout }) => layout.extra.map((element) => serialize(element)).join(''));
+    const margins = Object.fromEntries(Object.entries(other).filter(([key, value]) => Math.abs(value - one[key as keyof PageMargins]) > 0.05));
+    return Object.keys(margins).length ? { ...margins, ...(own !== theirs && { extra: theirs! }) } : undefined;
   }
 
   // The section that a run of pages is, which begins with this master page: a first page and those after it, or left and
@@ -184,21 +185,20 @@ export class PageBook {
   section(master: MasterPage): SectionProps {
     const next = master.next === undefined ? undefined : this.master(master.next), turns = next?.next === master.name;
     const [left, right] = master.layout.usage === 'left' || next?.layout.usage === 'right' ? [master, next] : [next, master];
-    const main = turns ? right! : next ?? master, shown = next && !turns && !this.sameLayout(master, next) ? master : main, { page, format } = shown.layout;
-    // Only one of the two may have a header.
-    const extra = [...new Map([...master.layout.extra, ...main.layout.extra, ...shown.layout.extra].map((element) => [element.name, element])).values()];
+    const main = turns ? right! : next ?? master, laterPages = next && !turns && this.sharesPaper(master, next) ? this.#laterPages(master, next) : undefined;
     // A first page that has what the others have is nothing special: it begins on an even or odd one.
-    const same = next !== undefined && !turns && (['header', 'footer'] as const).every((kind) => equal(this.#content(master.stories[kind]), this.#content(main.stories[kind])));
-    const own = (same ? main : master).element.attributes, name = xml('style:master-page', { 'style:name': own['style:name'] ?? 'Standard', 'style:display-name': own['style:display-name'], ...(next && !turns && !same && { 'style:next-style-name': next.name }) });
+    const same = next !== undefined && !turns && !laterPages && (['header', 'footer'] as const).every((kind) => equal(this.#content(master.stories[kind]), this.#content(main.stories[kind])));
+    const shown = turns || same ? main : master, { page, format, extra } = shown.layout, differs = next !== undefined && !turns && !same;
+    const { attributes } = shown.element, name = xml('style:master-page', { 'style:name': attributes['style:name'] ?? 'Standard', 'style:display-name': attributes['style:display-name'], ...(differs && { 'style:next-style-name': next.name }) });
     const variants = (kind: Kind): PageVariants | undefined => {
       const { stories } = main;
-      const first = turns ? stories[kind].first : next && !same ? master.stories[kind].first ?? master.stories[kind].default ?? this.empty() : stories[kind].first ?? (this.#hasFirst(stories) ? this.empty() : undefined);
+      const first = turns ? stories[kind].first : differs ? master.stories[kind].first ?? master.stories[kind].default ?? this.empty() : stories[kind].first ?? (this.#hasFirst(stories) ? this.empty() : undefined);
       const found = defined<PageVariants>({ default: stories[kind].default, first, even: turns ? left!.stories[kind].default ?? this.empty() : stories[kind].even });
       return Object.values(found).some((id) => !this.#empty.has(id)) ? found : undefined;
     };
     const headers = variants('header'), footers = variants('footer');
     return defined<SectionProps>({
-      ...page, ...this.#frame(shown, main, turns || same ? undefined : next && master), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: next && !turns && !same || headers?.first || footers?.first ? true : undefined,
+      ...page, ...this.#frame(shown), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: differs || headers?.first || footers?.first ? true : undefined, laterPages,
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }
@@ -214,8 +214,6 @@ export class PageBook {
     return this.#file;
   }
 }
-
-const CLOSE = 4;                           // points between a header and the text that nobody misses
 
 const roomOn = ({ width, marginLeft, marginRight }: Pick<SectionProps, 'width' | 'marginLeft' | 'marginRight'>): number => round(width - marginLeft - marginRight);
 
@@ -270,7 +268,7 @@ export class PageFlow {
     }
     if (kind === 'page' || kind === 'even-page' || kind === 'odd-page') {
       const next = this.#master.next === undefined ? this.#master : this.#book.master(this.#master.next), turns = next.next === this.#master.name;
-      const differs = !this.#turned && next !== this.#master && !turns && !this.#book.sameLayout(this.#master, next);
+      const differs = !this.#turned && next !== this.#master && !turns && this.#book.section(this.#master).laterPages !== undefined;
       if (differs || number !== undefined || this.#pending !== null || kind !== 'page') this.#end(turns ? this.#master : next, kind === 'even-page' ? 'evenPage' : kind === 'odd-page' ? 'oddPage' : 'nextPage', number);
       else {
         this.#turned = true;

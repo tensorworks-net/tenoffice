@@ -101,7 +101,7 @@ const app = {
   // Whether the caret is where the element is, which is all that is seen of the text in it.
   caretWithin(): boolean {
     const own = element.getBoundingClientRect(), range = getSelection()!.getRangeAt(0), { left, top, bottom } = range.getClientRects()[0] ?? range.startContainer.parentElement!.getBoundingClientRect();
-    return left >= own.left - 2 && left <= own.right + 2 && top >= own.top - 2 && bottom <= own.bottom + 2;
+    return left >= own.left - 2 && left <= own.right + 2 && Math.abs(top + bottom - own.top - own.bottom) < own.height;
   },
   onlyHtml(): void { foreign = true; },
   pasted: () => pasting,

@@ -7,7 +7,7 @@ import type { TextEdit, TextSelection } from '../../../core/text/edit/index.ts';
 import type { BorderLine } from '../../../core/text/properties.ts';
 import type { CellProps, RowProps, Table, TableBorders, TableProps, WordDocument } from '../../model.ts';
 import { gridCells } from '../../layout/grid.ts';
-import { resolveTable } from '../../resolve/index.ts';
+import { resolveTable } from '../../resolve/table.ts';
 import { cellPath, cellsIn, gridWidth, type SelectedCells } from '../cells.ts';
 import { placeAt } from '../context.ts';
 import { setCell, setRow, widthBetween, withCells } from './parts.ts';

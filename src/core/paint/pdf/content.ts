@@ -147,7 +147,7 @@ export class Content {
     const { structure } = this.#shared;
     if (!this.#page || aside) return { element, aside };
     if (tag?.role === 'Artifact') return { aside: true };
-    const own = tag ? structure.element(tag, element) : element;
+    const own = tag?.role === 'Lbl' ? element && structure.label(element, tag) : tag ? structure.element(tag, element) : element;
     return { element: link ? structure.link(link.url ?? `#${link.anchor}`, own) : own };
   }
 

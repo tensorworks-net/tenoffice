@@ -16,12 +16,21 @@ const STYLES = words<string>({
 });
 const WIDTHS: Readonly<Record<string, number>> = { thin: 0.75, medium: 1.5, thick: 2.25 };
 
-// Word gives the width of one of the lines a border is made of, OpenDocument that of all of it with the gaps: how many
-// times the one is the other.
-const PARTS: Readonly<Record<string, readonly [inner: number, gap: number, outer: number]>> = {
-  double: [1, 1, 1], triple: [1, 3, 1], doubleWave: [1, 1, 1],
-  thinThickSmallGap: [1, 0.5, 0.5], thickThinSmallGap: [0.5, 0.5, 1], thinThickMediumGap: [1, 0.5, 0.5], thickThinMediumGap: [0.5, 0.5, 1],
-  thinThickLargeGap: [1, 1, 0.5], thickThinLargeGap: [0.5, 1, 1], thinThickThinSmallGap: [1, 1, 1], thinThickThinMediumGap: [1, 1, 1], thinThickThinLargeGap: [1, 1, 1],
+// Word gives the width of one of the lines a border is made of, OpenDocument that of all of it with the gaps. Of three lines
+// the one in the middle cannot be said.
+type Parts = readonly [inner: number, gap: number, outer: number];
+const THIN = 0.75, thirds = (total: number): Parts => [total / 3, total / 3, total / 3];
+const PARTS: Readonly<Record<string, (width: number) => Parts>> = {
+  double: (w) => [w, w, w], triple: (w) => [w, 3 * w, w], doubleWave: (w) => [w, w, w],
+  thinThickSmallGap: (w) => [THIN, THIN, w], thickThinSmallGap: (w) => [w, THIN, THIN], thinThickThinSmallGap: (w) => thirds(w + 4 * THIN),
+  thinThickMediumGap: (w) => [w / 2, w / 2, w], thickThinMediumGap: (w) => [w, w / 2, w / 2], thinThickThinMediumGap: (w) => thirds(3 * w),
+  thinThickLargeGap: (w) => [THIN, w, 2 * THIN], thickThinLargeGap: (w) => [2 * THIN, w, THIN], thinThickThinLargeGap: (w) => thirds(2 * w + 4 * THIN),
+};
+// Those that look raised or sunken are of several lines, too, which is not said there: a multiple of the width, and more.
+const RAISED: Readonly<Record<string, readonly [times: number, more: number]>> = { threeDEmboss: [2, 0], threeDEngrave: [2, 0], inset: [2, THIN], outset: [2, THIN] };
+const wholeWidth = ({ style, width }: BorderLine): number => {
+  const [times, more] = entryOf(RAISED, style) ?? [1, 0];
+  return entryOf(PARTS, style)?.(width).reduce((sum, part) => sum + part, 0) ?? width * times + more;
 };
 
 export interface OdfBorder {
@@ -63,27 +72,30 @@ export function readBorders(attributes: Attributes, element?: XmlElement, bare =
 
 export const readPadding = (attributes: Attributes, side: Side): number | undefined => length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']);
 
-// Which of Word's borders a pair of lines is, by which of the two is the thicker one.
+// Which of Word's borders a pair of lines is, by which of the two is the thicker one, and by how far apart they are.
 function splitLines(border: OdfBorder, widths: string | undefined): BorderLine {
-  if (border.style !== 'double') return border;
-  const [inner, , outer] = (widths ?? '').trim().split(/\s+/).map(length);
+  if (border.style !== 'double') {
+    const [times, more] = entryOf(RAISED, border.style) ?? [1, 0];
+    return times === 1 ? border : { ...border, width: round(Math.max(border.width - more, 0.25) / times) };
+  }
+  const [inner, gap = 0, outer] = (widths ?? '').trim().split(/\s+/).map(length);
   if (!inner || !outer) return { ...border, width: round(border.width / 3) };
-  if (inner > outer * 1.4) return { ...border, style: 'thinThickSmallGap', width: inner };
-  if (outer > inner * 1.4) return { ...border, style: 'thickThinSmallGap', width: outer };
-  return { ...border, width: inner };
+  const thick = Math.max(inner, outer), thin = Math.min(inner, outer), is = (value: number, wanted: number): boolean => Math.abs(value - wanted) < 0.1;
+  if (thick <= thin * 1.4) return { ...border, width: inner };
+  const kind = is(thin, THIN) && is(gap, THIN) ? 'Small' : is(thin, THIN) && is(thick, 2 * THIN) ? 'Large' : is(thin, thick / 2) && is(gap, thin) ? 'Medium' : 'Small';
+  return { ...border, style: `${inner > outer ? 'thickThin' : 'thinThick'}${kind}Gap`, width: kind === 'Large' ? gap : thick };
 }
 
 const DASHES: Readonly<Record<string, string>> = { dashDotStroked: 'dash-dot', wave: 'solid', doubleWave: 'double', thick: 'solid', triple: 'double', words: 'solid', dotDotDash: 'dash-dot-dot' };
 
 const nameOf = (style: string): string => STYLES.write(style) ?? entryOf(DASHES, style) ?? (Object.hasOwn(PARTS, style) ? 'double' : 'solid');
 
-export function formatBorder({ style, width, color }: BorderLine, rgb: (color: Color) => string): string {
-  if (style === 'none') return 'none';
-  const total = (entryOf(PARTS, style) ?? [1]).reduce((sum, part) => sum + part, 0) * width;
-  return `${toLength(Math.max(total, 0.05))} ${nameOf(style)} #${color ? rgb(color) : '000000'}`;
+export function formatBorder(line: BorderLine, rgb: (color: Color) => string): string {
+  if (line.style === 'none') return 'none';
+  return `${toLength(Math.max(wholeWidth(line), 0.05))} ${nameOf(line.style)} #${line.color ? rgb(line.color) : '000000'}`;
 }
 
-const formatWidths = ({ style, width }: BorderLine): string | undefined => entryOf(PARTS, style)?.map((part) => toLength(part * width)).join(' ');
+const formatWidths = ({ style, width }: BorderLine): string | undefined => entryOf(PARTS, style)?.(width).map((part) => toLength(part)).join(' ');
 
 // The attributes for borders and the room inside them; one for all sides if they are the same.
 export function writeBorders(
@@ -109,11 +121,12 @@ export function writeBorders(
 
 const DASHED: Readonly<Record<string, string>> = { dotted: 'sysDot', dashed: 'dash', dashSmallGap: 'sysDash', dotDash: 'dashDot', dotDotDash: 'lgDashDotDot' };
 
-export function toLine({ style, width, color: own }: BorderLine): Line {
+export function toLine(border: BorderLine): Line {
+  const { style, color: own } = border;
   if (style === 'none') return { fill: { type: 'none' } };
   const compound = style === 'double' ? 'double' : style.startsWith('thinThick') ? 'thinThick' : style.startsWith('thickThin') ? 'thickThin' : undefined;
-  const total = (entryOf(PARTS, style) ?? [1]).reduce((sum, part) => sum + part, 0) * width, dash = entryOf(DASHED, style);
-  return { fill: { type: 'solid', color: own ?? { rgb: '000000' } }, width: round(total), ...(dash && { dash }), ...(compound && { compound }) };
+  const dash = entryOf(DASHED, style);
+  return { fill: { type: 'solid', color: own ?? { rgb: '000000' } }, width: round(wholeWidth(border)), ...(dash && { dash }), ...(compound && { compound }) };
 }
 
 export function fromLine({ fill, width = 0.75, dash, compound }: Line): BorderLine | undefined {
@@ -121,9 +134,8 @@ export function fromLine({ fill, width = 0.75, dash, compound }: Line): BorderLi
   if (fill.type === 'none' || width === 0) return { style: 'none', width: 0 };
   const shown = fill.type === 'solid' ? fill.color : fill.type === 'gradient' ? fill.stops[0]?.color : undefined;
   const dashed = typeof dash === 'string' && dash !== 'solid' ? Object.keys(DASHED).find((name) => entryOf(DASHED, name) === dash) ?? (/dot/i.test(dash) ? 'dotDash' : 'dashed') : undefined;
-  const style = compound === 'thinThick' ? 'thinThickSmallGap' : compound === 'thickThin' ? 'thickThinSmallGap' : compound && compound !== 'single' ? 'double' : dashed ?? 'single';
-  const parts = entryOf(PARTS, style) ?? [1];
-  return { style, width: round(width / parts.reduce((sum, part) => sum + part, 0)), ...(shown && { color: shown }) };
+  const style = compound === 'thinThick' ? 'thinThickMediumGap' : compound === 'thickThin' ? 'thickThinMediumGap' : compound && compound !== 'single' ? 'double' : dashed ?? 'single';
+  return { style, width: round(width / wholeWidth({ style, width: 1 })), ...(shown && { color: shown }) };
 }
 
 export const BORDER_NAMES: readonly string[] = ['', ...SIDES.map((side) => `-${side}`)].flatMap((side) =>

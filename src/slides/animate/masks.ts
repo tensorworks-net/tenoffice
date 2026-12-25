@@ -92,8 +92,11 @@ function pie(from: number, turn: number): PathCommand[] {
   }
   return polygon(...points);
 }
-export const wheel = (spokes: number, backwards = false): Mask => (share) => (share >= 1 ? rect(0, 0, 1, 1)
-  : Array.from({ length: spokes }, (_, i) => pie(backwards ? (i + 1 - share) / spokes : i / spokes, share / spokes)).flat());
+// Files may ask for any number of spokes.
+export const wheel = (wanted: number, backwards = false): Mask => {
+  const spokes = Math.min(32, Math.max(1, Math.round(wanted)));
+  return (share) => (share >= 1 ? rect(0, 0, 1, 1) : Array.from({ length: spokes }, (_, i) => pie(backwards ? (i + 1 - share) / spokes : i / spokes, share / spokes)).flat());
+};
 const wedge: Mask = (share) => (share >= 1 ? rect(0, 0, 1, 1) : pie(-share / 2, share));
 
 export const MASKS = {

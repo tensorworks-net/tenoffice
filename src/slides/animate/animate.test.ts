@@ -49,6 +49,7 @@ test('formulas', () => {
   expect(['#ppt_x+ppt_w/2', '2/3*#ppt_x', '1-2-3', '2*(1+$)', 'sin(pi*$)', '-#ppt_x*-2', 'max(1,2)+1e1', '-2^2'].map(value)).toEqual([0.5, 2 / 3 / 4, -4, 3, 1, 0.5, 12, -4]);
   expect(['1+', '(1', 'Times New Roman', ''].map(value)).toEqual([undefined, undefined, undefined, undefined]);
   expect(parseFormula('('.repeat(5000))).toBeUndefined();
+  expect(parseFormula(`1${'+1'.repeat(1e5)}`)).toBeUndefined();
 });
 
 test('motion paths, by length', () => {
@@ -212,6 +213,11 @@ test('a slide where nothing moves is painted as ever, and one that wipes is cut'
   expect(pathBounds(clip).width).toBeCloseTo(101, 0);
   expect(paintSlideAt(wipe, wipe.slides[0]!, 1, 1, environment)).toHaveLength(2);
   expect(paintSlideAt(wipe, wipe.slides[0]!, 0, 0, environment)).toHaveLength(1);
+});
+
+test('a wheel with more spokes than anybody can see', () => {
+  const slides: Slide[] = [{ id: '256', layout, shapes: [box] }, { id: '257', layout, shapes: [box], transition: { type: 'wheel', duration: 1, options: { spokes: '4000000000' } } }];
+  expect(paintPassage({ ...blank, slides }, slides[0], slides[1]!, 0.5, environment).length).toBeGreaterThan(1);
 });
 
 test('every transition begins with the old slide, ends with the new one and paints both between', () => {

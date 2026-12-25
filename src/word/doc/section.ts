@@ -172,7 +172,7 @@ function apply(prls: readonly Prl[], context: ReadContext, defaults: SectionProp
     }),
     ...(Object.keys(pageNumbers).length > 0 && { pageNumbers }),
     ...(lineEvery && {
-      lineNumbers: { every: lineEvery, restart: lineRestart ?? 'page', ...(lineStart && { start: lineStart }), ...(lineDistance && { distance: lineDistance }) },
+      lineNumbers: { every: lineEvery, restart: lineRestart ?? 'page', ...(lineStart && { start: lineStart }), ...(lineDistance && lineDistance > 0 && { distance: lineDistance }) }, // Word writes 0x8001 where it is to choose
     }),
     ...((gridType !== 'none' || gridPitch || gridSpace) && {
       grid: { ...(gridType !== 'none' && { type: gridType }), ...(gridPitch && { linePitch: gridPitch }), ...(gridSpace && { characterSpace: gridSpace }) },

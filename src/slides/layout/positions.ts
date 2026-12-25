@@ -135,6 +135,10 @@ export function lineEdges(sheet: Sheet, { path, offset, side = 1 }: Position, en
   return { start: { path, offset: start + Math.ceil(line.start), side: 1 }, end: { path, offset: start + end.offset, side: end.side } };
 }
 
+// Where lines begin after one offset of a text and before another, for whoever has it read aloud line by line.
+export const lineStarts = (sheet: Sheet, path: Path, from: number, to: number, environment: SlideEnvironment): number[] =>
+  (layoutAt(sheet, path, environment)?.block.parts ?? []).flatMap(({ start, lines }) => lines.map((line) => start + Math.ceil(line.start))).filter((offset) => offset > from && offset < to);
+
 // A line up or down, to the place nearest `x`, which the caller keeps while the arrow is pressed again; from the last line
 // of a cell to the one below. Nothing if there is no such line.
 export function moveLine(sheet: Sheet, { path, offset, side = 1 }: Position, direction: -1 | 1, environment: SlideEnvironment, x?: number): (PlacedPosition & { readonly x: number }) | undefined {

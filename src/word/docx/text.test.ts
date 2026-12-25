@@ -75,6 +75,13 @@ test('a field has its code on its start, and its result between start and end', 
   expect(embedOf(document, 'fieldStart')).toEqual({ type: 'fieldStart', instruction: 'PAGE' });
 });
 
+test('the text of a button, which has no result, is there where the result would be', () => {
+  const document = documentOf(p(`${char('begin')}${code('MACROBUTTON Tick ')}<w:r><w:rPr><w:b/></w:rPr><w:instrText>click</w:instrText></w:r>${char('end')}<w:fldSimple w:instr="GOTOBUTTON Here go"/>`));
+  expect(outline(document)).toBe('[fieldStart]click[fieldEnd][fieldStart]go[fieldEnd]');
+  expect(embedOf(document, 'fieldStart')).toMatchObject({ instruction: 'MACROBUTTON Tick click', code: {} });
+  expect(outline(documentOf(bodyOf(document)))).toBe(outline(document));
+});
+
 test('fields within the code of another', () => {
   const inner = `${char('begin')}${code('PAGE')}${char('separate')}<w:r><w:instrText>1</w:instrText></w:r>${char('end')}`;
   const document = documentOf(p(`${char('begin')}<w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>${inner}<w:r><w:instrText xml:space="preserve"> = 1 "a" </w:instrText></w:r>${char('separate')}${r('a')}${char('end')}`));

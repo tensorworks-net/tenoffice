@@ -16,6 +16,7 @@ export class Programs {
   readonly #ofCells = new Map<string, Program>();
   readonly #ofTexts = new Map<string, Program>(); // of formulas in strings
   readonly #parsed = new Map<string, Node | undefined>(); // the last ones
+  #repeated: { readonly text: string; readonly prefix: string; readonly program: Program } | undefined; // the last text that came again
 
   constructor(context: Context) {
     this.#context = context;
@@ -25,8 +26,9 @@ export class Programs {
   // cell, a million times 'A1+1' with no $. What means something else in each cell does so only by its relative places: so if a
   // text comes again and none was relative to the cell in the same way, it is compiled for the places that it names.
   of({ text, sheet, row, column, kind }: Formula, hasSheetNames: boolean): Program {
-    const prefix = `${kind === 'cell' ? '' : '{'}${hasSheetNames ? `${sheet}!` : ''}`, key = prefix + relativeKey(text, row, column);
-    const known = this.#ofCells.get(key);
+    const prefix = `${kind === 'cell' ? '' : '{'}${hasSheetNames ? `${sheet}!` : ''}`;
+    if (this.#repeated?.text === text && this.#repeated.prefix === prefix) return this.#repeated.program;
+    const key = prefix + relativeKey(text, row, column), known = this.#ofCells.get(key);
     if (known) return known;
     const isAgain = this.#parsed.has(text), node = isAgain ? this.#parsed.get(text) : tryParse(text);
     if (!isAgain) {
@@ -36,6 +38,7 @@ export class Programs {
     const name = isAgain ? `\x03${prefix}${text}` : key;
     let program = this.#ofCells.get(name);
     if (!program) this.#ofCells.set(name, (program = compile(node, isAgain ? undefined : { row, column }, sheet, kind !== 'cell', this.#context)));
+    if (isAgain) this.#repeated = { text, prefix, program };
     return program;
   }
 
@@ -52,6 +55,7 @@ export class Programs {
   }
 
   clear(): void {
+    this.#repeated = undefined;
     this.#ofCells.clear();
     this.#ofTexts.clear();
   }

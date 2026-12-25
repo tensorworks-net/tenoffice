@@ -32,7 +32,10 @@ export function insertPieces(workbook: Workbook, index: number, axis: Axis, line
   }
   const { ops } = chain<Workbook, undefined>(workbook, undefined,
     () => ({
-      ops: [gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }), ...shiftReferences(workbook, sheet.id, { insert: axis, lines })],
+      ops: [
+        gridOp(index, { insert: axis, ...whereOf(lines.map(counted)) }),
+        ...shiftReferences(workbook, sheet.id, { insert: axis, lines }),
+      ],
       selection: undefined,
     }),
     (book) => ({

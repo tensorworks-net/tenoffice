@@ -5,5 +5,5 @@ export { paintBackground, paintLayout, paintMaster, paintNotes, paintShapes, pai
 export { pages } from './pages.ts';
 export { sizeOfSheet, type SlideEnvironment } from './environment.ts';
 export { fitShape, fitText, fitting, lettersOf, measureText, type Fit, type Fitting, type TextPlace } from './text.ts';
-export { boundsOf, caretAt, frameAt, layoutAt, lineEdges, moveLine, offsetAt, placedParagraph, selectionRects, tableEdges, type PlacedParagraph, type PlacedPosition, type SlideCaret } from './positions.ts';
+export { boundsOf, caretAt, frameAt, layoutAt, lineEdges, lineStarts, moveLine, offsetAt, placedParagraph, selectionRects, tableEdges, type PlacedParagraph, type PlacedPosition, type SlideCaret } from './positions.ts';
 export { hitTest, type Hit, type HitOptions } from './hit.ts';

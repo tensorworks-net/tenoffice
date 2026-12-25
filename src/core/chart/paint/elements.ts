@@ -1,5 +1,5 @@
 // What the parts of a chart are called, and which come first.
-import type { Item } from '../../paint/scene.ts';
+import type { Item, Rect } from '../../paint/scene.ts';
 import type { Chart, ExtendedPlotType, Plot, PlotType } from '../model.ts';
 
 // The kinds of Office 2016, which are written in a format of their own (cx:chartSpace).
@@ -22,6 +22,14 @@ export type ChartElement =
   | { readonly element: 'shape'; readonly shape: number };
 
 export const elementOf = ({ source }: Item): ChartElement | undefined => (typeof source === 'object' && source !== null && 'element' in source ? source as ChartElement : undefined);
+
+// The box of a title, whose place counts from there and not from what is seen of its letters.
+const boxes = new WeakMap<Item, Rect>();
+export const boxOf = (item: Item): Rect | undefined => boxes.get(item);
+export function inBox(item: Item, box: Rect): Item {
+  boxes.set(item, box);
+  return item;
+}
 
 const ROUND: ReadonlySet<string> = new Set(['pie', 'doughnut', 'ofPie']), OWN_ENTRIES: ReadonlySet<string> = new Set(['surface', 'waterfall', 'treemap', 'sunburst', 'map', 'paretoLine']);
 

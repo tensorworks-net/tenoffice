@@ -2,7 +2,7 @@
 // is asked for. As Word 365 does it, which is not quite as it is documented.
 import { entryOf } from '../../core/entries.ts';
 import type { WordDocument } from '../model.ts';
-import { writeLabel, type Label } from '../resolve/index.ts';
+import { writeLabel, type Label } from '../resolve/numbering.ts';
 import type { ParagraphPlace, Survey } from './survey.ts';
 
 export type Context = 'own' | 'relative' | 'full';

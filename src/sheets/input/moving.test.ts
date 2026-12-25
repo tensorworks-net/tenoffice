@@ -4,7 +4,7 @@ import { select, type SheetSelection } from '../edit/selection.ts';
 import type { SheetHit } from '../layout/hit.ts';
 import { windowOf } from '../layout/panes.ts';
 import { environment, type SheetInput, workbookOf } from '../layout/testing.ts';
-import { moveOn, moveTo, pointTo, selectMore } from './moving.ts';
+import { moveOn, moveTo, pointTo, selectLines, selectMore } from './moving.ts';
 
 const open = (sheet: SheetInput = {}) => {
   const workbook = workbookOf(sheet), window = windowOf(workbook, 0, { row: 0, column: 0 }, { width: 400, height: 200 }, environment), view = { window, environment };
@@ -21,6 +21,14 @@ test('arrows go by cells, or to the end of what is there', () => {
   expect(said(go('A1', 'end', { far: true }))).toBe('C3 C3');
   expect(said(go('B7', 'home'))).toBe('A7 A7');
   expect(said(go('A1', 'left'))).toBe('A1 A1');
+});
+
+test('a second range, and whole rows and columns, without a pointer', () => {
+  const { workbook, view } = open(), begun = at('A1:A2'), go = (from: SheetSelection, extend: boolean) => moveTo(workbook, from, { does: 'move', to: 'right', extend }, view, begun);
+  expect(said(go(begun, false))).toBe('A1:A2 B1 B1');
+  expect(said(go(go(go(begun, false), false), true))).toBe('A1:A2 C1:D1 C1');
+  expect(said(selectLines(workbook, at('B2:C4'), 'rows'))).toBe('A2:XFD4 B2');
+  expect(said(selectLines(workbook, at('B2:C4 E1'), 'columns'))).toBe('B1:C1048576 E1:E1048576 B2');
 });
 
 test('with Shift the other corner moves and the active cell stays', () => {

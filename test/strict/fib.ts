@@ -48,7 +48,6 @@ export function checkFib({ main, table }: DocStreams, tell: Tell): Fib | undefin
   if (![0xbf, 0xc1].includes(u16(main, 12))) tell('nFibBack is not one of the two allowed', u16(main, 12));
   if (!(flags & 0x1000)) tell('fExtChar is not set');
   if (!isEncrypted && u32(main, 14)) tell('lKey is set though nothing is encrypted');
-  if (main[18]) tell('envr is not 0');
   if (u16(main, 8) && (isGlossary || !(flags & 1))) tell('pnNext is set in a file that is no template');
   if (u16(main, 32) !== 14) { tell('csw is not 14', u16(main, 32)); return undefined; }
   if (u16(main, 62) !== 22) { tell('cslw is not 22', u16(main, 62)); return undefined; }
@@ -59,8 +58,9 @@ export function checkFib({ main, table }: DocStreams, tell: Tell): Fib | undefin
   for (const story of STORIES) if (lengths[story] < 0) tell('A text has less than no characters', story);
 
   const parts = u16(main, 152), after = 154 + parts * 8, more = u16(main, after), version = more ? u16(main, after + 2) : u16(main, 2), known = VERSIONS[version <= 0xc1 ? 0xc1 : version];
+  // Word for the Mac has versions of its own.
   if (!known) tell('nFib is not one of the known versions', version);
-  else {
+  else if (!main[18]) {
     if (parts !== known.parts) tell('The number of parts is not that of the version', `${parts} for 0x${version.toString(16)}`);
     if (more !== known.more) tell('cswNew is not that of the version', `${more} for 0x${version.toString(16)}`);
     const settings = u32(main, 154 + PART.settings * 8 + 4);

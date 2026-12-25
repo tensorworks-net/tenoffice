@@ -4,7 +4,10 @@ import type { DocumentProperties } from '../../core/document/document.ts';
 import { escapeAttribute, escapeText, serialize, writeXml, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isRichText } from '../../core/text/text.ts';
 import { toR1C1 } from '../formula/rewrite.ts';
-import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
+import { formatAt, internFormat } from '../format.ts';
+import type { CellRange } from '../grid.ts';
+import { RangeIndex } from '../layout/ranges.ts';
+import type { Cell, CellFormat, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { parseCell, parseRange } from '../refs.ts';
 import { cssOf } from '../html/write.ts';
 import { pointsOfWidth } from '../widths.ts';
@@ -113,7 +116,7 @@ function sheetOf(workbook: Workbook, sheet: Sheet, styles: StyleWriter, isActive
         'ss:DefaultRowHeight': defaults?.rowHeight,
       },
       columnsOf(sheet, styles),
-      { raw: rowsOf(sheet, styles).join('') },
+      { raw: rowsOf(workbook, sheet, styles).join('') },
     ),
     writeOptions(sheet, isActive),
     writeBreaks(page),
@@ -144,14 +147,11 @@ function columnsOf({ grid }: Sheet, styles: StyleWriter): XmlElement[] {
 }
 
 // Written as text at once, for there may be a million of them.
-function rowsOf(sheet: Sheet, styles: StyleWriter): string[] {
+function rowsOf(workbook: Workbook, sheet: Sheet, styles: StyleWriter): string[] {
   const { grid } = sheet, out: string[] = [];
-  const merges = new Map(
-    (sheet.merges ?? []).flatMap((name) => {
-      const range = parseRange(name);
-      return range ? [[`${range.top},${range.left}`, range] as const] : [];
-    }),
-  );
+  const merged = (sheet.merges ?? []).flatMap((name) => parseRange(name) ?? []),
+    merges = new Map(merged.map((range) => [`${range.top},${range.left}`, range])),
+    high = new RangeIndex(merged.filter(({ top, bottom }) => bottom > top).map((range) => ({ range, value: range.top })));
   const links = new Map(
     (sheet.links ?? []).flatMap((link) => {
       const range = parseRange(link.range);
@@ -176,7 +176,7 @@ function rowsOf(sheet: Sheet, styles: StyleWriter): string[] {
       merge = merges.get(key),
       link = links.get(key),
       note = notes.get(key),
-      style = styles.id(cell.format);
+      style = styles.id(merge ? wholeFormat(workbook, sheet, merge) : cell.format);
     let tag = `<Cell${column === next ? '' : ` ss:Index="${column + 1}"`}${style ? ` ss:StyleID="${style}"` : ''}`;
     if (merge && merge.right > merge.left) tag += ` ss:MergeAcross="${merge.right - merge.left}"`;
     if (merge && merge.bottom > merge.top) tag += ` ss:MergeDown="${merge.bottom - merge.top}"`;
@@ -236,7 +236,8 @@ function rowsOf(sheet: Sheet, styles: StyleWriter): string[] {
     out.push(`${start}${own ? attributesOf(own) : ''}>`);
     let free = 0;
     for (const [column, cell] of line) {
-      if (column < free) continue;         // covered by a merged cell
+      // What a merged cell covers is not there, as in the files of Excel.
+      if (column < free || high.at(row, column).some(({ value: top }) => top < row)) continue;
       const { text, end } = cellOf(row, column, cell, free);
       out.push(text);
       free = end;
@@ -245,6 +246,17 @@ function rowsOf(sheet: Sheet, styles: StyleWriter): string[] {
     next = row + 1;
   }
   return out;
+}
+
+// The look of a merged cell: that of the first one, with the lines that the others have at the edges.
+function wholeFormat(workbook: Workbook, sheet: Sheet, { top, left, bottom, right }: CellRange): CellFormat | undefined {
+  const { format } = sheet.grid.cell(top, left) ?? {}, last = formatAt(workbook, sheet, bottom, right).borders;
+  if (!last?.right && !last?.bottom) return format;
+  const { borders } = formatAt(workbook, sheet, top, left);
+  return internFormat({
+    ...format,
+    borders: { ...borders, ...(last.right && { right: last.right }), ...(last.bottom && { bottom: last.bottom }) },
+  });
 }
 
 const relative = (rows: number, columns: number): string => `R${rows ? `[${rows}]` : ''}C${columns ? `[${columns}]` : ''}`;

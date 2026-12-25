@@ -18,7 +18,7 @@ import type { Formatter } from './formatter.ts';
 import { sizeOfObject } from './objects.ts';
 import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
-import { measuring, type MeasuredRow, type MeasuredTable } from './measure-table.ts';
+import { done, measuring, type MeasuredRow, type MeasuredTable } from './measure-table.ts';
 import type { StoryFragment } from './types.ts';
 
 export interface Memory {
@@ -122,11 +122,7 @@ export class Context {
   }
 
   table(format: TableFormat, available: number, facts: PageFacts): MeasuredTable {
-    const steps = this.measuring(format, available, facts);
-    for (;;) {
-      const { done, value } = steps.next();
-      if (done) return value;
-    }
+    return done(this.measuring(format, available, facts));
   }
 
   // The same in steps of a row or so.

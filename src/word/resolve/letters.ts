@@ -5,7 +5,8 @@ import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { placeWith, resolveParagraph } from './paragraph.ts';
-import { resolveRun, themeFont } from './run.ts';
+import { themeFont } from './character.ts';
+import { resolveRun } from './run.ts';
 
 // The same drawing if there are none in it.
 export function withLetters(document: WordDocument, drawing: Drawing): Drawing {

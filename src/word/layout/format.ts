@@ -54,6 +54,7 @@ export interface TableFormat {
   readonly nested?: true;                  // in a cell
   readonly props: TableProps;
   readonly rows: readonly RowFormat[];
+  readonly edited?: { readonly before: WeakRef<TableFormat>; readonly rows: readonly number[] }; // only these rows are others than in an earlier version
 }
 export interface RowFormat {
   readonly props: RowProps;

@@ -99,8 +99,8 @@ test('letters of the chart are those of all its parts', () => {
 });
 
 test('what is dragged is where it was dropped', () => {
-  const titled = edited(chart(), (document, selection) => setLabels(document, selection, {})), size = { width: 400, height: 300 };
-  for (const element of [{ element: 'legend' }, { element: 'plotArea' }, { element: 'label', series: 0, point: 1 }] as const) {
+  const titled = edited(edited(chart(), (document, selection) => setLabels(document, selection, {})), (document, selection) => setTitle(document, selection, 'Sales')), size = { width: 400, height: 300 };
+  for (const element of [{ element: 'title' }, { element: 'legend' }, { element: 'plotArea' }, { element: 'label', series: 0, point: 1 }] as const) {
     const from = boundsOfElement(painted(titled), element)!, to = { ...from, x: from.x + 12, y: from.y - 9 };
     const found = boundsOfElement(painted(edited(titled, (document, selection) => placePart(document, selection, from, to, size), element)), element)!;
     expect([found.x, found.y].map(Math.round), element.element).toEqual([to.x, to.y].map(Math.round));

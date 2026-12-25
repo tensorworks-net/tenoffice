@@ -24,8 +24,9 @@ export function instructionOf(code: RichText, look: CharacterProps = {}): Pick<F
   return { instruction: instruction.trim(), ...(more && { code }) };
 }
 
-// Buttons have no result: they show what their code says after the name of a macro or place, as it is formatted there.
-function labelOf(code: RichText): readonly Inline[] {
+// Buttons have no result: they show what their code says after the name of a macro or place, as it is formatted there. Readers
+// put it where the result would be.
+export function labelOf(code: RichText): readonly Inline[] {
   const [block] = code.blocks;
   if (!block || !isParagraph(block)) return [];
   const text = block.content.map(({ text: own }) => own ?? '\ufffc').join(''), name = /^\s*(?:MACRO|GOTO)BUTTON\s+[^\s\\\ufffc][^\s\ufffc]*\s/i.exec(text)?.[0];

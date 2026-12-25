@@ -68,6 +68,10 @@ export function selectedDrawing(document: WordDocument, selection: TextSelection
   return to === from + 1 && embedAt(textOf(document, path), from)?.type === 'drawing' ? { drawings: [{ path: [...path, from, 'drawing'] }] } : undefined;
 }
 
+// Those of the whole document, in the order of the text, for `nextDrawing` of core/drawing/edit to go through.
+export const drawingPaths = (document: WordDocument): Path[] => [...textsIn({ body: document.body, headers: document.headers })].flatMap(({ path, text }) =>
+  [...embeds(text)].flatMap(({ offset, embed }) => (embed.type === 'drawing' && !(embed as InlineDrawing).drawing.hidden ? [[...path, offset, 'drawing']] : [])));
+
 // The objects in the text that are meant, each once.
 function objects(document: WordDocument, { drawings }: DrawingSelection): { readonly path: Path; readonly embed: InlineDrawing }[] {
   const found = new Map<string, Path>();

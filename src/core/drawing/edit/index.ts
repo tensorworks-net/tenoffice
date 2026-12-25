@@ -9,6 +9,8 @@ export {
 } from './arrange.ts';
 export { endsOf, isConnector, nearestSite, route, sitesOf, type ConnectorEnd, type SitePlace } from './connect.ts';
 export { Draft } from './draft.ts';
+export { drawingsIn, enterGroup, glueNext, leaveGroup, nextDrawing, nextPoint, stepEnd, stepHandle, stepPoint, stretch, type Arrow, type StepOptions } from './keys.ts';
+export { pressDrawings, turnDrawings, type PressOptions } from './press.ts';
 export { copies, everyDrawing, mapDrawings, newGuid, newNumber } from './ids.ts';
 export {
   chart, insert, insertConnector, insertPicture, line, nameOf, picture, setConnectorEnd, shape, table, textBox, type EndPlace, type NewDrawing,

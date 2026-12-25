@@ -10,7 +10,9 @@ import { equal } from '../../../core/equal.ts';
 import { NO_LIST, type FontNames, type ParagraphProps } from '../../../core/text/properties.ts';
 import type { RichText } from '../../../core/text/text.ts';
 import type { Comment, InlineDrawing, List, ListDefinition, Style, WordDocument } from '../../model.ts';
-import { definitionOf, NOTHING, styleSheet, themeFont } from '../../resolve/index.ts';
+import { themeFont } from '../../resolve/character.ts';
+import { NOTHING } from '../../resolve/nothing.ts';
+import { definitionOf, styleSheet } from '../../resolve/styles.ts';
 import { bookmarksIn } from '../marks.ts';
 import { hasStyle, isList, rewrite } from './content.ts';
 

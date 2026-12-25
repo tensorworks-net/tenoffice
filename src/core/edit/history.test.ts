@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Op } from '../document/op.ts';
 import { plainText, richText } from '../text/text.ts';
-import { encodeChanges } from './binary/index.ts';
+import { decodeChanges, encodeChanges } from './binary/index.ts';
 import type { Change } from './change.ts';
 import { Replica } from './replica.ts';
 
@@ -60,4 +60,31 @@ test('a document that a thousand people have had open one after the other is ope
   expect(plainText(last.document.body)).toHaveLength(4003);
   expect(type(last, 'z').after).toEqual({ [1e9 + 999]: 4 });
   expect(performance.now() - start).toBeLessThan(2000); // some 0.1 s; 3 s when everyone named all others
+});
+
+test('a change can say nothing but what it knows, and those who come after name only that', () => {
+  const [ann, bob, carl, server] = all(1, 2, 3, 4) as [Replica<typeof START>, Replica<typeof START>, Replica<typeof START>, Replica<typeof START>];
+  for (const one of [ann, bob, carl]) {
+    type(one, 'x');
+    server.merge(one.changes());
+  }
+  const known = server.acknowledge();
+  expect(known).toEqual({ client: 4, seq: 1, after: { 1: 1, 2: 1, 3: 1 }, ops: [] });
+  ann.merge(server.changes());
+  expect(type(ann, 'y').after).toEqual({ 4: 1 });
+  server.merge(ann.changes());
+  expect(server.document).toEqual(ann.document);
+  bob.merge(decodeChanges(encodeChanges(server.changes())));
+  expect(bob.document).toEqual(ann.document);
+});
+
+test('who does not want to wait refuses what builds on something that is not here', () => {
+  const [ann, bob] = all(1, 2) as [Replica<typeof START>, Replica<typeof START>], server = new Replica(START, { client: 3, waits: false });
+  type(ann, 'a');
+  bob.merge(ann.changes());
+  const late = type(bob, 'b');
+  expect(server.merge([late]).refused).toMatchObject([{ change: { client: 2 }, reason: expect.stringContaining('not here') }]);
+  expect(server.incomplete).toBe(false);
+  expect(server.merge(bob.changes()).refused).toEqual([]);
+  expect(server.document).toEqual(bob.document);
 });
