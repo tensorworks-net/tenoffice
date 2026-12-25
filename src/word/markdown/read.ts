@@ -22,9 +22,9 @@ const STYLES: Readonly<Record<string, Style>> = {
 };
 const QUOTED = STYLES['BlockText']!.paragraph!;
 
-export function read(source: Uint8Array | string, { github = true }: ReadOptions & MarkdownOptions = {}): WordDocument {
+export function read(source: Uint8Array | string, { github = true, math = true }: ReadOptions & MarkdownOptions = {}): WordDocument {
   const text = typeof source === 'string' ? source : decodeFile(source).text, { properties, rest } = frontMatter(text);
-  const { body, media, lists, listDefinitions, styles: used } = readHtml(LOOK + markdownToHtml(rest, { github }));
+  const { body, media, lists, listDefinitions, styles: used } = readHtml(LOOK + markdownToHtml(rest, { github, math }));
   const names = Object.keys(used).filter((id) => !(Object.hasOwn(TEMPLATE_STYLES, id)) && id !== 'NormalWeb'), styles = Object.fromEntries(names.map((id) => [id, entryOf(STYLES, id) ?? entryOf(BUILT_IN_STYLES, id) ?? entryOf(used, id)!]));
   return createDocument(restyled(body), { styles: { ...TEMPLATE_STYLES, ...styles }, media, lists, listDefinitions, properties });
 }

@@ -5,17 +5,20 @@ import { entryOf } from '../../core/entries.ts';
 import { html, writeHtml } from '../../core/html/write.ts';
 import { safeLink, safeSource } from '../../core/links.ts';
 import { isElement, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { writeFrontMatter } from '../../core/markdown/front-matter.ts';
 import { plainNodes } from '../html/write.ts';
 import type { WordDocument } from '../model.ts';
 import { tellLosses } from '../text/losses.ts';
 
 export interface WriteMarkdownOptions extends WriteOptions {
   readonly picture?: (id: string, media: Media) => string; // the address of a picture that is kept in a file of its own. Usually they are in the text
+  readonly frontMatter?: boolean;          // with lines before the text that say its title, author and so on
 }
 
-export async function write(document: WordDocument, { picture, onWarning }: WriteMarkdownOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+export async function write(document: WordDocument, { picture, frontMatter = false, onWarning }: WriteMarkdownOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   tellLosses(document, onWarning, ['looks', 'shapes', 'objects', 'comments', 'headers', 'sections', 'formatChanges', 'controls', 'fields', 'unknown', 'parts']);
-  return new TextEncoder().encode(toMarkdown(await plainNodes(document, { linked: true, ...(picture && { picture }), ...(onWarning && { onWarning }) })));
+  const nodes = await plainNodes(document, { linked: true, formulas: 'latex', ...(picture && { picture }), ...(onWarning && { onWarning }) });
+  return new TextEncoder().encode((frontMatter ? writeFrontMatter(document.properties) : '') + toMarkdown(nodes));
 }
 
 export function toMarkdown(nodes: readonly XmlNode[]): string {
@@ -180,7 +183,7 @@ function piece(node: XmlNode, options: InlineOptions): string {
   switch (name) {
     case 'br': return isLine ? '<br>' : '\\\n';
     case 'code': return codeSpan(textContent(node));
-    case 'span': return inner();
+    case 'span': return attributes.class?.startsWith('math ') ? formula(textContent(node), before, after) : inner();
     case 'img': {
       const source = safeSource(attributes.src ?? '');
       return source ? `![${escapeText(attributes.alt ?? '', { before: '[', after: ']', isLinked: true })}](${target(source)}${titleOf(attributes.title)})` : escapeText(attributes.alt ?? '', options);
@@ -196,6 +199,13 @@ function piece(node: XmlNode, options: InlineOptions): string {
     // Between the tags is Markdown as well.
     default: return children.length ? `${tag(name, attributes)}${inner('>', '<')}</${name}>` : writeHtml(node);
   }
+}
+
+// '$x$' is no formula right behind a word or before a number, where it could be a price. GitHub has a second way to write it.
+function formula(text: string, before: string, after: string): string {
+  const latex = text.slice(2, -2).replace(/\s+/g, ' ').replaceAll('\\|', '\\Vert ').trim(); // a bar with a backslash is one alone in a table
+  if (text.startsWith('\\[')) return `$$${latex}$$`;
+  return /[\p{L}\p{N}$]/u.test(before) || /[\d$]/.test(after) ? `$\`${latex}\`$` : `$${latex}$`;
 }
 
 function link({ attributes: { href, title, id }, children }: XmlElement, text: string): string {
@@ -219,7 +229,7 @@ function codeSpan(content: string): string {
 function escapeText(text: string, { before = '', after = '', follower, isLinked = false }: InlineOptions): string {
   const at = (i: number): string => (i < 0 ? before : text[i] ?? after), start = text.search(/\S/), end = text.trimEnd().length - 1, isEdge = (i: number): boolean => i === start || i === end; // where a mark may follow
   const brackets = isLinked ? undefined : harmfulBrackets(text, isElement(follower) ? '[' : after), isEnd = /^[^\S\n]*$/.test(after) && !isElement(follower);
-  const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~]|(?<=https?|ftp):(?=\/\/)|(?<=www)\./gi, (sign, i: number) => {
+  const escaped = text.replace(/\n/g, ' ').replace(/[\\`*_[\]<&~$]|(?<=https?|ftp):(?=\/\/)|(?<=www)\./gi, (sign, i: number) => {
     const [last, next] = [at(i - 1), at(i + 1)], rest = text.slice(i);
     switch (sign) {
       case '\\': return i === end || /[!-/:-@[-`{-~\n]/.test(next) ? '\\\\' : sign;
@@ -230,6 +240,7 @@ function escapeText(text: string, { before = '', after = '', follower, isLinked 
       // marks and backslashes too.
       case ':': case '.': return isLinked || (isEnd ? ADDRESS_ALONE : ADDRESS_BEFORE).test(rest) ? sign : `\\${sign}`;
       case '<': return /^<[a-zA-Z/!?]/.test(rest) || rest === '<' ? '\\<' : sign;
+      case '$': return (next === '$' || !isSpace(next)) && !/[\p{L}\p{N}]/u.test(last) && (follower !== undefined || /[^\s]\$(?!\d)/.test(rest)) ? '\\$' : sign;
       case '&': return /^&(?:#[xX]?[\da-fA-F]+|[a-zA-Z][a-zA-Z\d]*);/.test(rest) ? '\\&' : sign;
       default: return '\\`';
     }

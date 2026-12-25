@@ -48,6 +48,9 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the
   mistake
 - [x] Into all selected cells, relative references moving along; array formulas; formulas that spill
+- [x] What a formula spilled is never taken for typed, nor the other way around: it goes with the formula, and if its cells are
+  typed into, moved, merged or pasted over apart from each other, the formula is as if just entered
+- [~] Except when undoing brings back such a formula after someone else has typed where its results were: they count as results
 - [x] What a cell has to say when it is edited again
 - [x] Line breaks turn on wrapping; web and mail addresses become links (if wanted)
 - [x] Below or beside a table: it grows, its formulas go on, a formula in an empty column fills it; headers name columns, in
@@ -100,7 +103,8 @@ same, and whether undo gives back what was there. A second part has two people d
 - [x] Cells: insert and delete, the others moving down, right, up or left. In tables these are whole rows of the table
 - [x] Nothing is pushed over the end of the sheet; merges, tables and arrays are not torn apart
 - [x] Heights and widths, hidden and shown; AutoFit of rows and columns, or for selected cells only
-- [x] Groups in groups: made, taken away, folded by their button or by level, all removed
+- [x] Groups in groups: made, taken away, folded by their button, by level or
+  around the active cell, all removed
 - [x] Subtotals: 11 functions, several beside each other, page breaks, replaced and removed without a trace
 - [x] Merging all, across, centered; apart again
 - [ ] Groups made from formulas ("Auto Outline"); settings of the outline (sums above) are plain properties

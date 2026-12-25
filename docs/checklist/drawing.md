@@ -41,8 +41,8 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [~] SmartArt without those shapes, as PowerPoint 2007 writes it: laid out by its definition (`diagram/`), with what somebody moved, turned or resized by hand.
   Where files have PowerPoint's own shapes to compare with, 90 % of the boxes in 160 diagrams are where PowerPoint has them and 88 % of the texts have its size.
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
-  that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2` go sideways that somebody widened. A camera for the whole diagram
-  (`dgm:spPr` of the document's point) is not used
+  that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2`
+  go sideways that somebody widened. A camera for the whole diagram (`dgm:spPr` of the document's point) is not used
 - [x] The diagrams of PowerPoint 2002 and 2003 (`com:legacyDrawing`: VML, and texts in the form of .ppt files) become groups of shapes (`slides/pptx/old-diagrams.ts`)
 - [x] Ink: kept, drawn from its picture, which is larger than the strokes' frame by the width of the pen
 - [x] Slicers, timelines and other objects that we do not know: kept, drawn as what the file has for older versions, a picture or a shape

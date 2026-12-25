@@ -242,6 +242,14 @@ test('every transition begins with the old slide, ends with the new one and pain
   }
 });
 
+test('between slides that push each other no black shines through', () => {
+  const slides: Slide[] = [{ id: '256', layout, shapes: [box] }, { id: '257', layout, shapes: [] }];
+  for (const type of ['push', 'prism']) {
+    const at = (seconds: number): Scene => paintPassage({ ...blank, slides }, slides[0], { ...slides[1]!, transition: { type, duration: 1 } }, seconds, environment);
+    expect(at(0.5)[0], type).toEqual(at(0)[0]); // the old slide stands behind both
+  }
+});
+
 test('morph carries a shape from its old place to the new one', () => {
   const star: Shape = { ...box, name: '!!star' }, moved: Shape = { ...star, id: '7', frame: { x: 500, y: 100, width: 400, height: 100 } };
   const slides: Slide[] = [{ id: '256', layout, shapes: [star] }, { id: '257', layout, shapes: [moved], transition: { type: 'morph', duration: 2 } }];

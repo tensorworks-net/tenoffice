@@ -185,6 +185,12 @@ export class TextWriter {
     }
   }
 
+  // Behind each header and each text of a shape stands one mark more, which is not part of it.
+  guard(name: StoryName): void {
+    this.stories[name].put('\r');
+    this.stories[name].endParagraph(new Uint8Array(2));
+  }
+
   hidePictures(bookmark: string, pictures: readonly InlineDrawing[]): void {
     const story = this.stories.main, start: Place = { story: 'main', at: story.length };
     for (const picture of pictures) {

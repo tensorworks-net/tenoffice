@@ -1,4 +1,5 @@
-// Markdown: CommonMark with GitHub's tables, tasks, strikethrough, notes and plain addresses as links.
+// Markdown: CommonMark 0.31 with GitHub's tables, tasks, strikethrough, notes and plain addresses as links, and with formulas
+// in LaTeX between dollar signs, as GitHub and Pandoc have them. Of what stands before the text, front matter is read.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
 import type { WordDocument } from '../model.ts';
 import type { MarkdownOptions } from '../../core/markdown/html.ts';

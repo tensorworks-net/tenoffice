@@ -69,7 +69,7 @@ async function check(path: string): Promise<Outcome[]> {
   if (!/<Application>Microsoft (Office )?Word<\/Application>/.test(decode('docProps/app.xml')) || xml.length > 2e7
     || /<w:(?:ins|del|moveFrom|moveTo) /.test(xml)) return [];
   if (/<w:autoHyphenation(?! w:val="(?:0|false|off)")/.test(decode('word/settings.xml')) !== (hyphenate !== undefined)) return [];
-  const marks = marked(xml);
+  const marks = marked(xml), balanced = /<w:balanceSingleByteDoubleByteWidth(?! w:val="(?:0|false|off)")/.test(decode('word/settings.xml'));
   if (!marks.length) return [];
   const document = await docx.read!(data, {}), layout = layoutDocument(document, { fonts, markup: 'final', ...(hyphenate && { hyphenate }) }).finish();
 
@@ -114,7 +114,7 @@ async function check(path: string): Promise<Outcome[]> {
     const step = steps.find((part) => breaksIn(width * (1 + part))), near = step !== undefined && Math.abs(step) <= 0.01;
     const all = lines.map((each) =>
       `\n           ${each.width.toFixed(1).padStart(6)} of ${(width - each.x).toFixed(1)}  ${text.slice(each.start, each.end)}`);
-    const kind = `${script}, ${align === 'justify' ? `justified${compatibility?.shrinkSpaces ? ' in 2013' : ''}` : 'not justified'}`;
+    const kind = `${script}${balanced ? ', balanced' : ''}, ${align === 'justify' ? `justified${compatibility?.shrinkSpaces ? ' in 2013' : ''}` : 'not justified'}`;
     const spaced = text.replace(/[\p{C}\u00ad]/gu, ''), at0 = [...spaced.matchAll(/\S/g)][before.length]?.index ?? 0;
     const divided = values.hyphens && /\p{L}$/u.test(spaced.slice(0, at0)) && /^\p{L}/u.test(spaced.slice(at0));
     const word = divided ? `, in ${/\p{L}+$/u.exec(spaced.slice(0, at0))![0]}-${/^\p{L}+/u.exec(spaced.slice(at0))![0]} (${languageAt(paragraph)})` : '';
@@ -159,6 +159,6 @@ for (const { path } of documents) {
 }
 console.log(`${seen} files of ${documents.length}, ${failed} of them failed`);
 for (const [kind, { right, near, count }] of [...tally].sort()) {
-  console.log(`${kind.padEnd(34)}${right} of ${count} lines begin where Word's do (${((100 * right) / count).toFixed(1)}%), ${near} nearly`);
+  console.log(`${kind.padEnd(44)}${right} of ${count} lines begin where Word's do (${((100 * right) / count).toFixed(1)}%), ${near} nearly`);
 }
 if (!known && !wanted && seen === documents.length) writeFileSync(list, JSON.stringify(compared));

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { AccessNode } from '../../access/tree.ts';
+import { random } from '../../edit/testing.ts';
 import { toPdf } from '../pdf.ts';
 import { type Item, type Page, rectPath, type Scene, solid, type Tag, type TextItem } from '../scene.ts';
 import { readable } from './testing.ts';
@@ -76,4 +77,18 @@ test('pictures are called what their author says, or else what can be made of wh
   const figure = (id: string, alt?: string): Item => shows('Figure', id, [{ type: 'path', path: box, fill: BLACK }], alt === undefined ? {} : { alt });
   const access = told({ role: 'picture', tag: 'photo', name: 'Picture' }, { role: 'picture', tag: 'chart', name: 'Chart: A', description: 'from 1 to 2' }, { role: 'picture', tag: 'own', name: 'Mine', description: 'from 1 to 2' }, { role: 'group', tag: 'diagram', name: 'Diagram: B', children: [] });
   expect(tree(read([page([said('x'), figure('photo'), figure('chart'), figure('own', 'Mine'), figure('diagram')], access)]))).toBe('Document(P, Figure, Figure/Alt (Chart: A. from 1 to 2), Figure/Alt (Mine), Figure/Alt (Diagram: B))');
+});
+
+test('whatever is told and shown, all that is marked is in the structure once', () => {
+  const ROLES = ['group', 'list', 'item', 'paragraph', 'heading', 'table', 'row', 'cell', 'columnHeader', 'note', 'picture', 'header'] as const, TAGS = ['P', 'Table', 'TR', 'TD', 'Note', 'Figure', 'Lbl', 'Artifact'] as const;
+  for (let seed = 1; seed <= 300; seed++) {
+    const dice = random(seed), some = <T>(most: number, make: () => T): T[] => Array.from({ length: dice(most + 1) }, make), name = (): string => 'abcdef'[dice(6)]!;
+    const node = (deep: number): AccessNode => ({ role: ROLES[dice(ROLES.length)]!, ...(dice(4) && { tag: name() }), ...(!dice(3) && { continued: true }), row: dice(3), children: deep > 4 ? [] : some(4, () => node(deep + 1)) });
+    const item = (deep: number): Item => (deep > 4 || !dice(3) ? said('x') : { type: 'group', items: some(4, () => item(deep + 1)), ...(dice(4) && { tag: { role: TAGS[dice(TAGS.length)]!, ...(dice(4) && { id: name() }), ...(!dice(3) && { continued: true }) } }) });
+    const all = read(some(4, () => page(some(4, () => item(0)), dice(4) ? told(...some(4, () => node(0))) : undefined)));
+    const parents = /\/Nums \[.*?\]>>/.exec(all)?.[0].match(/\d+ 0 R/g) ?? [], marks = all.match(/\/MCID \d+>> BDC/g)?.length ?? 0;
+    expect(all, `seed ${seed}`).not.toContain('undefined');
+    expect(parents, `seed ${seed}`).toHaveLength(marks);
+    expect(all.match(/\/Type \/MCR/g)?.length ?? 0, `seed ${seed}`).toBe(marks);
+  }
 });

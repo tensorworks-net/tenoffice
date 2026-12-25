@@ -167,3 +167,33 @@ test('text never becomes a link, a picture or HTML by what is around it', async 
   }
   expect(await written(createDocument({ blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'see https://a.b/c_d?e=1&f and [this]', props: {} }] }] }))).toBe('see https://a.b/c_d?e=1&f and [this]\n');
 });
+
+// ---- formulas ----
+
+test('formulas stand between dollar signs, prices do not', () => {
+  const html = (source: string): string => markdownToHtml(source, { math: true }).trim(), inline = (latex: string): string => `<span class="math inline">\\(${latex}\\)</span>`, display = (latex: string): string => `<span class="math display">\\[${latex}\\]</span>`;
+  expect(html('a $x_1*y*z$, $\\$5$ and $`a<b`$.')).toBe(`<p>a ${inline('x_1*y*z')}, ${inline('\\$5')} and ${inline('a&lt;b')}.</p>`);
+  expect(html('$5 and $6, US$5 or US$x, $ x $, \\$a$')).toBe('<p>$5 and $6, US$5 or US$x, $ x $, $a$</p>');
+  expect(html('so $$\\sum x$$ is')).toBe(`<p>so ${display('\\sum x')} is</p>`);
+  expect(html('text\n$$\na\n\n- b\n=\n$$\nmore')).toBe(`<p>text</p>\n<p>${display('a\n\n- b\n=')}</p>\n<p>more</p>`);
+  expect(html('$$ x\n+ y $$')).toBe(`<p>${display('x\n+ y')}</p>`);
+  expect(html('```math\n\\frac12\n```')).toBe(`<p>${display('\\frac12')}</p>`);
+  expect(html('$$ without end\n\n# a')).toBe('<p>$$ without end</p>\n<h1>a</h1>');
+  expect(markdownToHtml('$x$')).toBe('<p>$x$</p>\n');
+});
+
+test('formulas are equations of the document, and formulas again', async () => {
+  const document = read('Let $a^2$ be\n\n$$\n\\frac{a}{b}\n$$');
+  expect(paragraphs(document).flatMap(({ content }) => content).filter(({ embed }) => embed?.type === 'math').map(({ embed }) => embed!.display)).toEqual([undefined, 'center']);
+  const source = 'Let $a^{2}$ be $\\frac{a}{b}$. Not $`x`$2, and \\$5 or \\$x\\$.\n\n$$\\sum_{i = 0}^{n} i$$\n\n| $\\left| x \\right|$ | b |\n| --- | --- |\n| c | d |\n';
+  const once = await again(source);
+  expect(await again(once)).toBe(once);
+  expect(once).toContain('Not $`x`$2');
+  expect(once).toContain('$5 or \\$x$');
+});
+
+test('front matter is written if it is asked for', async () => {
+  const document = read('---\ntitle: T\nauthor: A\n---\ntext');
+  expect(await written(document)).toBe('text\n');
+  expect(new TextDecoder().decode(await write(document, { frontMatter: true }))).toBe('---\ntitle: T\nauthor: A\n---\n\ntext\n');
+});

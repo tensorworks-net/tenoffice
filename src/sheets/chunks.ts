@@ -20,6 +20,15 @@ export interface Chunk {
   readonly cells: readonly Column[];
 }
 
+// A column as plain data, for a worker.
+export interface ColumnLists {
+  readonly count: number;
+  readonly values: readonly Kept[];
+  readonly formulas?: readonly (string | undefined)[] | undefined;
+  readonly format?: Format;
+  readonly formats?: readonly Format[] | undefined;
+}
+
 // Some rows of a column. Its lists may end before the rows do.
 export class Column {
   count = 0;                               // of cells
@@ -28,6 +37,20 @@ export class Column {
   #format: Format;                         // of every cell that is not kept as such, unless there is a list
   #formats: Format[] | undefined;
   #filling: readonly number[] | undefined;
+
+  static of({ count, values, formulas, format, formats }: ColumnLists): Column {
+    const column = new Column();
+    column.count = count;
+    column.#values = values as Kept[];
+    column.#formulas = formulas as (string | undefined)[] | undefined;
+    column.#format = format;
+    column.#formats = formats as Format[] | undefined;
+    return column;
+  }
+
+  get lists(): ColumnLists {
+    return { count: this.count, values: this.#values, formulas: this.#formulas, format: this.#format, formats: this.#formats };
+  }
 
   has(row: number): boolean {
     return this.#values[row] !== undefined;

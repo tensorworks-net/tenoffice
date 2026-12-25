@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
+import { select } from '../../core/text/edit/index.ts';
 import { paragraph, richText } from '../../core/text/text.ts';
 import type { SectionProps, WordDocument } from '../model.ts';
 import { headerOf, insertSectionBreak, linkHeader, openHeader, removeHeader, removeSectionBreak, sectionsOf, setColumns, setOrientation, setSectionProps } from './sections.ts';
-import { at, document, done, shown } from './testing.ts';
+import { at, document, done, shown, table } from './testing.ts';
 import { deleteSelection } from './text.ts';
 
 const PAGE: SectionProps = { width: 600, height: 800, marginTop: 1, marginBottom: 2, marginLeft: 3, marginRight: 4, headerDistance: 5, footerDistance: 6 };
@@ -41,6 +42,11 @@ test('columns for a part of the text give it a section', () => {
   const start = document('a\nb\nc', { section: PAGE }), after = done(start, setColumns(start, at(start, '[b]'), { count: 2, gap: 10 })).document;
   expect(sections(after).map(([from, to, start, , count]) => [from, to, start, count])).toEqual([[0, 2, undefined, undefined], [2, 4, 'continuous', 2], [4, 6, 'continuous', undefined]]);
   expect(sections(done(start, setColumns(start, at(start, '|b'), { count: 2, gap: 10 })).document)).toEqual([[0, 6, undefined, undefined, 2]]);
+});
+
+test('columns for a table alone give it a section too, which ends with the paragraph after it', () => {
+  const start = document([paragraph('a'), table([['b']]), paragraph('c'), paragraph('d')], { section: PAGE }), after = done(start, setColumns(start, select(['body'], 2, 3), { count: 2, gap: 10 })).document;
+  expect(sections(after).map(([from, to, start, , count]) => [from, to, start, count])).toEqual([[0, 2, undefined, undefined], [2, 5, 'continuous', 2], [5, 7, 'continuous', undefined]]);
 });
 
 test('a header is made when it is first opened, with what it takes to be seen', () => {

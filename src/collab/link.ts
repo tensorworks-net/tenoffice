@@ -126,10 +126,14 @@ export class Link<D, S = unknown> {
     if (!this.#connection) void this.#connect();
   }
 
-  // To be called when the page is about to be closed or hidden. There is no time to wait for it then.
-  flush(): Promise<unknown> {
+  // Keeps what there is in this browser. To be called when the page is hidden or closed, though there may be no time to wait
+  // for it then.
+  async flush(): Promise<void> {
     this.#sessions.ask();
-    return Promise.all([this.#keeping.settle(), this.#sessions.settle()]);
+    await this.#sessions.settle();
+    await this.#turn;
+    this.#keeping.ask();
+    await this.#keeping.settle();
   }
 
   async close(): Promise<void> {
@@ -143,7 +147,6 @@ export class Link<D, S = unknown> {
     this.#isOnline = false;
     this.#tell();
     await this.#rescued?.close();
-    await this.#turn;
     await this.flush();
     this.#keeping.stop();
     this.#sessions.stop();

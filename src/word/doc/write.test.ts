@@ -343,6 +343,12 @@ it('leaves the distance of line numbers to who shows them where Word does', () =
   data.set([0x01, 0x80], Buffer.from(data).indexOf(Buffer.from([0x16, 0x90, 200, 0])) + 2);
   expect(distance()).toBeUndefined();
 });
+it('ends the text of a shape with a mark more, and does not read it as a paragraph', () => {
+  const box = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30 }, geometry: { preset: 'rect' }, text: text('Boxed') }, anchor = { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' };
+  const blocks = [paragraph([embed({ type: 'drawing', drawing: box, anchor })])], [made] = inlines(trip(blocks));
+  expect(words((made!.embed as unknown as { drawing: { text: RichText } }).drawing.text)).toEqual(['Boxed']);
+  expect(Buffer.from(write(createDocument(text(...blocks)))).includes(Buffer.from('Boxed\r\r\r\r', 'utf16le'))).toBe(true); // these, that of the text without a shape, and the last of the file
+});
 it('says of a drawing with text around it that nothing is kept free, which would not be so otherwise', () => {
   const anchor = { x: { relativeTo: 'column', offset: 50 }, y: { relativeTo: 'paragraph', offset: 90 }, wrap: 'square' }, drawing = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 30 }, geometry: { preset: 'rect' } };
   const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing, anchor })])]));

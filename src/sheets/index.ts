@@ -13,7 +13,7 @@ export {
 } from './create.ts';
 export { formatAt, formatOf, formatOver, internFormat, mergeFormat, NORMAL, resolveFormat, styleFormat } from './format.ts';
 export {
-  EMPTY_GRID, Grid, GridBuilder, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit,
+  EMPTY_GRID, Grid, GridBuilder, gridFrom, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit, type GridLists,
 } from './grid.ts';
 export * from './number/index.ts';
 export {

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { equal } from '../core/equal.ts';
-import { EMPTY_GRID, Grid, gridOf, GridBuilder, MAX_COLUMNS, MAX_ROWS, type GridEdit } from './grid.ts';
+import { EMPTY_GRID, Grid, gridFrom, gridOf, GridBuilder, MAX_COLUMNS, MAX_ROWS, type GridEdit } from './grid.ts';
 import type { Cell } from './model.ts';
 
 const cell = (value: number): Cell => ({ value });
@@ -195,4 +195,16 @@ test('goes through the cells with formulas, where they are after an edit too', (
   expect(seen(grid)).toEqual([[0, 3, 'a'], [900, 1, 'b']]);
   expect(seen(grid.edited({ insert: 'rows', at: 5, count: 2 }).edited({ delete: 'columns', at: 0, count: 1 }))).toEqual([[0, 2, 'a'], [902, 0, 'b']]);
   expect(seen(grid.edited({ cells: [[0, 3, cell(1)], [901, 1, formula('c')]] }))).toEqual([[900, 1, 'b'], [901, 1, 'c']]);
+});
+
+test('a grid comes back from a worker as it was, and can be edited there', () => {
+  const format = { numberFormat: '0.00' } as Cell['format'];
+  const cells = Array.from({ length: 700 }, (_, row) => [[row, 1, { value: row, format }], [row, 4, { formula: `B${row + 1}`, ...(row % 9 && { format }) }], [row, 7, { value: 'x', array: 'H1:H2' }]] as const).flat();
+  const grid = gridOf({ cells: cells as never, rows: [[3, 2, { height: 20 }]], columns: [[1, 1, { width: 9 }]] }).edited({ delete: 'rows', at: 5, count: 3 });
+  const copy = gridFrom(structuredClone(grid.lists));
+  expect(copy.equals(grid)).toBe(true);
+  expect(copy.used).toEqual(grid.used);
+  const edit: GridEdit = { cells: [[4, 1, null], [300, 4, cell(1)], [900, 9, cell(2)]] };
+  expect(copy.edited(edit).toJSON()).toEqual(grid.edited(edit).toJSON());
+  expect(grid.cell(4, 1)).toBeDefined();
 });

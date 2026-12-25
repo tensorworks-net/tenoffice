@@ -39,7 +39,8 @@ const moved = (scene: Scene, [x, y]: readonly [number, number], size: Size): Gro
 type Way = readonly [x: number, y: number];
 const times = ([x, y]: Way, by: number): Way => [x * by, y * by];
 
-const push = (way: Way): Passage => (share, before, after, size) => [moved(before, times(way, soft(share)), size), moved(after, times(way, soft(share) - 1), size)];
+// Where two edges meet within a pixel, a little of what is behind them shows: the old slide, and no line of black.
+const push = (way: Way): Passage => (share, before, after, size) => [...before, moved(before, times(way, soft(share)), size), moved(after, times(way, soft(share) - 1), size)];
 const coverBy = (way: Way): Passage => (share, before, after, size) => [...before, moved(after, times(way, soft(share) - 1), size)];
 const uncover = (way: Way): Passage => (share, before, after, size) => [...after, moved(before, times(way, soft(share)), size)];
 
@@ -73,7 +74,7 @@ const cube = (way: Way): Passage => (share, before, after, size) => {
     return group(scene, { transform: across ? [share, 0, 0, 1, at, 0] : [1, 0, 0, share, 0, at], clip: page(size) });
   };
   const total = wide + out;
-  return [cover(BLACK, size), side(before, wide / total, true), side(after, out / total, false)];
+  return [...before, side(before, wide / total, true), side(after, out / total, false)];
 };
 const zoomThrough = (inwards: boolean): Passage => (share, before, after, size) => {
   const at = soft(share);

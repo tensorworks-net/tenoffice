@@ -27,6 +27,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Space above and below: the larger of the two between paragraphs, both of them with `doNotUseHTMLParagraphAutoSpacing`; automatic (none between items of a list); in lines; contextual
 - [x] Space above is dropped at the top of a page unless a break or the start of the document put the paragraph there. After a break it is less by the space below the text before the break
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before
+- [x] Letters with a shadow, raised and engraved, as Word had them before it had effects: a hard shadow, and white letters for black ones
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
@@ -55,6 +56,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
 - [x] Text beside the first part of such a table if the document wants it (`allowTextAfterFloatingTableBreak`), else beside the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
+- [x] Breaks of pages and columns in cells are nothing, not even the end of a line, as in LibreOffice. Of 81 files with such breaks three depend on it, and all three come closer to Word's pages so
 - [-] Pages of a table side by side: Word has none
 
 ## What floats (§20.4)
@@ -109,13 +111,13 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] In it text goes around what floats before it, too, for the text there is another than on the page; one that would cover the line it is anchored in goes below that. Not so what is behind the text, an outline without filling, and paragraphs with nothing in them
 - [x] What one paragraph places on its page, as on a cover, keeps its distances there; a single thing goes where its paragraph is
 - [x] Frames placed on the page follow each other in it as text: files converted from PDF have every paragraph in one
-- [~] In it things that float can lie over each other when the window is narrower than their page: only text goes out of their way
+- [x] In a window narrower than its page what floats goes below what is there already if there is no room beside it. What lay over each other on the page, such as a caption on a picture, stays together
 - [~] In it a word or an equation that is wider than a cell can be still reaches over it (2 of 591 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
 
 ## For the editor
 
 - [x] Pages one at a time; the first is there without the others. The rest in pieces while the application does other things (`advance`): large tables are measured row by row, before the page they are on
-- [~] What a table looks like is worked out for all its rows at once, at first and after every key in it: 60 ms for 1000 rows of four cells, measured on a busy server where a key in ordinary text takes 2 to 6
+- [x] In long tables, too: a key in a table of 5000 rows takes 6 ms with drawing the page, as in text (2.4 of them for the layout), also where columns fit their contents. The first look at such a table comes in pieces of at most 45 ms (measured on a busy server)
 - [x] After an edit only the pages it changes are laid out: about 2 ms a keystroke in 400 pages, without what measuring fonts takes (`test/word-layout.speed.ts`)
 - [x] Points to positions and back in the body, cells, headers, notes, frames and shapes, also where text is turned
 - [x] Selection rectangles, up and down by lines and pages, start and end of a line

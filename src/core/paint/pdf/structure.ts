@@ -61,8 +61,8 @@ export class Structure {
   element(tag: Tag, parent = this.root): Element {
     const { id = '', alt, continued } = tag, planned = this.#planned.get(id)?.shift(), known = planned ?? (continued ? this.known.get(id) : undefined);
     const element = known ?? { role: tag.role, tag, children: [] };
-    if (planned) show(planned);
-    else if (!known) parent.children.push(element);
+    if (known) show(known);
+    else parent.children.push(element);
     if (planned && alt) planned.tag = { ...planned.tag, alt };
     if (id) this.known.set(id, element);
     return element;

@@ -210,7 +210,7 @@ test('a freeform keeps the coordinates it was drawn in, and needs no DrawingML b
 
 test('saying the usual needs no DrawingML, saying anything else does', () => {
   const beside: Drawing[] = [], options = { metro: (drawing: Drawing) => { beside.push(drawing); return drawing; }, enough: { scheme: (index: number) => ({ theme: THEME[index]! }), text: () => true } };
-  again([{ ...full, body: { ...full.body, columns: 1, columnGap: 0, columnsRtl: false, upright: false, verticalOverflow: 'overflow' } }], options);
+  again([{ ...full, locks: ['text', 'aspect'], body: { ...full.body, columns: 1, columnGap: 0, columnsRtl: false, upright: false, verticalOverflow: 'overflow' } }], options);
   expect(beside).toEqual([]);
   const columns: Shape = { ...full, body: { ...full.body, columns: 2 } };
   again([columns], options);

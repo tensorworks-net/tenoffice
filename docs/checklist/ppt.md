@@ -13,6 +13,7 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
 - [x] Persist directory, with files that were saved incrementally many times; the newest version of each part counts `[r]`. Written whole
 - [x] Documents without their list of parts, or with a damaged one: parts are looked for one after another, with a warning
 - [x] A damaged slide costs that slide; damaged pictures, charts, objects and macros cost themselves. All with a warning
+- [x] Formatting whose runs do not add up to the length of their text is damaged: what comes before that stays, with a warning (all others of 63,000 texts add up)
 - [x] Files with a password: RC4 with CryptoAPI, its pictures and properties too `[r]`, 128 bits when written. LibreOffice opens no encrypted .ppt at all, not even
   PowerPoint's: `msoffcrypto-tool` was the judge of ours, and `test/ppt-write.corpus.ts` opens them again
 - [x] Properties of the file, built-in and custom

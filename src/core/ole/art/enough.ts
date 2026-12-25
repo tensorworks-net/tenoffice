@@ -38,10 +38,10 @@ const BODY = {
 } as const;
 const NOTHING = { type: 'none' } as const, LINE = { cap: 'flat', join: 'round', compound: 'single', align: 'center', miterLimit: 8 } as const;
 
-function whole({ id: _, link: __, hoverLink: ___, listStyle: ____, text, connector, geometry = { preset: 'rect' }, fill = NOTHING, line, effects = {}, body, frame, ...rest }: Shape): object {
+function whole({ id: _, link: __, hoverLink: ___, listStyle: ____, text, connector, geometry = { preset: 'rect' }, fill = NOTHING, line, effects = {}, body, frame, locks, ...rest }: Shape): object {
   const { fill: lined = NOTHING } = line ?? {}, turns = fill.type === 'gradient' && { rotateWithShape: true };
   return {
-    ...rest, ...(body?.warp && { text }), connector: connector !== undefined, geometry: outline(geometry), fill: { ...turns, ...fill }, line: lined.type === 'none' ? NOTHING : { ...LINE, ...line }, effects,
+    ...rest, ...(locks?.length && { locks: locks.toSorted() }), ...(body?.warp && { text }), connector: connector !== undefined, geometry: outline(geometry), fill: { ...turns, ...fill }, line: lined.type === 'none' ? NOTHING : { ...LINE, ...line }, effects,
     body: { ...BODY, ...body }, frame: { rotation: 0, flipH: false, flipV: false, ...frame },
   };
 }

@@ -4,6 +4,8 @@
 //   ./dev node tools/compare/run.ts word --sample 500 --format docx
 //   ./dev node tools/compare/run.ts slides --all              all that have been rendered by LibreOffice so far
 //   ./dev node tools/compare/run.ts word --only tdf12345      those whose path has this in it, or whose hash begins so
+//   ./dev node tools/compare/run.ts --written arabic --written vertical --sample 40    those that tools/corpus/scripts.ts lists,
+//                                                             each kind by itself; for all applications or the one that is named
 //   ./dev node tools/compare/run.ts --show tdf12345 --page 2  one page: reference, ours and both, in one PNG to pull (--height 1000)
 //
 // More than a few documents wait for one of the places for long jobs on the server by themselves. What LibreOffice has not
@@ -13,6 +15,7 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { CorpusDocument } from '../corpus/index.ts';
 import { LAB } from '../corpus/source.ts';
+import { writtenIn } from '../corpus/scripts.ts';
 import { type App, APPS, corpus, findDocuments } from '../documents.ts';
 import { renderAll } from '../reference/render.ts';
 import type { Result } from './measure.ts';
@@ -20,7 +23,7 @@ import { type PoolOptions, runTasks } from './pool.ts';
 import { ranInQueue } from './queue.ts';
 import { hasReference } from './reference.ts';
 import { contactSheet, details, keep, measureNow, previous, summary, worstPage } from './report.ts';
-import { sample } from './sample.ts';
+import { sample, varied } from './sample.ts';
 
 interface RunOptions extends PoolOptions {
   readonly pictures: number;               // of how many pages the looks are compared
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
       all: { type: 'boolean' },
       format: { type: 'string', multiple: true },
       only: { type: 'string', multiple: true },
+      written: { type: 'string', multiple: true },
       show: { type: 'string' },
       page: { type: 'string', default: '1' },
       height: { type: 'string', default: '1000' },
@@ -75,7 +79,7 @@ async function main(): Promise<void> {
     progress: (done, of) => { if (process.stderr.isTTY || done % 100 === 0) process.stderr.write(`${done} of ${of}\r`); },
   };
   const app = positionals[0] as App;
-  if (!APPS.includes(app) && !values.only && !values.show) throw new Error(`Say which: ${APPS.join(', ')}, or --only or --show a document`);
+  if (!APPS.includes(app) && !values.only && !values.written && !values.show) throw new Error(`Say which: ${APPS.join(', ')}, or --only, --written or --show a document`);
 
   if (values.show) {
     const [file] = await findDocuments(values.show);
@@ -93,23 +97,33 @@ async function main(): Promise<void> {
     return;
   }
 
+  const report = async (documents: readonly CorpusDocument[], directory: string): Promise<void> => {
+    const results = await measureAll(documents, options), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
+    const before = await previous(directory, results, values.against), measure = await measureNow();
+    await keep(directory, date, results, measure);
+    console.log(summary(results, before, measure));
+    const worst = results.filter(({ status }) => status === 'ok').slice(0, Number(values.sheet));
+    if (!worst.length) return;
+    const pictures = join(directory, date), byHash = new Map(documents.map((document) => [document.sha256, document]));
+    await runTasks(worst.map((result) => ({ type: 'show', file: fileOf(byHash.get(result.sha256)!), page: worstPage(result), output: join(pictures, `${result.sha256}.png`), height: 500 })), options, () => {});
+    console.log(`\nThe worst ${worst.length}: ${await contactSheet(pictures, worst)}`);
+  };
+
+  if (values.written) {
+    if (await ranInQueue()) return;
+    for (const what of values.written) {
+      const all = (await writtenIn(what)).filter((document) => (!app || document.app === app) && (!values.format || values.format.includes(document.format)));
+      const documents = await withReferences(varied(all).slice(0, values.all ? Infinity : Number(values.sample)));
+      console.log(`\n== ${what}: ${documents.length} of ${all.length}`);
+      if (documents.length) await report(documents, join(LAB, 'compare/written', what));
+    }
+    return;
+  }
+
   const chosen = await sample(app, values.all ? Infinity : Number(values.sample), values.format);
   if (chosen.length > FEW && await ranInQueue()) return;
   const documents = values.all ? chosen.filter(({ sha256 }) => hasReference(sha256)) : await withReferences(chosen);
-  const results = await measureAll(documents, options);
-  const directory = join(LAB, 'compare', app), date = new Date().toISOString().slice(0, 19).replaceAll(':', '');
-  const before = await previous(directory, results, values.against);
-  const measure = await measureNow();
-  await keep(directory, date, results, measure);
-  console.log(summary(results, before, measure));
-
-  const worst = results.filter(({ status }) => status === 'ok').slice(0, Number(values.sheet));
-  if (worst.length) {
-    const pictures = join(directory, date);
-    const byHash = new Map(documents.map((document) => [document.sha256, document]));
-    await runTasks(worst.map((result) => ({ type: 'show', file: fileOf(byHash.get(result.sha256)!), page: worstPage(result), output: join(pictures, `${result.sha256}.png`), height: 500 })), options, () => {});
-    console.log(`\nThe worst ${worst.length}: ${await contactSheet(pictures, worst)}`);
-  }
+  await report(documents, join(LAB, 'compare', app));
 }
 
 await main();

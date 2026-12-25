@@ -69,7 +69,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
     textOf: (isHeader, shape) => boxes[isHeader ? 1 : 0]!.shapes.get(shape),
     text: (isHeader, index) => {
       const { story, positions } = boxes[isHeader ? 1 : 0]!, start = positions[index], end = positions[index + 1];
-      return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, starts[story] + end);
+      return start === undefined || end === undefined || end > lengths[story] ? undefined : reader.text(starts[story] + start, beforeGuard(characters.text, starts[story] + start, starts[story] + end));
     },
   });
   const sections = readSections(readPlc(part('sections'), dialect.sectionSize), streams.main, lengths.main, context, dialect);
@@ -129,16 +129,18 @@ function readSections({ positions, entries }: Plc, main: Uint8Array, length: num
   return sections.length ? sections : [{ end: length, headers: 0, props: DEFAULT_SECTION }];
 }
 
+// Where a header or the text of a shape ends: behind each stands one mark more, which is not part of it ([MS-DOC] 2.3.3).
+const beforeGuard = (text: string, start: number, end: number): number => (end - start > 1 && text[end - 1] === '\r' ? end - 1 : end);
+
 const SEPARATORS = [['footnote', 'first'], ['footnote', 'continued'], ['footnote', 'notice'], ['endnote', 'first'], ['endnote', 'continued'], ['endnote', 'notice']] as const;
 
 // First what stands between the text and the notes, then six for each section. Empty ones are as in the section before.
 // `there`: which of the first there are if not all are in the list, as before Word 97.
 function readHeaders(there: number | undefined, positions: readonly number[], from: number, length: number, sections: readonly Section[], headers: Record<string, RichText>, reader: TextReader, text: string): WordDocument['noteSeparators'] {
   const known = there === undefined ? undefined : [there, ...sections.map((section) => section.headers)].flatMap((bits, i) => [0, 1, 2, 3, 4, 5].flatMap((k) => ((bits >> k) & 1 ? [i * 6 + k] : [])));
-  // Every one of them has one more paragraph mark than it needs.
   const story = (wanted: number): RichText | undefined => {
     const index = known ? known.indexOf(wanted) : wanted, start = positions[index], end = positions[index + 1];
-    return start === undefined || end === undefined || end > length || end - start < 2 ? undefined : reader.text(from + start, from + end - (text[from + end - 1] === '\r' ? 1 : 0));
+    return start === undefined || end === undefined || end > length || end - start < 2 ? undefined : reader.text(from + start, beforeGuard(text, from + start, from + end));
   };
   sections.forEach((section, i) => {
     HEADER_KINDS.forEach(([place, page], k) => {

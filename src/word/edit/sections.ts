@@ -4,8 +4,8 @@ import { chain, type Op, type TextOp } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import { mapOffset, patch, type Patch } from '../../core/text/delta.ts';
-import { caret, difference, edited, newMark, omit, paragraphsIn, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { isParagraph, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
+import { caret, difference, edited, isUnmarkedEnd, newMark, omit, paragraphsIn, rangeOf, select, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { isParagraph, locate, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type PageVariants, type SectionProps, type WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
 
@@ -129,15 +129,21 @@ export function setColumns(document: WordDocument, selection: TextSelection, col
   return chain(document, selection, isolate, (document, selection) => setSectionProps(document, selection, { columns: columns.count > 1 || columns.widths ? columns : { count: 1, gap: columns.gap } }));
 }
 
-// Gives the selected paragraphs a section of their own, if they are not all of one.
+// Gives the selected paragraphs and tables a section of their own, if they are not all of one. It ends with a paragraph, for after a
+// table that is the next one.
 function isolate(document: WordDocument, selection: TextSelection): TextEdit {
-  const { anchor, focus } = selection, sections = sectionsIn(document, selection);
-  if (anchor.path.length !== 1 || focus.path.length !== 1 || anchor.offset === focus.offset || sections.length !== 1) return { ops: [], selection };
-  const all = [...paragraphsIn(document.body, Math.min(anchor.offset, focus.offset), Math.max(anchor.offset, focus.offset))], last = all.at(-1);
-  if (last?.paragraph.open && last.end < sections[0]!.to) return chain(document, selection, () => ({ ops: edited(['body'], [{ at: last.end, insert: [newMark()] }]), selection }), isolate);
+  const { body } = document, sections = sectionsIn(document, selection), { path, from, to } = rangeOf(document, selection);
+  if (path.length !== 1 || from === to || sections.length !== 1) return { ops: [], selection };
+  const { index, offset } = locate(body, from), start = from - offset, last = [...paragraphsIn(body, from, to)].at(-1) ?? [...paragraphsIn(body, to, Infinity)][0], section = sections[0]!;
+  if (!last) return { ops: [], selection };
+  const unmarked = [start, last.end].filter((at) => at < section.to && isUnmarkedEnd(body, at));
+  if (unmarked.length) {
+    const ops = edited(path, unmarked.map((at) => ({ at, insert: [newMark()] }))), by = start === unmarked[0] ? 1 : 0;
+    return chain(document, selection, () => ({ ops, selection: select(path, from + by, to + by) }), isolate);
+  }
   return chain(document, selection,
-    (document) => ({ ops: all.at(-1)!.end < sections[0]!.to ? endSection(document, all.at(-1)!.end - 1, 'continuous') : [], selection }),
-    (document) => ({ ops: all[0]!.start > sections[0]!.from && isParagraph(document.body.blocks[all[0]!.index - 1]) ? endSection(document, all[0]!.start - 1, 'continuous') : [], selection }));
+    (document) => ({ ops: last.end < section.to ? endSection(document, last.end - 1, 'continuous') : [], selection }),
+    (document) => ({ ops: start > section.from && isParagraph(body.blocks[index - 1]) ? endSection(document, start - 1, 'continuous') : [], selection }));
 }
 
 // ---- headers and footers ----

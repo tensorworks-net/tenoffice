@@ -4,7 +4,7 @@
 // How the cells are kept is in chunks.ts, the properties of rows and columns in stretches.ts.
 import type { Editable } from '../core/document/op.ts';
 import { equal } from '../core/equal.ts';
-import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksOf, Column, columnFor, cutChunks, endOf, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
+import { type CellEdits, CHUNK, type Chunk, chunkBefore, chunksOf, Column, columnFor, type ColumnLists, cutChunks, endOf, isBlank, joinChunks, place, withCells, withColumnsMoved } from './chunks.ts';
 import type { Cell, ColumnInfo, RowInfo } from './model.ts';
 import { append, changed, cut, infoAt, join, type Stretch, type Stretches } from './stretches.ts';
 
@@ -39,11 +39,18 @@ export interface CellRange {
 
 export const WHOLE_SHEET: CellRange = { top: 0, left: 0, bottom: MAX_ROWS - 1, right: MAX_COLUMNS - 1 };
 
-// A grid as plain data, for JSON or a worker: `grid.toJSON()` one way, `gridOf(data)` the other.
+// A grid as plain data, for JSON or to make one: `grid.toJSON()` one way, `gridOf(data)` the other.
 export interface GridData {
   readonly cells?: Iterable<readonly [row: number, column: number, cell: Cell]>;
   readonly rows?: Iterable<readonly [index: number, count: number, info: RowInfo]>;
   readonly columns?: Iterable<readonly [index: number, count: number, info: ColumnInfo]>;
+}
+
+// And as it is kept, for a worker: these lists are copied much quicker than cells. `grid.lists` and `gridFrom(lists)`.
+export interface GridLists {
+  readonly chunks: readonly (Omit<Chunk, 'cells'> & { readonly cells: readonly ColumnLists[] })[];
+  readonly rows: Stretches<RowInfo>;
+  readonly columns: Stretches<ColumnInfo>;
 }
 
 interface Parts {
@@ -188,12 +195,19 @@ export class Grid implements Editable<GridEdit> {
     return theirs.next().done === true;
   }
 
+  get lists(): GridLists {
+    const { chunks, rows, columns } = this.#parts;
+    return { chunks: chunks.map((chunk) => ({ ...chunk, cells: chunk.cells.map((column) => column.lists) })), rows, columns };
+  }
+
   toJSON(): GridData {
     return { cells: [...this.cells()], rows: [...this.rows()], columns: [...this.columns()] };
   }
 }
 
 export const EMPTY_GRID: Grid = new Grid({ chunks: [], rows: [], columns: [] });
+
+export const gridFrom = ({ chunks, ...rest }: GridLists): Grid => new Grid({ ...rest, chunks: chunks.map((chunk) => ({ ...chunk, cells: chunk.cells.map(Column.of) })) });
 
 export function gridOf({ cells = [], rows = [], columns = [] }: GridData): Grid {
   const builder = new GridBuilder();

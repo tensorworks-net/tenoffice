@@ -253,8 +253,7 @@ function writeHeaders(writer: TextWriter, sections: readonly SectionProps[], hea
     places.push(story.length);
     if (!text) return;
     writer.write('headers', text);
-    story.put('\r');
-    story.endParagraph(new Uint8Array(2));
+    writer.guard('headers');
   };
   for (const type of ['footnote', 'endnote'] as const) {
     const own: NoteSeparator = separators?.[type] ?? {};

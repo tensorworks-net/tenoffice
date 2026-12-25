@@ -22,6 +22,7 @@ export interface WriteHtmlOptions extends WriteOptions {
   readonly plain?: boolean;                // what things are, but not how they look
   readonly fonts?: Fonts;                  // with them shapes, charts and old pictures are shown too: they have to be painted
   readonly picture?: (id: string, media: Media) => string; // the address of one that is kept elsewhere, and not in the page
+  readonly formulas?: 'mathml' | 'latex';  // elements that browsers show, which is usual, or what MathJax and its like want: <span class="math inline">\(x\)</span>
   readonly linked?: boolean;               // pictures that the document only has the address of are fetched by whoever shows the page
 }
 
@@ -30,6 +31,7 @@ export class Page {
   readonly document: WordDocument;
   readonly colors: ColorContext;
   readonly isPlain: boolean;
+  readonly isLatex: boolean;
   readonly inline: InlineWriter;
   readonly pictures: PictureWriter;
   readonly blocks: BlockWriter;
@@ -38,8 +40,8 @@ export class Page {
   readonly #notes: { readonly note: Note; readonly number: number }[] = [];
   readonly #counts = { footnote: 0, endnote: 0 };
 
-  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean, options: Pick<WriteHtmlOptions, 'picture' | 'linked'> = {}) {
-    [this.document, this.isPlain] = [document, isPlain];
+  constructor(document: WordDocument, text: RichText, around: Css, isPlain: boolean, options: Pick<WriteHtmlOptions, 'picture' | 'linked' | 'formulas'> = {}) {
+    [this.document, this.isPlain, this.isLatex] = [document, isPlain, options.formulas === 'latex'];
     this.colors = styleSheet(document).colors;
     this.language = document.defaults.character.language;
     this.inline = new InlineWriter(this);

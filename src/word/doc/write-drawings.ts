@@ -142,6 +142,7 @@ export class DrawingWriter implements DrawingsWriter {
     part.texts.push({ start: this.writer!.stories[part.boxes].length, of });
     this.#texts.set(of, part.texts.length);
     this.writer!.write(part.boxes, text);
+    this.writer!.guard(part.boxes);
   }
 
   // The text of a shape and which part of it, as one number.

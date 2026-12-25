@@ -16,7 +16,7 @@ import type { WriteOptions } from '../core/document/document.ts';
 import type { OpenOptions } from '../core/document/files.ts';
 import { DocumentError } from '../core/error.ts';
 import type { AnyDocument } from '../index.ts';
-import type { GridData } from '../sheets/grid.ts';
+import type { GridLists } from '../sheets/grid.ts';
 import type { Sheet, Workbook } from '../sheets/model.ts';
 
 export interface Office {
@@ -39,12 +39,12 @@ type Told = { readonly id: number; readonly warnings: readonly Parameters<NonNul
 interface Failure { readonly reason?: DocumentError['reason']; readonly message: string; readonly stack?: string }
 
 // A document is plain data but for the grids of sheets.
-type Sent = Exclude<AnyDocument, Workbook> | (Omit<Workbook, 'sheets'> & { readonly sheets: readonly (Omit<Sheet, 'grid'> & { readonly grid: GridData })[] });
-const packed = (document: AnyDocument): Sent => (document.kind === 'sheets' ? { ...document, sheets: document.sheets.map((sheet) => ({ ...sheet, grid: sheet.grid.toJSON() })) } : document);
+type Sent = Exclude<AnyDocument, Workbook> | (Omit<Workbook, 'sheets'> & { readonly sheets: readonly (Omit<Sheet, 'grid'> & { readonly grid: GridLists })[] });
+const packed = (document: AnyDocument): Sent => (document.kind === 'sheets' ? { ...document, sheets: document.sheets.map((sheet) => ({ ...sheet, grid: sheet.grid.lists })) } : document);
 async function unpacked(sent: Sent): Promise<AnyDocument> {
   if (sent.kind !== 'sheets') return sent;
-  const { gridOf } = await import('../sheets/grid.ts');
-  return { ...sent, sheets: sent.sheets.map((sheet) => ({ ...sheet, grid: gridOf(sheet.grid) })) };
+  const { gridFrom } = await import('../sheets/grid.ts');
+  return { ...sent, sheets: sent.sheets.map((sheet) => ({ ...sheet, grid: gridFrom(sheet.grid) })) };
 }
 
 // ---- in the worker ----

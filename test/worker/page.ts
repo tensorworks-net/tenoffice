@@ -31,7 +31,7 @@ async function measure(url: string): Promise<object> {
   const opened = await watched(() => office.read(data, { name })), document = opened.result, laid = document.kind === 'word' ? await layOut(document) : undefined;
   const saved = await watched(() => office.write(document));
   office.close();
-  const copied = clock(() => structuredClone(document.kind === 'sheets' ? document.sheets.map(({ grid }) => grid.toJSON()) : document)), changes = document.kind === 'word' ? clock(() => structuredClone(typed(document))) : undefined;
+  const copied = clock(() => structuredClone(document.kind === 'sheets' ? document.sheets.map(({ grid }) => grid.lists) : document)), changes = document.kind === 'word' ? clock(() => structuredClone(typed(document))) : undefined;
   await read(data, { name });
   const alone = await watched(() => read(data, { name })), aloneSaved = await watched(() => write(document as never));
   const times = ({ took, blocked }: { readonly took: number; readonly blocked: number }): readonly [number, number] => [took, blocked];

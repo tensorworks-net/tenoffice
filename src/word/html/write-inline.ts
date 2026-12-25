@@ -4,7 +4,9 @@ import { entryOf } from '../../core/entries.ts';
 import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
 import { safeLink } from '../../core/links.ts';
+import { toLatex } from '../../core/math/latex/index.ts';
 import { toMathML } from '../../core/math/mathml/index.ts';
+import { equationIn } from '../../core/math/omml.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
@@ -108,7 +110,7 @@ export class InlineWriter {
     switch (embed.type) {
       case 'drawing': return page.pictures.inline(embed as InlineDrawing);
       case 'footnote': case 'endnote': return [page.note(embed as Note)];
-      case 'math': return mathOf(embed as MathEmbed);
+      case 'math': return page.isLatex ? latexOf(embed as MathEmbed) : mathOf(embed as MathEmbed);
       case 'ruby': {
         const { base, text } = embed as Ruby, inner = ({ blocks }: RichText): XmlNode[] => blocks.flatMap((block) => (isParagraph(block) ? this.write(block.content.map(({ props, ...piece }) => ({ ...piece, props: unsized(props) })), paragraph, options) : []));
         return [html('ruby', null, inner(base), html('rp', null, '('), html('rt', null, inner(text)), html('rp', null, ')'))];
@@ -136,6 +138,12 @@ function mathOf({ omml, display }: MathEmbed): XmlNode[] {
   } catch {
     return [];
   }
+}
+
+// As Pandoc writes them, for scripts such as MathJax.
+function latexOf({ omml, display }: MathEmbed): XmlNode[] {
+  const latex = toLatex(equationIn({ omml })).trim();
+  return latex ? [html('span', { class: `math ${display ? 'display' : 'inline'}` }, display ? `\\[${latex}\\]` : `\\(${latex}\\)`)] : [];
 }
 
 // ---- elements around several pieces ----

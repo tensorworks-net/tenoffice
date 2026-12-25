@@ -36,6 +36,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] Arcs that only say where their points are, also those with numbers too large for two bytes
 - [x] Freeforms that give no size for their coordinates (LibreOffice, POI): as large as their points
 - [x] Presets that came with Office 2007 are written as freeforms
+- [x] Freeforms are written in the coordinates they were drawn in, if their points are whole in these: they are read as the same again
 - [~] Handles are read; written ones only come from the type of the shape
 - [~] Callouts (2.3.3): the line goes where the adjustments say. How it is to follow the text box is not read
 

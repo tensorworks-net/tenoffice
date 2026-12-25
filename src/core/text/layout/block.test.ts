@@ -121,6 +121,10 @@ describe('painting', () => {
       border: { style: 'single', width: 1, paint: solid([0, 0, 0, 1]) } })]);
     expect(scene.map(({ type }) => type)).toEqual(['path', 'text', 'path', 'path', 'path']);
   });
+  test('a border is outside of the room for the text, however thick', () => {
+    const [line] = of(paint([t('one', { border: { style: 'single', width: 4, paint: solid([0, 0, 0, 1]), space: 1 } })]), 'path');
+    expect(ends(line)![0]).toEqual(['M', 7, 17]); // the text begins at 10, 20
+  });
   test('emphasis marks, one for each letter', () => expect(of(paint([t('abc', { emphasis: 'dot' })]), 'path')).toHaveLength(3));
   test('effects are placed by what is seen: down to the line, or below it if a letter goes there', () => {
     const bottoms: number[] = [], shown = { ...style, effects: ({ y, height }: { y: number; height: number }) => { bottoms.push(y + height); return []; } };

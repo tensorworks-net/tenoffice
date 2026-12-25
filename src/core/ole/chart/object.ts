@@ -32,7 +32,7 @@ export function readChartObject(file: Uint8Array, around: Around = {}): SizedCha
   if (!stream) return undefined;
   const records = new Records(stream);
   if (!records.move() || !isBof(records.number)) return undefined;
-  const biff: Biff = records.reader().u16() < 0x600 ? 5 : 8, book = readBook(records, biff), { sheets } = book;
+  const biff: Biff = records.reader().u16() < 0x600 ? 5 : 8, book = readBook(records, biff, stream), { sheets } = book;
   // A graph is one more stream of records behind the first; a workbook says where each of its sheets begins.
   if (!sheets.length) return readChart(records, book, around);
   const order = [sheets[book.active], ...sheets.filter((sheet) => sheet?.isChart), ...sheets];
@@ -60,10 +60,12 @@ function chartIn(stream: Uint8Array, start: number): number | undefined {
 // ---- what holds for all of a workbook ----
 
 interface Book {
+  readonly stream: Uint8Array;
   readonly biff: Biff;
   readonly text: TextFormat;
   readonly fonts: readonly CharacterProps[];
   readonly codes: ReadonlyMap<number, string>;
+  readonly formats: readonly number[];                         // the number of its code for each look that cells may have
   readonly palette: readonly string[];
   readonly sheets: readonly { readonly start: number; readonly isChart: boolean; readonly name: string }[];
   readonly references: readonly (readonly [first: number, last: number])[]; // the sheets that formulas name by a number
@@ -84,15 +86,16 @@ const CODES: Readonly<Record<number, string>> = {
   21: 'h:mm:ss', 22: 'm/d/yyyy h:mm', 49: '@',
 };
 
-function readBook(records: Records, biff: Biff): Book {
+function readBook(records: Records, biff: Biff, stream: Uint8Array): Book {
   let text = biff === 8 ? UNICODE : inCodePage(1252), palette = INDEXED_COLORS, active = 0;
-  const fonts: CharacterProps[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code]));
+  const fonts: CharacterProps[] = [], formats: number[] = [], codes = new Map(Object.entries(CODES).map(([id, code]) => [Number(id), code]));
   const sheets: Book['sheets'][number][] = [], references: Book['references'][number][] = [], pictures: Uint8Array[] = [];
   let theme = THEME_OF_2007;
   const readers: Readonly<Record<number, (reader: Reader) => void>> = {
     [RECORD.CodePage]: (reader) => { if (biff < 8) text = inCodePage(reader.u16()); },
     [RECORD.Font]: (reader) => fonts.push(readFont(reader, text)),
     [RECORD.Format]: (reader) => codes.set(reader.u16(), biff === 8 ? text.long(reader) : text.short(reader)),
+    [RECORD.XF]: (reader) => formats.push(reader.skip(2).u16()),
     [RECORD.Palette]: (reader) => { palette = readPalette(reader, palette); },
     [RECORD.Window1]: (reader) => { active = reader.left >= 12 ? reader.skip(10).u16() : 0; },
     [RECORD.BoundSheet]: (reader) => {
@@ -108,7 +111,7 @@ function readBook(records: Records, biff: Biff): Book {
     if (records.type === RECORD.Theme) attempt(() => { theme = readThemeRecord(records.reader(RECORD.ContinueFrt12, 12)); });
     else attempt(() => readers[records.type]?.(records.reader()));
   }
-  return { biff, text, fonts, codes, palette, sheets, references, active, pictures, theme };
+  return { stream, biff, text, fonts, codes, formats, palette, sheets, references, active, pictures, theme };
 }
 
 function readPalette(reader: Reader, usual: readonly string[]): readonly string[] {
@@ -158,6 +161,7 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
     const rgb = palette[index] ?? window[index];
     return rgb === undefined ? undefined : { rgb };
   };
+  const places = new Map<string, Place>();
   const needs: ChartNeeds = {
     // There is no font with the number 4.
     font: (index) => {
@@ -167,7 +171,16 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
       return font && color ? { ...font, color } : font;
     },
     code: (id) => codeOf(codes, id), art: { pictures: new ArtPictures(group, undefined, undefined, media), scheme },
-    formula: (tokens, size) => readReference(tokens, size, book), sheet: (of, at) => sheet.data(of, at), window: outside,
+    formula: (tokens, size) => {
+      const place = readReference(tokens, size, book);
+      if (place) places.set(place.formula, place);
+      return place?.formula ?? '';
+    },
+    formatOf: (formula) => {
+      const place = places.get(formula), look = place && lookOfCell(book, place);
+      return look === undefined ? undefined : codeOf(codes, book.formats[look] ?? 0) ?? 'General';
+    },
+    sheet: (of, at) => sheet.data(of, at), window: outside,
   };
   records.move();                          // to the beginning of its own records
   const isNewer = savedByNewer(records), reader = new ChartReader({ biff, text }, { ...needs, isNewer }), drawn = new ArtRecords();
@@ -301,17 +314,38 @@ class Datasheet {
 const REF = 0x1a, AREA = 0x1b;             // tokens for a cell and a range of another sheet, in three classes each
 
 // Only plain references: what is computed has its values with the chart.
-function readReference(tokens: Reader, size: number, { biff, sheets, references }: Book): string {
-  if (biff !== 8 || size < 7) return '';
+interface Place { readonly formula: string; readonly sheet: number; readonly row: number; readonly column: number } // of its first cell
+
+function readReference(tokens: Reader, size: number, { biff, sheets, references }: Book): Place | undefined {
+  if (biff !== 8 || size < 7) return undefined;
   const type = tokens.u8() & 0x1f, [first, last] = references[tokens.u16()] ?? [], from = sheets[first ?? -1]?.name;
   const to = sheets[last ?? -1]?.name;
-  if (from === undefined || to === undefined || (type !== REF && type !== AREA) || size !== (type === REF ? 7 : 11)) return '';
+  if (from === undefined || to === undefined || (type !== REF && type !== AREA) || size !== (type === REF ? 7 : 11)) return undefined;
   const rows = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])];
-  const columns = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])];
+  const columns = [tokens.u16(), ...(type === AREA ? [tokens.u16()] : [])].map((column) => column & 0xff);
   const name = first === last ? from : `${from}:${to}`;
   const quoted = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !/^[A-Z]{1,3}\d+$/i.test(name) ? name
     : `'${name.replaceAll("'", "''")}'`;
-  return `${quoted}!${rows.map((row, i) => `$${letters(columns[i]! & 0xff)}$${row + 1}`).join(':')}`;
+  return {
+    formula: `${quoted}!${rows.map((row, i) => `$${letters(columns[i]!)}$${row + 1}`).join(':')}`, sheet: first!, row: rows[0]!, column: columns[0]!,
+  };
 }
 const letters = (column: number): string =>
   (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
+
+const CELLS: ReadonlySet<number> = new Set([RECORD.Number, RECORD.RK, RECORD.Formula, RECORD.LabelSst, RECORD.Label, RECORD.BoolErr, RECORD.Blank]);
+
+// The number of the look that a cell has.
+function lookOfCell({ stream, sheets }: Book, { sheet, row, column }: Place): number | undefined {
+  const records = new Records(stream, sheets[sheet]!.start), { view } = records;
+  for (let depth = 0; records.move();) {
+    const { type, number, at, end } = records, isMany = type === RECORD.MulRk || type === RECORD.MulBlank;
+    if (isBof(number)) depth++;
+    else if (type === RECORD.EOF && --depth <= 0) return undefined;
+    else if (depth === 1 && (isMany || CELLS.has(type)) && end - at >= 6 && view.getUint16(at, true) === row) {
+      const by = column - view.getUint16(at + 2, true), place = at + 4 + by * (type === RECORD.MulRk ? 6 : 2);
+      if (isMany ? by >= 0 && place + 2 <= end - 2 : by === 0) return view.getUint16(place, true);
+    }
+  }
+  return undefined;
+}
