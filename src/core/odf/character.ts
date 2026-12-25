@@ -101,11 +101,13 @@ const UNDERLINES: Readonly<Record<UnderlineStyle, LineLook>> = {
   dashDotHeavy: ['dot-dash', undefined, 'bold'], dotDotDash: ['dot-dot-dash'], dashDotDotHeavy: ['dot-dot-dash', undefined, 'bold'], wave: ['wave'], wavyHeavy: ['wave', undefined, 'bold'],
   wavyDouble: ['wave', 'double'],
 };
-const underlineOf = (line: string, type: string | undefined, width: string | undefined): UnderlineStyle => {
-  if (line === 'none') return 'none';
+// Undefined where the file has a line that there is not, which goes for no line said.
+const underlineOf = (line: string | undefined, type: string | undefined, width: string | undefined): UnderlineStyle | undefined => {
+  if (line === 'none' || type === 'none') return 'none';
+  if (line === undefined) return type === 'double' ? 'double' : undefined;
   const wanted = line === 'small-wave' ? 'wave' : line, heavy = width === 'bold' || width === 'thick' ? 'bold' : undefined, double = type === 'double' ? 'double' : undefined;
   const entries = Object.entries(UNDERLINES) as [UnderlineStyle, LineLook][];
-  return (entries.find(([, look]) => look[0] === wanted && look[1] === double && (double || look[2] === heavy)) ?? entries.find(([, look]) => look[0] === wanted))?.[0] ?? 'single';
+  return (entries.find(([, look]) => look[0] === wanted && look[1] === double && (double || look[2] === heavy)) ?? entries.find(([, look]) => look[0] === wanted))?.[0];
 };
 
 const underline: TextCodec = {
@@ -113,8 +115,8 @@ const underline: TextCodec = {
   read(attributes, props) {
     const { 'style:text-underline-style': line, 'style:text-underline-type': type, 'style:text-underline-width': width, 'style:text-underline-mode': mode } = attributes;
     const color = attributes['style:text-underline-color'];
-    if (line === undefined && type === undefined) return;
-    const found = type === 'none' ? 'none' : underlineOf(line ?? 'solid', type, width);
+    const found = underlineOf(line, type, width);
+    if (!found) return;
     props.underline = found === 'single' && mode === 'skip-white-space' ? 'words' : found;
     const own = readColor(color);
     if (own && found !== 'none') props.underlineColor = own;
@@ -132,12 +134,14 @@ const underline: TextCodec = {
 };
 const readColor = (text: string | undefined): Color | undefined => (text === 'font-color' ? undefined : color(text));
 
+const LINES: ReadonlySet<string> = new Set(['solid', 'dotted', 'dash', 'long-dash', 'dot-dash', 'dot-dot-dash', 'wave']);
+
 const strike: TextCodec = {
   names: ['style:text-line-through-style', 'style:text-line-through-type', 'style:text-line-through-width', 'style:text-line-through-color'],
   read(attributes, props) {
     const line = attributes['style:text-line-through-style'], type = attributes['style:text-line-through-type'];
-    if (line === undefined && type === undefined) return;
-    props.strike = line === 'none' || type === 'none' ? 'none' : type === 'double' ? 'double' : 'single';
+    if (line === 'none' || type === 'none') props.strike = 'none';
+    else if (type === 'double' || LINES.has(line ?? '')) props.strike = type === 'double' ? 'double' : 'single';
   },
   write({ strike }, out) {
     if (strike === undefined) return;

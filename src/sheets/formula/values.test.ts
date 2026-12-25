@@ -36,6 +36,7 @@ test('days count from 1900, with the day that never was, or from 1904', () => {
 test('a formula filled down has one key', () => {
   expect(relativeKey('SUM(A1:$B$2)*C3', 4, 5)).toBe(relativeKey('SUM(A2:$B$2)*C4', 5, 5));
   expect(relativeKey('SUM(A1:$B$2)*C3', 4, 5)).not.toBe(relativeKey('SUM(A1:$B$2)*C3', 5, 5));
+  expect(relativeKey('XFD:XFD', 0, 9)).not.toBe(relativeKey('XFE:XFE', 0, 10)); // that is a name
   expect(relativeKey('"A1"&B:B', 0, 0)).toBe(relativeKey('"A1"&B:B', 9, 0));
   expect(relativeKey('A1(2)+Sheet1!B2+LOG10(3)', 0, 0)).toBe(relativeKey('A1(2)+Sheet1!B3+LOG10(3)', 1, 0));
 });

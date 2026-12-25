@@ -15,7 +15,7 @@ const hasDecimalComma = (locale: string | undefined): boolean => locale !== unde
 // Where numbers have a decimal comma, a semicolon stands between arguments, and a backslash between the columns of an array.
 const LOCAL = /"(?:[^"]|"")*"|'(?:[^']|'')*'|\[[^[\]]*(?:\[[^[\]]*\][^[\]]*)*\]|[{};,\\]/g;
 
-export function fromLocal(formula: string, locale: string | undefined): string {
+function fromLocal(formula: string, locale: string | undefined): string {
   if (!hasDecimalComma(locale)) return formula;
   let depth = 0;
   return formula.replace(LOCAL, (part) => {

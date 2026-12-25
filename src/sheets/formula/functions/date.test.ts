@@ -4,7 +4,7 @@ import { type Cases, results } from '../testing.ts';
 const check = async (cases: Cases, cells?: Parameters<typeof results>[1]) => expect(await results(cases, cells)).toEqual(cases);
 
 test('days', () => check({
-  'DATE(2024,2,30)': 45352, 'DATE(108,1,2)': 39449, 'DATE(2008,-3,2)': 39327, 'DATE(1900,2,29)': 60, 'DATE(10000,1,1)': '#NUM!', 'YEAR(60)': 1900, 'MONTH(60)': 2, 'DAY(60)': 29, 'DAY(0)': 0, 'MONTH(0)': 1, 'YEAR(-1)': '#NUM!',
+  'DATE(2024,2,30)': 45352, 'DATE(108,1,2)': 39449, 'DATE(2008,-3,2)': 39327, 'DATE(1900,2,29)': 60, 'DATE(10000,1,1)': '#NUM!', 'YEAR(60)': 1900, 'MONTH(60)': 2, 'DAY(60)': 29, 'YEAR(2958465.9)': 9999, 'YEAR(2958466)': '#NUM!', 'DAY(0)': 0, 'MONTH(0)': 1, 'YEAR(-1)': '#NUM!',
   'WEEKDAY(39492)': 5, 'WEEKDAY(39492,2)': 4, 'WEEKDAY(39492,3)': 3, 'WEEKDAY(39492,17)': 5, 'WEEKDAY(39492,9)': '#NUM!', 'WEEKNUM(40977)': 10, 'WEEKNUM(40977,2)': 11, 'ISOWEEKNUM(40977)': 10, 'WEEKNUM(DATE(2021,1,1),21)': 53,
   'DATEVALUE("22-AUG-2011")': 40777, 'DATEVALUE("2011/02/23")': 40597, 'DATEVALUE("x")': '#VALUE!', 'EASTERSUNDAY(2024)': 45382,
 }));

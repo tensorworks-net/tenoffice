@@ -50,8 +50,24 @@ test('shapes keep what older versions cannot say', () => {
   });
 });
 
+test('a shape that the old records can describe has no DrawingML beside it', () => {
+  const plain = box('2', {
+    fill: { type: 'solid', color: { theme: 'accent1' } }, line: { fill: { type: 'solid', color: { rgb: '336699' } }, width: 2, dash: 'dash' }, geometry: { preset: 'roundRect', adjust: { adj: 25000 } },
+    text: richText([paragraph([{ text: 'plain', props: { size: 20, bold: true, font: { latin: 'Arial' }, color: { theme: 'tx1' } } }], { align: 'center', indentStart: 36 })]), body: { anchor: 'center' },
+  });
+  const twins = (shape: Shape): boolean[] => {
+    const [slide] = openFile(write(withSlide({ shapes: [shape] })), {}).all(T.Slide);
+    return readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!).shapes.map(({ props }) => props.metroBlob !== undefined);
+  };
+  expect(twins(plain)).toEqual([false]);
+  expect(shapes(plain)).toMatchObject([{ fill: plain.fill, line: plain.line, geometry: plain.geometry, text: { blocks: [{ props: { align: 'center', indentStart: 36 }, content: [{ text: 'plain', props: { size: 20, bold: true } }] }] } }]);
+  for (const more of [{ effects: { glow: { radius: 5, color: { rgb: 'FF0000' } } } }, { title: 'a title' }, { frame: { ...frame, x: 72.01 } }, { text: richText([paragraph([{ text: 'a', props: { strike: 'single' } }])]) }, { body: { columns: 2 } }] as const) {
+    expect(twins({ ...plain, ...more })).toEqual([true]);
+  }
+});
+
 test('the text is only in the old records: in the DrawingML beside them it is blotted out', () => {
-  const [slide] = openFile(write(withSlide({ shapes: [box('2', { text: richText('Top secret'), body: {} })] })), {}).all(T.Slide);
+  const [slide] = openFile(write(withSlide({ shapes: [box('2', { text: richText('Top secret'), body: { columns: 2 } })] })), {}).all(T.Slide);
   const { shapes } = readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!), seen = [...readZip(shapes[0]!.props.metroBlob!).values()].map((entry) => new TextDecoder().decode(entry.read()));
   expect(seen.some((xml) => xml.includes('___ ______'))).toBe(true);
   expect(seen.some((xml) => xml.includes('secret'))).toBe(false);

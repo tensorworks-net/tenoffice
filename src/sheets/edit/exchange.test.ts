@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { createWorkbook } from '../create.ts';
 import { copy } from './clip.ts';
-import { clipHtml, clipText, pasteHtml, pasteText } from './exchange.ts';
+import { clipHtml, pasteHtml } from './clipboard/index.ts';
+import { clipText, pasteText } from './exchange.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
 
 const book = {

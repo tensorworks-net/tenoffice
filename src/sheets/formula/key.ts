@@ -2,6 +2,8 @@
 // formula is what those have in common: relative places are written as how far away they are. Every formula of a workbook
 // comes through here, so this looks at characters instead of making tokens.
 
+import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
+
 const code = (character: string): number => character.charCodeAt(0);
 const [DOLLAR, COLON, QUOTE, APOSTROPHE, OPEN] = [code('$'), code(':'), code('"'), code("'"), code('[')];
 const isDigit = (c: number): boolean => c >= 48 && c <= 57;
@@ -18,7 +20,7 @@ function readLine(formula: string, at: number, letters: boolean, base: number): 
   const fixed = formula.charCodeAt(at) === DOLLAR, start = fixed ? at + 1 : at;
   let end = start, index = 0;
   for (let c = formula.charCodeAt(end); letters ? isLetter(c) : isDigit(c); c = formula.charCodeAt(++end)) index = letters ? index * 26 + (c & 31) : index * 10 + c - 48;
-  if (end === start || end - start > (letters ? 3 : 7)) return NO_LINE;
+  if (index < 1 || index > (letters ? MAX_COLUMNS : MAX_ROWS)) return NO_LINE;
   return { end, text: fixed ? `$${index}` : String(index - 1 - base) };
 }
 

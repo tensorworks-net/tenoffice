@@ -14,7 +14,7 @@ export interface Env {
   readonly fonts: Fonts;
   readonly face: Face;                     // for the signs and letters of mathematics
   readonly base: TextStyle;                // of the equation as a whole
-  readonly styleOf: (look: CharacterProps) => TextStyle;
+  readonly styleOf: (look: CharacterProps) => TextStyle | undefined; // undefined: such parts are not shown
   readonly display: boolean;               // the equation has a line of its own
   readonly settings: MathSettings;
   readonly placeholders: boolean;          // empty parts are shown as squares
@@ -62,11 +62,17 @@ export interface Looked {
 function looked(props: CharacterProps | undefined, tracked: CharacterProps | undefined, setting: Setting): Looked {
   const { env } = setting;
   if (!props && !tracked) return { look: env.base, setting };
-  const look = env.styleOf({ ...props, ...tracked });
+  const look = env.styleOf({ ...props, ...tracked }) ?? env.base;
   return { look, setting: props?.size === undefined || look.size === setting.size ? setting : { ...setting, size: look.size } };
 }
 export const lookOf = (run: MathRun, setting: Setting): Looked => looked(readLook(run.look), trackedLook(run), setting);
 export const controlLook = (structure: Structure, setting: Setting): Looked => looked(readLook(structure.control), trackedLook(structure), setting);
+
+// Whether a part is not to be seen: hidden text, and what was deleted if the document is shown as it will be without it.
+export function isHidden(node: MathRun | Structure, { env }: Setting): boolean {
+  const own = readLook(node.type === 'run' ? node.look : node.control), tracked = trackedLook(node);
+  return own?.hidden === true || ((own ?? tracked) !== undefined && env.styleOf({ ...own, ...tracked }) === undefined);
+}
 
 // The font for a run: words have their own, letters of mathematics one that is made for it, if the document names such a one.
 export function runFace(run: MathNode & { type: 'run' }, { look, setting: { env } }: Looked): Face {

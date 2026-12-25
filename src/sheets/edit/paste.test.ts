@@ -69,10 +69,11 @@ describe('pasting', () => {
     expect(into.merges).toEqual(['D1:E2']);
     expect(Object.keys(cellsOf(into))).toEqual(['A1', 'B1', 'D1', 'A2']);
   });
-  test('nothing over the end of the sheet or into a part of an array formula', () => {
+  test('nothing over the end of the sheet, over itself or into a part of an array formula', () => {
     const array = workbook([sheet('S', { A1: 1, A2: 2, C1: { formula: 'A1:A2', array: 'C1:C2' } })]);
     expect(paste(book, at('XFD1'), copy(book, at('A1:B1'))!).ops).toEqual([]);
     expect(paste(array, at('C1'), copy(array, at('A1'))!).ops).toEqual([]);
+    expect(paste(book, at('F1 G1'), copy(book, at('A1:B1'))!).ops).toEqual([]);
     expect(cellsOf(copied(array, at('C1:C2'), at('E1')))).toMatchObject({ E1: { formula: 'C1:C2', array: 'E1:E2' } });
     expect(cellsOf(copied(array, at('C2'), at('E1')))).toMatchObject({ E1: 2 });
   });

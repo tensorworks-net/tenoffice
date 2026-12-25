@@ -45,7 +45,7 @@ function insertAt(workbook: Workbook, index: number, axis: Axis, at: number, cou
 
 const NO_ROWS = { top: -1, bottom: -2 };
 
-export const structural = (workbook: Workbook, index: number, edit: SheetEdit & GridEdit): Op[] =>
+const structural = (workbook: Workbook, index: number, edit: SheetEdit & GridEdit): Op[] =>
   [{ path: ['sheets', index, 'grid'], edit }, ...shiftReferences(workbook, workbook.sheets[index]!.id, edit)];
 
 // New rows and columns get the size, the formats and the conditions of the one before them.
@@ -220,7 +220,7 @@ function deletedCells(workbook: Workbook, index: number, range: CellRange, axis:
 }
 
 // The cells of a range so many rows and columns further. What was in their way is gone.
-export function movedBand(index: number, sheet: Sheet, from: CellRange, rows: number, columns: number): Op[] {
+function movedBand(index: number, sheet: Sheet, from: CellRange, rows: number, columns: number): Op[] {
   const changes = new Map<number, CellChange>(), key = (row: number, column: number): number => row * MAX_COLUMNS + column;
   const found: (readonly [number, number, Cell])[] = [...sheet.grid.cells(from)];
   for (const [row, column] of found) changes.set(key(row, column), [row, column, null]);

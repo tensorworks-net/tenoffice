@@ -7,8 +7,9 @@
 import { get, type EditOp, type Op } from '../../core/document/op.ts';
 import { propertyId, type CellChange, type ChangeOp, type ObjectId } from '../../core/edit/change.ts';
 import type { Elements, Piece, Step } from '../../core/edit/elements.ts';
-import { addEntry, inForce, type Applied, type CellsOp, type Entry, type Grids, type Host } from '../../core/edit/replica.ts';
+import type { Grids, Host } from '../../core/edit/replica.ts';
 import { BASE, type Id, type Run } from '../../core/edit/sequence.ts';
+import { addEntry, inForce, START, type Applied, type CellsOp, type Entry } from '../../core/edit/state.ts';
 import { equal } from '../../core/equal.ts';
 import { patch } from '../../core/text/delta.ts';
 import { isEmpty } from '../../core/text/text.ts';
@@ -21,7 +22,6 @@ type What = 'rows' | 'columns';
 type Key = number | string;                // of a row or column: its index in the beginning, or 'client.counter'
 
 const LIMITS = { rows: MAX_ROWS, columns: MAX_COLUMNS };
-const START: Id = [BASE, 0];
 const NONE = Object.freeze({});
 
 const keyOf = ([client, counter]: Id): Key => (client === BASE ? counter : `${client}.${counter}`);

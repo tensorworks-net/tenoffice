@@ -66,9 +66,10 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [x] With tracking on, what is deleted stays and is marked, what is new is signed; one's own new text is just deleted
 - [x] Formatting of text, paragraphs, tables, rows, cells and sections remembers what it was
 - [x] Rows and columns that come, go and move; moved text as Word has it can be accepted and rejected
-- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph. A bookmark whose text is deleted is left with nothing in it when that is accepted
+- [~] Not recorded, as in Word: merging and splitting cells, text into a table and back, styles, lists, headers, comments, bookmarks. Not recorded though Word does: a section break put before a paragraph. A bookmark whose text is deleted is left with nothing in it when that is accepted, and so is a content control around paragraphs
 - [-] What one moves is not marked as moved, but as deleted and new: Word does so too when it is not dragged
 - [x] Accept and reject one, those selected, those of one author, all; next and previous
+- [ ] Quick with thousands of deleted paragraph ends: they are settled one by one, which takes some seconds for 3,500 (text, rows and formatting go all at once)
 
 ## Clipboard
 

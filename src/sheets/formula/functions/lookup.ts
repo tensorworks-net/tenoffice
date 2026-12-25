@@ -11,17 +11,18 @@ import { compareAll, findDescending, findExact, findNearest, findSorted, type Li
 import { regex } from './regex.ts';
 
 const look: Param<Table> = { takes: 'range', convert: tableOf };
-// One value is no table.
-const wide: Param<Table> = { ...look, convert: (result, at) => (result instanceof Reference || result instanceof Matrix || isError(result) ? tableOf(result, at) : VALUE) };
+// Text is no table, though a number is.
+const wide: Param<Table> = { ...look, convert: (result, at) => (typeof result === 'string' ? VALUE : tableOf(result, at)) };
 
 function inTable(at: At, value: Value, table: Table, wanted: Value, isSorted: Value, down: boolean): Value {
   if (isError(value)) return value;
   const sorted = toLogical(isSorted), index = toNumber(wanted, at.book.date1904);
   if (isError(sorted)) return sorted;
+  if (isError(wanted)) return wanted;
   const line = lineOf(table, down);
   const place = sorted ? findSorted(line, value) : findExact(line, value, at);
   if (place < 0) return NA;
-  if (isError(index)) return REF;          // whatever is wrong with it
+  if (isError(index)) return REF;          // it is not a number
   if (index < 1) return VALUE;
   if (index >= (down ? table.columns : table.rows) + 1) return REF;
   return down ? table.at(place, Math.trunc(index) - 1) : table.at(Math.trunc(index) - 1, place);
@@ -113,6 +114,9 @@ function indirect(at: At, source: string, a1 = true): Result {
   return result instanceof Reference ? result : REF;
 }
 
+// Of OFFSET: less than one row or column is one.
+const sizeOf = (size: number | undefined): number | undefined => (size === undefined ? undefined : size > 0 && size < 1 ? 1 : Math.trunc(size));
+
 export const functions: Functions = {
   VLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, column, sorted = true) => inTable(at, value, table, column, sorted, true)),
   HLOOKUP: fnAt([any, wide, any, optional(any)], (at, value, table, row, sorted = true) => inTable(at, value, table, row, sorted, false)),
@@ -169,10 +173,10 @@ export const functions: Functions = {
       : `R${fixedRow ? row : `[${row}]`}C${fixedColumn ? column : `[${column}]`}`;
     return sheet === undefined ? cell : (/[^\p{L}\p{N}_.]/u.test(sheet) ? prefixName({ sheet }) : `${sheet}!`) + cell;
   }),
-  OFFSET: fnAt([place(reference), integer, integer, omittable(integer), omittable(integer)], (_, where, down, across, height, width) => {
+  OFFSET: fnAt([place(reference), integer, integer, omittable(number), omittable(number)], (_, where, down, across, height, width) => {
     const [area] = where.areas;
     if (!area || where.areas.length > 1) return VALUE;
-    const rows = height ?? area.bottom - area.top + 1, columns = width ?? area.right - area.left + 1;
+    const rows = sizeOf(height) ?? area.bottom - area.top + 1, columns = sizeOf(width) ?? area.right - area.left + 1;
     if (!rows || !columns) return REF;
     // A negative size goes up or to the left.
     const top = area.top + down + (rows < 0 ? rows + 1 : 0), left = area.left + across + (columns < 0 ? columns + 1 : 0);

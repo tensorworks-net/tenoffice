@@ -28,7 +28,8 @@ export interface Box {
   algorithm: string;
   parameters: Readonly<Record<string, string>>;
   shape?: XmlElement;
-  texts: readonly Point[];
+  texts: readonly Point[];                 // the points whose texts it shows
+  isAboutFirst?: boolean;                  // the first of those is what it is about, and the others are below that
   // How much smaller the boxes in it had to become.
   scaleX: number;
   scaleY: number;
@@ -104,7 +105,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
           box.parameters = Object.fromEntries([...elements(element, 'dgm:param')].map((one) => [one.attributes['type'] ?? '', one.attributes['val'] ?? '']));
           break;
         case 'dgm:shape': box.shape = element; break;
-        case 'dgm:presOf': box.texts = select(point, attributes); break;
+        case 'dgm:presOf': box.texts = select(point, attributes); box.isAboutFirst = /self$/i.test(attributes['axis']?.trim() ?? ''); break;
         case 'dgm:constrLst': for (const one of elements(element, 'dgm:constr')) box.constraints.push(constraint(one.attributes)); break;
         case 'dgm:ruleLst': for (const one of elements(element, 'dgm:rule')) box.rules.push(one.attributes); break;
         case 'dgm:choose': {

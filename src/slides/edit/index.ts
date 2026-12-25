@@ -4,6 +4,15 @@
 // are in core/text/edit. Run what any of them gives through `settled`: it adds what has to follow, such as text that is
 // fitted anew, given `fitting(environment)` of slides/layout, and animations that go with their shapes. HTML and pictures
 // for other programs are in slides/edit/clipboard.
+import { applyAll } from '../../core/document/op.ts';
+import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
+import type { Presentation } from '../model.ts';
+import { repair } from './check.ts';
+
+// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone.
+export const editPresentation = <S = unknown>(presentation: Presentation, options?: EditorOptions<Presentation>): Editor<Presentation, S> =>
+  new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), options);
+
 export {
   addAnimation, animationsOf, lengthOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation, type Trigger,
 } from './animations.ts';

@@ -70,8 +70,8 @@ export function lookAt(row: Row, offset: number): Partial<MathRun> {
   }
   if (!before || before.type === 'kept') return {};
   if (before.type === 'run') {
-    const { style, script, normal, look, within } = before;
-    return { ...(style && { style }), ...(script && { script }), ...(normal && { normal }), ...(look && { look }), ...(within && inside && { within }) };
+    const { style, script, normal, look, within, inside: changes } = before;
+    return { ...(style && { style }), ...(script && { script }), ...(normal && { normal }), ...(look && { look }), ...(within && inside && { within }), ...(changes && inside && { inside: changes }) };
   }
   const look: XmlElement | undefined = child(before.control, 'w:rPr', 'a:rPr');
   return look ? { look } : {};

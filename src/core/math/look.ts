@@ -75,8 +75,10 @@ const known = new WeakMap<XmlElement, CharacterProps>();
 export function readLook(element: XmlElement | undefined): CharacterProps | undefined {
   if (!element) return undefined;
   if (element.name === 'm:ctrlPr') {
-    const inner = child(element, 'w:rPr', 'a:rPr');
-    return inner ? readLook(inner) : readTracked(elements(element));
+    const inner = child(element, 'w:rPr', 'a:rPr'), tracked = readTracked(elements(element));
+    if (inner || !tracked) return readLook(inner);
+    const [around] = elements(element);
+    return { ...readLook(child(around, 'w:rPr', 'a:rPr')), ...readLook({ ...around!, name: 'm:ctrlPr' }), ...tracked }; // one change may be in another
   }
   let look = known.get(element);
   if (!look) {
@@ -101,4 +103,5 @@ function readTracked(around: Iterable<XmlElement>): CharacterProps | undefined {
 }
 
 // What someone inserted or deleted, told from the elements around it.
-export const trackedLook = ({ within }: MathNode): CharacterProps | undefined => within && readTracked(within);
+export const trackedLook = ({ within, inside }: MathNode): CharacterProps | undefined =>
+  (within || inside ? readTracked([...within ?? [], ...inside ?? []]) : undefined);

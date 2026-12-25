@@ -1,6 +1,6 @@
 // The objects a PDF file is made of, and how they are written (ISO 32000-1, chapter 7). Objects that are not streams
 // are packed together in compressed ones, and the table of where everything is is one too, as since PDF 1.5.
-import { join } from '../../image/png.ts';
+import { concat } from '../../package/bytes.ts';
 import { zlib } from '../../package/deflate.ts';
 
 // Numbers, booleans, arrays and objects (dictionaries) stand for themselves, strings for text.
@@ -127,6 +127,6 @@ export class PdfFile {
     }
     this.stream({ Type: name('XRef'), W: [1, 4, 2], Size: this.#count + 1, ...trailer }, rows, table);
     this.#append(bytes(`startxref\n${start}\n%%EOF\n`));
-    return join(this.#parts);
+    return concat(this.#parts);
   }
 }

@@ -1,0 +1,106 @@
+// Edits the workbooks of the corpus at random: `./dev node test/sheets-editing.corpus.ts [part of a path] [--formats xlsx,xls]
+// [--every 10] [--steps 20] [--seed 1] [--cells 20000] [--write]`. After each command the workbook has to be right, but for
+// what was wrong in the file, the same as in a shared one, and as before when it is undone. With --write the workbook also
+// goes through a file, and has to say the same. Says what went wrong, how often, and an example, and what took long.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { applyAll } from '../src/core/document/op.ts';
+import { DocumentError } from '../src/core/error.ts';
+import { equal } from '../src/core/equal.ts';
+import { anyCommand, isLarge, mistakes, problems, random } from '../src/sheets/edit/trying.ts';
+import type { Workbook } from '../src/sheets/model.ts';
+import { cellName } from '../src/sheets/refs.ts';
+import { xls } from '../src/sheets/xls/index.ts';
+import { xlsx } from '../src/sheets/xlsx/index.ts';
+import { LAB } from '../tools/corpus/source.ts';
+import { corpus } from '../tools/documents.ts';
+
+const { values, positionals: [wanted = ''] } = parseArgs({
+  allowPositionals: true,
+  options: {
+    formats: { type: 'string', default: 'xlsx' }, every: { type: 'string', default: '1' }, steps: { type: 'string', default: '20' },
+    seed: { type: 'string', default: '1' }, cells: { type: 'string', default: '20000' }, write: { type: 'boolean' },
+  },
+});
+const documents = (await corpus())
+  .filter(({ format, path, copies = [] }) => values.formats.split(',').includes(format) && [path, ...copies].some((name) => name.includes(wanted)))
+  .filter((_, i) => i % Number(values.every) === 0);
+
+const counts = { files: 0, refused: 0, large: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
+const found = new Map<string, { count: number; example: string }>(), slowest: { label: string; time: number; path: string }[] = [];
+const note = (problem: string, example: string): void => {
+  const known = found.get(problem);
+  if (known) known.count++;
+  else found.set(problem, { count: 1, example });
+};
+// Without the places and names, and which sheet it is in.
+const general = (problem: string): string => problem.replace(/\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?|\d+|"[^"]*"/g, '#').replace(/^.*?: /, '').slice(0, 100);
+
+// Values and formulas that a file did not keep.
+function* lost(before: Workbook, after: Workbook): Generator<string> {
+  for (const [i, { name, grid }] of before.sheets.entries()) {
+    const now = after.sheets[i]?.grid;
+    if (!now) yield `${name}: there is no such sheet`;
+    else for (const [row, column, { value, formula }] of grid.cells()) {
+      const cell = now.cell(row, column);
+      if (formula !== cell?.formula || (formula === undefined && !equal(value, cell?.value))) {
+        yield `${name}: ${cellName(row, column)} was ${JSON.stringify(formula ?? value)?.slice(0, 60)}, is ${JSON.stringify(cell?.formula ?? cell?.value)?.slice(0, 60)}`;
+        break;
+      }
+    }
+  }
+}
+
+let isStopped = false;
+process.once('SIGTERM', () => { isStopped = true; });
+for (const { path, format, sha256, password } of documents) {
+  await setImmediate();                    // lets a signal in
+  if (isStopped) break;
+  counts.files++;
+  let book: Workbook;
+  try {
+    book = await (format.startsWith('xls') && format !== 'xls' ? xlsx : xls).read!(readFileSync(join(LAB, 'corpus', path)), password === undefined ? {} : { password });
+  } catch (error) {
+    if (!(error instanceof DocumentError)) throw error;
+    counts.refused++;
+    continue;
+  }
+  if (book.sheets.reduce((sum, { grid }) => sum + [...grid.cells()].length, 0) > Number(values.cells)) {
+    counts.large++;
+    continue;
+  }
+  const dice = random(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16)), known = new Set([...problems(book)].map(general));
+  const done: string[] = [];
+  for (let step = 0; step < Number(values.steps); step++) {
+    try {
+      const { label, result, time } = anyCommand(book, dice);
+      if (!result.ops.length) continue;
+      counts.commands++;
+      done.push(label);
+      if (time > 300) slowest.push({ label, time, path });
+      const kind = label.split(' ')[0]!, next = applyAll(book, result.ops);
+      const wrong = [...isLarge(book) ? problems(next) : mistakes(book, result)].filter((problem) => !known.has(general(problem)));
+      for (const problem of new Set(wrong.map(general))) note(`${kind}: ${problem}`, `${path}, ${done.slice(-3).join(', then ')}: ${wrong[0]}`);
+      if (wrong.length) counts.wrong++;
+      if (wrong.length || isLarge(next) !== isLarge(book)) continue;
+      book = next;
+    } catch (error) {
+      counts.crashes++;
+      note(`${String(error).split(' ')[1]} ${String(((error as Error).cause as Error | undefined)?.stack ?? (error as Error).stack).split('\n').slice(0, 4).join(' ')}`, `${path}, ${done.slice(-2).join(', then ')}: ${String(error)}`);
+    }
+  }
+  if (!values.write) continue;
+  try {
+    const [first] = lost(book, await xlsx.read!(await xlsx.write!(book)));
+    if (first) { counts.notWritten++; note(`written: ${general(first)}`, `${path}, ${done.slice(-6).join(', then ')}: ${first}`); }
+  } catch (error) {
+    counts.crashes++;
+    note(`written: ${String((error as Error).stack).split('\n').slice(0, 4).join(' ')}`, `${path}, ${done.slice(-6).join(', then ')}`);
+  }
+}
+
+console.log(counts);
+for (const [problem, { count, example }] of [...found].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example.slice(0, 500)}`);
+for (const { label, time, path } of slowest.sort((a, b) => b.time - a.time).slice(0, 10)) console.log(`${Math.round(time)} ms ${label} ${path}`);

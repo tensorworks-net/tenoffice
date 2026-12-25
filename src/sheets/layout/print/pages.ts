@@ -29,8 +29,14 @@ interface Plan {
 
 const isPrinted = ({ state = 'visible', type = 'worksheet' }: Sheet): boolean => state === 'visible' && (type === 'worksheet' || type === 'chartsheet');
 
+// If all sheets say that they are not to be printed, that is no choice among them, and all are.
+function printedByItself({ sheets }: Workbook): readonly number[] {
+  const all = sheets.map((_, i) => i), chosen = all.filter((i) => !sheets[i]!.page?.skip);
+  return chosen.length ? chosen : all;
+}
+
 // All sheets, or those with these numbers. What is asked for by number is printed even if its page says not to.
-export function* pages(workbook: Workbook, environment: SheetEnvironment, sheets: readonly number[] = workbook.sheets.flatMap(({ page }, i) => (page?.skip ? [] : [i]))): Generator<Page> {
+export function* pages(workbook: Workbook, environment: SheetEnvironment, sheets: readonly number[] = printedByItself(workbook)): Generator<Page> {
   const printed = sheets.filter((i) => workbook.sheets[i] && isPrinted(workbook.sheets[i])), plans = new Map<number, readonly Plan[]>();
   const plansOf = (index: number): readonly Plan[] => {
     let known = plans.get(index);

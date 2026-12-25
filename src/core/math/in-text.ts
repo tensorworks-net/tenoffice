@@ -16,7 +16,7 @@ export interface EquationsAround {
   readonly fonts: Fonts;
   readonly width?: number;                 // of the column between the indents. Absent: not known, and nothing is placed in it
   readonly settings?: string;              // the document's m:mathPr
-  readonly styleOf?: (look: CharacterProps) => TextStyle; // for parts that have a look of their own
+  readonly styleOf?: (look: CharacterProps) => TextStyle | undefined; // for parts that have a look of their own. Undefined: not shown
 }
 export interface EquationsSet {
   readonly inlines: readonly LayoutInline[]; // as many as there were

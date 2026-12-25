@@ -25,7 +25,7 @@ export { linkAt, removeLinks, setLink } from './links.ts';
 
 export { copy, visibleCells, type CellClip } from './clip.ts';
 export { paste, type PasteOptions, type PasteWhat } from './paste.ts';
-export { clipHtml, clipText, pasteHtml, pasteText, type PasteTextOptions } from './exchange.ts';
+export { clipText, pasteText, type PasteTextOptions } from './exchange.ts'; // pages: clipboard/
 export { moveCells, moveLines } from './move.ts';
 export { fill, fillExtent, fillSeries, fillTo, type FillOptions, type SeriesRule, type Side } from './fill.ts';
 export type { HowToFill, SeriesOptions } from './series.ts';

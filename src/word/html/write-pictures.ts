@@ -76,7 +76,7 @@ export class PictureWriter {
     const { frame, description, title, decorative } = drawing, image = imageOf(drawing), url = this.#painted.get(drawing) ?? (image && this.#urlOf(image)), width = frame?.width ?? 0, height = frame?.height ?? 0;
     const texts = [...drawingsIn(drawing)].flatMap((each) => (each.type === 'shape' && each.text ? this.#text(each.text) : []));
     // Text is worth more than a picture of it. A box in a line of text can only be a span.
-    if (texts.length && !(url && description)) return [html('span', this.#isPlain ? null : { style: written({ display: 'inline-block', ...(width > 0 && { width: points(width) }), ...floating(anchor, margin), 'vertical-align': 'top' }) }, texts.map(inLine))];
+    if (texts.length && !(url && description)) return [html('span', this.#isPlain ? null : { style: written({ display: 'inline-block', ...(width > 0 && { width: points(width) }), ...floating(anchor, margin), 'vertical-align': 'top' }) }, texts.map(inLine)), ...(this.#isPlain ? [html('br')] : [])];
     if (url === undefined && image?.media !== undefined) this.missing++;
     if (url === undefined && !description) return [];
     const css: Css = this.#isPlain ? {} : { ...(drawing.frame?.rotation && image && !this.#painted.has(drawing) && { transform: `rotate(${Math.round(drawing.frame.rotation)}deg)` }), ...floating(anchor, margin) };

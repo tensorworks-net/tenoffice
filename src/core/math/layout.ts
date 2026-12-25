@@ -19,7 +19,8 @@ export interface EquationOptions {
   readonly fonts: Fonts;
   readonly style: TextStyle;               // of the text around: its size and color are those of the formula
   // How a part looks that has a color, a size or a font of its own. Absent: as the rest.
-  readonly styleOf?: (look: CharacterProps) => TextStyle;
+  // Undefined: it is not shown, such as what was deleted.
+  readonly styleOf?: (look: CharacterProps) => TextStyle | undefined;
   readonly display?: boolean;              // in a line of its own
   readonly width?: number;                 // of the column, which such a line is placed in and broken for
   readonly justify?: Justify;              // where the equation does not say it

@@ -70,7 +70,8 @@ export interface PasteOptions {
 }
 
 // Into the selected cells: once from the first of them on, or as often as it fits in if it does so exactly. Nothing happens
-// if it does not fit in the sheet, or would change a part of an array formula or get under merged cells.
+// if it does not fit in the sheet, would lie over itself, or would change a part of an array formula or get under merged
+// cells.
 export function paste(workbook: Workbook, selection: SheetSelection, clip: CellClip, options: PasteOptions = {}): SheetCommand {
   const { index, sheet, ranges, active } = selected(workbook, selection), { transpose = false } = options, whole = wholeOf(clip);
   const size = transpose ? [countOf(clip.columns), countOf(clip.rows)] as const : [countOf(clip.rows), countOf(clip.columns)] as const;
@@ -111,9 +112,10 @@ export function landingOf(
   { content, merges }: Pick<Parts, 'content' | 'merges'>,
 ): { readonly areas: readonly CellRange[]; readonly covered: readonly CellRange[] } | undefined {
   const areas = ranges.map((range) => targetOf(sheet, range, size)), isOne = size[0] === 1 && size[1] === 1;
-  if (areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS) || (content && cutsArray(sheet, areas))) {
-    return undefined;
-  }
+  if (
+    areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS) || (content && cutsArray(sheet, areas)) ||
+    (!isOne && areas.some((range, i) => areas.some((other, j) => j < i && intersection(other, range))))
+  ) return undefined;
   const covered = content && !merges && !isOne
     ? (sheet.merges ?? []).flatMap((merge) => parseRange(merge) ?? []).filter((merge) => areas.some((area) => intersection(area, merge)))
     : [];

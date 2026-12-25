@@ -7,7 +7,7 @@ import { toNumber } from '../coerce.ts';
 import { isError, Matrix, NA, NUM, type Result, VALUE, type Value } from '../values.ts';
 import { days360, isBasis, yearFraction } from './daycount.ts';
 
-const isDate = (serial: number): boolean => serial >= 0 && serial <= LAST_DATE + 1;
+const isDate = (serial: number): boolean => serial >= 0 && serial < LAST_DATE + 1;
 const isDay = (serial: number): boolean => serial >= 0 && dayOf(serial) <= LAST_DATE;
 
 const SHORT = 32_767;                      // the largest number of months, days, hours or minutes

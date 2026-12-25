@@ -20,7 +20,6 @@ export interface WordDocument extends OfficeDocument {
   readonly comments: Readonly<Record<string, Comment>>;
   readonly settings: Settings;
   readonly theme: Theme;
-  readonly fonts?: Readonly<Record<string, FontInfo>>;
   readonly background?: Color;
   readonly backgroundFill?: Fill;          // when it is more than a color
   readonly noteSeparators?: NoteSeparators;
@@ -486,12 +485,4 @@ export interface Settings {
   readonly extra?: string;
 }
 
-export interface FontInfo {
-  readonly alternative?: string;
-  readonly panose?: string;
-  readonly charset?: string;
-  readonly family?: 'roman' | 'swiss' | 'modern' | 'script' | 'decorative' | 'auto';
-  readonly pitch?: 'fixed' | 'variable' | 'default';
-  readonly embedded?: { readonly regular?: string; readonly bold?: string; readonly italic?: string; readonly boldItalic?: string }; // ids of the media
-  readonly extra?: string;
-}
+export type { FontInfo } from '../core/document/document.ts';

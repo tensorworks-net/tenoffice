@@ -20,12 +20,13 @@ const ACCENTS = /[\u0300-\u036f]/g, PLAIN = /^[\x20-\x7e]*$/;
 const SAMPLE = 'abcdefghijklmnopqrstuvwxyz';
 
 // Fonts that were not there to be measured, drawn on the same square as one that was: East Asian fonts of one time are
-// alike in this. The Chinese ones also have letters half as wide as they are high, as that has.
+// alike in this. The Chinese ones also have letters half as wide as they are high, as that has. Of DengXian, which Word
+// has used for Chinese since 2016, only this much is known: at 10.5 points a line of it fits into one of 15.6 on its grid.
 const SAME_SQUARE: Readonly<Record<string, string>> = {
   simhei: 'simsun', fangsong: 'simsun', kaiti: 'simsun', 'ms pmincho': 'ms mincho', batang: 'simsun', gulim: 'simsun',
-  dotum: 'simsun', gungsuh: 'simsun',
+  dotum: 'simsun', gungsuh: 'simsun', dengxian: 'simsun', mingliu: 'simsun', pmingliu: 'simsun', 'dfkai-sb': 'simsun',
 };
-const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh']);
+const OWN_WIDTHS = new Set(['ms pmincho', 'batang', 'gulim', 'dotum', 'gungsuh', 'dengxian', 'mingliu', 'pmingliu', 'dfkai-sb']);
 
 const known = new Map<string, OfficeFont | undefined>();
 

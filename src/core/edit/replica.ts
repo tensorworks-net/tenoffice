@@ -22,66 +22,18 @@ import {
   bornId, elementId, opLength, parseId, propertyId,
   type Change, type ChangeOp, type Insertion, type ObjectId, type Version,
 } from './change.ts';
-import { LIST, TEXT, type Elements, type Formatting, type Piece, type Step } from './elements.ts';
-import { BASE, Sequence, type Id, type IdRange, type Run } from './sequence.ts';
+import { LIST, TEXT, type Elements, type Piece, type Step } from './elements.ts';
+import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
+import {
+  addEntry, elementOf, formatting, inForce, later, sequenceOf, slotOf, START, valueIn, whereShown,
+  type Applied, type CellsOp, type DeleteOp, type Entry, type FormatOp, type Holder, type InsertOp, type ItemRun, type Mark,
+  type Order, type Register, type RunState, type SetOp, type SlotOp,
+} from './state.ts';
 
-// Somewhere a value is: the document, or what is kept of a hidden or overruled part of it.
-export interface Holder {
-  value: unknown;
-}
-export interface Location {
+interface Location {
   readonly holder: Holder;
   readonly path: Path;
 }
-
-export interface Applied {
-  readonly change: Change;
-  readonly starts: readonly number[];  // the counter of each operation, and the one after the last
-  off: boolean;
-}
-
-// A value that competes with others for the same place.
-export interface Entry extends Holder {
-  readonly stamp: Id;
-  readonly by?: Applied;       // absent: how the document began
-}
-interface Register {
-  readonly entries: Entry[];   // by stamp
-  current: Entry;              // the one in force. Its value is in the document
-}
-
-type Formats = ReadonlyMap<string, readonly Entry[]>; // of characters; keys of paragraph properties begin with ¶
-interface RunState {
-  readonly deletedBy?: readonly Applied[];
-  readonly formats?: Formats;
-  readonly unshown?: readonly string[];  // keys of formats that the document does not show yet
-  readonly slots?: readonly Entry[];     // where an element of a list has been moved to; the values are runs
-  readonly element?: ItemRun;            // of such a slot: the element it is for
-}
-export type ItemRun = Run<RunState>;
-interface Mark {
-  readonly by: Applied;
-  readonly stamp: Id;
-  readonly op: FormatOp;
-}
-
-// The elements of a list or text, or the rows of a grid.
-export interface Order {
-  readonly owner: ObjectId;              // the value they are the elements of
-  readonly sequence: Sequence<RunState>;
-  readonly elements: Elements;
-  readonly marks: Map<number, Mark[]>;   // what each client formatted
-  readonly moved: Set<ItemRun>;          // elements whose slot may be another now
-  readonly wasAbsent: boolean;           // a list that nobody has put anything in is not there
-  insertions: number;                    // that are on
-}
-
-type SetOp = Extract<ChangeOp, { key: string }>;
-type InsertOp = Extract<ChangeOp, { insert: unknown } | { write: unknown } | { add: number }>;
-type SlotOp = Extract<ChangeOp, { move: unknown }>;
-type DeleteOp = Extract<ChangeOp, { delete: unknown }>;
-type FormatOp = Extract<ChangeOp, { format: unknown }>;
-export type CellsOp = Extract<ChangeOp, { cells: unknown }>;
 
 // Values with edits of their own (`EditOp`) are up to the application, which gives this to a replica: see
 // sheets/edit/cells.ts. Rows and columns are sequences like any other, found under the id of their grid.
@@ -106,8 +58,6 @@ export interface ReplicaOptions {
   readonly grids?: (host: Host) => Grids;
 }
 
-const START: Id = [BASE, 0];
-const later = (a: Id, b: Id): boolean => a[1] > b[1] || (a[1] === b[1] && a[0] > b[0]);
 const NO_TEXT: RichText = richText([]);
 
 export class Replica<D> {
@@ -761,39 +711,6 @@ export class Replica<D> {
   }
 }
 
-// Where there is only so much room, as for the rows of a sheet, the elements go on without end behind it. So there are
-// always some to come up when others are deleted, and they are the same for everyone.
-const ENDLESS = 2 ** 40;
-
-function sequenceOf(value: unknown, { length, limit, blank, split }: Elements): Sequence<RunState> {
-  if (limit === undefined) return new Sequence(length(value), split);
-  const sequence = new Sequence<RunState>(ENDLESS, split), rest = sequence.split(sequence.previous(undefined)!, limit);
-  sequence.setVisible(rest, false);
-  rest.value = blank!(rest.length);
-  return sequence;
-}
-
-// The run of the element that a run in a list shows, which is another one if it has been moved.
-const elementOf = <R extends Run<unknown>>(run: R): R => (run.state as RunState | undefined)?.element as R | undefined ?? run;
-// The run where an element belongs, and the one where the document has it, if it does.
-const slotOf = (run: ItemRun): ItemRun => (run.state?.slots ? (inForce(run.state.slots).value as ItemRun) : run);
-const whereShown = (run: ItemRun): ItemRun | undefined =>
-  (run.visible ? run : (run.state?.slots?.find(({ value }) => (value as ItemRun).visible)?.value as ItemRun | undefined));
-
-// The formatting in force that the document does not show yet.
-function formatting(run: ItemRun): Formatting | undefined {
-  if (!run.state?.unshown) return undefined;
-  const { unshown, ...state } = run.state;
-  run.state = state;
-  const props: Record<string, unknown> = {}, paragraph: Record<string, unknown> = {};
-  for (const key of unshown) {
-    const value = inForce(state.formats!.get(key)!).value ?? null;
-    if (key.startsWith('¶')) paragraph[key.slice(1)] = value;
-    else props[key] = value;
-  }
-  return { props, paragraph };
-}
-
 // Something in the document, or an offset in it if it is text.
 export interface PlaceIn {
   readonly path: Path;
@@ -812,17 +729,6 @@ export function newClient(): number {
   const [high, low] = crypto.getRandomValues(new Uint32Array(2));
   return (high! & 0xfffff) * 2 ** 32 + low! || 1;
 }
-
-export function addEntry(entries: Entry[], entry: Entry): void {
-  let at = entries.length;
-  while (at > 0 && later(entries[at - 1]!.stamp, entry.stamp)) at--;
-  entries.splice(at, 0, entry);
-}
-
-export const inForce = (entries: readonly Entry[]): Entry => entries.findLast(({ by }) => !by?.off)!;
-
-const valueIn = ({ props, paragraph }: { readonly props: object; readonly paragraph?: object }, key: string): unknown =>
-  key.startsWith('¶') ? (paragraph as Record<string, unknown>)[key.slice(1)] : (props as Record<string, unknown>)[key];
 
 // The last index for which something holds that holds up to some point; -1 if it never does.
 function lastWhere(length: number, holds: (index: number) => boolean): number {

@@ -125,7 +125,7 @@ export class TextReader {
   // Everything inside, with something more said about it.
   inside(more: CharacterProps, read: () => void): void {
     const { around } = this;
-    this.around = { ...around, ...more };
+    this.around = this.context.shared({ ...around, ...more });
     read();
     this.around = around;
   }

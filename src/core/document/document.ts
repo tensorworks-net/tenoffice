@@ -42,8 +42,20 @@ export interface KeptPart {
   readonly from?: { readonly source: string; readonly id: string; readonly type: string; readonly uri?: string }; // the relationship that led to it
 }
 
+// What a document says about a font it uses, for whoever does not have it. Often much is missing.
+export interface FontInfo {
+  readonly alternative?: string;           // another font to take instead, or several with commas
+  readonly panose?: string;                // ten bytes in hexadecimal that describe its look
+  readonly charset?: string;               // a byte in hexadecimal: what Windows calls the characters it was made for
+  readonly family?: 'roman' | 'swiss' | 'modern' | 'script' | 'decorative' | 'auto';
+  readonly pitch?: 'fixed' | 'variable' | 'default';
+  readonly embedded?: { readonly regular?: string; readonly bold?: string; readonly italic?: string; readonly boldItalic?: string }; // ids of the media
+  readonly extra?: string;
+}
+
 export interface OfficeDocument {
   readonly media: Readonly<Record<string, Media>>;
+  readonly fonts?: Readonly<Record<string, FontInfo>>; // by family; core/fonts/document-fonts.ts makes use of them
   readonly properties: DocumentProperties;
   readonly kept?: { readonly format: string; readonly parts: Readonly<Record<string, KeptPart>> };
 }

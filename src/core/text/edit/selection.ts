@@ -20,7 +20,7 @@ export interface TextRange {
 }
 
 export const caret = (path: Path, offset: number): TextSelection => ({ anchor: { path, offset }, focus: { path, offset } });
-export const select = (path: Path, from: number, to: number): TextSelection => ({ anchor: { path, offset: from }, focus: { path, offset: to } });
+export const select = (path: Path, from: number, to = from): TextSelection => ({ anchor: { path, offset: from }, focus: { path, offset: to } });
 export const selectOf = ({ path, from, to }: TextRange): TextSelection => select(path, from, to);
 
 export const isCaret = ({ anchor, focus }: TextSelection): boolean => anchor.offset === focus.offset && samePath(anchor.path, focus.path);

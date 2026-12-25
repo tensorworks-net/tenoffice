@@ -1,9 +1,10 @@
 # Collaboration
 
 How several people edit one document, and how undo works. The code is `src/core/edit`: `sequence.ts` (order), `elements.ts`
-(what the elements of a sequence are in a value: characters, items, rows, columns), `change.ts` (what is sent), `replica.ts`
-(one person's copy), `editor.ts` (history, selection, events), and `binary/`, which writes changes as bytes. What only
-workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`.
+(what the elements of a sequence are in a value: characters, items, rows, columns), `change.ts` (what is sent), `state.ts`
+(what is remembered of it), `replica.ts` (one person's copy), `editor.ts` (history, selection, events), and `binary/`, which
+writes changes as bytes. What only workbooks need is in `src/sheets/edit`: `shared.ts`, `canonical.ts`, `axis.ts`,
+`cells.ts`, `texts.ts`.
 
 ## The idea
 

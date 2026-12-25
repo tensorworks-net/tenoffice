@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { createWorkbook } from '../create.ts';
+import { NORMAL } from '../format.ts';
 import { gridOf } from '../grid.ts';
 import { readSlk, writeSlk } from './index.ts';
 
@@ -33,10 +34,19 @@ test('a file without the ID of SYLK is read as text, as Excel does', () => {
 });
 
 test('fonts, borders and the formats of columns come back', () => {
-  const text = ['ID;PWXL;N;E', 'P;PGeneral', 'P;P0.00', 'P;FArial;M200;SB', 'F;W1 3 20', 'F;P1;FG0C;C2', 'F;P0;FG0G;SDM1TL;Y1;X1', 'C;K1', 'C;X2;K2', 'F;P0;FG0G;X3', 'C;K3', 'E'].join('\r\n');
+  const text = ['ID;PWXL;N;E', 'P;PGeneral', 'P;P0.00', 'P;FCalibri;M220', 'P;EArial;M200;SB', 'F;W1 3 20', 'F;P1;FG0C;C2', 'F;P0;FG0G;SDM2TL;Y1;X1', 'C;K1', 'C;X2;K2', 'F;P0;FG0G;X3', 'C;K3', 'E'].join('\r\n');
   const first = readSlk(text), [sheet] = first.sheets;
   expect(sheet!.grid.cell(0, 0)?.format).toEqual({ font: { font: { latin: 'Arial' }, size: 10, bold: true }, borders: { top: { style: 'thin' }, left: { style: 'thin' } } });
   expect(sheet!.grid.cell(0, 1)?.format).toEqual({ align: { horizontal: 'center' }, number: '0.00' }); // its column's
   expect(sheet!.grid.cell(0, 2)?.format).toBeUndefined();
+  expect(readSlk(writeSlk(first))).toEqual(first);
+});
+
+test('the first font is that of cells that name none; defaults and colors come back', () => {
+  const first = readSlk(['ID;PWXL;N;E', 'P;PGeneral', 'P;FArial;M200', 'P;EArial;M240;L11', 'F;P0;DG0G10;M255', 'F;SM0;Y1;X1', 'C;K1', 'F;SM2;X2', 'C;K2', 'E'].join('\r\n')), [sheet] = first.sheets;
+  expect(first.styles[NORMAL]?.format.font).toEqual({ font: { latin: 'Arial' }, size: 10 });
+  expect(sheet!.defaults).toEqual({ baseColumnWidth: 10, rowHeight: 12.75 });
+  expect(sheet!.grid.cell(0, 0)).toEqual({ value: 1 });
+  expect(sheet!.grid.cell(0, 1)?.format).toEqual({ font: { font: { latin: 'Arial' }, size: 12, color: { indexed: 10 } } });
   expect(readSlk(writeSlk(first))).toEqual(first);
 });

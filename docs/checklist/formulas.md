@@ -1,7 +1,8 @@
 # Formulas and calculation
 
 ECMA-376 part 1, 18.17, OpenFormula 1.3 and what Excel does beyond them. `sheets/formula/`. `test/formulas.corpus.ts` calculates the spreadsheets of the corpus again
-and compares with the results that Excel or LibreOffice left in them.
+and compares with the results that Excel or LibreOffice left in them. `test/formulas-edits.corpus.ts` edits them and compares following the edits with
+calculating from scratch.
 
 ## Reading and printing (`tokens.ts`, `parse.ts`, `print.ts`, `ast.ts`)
 

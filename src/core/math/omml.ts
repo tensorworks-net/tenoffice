@@ -155,6 +155,8 @@ const CHARACTERS: Readonly<Record<string, string>> = { 'w:br': '\v', 'w:cr': '\v
 const OF_CHARACTERS: Readonly<Record<string, string>> = { '\v': 'w:br', '\t': 'w:tab' };
 const IGNORED = new Set(['w:lastRenderedPageBreak']);
 
+const TRACKED = /^w:(ins|del|moveFrom|moveTo)$/;
+
 // Pieces of text, with what is not text between them.
 function readRun(element: XmlElement): MathNode[] {
   const props = child(element, 'm:rPr'), look = child(element, 'w:rPr') ?? child(element, 'a:rPr');
@@ -168,6 +170,14 @@ function readRun(element: XmlElement): MathNode[] {
   };
   for (const inner of elements(element)) {
     if (inner === props || inner === look || IGNORED.has(inner.name)) continue;
+    if (TRACKED.test(inner.name)) {
+      end();
+      const shell = xml(inner.name, inner.attributes), content = readRun({ ...element, children: [...(props ? [props] : []), ...(look ? [look] : []), ...inner.children] });
+      if (content.length) {
+        nodes.push(...content.map((node) => ({ ...node, inside: [shell, ...node.inside ?? []] })));
+        continue;
+      }
+    }
     if (/^(m|w|a):(t|delText)$/.test(inner.name)) said += textContent(inner).replace(/[\0-\x08\x0c-\x1f\x7f]/g, '').replace(/\n/g, ' ');
     else if (inner.name in CHARACTERS) said += CHARACTERS[inner.name]!;
     else {
@@ -180,9 +190,11 @@ function readRun(element: XmlElement): MathNode[] {
 }
 
 function writeRun(run: MathRun): XmlElement {
-  const { text, look, kept = [] } = run, props = [...writeProperties(run, RUN), ...kept].filter((value) => value !== undefined);
-  return xml('m:r', null, props.length > 0 && xml('m:rPr', null, props), look, text.split(/([\v\t])/).filter(Boolean).map((piece) => (
-    piece in OF_CHARACTERS ? xml(OF_CHARACTERS[piece]!) : xml('m:t', /^\s|\s$/.test(piece) ? { 'xml:space': 'preserve' } : null, piece))));
+  const { text, look, kept = [], inside = [] } = run, props = [...writeProperties(run, RUN), ...kept].filter((value) => value !== undefined);
+  const letters = text.split(/([\v\t])/).filter(Boolean).map((piece) => (
+    piece in OF_CHARACTERS ? xml(OF_CHARACTERS[piece]!) : xml('m:t', /^\s|\s$/.test(piece) ? { 'xml:space': 'preserve' } : null, piece)));
+  const content = [...(props.length ? [xml('m:rPr', null, props)] : []), ...(look ? [look] : []), ...letters];
+  return xml('m:r', null, inside.reduceRight<XmlElement[]>((children, shell) => [{ ...shell, children }], content));
 }
 
 // Runs that only their text tells apart. Those that begin a line or line up do so where they begin.

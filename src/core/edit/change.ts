@@ -47,7 +47,7 @@ export interface Change {
 // How many changes of each client are known.
 export type Version = Readonly<Record<number, number>>;
 
-export const insertionLength = (items: readonly Insertion[]): number =>
+const insertionLength = (items: readonly Insertion[]): number =>
   items.reduce((sum, { insert }) => sum + (typeof insert === 'string' ? insert.length : 1), 0);
 
 // How many counters an operation takes: one for each element it brings in, or place it moves one to, so that each has its id.
@@ -58,7 +58,7 @@ export function opLength(op: ChangeOp): number {
   return 'move' in op ? idCount(op.move) : 1;
 }
 
-export const idCount = (ranges: readonly IdRange[]): number => ranges.reduce((sum, [, , length]) => sum + length, 0);
+const idCount = (ranges: readonly IdRange[]): number => ranges.reduce((sum, [, , length]) => sum + length, 0);
 
 // ---- object ids ----
 
@@ -70,7 +70,7 @@ export const elementId = (object: ObjectId, [client, counter]: Id): ObjectId =>
   (client === 0 ? `${object}#${counter}` : `@${client}.${counter}`);
 export const bornId = ([client, counter]: Id): ObjectId => `@${client}.${counter}`;
 
-export type ParsedId =
+type ParsedId =
   | { readonly type: 'document' }
   | { readonly type: 'born'; readonly id: Id }
   | { readonly type: 'property'; readonly object: ObjectId; readonly key: string }

@@ -24,7 +24,7 @@ export function tokensOf(source: string | Row, exact = false): Token[] {
   const tokens: Token[] = [], nodes: Row = typeof source === 'string' ? [{ type: 'run', text: source.replace(/\r\n?|\n/g, '\v') }] : source;
   const isExact = exact || (typeof source === 'string' && EXACT.test(source));
   for (const node of nodes) {
-    if (node.type !== 'run' || node.normal || node.literal || node.within) {
+    if (node.type !== 'run' || node.normal || node.literal || node.within || node.inside) {
       tokens.push({ text: '', look: {}, node });
       continue;
     }

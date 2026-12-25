@@ -16,7 +16,7 @@ import {
   type Label, type Place, type ResolvedParagraph, type StyleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import type { BlockFormat, CellFormat, PageFacts, PageNumber, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
-import { buildInlines, contentsOf, isChanged, isShown, type Dependence, type InlineContext, type Markup } from './inlines.ts';
+import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
 import type { NoteReference } from './notes.ts';
 import { sectionsOf, type Sections } from './sections.ts';
 import { linkedBoxes } from './shapes.ts';
@@ -231,7 +231,11 @@ class Formatter {
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, pitch: number | undefined): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
     const resolved = resolveParagraph(document, last.props, place), { props } = resolved;
-    const styleOf = (own: CharacterProps): TextStyle => resolveRun(document, own, resolved).style;
+    const styleOf = (own: CharacterProps): TextStyle | undefined => {
+      const { style, props: { hidden } } = resolveRun(document, own, resolved);
+      if (hidden || !isShown(own, options.markup)) return undefined;
+      return options.markup === 'all' && isChanged(own) ? markedStyle(style, own) : style;
+    };
     const { equations, fonts } = options, math = document.settings.math;
     const context: InlineContext = {
       markup: options.markup, fieldCodes: options.fieldCodes, ...(ownNumber !== undefined && { ownNumber }),

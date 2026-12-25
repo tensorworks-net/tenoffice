@@ -146,7 +146,7 @@ export function authorColor(author = ''): Rgba {
 
 const marked = new WeakMap<TextStyle, Map<string, TextStyle>>();
 
-function markedStyle(style: TextStyle, { inserted, deleted, movedFrom, movedTo }: CharacterProps): TextStyle {
+export function markedStyle(style: TextStyle, { inserted, deleted, movedFrom, movedTo }: CharacterProps): TextStyle {
   const gone = deleted ?? movedFrom, revision: Revision | undefined = gone ?? inserted ?? movedTo;
   if (!revision) return style;             // only formatting has changed: there is the bar in the margin
   const key = `${gone ? '-' : '+'}${movedFrom || movedTo ? '>' : ''}${revision.author ?? ''}`;

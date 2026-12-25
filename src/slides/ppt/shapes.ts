@@ -25,7 +25,6 @@ import { NO_LEVEL, overLevel, overPpt, schemeColor, settle, type PptLevel, type 
 // What holds in all of the presentation.
 export interface Deck {
   readonly pictures: ArtPictures;
-  readonly defaults: ArtProps;             // of shapes
   readonly style: StyleContext;
   readonly text: PptLevel;                 // the defaults of the document
   readonly environment: Styles;
@@ -79,7 +78,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
     return client;
   };
   const host: ArtHost = {
-    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {
@@ -91,8 +90,9 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
       return known && !known.frame ? whereUsual(done, page) : done;
     },
   };
-  // The document's defaults are for shapes: backgrounds do not have them.
-  const shapes = readDrawings(art, host), background = art.background && readPageBackground(art.background, { ...host, defaults: {} });
+  // The drawing group has properties too, but only for shapes that are to be drawn next: those that are there do not take
+  // from it what they leave out, as the DrawingML that PowerPoint has beside them shows.
+  const shapes = readDrawings(art, host), background = art.background && readPageBackground(art.background, host);
   return { shapes, ...(background && { background }), ...(art.background && { behind: art.background.props }), ids, clients: byId, props, texts };
 }
 
@@ -160,7 +160,7 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
   const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
   const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
-    pictures: deck.pictures, defaults: deck.defaults, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
   });
   return group?.type === 'group' ? group : undefined;

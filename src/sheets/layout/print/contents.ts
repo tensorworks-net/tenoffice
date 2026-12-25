@@ -16,12 +16,15 @@ import { RangeIndex } from '../ranges.ts';
 import { PIXEL } from '../sizes.ts';
 import { type AreaView, mergesOf, viewOf } from '../view.ts';
 import type { ShownPages } from './breaks.ts';
+import { EmptyCells } from './empty-cells.ts';
 
 const GOES_ON: ReadonlySet<Look['horizontal']> = new Set(['general', 'left', 'center', 'right']); // over the cells beside it
 const ON_EMPTY: ReadonlySet<ConditionalRule['type']> = new Set(['formula', 'cell', 'text', 'blanks', 'noErrors']); // rules that may hold there
 const LONG = 1000;                         // characters
 const LEANING = 16;                        // columns that slanted text may reach over
 const BARE = { pixel: 0, marks: false, gridLines: false };
+
+const isBare = ({ value, formula }: Cell): boolean => formula === undefined && (value === undefined || value === '');
 
 export class SheetContents implements ShownPages {
   readonly #workbook: Workbook;
@@ -37,6 +40,7 @@ export class SheetContents implements ShownPages {
   readonly #sure: RangeIndex<undefined>;
   readonly #possible: RangeIndex<undefined>;
   readonly #shown = new Map<CellFormat | undefined, boolean>();
+  readonly #looks = new Map<CellFormat | undefined, string>();
   #bottom = -1;
   #right = -1;
 
@@ -92,16 +96,26 @@ export class SheetContents implements ShownPages {
 
   #addCells(): void {
     const { grid } = this.#sheet, { rows, columns } = this.#geometry, cells = cellsOf(this.#workbook, this.#environment);
+    const empty = this.#workbook.dialect === 'opendocument' ? new EmptyCells() : undefined;
     for (const [row, column, cell] of grid.cells()) {
       const seen = this.#isSeen(row, column, cell);
       if (seen) this.#rows[row] = this.#columns[column] = 1;
       if (!seen && cell.formula === undefined) continue; // a formula counts whatever it gives
+      if (empty && isBare(cell)) {
+        empty.empty(row, column, this.#lookOf(cell.format));
+        continue;
+      }
+      empty?.content(row, column);
       if (rows.size(row)) this.#bottom = Math.max(this.#bottom, row);
       if (columns.size(column)) this.#right = Math.max(this.#right, column);
       const spilled = cell.dynamic ? cells.filled(this.#index, row, column) : undefined;
       if (spilled) this.#add(this.#perhaps, spilled);
       const value = this.#valueAt(row, column, cell);
       if (typeof value === 'string' && seen) this.#addText(row, column, value, grid.used!.right);
+    }
+    for (const [row, column] of empty?.ends() ?? []) {
+      this.#bottom = Math.max(this.#bottom, row);
+      this.#right = Math.max(this.#right, column);
     }
   }
 
@@ -168,6 +182,15 @@ export class SheetContents implements ShownPages {
       this.#shown.set(format, (does = fill !== undefined || borders !== undefined));
     }
     return does;
+  }
+  // The same for formats that look the same in an empty cell.
+  #lookOf(format: CellFormat | undefined): string {
+    let look = this.#looks.get(format);
+    if (look === undefined) {
+      const { fill, borders } = this.#view.looks.resolved(format);
+      this.#looks.set(format, (look = JSON.stringify([fill, borders])));
+    }
+    return look;
   }
   #valueAt(row: number, column: number, { value, formula }: Cell): CellValue | undefined {
     return formula === undefined ? value : cellsOf(this.#workbook, this.#environment).value(this.#index, row, column);

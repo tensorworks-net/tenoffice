@@ -69,12 +69,13 @@ test('pages are numbered through all sheets', () => {
   expect(all.map(({ scene }) => wordsIn(scene).join(''))).toEqual(['1/2Sheet1x', '2/2Sheet3x']);
 });
 
-test('a sheet that is not to be printed is left out, unless it is asked for', () => {
+test('a sheet that is not to be printed is left out, unless it is asked for or there is no other', () => {
   const [first] = workbookOf({ cells: { A1: 'one' } }).sheets, book = workbookOf({ cells: { A1: 'two' } });
   const both = { ...book, sheets: [{ ...first!, page: { skip: true } }, ...book.sheets] };
   const wordsOf = (only?: readonly number[]) => [...pages(both, environment, only)].map(({ scene }) => wordsIn(scene).join());
   expect(wordsOf()).toEqual(['two']);
   expect(wordsOf([0])).toEqual(['one']);
+  expect([...pages({ ...both, sheets: [both.sheets[0]!] }, environment)].map(({ scene }) => wordsIn(scene).join())).toEqual(['one']);
 });
 
 test('there is a page even if there is nothing to print', () => {
@@ -110,6 +111,15 @@ test('what gives empty cells a look makes a page of them', () => {
   expect(print({ cells })).toHaveLength(2);
   expect(print({ cells, rows: { 12: { format: internFormat(yellow) } } })).toHaveLength(3);
   expect(print({ cells, conditions: [{ ranges: 'A12', priority: 1, format: yellow, rule: { type: 'blanks' } }] })).toHaveLength(3);
+});
+
+test('a filled column makes no pages in an OpenDocument, but as many as it is long in Excel', () => {
+  const format = { fill: { type: 'pattern' as const, pattern: 'solid' as const, color: { rgb: 'FF0000' } } };
+  const filled = (count: number) => ({ cells: { A1: 'x', ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`B${i + 1}`, { format }])) } });
+  const [few, many] = [print(filled(50)).length, print(filled(400)).length];
+  expect(many).toBeGreaterThan(few);
+  expect(print(filled(50), { dialect: 'opendocument' })).toHaveLength(few);
+  expect(print(filled(400), { dialect: 'opendocument' })).toHaveLength(1);
 });
 
 test('merged whole columns do not make a million rows of pages', () => {

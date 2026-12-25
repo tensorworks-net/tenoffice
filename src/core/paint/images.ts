@@ -4,8 +4,8 @@ import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { toDisplayable } from '../image/displayable.ts';
 import { ascii, isJpeg, segments } from '../image/jpeg.ts';
-import { join } from '../image/png.ts';
 import { withSvgSize } from '../image/sniff.ts';
+import { concat } from '../package/bytes.ts';
 import type { Paint, Scene } from './scene.ts';
 
 export type Images = ReadonlyMap<string, LoadedImage>;
@@ -69,7 +69,7 @@ async function loadImage(original: Media, options: LoadOptions): Promise<Loaded 
 function withoutOrientation(data: Uint8Array): Uint8Array {
   if (!isJpeg(data)) return data;
   const note = [...segments(data)].find(({ marker, body }) => marker === 0xe1 && ascii(body, 0, 4) === 'Exif');
-  return note ? join([data.subarray(0, note.start), data.subarray(note.start + 4 + note.body.length)]) : data;
+  return note ? concat([data.subarray(0, note.start), data.subarray(note.start + 4 + note.body.length)]) : data;
 }
 
 async function decodeInBrowser(data: Uint8Array, type: string): Promise<LoadedImage['source']> {

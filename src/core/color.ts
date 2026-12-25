@@ -87,9 +87,10 @@ const gamma = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** 
 
 const inLight = (change: (channel: number, value: number, index: number) => number) => (rgb: Triple, value: number): Triple =>
   rgb.map((channel, i) => gamma(unit(change(linear(channel), value, i)))) as unknown as Triple;
+// Saturation goes on beyond the full, as in Office, up to where numbers are still exact.
 const onHsl = (change: (hsl: Triple, value: number) => Triple) => (rgb: Triple, value: number): Triple => {
   const [h, s, l] = change(toHsl(rgb), value);
-  return fromHsl([h, Math.max(0, s), unit(l)]);
+  return fromHsl([h, Math.min(100, Math.max(0, s)), unit(l)]);
 };
 const primary = (index: number, change: (channel: number, value: number) => number) =>
   inLight((channel, value, i) => (i === index ? change(channel, value) : channel));

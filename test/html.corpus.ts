@@ -46,10 +46,17 @@ const round = (value: number | undefined): number => Math.round((value ?? 0) * 2
 // Black is what text is without a color.
 const hexOf = (document: WordDocument, color: Color): string | undefined => { const hex = toHex(resolveColor(color, styleSheet(document).colors)); return hex === '000000' ? undefined : hex; };
 
+// In Markdown a cell is one line.
+function* inCell(all: Iterable<Seen>): Generator<Seen> {
+  if (!values.markdown) { yield* all; return; }
+  const inside = [...all];
+  if (inside.length) yield { text: inside.map(({ text }) => text).join(''), letters: inside.flatMap(({ letters }) => letters), looks: {} };
+}
+
 function* seenIn(document: WordDocument, text: RichText, labels: TextLabels | undefined = labelsOf(document, text), place: Place = {}): Generator<Seen> {
   for (const [i, block] of text.blocks.entries()) {
     if (block.type === 'table') {
-      for (const [r, { cells }] of (block as unknown as Table).rows.entries()) for (const [c, { content, props: { merge } }] of cells.entries()) if (merge !== 'continue') yield* seenIn(document, content, labels?.tables.get(i)?.[r]?.[c]);
+      for (const [r, { cells }] of (block as unknown as Table).rows.entries()) for (const [c, { content, props: { merge } }] of cells.entries()) if (merge !== 'continue') yield* inCell(seenIn(document, content, labels?.tables.get(i)?.[r]?.[c]));
       continue;
     }
     if (!isParagraph(block)) continue;
@@ -93,7 +100,7 @@ function* pairs(one: readonly Seen[], other: readonly Seen[]): Generator<readonl
     let step = 1;
     const isAt = (a: number, b: number): boolean => one[i + a] !== undefined && one[i + a]!.text === other[j + b]?.text;
     for (; step < 60; step++) if (isAt(step, 0) || isAt(0, step) || isAt(step, step)) break;
-    const [a, b] = isAt(step, 0) ? [step, 0] : isAt(0, step) ? [0, step] : [step, step];
+    const [a, b] = isAt(step, 0) ? [step, 0] : isAt(0, step) ? [0, step] : [Math.min(step, one.length - i), Math.min(step, other.length - j)];
     for (let k = 0; k < a; k++) yield [one[i++], undefined];
     for (let k = 0; k < b; k++) yield [undefined, other[j++]];
   }

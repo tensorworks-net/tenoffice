@@ -56,14 +56,16 @@ and single operations.
 - [~] Making and changing named styles, themes: plain properties of the workbook, with no commands
 - [x] The format painter: `copy`, then `paste` with `what: 'formats'`
 
-## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `move.ts`, `fill.ts`, `series.ts`)
+## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `clipboard/`, `move.ts`, `fill.ts`, `series.ts`)
 
 - [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its styles
 - [x] Pasting: all, formulas, values, formats, with number formats or widths, without borders, comments, validations, conditions; adding,
   subtracting, multiplying, dividing; without blanks; turned; as links; as often as it fits
 - [x] What hangs on cells comes along: merges, links, conditions, validations, comments, whole tables under a new name
 - [x] Cutting and dragging: whatever refers to the cells follows, also to other sheets. Rows and columns between others
-- [x] Text with tabs and HTML tables (Excel, Calc, Google Sheets, web pages) in, with looks, merges and links; text and HTML out
+- [x] Text with tabs in and out
+- [x] HTML tables (Excel, Calc, Google Sheets, web pages) in and out, with looks, merges and links (`sheets/edit/clipboard`, an entry point of
+  its own, for it reads and writes pages)
 - [x] The fill handle down, right, up and left, and back into the selection to clear; double click; Ctrl+D and Ctrl+R
 - [x] Series: linear trends, growth, dates by day, weekday, month (the end of a month stays), year, times, weekdays and months in any
   language, lists of one's own, texts with numbers (`Item 1`, `1st`), several kinds beside each other

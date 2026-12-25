@@ -1,13 +1,13 @@
 // A row of a formula: letters, signs and structures next to each other, with room between them by what they are to each
 // other, as TeX has it, which Word follows.
-import type { PathCommand } from '../../paint/scene.ts';
+import { rectPath, type Paint, type PathCommand } from '../../paint/scene.ts';
+import type { TextStyle } from '../../text/layout.ts';
 import { classOf, hasLetterForms, SPACES, styledLetter, TYPED, type CharacterClass } from '../characters.ts';
-import { readLook } from '../look.ts';
 import { isStructure, nodeLength, type MathRun, type Row, type RowPath } from '../model.ts';
 import { assemble, at, EMPTY, type Box, type Part, type Stop } from './box.ts';
 import { faceOf, type Face } from './face.ts';
 import { letterBox } from './glyphs.ts';
-import { argumentSize, lookOf, runFace, sizeOf, type Looked, type Setting } from './setting.ts';
+import { argumentSize, isHidden, lookOf, runFace, sizeOf, type Looked, type Setting } from './setting.ts';
 import { layStructure } from './structures.ts';
 
 // What stands in a row as one: some letters, a sign, a structure.
@@ -25,6 +25,7 @@ export interface Atom {
   readonly break?: number;                 // it begins a line: the first operator is 1, 0 is none
   readonly newLine?: boolean;              // a line break
   readonly emulates?: boolean;             // a box that counts as an operator
+  readonly look?: TextStyle;               // of letters that have a line under or through them, or something behind
 }
 
 export function layRow(row: Row, setting: Setting, path: RowPath): Box {
@@ -37,7 +38,8 @@ export function atomsOf(row: Row, setting: Setting, path: RowPath): Atom[] {
   let start = 0;
   row.forEach((node, index) => {
     const end = start + nodeLength(node);
-    if (node.type === 'run') atoms.push(...runAtoms(node, setting, start, digitBeside(row, index)));
+    if (node.type !== 'kept' && isHidden(node, setting)) atoms.push({ box: EMPTY, start, end });
+    else if (node.type === 'run') atoms.push(...runAtoms(node, setting, start, digitBeside(row, index)));
     else if (isStructure(node)) atoms.push({ ...layStructure(node, setting, [...path, start]), start, end });
     start = end;
   });
@@ -57,13 +59,13 @@ function digitBeside(row: Row, index: number): Beside {
 function runAtoms(run: MathRun, setting: Setting, start: number, beside: Beside): Atom[] {
   if (!run.text) return [];
   const looked = lookOf(run, setting), face = runFace(run, looked);
-  if (readLook(run.look)?.hidden) return [{ box: EMPTY, start, end: start + run.text.length }];
   const atoms = run.normal ? wordAtoms(run, looked, face, start) : signAtoms(run, looked, face, start, beside);
   const first = atoms.findIndex(({ left }) => left !== undefined && left !== 'space');
   if (first >= 0 && (run.align || run.break !== undefined)) {
     atoms[first] = { ...atoms[first]!, ...(run.align && { align: true }), ...(run.break !== undefined && { break: run.break }) };
   }
-  return atoms;
+  const { look } = looked, isDecorated = look.underline ?? look.strike ?? look.background;
+  return isDecorated ? atoms.map((atom) => ({ ...atom, look })) : atoms;
 }
 
 // Words keep their own spaces, and a line may end after one.
@@ -206,10 +208,36 @@ export function joinPlaced(atoms: readonly PlacedAtom[], path: RowPath, size: nu
     parts.push(at(atom.box, x));
     end = x + atom.box.width;
   }
-  const last = atoms.at(-1);
+  const lines = decorations(atoms, size), last = atoms.at(-1);
+  parts.unshift(...lines.behind);
+  parts.push(...lines.above);
   if (last) stops.push({ offset: last.atom.end, x: end });
   return assemble(parts, { width: end + (last?.atom.box.correction ?? 0), row: { path, stops: distinct(stops), size } });
 }
+
+// Lines and backgrounds of letters, each over all that follow each other in the same look. They take up no room.
+function decorations(atoms: readonly PlacedAtom[], size: number): { readonly behind: readonly Part[]; readonly above: readonly Part[] } {
+  const behind: Part[] = [], above: Part[] = [], thickness = size * 0.05;
+  for (let i = 0; i < atoms.length; ) {
+    const { atom: { look }, x } = atoms[i]!;
+    let end = i + 1;
+    while (end < atoms.length && atoms[end]!.atom.look === look) end++;
+    const group = atoms.slice(i, end), { atom, x: right } = group.at(-1)!, width = right + atom.box.width - x;
+    i = end;
+    if (!look || width <= 0) continue;
+    const { underline, strike, background, fill } = look;
+    const up = Math.max(size * 0.75, ...group.map(({ atom: { box } }) => box.ascent)), down = Math.max(size * 0.2, ...group.map(({ atom: { box } }) => box.descent));
+    const line = (y: number, paint: Paint): Part => at({ ...EMPTY, items: [{ type: 'path', path: rectPath({ x, y, width, height: thickness }), fill: paint }] });
+    if (background) behind.push(at({ ...EMPTY, items: [{ type: 'path', path: rectPath({ x, y: -up, width, height: up + down }), fill: background }] }));
+    if (underline && underline.style !== 'none') {
+      const place = down + thickness, paint = underline.paint ?? fill;
+      above.push(line(place, paint), ...(/double/i.test(underline.style) ? [line(place + 2 * thickness, paint)] : []));
+    }
+    if (strike) above.push(...(strike === 'double' ? [size * 0.2, size * 0.32] : [size * 0.26]).map((y) => line(-y, fill)));
+  }
+  return { behind, above };
+}
+
 const distinct = (stops: readonly Stop[]): Stop[] => stops.filter(({ offset }, i) => offset !== stops[i + 1]?.offset);
 
 // Where something is still to be written.

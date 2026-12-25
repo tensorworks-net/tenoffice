@@ -22,6 +22,8 @@ export type MathNode = MathRun | Kept | Structure;
 interface Node {
   // The elements of the document around it, outermost first and each without its content: tracked changes, links, controls.
   readonly within?: readonly XmlElement[];
+  // Tracked changes that stand inside of an m:r, around its content: that is how Word writes those in equations.
+  readonly inside?: readonly XmlElement[];
 }
 
 export type LetterStyle = 'plain' | 'bold' | 'italic' | 'boldItalic';

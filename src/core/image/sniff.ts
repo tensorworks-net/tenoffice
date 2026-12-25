@@ -1,10 +1,11 @@
 // What kind of picture some bytes are, and how large, from the first few of them: the name of a file and the type that a
 // document gives are often wrong. Nothing is decoded.
+import { concat } from '../package/bytes.ts';
 import { fromPixels, parseLength, POINTS_PER_INCH } from '../units.ts';
 import { isBmp, readBmp, readDib } from './dib.ts';
 import { isEmf, readEmfHeader } from './emf-header.ts';
 import { ascii, isJpeg, readExif, readJpeg } from './jpeg.ts';
-import { isPng, join } from './png.ts';
+import { isPng } from './png.ts';
 import { isPict, readPictHeader } from './pict-header.ts';
 import { Reader } from './reader.ts';
 import { readDirectory, resolutionOf } from './tiff-directory.ts';
@@ -180,7 +181,7 @@ export function withSvgSize(data: Uint8Array): Uint8Array {
   const [head, attributes = ''] = SVG.exec(text) ?? [], { width, height } = svg(data);
   if (!head || /\s(?:width|height)\s*=/.test(attributes)) return data;
   const at = start + head.length - attributes.length;
-  return join([data.subarray(0, at), new TextEncoder().encode(` width="${width}" height="${height}"`), data.subarray(at)]);
+  return concat([data.subarray(0, at), new TextEncoder().encode(` width="${width}" height="${height}"`), data.subarray(at)]);
 }
 
 // ---- without a signature ----

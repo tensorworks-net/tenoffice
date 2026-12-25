@@ -75,5 +75,6 @@ describe('measures of the fonts of Office', () => {
     expect(height('Batang')).toBeCloseTo(height('SimSun'));
     expect(officeFont({ family: 'SimHei' })!.width('ab')).toBe(1);
     expect(officeFont({ family: 'Batang' })!.width('ab')).toBeUndefined();
+    expect(height('DengXian') * 1.3 * 10.5).toBeLessThan(15.6); // the grid of Word's Chinese pages of 44 lines
   });
 });

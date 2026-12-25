@@ -1,7 +1,8 @@
 // How high rows and how wide columns are, and hiding them.
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import { fittingHeight, fittingWidth, geometryOf } from '../layout/index.ts';
+import { geometryOf } from '../layout/geometry.ts';
+import { fittingHeight, fittingWidth } from '../layout/heights.ts';
 import type { Workbook } from '../model.ts';
 import { changeLines, infoAt, limitOf, linesIn, linesOf, type Axis, type Lines } from './lines.ts';
 import { heightOf, selected, widthOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';

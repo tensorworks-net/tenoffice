@@ -1,6 +1,8 @@
 // SYLK, the format of Multiplan that every spreadsheet since has read: lines of records, each a letter with fields behind
 // semicolons ('C;Y2;X1;K"text"'). Formulas are in R1C1. It holds values, formulas, number formats and a little of looks.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
+import { parseRgb, resolveColor, type Rgba } from '../../core/color.ts';
+import { INDEXED_COLORS } from '../../core/color-names.ts';
 import { equal } from '../../core/equal.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
@@ -9,11 +11,12 @@ import { readCsv } from '../csv/index.ts';
 import { formatAt, internFormat, mergeFormat, NORMAL, resolveFormat } from '../format.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, CellFont, CellFormat, CellValue, DefinedName, ColumnInfo, ErrorCode, Workbook } from '../model.ts';
+import type { Cell, CellFont, CellFormat, CellValue, DefinedName, ColumnInfo, ErrorCode, Sheet, Workbook } from '../model.ts';
 import { cellName, rangeName } from '../refs.ts';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const TWIPS = 20;                          // to the point
+const USUAL_WIDTH = 8;                     // digits that go into a column about which nothing is said
 
 // ---- reading ----
 
@@ -43,7 +46,7 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
   if (!/^\s*ID\b/.test(text)) return readCsv(text, options, '\t'); // as Excel does with text that only has the name of one
   const cells = new Map<number, Mutable<Cell>>(), codes: string[] = [], fonts: CellFormat[] = [], names: DefinedName[] = [], grid = new GridBuilder();
   const ofRows = new Map<number, CellFormat>(), ofColumns = new Map<number, CellFormat>(); // for cells that say nothing of their own
-  const widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [];
+  const widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [], defaults: Mutable<NonNullable<Sheet['defaults']>> = {};
   let row = 0, column = 0, usual: CellFormat | undefined, date1904 = false, isProtected = false;
   const cellAt = (at: number, across: number): Mutable<Cell> => {
     const key = at * MAX_COLUMNS + across;
@@ -75,15 +78,19 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
   };
 
   const readFormat = (fields: readonly [string, string][]): void => {
-    let format: CellFormat = {}, number: string | undefined, forRow: number | undefined, forColumn: number | undefined, isPlaced = false, height: number | undefined;
+    let format: CellFormat = {}, number: string | undefined, forRow: number | undefined, forColumn: number | undefined, isPlaced = false, isUsual = false, height: number | undefined;
     for (const [name, value] of fields) {
       if (place(name, value)) isPlaced = true;
       else if (name === 'P') number = codes[Number(value)];
       else if (name === 'F' || name === 'D') {
-        const [, kind = '', digits = '0', align = ''] = /^(.?)(\d*)(.?)/.exec(value) ?? [], code = KINDS[kind]?.(Number(digits)), horizontal = ALIGN[align];
+        const [, kind = '', digits = '0', align = '', width] = /^(.?)(\d*)(.?)(\d*)/.exec(value) ?? [], code = KINDS[kind]?.(Number(digits)), horizontal = ALIGN[align];
         if (horizontal) format = { ...format, align: { horizontal } };
         if (name === 'F') number ??= code;
-        else usual = code === undefined ? format : { ...format, number: code };
+        else {
+          usual = code === undefined ? format : { ...format, number: code };
+          if (Number(width) > 0 && Number(width) !== USUAL_WIDTH) defaults.baseColumnWidth = Number(width);
+          isUsual = true;
+        }
       } else if (name === 'S') format = mergeFormat(format, readStyle(value, fonts));
       else if (name === 'M') height = Number(value) / TWIPS;
       else if (name === 'R') forRow = Number(value) - 1;
@@ -93,6 +100,7 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
         if (from >= 1 && to >= from) widths.push([from - 1, to - from + 1, width > 0 ? { width, custom: true } : { hidden: true }]);
       }
     }
+    if (isUsual && height) defaults.rowHeight = height;
     if (!isGeneral(number)) format = { ...format, number: number! };
     const shared = Object.keys(format).length ? internFormat(format) : undefined;
     if (forRow !== undefined && forRow >= 0 && (shared || height !== undefined)) {
@@ -130,8 +138,9 @@ export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): W
     else for (let column = at; column < Math.min(at + count, MAX_COLUMNS); column++) { grid.columns(column, 1, { ...info, ...(ofColumns.has(column) && { format: ofColumns.get(column)! }) }); ofColumns.delete(column); }
   }
   for (const [column, format] of ofColumns) grid.columns(column, 1, { format });
-  const workbook = createWorkbook({ sheets: [{ name: 'Sheet1', grid: grid.build(), ...(isProtected && { protection: { allowed: [] } }) }] });
-  return { ...workbook, names, calculation: { ...(date1904 && { date1904 }) } };
+  const workbook = createWorkbook({ sheets: [{ name: 'Sheet1', grid: grid.build(), ...(Object.keys(defaults).length && { defaults }), ...(isProtected && { protection: { allowed: [] } }) }] });
+  const normal = workbook.styles[NORMAL]!, font = fonts[0]?.font; // the first of the list is that of cells that name none
+  return { ...workbook, ...(font && { styles: { ...workbook.styles, [NORMAL]: { ...normal, format: internFormat({ ...normal.format, font }) } } }), names, calculation: { ...(date1904 && { date1904 }) } };
 }
 
 function readValue(text: string): CellValue | undefined {
@@ -145,30 +154,48 @@ function readValue(text: string): CellValue | undefined {
 // Letters for lines around the cell, bold and italic; M and a number for a font of the list.
 function readStyle(value: string, fonts: readonly CellFormat[]): CellFormat {
   const font = /M(\d+)/.exec(value)?.[1], letters = value.replace(/M\d+/, ''), has = (letter: string): boolean => letters.includes(letter);
-  const base = (font && fonts[Number(font) - 1]) || {}, line = { style: 'thin' } as const;
+  const usual = fonts[0]?.font ?? {}, base = Object.entries(fonts[Number(font) - 1]?.font ?? {}).filter(([name, value]) => !equal(value, usual[name as keyof CellFont]));
+  const line = { style: 'thin' } as const;
   const borders = { ...(has('T') && { top: line }), ...(has('B') && { bottom: line }), ...(has('L') && { left: line }), ...(has('R') && { right: line }) };
-  const own = { ...base.font, ...(has('D') && { bold: true }), ...(has('I') && { italic: true }) };
+  const own: CellFont = { ...Object.fromEntries(base), ...(has('D') && { bold: true }), ...(has('I') && { italic: true }) };
   return { ...(Object.keys(own).length && { font: own }), ...(Object.keys(borders).length && { borders }), ...(has('S') && { fill: { type: 'pattern', pattern: 'gray125' } }) };
 }
 
+// Colors are places in the palette, one further than files of Excel have them. What is black there is written as nothing.
+const COLOR_BASE = 1, BLACK = 8;
+
 function readFont(fields: readonly [string, string][]): CellFormat {
-  const value = (letter: string): string | undefined => fields.find(([name]) => name === letter)?.[1], name = fields[0]![1], size = Number(value('M')) / TWIPS, style = value('S') ?? '';
-  return { font: { ...(name && { font: { latin: name } }), ...(size > 0 && { size }), ...(style.includes('B') && { bold: true }), ...(style.includes('I') && { italic: true }), ...(style.includes('U') && { underline: 'single' as const }) } };
+  const value = (letter: string): string | undefined => fields.find(([name]) => name === letter)?.[1], name = fields[0]![1], style = value('S') ?? '';
+  const size = Number(value('M')) / TWIPS, color = Number(value('L')) - COLOR_BASE;
+  return { font: {
+    ...(name && { font: { latin: name } }), ...(size > 0 && { size }), ...(style.includes('B') && { bold: true }), ...(style.includes('I') && { italic: true }),
+    ...(style.includes('U') && { underline: 'single' as const }), ...(color > BLACK && color < BLACK + 56 && { color: { indexed: color } }),
+  } };
 }
 
 // ---- writing ----
 
 const encodeText = (text: string): string => text.replaceAll(';', ';;').replace(/\r\n?|\n/g, '\x1b :');
 
+// The place in the usual palette, which is the only one the format has.
+function nearestIndex(color: Rgba): number {
+  const distances = INDEXED_COLORS.slice(BLACK, BLACK + 56).map((rgb) => parseRgb(rgb).reduce((sum, part, i) => sum + (part - color[i]!) ** 2, 0));
+  return BLACK + distances.indexOf(Math.min(...distances));
+}
+
 // The active sheet, for there is room for one.
 export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0): string {
-  const sheet = workbook.sheets[index], codes = ['General'], fonts: string[] = [], cells: string[] = [];
+  const sheet = workbook.sheets[index], codes = ['General'], cells: string[] = [];
   const numberIn = (list: string[], one: string): number => { const at = list.indexOf(one); return at < 0 ? list.push(one) - 1 : at; };
-  const { font: usual } = workbook.styles[NORMAL]?.format.font ?? {}, usualSize = workbook.styles[NORMAL]?.format.font?.size;
-  const fontOf = ({ font, size, bold, italic, underline }: CellFont): string | undefined => ((!font || equal(font, usual)) && (size === undefined || size === usualSize) && !underline ? undefined
-    : `P;F${encodeText(font?.latin ?? usual?.latin ?? '')};M${Math.round((size ?? usualSize ?? 10) * TWIPS)}${bold || italic || underline ? `;S${bold ? 'B' : ''}${italic ? 'I' : ''}${underline ? 'U' : ''}` : ''}`);
+  const usual = workbook.styles[NORMAL]?.format.font ?? {}, context = { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) };
+  const describe = ({ font = usual.font, size = usual.size ?? 10, bold, italic, underline, color }: CellFont): string => {
+    const letters = [bold && 'B', italic && 'I', underline && underline !== 'none' && 'U'].filter(Boolean).join(''), place = color ? nearestIndex(resolveColor(color, context)) : BLACK;
+    return `${encodeText(font?.latin ?? '')};M${Math.round(size * TWIPS)}${letters && `;S${letters}`}${place > BLACK ? `;L${place + COLOR_BASE}` : ''}`;
+  };
+  const fonts = [describe(usual)];
+  const isOwn = (font: CellFont): boolean => describe({ ...font, bold: false, italic: false }) !== describe({ ...usual, bold: false, italic: false });
   const look = ({ number = 'General', font = {}, align, borders = {}, fill }: CellFormat): string => {
-    const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', own = fontOf(font), { top, bottom, left, right } = borders;
+    const horizontal = Object.keys(ALIGN).find((letter) => ALIGN[letter] === align?.horizontal) ?? 'G', own = isOwn(font) && describe(font), { top, bottom, left, right } = borders;
     const letters = [font.bold && 'D', font.italic && 'I', top && 'T', bottom && 'B', left && 'L', right && 'R', fill && fill.type === 'pattern' && fill.pattern === 'gray125' && 'S', own && `M${numberIn(fonts, own) + 1}`].filter(Boolean).join('');
     return `;P${numberIn(codes, number)};FG0${horizontal}${letters && `;S${letters}`}`;
   };
@@ -190,8 +217,10 @@ export function writeSlk(workbook: Workbook, index = workbook.activeSheet ?? 0):
   const widths = columns.flatMap(([at, count, { width, hidden, format }]) => [
     ...(width === undefined && !hidden ? [] : [`F;W${at + 1} ${at + count} ${hidden ? 0 : Math.round(width!)}`]), ...(format ? each(at, count, (column) => `F${look(resolveFormat(workbook, format))};C${column}`) : []),
   ]);
+  const { baseColumnWidth, rowHeight } = sheet?.defaults ?? {};
+  const usually = baseColumnWidth || rowHeight ? [`F;P0;DG0G${baseColumnWidth ?? USUAL_WIDTH}${rowHeight ? `;M${Math.round(rowHeight * TWIPS)}` : ''}`] : [];
   const used = sheet?.grid.used, names = workbook.names.filter((name) => !name.hidden && !name.name.startsWith('_xlnm.')).map(({ name, formula }) => `NN;N${encodeText(name)};E${encodeText(toR1C1(formula, { row: 0, column: 0 }))}`);
-  return ['ID;PWXL;N;E', ...codes.map((code) => `P;P${encodeText(code)}`), ...fonts, ...(used ? [`B;Y${used.bottom + 1};X${used.right + 1};D0 0 ${used.bottom} ${used.right}`] : []),
+  return ['ID;PWXL;N;E', ...codes.map((code) => `P;P${encodeText(code)}`), ...fonts.map((font, i) => `P;${i ? 'E' : 'F'}${font}`), ...usually, ...(used ? [`B;Y${used.bottom + 1};X${used.right + 1};D0 0 ${used.bottom} ${used.right}`] : []),
     `O;V${workbook.calculation.date1904 ? 4 : 0}`, ...widths, ...heights, ...names, ...cells, 'E', ''].join('\r\n');
 }
 

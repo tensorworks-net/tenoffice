@@ -260,7 +260,8 @@ export const functions: Functions = {
     CUMIPMT: cumulated(interest),
     CUMPRINC: cumulated(principal),
     XNPV: fn([number, matrix, matrix], (rate, flows, dates) => {
-      const dated = datedFlows(flows, dates);
+      const dated = datedFlows(flows, dates), wrong = flows.toRows().flat().find(isError);
+      if (wrong) return wrong;
       return rate < 0 || flows.toRows().flat().some((flow) => typeof flow !== 'number') ? NUM : isError(dated) ? dated : datedValue(rate, dated);
     }),
     XIRR: fn([matrix, matrix, optional(number)], (flows, dates, guess) => {

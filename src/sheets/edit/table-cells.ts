@@ -262,7 +262,7 @@ const isAlone = (sheet: Sheet, range: CellRange, row: number): boolean => {
 // ---- names in formulas ----
 
 // Gives a column another name, in the header and in all formulas that call it.
-export function renameColumn(workbook: Workbook, index: number, here: TableHere, item: number, wanted: string): Op[] {
+function renameColumn(workbook: Workbook, index: number, here: TableHere, item: number, wanted: string): Op[] {
   const { table, range } = here, old = table.columns[item]!.name;
   const others = table.columns.flatMap(({ name }, i) => (i === item ? [] : [name]));
   const name = new Names(others).take(wanted), sheet = workbook.sheets[index]!;

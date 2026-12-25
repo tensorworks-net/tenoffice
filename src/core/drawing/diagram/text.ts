@@ -17,13 +17,13 @@ export interface BoxText {
   readonly body: TextBody;                 // set by hand
 }
 
-export function readBoxText({ texts, point }: Box, context: ReadContext): BoxText | undefined {
+export function readBoxText({ texts, point, isAboutFirst }: Box, context: ReadContext): BoxText | undefined {
   const said = texts.flatMap((one) => {
     const element = child(one.element, 'dgm:t');
     return element ? [{ one, ...readText(element, context) }] : [];
   });
   if (!said.some(({ text }) => text.blocks.some((block) => isParagraph(block) && block.content.length))) return undefined;
-  const top = Math.min(...said.map(({ one }) => depthOf(one))), own = said.some(({ one }) => one === point || !isBelow(one, point));
+  const top = Math.min(...said.map(({ one }) => depthOf(one))), own = isAboutFirst || said.some(({ one }) => one === point || !isBelow(one, point));
   const paragraphs = said.flatMap(({ one, text }) => text.blocks.filter(isParagraph).map((paragraph) => ({ paragraph, level: depthOf(one) - top + (own ? 0 : 1) })));
   return { paragraphs, nested: own && paragraphs.some(({ level }) => level > 0), body: said[0]!.body };
 }

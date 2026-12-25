@@ -3,7 +3,7 @@ import type { ReadOptions, Warning } from '../../core/document/document.ts';
 import { readOleProperties } from '../../core/document/ole-properties.ts';
 import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
-import { ArtPictures, readDefaults } from '../../core/ole/art/index.ts';
+import { ArtPictures } from '../../core/ole/art/index.ts';
 import { findRecord, records, recordAt, type OleRecord } from '../../core/ole/records.ts';
 import type { Layout, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { readAnimations } from './animation.ts';
@@ -45,7 +45,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const footers = readFooters(findRecord(document, T.HeadersFooters, FOR_SLIDES)), notesFooters = readFooters(findRecord(document, T.HeadersFooters, FOR_NOTES));
   const first = firstMaster(document, file);
   const deck: Deck = {
-    pictures, defaults: readDefaults(group), style, text, environment: general, objects, warn,
+    pictures, style, text, environment: general, objects, warn,
     defaultText: wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text),
     places: { slide: place, show: (name) => customShows.find((show) => show.name === name)?.id },
   };

@@ -18,6 +18,7 @@ test('more saturation than there is goes on beyond the full, and only the channe
   const of = (rgb: string, by: 'tint' | 'shade', amount: number, satMod: number): string => hex({ rgb, changes: [[by, amount], ['satMod', satMod]] });
   expect([of('4F81BD', 'tint', 0.5, 3), of('4F81BD', 'tint', 0.37, 3), of('4F81BD', 'tint', 0.15, 3.5)]).toEqual(['A3C4FF', 'BFD5FF', 'E5EEFF']);
   expect([of('4F81BD', 'shade', 0.51, 1.3), of('4F81BD', 'shade', 0.94, 1.35), of('04617B', 'shade', 0.15, 3)]).toEqual(['2C5D98', '3A7CCB', '003C60']);
+  expect(hex({ rgb: '4472C4', changes: [['satMod', 1e15], ['satMod', 1e6], ['lumMod', 1]] })).toBe('0000FF');
 });
 
 test("SpreadsheetML's tint and Word's tints do the same in their own numbers", () => {

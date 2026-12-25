@@ -331,7 +331,7 @@ export class Sequence<S> {
 }
 
 const firstId = <S>(run: Run<S> | undefined): Id | null => (run ? [run.client, run.counter] : null);
-export const sameId = (a: Id | null, b: Id | null): boolean => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
+const sameId = (a: Id | null, b: Id | null): boolean => a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1]);
 
 // Of runs in order, the last that begins at or before a counter; -1 if none does.
 function lastBefore<S>(runs: readonly Run<S>[], counter: number): number {
