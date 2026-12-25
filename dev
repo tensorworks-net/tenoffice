@@ -5,6 +5,7 @@
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
 #   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
+#   ./dev light <command>               run it at once on server2: for what needs no documents of the corpus and writes less than 1 GB
 #   ./dev queue                         what is running and waiting
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
@@ -13,10 +14,10 @@
 # Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
 # TENOFFICE_HOST picks the server (server1 or server2), TENOFFICE_TREE another copy of the tree there (default repo).
 # Without it, tests and checks run on server2, which has more processors. A server that is needed for something else is closed
-# by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test: …).
+# by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test light: …).
 set -euo pipefail
 cd "$(dirname "$0")"
-case ${1:-} in check|test) host=server2 ;; *) host=server1 ;; esac
+case ${1:-} in check|test|light) host=server2 ;; *) host=server1 ;; esac
 host=${TENOFFICE_HOST:-$host}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
@@ -88,6 +89,7 @@ case ${1:-help} in
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   long) shift; sync; queued "$@" ;;
+  light) shift; sync; remote "$@" ;;
   queue) sync; remote tools/queue.sh ;;
   node) sync; case ${*:2} in *.corpus.ts*) queued "$@" ;; *) remote "$@" ;; esac ;;
   *) sync; remote "$@" ;;
