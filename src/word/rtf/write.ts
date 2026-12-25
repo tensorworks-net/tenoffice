@@ -69,7 +69,8 @@ function writeFile(document: WordDocument, isWhole: boolean, writeBody: (writer:
 
   const out = new Output(), languageWord = (word: string, tag: string | undefined): string => { const id = tag && languageId(tag); return id ? `\\${word}${id}` : ''; };
   out.add(`{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff${font}${languageWord('deflang', language)}${languageWord('deflangfe', languageEastAsian)}\\widowctrl\n`);
-  out.add(`${numbers.fontTable()}\n${numbers.colorTable()}\n${defaultsWords}\n${sheet}\n`);
+  numbers.fontTable(out);
+  out.add(`\n${numbers.colorTable()}\n${defaultsWords}\n${sheet}\n`);
   out.append(pictures);
   out.add(`${lists.tables}\n${numbers.authorTable()}${writer.editors.length ? `{\\*\\protusertbl${writer.editors.map((editor) => `{${escapeRtf(editor)}}`).join('')}}` : ''}`);
   if (isWhole) out.add(`{\\*\\generator Tenoffice;}${writeInfo(document.properties, settings.variables)}`);

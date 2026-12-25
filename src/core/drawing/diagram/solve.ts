@@ -223,13 +223,25 @@ class Sizer {
   }
 
   #growByText(): boolean {
-    const { texts, grows, environment } = this.#job;
+    const { texts, grows } = this.#job;
     let isGrown = false;
     for (const box of texts.keys()) if (grows.has(box, 'h') && box.most.h === Infinity) {
-      const needed = heightOf(this.#shapeOf(box), box.width, environment);
+      const needed = this.#heightFor(box);
       if (needed > box.height + 0.01) { box.least.h = needed; isGrown = true; }
     }
     return isGrown;
+  }
+
+  // How high a box has to be for its text. What the outline leaves to that, such as one with round corners, goes by the height.
+  #heightFor(box: Box): number {
+    const { environment } = this.#job, shape: Shape = { ...this.#shapeOf(box), geometry: { preset: 'rect' } };
+    let height = box.height;
+    for (let round = 0; round < 8; round++) {
+      const room = roomOf({ ...box, height }, environment), next = heightOf(shape, room.width, environment) + height - room.height;
+      if (Math.abs(next - height) < 0.1) return next;
+      height = next;
+    }
+    return height;
   }
 
   // The rows with too little room, and how much smaller what is said of their boxes has to become.

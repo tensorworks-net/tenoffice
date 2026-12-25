@@ -125,11 +125,17 @@ const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
   symbol: 'OpenSymbol, Segoe UI Symbol, Noto Sans Symbols2, Apple Symbols, DejaVu Sans'.split(', '),
 };
 
-// The same for fonts of East Asia, which are of two kinds.
-const OF_SCRIPT: Readonly<Record<EastAsianScript, Readonly<Record<'sans' | 'serif', string>>>> = {
-  Jpan: { sans: GOTHIC, serif: MINCHO }, Hang: { sans: GODIK, serif: MYEONGJO }, Hans: { sans: HEI, serif: SONG },
-  Hant: { sans: JHENG, serif: MING },
+// What Windows takes for a font of East Asia that is not there: the characters it is for count for more than its look, so
+// that its Latin letters are of that font as well. (LibreOffice takes them from one for Latin text.)
+const OF_SCRIPT: Readonly<Record<EastAsianScript, Readonly<Record<'sans' | 'serif', readonly [name: string, others: string]>>>> = {
+  Jpan: { sans: ['MS Gothic', GOTHIC], serif: ['MS Mincho', MINCHO] }, Hang: { sans: ['Dotum', GODIK], serif: ['Batang', MYEONGJO] },
+  Hans: { sans: ['SimHei', HEI], serif: ['SimSun', SONG] }, Hant: { sans: ['Microsoft JhengHei', JHENG], serif: ['PMingLiU', MING] },
 };
+const EAST_ASIAN_SANS = /gothic|ゴシック|고딕|굴림|돋움|黑|圆|圓|苹方|蘋方|hei\b|yuan\b/i;
+
+function forScript(family: string, { script, kind }: FontHint): readonly [name: string, others: string] | undefined {
+  return script && OF_SCRIPT[script][kind === 'sans' || (!kind && EAST_ASIAN_SANS.test(family)) ? 'sans' : 'serif'];
+}
 
 const SERIF_NAMES = /roman|serif|garamond|georgia|times|bodoni|baskerville|caslon|century|book|palatino|minion|didot|mincho|明朝|song|宋|ming|batang|바탕|antiqua|slab|rockwell/i;
 const MONO_NAMES = /mono|courier|console|consolas|code|typewriter|terminal|fixed/i,
@@ -169,7 +175,7 @@ export const plain = (family: string): string => family.trim().replace(/^@/, '')
 
 // What programs write for a font: several in a row ('Arial;Helvetica'), with a remark ('Arial (Body CS)'), with the style
 // ('Arial Bold', 'MyriadPro-Regular') and without the spaces.
-const REMARK = /\s*[(（].*$/, 
+const REMARK = /\s*[(（].*$/,
   STYLES = /(?:[\s-]+(?:regular|normal|medium|light|thin|(?:semi|extra|ultra)?bold|demi|black|heavy|italic|oblique)+)+$/i;
 const LONGEST = 200;                                        // characters: nobody calls a font more than that
 const together = (name: string): string => name.toLowerCase().replace(/[\s-]/g, '');
@@ -197,11 +203,11 @@ function alike(family: string, { substitutes }: SubstituteOptions): string[] {
 
 // Families to try for one that a document names, the best first. The first is the font itself.
 export function candidates(family: string, options: SubstituteOptions = {}): string[] {
-  const { alternatives = [], kind: said, script } = options.hints?.get(plain(family)) ?? {};
+  const hint = options.hints?.get(plain(family)) ?? {}, { alternatives = [], kind: said } = hint, [usual, others] = forScript(family, hint) ?? [];
   const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family));
   const kind = said ?? kindByName(listed?.join() ?? family);
   return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
-    ...(script ? OF_SCRIPT[script][kind === 'serif' ? 'serif' : 'sans'].split(', ') : []), ...OF_KIND[kind]])];
+    ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []), ...OF_KIND[kind]])];
 }
 
 interface Choice {
@@ -236,6 +242,12 @@ export class Substitutes {
 
   kindOf(family: string): FontKind {
     return (this.document?.hints ?? this.options.hints)?.get(plain(family))?.kind ?? kindByName(family);
+  }
+
+  // The font whose measures text is to have, in small letters: what Office would take, though it is not here.
+  measuredAs(family: string): string {
+    const { by, own } = this.choose(family), hint = own && by === 'guess' ? this.document?.hints.get(plain(family)) : undefined;
+    return canonicalName(hint && !hint.alternatives ? forScript(family, hint)?.[0] ?? family : family);
   }
 
   private choose(family: string): Choice {

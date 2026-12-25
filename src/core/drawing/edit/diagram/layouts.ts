@@ -121,7 +121,7 @@ const down: Definition = {
 const cycle: Definition = {
   id: 'cycle2', title: 'Basic Cycle', category: 'cycle',
   root: () => box('cycle', eitherWay('cycle', { stAng: 0, spanAng: 360 }, { spanAng: -360 }), { variables: DIR },
-    says('w ch@node = w', 'w ch@sibTrans = w ch@node * 0.4', 'sibSp = w ch@node * 0.4', 'primFontSz ch@node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch@node'),
+    says('w ch@node = w', 'sibSp = w ch@node * 0.5', 'primFontSz ch@node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch@node'),
     nodes(
       box('node', by('tx', { txAnchorVertCh: 'mid' }), { label: 'node1', shape: 'ellipse', shows: 'desOrSelf', variables: BULLETS }, says('h = w', ...margins(0.1, 0.1)), SHRINKS),
       when('cnt par,ch doc,node > 1', [thenAround(arrow('sibTrans', ARROW, 'h = w * 1.35', 'connDist', 'w = connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22'))]))),
@@ -222,7 +222,7 @@ const levels = (align: string, begPts: string, endPts: string): XmlElement => si
 const venn: Definition = {
   id: 'venn1', title: 'Basic Venn', category: 'relationship',
   root: () => box('compositeShape', eitherWay('cycle', { stAng: 0, spanAng: 360 }, { spanAng: -360 }), { variables: { chMax: 7, dir: undefined, resizeHandles: 'exact' } },
-    says('w ch:circ = w', 'sibSp = w ch:circ * -0.4', 'primFontSz ch:circ equ 65'),
+    says('w ch:circ = w', 'sibSp = w ch:circ * -0.28', 'primFontSz ch:circ equ 65'),
     nodes(box('circ', by('tx', { txAnchorVertCh: 'mid', txAnchorHorzCh: 'ctr' }), { label: 'vennNode1', shape: 'ellipse', shows: 'desOrSelf', variables: BULLETS }, says('h = w', ...margins(0, 0)), SHRINKS))),
 };
 

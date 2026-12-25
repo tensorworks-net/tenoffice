@@ -50,3 +50,20 @@ export function boundsOfElement({ scene, legend }: ChartLayout, element: ChartEl
   const found = around(scene, IDENTITY);
   return isNowhere(found) ? undefined : found;
 }
+
+// Everything that is there to be selected, each once, from back to front: for a list to choose from, and for the arrow
+// keys. All of a series comes before its points.
+export function elementsIn({ scene, legend }: ChartLayout): ChartElement[] {
+  const found = new Map<string, ChartElement>();
+  const add = (element: ChartElement): void => { const key = JSON.stringify(element); if (!found.has(key)) found.set(key, element); };
+  const look = (items: readonly Item[]): void => {
+    for (const item of items) {
+      const own = elementOf(item);
+      if (own?.element === 'series') add({ element: 'series', series: own.series });
+      if (own && (own.element !== 'legend' || legend)) add(own);
+      if (item.type === 'group') look(item.items);
+    }
+  };
+  look(scene);
+  return [...found.values()];
+}

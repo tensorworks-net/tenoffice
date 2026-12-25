@@ -41,6 +41,7 @@ export interface RawRow {
   readonly index?: number;
   readonly changedBy?: number;
   readonly changedAt?: number;
+  readonly was?: RawRow;                   // before that
 }
 type Row = Mutable<RawRow>;
 type Cell = Mutable<RawCell>;

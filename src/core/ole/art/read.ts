@@ -126,10 +126,11 @@ function withTextOf(shape: ArtShape, children: readonly ArtShape[]): ArtShape {
 const CLOSE = 0.2; // points: how much the whole numbers of an anchor may be off
 
 function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { id, connector }: Reading): Drawing {
+  const { wzName: name, wzDescription: description } = shape.props; // which Word's DrawingML leaves to them
   const exact = known.frame && frame && !shape.childAnchor && (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(known.frame![side] - frame[side]) < CLOSE);
   const { frame: _, ...rest } = known;
   const placed = exact || !frame ? known : { ...rest, frame: known.frame ? { ...known.frame, x: frame.x, y: frame.y, width: frame.width, height: frame.height } : frame } as Drawing;
-  return { ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
+  return { ...(name && { name }), ...(description && { description }), ...placed, id: id(shape), ...(placed.type === 'shape' && placed.connector && { connector: connector(shape) }), ...(shape.props.fHidden && { hidden: true }) } as Drawing;
 }
 
 function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, reading: Reading, known: Group | undefined): Group {

@@ -1,11 +1,13 @@
 // The tables of fonts, colors and authors, and what is known about the document.
 import type { Color, ThemeColorName } from '../../core/color.ts';
 import type { DocumentProperties } from '../../core/document/document.ts';
+import { readEots } from '../../core/fonts/eot.ts';
+import { FontError } from '../../core/fonts/sfnt.ts';
 import type { FontInfo } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import type { Slot } from './context.ts';
 import { codepageOf, isTwoByte } from './charsets.ts';
-import { capture, type Destination } from './destination.ts';
+import { capture, captureData, type Destination } from './destination.ts';
 import type { Reader } from './reader.ts';
 import { AUTO } from './values.ts';
 
@@ -25,16 +27,16 @@ export const roleWord = (role: string, slot: Slot): string =>
 
 // Each font is a group, but in small files they may stand one after the other without.
 export function fontTable(reader: Reader): Destination {
-  let number: number | undefined, name = '', charset: number | undefined, codepage: number | undefined, role: string | undefined, info: Mutable<FontInfo> = {};
+  let number: number | undefined, name = '', charset: number | undefined, codepage: number | undefined, role: string | undefined, info: Mutable<FontInfo> = {}, file: Uint8Array | undefined;
   const done = (): void => {
     // Word adds the script to fonts of which there were several: 'Arial CYR', 'Times New Roman (Hebrew)'.
     const clean = name.replace(/[\0-\x1f]+/g, ' ').trim().replace(/\s+(\((Hebrew|Arabic|Baltic|Vietnamese|Thai)\)|(CE|Cyr|CYR|Greek|Tur|TUR|Baltic|Western))$/, '');
     if (number !== undefined && (clean || charset !== undefined)) {
       const page = codepage ?? codepageOf(charset, clean, reader.codepage);
       reader.fonts.set(number, { name: clean || 'Times New Roman', codepage: page, ...(role && reader.theme && { role }) });
-      if (clean && !role && Object.keys(info).length && !(clean in reader.fontInfo)) reader.fontInfo[clean] = info;
+      if (clean && (!role || file) && Object.keys(info).length && !(clean in reader.fontInfo)) reader.fontInfo[clean] = { ...info, ...(file && facesIn(file, clean, reader)) };
     }
-    [number, name, charset, codepage, role, info] = [undefined, '', undefined, undefined, undefined, {}];
+    [number, name, charset, codepage, role, info, file] = [undefined, '', undefined, undefined, undefined, {}, undefined];
   };
   return {
     // Word on an East Asian system writes the names of all fonts in the system's code page.
@@ -57,7 +59,8 @@ export function fontTable(reader: Reader): Destination {
         case 'fprq': info.pitch = PITCHES[value ?? 0] ?? 'default'; break;
         case 'falt': reader.enter(capture((text) => { if (text) info.alternative = text; })); break;
         case 'panose': reader.enter(capture((text) => { if (/^[0-9a-f]{20}$/i.test(text)) info.panose = text.toUpperCase(); })); break;
-        case 'fontemb': case 'fontfile': case 'fname': return false;
+        case 'fontemb': reader.enter({ ...captureData((data) => { if (data.length) file = data; }), word: (inner) => inner === 'ftruetype' || inner === 'ftnil' }); break;
+        case 'fname': return false;
         default:
           if (word in ROLES) role = ROLES[word];
           else if (word in FAMILIES) { if (FAMILIES[word]) info.family = FAMILIES[word]!; }
@@ -67,6 +70,18 @@ export function fontTable(reader: Reader): Destination {
     },
     close: done,
   };
+}
+
+// The font itself, with its other faces behind it.
+function facesIn(file: Uint8Array, name: string, reader: Reader): Pick<FontInfo, 'embedded'> {
+  const embedded: Mutable<NonNullable<FontInfo['embedded']>> = {};
+  try {
+    for (const { bold, italic, data } of readEots(file)) embedded[bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'regular'] = reader.pictures.put({ type: 'font/ttf', data }, 'font');
+  } catch (error) {
+    if (!(error instanceof FontError || error instanceof RangeError)) throw error;
+    reader.warn(`The font ${name} in the file is damaged`);
+  }
+  return Object.keys(embedded).length ? { embedded } : {};
 }
 
 // ---- colors ----

@@ -4,12 +4,11 @@ import { concat } from '../package/bytes.ts';
 import { crc32 } from '../package/checksum.ts';
 import { zlib } from '../package/deflate.ts';
 import { unzlib } from '../package/inflate.ts';
+import { isPng, SIGNATURE } from './png-header.ts';
 import { checkSize, createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
 
-const SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
-
-export const isPng = (data: Uint8Array): boolean => SIGNATURE.every((byte, i) => data[i] === byte);
+export { isPng };
 
 // The color types, and how many values a pixel has in each.
 const GRAY = 0, RGB = 2, PALETTE = 3, GRAY_ALPHA = 4, RGBA = 6;

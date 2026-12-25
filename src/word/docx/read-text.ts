@@ -26,6 +26,7 @@ export interface Shared {
   readonly note: (type: Note['type'], id: string) => RichText | undefined;
   readonly count: { next: number };                                // for the ids of bookmarks and the like
   readonly bookmarks: Set<string>;                                 // names that are taken
+  hasChunks: boolean;                                              // there are files to be put into the text: chunks.ts
 }
 
 // A field whose end has not been met.
@@ -302,7 +303,10 @@ const BLOCKS: Handlers = {
   },
   'w:sdt': blockControl,
   'w:customXml': blockControl,
-  'w:altChunk': (reader, element) => reader.flow.block({ type: 'raw', xml: keepRaw(element, reader.context) } as WordEmbed),
+  'w:altChunk': (reader, element) => {
+    reader.shared.hasChunks = true;
+    reader.flow.block({ type: 'raw', xml: keepRaw(element, reader.context) } as WordEmbed);
+  },
   'mc:AlternateContent': (reader, element) => reader.blocks(chooseContent(element).content),
   'm:oMathPara': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMathPara']!(reader, element, NONE)); },
   'm:oMath': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMath']!(reader, element, NONE)); },

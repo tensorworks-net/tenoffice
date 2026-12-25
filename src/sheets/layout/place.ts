@@ -28,10 +28,8 @@ type Content =
 const isWord = (value: Scalar | undefined): value is string => typeof value === 'string';
 
 // Which side `general` is: text begins where it is read from, numbers end on the right, TRUE and errors are in the middle.
-// Where words are in Excel that are turned by so many degrees or more, as the pictures at `textRotation` show in the standard
-// (ECMA-376, 18.8.1): text on its side is where its last line would be if it had many.
-const SIDES_OF_TURNED: readonly (readonly [degrees: number, side: Side])[] = [[90, 'right'], [0, 'left'], [-89, 'right'], [-Infinity, 'left']];
-
+// Slanted words are where they touch the lower edge, but words on their side are on the other one: so the pictures of Excel at
+// `textRotation` in the standard (ECMA-376, 18.8.1).
 export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side {
   const { horizontal, rotation, rtl } = look;
   if (horizontal === 'left' || horizontal === 'right') return horizontal;
@@ -39,7 +37,7 @@ export function sideOf({ value, look }: Pick<CellView, 'value' | 'look'>): Side 
   if (horizontal === 'justify') return (rtl ?? (isWord(value) && readsRightToLeft(value))) ? 'right' : 'left';
   if (horizontal !== 'general') return 'center';
   if (rotation === 'stacked') return 'center';
-  if (typeof rotation === 'number' && rotation !== 0 && isWord(value)) return SIDES_OF_TURNED.find(([least]) => rotation >= least)![1];
+  if (rotation !== 0 && isWord(value)) return rotation === 90 || (rotation < 0 && rotation !== -90) ? 'right' : 'left';
   if (isWord(value)) return (rtl ?? readsRightToLeft(value)) ? 'right' : 'left';
   return typeof value === 'number' ? 'right' : 'center';
 }

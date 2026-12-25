@@ -55,7 +55,7 @@ const REPLACED: Readonly<Record<string, string>> = { '\u2011': '\x1e', '\u00ad':
 const TO_REPLACE = /[\u2011\u00ad\x00-\x08\n\r\x0f-\x1f]/g;
 const SYMBOLS = /([\uf000-\uf0ff])/;
 const DRAWINGS = 'Drawings in notes, comments and text boxes';
-const HUGE = 0x6646, STYLE = 0x4600, NO_PRLS = new Uint8Array();
+const HUGE = 0x6646, TABLE_PROPS = 0x646b, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
 export class TextWriter {
   readonly document: WordDocument;
@@ -110,20 +110,27 @@ export class TextWriter {
     story.put('\x08', this.#special(props));
   }
 
-  // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables.
-  endParagraph(story: Story, props: ParagraphProps, more: Partial<RawParagraph> = {}, prls: Uint8Array = NO_PRLS): void {
+  // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables. Those who know
+  // about it read `styled` in their place ([MS-DOC] 2.6.2, sprmPTableProps).
+  endParagraph(story: Story, props: ParagraphProps, more: Partial<RawParagraph> = {}, prls: Uint8Array = NO_PRLS, styled?: Uint8Array): void {
     const to = new Bytes(), style = firstStyle(props), istd = (style === undefined ? undefined : this.context.style(style)) ?? 0;
-    to.u16(istd);
     writeParagraph(to, props, this.context, more);
-    to.bytes(prls);
-    let data = to.take();
-    if (data.length > LONGEST_PARAGRAPH) {
-      // Those that are too long for a page stand in the Data stream.
-      const all = new Bytes().u16(STYLE).u16(istd).bytes(data.subarray(2)).take(), at = this.data.length;
-      this.data.u16(all.length).bytes(all).align(4);
-      data = new Bytes().u16(0, HUGE).u32(at).take();
-    }
+    const own = to.take(), all = new Bytes();
+    if (styled) all.u16(TABLE_PROPS).u32(this.#store(own, styled));
+    let data = all.bytes(own).bytes(prls).take();
+    // Those that are too long for a page stand in the Data stream.
+    if (data.length + 2 > LONGEST_PARAGRAPH) data = new Bytes().u16(0, HUGE).u32(this.#store(new Bytes().u16(STYLE).u16(istd).take(), data)).take();
+    else data = new Bytes().u16(istd).bytes(data).take();
     story.endParagraph(data);
+  }
+
+  // Where in the Data stream these modifications are.
+  #store(...prls: readonly Uint8Array[]): number {
+    const at = this.data.length;
+    this.data.u16(prls.reduce((sum, { length }) => sum + length, 0));
+    for (const part of prls) this.data.bytes(part);
+    this.data.align(4);
+    return at;
   }
 
   // ---- blocks ----

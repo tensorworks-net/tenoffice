@@ -39,8 +39,21 @@ alike they are; `test/viewer.browser.ts` does the canvas in Chromium; `test/pdf.
 
 - [x] What browsers decode: PNG, JPEG, GIF, WebP, AVIF, SVG
 - [x] What they do not, by `core/image/displayable.ts` (see `images.md` for how well): converted when one is met
-- [x] Orientation notes (EXIF) in JPEG are ignored on every backend, for the applications do so
-- [~] The same in PNG, which hardly any file has: ignored by browsers, not in Node
+- [x] Notes on orientation (EXIF) and on colors (ICC profiles, gamma) in JPEG and PNG are ignored on every backend, for the
+  applications show what is stored. A CMYK JPEG keeps its profile
+- [x] Decoded once: the same media gives the same picture for as long as it is there, up to 256 MB of them
+- [x] The code for all of this is loaded with the first picture
+
+## Painting again (`memory.ts`)
+
+An application paints on every keystroke, with mostly the same objects in the scene.
+
+- [x] Groups that need a layer (effects, opacity, blending), tiles, box gradients, recolored pictures, drawings, large pictures
+  and masked text are kept as canvases, with the object they show, the scale and the pictures on them. Up to 128 MB, the
+  longest unused go first
+- [x] They fit again after a move by whole pixels
+- [x] A picture that fills a shape once is drawn without a canvas for its tile
+- [~] An object that layout makes anew for every painting is drawn anew, however alike it is
 
 ## PDF (ISO 32000-1)
 
@@ -54,4 +67,4 @@ alike they are; `test/viewer.browser.ts` does the canvas in Chromium; `test/pdf.
 - [x] Tagged content: structure tree, alternative text, artifacts, elements that go on on the next page (14.7, 14.8)
 - [ ] Table headers' scope and spans in the structure tree (14.8.5.7): a scene does not say them
 - [-] Encryption, signatures, forms, PDF/A and PDF/UA conformance: nothing asks for them yet
-- [-] ICC profiles: colors are written as device RGB, as LibreOffice does
+- [-] ICC profiles: colors are written as device RGB, as LibreOffice does; the canvas shows them so as well

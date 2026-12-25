@@ -40,51 +40,69 @@ export function get(value: unknown, path: Path): unknown {
 }
 
 // The value with what is at the path replaced by what `change` makes of it.
-export function update(value: unknown, path: Path, change: (value: unknown) => unknown, depth = 0): unknown {
-  if (depth === path.length) return change(value);
+export const update = (value: unknown, path: Path, change: (value: unknown) => unknown, depth = 0): unknown =>
+  (depth === path.length ? change(value) : updateChild(value, path, depth, (child) => update(child, path, change, depth + 1)));
+
+function updateChild(value: unknown, path: Path, depth: number, change: (child: unknown) => unknown): unknown {
   const key = path[depth]!;
   if (typeof value !== 'object' || value === null) throw new TypeError(`There is nothing at ${path.slice(0, depth).join('/')}`);
   if (isRichText(value) && typeof key === 'number') {
-    const embed = embedAt(value, key);
-    const changed = update(embed, path, change, depth + 1);
+    const embed = embedAt(value, key), changed = change(embed);
     return changed === embed ? value : replaceEmbed(value, key, changed as Embed);
   }
   if (Array.isArray(value)) {
     if (typeof key !== 'number' || key < 0 || key >= value.length) throw new RangeError(`There is no ${path.slice(0, depth + 1).join('/')}`);
-    const changed = update(value[key], path, change, depth + 1);
+    const changed = change(value[key]);
     return changed === value[key] ? value : value.with(key, changed);
   }
-  const old = (value as Record<string, unknown>)[key];
-  const changed = update(old, path, change, depth + 1);
+  const old = (value as Record<string, unknown>)[key], changed = change(old);
   if (changed === old) return value;
   if (changed !== undefined) return { ...value, [key]: changed };
   const { [key]: _, ...rest } = value as Record<string, unknown>;
   return rest;
 }
 
-export function apply<T>(document: T, op: Op): T {
-  return update(document, op.path, (value) => {
-    if ('set' in op) return op.set;
-    if ('delta' in op) {
-      if (!isRichText(value)) throw new TypeError(`${op.path.join('/')} is not rich text`);
-      return applyDelta(value, op.delta);
-    }
-    if ('edit' in op) {
-      if (!isEditable(value)) throw new TypeError(`${op.path.join('/')} has no edits of its own`);
-      return value.edited(op.edit);
-    }
-    const list = (value ?? []) as readonly unknown[];
-    if ('move' in op) {
-      const { move, count, to } = op;
-      if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > list.length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);
-      return move === to || !count ? value : list.toSpliced(move, count).toSpliced(to, 0, ...list.slice(move, move + count));
-    }
-    if (op.at < 0 || op.at + op.remove > list.length) throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
-    return list.toSpliced(op.at, op.remove, ...op.insert);
-  }) as T;
+export const apply = <T>(document: T, op: Op): T => update(document, op.path, (value) => perform(value, op)) as T;
+
+// What an operation makes of the value it is about.
+function perform(value: unknown, op: Op): unknown {
+  if ('set' in op) return op.set;
+  if ('delta' in op) {
+    if (!isRichText(value)) throw new TypeError(`${op.path.join('/')} is not rich text`);
+    return applyDelta(value, op.delta);
+  }
+  if ('edit' in op) {
+    if (!isEditable(value)) throw new TypeError(`${op.path.join('/')} has no edits of its own`);
+    return value.edited(op.edit);
+  }
+  const list = (value ?? []) as readonly unknown[];
+  if ('move' in op) {
+    const { move, count, to } = op;
+    if (move < 0 || count < 0 || to < 0 || Math.max(move, to) + count > list.length) throw new RangeError(`${op.path.join('/')} has no ${move}–${move + count} to move to ${to}`);
+    return move === to || !count ? value : list.toSpliced(move, count).toSpliced(to, 0, ...list.slice(move, move + count));
+  }
+  if (op.at < 0 || op.at + op.remove > list.length) throw new RangeError(`${op.path.join('/')} has no ${op.at}–${op.at + op.remove}`);
+  return list.toSpliced(op.at, op.remove, ...op.insert);
 }
 
-export const applyAll = <T>(document: T, ops: readonly Op[]): T => ops.reduce(apply, document);
+// One after the other. Those in a row that are about the same part, such as a table, go into it together, so that what is
+// around it is made anew only once. `before` is shown what each operation finds at its path.
+export const applyAll = <T>(document: T, ops: readonly Op[], before?: (value: unknown, op: Op) => void): T => performAll(document, ops, 0, before) as T;
+
+function performAll(value: unknown, ops: readonly Op[], depth: number, before: ((value: unknown, op: Op) => void) | undefined): unknown {
+  for (let i = 0; i < ops.length; ) {
+    const op = ops[i]!, { path } = op, first = i++;
+    if (path.length === depth) {
+      before?.(value, op);
+      value = perform(value, op);
+      continue;
+    }
+    while (i < ops.length && ops[i]!.path.length > depth && ops[i]!.path[depth] === path[depth]) i++;
+    const run = ops.slice(first, i);
+    value = updateChild(value, path, depth, (child) => performAll(child, run, depth + 1, before));
+  }
+  return value;
+}
 
 // Where what was at a path is after an operation, or undefined if it is gone.
 export function mapPath(path: Path, op: Op): Path | undefined {

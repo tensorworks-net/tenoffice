@@ -18,7 +18,7 @@ export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, table
 export const pages: Pages<WordDocument> = function* (document, environment) {
   const layout = layoutDocument(document, environment);
   for (let i = 0; layout.pageAt(i); i++) {
-    if (layout.pages[i]!.usesTotals && !layout.complete) layout.finish();
+    if (layout.pages[i]!.totals) layout.finish();
     yield paintPage(layout.context, layout.pages[i]!);
   }
 };

@@ -1,7 +1,7 @@
 // Finding and replacing: letters across runs and markers, whole words, regular expressions, formatting.
 import { get, type Op, type Path } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
-import { applyDelta, mapOffset, patch, type Patch } from '../delta.ts';
+import { applyDelta, offsetsAfter, patch, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
 import { locate, type RichText } from '../text.ts';
 import type { TextContext } from './context.ts';
@@ -134,7 +134,8 @@ function replaceIn(text: RichText, matches: readonly Match[], replacement: Repla
     for (const op of edited(path, now.flatMap((match) => replaced(text, match, replacement)))) {
       ops.push(op);
       text = applyDelta(text, op.delta);
-      matches = matches.map((match) => ({ ...match, from: mapOffset(op.delta, match.from, 1)!, to: mapOffset(op.delta, match.to, -1)! }));
+      const after = offsetsAfter(op.delta);
+      matches = matches.map((match) => ({ ...match, from: after(match.from, 1), to: after(match.to, -1) }));
     }
   }
   return ops;

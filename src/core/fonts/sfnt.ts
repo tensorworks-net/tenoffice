@@ -2,6 +2,7 @@
 // (WOFF) and of PowerPoint (EOT). WOFF2 is not read: it needs a Brotli decoder with its dictionary, larger than all of
 // the rest, and documents do not embed it.
 import { unzlib } from '../package/inflate.ts';
+import { unpackMtx } from './mtx.ts';
 
 export class FontError extends Error {
   override name = 'FontError';
@@ -34,17 +35,15 @@ export function openFonts(file: Uint8Array): Sfnt[] {
   if (signature === TRUETYPE || signature === APPLE || signature === OPENTYPE) return [openTables(data, view, 0)];
   if (signature === WOFF) return [openWoff(data, view)];
   if (signature === WOFF2) throw new FontError('WOFF2 fonts are not supported');
-  if (data.length > 82 && view.getUint16(34, true) === EOT_MAGIC) return openFonts(unwrapEot(data, view));
+  if (isEot(data)) return openFonts(unwrapEot(data, view));
   throw new FontError('Not a font');
 }
 
 // A font as `FontFace` takes it, without what an office document wraps around it.
 export function unwrapFont(file: Uint8Array): Uint8Array<ArrayBuffer> {
-  const data = new Uint8Array(file), view = viewOf(data);
-  openFonts(data);                                           // or a FontError
-  const signature = view.getUint32(0);
-  return signature === TRUETYPE || signature === APPLE || signature === OPENTYPE || signature === COLLECTION || signature === WOFF
-    ? data : unwrapEot(data, view);
+  const data = new Uint8Array(file), font = isEot(data) ? unwrapEot(data, viewOf(data)) : data;
+  openFonts(font);                                           // or a FontError
+  return font;
 }
 
 function openTables(data: Uint8Array, view: DataView, start: number): Sfnt {
@@ -78,11 +77,50 @@ function tables<P>(isCff: boolean, places: ReadonlyMap<string, P>, read: (place:
   };
 }
 
-// Embedded OpenType, which PowerPoint calls .fntdata. That it may be compressed (MicroType Express) is not supported.
+// Embedded OpenType, which PowerPoint calls .fntdata.
+const isEot = (data: Uint8Array): boolean => data.length > 82 && viewOf(data).getUint16(34, true) === EOT_MAGIC;
+const COMPRESSED = 0x4, XORED = 0x10000000;
+
 function unwrapEot(data: Uint8Array, view: DataView): Uint8Array<ArrayBuffer> {
   const size = view.getUint32(4, true), flags = view.getUint32(12, true), start = data.length - size;
-  if (flags & 0x4) throw new FontError('The embedded font is compressed in a way that is not supported');
   const font = data.slice(Math.max(0, start), start + size);
-  if (flags & 0x10000000) for (let i = 0; i < font.length; i++) font[i]! ^= 0x50;
-  return font;
+  if (flags & XORED) for (let i = 0; i < font.length; i++) font[i]! ^= 0x50;
+  if (!(flags & COMPRESSED)) return font;
+  try {
+    return writeSfnt(unpackMtx(font));
+  } catch (error) {
+    if (error instanceof RangeError) throw new FontError(`The embedded font is damaged: ${error.message}`);
+    throw error;
+  }
+}
+
+// A font file of these tables.
+export function writeSfnt(tables: ReadonlyMap<string, Uint8Array>, version = 0x00010000): Uint8Array<ArrayBuffer> {
+  const sorted = [...tables].sort(([a], [b]) => (a < b ? -1 : 1)), count = sorted.length;
+  const start = 12 + 16 * count, size = sorted.reduce((sum, [, { length }]) => sum + ((length + 3) & ~3), start);
+  const file = new Uint8Array(size), view = viewOf(file), power = Math.floor(Math.log2(count));
+  view.setUint32(0, version);
+  view.setUint16(4, count);
+  view.setUint16(6, 16 << power);
+  view.setUint16(8, power);
+  view.setUint16(10, 16 * count - (16 << power));
+  let at = start, headAt = 0;
+  for (const [i, [tag, data]] of sorted.entries()) {
+    const entry = 12 + 16 * i;
+    for (let k = 0; k < 4; k++) file[entry + k] = tag.charCodeAt(k);
+    file.set(data, at);
+    if (tag === 'head') { headAt = at; view.setUint32(at + 8, 0); }
+    view.setUint32(entry + 4, checksum(view, at, data.length));
+    view.setUint32(entry + 8, at);
+    view.setUint32(entry + 12, data.length);
+    at += (data.length + 3) & ~3;
+  }
+  if (headAt) view.setUint32(headAt + 8, (0xb1b0afba - checksum(view, 0, size)) >>> 0);
+  return file;
+}
+
+function checksum(view: DataView, start: number, length: number): number {
+  let sum = 0;
+  for (let at = start; at < start + length; at += 4) sum = (sum + view.getUint32(at)) >>> 0;
+  return sum;
 }

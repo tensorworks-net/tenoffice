@@ -29,6 +29,7 @@ export interface Item {
   readonly upright: boolean;
   readonly eastAsian: boolean;
   readonly part?: ObjectPiece;            // of an object in several pieces
+  readonly unit?: number;                 // of the grid its letters stand in, one in each
 }
 
 export interface Piece {
@@ -288,6 +289,7 @@ class Analyzer {
     small = false, shows?: string): void {
     const inline = this.inlineAt[start]!, { style } = inline, level = levels?.[start] ?? 0;
     const { font, options } = settingOf(style, role, small, (level & 1) === 1);
+    const unit = kind === 'text' && role === 'eastAsian' && !style.offGrid ? this.paragraph.grid?.characters : undefined;
     const metrics = this.fonts.metrics(font, kind === 'text' && role !== 'latin'
       ? shows ?? this.shown.slice(start, end) : undefined);
     this.items.push({
@@ -295,7 +297,7 @@ class Analyzer {
       upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian')),
       metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
         ? loosened(metrics, font.size) : metrics,
-      ...(shows !== undefined && { shows }),
+      ...(shows !== undefined && { shows }), ...(unit && { unit }),
     });
   }
 
@@ -336,7 +338,8 @@ class Analyzer {
   // Between East Asian letters and Latin ones or digits there is some room, if the paragraph wants it.
   private gapBefore(item: Item, at: number): number {
     if (item.part) return item.part.gap ?? 0;
-    const { autoSpaceLatin, autoSpaceNumbers, compressPunctuation } = this.paragraph;
+    const { autoSpaceLatin, autoSpaceNumbers, compressPunctuation, grid } = this.paragraph;
+    if (grid?.characters) return 0;
     if (compressPunctuation && at && item.eastAsian && item.kind === 'text' && this.punctuationMeets(at))
       return -HALF * item.font.size;
     if (at !== item.start || !at || item.kind !== 'text' || (!autoSpaceLatin && !autoSpaceNumbers)) return 0;
@@ -380,6 +383,7 @@ class Analyzer {
   private readonly measureText = (item: Item, text: string): number => {
     const { style } = item;
     const spacing = style.spacing ? style.spacing * letterCount(text) : 0;
+    if (item.unit) return letterCount(text) * Math.ceil(item.font.size / item.unit - 0.01) * item.unit;
     if (item.upright) return letterCount(text) * this.stepOf(item) + spacing;
     return this.fonts.width(text, item.font, item.options) * (style.scale ?? 1) + spacing;
   };

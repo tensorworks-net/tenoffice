@@ -6,7 +6,7 @@ import { sniff } from '../../core/image/sniff.ts';
 import { Reader } from '../../core/image/reader.ts';
 import type { Drawing, Frame, ImageFill, Line, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import {
-  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDefaults, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
+  ArtPictures, CLIENT_TEXT, DG_CONTAINER, readDrawings, readLook, readShape, readShapes, readSingle, type ArtHost, type ArtProps, type ArtShape, artArray, type ArtArray,
 } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
 import { Bytes } from './bytes.ts';
@@ -40,7 +40,6 @@ const LARGEST = 1584; // points: no page is larger
 export class Drawings {
   readonly pictures: ArtPictures;
   readonly #sources: DrawingSources;
-  readonly #defaults: ArtProps;
   readonly #ids = new Set<string>();
   readonly #inline = new Map<number, InlineDrawing | undefined>();
   readonly #floating: (ReadonlyMap<number, Placed> | undefined)[] = [];
@@ -50,7 +49,6 @@ export class Drawings {
     this.#sources = sources;
     const { group } = sources, first = group && recordAt(group, 0);
     this.pictures = new ArtPictures(first, sources.main, ({ message }) => sources.warn(message));
-    this.#defaults = readDefaults(first);
     // After what holds for all come the drawings, each behind a byte that says whose it is.
     const parts = new Map<number, OleRecord>();
     for (let at = first ? 8 + first.data.length : Infinity; at + 9 <= (group?.length ?? 0);) {
@@ -165,7 +163,7 @@ export class Drawings {
 
   #host(isHeader: boolean, box: ArtHost['box']): ArtHost {
     return {
-      pictures: this.pictures, scheme: () => undefined, defaults: this.#defaults, box,
+      pictures: this.pictures, scheme: () => undefined, box,
       id: () => this.#newId(),
       finish: (drawing, shape) => {
         if (drawing.type !== 'shape' && drawing.type !== 'picture') return drawing;

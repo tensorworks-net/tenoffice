@@ -4,7 +4,8 @@
 import type { Media, Warning } from '../../document/document.ts';
 import { decodeGif } from '../../image/gif.ts';
 import { encodePng } from '../../image/png.ts';
-import { isBmp, readBmp, readDib } from '../../image/dib.ts';
+import { isBmp } from '../../image/dib-header.ts';
+import { readBmp, readDib } from '../../image/dib.ts';
 import { sniff } from '../../image/sniff.ts';
 import { md5 } from '../../package/crypto/hash.ts';
 import { zlib } from '../../package/deflate.ts';

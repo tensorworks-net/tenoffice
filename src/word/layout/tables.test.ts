@@ -177,6 +177,22 @@ test('header rows are repeated in tables that float too', () => {
   expect(second!.filter((line) => line.startsWith('70,'))).toEqual(['70,10 head', '70,20 r1', '70,30 r2', '70,40 r3']);
 });
 
+test('text goes on beside a floating table that is broken, if the document wants it so', () => {
+  const settings = { compatibility: { compatibilityMode: '15', allowTextAfterFloatingTableBreak: '1' } };
+  const at = (rows: number, text: string) => places([paragraph(lines(7)), table([40], rowsOf(rows), { floating: IN_TEXT }), paragraph(text)],
+    { settings }).map((page) => page.filter((line) => !/ l\d$/.test(line)));
+  expect(at(4, 'one two three four five six')).toEqual([['10,80 one two', '10,90 three four', '10,100 five six', '70,85 r0', '70,95 r1'],
+    ['70,10 r2', '70,20 r3']]);
+  expect(at(4, 'one two three four five six seven eight')[1]).toEqual(['10,10 five six', '10,20 seven eight', '70,10 r2', '70,20 r3']);
+});
+
+test('what is left of a floating table as wide as the page has the page to itself', () => {
+  const settings = { compatibility: { compatibilityMode: '15', allowTextAfterFloatingTableBreak: '1' } };
+  const pages = places([paragraph(lines(7)), table([100], rowsOf(13), { floating: IN_TEXT }), paragraph('end')], { settings });
+  expect(pages.map((page) => page.length)).toEqual([9, 10, 2]);
+  expect(pages[2]!.at(0)).toBe('10,20 end');
+});
+
 test('a floating table of which not even a row fits goes to the next page whole, unless it has a place on the page', () => {
   const pages = (floating: TableProps['floating']) =>
     places([paragraph(lines(10)), table([40], rowsOf(2), { floating }), paragraph('one')]).map((page) =>

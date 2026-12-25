@@ -77,15 +77,17 @@ export function writeConditions(
       return tokens?.every((one) => one !== undefined) ? [{ condition, tokens }] : isOwn ? [{ condition }] : [];
     });
     losses.add('rules', conditions.length - rules.length);
-    const old = rules.filter(({ tokens }) => tokens).slice(0, OLD_ROOM), others = rules.filter((rule) => !old.includes(rule));
+    const old = rules.filter(({ tokens }) => tokens), others = rules.filter(({ tokens }) => !tokens);
     const header = (out: Writer, count: number): void => {
       writeRanges(writeRange(out.u16(count).u16(++id << 1), box), ranges);
     };
-    if (old.length) {
-      records.record(RECORD.CondFmt, (out) => header(out, old.length));
-      for (const rule of old) records.record(RECORD.CF, (out) => writeOld(out, rule, styles));
+    // Excel 2003 has room for three, and Excel repeats the ranges for the others
+    for (let at = 0; at < old.length; at += OLD_ROOM) {
+      const some = old.slice(at, at + OLD_ROOM);
+      records.record(RECORD.CondFmt, (out) => header(out, some.length));
+      for (const rule of some) records.record(RECORD.CF, (out) => writeOld(out, rule, styles));
       const own = id;
-      old.forEach((rule, i) => tied(records, RECORD.CFEx, box, (out) => writeMore(out.u32(0).u16(own), rule, i, styles)));
+      some.forEach((rule, i) => tied(records, RECORD.CFEx, box, (out) => writeMore(out.u32(0).u16(own), rule, i, styles)));
     }
     if (!others.length) continue;
     tied(records, RECORD.CondFmt12, box, (out) => header(out, others.length));

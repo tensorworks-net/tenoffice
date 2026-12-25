@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Color } from '../../core/color.ts';
+import { writeSfnt } from '../../core/fonts/sfnt.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
@@ -240,4 +241,31 @@ test('a background of several colors, and the one for those who know only one', 
     expect([result.background, result.backgroundFill]).toEqual([background, backgroundFill]);
   }
   expect(again({ ...createDocument('a'), background: red })).toMatchObject({ background: red });
+});
+
+test('who moved a text is beside its name', () => {
+  const revision = { author: 'Ann', date: '2020-02-03T10:11:00Z' }, content = [of({ type: 'moveToStart', id: '0', name: 'move1', revision }), run('a', { movedTo: revision }), of({ type: 'moveToEnd', id: '0' })];
+  expect(textIn(write(createDocument([paragraph(content)])))).toMatch(/\{\\\*\\mvtof move1 0100[0-9a-f]{8}\}/);
+  expect(contentAgain(...content)).toEqual(content);
+});
+
+test('what a table, a row and a cell were like before a change', () => {
+  const by = { author: 'Ann', date: '2020-02-03T10:11:00Z' }, made = table({}, [100, 100], [cell('a', { width: 100 }), cell('b', { width: 100 })], [cell('c', { width: 100 }), cell('d', { width: 100 })]), [first, second] = made.rows;
+  const changed = (props: object, rows: readonly object[] = made.rows): Table => ({ ...made, props, rows }) as Table, again = (one: Table): Table => bodyAgain(one)[0] as Table;
+  const ofTable = again(changed({ align: 'center', formatChange: { ...by, before: { align: 'end' } } }));
+  expect(ofTable.props).toMatchObject({ align: 'center', formatChange: { ...by, before: { align: 'end' } } });
+  expect([ofTable.rows[0]!.props.formatChange, ofTable.rows[0]!.cells[0]!.props.formatChange]).toEqual([undefined, undefined]);
+  const ofRow = again(changed({}, [{ ...first, props: { header: true, formatChange: { ...by, before: {} } } }, second!]));
+  expect([ofRow.props.formatChange, ofRow.rows.map(({ props }) => props.formatChange)]).toEqual([undefined, [{ ...by, before: {} }, undefined]]);
+  const red = { fill: { rgb: 'FF0000' } }, ofCell = again(changed({}, [first!, { ...second, cells: [{ ...second!.cells[0]!, props: { width: 100, shading: red, formatChange: { ...by, before: { width: 100 } } } }, second!.cells[1]!] }]));
+  expect(ofCell.rows.flatMap(({ cells }) => cells.map(({ props }) => props.formatChange?.before.width))).toEqual([undefined, undefined, 100, undefined]);
+  expect(ofCell.rows[1]!.cells[0]!.props).toMatchObject({ shading: red, formatChange: { ...by, before: {} } });
+});
+
+test('fonts that are in the file', () => {
+  const data = writeSfnt(new Map([['OS/2', new Uint8Array(96)], ['head', new Uint8Array(54)], ['name', new Uint8Array(6)]])), media = { a: { type: 'font/ttf', data } };
+  const document = { ...createDocument([paragraph([run('a', { font: { latin: 'Own Font' } })])]), media, fonts: { 'Own Font': { family: 'swiss', embedded: { regular: 'a' } } } } as WordDocument, result = again(document);
+  const { embedded, ...rest } = result.fonts!['Own Font']!;
+  expect([rest, Object.keys(embedded!), result.media[embedded!.regular!]?.data]).toEqual([{ family: 'swiss' }, ['regular'], data]);
+  expect(textIn(writeFragment(document, document.body))).not.toContain('fontemb');
 });

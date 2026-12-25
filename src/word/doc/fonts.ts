@@ -37,7 +37,8 @@ export function readFonts(data: Uint8Array | undefined, codepage?: number): Font
     } else {
       const names = entry.bytes(entry.left), text = (from: number): string => {
         const end = names.indexOf(0, from);
-        return decodeText(names.subarray(from, end < 0 ? names.length : end), codepage);
+        const bytes = names.subarray(from, end < 0 ? names.length : end);
+        return EAST_ASIAN.has(charset) ? decodeBytes(bytes, charset).text : decodeText(bytes, codepage);
       };
       name = text(0);
       if (other && other < names.length) alternative = text(other);

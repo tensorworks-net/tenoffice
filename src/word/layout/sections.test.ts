@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { embedded, PAGE_BREAK, paragraph, richText, run } from '../../core/text/text.ts';
+import type { CharacterProps } from '../../core/text/properties.ts';
 import type { SectionProps } from '../model.ts';
 import { areasOf } from './areas.ts';
 import { paintPage } from './paint.ts';
@@ -64,6 +65,24 @@ test('lines keep to the grid of the document, unless the paragraph does not want
   const section = { grid: { type: 'lines', linePitch: 14 } } as const;
   expect(bodiesOf(lay(wordDocument([paragraph('a\vb'), paragraph('c', { snapToGrid: false }), paragraph('d')],
     { section })))[0]!.map((line) => Number(line.split(/[, ]/)[1]))).toEqual([10, 24, 38, 48]);
+});
+
+// Where each piece of text on the first page stands, and how much is added to each of its letters.
+const piecesOf = (text: string, section: Partial<SectionProps>, props?: CharacterProps): string[] =>
+  lay(wordDocument([paragraph([run(text, props)])], { section })).pages[0]!.bands[0]!.columns[0]!.blocks.flatMap((block) =>
+    (block.type === 'paragraph' ? block.layout.lines : []).flatMap(({ fragments }) => fragments.filter(({ text }) => text?.trim())
+      .map(({ x, text, spacing = 0 }) => `${x} ${text!.trim()} +${spacing}`)));
+
+test('a grid of lines and characters adds to every character, unless the text does not want it', () => {
+  const section = { grid: { type: 'linesAndCharacters', characterSpace: 5 } } as const;
+  expect(piecesOf('abcd efghi jk', section)).toEqual(['0 abcd efghi +5', '0 jk +5']);
+  expect(piecesOf('abcd efghi jk', section, { snapToGrid: false })).toEqual(['0 abcd efghi jk +0']);
+});
+
+test('in a grid that characters snap to those of East Asia have a unit each, and other text the middle of several', () => {
+  const section = { grid: { type: 'snapToCharacters', characterSpace: 2 } } as const; // units of 12 points, eight in a line
+  expect(piecesOf('\u4e2d\u6587abc\u4e2d', section)).toEqual(['3.5 \u4e2d\u6587 +7', '28.5 abc +0', '51.5 \u4e2d +7']);
+  expect(piecesOf('\u4e2d'.repeat(10), section)).toEqual([`3.5 ${'\u4e2d'.repeat(8)} +7`, `3.5 ${'\u4e2d'.repeat(2)} +7`]);
 });
 
 test('sections side by side with columns of their own, one of them starting in the next column', () => {

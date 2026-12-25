@@ -16,6 +16,7 @@ import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
 import { MIME, type OdfFile } from './package.ts';
 import { keepElement } from './kept.ts';
+import { linkTo } from './links.ts';
 import { geometryOf, parsePath, parsePoints } from './paths.ts';
 import type { OdfStyle } from './styles.ts';
 import { readDrawingTable } from './tables.ts';
@@ -32,7 +33,7 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
     for (const inner of elements(element)) {
       const drawing = DRAWINGS.has(inner.name) ? readDrawing(inner, input) : undefined;
       const href = element.attributes['xlink:href'];
-      if (drawing) return href ? { ...drawing, link: linkTo(href, element.attributes['office:name']) } : drawing;
+      if (drawing) return href ? { ...drawing, link: linkTo(href, input, element.attributes['office:name']) } : drawing;
     }
     return undefined;
   }
@@ -48,15 +49,6 @@ export function readDrawing(element: XmlElement, input: OdfInput): Drawing | und
 const keepDrawing = (element: XmlElement, { styles }: OdfInput): string =>
   keepElement({ ...element, attributes: Object.fromEntries(Object.entries(element.attributes).filter(([name]) => !/^(svg:(x|y|width|height)|draw:(name|id|z-index|transform|display)|xml:id|text:anchor-.*)$/.test(name))) }, styles);
 
-export const linkTo = (href: string, title?: string): Hyperlink => ({ ...(href.startsWith('#') ? { anchor: decode(href.slice(1)) } : { url: href }), ...(title && { tooltip: title }) });
-const decode = (text: string): string => {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-};
-
 export const styleOf = ({ attributes }: XmlElement, { styles }: Pick<OdfInput, 'styles'>): OdfStyle | undefined =>
   styles.find('presentation', attributes['presentation:style-name']) ?? styles.find('graphic', attributes['draw:style-name']);
 
@@ -71,7 +63,7 @@ function baseOf(element: XmlElement, input: OdfInput): Pick<Shape, 'id' | 'name'
   for (const { attributes: event } of elements(child(element, 'office:event-listeners'), 'presentation:event-listener')) {
     const action = event['presentation:action'] ?? '', href = event['xlink:href'];
     if (ACTIONS[action]) link = { action: ACTIONS[action] };
-    else if (href && (action === 'show' || action === 'execute')) link = linkTo(href);
+    else if (href && (action === 'show' || action === 'execute')) link = linkTo(href, input);
   }
   const locks = (graphic['style:protect'] ?? '').split(/\s+/).flatMap((word) => (word === 'position' ? ['move'] : word === 'size' ? ['resize'] : word === 'content' ? ['text'] : []));
   return defined({
@@ -326,9 +318,9 @@ type Base = ReturnType<typeof baseOf> & { readonly frame: Frame };
 // The picture of an object is only for those who cannot draw it.
 function readObject(element: XmlElement, base: Base, look: Pick<Shape, 'fill' | 'line' | 'effects'>, imageOf: () => ImageFill | undefined, input: OdfInput): Drawing | undefined {
   const href = element.attributes['xlink:href'], file = element.name === 'draw:object' ? input.file.object(href, element) : undefined;
+  const own = element.name === 'draw:object' ? input.embedded?.(element, input) : undefined;
+  if (own) return { ...own, ...base };
   if (file) {
-    const own = input.embedded?.(file, element, input);
-    if (own) return { ...own, ...base };
     if (file.kind.startsWith('chart') || file.section('content.xml', 'office:body')?.children.some((node) => typeof node === 'object' && 'name' in node && node.name === 'office:chart')) {
       return { type: 'chart', ...base, chart: readChart(file, input) };
     }

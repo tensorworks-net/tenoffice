@@ -10,7 +10,7 @@ import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { readParagraph } from '../../core/odf/paragraph.ts';
 import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 import { mergeLayers, type OdfStyle } from '../../core/odf/styles.ts';
-import { bodyOf, characterReader, ShapeTextReader } from '../../core/odf/text.ts';
+import { bodyOf, characterReader, ShapeTextReader, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
@@ -26,6 +26,8 @@ export interface FullStyle {
 }
 
 const BASE = { ...PLAIN, size: 18, color: { theme: 'tx1' } } as const satisfies CharacterProps, { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_PARAGRAPH;
+// The color that contrasts with what is behind is that of the theme for text.
+const automatic = (props: CharacterProps): CharacterProps => (props.color && 'auto' in props.color ? { ...props, color: { theme: 'tx1' } } : props);
 const NO_EXTRA = <T extends { readonly extra?: string }>({ extra: _____, ...props }: T): Omit<T, 'extra'> => props;
 
 export class SlideTexts {
@@ -51,7 +53,7 @@ export class SlideTexts {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
       const layers = [defaults, ...styles.chain(common).map(({ element }) => element), ...own.map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const character = NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), paragraph = NO_EXTRA(readParagraph(merged('style:paragraph-properties')));
+      const character = automatic(NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input)))), paragraph = NO_EXTRA(readParagraph(merged('style:paragraph-properties')));
       plain.push(paragraph);
       const found = isOutline ? readBullet(levelOf(list, i), this.#input) : undefined;
       return { character, paragraph: { ...(found ? withRoom(paragraph, found) : paragraph), bullet: found?.bullet ?? { type: 'none' } } };
@@ -60,11 +62,11 @@ export class SlideTexts {
   }
 
   // The text in an element. `below` is what it takes its formatting from besides its own style, the weakest first.
-  read(element: XmlElement, style: OdfStyle | undefined, below: readonly (ListStyle | undefined)[]): ShapeText {
+  read(element: XmlElement, style: OdfStyle | undefined, below: readonly (ListStyle | undefined)[], fields?: ShapeTextOptions['fields']): ShapeText {
     const full = this.full(style), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
-      size: full.levels[0]!.character.size, list: full.list, indents: at, ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
+      size: full.levels[0]!.character.size, list: full.list, indents: at, ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
     });
     return { text: lighter(reader.read(element), [...below, listStyle]), body: bodyOf(style, this.#input), ...(listStyle && { listStyle }) };
   }
@@ -96,8 +98,8 @@ export function lighter(text: RichText, styles: readonly (ListStyle | undefined)
   };
   return { blocks: text.blocks.map((block) => {
     if (!isParagraph(block)) return block;
-    const { character, paragraph } = at(block.props.level ?? 0), { mark, ...rest } = block, own = mark && beyond(mark, character);
-    return { ...rest, props: beyond(block.props, paragraph), content: block.content.map((inline) => ({ ...inline, props: beyond(inline.props, character) })), ...(own && !isEmpty(own) && { mark: own }) };
+    const { character, paragraph } = at(block.props.level ?? 0), { mark, ...rest } = block, own = mark && beyond(automatic(mark), character);
+    return { ...rest, props: beyond(block.props, paragraph), content: block.content.map((inline) => ({ ...inline, props: beyond(automatic(inline.props), character) })), ...(own && !isEmpty(own) && { mark: own }) };
   }) };
 }
 

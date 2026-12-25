@@ -1,6 +1,6 @@
 // What a deletion takes with it elsewhere in the document. The headers of a section that ends no more are those of the text
 // it was; and of a pair of markers in two texts, such as a bookmark around several cells, one half goes with the other.
-import { apply, get, type Op } from '../../core/document/op.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
 import * as core from '../../core/text/edit/index.ts';
 import { mapSelection, piecesIn, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
@@ -12,11 +12,7 @@ import { headersKept } from './sections.ts';
 export function whole(document: WordDocument, edit: TextEdit): TextEdit {
   if (!edit.ops.some(takesAway)) return edit;
   const complete = { ...edit, ops: [...headersKept(document, edit.ops), ...edit.ops] }, gone = new Set<string>();
-  let after = document;
-  for (const op of complete.ops) {
-    if (takesAway(op)) for (const key of markersTaken(after, op)) gone.add(key);
-    after = apply(after, op);
-  }
+  const after = applyAll(document, complete.ops, (value, op) => { if (takesAway(op)) for (const key of markersTaken(value, op)) gone.add(key); });
   if (!gone.size) return complete;
   const left = new Map<string, Set<string>>();
   for (const { text } of textsIn(after)) {
@@ -36,8 +32,7 @@ export const wholeOps = (document: WordDocument, ops: readonly Op[]): Op[] => [.
 const takesAway = (op: Op): boolean => ('delta' in op ? op.delta.some((item) => 'delete' in item) : 'insert' in op ? op.remove > 0 : 'set' in op && (typeof op.path.at(-1) === 'number' || op.path.at(-1) === 'content'));
 
 // The pairs of which something is in what an operation takes away.
-function* markersTaken(document: WordDocument, op: Op): Generator<string> {
-  const value = get(document, op.path);
+function* markersTaken(value: unknown, op: Op): Generator<string> {
   if ('delta' in op) {
     let at = 0;
     for (const item of op.delta) {

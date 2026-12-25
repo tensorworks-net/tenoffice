@@ -121,5 +121,13 @@ export const FUNCTION_FACE = 2, EXPANDING_FACE = 22;
 
 export const lookOfFont = (bold: boolean, italic: boolean): LetterStyle => (bold ? (italic ? 'boldItalic' : 'bold') : italic ? 'italic' : 'plain');
 
-// Spaces, for which MathType has characters of its own.
-export const SPACES: Readonly<Record<number, string>> = { 0xef00: '', 0xef01: '', 0xef02: '\u2009', 0xef03: '\u2005', 0xef04: '\u2004', 0xef05: '\u2003', 0xef06: '\u2003\u2003', 0xef08: '\u200a' };
+// Characters of its own that it has for spaces, from U+EB00 on, or from U+EF00 on in version 5.
+const SPACES = ['', '', '\u2009', '\u2005', '\u2004', '\u2003', '\u2003\u2003', '', '\u200a'];
+const isPrivate = (code: number): boolean => code >= 0xe000 && code <= 0xf8ff;
+const ANGLES: Readonly<Record<number, string>> = { 0x2329: '⟨', 0x232a: '⟩' };
+
+// What a code stands for; nothing if only the place in the font can tell.
+export function characterOf(code: number): string | undefined {
+  if ((code & 0xfb00) === 0xeb00) return SPACES[code & 0xff] ?? '';
+  return isPrivate(code) ? undefined : code === 9 ? '\u2003' : code < 32 ? '' : ANGLES[code] ?? String.fromCharCode(code);
+}

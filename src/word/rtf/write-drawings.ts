@@ -2,7 +2,7 @@
 import type { Color } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, ImageFill, ObjectFrame } from '../../core/drawing/model.ts';
-import { isBmp } from '../../core/image/dib.ts';
+import { isBmp } from '../../core/image/dib-header.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtProps } from '../../core/ole/art/index.ts';
 import { isCfb, writeCfb } from '../../core/package/cfb.ts';

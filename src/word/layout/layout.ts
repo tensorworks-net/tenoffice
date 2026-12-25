@@ -3,15 +3,16 @@
 //
 //   const layout = layoutDocument(document, { fonts });
 //   layout.pageAt(0);                      the first page, and no more work than that
+//   layout.advance(10);                    some more, for about 10 ms; false when nothing is left to do
 //   layout.finish();                       all of them
 //   const next = layout.update(edited);    the edited document; pages before and after the edit are taken over
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { WordDocument } from '../model.ts';
 import { Context, emptyMemory, type Memory } from './context.ts';
 import type { Markup } from './inlines.ts';
-import { firstPage, layPage, quoteOf, type Totals } from './pages.ts';
+import { firstPage, layPage, quoteOf } from './pages.ts';
 import { Source, type SourceOptions } from './source.ts';
-import type { Band, Cursor, LaidPage, NotePlace, PageStart } from './types.ts';
+import type { Band, Cursor, LaidPage, NotePlace, PageStart, Totals } from './types.ts';
 import type { Painters } from '../../core/drawing/paint/load.ts';
 import { equal } from '../../core/equal.ts';
 
@@ -27,91 +28,100 @@ export interface WordLayoutOptions extends Painters {
 export const layoutDocument = (document: WordDocument, options: WordLayoutOptions): WordLayout =>
   new WordLayout(new Context(new Source(document, { markup: 'all', fieldCodes: false, ...options }), emptyMemory()));
 
-// Pages of an earlier version that may come back once the layout is past what has changed.
-interface Earlier {
-  readonly pages: readonly LaidPage[];
-  readonly from: number;                   // the first block after the last change, counted as it was then
-  readonly shift: number;                  // how much further on it is now
-  readonly totals: Totals | undefined;
-}
-
 export class WordLayout {
   readonly context: Context;
   readonly #pages: LaidPage[];
-  readonly #earlier: Earlier | undefined;
-  #totals: Totals | undefined;
+  // Pages of an earlier version that may come back once the layout is past what has changed, in order and as they are to
+  // be in this one, but for their index.
+  readonly #ahead: LaidPage[];
+  #totals: Totals | undefined;             // of the earlier version, until those of this one are known
+  #counted = false;                        // they are,
+  #checked = 0;                            // and so many pages are known to say them, if they say any
+  #recounts = 0;
 
-  constructor(context: Context, pages: LaidPage[] = [], earlier?: Earlier) {
+  constructor(context: Context, pages: LaidPage[] = [], ahead: LaidPage[] = [], totals?: Totals) {
     this.context = context;
     this.#pages = pages;
-    this.#earlier = earlier;
-    this.#totals = earlier?.totals;
+    this.#ahead = ahead;
+    this.#totals = totals;
   }
 
   get document(): WordDocument { return this.context.document; }
-  // Those made so far.
+  // Those made so far. One that says how many there are is replaced by another when that is known.
   get pages(): readonly LaidPage[] { return this.#pages; }
+  // Whether all are there.
   get complete(): boolean { return this.#pages.length > 0 && !this.#pages.at(-1)!.next; }
 
   // A page, once all before it are there; undefined if there are not so many.
   pageAt(index: number): LaidPage | undefined {
-    while (this.#pages.length <= index && this.#next());
+    while (this.#pages.length <= index && !this.complete) this.#step();
     return this.#pages[index];
   }
 
+  // Goes on for about so many milliseconds, which an application does in its pauses. False when there is nothing left to do.
+  advance(milliseconds: number): boolean {
+    const end = performance.now() + milliseconds;
+    while (this.#step()) if (performance.now() >= end) return true;
+    return false;
+  }
+
   finish(): this {
-    while (this.#next());
+    while (this.#step());
     return this;
   }
 
-  // Makes one more page, or takes over all that are left. False when the last is there.
-  #next(): boolean {
-    const last = this.#pages.at(-1), start = last ? last.next : firstPage(this.context.source.sections);
-    if (!start) return false;
-    if (!this.#takeOver(start)) this.#pages.push(ended(layPage(this.context, this.context.source.sections, start,
-      this.#pages.length, this.#totals)));
-    if (this.complete) this.#count();
+  // Makes one more page, or takes it over, or corrects one that says how many there are. False when nothing is left.
+  #step(): boolean {
+    if (this.complete) return this.#correct();
+    const last = this.#pages.at(-1), start = last ? last.next! : firstPage(this.context.source.sections);
+    this.#pages.push(this.#takeOver(start) ?? this.#lay(start, this.#pages.length));
     return true;
   }
 
-  #takeOver(start: PageStart): boolean {
-    const { pages, from, shift } = this.#earlier ?? NOTHING;
-    if (!pages.length || start.at.block - shift < from) return false;
-    const at = pages.findIndex((page) => page.start.at.block === start.at.block - shift
-      && sameStart(shiftedStart(page.start, shift), start));
-    if (at < 0) return false;
-    for (const page of pages.slice(at)) {
-      const index = this.#pages.length, taken = shiftedPage(page, shift, index);
-      this.#pages.push(this.#quotesRight(taken) && this.#numberRight(taken) ? taken
-        : layPage(this.context, this.context.source.sections, taken.start, index, this.#totals));
-    }
-    return true;
+  #lay(start: PageStart, index: number): LaidPage {
+    return ended(layPage(this.context, this.context.source.sections, start, index, this.#totals));
   }
 
-  // Whether what the headers of a page repeat of the text still says the same.
-  #quotesRight({ quoted, start, next }: LaidPage): boolean {
-    return !quoted || quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next
-      ?? { ...start, at: { block: Infinity } }));
+  #takeOver(start: PageStart): LaidPage | undefined {
+    const ahead = this.#ahead, passed = ahead.findIndex((page) => page.start.at.block >= start.at.block);
+    ahead.splice(0, passed < 0 ? ahead.length : passed);
+    for (let i = 0; i < ahead.length && ahead[i]!.start.at.block === start.at.block; i++) {
+      if (!equal(ahead[i]!.start, start)) continue;
+      const page = ahead[i]!, index = this.#pages.length;
+      ahead.splice(0, i + 1);
+      return !this.#saysTheSame(page) ? undefined : page.index === index ? page : { ...page, index };
+    }
+    return undefined;
   }
 
-  // The number of a page may hold that of a chapter, which has changed.
-  #numberRight({ number, section,
-    start }: LaidPage): boolean { return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text; }
+  // Whether what the headers of a page repeat of the text is still right, and the number of the chapter in its own.
+  #saysTheSame({ number, section, quoted = [], start, next = { ...start, at: { block: Infinity } } }: LaidPage): boolean {
+    return number.text === this.context.source.pageNumber(start.number, section.props, start.at.block).text
+      && quoted.every((quote) => quote.text === quoteOf(this.context, quote, start.at.block, next));
+  }
 
-  // Now that the number of pages is known, those that say it are made again if they said something else.
-  #count(): void {
-    const sections: number[] = this.context.source.sections.list.map(() => 0);
-    for (const { section } of this.#pages) sections[section.index]!++;
-    const totals = { pages: this.#pages.length, sections };
-    if (equal(totals, this.#totals)) return;
-    this.#totals = totals;
-    for (const [i, page] of this.#pages.entries()) {
-      if (!page.usesTotals) continue;
-      const again = layPage(this.context, this.context.source.sections, page.start, i, totals);
-      // A longer number can move text to the next page. That is rare enough to begin again from there.
-      if (!equal(again.next, page.next)) { this.#pages.splice(i, Infinity, again); this.finish(); return; }
-      this.#pages[i] = again;
+  // Now that the number of pages is known, makes the next page anew that says another. True if there was one.
+  #correct(): boolean {
+    if (!this.#counted) {
+      const sections: number[] = this.context.source.sections.list.map(() => 0);
+      for (const { section } of this.#pages) sections[section.index]!++;
+      this.#totals = { pages: this.#pages.length, sections };
+      this.#counted = true;
+      this.#checked = 0;
     }
+    for (; this.#checked < this.#pages.length; this.#checked++) {
+      const page = this.#pages[this.#checked]!;
+      if (!page.totals || equal(page.totals, this.#totals)) continue;
+      const again = this.#lay(page.start, this.#checked);
+      this.#pages[this.#checked] = again;
+      // A longer number can move text to the next page. That is rare enough to go on from there, though not forever.
+      if (!equal(again.next, page.next) && this.#recounts++ < MOST_RECOUNTS) {
+        this.#ahead.splice(0, Infinity, ...this.#pages.splice(this.#checked + 1));
+        this.#counted = false;
+      }
+      return true;
+    }
+    return false;
   }
 
   // The layout of another version of the document. Only what is not the same object as before is looked at.
@@ -120,9 +130,8 @@ export class WordLayout {
     if (document === old.document) return this;
     const source = new Source(document, old.options, old), context = new Context(source, memory);
     const from = old.document.body.blocks, to = document.body.blocks;
-    if (source.formatter !== old.formatter
-      || !SHARED.every((part) => document[part] === old.document[part])) return new WordLayout(context, [],
-      { ...NOTHING, totals: this.#totals });
+    if (source.formatter !== old.formatter || !SHARED.every((part) => document[part] === old.document[part]))
+      return new WordLayout(context, [], [], this.#totals);
 
     const numbered = !source.countsAs(old), same = (i: number, j: number): boolean => from[i] === to[j]
       && (!numbered || old.stamp(i) === source.stamp(j));
@@ -130,10 +139,15 @@ export class WordLayout {
     let head = 0, tail = 0;
     while (head < least && same(head, head)) head++;
     while (tail < least - head && same(from.length - 1 - tail, to.length - 1 - tail)) tail++;
-    const kept = this.#pages.findIndex((page) => page.reach > head || !page.next);
-    return new WordLayout(context, this.#pages.slice(0, kept < 0 ? this.#pages.length : kept), {
-      pages: this.#pages, from: from.length - tail, shift: to.length - from.length, totals: this.#totals,
-    });
+
+    const unchanged = (page: LaidPage): boolean => page.reach <= head && page.next !== undefined;
+    const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
+    const ahead: LaidPage[] = [], rest = from.length - tail, shift = to.length - from.length;
+    for (const page of [...this.#pages.slice(pages.length), ...this.#ahead]) {
+      if (unchanged(page)) ahead.push(page);
+      else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
+    }
+    return new WordLayout(context, pages, ahead, this.#totals);
   }
 
   // The same document seen in another way.
@@ -143,7 +157,7 @@ export class WordLayout {
   }
 }
 
-const NOTHING: Earlier = { pages: [], from: 0, shift: 0, totals: undefined };
+const MOST_RECOUNTS = 3;
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
 // ---- pages of an earlier version ----
@@ -151,26 +165,20 @@ const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as 
 const shiftedCursor = (cursor: Cursor, by: number): Cursor => ({ ...cursor, block: cursor.block + by });
 const shiftedPlace = (place: NotePlace, by: number): NotePlace => ({ ...place, block: place.block + by });
 
-const shiftedStart = (start: PageStart, by: number): PageStart =>
-  by ? { ...start, at: shiftedCursor(start.at, by),
-    notes: start.notes.map((rest) => ({ ...rest, place: shiftedPlace(rest.place, by) })) } : start;
+const shiftedStart = (start: PageStart, by: number): PageStart => ({ ...start, at: shiftedCursor(start.at, by),
+  notes: start.notes.map((rest) => ({ ...rest, place: shiftedPlace(rest.place, by) })),
+  ...(start.tables && { tables: start.tables.map((rest) => shiftedCursor(rest, by)) }) });
 
-function shiftedPage(page: LaidPage, by: number, index: number): LaidPage {
-  if (!by && page.index === index) return page;
-  const bands = by ? page.bands.map((band): Band =>
-    ({ ...band, columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })) : page.bands;
-  return {
-    ...page, index, bands, start: shiftedStart(page.start, by), reach: page.reach + by,
-    ...(page.next && { next: shiftedStart(page.next, by) }),
-    notes: by ? page.notes.map((note) => ({ ...note, place: shiftedPlace(note.place, by) })) : page.notes,
-  };
-}
-
-const sameStart = (a: PageStart, b: PageStart): boolean => equal(a, b);
+const shiftedPage = (page: LaidPage, by: number): LaidPage => (!by ? page : {
+  ...page, start: shiftedStart(page.start, by), reach: page.reach + by,
+  bands: page.bands.map((band): Band => ({ ...band, columns: band.columns.map((column) => ({ ...column, from: shiftedCursor(column.from, by) })) })),
+  notes: page.notes.map((note) => ({ ...note, place: shiftedPlace(note.place, by) })),
+  ...(page.next && { next: shiftedStart(page.next, by) }),
+});
 
 // A page that leaves as much to do as it found would be followed by the same page without end.
 function ended({ next, ...page }: LaidPage): LaidPage {
   if (!next) return page;
-  const stuck = !page.blank && sameStart({ ...page.start, number: 0, lineNumber: 0 }, { ...next, number: 0, lineNumber: 0 });
+  const stuck = !page.blank && equal({ ...page.start, number: 0, lineNumber: 0 }, { ...next, number: 0, lineNumber: 0 });
   return stuck ? { ...page, stuck } : { ...page, next };
 }

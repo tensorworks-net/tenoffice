@@ -8,7 +8,7 @@ import { isRichText, paragraph, richText, run } from '../../core/text/text.ts';
 import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
-import type { Sheet, Workbook } from '../model.ts';
+import type { ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
 import { keptRecords } from './kept.ts';
 import { RECORD, Records } from '../../core/ole/biff/records.ts';
@@ -124,6 +124,17 @@ test('what a sheet has beside its cells', async () => {
   });
   expect(sheet.comments).toMatchObject([{ cell: 'B2', author: 'Me' }]);
   expect(sheet.conditions).toMatchObject([{ ranges: 'A1:A9', rule: { type: 'cell', formulas: ['5'] } }]);
+});
+
+test('more than three rules for the same cells', async () => {
+  const conditions: ConditionalFormat[] = [1, 2, 3, 4, 5].map((value) => ({
+    ranges: 'A1:B9', priority: value, stop: true, rule: { type: 'cell', operator: 'equal', formulas: [String(value)] },
+  }));
+  const parts = [() => undefined, { conditions }] as const, all = recordsOf(await xls.write!(book(...parts)));
+  expect(all.filter((type) => type === RECORD.CondFmt || type === RECORD.CF || type === RECORD.CondFmt12)).toEqual(
+    [3, 2].flatMap((count) => [RECORD.CondFmt, ...Array.from({ length: count }, () => RECORD.CF)]),
+  );
+  expect((await sheetAgain(...parts)).conditions).toEqual(conditions);
 });
 
 test('cells beyond what fits are left out', async () => {

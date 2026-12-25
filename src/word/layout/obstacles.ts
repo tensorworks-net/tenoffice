@@ -7,9 +7,10 @@ import type { Anchor } from '../model.ts';
 export interface Obstacle {
   readonly owner: object;                  // the block or embed it is there for
   readonly box: Rect;                      // with the margins kept free around it
-  readonly wrap: 'square' | 'tight' | 'topAndBottom';
+  readonly wrap: 'square' | 'tight' | 'through' | 'topAndBottom';
   readonly side?: Anchor['wrapSide'];
-  readonly outline?: readonly (readonly [x: number, y: number])[]; // 'tight': what is inside is kept free, instead of the box
+  // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
+  readonly outline?: readonly (readonly [x: number, y: number])[];
 }
 
 // The obstacles of one page. They are found as the text is laid out, some of them only when it has gone past the place
@@ -120,9 +121,9 @@ function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top
   for (const obstacle of obstacles) {
     if (!overlapsVertically(obstacle.box, top, height)) continue;
     const taken = takenBy(obstacle, x, width, top, height);
-    if (!taken) continue;
-    next = Math.min(next, bottomOf(obstacle.box));
-    spans = spans.flatMap((span) => without(span, taken));
+    if (!taken.length) continue;
+    next = Math.min(next, bottomOf(obstacle.box), obstacle.outline ? top + 1 : Infinity); // an outline may leave more room there
+    for (const stretch of taken) spans = spans.flatMap((span) => without(span, stretch));
   }
   const wide = spans.filter((span) => span.width >= Math.min(narrowest, width));
   return wide.length || next === Infinity ? { spans: wide.length ? wide : [{ x, width }] } : { spans: [], next };
@@ -131,18 +132,18 @@ function freeSpans(obstacles: readonly Obstacle[], x: number, width: number, top
 const overlapsVertically = (box: Rect, top: number, height: number): boolean => box.y < top + height - 0.01
   && bottomOf(box) > top + 0.01;
 
-function takenBy(obstacle: Obstacle, x: number, width: number, top: number, height: number): readonly [number, number] | undefined {
-  const right = x + width;
-  let from = obstacle.box.x, to = from + obstacle.box.width;
-  if (obstacle.wrap === 'topAndBottom') return to > x && from < right ? [x, right] : undefined;
-  if (obstacle.outline) {
-    const extent = extentOf(obstacle.outline, top, top + height);
-    if (!extent) return undefined;
-    [from, to] = extent;
-  }
-  if (to <= x || from >= right) return undefined;
+type Stretch = readonly [from: number, to: number];
+
+function takenBy(obstacle: Obstacle, x: number, width: number, top: number, height: number): readonly Stretch[] {
+  const right = x + width, { box, wrap, outline } = obstacle;
+  if (wrap === 'topAndBottom') return box.x + box.width > x && box.x < right ? [[x, right]] : [];
+  const parts: readonly Stretch[] = outline ? crossed(outline, top, top + height) : [[box.x, box.x + box.width]];
+  if (!parts.length) return parts;
+  const from = Math.min(...parts.map(([start]) => start)), to = Math.max(...parts.map(([, end]) => end));
+  if (to <= x || from >= right) return [];
   const side = obstacle.side === 'largest' ? (from - x >= right - to ? 'left' : 'right') : obstacle.side;
-  return [side === 'right' ? -Infinity : from, side === 'left' ? Infinity : to];
+  if (wrap === 'through' && (!side || side === 'both')) return parts;
+  return [[side === 'right' ? -Infinity : from, side === 'left' ? Infinity : to]];
 }
 
 function without(span: Span, [from, to]: readonly [number, number]): Span[] {
@@ -154,14 +155,22 @@ function without(span: Span, [from, to]: readonly [number, number]): Span[] {
   return parts;
 }
 
-// How far a polygon reaches left and right between two heights.
-function extentOf(outline: NonNullable<Obstacle['outline']>, top: number, bottom: number): readonly [number, number] | undefined {
-  let from = Infinity, to = -Infinity;
-  const add = (x: number) => { from = Math.min(from, x); to = Math.max(to, x); };
-  for (const [i, [x, y]] of outline.entries()) {
-    const [nextX, nextY] = outline[(i + 1) % outline.length]!;
-    if (y > top && y < bottom) add(x);
-    for (const height of [top, bottom]) if ((y < height) !== (nextY < height)) add(x + ((height - y) / (nextY - y)) * (nextX - x));
+// Where a polygon is between two heights, looked at from above: a stretch for each part of it, which may overlap. Between
+// two corners that follow each other in height its sides are straight, and what is inside is between the first and second,
+// the third and fourth…
+function crossed(outline: NonNullable<Obstacle['outline']>, top: number, bottom: number): readonly Stretch[] {
+  const sides = outline.map((from, i) => [from, outline[(i + 1) % outline.length]!] as const).filter(([a, b]) => a[1] !== b[1]);
+  const heights = [top, ...outline.map(([, y]) => y).filter((y) => y > top && y < bottom).sort((a, b) => a - b), bottom];
+  const found: Stretch[] = [];
+  for (const [i, low] of heights.slice(0, -1).entries()) {
+    const high = heights[i + 1]!, middle = (low + high) / 2;
+    if (high <= low) continue;
+    const at = ([[fromX, fromY], [toX, toY]]: (typeof sides)[number], y: number): number => fromX + ((y - fromY) / (toY - fromY)) * (toX - fromX);
+    const here = sides.filter(([a, b]) => (a[1] < middle) !== (b[1] < middle)).sort((a, b) => at(a, middle) - at(b, middle));
+    for (let k = 0; k + 1 < here.length; k += 2) {
+      const one = here[k]!, other = here[k + 1]!;
+      found.push([Math.min(at(one, low), at(one, high)), Math.max(at(other, low), at(other, high))]);
+    }
   }
-  return from <= to ? [from, to] : undefined;
+  return found;
 }

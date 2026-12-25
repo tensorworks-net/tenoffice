@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { ChartFrame, Drawing, Group, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
+import type { ChartFrame, Drawing, Fill, Group, Picture, Shape, TableFrame, TextMath } from '../../core/drawing/model.ts';
 import { readZip } from '../../core/package/zip.ts';
 import { readShapes } from '../../core/ole/art/index.ts';
 import { findRecord, records } from '../../core/ole/records.ts';
@@ -173,6 +173,13 @@ test('formatting comes from DrawingML, words from the records, if there are as m
 test('the records of a slide are in the order that PowerPoint has', async () => {
   const [slide] = openFile(await write(withSlide({ transition: { type: 'fade' }, comments: [{ id: '0.1', author: '0', text: richText('?') }] })), {}).all(T.Slide);
   expect(records(slide!).map(({ type }) => type)).toEqual([T.SlideAtom, T.SlideShowSlideInfoAtom, T.Drawing, T.ColorScheme, T.ProgTags, T.RoundTripLayoutId]);
+});
+
+test('a background around the middle is of the kind that all programs know, and keeps its own', async () => {
+  const fill: Fill = { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FFFF00' } }, { at: 1, color: { rgb: '0000FF' } }], path: 'circle', focus: { left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 } };
+  const presentation = withSlide({ background: { fill } }), [slide] = openFile(await write(presentation), {}).all(T.Slide);
+  expect(readShapes(records(findRecord(records(slide!), T.Drawing)!)[0]!).background?.props.fillType).toBe(6);
+  expect((await back(presentation)).slides[0]!.background).toMatchObject({ fill });
 });
 
 test('a layout keeps shapes and a background of its own, before the master\'s and with them hidden', async () => {

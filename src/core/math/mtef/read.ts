@@ -7,7 +7,7 @@ import { classOf } from '../characters.ts';
 import { mathRun, type BorderBox, type Delimiter, type Equation, type LetterStyle, type MathNode, type MathRun, type Row, type Script } from '../model.ts';
 import { joined } from '../omml.ts';
 import { readMtef, type Mtef, type MtefChar, type MtefMatrix, type MtefPile, type MtefRecord, type MtefTemplate } from './records.ts';
-import { FACES, FUNCTION_FACE, lookOfFont, MARKS, SPACES, templateOf, type Mark } from './tables.ts';
+import { characterOf, FACES, FUNCTION_FACE, lookOfFont, MARKS, templateOf, type Mark } from './tables.ts';
 
 // `data`: the object as documents hold it, a compound file, or its stream 'Equation Native'. Nothing if it is no such
 // equation, or a damaged one.
@@ -28,8 +28,12 @@ function nativeOf(data: Uint8Array): Uint8Array | undefined {
   }
 }
 
+// Word marks a part that has nothing in it; these have a space without width instead.
+const NOTHING: Row = [mathRun('\u200b')];
+
 const isLine = (record: MtefRecord): boolean => record.type !== 'char';
 const text = (value: string): MathRun => mathRun(value);
+const plainText = ([node, ...others]: Row): string => (node?.type === 'run' && !others.length ? node.text : '');
 
 class Converter {
   readonly #mtef: Mtef;
@@ -47,7 +51,7 @@ class Converter {
       if (record.type === 'template' && template?.kind === 'script') {
         const [sub = [], sup = []] = this.#parts(record), scripts = { ...(sub.length && { sub }), ...(sup.length && { sup }) };
         if (!sub.length && !sup.length) continue;
-        if (template.before) before = scripts;
+        if (template.before || (!nodes.length && i + 1 < records.length)) before = scripts;
         else this.#attach(nodes, scripts);
         continue;
       }
@@ -61,11 +65,12 @@ class Converter {
       } else added = this.#nodes(record);
       const [first, ...others] = added;
       if (before && first) {
-        added = [{ type: 'preScript', sub: before.sub ?? [], sup: before.sup ?? [], base: [first] }, ...others];
+        added = [{ type: 'preScript', sub: before.sub ?? NOTHING, sup: before.sup ?? NOTHING, base: [first] }, ...others];
         before = undefined;
       }
       nodes.push(...added);
     }
+    if (before) this.#attach(nodes, before);
     return joined(this.#applied(nodes));
   }
 
@@ -83,7 +88,7 @@ class Converter {
     }
     const base = last ? [last] : [];
     while (isDigit(base[0]) && isDigit(nodes.at(-1))) base.unshift(nodes.pop()!);
-    const script: Script = { type: 'script', base: joined(base), ...(sub && { sub }), ...(sup && { sup }) };
+    const script: Script = { type: 'script', base: base.length ? joined(base) : NOTHING, ...(sub && { sub }), ...(sup && { sup }) };
     if (last && this.#names.has(last)) this.#names.add(script);
     nodes.push(script);
   }
@@ -114,10 +119,8 @@ class Converter {
 
   #letter({ face, code, position }: MtefChar): string {
     const font = this.#mtef.fonts.get(face)?.name ?? (face === 11 ? 'MT Extra' : face >= 4 && face <= 6 ? 'Symbol' : '');
-    if (code !== undefined && SPACES[code] !== undefined) return SPACES[code];
-    const isPrivate = code === undefined || (code >= 0xe000 && code <= 0xf8ff);
-    if (!isPrivate) return code < 32 ? '' : String.fromCharCode(code);
-    return position === undefined ? '' : position < 32 ? '' : symbolFor(font, String.fromCharCode(position));
+    const character = code === undefined ? undefined : characterOf(code);
+    return character ?? (position === undefined || position < 32 ? '' : symbolFor(font, String.fromCharCode(position)));
   }
 
   #char(char: MtefChar): Row {
@@ -134,7 +137,7 @@ class Converter {
     const base = [node];
     switch (mark.kind) {
       case 'accent': return { type: 'accent', mark: mark.mark, base };
-      case 'prime': return mark.before ? { type: 'preScript', sub: [], sup: [text(mark.sign)], base } : { type: 'script', base, sup: [text(mark.sign)] };
+      case 'prime': return mark.before ? { type: 'preScript', sub: NOTHING, sup: [text(mark.sign)], base } : { type: 'script', base, sup: [text(mark.sign)] };
       case 'bar': return { type: 'bar', position: mark.below ? 'bottom' : 'top', base };
       case 'strike': return struck(base, mark.variation);
       case 'not': return node.type === 'run' ? { ...node, text: `${node.text}\u0338`.normalize('NFC') } : struck(base, 2);
@@ -161,9 +164,9 @@ class Converter {
         return [below.length ? { type: 'limit', position: 'below', base: [arrow], limit: below } : arrow];
       }
       case 'operator': {
-        const own = record.parts.findLast((part) => part.type === 'char'), sign = template.sign ?? (own?.type === 'char' ? this.#letter(own) : '∑');
-        return [{ type: 'nary', operator: sign, limits: template.stacked ? 'stacked' : 'beside', ...(!third.length && { hideSub: true }), ...(!second.length && { hideSup: true }),
-          sub: third, sup: second, base: main }];
+        const { sign = plainText(parts.at(-1) ?? []), stacked } = template, limits = { ...(second.length && { sub: second }), ...(third.length && { sup: third }) };
+        if (Array.from(sign).length !== 1) return stacked ? [this.#limit(parts.at(-1)!, second, third), ...main] : [{ type: 'script', base: parts.at(-1)!, ...limits }, ...main];
+        return [{ type: 'nary', operator: sign, limits: stacked ? 'stacked' : 'beside', ...(!limits.sub && { hideSub: true }), ...(!limits.sup && { hideSup: true }), sub: [], sup: [], ...limits, base: main }];
       }
       case 'limit': return [this.#limit(main, second, third)];
       case 'group': {
@@ -202,7 +205,7 @@ class Converter {
   }
 
   #matrix({ align, columns, cells }: MtefMatrix): Row {
-    const all = cells.filter(isLine).map((cell) => this.row([cell])), count = Math.max(1, columns), side = align === 1 ? 'left' : align === 3 ? 'right' : undefined;
+    const all = cells.filter(isLine).map((cell) => this.row([cell])), count = Math.max(1, columns), side = align === 0 ? 'left' : align === 2 ? 'right' : undefined;
     const rows = Array.from({ length: Math.ceil(all.length / count) }, (_, i) => Array.from({ length: count }, (_, j) => all[i * count + j] ?? []));
     return rows.length ? [{ type: 'matrix', hidePlaceholders: true, ...(side && { columns: [{ count, align: side }] }), rows }] : [];
   }

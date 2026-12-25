@@ -22,7 +22,8 @@ export interface OdfInput {
   readonly id: (element?: XmlElement) => string; // a new id for a drawing
   readonly text: (element: XmlElement, style: OdfStyle | undefined, input: OdfInput) => ShapeText; // the paragraphs in a shape or cell
   readonly cells?: (formula: string) => readonly DataValue[] | undefined; // what cells of the workbook hold, for charts
-  readonly embedded?: (file: OdfFile, element: XmlElement, input: OdfInput) => Drawing | undefined; // a document in a frame that the application has a place for
+  readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
+  readonly embedded?: (object: XmlElement, input: OdfInput) => Drawing | undefined; // a <draw:object> in a frame that the application has a place for
 }
 
 // Whose text it is, and what it takes from the style of the shape: its font and color.

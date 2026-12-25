@@ -34,6 +34,7 @@ export interface Room {
   readonly surroundings?: Omit<Surroundings, 'paragraph' | 'line' | 'character'>; // absent: the room itself
   readonly obstacles?: Obstacles;          // absent: what floats here stays in here
   readonly notes?: NoteArea;
+  readonly tables?: readonly Cursor[];     // floating ones from before that go on here
 }
 export interface Above {
   readonly after: number;
@@ -45,6 +46,7 @@ export interface Flowed {
   readonly fragment: StoryFragment;        // its height is that of what is in it, with the space below the last paragraph
   readonly next?: Cursor;                  // where to go on, if not all was placed
   readonly stop?: Stop;
+  readonly tables: readonly Cursor[];      // floating ones that go on elsewhere while the text went on beside them
   readonly above: Above;                   // what text right below has to know
   readonly bottom: number;                 // of the last paragraph, without the space below it
   readonly around?: readonly Obstacle[];   // what of it floats and has text beside it
@@ -87,6 +89,7 @@ interface Mark {
   readonly floats: number;
   readonly notes: number;
   readonly obstacles: number;
+  readonly tables: number;
 }
 
 class Flow {
@@ -96,6 +99,7 @@ class Flow {
   readonly #to: number;
   readonly #blocks: BlockFragment[] = [];
   readonly #floats: FloatFragment[] = [];
+  readonly #tables: Cursor[] = [];         // floating ones that are not done
   readonly #marks: Mark[] = [];            // the state before each block, to go back to
   #y = 0;                                  // the bottom of what has been placed
   #above: Above;
@@ -111,6 +115,9 @@ class Flow {
   }
 
   run(): Flowed | undefined {
+    for (const from of this.#room.tables ?? []) {
+      if (this.#floatingTable(from.block, this.#story.format(from.block) as TableFormat, from) === 'again') return undefined;
+    }
     let index = this.#from.block;
     while (index < this.#to) {
       const format = this.#story.format(index);
@@ -127,7 +134,7 @@ class Flow {
   #place(index: number, format: BlockFormat): number | Flowed | 'again' {
     const from = index === this.#from.block ? this.#from : { block: index };
     this.#marks.push({ y: this.#y, above: this.#above, floats: this.#floats.length, notes: this.#room.notes?.count ?? 0,
-      obstacles: this.#room.obstacles.count });
+      obstacles: this.#room.obstacles.count, tables: this.#tables.length });
     if (format.kind === 'empty') return this.#empty();
     if (format.kind === 'paragraph' && format.frame && !this.#room.framed) return this.#frame(index, format, format.frame);
     if (this.#breaksBefore(format, from)) return this.#done({ block: index }, 'page');
@@ -162,7 +169,7 @@ class Flow {
   }
 
   get #occupied(): boolean {
-    return this.#started || this.#room.occupied === true;
+    return this.#started || this.#room.occupied === true || this.#room.tables !== undefined;
   }
 
   // ---- breaks ----
@@ -184,6 +191,7 @@ class Flow {
     this.#above = mark.above;
     this.#blocks.length = at - first;
     this.#floats.length = mark.floats;
+    this.#tables.length = mark.tables;
     this.#room.notes?.back(mark.notes);
     this.#room.obstacles.back(mark.obstacles);
     return this.#done(at === first ? this.#from : { block: at }, 'full');
@@ -206,7 +214,7 @@ class Flow {
       text: this.#story.text, from: this.#from, x, y, width, height: Math.max(height, lowest),
       blocks: this.#blocks, floats: this.#floats,
     };
-    return { fragment, reach: this.#reach, above: this.#above, bottom: Math.max(this.#y, lowest), ...(next && { next, stop }) };
+    return { fragment, reach: this.#reach, tables: this.#tables, above: this.#above, bottom: Math.max(this.#y, lowest), ...(next && { next, stop }) };
   }
 
   // How far down a cell has to reach for what floats in it.
@@ -352,7 +360,7 @@ class Flow {
       const margin = drawing.margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
       const outline = anchor.wrap === 'square' || anchor.wrap === 'topAndBottom' ? undefined : anchor.wrapPolygon;
       const added = this.#avoid({
-        owner: drawing, wrap: anchor.wrap === 'through' ? 'tight' : anchor.wrap,
+        owner: drawing, wrap: anchor.wrap,
         box: grown(turnedBox(box, drawing.drawing.frame?.rotation ?? 0), margin),
         ...(anchor.wrapSide && { side: anchor.wrapSide }),
         ...(outline && { outline: outline.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height] as const) }),
@@ -459,8 +467,8 @@ class Flow {
   }
 
   // A table that stands beside the text. What does not fit goes on at the top of the next page, at the same place across,
-  // and the text after the table goes there with the last of it. One that is placed on the page always begins where it is
-  // to be; one placed in the text only if a row goes in.
+  // and the text after the table goes there with the last of it, or right on beside the first part if the document wants it
+  // so. One that is placed on the page always begins where it is to be; one placed in the text only if a row goes in.
   #floatingTable(index: number, format: TableFormat, from: Cursor): Step {
     const { context, facts, x, y, width, height, notes, obstacles } = this.#room, floating = format.props.floating!;
     const measured = context.table(format, width, facts), begun = from.row !== undefined,
@@ -492,8 +500,10 @@ class Flow {
     const { top: above = 0, bottom = 0, start = 0, end: after = 0 } = floating.margin ?? {};
     if (this.#avoid({ owner: format.table, box: grown(own, { top: above, bottom, left: start, right: after }),
       wrap: 'square' })) return 'again';
-    return { fragment: { type: 'empty', y: this.#y },
-      ...(laid.next && { next: { block: index, ...laid.next }, stop: laid.stop ?? 'full' }) };
+    const fragment: BlockFragment = { type: 'empty', y: this.#y }, next = laid.next && { block: index, ...laid.next };
+    if (!next || !this.#room.breaks || !context.textGoesOnBeside) return { fragment, ...(next && { next, stop: laid.stop ?? 'full' }) };
+    this.#tables.push(next);
+    return { fragment };
   }
 }
 

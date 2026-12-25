@@ -98,7 +98,7 @@ it('writes tables with merged cells, borders, shading and padding', () => {
   expect(made.rows[0]!.cells[1]!.props).toMatchObject({ verticalAlign: 'center' });
   expect(made.rows[1]!.cells[0]!.props).toMatchObject({ margins: { start: 10 } });
 });
-it('writes tables that have a style as Word does, without saying about lines what the style says', () => {
+it('writes tables that have a style twice, for programs that know them and for others', () => {
   const style = { type: 'table', name: 'Dark', custom: true, table: { borders: { top: { style: 'single', width: 1 } } }, conditions: { firstRow: { cell: { shading: { fill: { rgb: '123456' } } } } } };
   const cell = (props: object): { props: object; content: RichText } => ({ props, content: text(paragraph('a')) }), row = { props: {}, cells: [cell({ width: 50, merge: 'start', verticalAlign: 'center' }), cell({ width: 70, noWrap: true })] };
   const table = { type: 'table', block: true, props: { style: 'Dark', look: { firstRow: true } }, columns: [50, 70], rows: [row] } as never as Block;
@@ -106,8 +106,8 @@ it('writes tables that have a style as Word does, without saying about lines wha
   const written = read(data).body.blocks[0] as Table, has = (...bytes: readonly number[]): boolean => Buffer.from(data).includes(Buffer.from(bytes));
   expect(written).toMatchObject({ props: { style: 'Dark' }, columns: [50, 70], rows: [{ cells: row.cells.map(({ props }) => ({ props })) }] });
   expect(written.rows[0]!.cells[0]!.props.shading).toBeUndefined();
-  expect([has(0x08, 0xd6), has(0x21, 0x76, 0, 2)]).toEqual([false, true]);
-  expect(has(0x12, 0xd6, 20, 0, 0, 0, 255, 0x12, 0x34, 0x56, 0)).toBe(true); // what it looks like, for old applications
+  // The first form is all that the others see: the edges, and the shading that the style gives.
+  expect([has(0x08, 0xd6, 48, 0, 2), has(0x12, 0xd6, 20, 0, 0, 0, 255, 0x12, 0x34, 0x56, 0), has(0x21, 0x76, 0, 2)]).toEqual([true, true, true]);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

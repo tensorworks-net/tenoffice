@@ -2,10 +2,10 @@
 // document gives are often wrong. Nothing is decoded.
 import { concat } from '../package/bytes.ts';
 import { fromPixels, parseLength, POINTS_PER_INCH } from '../units.ts';
-import { isBmp, readBmp, readDib } from './dib.ts';
+import { FILE_HEADER, isBmp, isDib, readDibHeader, type DibHeader } from './dib-header.ts';
 import { isEmf, readEmfHeader } from './emf-header.ts';
 import { ascii, isJpeg, readExif, readJpeg } from './jpeg.ts';
-import { isPng } from './png.ts';
+import { isPng } from './png-header.ts';
 import { isPict, readPictHeader } from './pict-header.ts';
 import { Reader } from './reader.ts';
 import { isSvm, readSvmHeader } from './svm-header.ts';
@@ -59,7 +59,7 @@ const KINDS: readonly Kind[] = [
     const reader = new Reader(data, 6);
     return { width: reader.u16(), height: reader.u16() };
   }],
-  ['image/bmp', isBmp, (data) => bitmap(readBmp(data))],
+  ['image/bmp', isBmp, (data) => bitmap(readDibHeader(data.subarray(FILE_HEADER)))],
   ['image/webp', (data) => has(0, 'RIFF')(data) && has(8, 'WEBP')(data), webp],
   ['image/tiff', starts(0x49, 0x49, 42, 0), (data) => tags(data, 0x100, 0x101)],
   ['image/tiff', starts(0x4d, 0x4d, 0, 42), (data) => tags(data, 0x100, 0x101)],
@@ -83,7 +83,7 @@ const KINDS: readonly Kind[] = [
     const [left, top, right, bottom, across, down] = new Reader(data, 4).list(6, 2, (reader) => reader.u16()) as [number, number, number, number, number, number];
     return { width: right - left + 1, height: bottom - top + 1, dpi: plausible(across, down) };
   }],
-  ['image/bmp', isDib, (data) => bitmap(readDib(data))], // without the file's header: `isBmp` tells
+  ['image/bmp', isDib, (data) => bitmap(readDibHeader(data))], // without the file's header: `isBmp` tells
   ['image/x-tga', isTga, (data) => {
     const reader = new Reader(data, 12);
     return { width: reader.u16(), height: reader.u16() };
@@ -93,7 +93,7 @@ const KINDS: readonly Kind[] = [
 // Resolutions nobody can have meant are ignored.
 const plausible = (x: number, y: number): readonly [number, number] | undefined => (x >= 10 && y >= 10 && x < 10000 && y < 10000 ? [x, y] : undefined);
 
-const bitmap = ({ width, height, dpi }: ReturnType<typeof readDib>): Partial<PictureInfo> => ({ width: Math.abs(width), height, dpi: dpi && plausible(...dpi) });
+const bitmap = ({ width, height, dpi }: DibHeader): Partial<PictureInfo> => ({ width: Math.abs(width), height: Math.abs(height), dpi: dpi && plausible(...dpi) });
 
 function png(data: Uint8Array): Partial<PictureInfo> {
   const reader = new Reader(data, 16, data.length, false);
@@ -187,14 +187,6 @@ export function withSvgSize(data: Uint8Array): Uint8Array {
 }
 
 // ---- without a signature ----
-
-function isDib(data: Uint8Array): boolean {
-  if (data.length < 16 || data[1] || data[2] || data[3]) return false;
-  const reader = new Reader(data), size = reader.u32();
-  if (![12, 40, 52, 56, 64, 108, 124].includes(size)) return false;
-  reader.skip(size === 12 ? 4 : 8);
-  return reader.u16() === 1 && [1, 2, 4, 8, 16, 24, 32].includes(reader.u16());
-}
 
 function isTga(data: Uint8Array): boolean {
   if (data.length < 18) return false;

@@ -144,7 +144,9 @@ export function replaceEmbed(text: RichText, offset: number, embed: Embed): Rich
     if (index >= 0) replaced = { ...block, content: block.content.with(index, { ...block.content[index]!, embed }) };
   } else if (block && at.offset === 0) replaced = embed as Block;
   if (!replaced) throw new RangeError(`There is no object at ${offset}`);
-  return { ...text, blocks: text.blocks.with(at.index, replaced) };
+  const blocks = text.blocks.with(at.index, replaced);
+  knowStarts(blocks, blockStarts(text));
+  return { ...text, blocks };
 }
 
 // All embeds with their offsets, not looking inside them.

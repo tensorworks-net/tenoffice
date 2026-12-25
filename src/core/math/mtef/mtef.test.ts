@@ -26,17 +26,19 @@ describe('Equation Editor 3', () => {
     ['a power of a number', [one, two, template(15, 0, NONE, line(n))], '12^n'],
     ['brackets, and one alone', [template(1, 0, line(x)), template(3, 1, line(n))], '(x)[n┤'],
     ['a root', [template(13, 0, line(x), NONE), template(13, 1, line(x), line(n))], '√x√(n&x)'],
-    ['a sum', [template(29, 1, line(x), line(n), line(one), char('å', 6))], '∑_1^n▒x'],
+    ['a sum, and one with a sign of its own', [template(29, 1, line(x), line(one), line(n), char('å', 6)), template(43, 1, NONE, line(one), NONE, line(char('Å', 6))), n], '∑_1^n▒x⊕_1▒n'],
+    ['scripts before a letter', [template(15, 0, NONE, line(two)), x, template(44, 1, line(one), NONE), n], '(_\u200b^2)x(_1^\u200b)n'],
+    ['spaces of its own', [x, [2, 152, 4, 235], n], 'x\u2004n'],
     ['a function', [char('s', 2), char('i', 2), char('n', 2), x], 'sin x'],
     ['Greek letters by their place in the font', [char('a', 4), char('W', 5), char('³', 6)], 'αΩ≥'],
-    ['a letter with a prime and an index', [[0x22, 131, 120, 0, 6, 5, END], template(15, 1, line(one), NONE)], "x_1^′"],
+    ['a letter with a prime and an index', [[0x22, 131, 120, 0, 6, 5, 0, END], template(15, 1, line(one), NONE)], "x_1^′"],
     ['what was moved by hand', [[0x82, 100, 130, 131, 120, 0], [0x82, 128, 128, 1, 2, 3, 4, 131, 110, 0]], 'xn'],
     ['a size in between', [[9, 101, 0, 1], x, [9, 1, 130], n], 'xn'],
     ['words', [char('i', 1), char('f', 1), char(' ', 1), x], '"if "x'],
   ])('%s', (_, items, expected) => expect(said(old(...items))).toBe(expected));
 
   test('lines under each other line up at their relations', () => {
-    const pile = [4, 4, 0, ...line(x, char('=', 6), one), ...line(n, char('=', 6), two), END];
+    const pile = [0x24, 4, 0, 7, 1, 0, 200, 1, ...line(x, char('=', 6), one), ...line(n, char('=', 6), two), END];
     expect(said(old(pile))).toBe('█(x&=1@n&=2)');
   });
   test('a matrix, without the lines between its cells', () => {
@@ -58,14 +60,22 @@ describe('MathType', () => {
   test('the quadratic formula', () => {
     expect(said(object(...start, 1, 0, 3, 0, 11, 0, 0, ...over, ...under, 0, 0, 0))).toBe('(−b±√(b^2−4ac))/2a');
   });
+  test('stops for tabs, what later versions add, and what was in memory after the end', () => {
+    const extras = [101, 3, 1, 2, 3, 1, 2, 2, 0, 236, 4, 0, 36, 15, 2, 0, 131, 120, 0, 2, 0, 151, 9, 0, 2, 0, 131, 110, 0, 0, 0];
+    expect(said(object(...start, ...extras, 5, 0, 2, 0))).toBe('x\u2003n');
+  });
   test('letters in a font of the equation', () => {
     const own = [8, 1, 1, 2, 0, 127, 120, 0]; // bold, Times New Roman
     expect(readEquationObject(object(...start, ...own, 0))?.lines[0]).toEqual([{ type: 'run', text: 'x', style: 'bold' }]);
   });
   test('an integral with a loop, and one side of a bracket', () => {
     const letter = [1, 0, 2, 0, 131, 120, 0, 0], none = [1, 1];
-    expect(said(object(...start, 1, 0, 3, 0, 15, 5, 0, ...letter, ...none, ...letter, 0, 3, 0, 2, 1, 0, ...letter, 0, 0, 0))).toBe('∮_x▒x{x┤');
+    expect(said(object(...start, 1, 0, 3, 0, 15, 5, 0, ...letter, ...letter, ...none, 0, 3, 0, 2, 1, 0, ...letter, 0, 0, 0))).toBe('∮_x▒x{x┤');
   });
+});
+
+test('version 2 has a byte for a character, in the code page of Windows', () => {
+  expect(said(object(2, 0, 1, 12, 1, 10, 1, 0x32, 131, 120, 6, 9, END, 2, 134, 163, 2, 129, 133, END, END))).toBe('x̂≤"…"');
 });
 
 test('what is no equation, or cut off, does not throw', () => {

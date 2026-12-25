@@ -1,5 +1,5 @@
 // A small font made here, with one of everything, for tests.
-import { writeSfnt } from '../src/core/fonts/subset.ts';
+import { writeSfnt } from '../src/core/fonts/sfnt.ts';
 
 // Numbers and names as they are in the file.
 export const u16 = (...values: number[]): number[] => values.flatMap((value) => [(value >> 8) & 255, value & 255]);

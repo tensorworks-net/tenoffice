@@ -260,3 +260,32 @@ export function mapOffset(delta: Delta, offset: number, side: -1 | 1 = 1, strict
   }
   return after + offset - before;
 }
+
+// The same for many offsets: it looks for the place in the edit by halves.
+export function offsetsAfter(delta: Delta): (offset: number, side?: -1 | 1) => number {
+  const before: number[] = [], after: number[] = []; // where each item but for insertions begins, in the old and the new text
+  const ends: number[] = [];                         // and where in the new one it does so for what stays ahead of an insertion there
+  const gone: boolean[] = [];
+  let old = 0, now = 0, end = 0;
+  for (const item of delta) {
+    if ('insert' in item) now += typeof item.insert === 'string' ? item.insert.length : 1;
+    else {
+      const isGone = 'delete' in item;
+      before.push(old); after.push(now); ends.push(end); gone.push(isGone);
+      old += isGone ? item.delete : item.retain;
+      if (!isGone) now += item.retain;
+      end = now;
+    }
+  }
+  before.push(old); after.push(now); ends.push(end); gone.push(false);
+  return (offset, side = 1) => {
+    let low = 0, high = before.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (before[middle]! <= offset) low = middle + 1;
+      else high = middle;
+    }
+    const at = low - 1, into = offset - before[at]!;
+    return into === 0 && side < 0 ? ends[at]! : after[at]! + (gone[at] ? 0 : into);
+  };
+}

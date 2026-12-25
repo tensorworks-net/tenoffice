@@ -1,12 +1,15 @@
 // The tables of a file that is being written: fonts, colors, authors, and the numbers of styles and lists. An entry gets its
 // number when something first refers to it, so the tables are written last and put before the text.
 import { resolveColor, toHex, type Color, type ColorContext } from '../../core/color.ts';
-import type { WordDocument } from '../model.ts';
+import { writeEot } from '../../core/fonts/eot.ts';
+import { FontError } from '../../core/fonts/sfnt.ts';
+import { concat } from '../../core/ole/records.ts';
+import type { FontInfo, WordDocument } from '../model.ts';
 import { styleSheet, themeFont } from '../resolve/index.ts';
 import { charsetOfFont } from './charsets.ts';
 import type { Slot, WriteContext } from './context.ts';
 import { FAMILY_WORDS, roleWord, themeWord } from './header.ts';
-import { escapeRtf } from './output.ts';
+import { escapeRtf, type Output } from './output.ts';
 import { isAuto } from './values.ts';
 
 const NONE = 222, FIRST_STYLE = 15;        // before it are those that every document has
@@ -26,7 +29,7 @@ export class Numbers implements WriteContext {
   readonly #authors = new Map<string, number>([['Unknown', 0]]);
   readonly #styles = new Map<string, number>();
 
-  // Without `themed`, colors and fonts of the theme are written as what they are.
+  // Without `themed`, colors and fonts of the theme are written as what they are, and no font is put into the file.
   constructor(document: WordDocument, themed: boolean) {
     this.document = document;
     this.themed = themed;
@@ -93,18 +96,44 @@ export class Numbers implements WriteContext {
 
   // ---- the tables ----
 
-  fontTable(): string {
+  fontTable(out: Output): void {
     if (!this.#fonts.size) this.font('Times New Roman');
-    const entries = [...this.#fonts].map(([key, number]) => {
+    const written = new Set<string>();
+    out.add('{\\fonttbl');
+    for (const [key, number] of this.#fonts) {
       const [role = '', slot = ''] = key.startsWith('+') ? key.split(' ') : [], isSymbol = key.startsWith(SYMBOL), name = role ? themeFont(role, this.document) ?? 'Times New Roman' : isSymbol ? key.slice(1) : key;
       const info = this.document.fonts?.[name], { family, pitch, panose, alternative } = info ?? {};
-      return `{${role ? `\\${roleWord(role, slot as Slot)}` : ''}\\f${number}\\${FAMILY_WORDS[family ?? 'auto']}\\fcharset${isSymbol ? 2 : charsetOfFont(name, info)}${pitch ? `\\fprq${PITCH[pitch]}` : ''}`
-        + `${panose ? `{\\*\\panose ${panose}}` : ' '}${escapeRtf(name.replaceAll(';', ','))}${alternative ? `{\\*\\falt ${escapeRtf(alternative)}}` : ''};}`;
+      out.add(`{${role ? `\\${roleWord(role, slot as Slot)}` : ''}\\f${number}\\${FAMILY_WORDS[family ?? 'auto']}\\fcharset${isSymbol ? 2 : charsetOfFont(name, info)}${pitch ? `\\fprq${PITCH[pitch]}` : ''}`
+        + `${panose ? `{\\*\\panose ${panose}}` : ''}`);
+      const file = written.has(name) || !this.themed ? undefined : this.#facesOf(info);
+      if (file) {
+        out.add('{\\*\\fontemb\\ftruetype ');
+        out.hex(file);
+        out.add('}');
+      }
+      written.add(name);
+      out.add(`${panose || file ? '' : ' '}${escapeRtf(name.replaceAll(';', ','))}${alternative ? `{\\*\\falt ${escapeRtf(alternative)}}` : ''};}\n`);
+    }
+    out.add('}');
+  }
+  #facesOf({ embedded = {} }: FontInfo = {}): Uint8Array | undefined {
+    const faces = (['regular', 'bold', 'italic', 'boldItalic'] as const).flatMap((face) => {
+      const data = this.document.media[embedded[face] ?? '']?.data, eot = data && toEot(data);
+      return eot ? [eot] : [];
     });
-    return `{\\fonttbl${entries.join('\n')}}`;
+    return faces.length ? concat(faces) : undefined;
   }
   colorTable(): string { return `{\\colortbl;${[...this.#colors.keys()].join('')}}`; }
   authorTable(): string { return this.#authors.size > 1 ? `{\\*\\revtbl${[...this.#authors.keys()].map((name) => `{${escapeRtf(name)};}`).join('')}}` : ''; }
+}
+
+function toEot(data: Uint8Array): Uint8Array | undefined {
+  try {
+    return writeEot(data);
+  } catch (error) {
+    if (error instanceof FontError || error instanceof RangeError) return undefined;
+    throw error;
+  }
 }
 
 function numberOf(table: Map<string, number>, key: string, first: number): number {

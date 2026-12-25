@@ -43,6 +43,7 @@ export class Context {
   readonly tableTextLinesUp: boolean;      // the text in a table, not its border, is in line with the text around it
   readonly tablesFillMargin: boolean;      // tables placed on the page go on to its edge before they are broken
   readonly breaksFloatingTables: boolean;
+  readonly textGoesOnBeside: boolean;      // beside a floating table that is broken: else it is on the page with the last of it
   readonly environment: DrawingEnvironment; // without the text in shapes, which depends on the page
 
   constructor(source: Source, memory: Memory) {
@@ -55,6 +56,7 @@ export class Context {
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     this.tableTextLinesUp = this.tablesFillMargin = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
+    this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
     const { document: { theme, media }, options, formatter } = source;
     this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
       ...paintingWith(options, media, { transparentCharts: true }) };
@@ -123,6 +125,9 @@ export class Context {
     return own && plainText(own).trim() ? this.cell(this.source.story(own), width, facts).fragment : undefined;
   }
 }
+
+// Word's newer settings are text, the older ones flags.
+const isOn = (setting: string | boolean | undefined): boolean => setting === true || setting === '1' || setting === 'true';
 
 const separator = (continued: boolean): RichText =>
   richText([paragraph([embedded({ type: 'separator', ...(continued && { continued }) } as Separator)],

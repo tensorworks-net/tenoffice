@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { equal } from '../src/core/equal.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
 import { isParagraph, paragraph, richText, run, type Block, type RichText } from '../src/core/text/text.ts';
-import { layoutDocument, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
+import { layoutDocument, paintPage, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
 import { loadPainters } from '../src/core/drawing/paint/load.ts';
 import type { Cursor } from '../src/word/layout/types.ts';
 import type { Table, WordDocument } from '../src/word/model.ts';
@@ -181,25 +181,28 @@ function lengthBefore(block: Block, at: Cursor): number {
 
 // ---- following edits ----
 
+// Random edits. After two of three only some pages are asked for, as when somebody types on while the rest is still being laid
+// out; after the third all pages have to look like those of the same document laid out anew.
 function followsEdits(from: WordLayout, options: WordLayoutOptions): string | undefined {
-  let seed = 7, layout = from;
+  let seed = 7, layout = from, done = '';
   const random = (below: number): number => (seed = (seed * 16807) % 2147483647) % below;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     const { document } = layout, { blocks } = document.body, at = random(blocks.length), block = blocks[at]!,
-      kind = ['type', 'insert', 'remove'][i % 3];
+      kind = ['type', 'insert', 'remove', 'type'][random(4)]!;
     let next = blocks;
     if (kind === 'type' && isParagraph(block)) next = blocks.with(at,
       { ...block, content: [...block.content, run(' some more words that were typed at the end of it')] });
     else if (kind === 'insert') next = blocks.toSpliced(at, 0, paragraph('A new paragraph.'));
     else if (kind === 'remove' && isParagraph(block) && !block.props.section && at < blocks.length - 1) next = blocks.toSpliced(at, 1);
-    if (next === blocks) continue;
-    const edited: WordDocument = { ...document, body: richText(next) }, what = `${kind} at ${at} of ${blocks.length}`;
-    layout = layout.update(edited).finish();
+    const edited: WordDocument = { ...document, body: richText(next) };
+    done += ` ${kind} at ${at} of ${blocks.length},`;
+    layout = layout.update(edited);
+    if (i % 3 < 2) { layout.pageAt(random(from.pages.length)); continue; }
+    layout.finish();
     const anew = layoutDocument(edited, options).finish();
-    if (anew.pages.length !== layout.pages.length) return `${what}: ${layout.pages.length} pages, anew ${anew.pages.length}`;
-    const differs = anew.pages.findIndex((page, p) => !equal(page.next, layout.pages[p]!.next)
-      || page.bands.length !== layout.pages[p]!.bands.length);
-    if (differs >= 0) return `${what}: page ${differs + 1} differs`;
+    if (anew.pages.length !== layout.pages.length) return `${done} ${layout.pages.length} pages, anew ${anew.pages.length}`;
+    const differs = anew.pages.findIndex((page, p) => !equal(paintPage(anew.context, page), paintPage(layout.context, layout.pages[p]!)));
+    if (differs >= 0) return `${done} page ${differs + 1} differs`;
   }
   return undefined;
 }

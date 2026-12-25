@@ -1,13 +1,14 @@
 // Tables, put together from rows that each say for themselves where their cells end. The grid has a column for every
 // place where a cell of any row does.
+import { equal } from '../../core/equal.ts';
+import type { Revision } from '../../core/text/properties.ts';
 import { paragraph, type Block } from '../../core/text/text.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableCell, TableProps, TableRow } from '../model.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableCell, TableProps, TableRow } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import { characterOf, revisionOf, type RawCharacter } from './character.ts';
 import type { ReadContext } from './context.ts';
 import { pointsOf, widthOf, type RawCell, type RawRow } from './table-props.ts';
 import { tidyLine, tidyShading } from './values.ts';
-import type { TableBorders } from '../model.ts';
 
 export interface ReadRow {
   readonly definition: RawRow;
@@ -28,28 +29,37 @@ export function buildTable(rows: readonly ReadRow[], context: ReadContext): Tabl
   const edges = [...new Set(placed.flatMap((cells) => cells.flatMap(({ left, right }) => [left, right])))].sort((a, b) => a - b);
   const at = new Map(edges.map((edge, i) => [edge, i]));
   const first = rows[0]!.definition, props = tableProps(first, edges[0]!), last = edges.length - 1;
+  const old = first.was && tableProps(first.was, first.was.left ?? edges[0]!), changed = old && different(props, old, first, context);
 
   const built = rows.map(({ definition, mark }, r): TableRow => {
     const cells = placed[r]!, before = at.get(cells[0]!.left)!, after = last - at.get(cells.at(-1)!.right)!;
     const own = tableProps(definition, edges[0]!), { inserted, deleted } = characterOf(mark, context);
     const widthBefore = widthOf(definition.before), widthAfter = widthOf(definition.after);
     const rowProps: RowProps = {
-      ...definition.row,
+      ...ownRow(definition.row, props),
       ...(before && { columnsBefore: before, widthBefore: widthBefore || (cells[0]!.left - edges[0]!) / 20 }),
       ...(after && { columnsAfter: after, widthAfter: widthAfter || (edges[last]! - cells.at(-1)!.right) / 20 }),
       ...exceptions(props, own),
-      ...(inserted && { inserted }), ...(deleted && { deleted }),
+      ...(inserted && { inserted }), ...(deleted && { deleted }), ...(definition.was && different(ownRow(definition.row, props), ownRow(definition.was.row, old ?? {}), definition, context)),
     };
-    const { align = 'start', ...rest } = rowProps;
+    const was = definition.was?.cells.length === cells.length ? definition.was.cells : [];
     return {
-      props: align === (props.align ?? 'start') ? rest : rowProps,
-      cells: cells.map(({ left, right, cell, content }): TableCell => ({
-        props: cellProps(cell, (right - left) / 20, at.get(right)! - at.get(left)!, context),
-        content: { blocks: content.length ? content : [paragraph()] },
-      })),
+      props: rowProps,
+      cells: cells.map(({ left, right, cell, content }, c): TableCell => {
+        const [now, old] = [cell, was[c]].map((one) => one && cellProps(one, (right - left) / 20, at.get(right)! - at.get(left)!, context));
+        return { props: { ...now, ...(old && different(now!, old, definition, context)) }, content: { blocks: content.length ? content : [paragraph()] } };
+      }),
     };
   });
-  return { type: 'table', block: true, props, columns: edges.slice(1).map((edge, i) => (edge - edges[i]!) / 20), rows: joinMerged(built) };
+  return { type: 'table', block: true, props: { ...props, ...changed }, columns: edges.slice(1).map((edge, i) => (edge - edges[i]!) / 20), rows: joinMerged(built) };
+}
+
+// Where a table stands, each row says for itself.
+const ownRow = ({ align = 'start', ...row }: RowProps, table: TableProps): RowProps => (align === (table.align ?? 'start') ? row : { ...row, align });
+
+// A row tells what all of it was like before a change: that of the table, its own and that of its cells.
+function different<P extends object>(now: P, before: P, { changedBy, changedAt }: RawRow, context: ReadContext): { readonly formatChange?: Revision & { readonly before: P } } {
+  return equal(now, before) ? {} : { formatChange: { ...revisionOf(changedBy, changedAt, context), before } };
 }
 
 function placeCells({ definition, cells }: ReadRow): Placed[] {

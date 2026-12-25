@@ -1,0 +1,138 @@
+// The shapes of one page: a slide, a master or a notes page. Each gets a number for an id, and connectors, links and
+// animations that refer to it by the file's id are led there. A placeholder says of its look only what differs from the
+// placeholders that it stands for, as LibreOffice has given each all of it.
+import { equal } from '../../core/equal.ts';
+import type { Drawing, Frame, ListStyle, Placeholder, Shape, ShapeLook, TextBody } from '../../core/drawing/model.ts';
+import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
+import type { OdfMediaReader } from '../../core/odf/media.ts';
+import type { OdfFile } from '../../core/odf/package.ts';
+import { DRAWINGS, readDrawing } from '../../core/odf/shapes.ts';
+import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
+import { readShapeText, type ShapeTextOptions } from '../../core/odf/text.ts';
+import { elements, type XmlElement } from '../../core/package/xml.ts';
+import type { ReadOptions } from '../../core/document/document.ts';
+import { readFormulaBox } from './formulas.ts';
+import { paragraphsIn, SlideTexts } from './texts.ts';
+
+// What all pages share.
+export interface Book {
+  readonly file: OdfFile;
+  readonly media: OdfMediaReader;
+  readonly warn: NonNullable<ReadOptions['onWarning']>;
+  readonly anchor: (name: string) => string; // the id of the slide with a name
+  readonly count: number;                  // slides
+  readonly defaultText: ListStyle;
+}
+
+// What a placeholder takes its look from, the nearest first, and the formatting of its text, the weakest first.
+export interface Behind {
+  readonly drawings: readonly Drawing[];
+  readonly styles: readonly (ListStyle | undefined)[];
+}
+const NOTHING: Behind = { drawings: [], styles: [] };
+
+export class PageReader {
+  readonly input: OdfInput;
+  readonly texts: SlideTexts;
+  readonly ids = new Map<string, string>(); // of the file → ours
+  readonly paragraphs = new Map<string, { readonly shape: string; readonly paragraph: number }>();
+  readonly #book: Book;
+  #next = 2;
+  #below: readonly (ListStyle | undefined)[] | undefined;
+  #fields: ShapeTextOptions['fields'];
+
+  constructor(book: Book, styles: OdfStyles, texts?: SlideTexts) {
+    const { file, media, warn, anchor } = book;
+    this.#book = book;
+    this.input = { file, styles, media, warn, anchor, id: (element) => this.#id(element), text: (element, style, input) => this.#text(element, style, input), embedded: readFormulaBox };
+    this.texts = texts ?? new SlideTexts(this.input);
+  }
+
+  // A shape that is no placeholder.
+  read(element: XmlElement): Drawing | undefined {
+    return DRAWINGS.has(element.name) ? readDrawing(element, this.input) : undefined;
+  }
+
+  placeholder(element: XmlElement, placeholder: Placeholder, { drawings, styles }: Behind = NOTHING, fields?: ShapeTextOptions['fields']): Drawing | undefined {
+    this.#below = styles;
+    this.#fields = fields;
+    const drawing = DRAWINGS.has(element.name) ? readDrawing(element, this.input) : undefined;
+    this.#below = this.#fields = undefined;
+    if (!drawing) return undefined;
+    const isEmpty = element.attributes['presentation:placeholder'] === 'true';
+    if (isEmpty && drawing.type !== 'shape') {
+      const { id, name, frame } = drawing;
+      return relativeTo({ type: 'shape', id, ...(name && { name }), ...(frame && { frame }), placeholder, text: { blocks: [{ props: {}, content: [] }] }, body: {} }, drawings);
+    }
+    return relativeTo({ ...drawing, placeholder }, drawings);
+  }
+
+  // Connectors name the shapes that they are joined to by the ids of the file.
+  joined(drawings: readonly Drawing[]): readonly Drawing[] {
+    return drawings.map((drawing): Drawing => {
+      if (drawing.type === 'group') return { ...drawing, children: this.joined(drawing.children) };
+      if (drawing.type !== 'shape' || !drawing.connector) return drawing;
+      const { start, end, ...rest } = drawing.connector, to = (one: typeof start): typeof start => { const shape = one && this.ids.get(one.shape); return shape ? { ...one!, shape } : undefined; };
+      const [from, until] = [to(start), to(end)];
+      return { ...drawing, connector: { ...rest, ...(from && { start: from }), ...(until && { end: until }) } };
+    });
+  }
+
+  #id(element: XmlElement | undefined): string {
+    const id = String(this.#next++);
+    if (!element) return id;
+    for (const name of idsOf(element)) this.ids.set(name, id);
+    let paragraph = 0;
+    for (const inner of paragraphsIn(element)) {
+      for (const name of idsOf(inner)) this.paragraphs.set(name, { shape: id, paragraph });
+      paragraph++;
+    }
+    return id;
+  }
+
+  #text(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
+    if (input !== this.input) return readShapeText(element, style, input);
+    const { defaultText, count } = this.#book, below = style?.family === 'table-cell' ? [defaultText] : this.#below ?? [defaultText], own = this.#fields;
+    return this.texts.read(element, style, below, (field) => own?.(field) ?? (field.name === 'text:page-count' ? String(count) : undefined));
+  }
+}
+
+const idsOf = ({ attributes }: XmlElement): readonly string[] => [attributes['draw:id'], attributes['xml:id'], attributes['text:id']].filter((id) => id !== undefined);
+
+// ---- what a placeholder says itself ----
+
+const NONE = { type: 'none' } as const;
+const BODY: TextBody = {
+  insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', anchorCenter: false, wrap: true, direction: 'horizontal', columns: 1, columnGap: 0, fit: NONE,
+};
+const LOOK = { fill: NONE, line: { fill: NONE }, effects: {}, geometry: { preset: 'rect' } } as const satisfies ShapeLook & { readonly geometry: Shape['geometry'] };
+
+// Of what is inherited, that which does not hold is taken back.
+function relativeTo<D extends Drawing>(drawing: D, drawings: readonly Drawing[]): D {
+  const from = drawings.filter((one) => one.type === 'shape'), own = { ...drawing } as Record<string, unknown>;
+  if (!from.length) return drawing;
+  const behind = drawings.find(({ frame }) => frame)?.frame;
+  if (drawing.frame && behind && isSamePlace(drawing.frame, behind)) delete own['frame'];
+  if (drawing.type !== 'shape' && drawing.type !== 'picture') return own as unknown as D;
+  for (const key of ['fill', 'line', 'effects', 'geometry'] as const) {
+    const there = from.find((one) => one[key] !== undefined)?.[key] ?? LOOK[key], here = drawing[key] ?? LOOK[key];
+    if (equal(here, there)) delete own[key];
+    else own[key] = here;
+  }
+  if (drawing.type === 'shape') own['body'] = relativeBody(drawing.body, Object.assign({}, ...from.map(({ body }) => body).reverse()) as TextBody);
+  return own as unknown as D;
+}
+
+export function relativeBody(body: TextBody | undefined, there: TextBody): TextBody {
+  const keys = Object.keys({ ...there, ...body }) as (keyof TextBody)[];
+  return Object.fromEntries(keys.flatMap((key) => {
+    const [here, behind] = [body?.[key] ?? BODY[key], there[key] ?? BODY[key]];
+    return here === undefined || equal(here, behind) ? [] : [[key, here]];
+  }));
+}
+
+const isSamePlace = (a: Frame, b: Frame): boolean =>
+  (['x', 'y', 'width', 'height'] as const).every((key) => Math.abs(a[key] - b[key]) < 0.05) && (a.rotation ?? 0) === (b.rotation ?? 0) && a.flipH === b.flipH && a.flipV === b.flipV;
+
+// The drawings among the children of a page, in their order.
+export const drawingsOf = (page: XmlElement): readonly XmlElement[] => [...elements(page)].filter(({ name }) => DRAWINGS.has(name));

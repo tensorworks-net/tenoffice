@@ -1,7 +1,7 @@
 // Making font files with only some of the glyphs. The glyphs keep their numbers and the others become empty, which
 // takes little room and lets everything that names glyphs stay as it is.
 import type { Sfnt } from './sfnt.ts';
-import { viewOf } from './sfnt.ts';
+import { viewOf, writeSfnt } from './sfnt.ts';
 
 // as they are; 'head', 'hhea', 'hmtx', 'maxp', 'loca', 'glyf' are made
 const KEPT_TABLES = ['OS/2', 'cvt ', 'fpgm', 'gasp', 'prep'];
@@ -36,35 +36,4 @@ export function subsetTrueType(sfnt: Sfnt, glyphCount: number, keep: ReadonlySet
   ]);
   for (const tag of KEPT_TABLES) if (sfnt.has(tag)) tables.set(tag, sfnt.table(tag)!);
   return writeSfnt(tables);
-}
-
-// A font file of these tables.
-export function writeSfnt(tables: ReadonlyMap<string, Uint8Array>, version = 0x00010000): Uint8Array<ArrayBuffer> {
-  const sorted = [...tables].sort(([a], [b]) => (a < b ? -1 : 1)), count = sorted.length;
-  const start = 12 + 16 * count, size = sorted.reduce((sum, [, { length }]) => sum + ((length + 3) & ~3), start);
-  const file = new Uint8Array(size), view = viewOf(file), power = Math.floor(Math.log2(count));
-  view.setUint32(0, version);
-  view.setUint16(4, count);
-  view.setUint16(6, 16 << power);
-  view.setUint16(8, power);
-  view.setUint16(10, 16 * count - (16 << power));
-  let at = start, headAt = 0;
-  for (const [i, [tag, data]] of sorted.entries()) {
-    const entry = 12 + 16 * i;
-    for (let k = 0; k < 4; k++) file[entry + k] = tag.charCodeAt(k);
-    file.set(data, at);
-    if (tag === 'head') { headAt = at; view.setUint32(at + 8, 0); }
-    view.setUint32(entry + 4, checksum(view, at, data.length));
-    view.setUint32(entry + 8, at);
-    view.setUint32(entry + 12, data.length);
-    at += (data.length + 3) & ~3;
-  }
-  if (headAt) view.setUint32(headAt + 8, (0xb1b0afba - checksum(view, 0, size)) >>> 0);
-  return file;
-}
-
-function checksum(view: DataView, start: number, length: number): number {
-  let sum = 0;
-  for (let at = start; at < start + length; at += 4) sum = (sum + view.getUint32(at)) >>> 0;
-  return sum;
 }

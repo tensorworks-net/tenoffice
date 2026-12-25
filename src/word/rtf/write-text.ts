@@ -1,14 +1,14 @@
 // Writes texts. What RTF says of a paragraph or a run is complete, whatever its style is; to keep files small a run only
 // says how it differs from what its paragraph's style makes of it, which is said once at the paragraph's start.
 import { equal } from '../../core/equal.ts';
-import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
+import type { CharacterProps, Hyperlink, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { writeDate } from '../doc/values.ts';
 import type {
-  BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, PermissionStart, PositionedTab, Ruby, SectionProps, Separator, Table, WordDocument,
+  BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, FieldStart, InlineDrawing, MathEmbed, MoveMarker, Note, PermissionStart, PositionedTab, Ruby, SectionProps, Separator, Table, TableRow, WordDocument,
 } from '../model.ts';
 import { sectionOf } from '../model.ts';
-import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Place, type ResolvedParagraph, type TextLabels } from '../resolve/index.ts';
+import { labelsOf, resolveNumber, resolveRun, resolveTable, type Label, type Place, type ResolvedParagraph, type ResolvedTable, type TextLabels } from '../resolve/index.ts';
 import { characterChange, completeRun, PARD, paragraphToSay, wholeParagraph } from './absolute.ts';
 import { fontWords, writeCharacter } from './character.ts';
 import { fromBase64 } from '../../core/base64.ts';
@@ -264,7 +264,7 @@ export class TextWriter {
       case 'moveFromStart': case 'moveToStart': {
         const { id, name: text = `move${id}`, revision } = embed as MoveMarker;
         this.#names.set(`move ${id}`, text);
-        out.add(`{\\*\\${MOVES[embed.type]}${revision ? `\\mvauth${this.numbers.author(revision.author)}\\mvdate${writeDate(revision.date) | 0}` : ''} ${escapeRtf(text)}}`);
+        out.add(`{\\*\\${MOVES[embed.type]} ${escapeRtf(text)}${revision ? ` ${hexOfNumber(this.numbers.author(revision.author), 2)}${hexOfNumber(writeDate(revision.date), 4)}` : ''}}`);
         break;
       }
       case 'moveFromEnd': case 'moveToEnd': { const text = name(`move ${(embed as MoveMarker).id}`); if (text !== undefined) out.add(`{\\*\\${MOVES[embed.type]} ${escapeRtf(text)}}`); break; }
@@ -302,20 +302,24 @@ export class TextWriter {
 
   #table(table: Table, place: Place, depth: number, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined): void {
     const { out, numbers } = this, resolved = resolveTable(this.document, table, place), inner = depth + 1, count = table.rows.length;
-    const { indent = 0, cellMargins: { start: margin = 0, end: other = 0 } = {} } = resolved.props;
     const widths = table.columns.map((width) => twipsOf(width)), modern = Number(this.document.settings.compatibility['compatibilityMode'] ?? 0) >= 15;
-    table.rows.forEach((row, r) => {
-      const { props, table: whole, cells } = resolved.rows[r]!;
+    const define = ({ props: { indent = 0, cellMargins: { start: margin = 0, end: other = 0 } = {} }, rows }: ResolvedTable, r: number, change = ''): string => {
+      const { props, table: whole, cells } = rows[r]!;
       // Since Word 2013 the edge of a table is where its text was before. No RTF says so.
       const edge = twipsOf(modern ? indent : indent - margin), gap = Math.round((twipsOf(margin) + twipsOf(other)) / 2);
       let at = props.columnsBefore ?? 0, right = edge + sum(widths, 0, at);
-      let definition = `\\trowd \\irow${r}\\irowband${r}${r === count - 1 ? '\\lastrow' : ''}\\trgaph${gap}\\trleft${right}`
-        + writeRowProps(props, { ...whole, indent: modern ? indent + margin : indent }, numbers);
-      cells.forEach(({ props: cell }) => {
-        const span = cell.span ?? 1, width = sum(widths, at, at + span) || (typeof cell.width === 'number' ? twipsOf(cell.width) : 0) || span * EMPTY_COLUMN;
-        at += span;
-        definition += `${writeCellProps(cell, numbers)}\\cellx${(right += width)}`;
-      });
+      return `\\trowd \\irow${r}\\irowband${r}${r === count - 1 ? '\\lastrow' : ''}\\trgaph${gap}\\trleft${right}`
+        + writeRowProps(props, { ...whole, indent: modern ? indent + margin : indent }, numbers) + change
+        + cells.map(({ props: cell }) => {
+          const span = cell.span ?? 1, width = sum(widths, at, at + span) || (typeof cell.width === 'number' ? twipsOf(cell.width) : 0) || span * EMPTY_COLUMN;
+          at += span;
+          return `${writeCellProps(cell, numbers)}\\cellx${(right += width)}`;
+        }).join('');
+    };
+    const before = tableBefore(table), old = before && resolveTable(this.document, before, place);
+    table.rows.forEach((row, r) => {
+      const { props, cells } = resolved.rows[r]!, by = old && changeOf(table, row);
+      const definition = define(resolved, r, by && `\\trauth${numbers.author(by.author)}\\trdate${writeDate(by.date) | 0}{\\*\\oldtprops${define(old, r)}}`);
       if (inner === 1) out.add(`${definition}\n`);
       row.cells.forEach(({ content }, c) => this.apart(() => this.text(content, { place: cells[c]!.place, depth: inner, end: inner === 1 ? '\\cell' : '\\nestcell{\\nonesttables\\tab}', labels: labels?.[r]?.[c] })));
       const { inserted, deleted } = props, mark = inserted || deleted ? this.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }) : '';
@@ -324,6 +328,13 @@ export class TextWriter {
     });
   }
 }
+
+// Who changed the formatting of a row, of what is in it or of the table, and the table as it was before that.
+const changeOf = ({ props: table }: Table, { props: row, cells }: TableRow): Revision | undefined => row.formatChange ?? cells.find(({ props }) => props.formatChange)?.props.formatChange ?? table.formatChange;
+const tableBefore = (table: Table): Table | undefined => (!table.rows.some((row) => changeOf(table, row)) ? undefined : {
+  ...table, props: table.props.formatChange?.before ?? table.props,
+  rows: table.rows.map((row) => ({ props: row.props.formatChange?.before ?? row.props, cells: row.cells.map((cell) => ({ ...cell, props: cell.props.formatChange?.before ?? cell.props })) })),
+});
 const EMPTY_COLUMN = 720;
 const sum = (widths: readonly number[], from: number, to: number): number => widths.slice(from, to).reduce((total, width) => total + width, 0);
 
@@ -332,4 +343,5 @@ const lead = (words: string): string => (!words || words.endsWith('}') ? words :
 
 // The last paragraph of a note needs no end, unless there is nothing in it.
 const endOf = ({ blocks }: RichText): string => { const last: Block | undefined = blocks.at(-1); return isParagraph(last) && last.content.some(({ text, embed }) => text || (embed && !/(?:Start|End)$/.test(embed.type))) ? '' : '\\par'; };
+const hexOfNumber = (value: number, bytes: number): string => Array.from({ length: bytes }, (_, i) => ((value >>> (i * 8)) & 255).toString(16).padStart(2, '0')).join('');
 const hexOf = (base64: string): string => Array.from(fromBase64(base64), (byte) => byte.toString(16).padStart(2, '0')).join('');

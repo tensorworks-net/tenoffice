@@ -37,9 +37,9 @@ export const widthPatch = (table: Table, { width }: CellProps, from: number, to:
 
 // ---- commands ----
 
-export const setCell = (document: WordDocument, table: Path, row: number, cell: number, change: Patch<CellProps>): Op[] =>
+export const setCell = (document: unknown, table: Path, row: number, cell: number, change: Patch<CellProps>): Op[] =>
   setProps<CellProps>(document, [...cellPath({ table, row, cell }), 'props'], change);
-export const setRow = (document: WordDocument, table: Path, row: number, change: Patch<RowProps>): Op[] =>
+export const setRow = (document: unknown, table: Path, row: number, change: Patch<RowProps>): Op[] =>
   setProps<RowProps>(document, [...table, 'rows', row, 'props'], change);
 
 export const inCell = (table: Path, row: number, cell: number): TextSelection => caret(contentPath({ table, row, cell }), 0);

@@ -5,7 +5,7 @@ import { readCff } from './cff.ts';
 import { fileFonts } from './file-fonts.ts';
 import { FontError, readFonts, type FontFile } from './font-file.ts';
 import { tag, tinyFont, tinyTables, u16, u32 } from '../../../test/tiny-font.ts';
-import { writeSfnt } from './subset.ts';
+import { writeSfnt } from './sfnt.ts';
 
 const tables = tinyTables, file = tinyFont();
 const font = (): FontFile => readFonts(file)[0]!;

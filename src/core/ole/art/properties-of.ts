@@ -276,18 +276,19 @@ export function imageOf(image: ImageFill, host: Host): ArtProps {
 // ---- text ----
 
 const ANCHORS = ['top', 'center', 'bottom'], FLOWS: Readonly<Record<string, ArtProps>> = {
-  eastAsian: { txflTextFlow: 1 }, rotated270: { txflTextFlow: 2 }, rotated90: { txflTextFlow: 3 }, mongolian: { txflTextFlow: 1 }, stacked: { txflTextFlow: 5 }, stackedRtl: { txflTextFlow: 5 },
+  horizontal: { txflTextFlow: 0 }, eastAsian: { txflTextFlow: 1 }, rotated270: { txflTextFlow: 2 }, rotated90: { txflTextFlow: 3 }, mongolian: { txflTextFlow: 1 }, stacked: { txflTextFlow: 5 }, stackedRtl: { txflTextFlow: 5 },
 };
 
 const TURNED: Readonly<Record<number, TextBody['direction']>> = { 90: 'rotated90', 270: 'rotated270' }; // text can only be turned with its lines
 
 export function bodyOf(body: TextBody = {}): ArtProps {
-  const { insetLeft, insetTop, insetRight, insetBottom, anchor, anchorCenter, wrap, rotation, direction = TURNED[rotation ?? 0], fit } = body;
+  const { insetLeft, insetTop, insetRight, insetBottom, anchor, anchorCenter, wrap, rotation = 0, direction, fit } = body;
+  const flow = direction === undefined || direction === 'horizontal' ? TURNED[rotation] ?? direction : direction;
   return {
     ...(insetLeft !== undefined && { dxTextLeft: fromEmu(insetLeft) }), ...(insetTop !== undefined && { dyTextTop: fromEmu(insetTop) }),
     ...(insetRight !== undefined && { dxTextRight: fromEmu(insetRight) }), ...(insetBottom !== undefined && { dyTextBottom: fromEmu(insetBottom) }),
     ...((anchor || anchorCenter) && { anchorText: placeOf(ANCHORS, anchor, 0) + (anchorCenter ? 3 : 0) }),
-    ...(wrap !== undefined && { WrapText: wrap ? 0 : 2 }), ...(direction && FLOWS[direction]), ...(fit && { fFitShapeToText: fit.type === 'shape' }),
+    ...(wrap !== undefined && { WrapText: wrap ? 0 : 2 }), ...(flow && FLOWS[flow]), ...(fit && { fFitShapeToText: fit.type === 'shape' }),
   };
 }
 

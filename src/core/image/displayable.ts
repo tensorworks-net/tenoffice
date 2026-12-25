@@ -4,6 +4,7 @@ import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import type { Raster } from './raster.ts';
 import type { Picture } from './recorder.ts';
+import { isBmp } from './dib-header.ts';
 import { sniff } from './sniff.ts';
 
 type Shown = Media | Raster | Picture | undefined;
@@ -19,7 +20,7 @@ const CONVERTERS: Readonly<Record<string, (data: Uint8Array, fonts: Fonts | unde
   'image/x-eps': async (data) => (await import('./eps.ts')).epsPreview(data),
   // Browsers know most kinds of these, but not all, and none without the file's header.
   'image/bmp': async (data) => {
-    const { isBmp, readBmp, readDib } = await import('./dib.ts'), pixels = (isBmp(data) ? readBmp(data) : readDib(data)).decode();
+    const { readBmp, readDib } = await import('./dib.ts'), pixels = (isBmp(data) ? readBmp(data) : readDib(data)).decode();
     return pixels instanceof Uint8Array ? { type: '', data: pixels } : pixels;
   },
   'application/gzip': async (data) => ({ type: '', data: (await import('../package/inflate.ts')).gunzip(data) }),

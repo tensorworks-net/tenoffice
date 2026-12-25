@@ -22,8 +22,9 @@ export function versioned(reader: Reader): { readonly version: number; readonly 
 
 export function readSvmHeader(file: Reader): SvmHeader {
   const { reader } = versioned(file.skip(6));
-  const { matrix: [a, , , d] } = readMapping(reader.skip(4));
-  return { width: reader.i32() * a, height: reader.i32() * d, mapping: [a, 0, 0, d, 0, 0], count: reader.u32() };
+  // Its origin is where the picture's top left corner is, though in all other mappings it is where the zero point is.
+  const { matrix: [a, , , d, x, y] } = readMapping(reader.skip(4));
+  return { width: reader.i32() * a, height: reader.i32() * d, mapping: [a, 0, 0, d, -x, -y], count: reader.u32() };
 }
 
 const INCH = 72, PIXEL = 72 / 96, RELATIVE = 13;

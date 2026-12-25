@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { applyDelta, mapOffset, patch, sliceText, toDelta, type Delta } from './delta.ts';
+import { dice, pick } from '../../../test/dice.ts';
+import { applyDelta, mapOffset, offsetsAfter, patch, sliceText, toDelta, type Delta } from './delta.ts';
 import type { CharacterProps } from './properties.ts';
 import { blockStarts, embedAt, embedded, embeds, locate, paragraph, plainText, replaceEmbed, richText, run, textLength, type Embed, type RichText } from './text.ts';
 
@@ -109,5 +110,12 @@ describe('offsets through an edit', () => {
   });
   test('strictly, what is deleted has no place', () => {
     expect([2, 3, 4, 5].map((offset) => mapOffset(delta, offset, 1, true))).toEqual([5, undefined, undefined, 6]);
+  });
+  test('many offsets at once', () => {
+    const roll = dice(3);
+    for (let round = 0; round < 200; round++) {
+      const delta: Delta = Array.from({ length: roll(8) }, () => pick(roll, [{ insert: 'ab' }, { delete: 1 + roll(3) }, { retain: 1 + roll(3) }])), after = offsetsAfter(delta);
+      for (let offset = 0; offset < 20; offset++) for (const side of [-1, 1] as const) expect(after(offset, side)).toBe(mapOffset(delta, offset, side));
+    }
   });
 });

@@ -6,8 +6,8 @@ import { builtinId } from '../number/builtin.ts';
 import { escapeInline, unescape } from './fields.ts';
 
 export const keepCodes = (element: XmlElement, codeOf: (id: number) => string | undefined): XmlElement => mapNumbers(element, (id) => {
-  const code = codeOf(Number(id));
-  return code === undefined || builtinId(code) === Number(id) ? id : `|${escapeInline(code)}`;
+  const code = codeOf(Number(id)), usual = code === undefined ? Number(id) : /^general$/i.test(code) ? 0 : builtinId(code);
+  return usual === undefined ? `|${escapeInline(code!)}` : String(usual);
 });
 
 export const restoreCodes = (element: XmlElement, idOf: (code: string) => number): XmlElement =>

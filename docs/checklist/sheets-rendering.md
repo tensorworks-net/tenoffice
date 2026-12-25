@@ -46,7 +46,8 @@ footer shrink with it. Row heights are those in the file here too.
 - [x] Vertical: top, center, bottom, justify, distributed
 - [x] Wrapping, line breaks, shrink to fit, rich text, reading order, text from right to left
 - [x] Text over empty neighbors on both sides, also from cells that are out of sight (up to 64 columns away)
-- [x] Turned text with slanted fills and borders, also from cells beside what is painted; upright letters below each other
+- [x] Turned text, also from cells beside what is painted; upright letters below each other. Only a cell with a border leans with its text, with
+  its fill (Microsoft's article 169722). Turned by 90 degrees, text without an alignment is on the right, by -90 on the left (ECMA-376, 18.8.1)
 - [x] Lines of turned text: aligned, justified and distributed along the text by the vertical alignment, spread over the width of the cell by
   the horizontal one
 - [~] Upright letters in several columns (line breaks, wrapping), aligned and spread in both directions; East Asian ones from right to left, as

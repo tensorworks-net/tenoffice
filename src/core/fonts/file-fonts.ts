@@ -190,7 +190,7 @@ class FontFiles implements FileFonts {
     let chosen: Chosen | undefined;
     if (source) {
       const file = this.load(source), isOther = !this.names.isItself(family);
-      const office = isOther && this.options.likeOffice !== false ? officeFont({ family: canonicalName(family), bold, italic })
+      const office = isOther && this.options.likeOffice !== false ? officeFont({ family: this.names.measuredAs(family), bold, italic })
         : undefined;
       chosen = { file, office, ratio: office?.average ? office.average / averageOf(file) : 1, bolder: bold && source.weight < 600,
         slanted: italic && !source.italic, words: new Map() };

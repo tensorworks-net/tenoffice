@@ -42,6 +42,7 @@ export interface TextStyle {
   readonly rtl?: boolean;
   readonly complex?: boolean;
   readonly language?: string;
+  readonly offGrid?: boolean;              // not in the units of the paragraph's grid
   readonly emphasis?: string;
   readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };
@@ -91,7 +92,9 @@ export interface LayoutParagraph {
   readonly autoSpaceLatin?: boolean;
   readonly autoSpaceNumbers?: boolean;
   readonly verticalAlign?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
-  readonly grid?: { readonly pitch: number }; // lines are as many pitches high as they need: Word's document grid
+  // Word's document grid. Lines are as many pitches high as they need. With `characters` lines are divided into units of that
+  // width: a letter of East Asia stands in the middle of one, other text in the middle of as many as it needs.
+  readonly grid?: { readonly pitch: number; readonly characters?: number };
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
   // otherwise), and after so many lines in a row that end with a broken word.

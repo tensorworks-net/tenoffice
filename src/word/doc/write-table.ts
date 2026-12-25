@@ -1,8 +1,9 @@
 // Writes tables: the counterpart of read-table.ts and row.ts. A cell is paragraphs, of which the last ends in a mark of its
 // own; a row ends in a paragraph with nothing in it that says how the row and all its cells look ([MS-DOC] 2.4.3).
-import type { Shading } from '../../core/text/properties.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableBorders, TableProps, TableRow } from '../model.ts';
-import { resolveTable, type ResolvedRow } from '../resolve/index.ts';
+import { equal } from '../../core/equal.ts';
+import type { BorderLine, Shading } from '../../core/text/properties.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow } from '../model.ts';
+import { resolveTable, type ResolvedTable } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
@@ -30,44 +31,80 @@ export function writeTable(writer: TextWriter, name: StoryName, table: Table, de
     if (!cells.length) return;
     if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
     for (const { content } of cells) writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }));
-    const { inserted, deleted } = row.props;
+    const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
-    writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, rowPrls(writer, table, { ...row, cells }, resolved.rows[r]!));
+    writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, prls.plain, prls.styled);
   });
 }
 
-function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow, resolved: ResolvedRow): Uint8Array {
-  const to = new Bytes(), { formatChange, ...now } = table.props;
-  const own: TableProps = {
-    layout: 'auto', ...now, ...props.exceptions, ...(props.align && { align: props.align }), ...(props.cellSpacing !== undefined && { cellSpacing: props.cellSpacing }),
-  };
-  if (formatChange) {
-    writeProps(to, rawRow(formatChange.before, {}), ROW, context);
-    writePrl(to, TABLE_WALL, [1]);
-  }
-  const raw = rawRow(own, props), edges = edgesOf(table, props, cells.map((cell) => cell.props)), looks = cells.map((cell) => cell.props);
-  // What TDefTable says is said about lines and shading as well, so that Word has it only in tables without a style.
-  const isStyled = own.style !== undefined && context.style(own.style) !== undefined, { gap } = raw;
-  if (isStyled) insertCells(to, edges, gap);
-  writeProps(to, isStyled ? raw : { ...raw, left: edges[0]! + gap }, ROW, context);
-  writeMargins(to, 0xd634, 0, own.cellMargins);
-  if (isStyled) looks.forEach((cell, i) => writeCell(to, cell, i));
-  else writePrl(to, 0xd608, cellsOf(edges, looks, context));
+// Rows of a table with a style are there twice, as in Word's files: once with all that the style gives them, for programs
+// that know no such styles, and once with what they say themselves, which stands in the Data stream.
+interface RowPrls { readonly plain: Uint8Array; readonly styled?: Uint8Array }
 
-  looks.forEach((cell, i) => {
+function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow, { props: whole, rows }: ResolvedTable, r: number): RowPrls {
+  const { formatChange, ...now } = table.props, looks = cells.map((cell) => cell.props);
+  const rowTable = (base: TableProps, { align, cellSpacing }: RowProps): TableProps => ({ layout: 'auto', ...base, ...(align && { align }), ...(cellSpacing !== undefined && { cellSpacing }) });
+  const own = rowTable({ ...now, ...props.exceptions }, props), edges = edgesOf(table, props, looks);
+  const change = (to: Bytes, write: () => void): Uint8Array => {
+    if (formatChange) {
+      writeProps(to, rawRow(formatChange.before, {}), ROW, context);
+      writePrl(to, TABLE_WALL, [1]);
+    }
+    write();
+    if (formatChange) writePrl(to, TABLE_CHANGE, writeChange(formatChange, context));
+    return to.take();
+  }, plain = new Bytes();
+  if (own.style === undefined || context.style(own.style) === undefined) return { plain: change(plain, () => writePlain(plain, own, props, edges, looks, context)) };
+
+  const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable(resolved.table, resolved.props), styled = new Bytes(), raw = rawRow(own, props);
+  const shownCells = resolved.cells.slice(0, cells.length).map((cell, c) => onlyOwn(cell.props, shown, { top: r === 0, bottom: r === rows.length - 1, start: c === 0, end: c === cells.length - 1 }));
+  writePlain(plain, shown, resolved.props, edgesOf({ ...table, props: whole }, props, looks), shownCells, context);
+  return {
+    plain: plain.take(),
+    styled: change(styled, () => {
+      insertCells(styled, edges, raw.gap);
+      writeProps(styled, raw, ROW, context);
+      writeMargins(styled, 0xd634, 0, own.cellMargins);
+      looks.forEach((cell, i) => writeCell(styled, cell, i));
+      writeLooks(styled, looks, context);
+      if (hasShading(looks) || hasShading(shownCells)) {
+        writeShadings(styled, OWN_SHADINGS, looks, (shading) => (shading ? writeShading(shading, context) : NO_SHADING));
+        writeShadings(styled, SHADINGS, shownCells, (shading = {}) => writeShading(shading, context));
+      }
+    }),
+  };
+}
+
+function writePlain(to: Bytes, table: TableProps, row: RowProps, edges: readonly number[], cells: readonly CellProps[], context: WriteContext): void {
+  const raw = rawRow(table, row);
+  writeProps(to, { ...raw, left: edges[0]! + raw.gap }, ROW, context);
+  writeMargins(to, 0xd634, 0, table.cellMargins);
+  writePrl(to, 0xd608, cellsOf(edges, cells, context));
+  writeLooks(to, cells, context);
+  if (hasShading(cells)) writeShadings(to, SHADINGS, cells, (shading = {}) => writeShading(shading, context));
+}
+
+// Lines and margins of cells in the newer form, which has all their colors and widths.
+function writeLooks(to: Bytes, cells: readonly CellProps[], context: WriteContext): void {
+  cells.forEach((cell, i) => {
     for (const [side, bit] of SIDES) {
-      const line = cell.borders?.[side as keyof TableBorders];
+      const line = cell.borders?.[side];
       if (line) writePrl(to, 0xd62f, [i, i + 1, bit, ...(line.style === 'none' ? NO_LINE : writeBorder(line, context))]);
     }
     writeMargins(to, 0xd632, i, cell.margins);
   });
-  // What the cells look like in the end is for those that know nothing of styles for tables.
-  const shown = isStyled ? resolved.cells.slice(0, cells.length).map((cell) => cell.props) : looks;
-  if (isStyled && (hasShading(looks) || hasShading(shown))) writeShadings(to, OWN_SHADINGS, looks, (shading) => (shading ? writeShading(shading, context) : NO_SHADING));
-  if (hasShading(shown)) writeShadings(to, SHADINGS, shown, (shading = {}) => writeShading(shading, context));
-  if (formatChange) writePrl(to, TABLE_CHANGE, writeChange(formatChange, context));
-  return to.take();
 }
+
+// A resolved cell without what the table says of all cells. `at`: which edges of the table it is at.
+function onlyOwn({ borders = {}, margins, ...props }: CellProps, { borders: around = {}, cellMargins }: TableProps, at: Readonly<Record<'top' | 'bottom' | 'start' | 'end', boolean>>): CellProps {
+  const isSame = (one: BorderLine | undefined, other: BorderLine | undefined): boolean => equal(isLine(one) ? one : undefined, isLine(other) ? other : undefined);
+  const own = SIDES.flatMap(([side]) => {
+    const others = side === 'diagonalDown' || side === 'diagonalUp' ? undefined : around[at[side] ? side : side === 'top' || side === 'bottom' ? 'insideHorizontal' : 'insideVertical'];
+    return isSame(borders[side], others) ? [] : [[side, borders[side] ?? { style: 'none', width: 0 }]];
+  });
+  return { ...props, ...(own.length && { borders: Object.fromEntries(own) as CellProps['borders'] }), ...(margins && !equal(margins, cellMargins) && { margins }) };
+}
+const isLine = (line: BorderLine | undefined): boolean => line !== undefined && line.style !== 'none';
 
 function rawRow(table: TableProps, row: RowProps): RawRow {
   const { cellMargins, floating } = table, { left: _, ...plain } = newRow(), place = floating && frameNumbers(floating.x, floating.y);

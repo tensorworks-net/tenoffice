@@ -99,6 +99,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...(props.complex && { complex: true }),
     ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
+    ...(props.snapToGrid === false && { offGrid: true }),
   };
 }
 

@@ -1,5 +1,5 @@
 // Pictures, and embedded documents, which are shown by one.
-import { isBmp } from '../../core/image/dib.ts';
+import { isBmp } from '../../core/image/dib-header.ts';
 import { sniff, naturalSize } from '../../core/image/sniff.ts';
 import type { Drawing, ObjectFrame, Picture } from '../../core/drawing/model.ts';
 import { ArtPictures, readSingle, type ArtShape } from '../../core/ole/art/index.ts';

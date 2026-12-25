@@ -13,7 +13,7 @@ import type { Presentation } from '../src/slides/model.ts';
 import type { DiagramFrame, Drawing, Shape } from '../src/core/drawing/model.ts';
 import { loadPresets } from '../src/core/drawing/geometry/presets.ts';
 import { equal } from '../src/core/equal.ts';
-import { plainText } from '../src/core/text/text.ts';
+import { isParagraph, plainText, type RichText } from '../src/core/text/text.ts';
 import * as formats from '../src/slides/pptx/index.ts';
 import { environmentFor } from '../src/slides/layout/environment.ts';
 import { sheetOf } from '../src/slides/resolve/index.ts';
@@ -29,7 +29,8 @@ function* diagrams(drawings: readonly Drawing[]): Generator<DiagramFrame> {
   for (const drawing of drawings) if (drawing.type === 'diagram') yield drawing; else if (drawing.type === 'group') yield* diagrams(drawing.children);
 }
 const round = (value: number): number => Math.round(value * 10) / 10;
-const told = ({ frame, text }: Shape): string => `[${frame ? [frame.x, frame.y, frame.width, frame.height].map(round).join(' ') : ''}] ${text ? JSON.stringify(plainText(text)) : ''}`;
+const sizeOf = (text: RichText): string => [...new Set(text.blocks.flatMap((block) => (isParagraph(block) ? block.content.map(({ props }) => props?.size) : [])))].join(' ');
+const told = ({ frame, text }: Shape): string => `[${frame ? [frame.x, frame.y, frame.width, frame.height, frame.rotation ?? 0].map(round).join(' ') : ''}] ${text ? `${sizeOf(text)} pt ${JSON.stringify(plainText(text))}` : ''}`;
 
 // ---- our own definitions ----
 

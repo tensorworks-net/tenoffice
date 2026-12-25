@@ -110,8 +110,14 @@ export interface LaidPage {
   readonly next?: PageStart;               // absent on the last page
   readonly reach: number;                  // what came of it depends on no block of the body from this one on
   readonly stuck?: boolean;                // nothing more would go on the pages after it: a mistake of ours, but no reason to go on forever
-  readonly usesTotals?: boolean;           // something on it says how many pages there are
+  readonly totals?: Totals | 'unknown';    // something on it says how many pages there are, and went by this
   readonly quoted?: readonly Quoted[];     // what its headers repeat of the text
+}
+
+// How many pages there are.
+export interface Totals {
+  readonly pages: number;
+  readonly sections: readonly number[];    // in each section
 }
 
 // The text of a paragraph of some style, the first (or last) on the page or else the last before it.
@@ -166,6 +172,7 @@ export interface PageStart {
   readonly spaceTaken?: number;            // so much of that is there already, below the text before the break
   readonly number: number;
   readonly lineNumber: number;             // the last one given
-  readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before
+  readonly notes: readonly NoteRest[];     // footnotes that did not fit on the page before,
+  readonly tables?: readonly Cursor[];     // and floating tables beside which the text goes on
   readonly endnotes?: { readonly index: number; readonly from: Cursor }; // the text is done, these are left
 }

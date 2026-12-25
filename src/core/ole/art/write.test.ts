@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { readDepth } from './depth.ts';
-import type { Drawing, Shape } from '../../drawing/model.ts';
+import type { Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
+import { frameInParent } from '../../drawing/geometry/transform.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, findRecord, recordAt, records, writeRecord } from '../records.ts';
@@ -8,7 +9,8 @@ import { ArtPictures, ArtPictureStore, patternBits } from './blips.ts';
 import { bitsOfPattern, patternBitmap, presetOfPattern } from './patterns.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShape, readShapes } from './shapes.ts';
-import { fillOf } from './properties-of.ts';
+import { closeGroup, fillGroup } from './frames.ts';
+import { bodyOf, fillOf } from './properties-of.ts';
 import { ArtNumbers, writeDrawings, writeGroupContainer, writeSingle, type ArtWriteHost } from './write.ts';
 import { writeGraphic } from '../../drawing/ooxml/drawing.ts';
 import { xml } from '../../package/xml.ts';
@@ -82,6 +84,32 @@ test('text stands as it did in shapes that are mirrored or turned', () => {
   expect(seen({ flipV: true })).toEqual({ shape: [180, true], text: 180 });
   expect(seen({ flipV: true }, 180)).toEqual({ shape: [180, true], text: 0 });
   expect(seen({ rotation: 30, flipH: true })).toEqual({ shape: [30, true], text: 30 });
+});
+
+test('the coordinates of a group are what the boxes of its children cover', () => {
+  const child = (id: string, frame: Frame): Shape => ({ type: 'shape', id, geometry: { preset: 'rect' }, frame });
+  const group: Group = {
+    type: 'group', id: '1', frame: { x: 100, y: 100, width: 200, height: 100, rotation: 90, flipH: true }, inner: { x: 0, y: 0, width: 400, height: 200 },
+    children: [child('2', { x: 0, y: 0, width: 100, height: 40, rotation: 90 }), child('3', { x: 200, y: 100, width: 40, height: 40 })],
+  };
+  const closed = closeGroup(group);
+  expect(closed.inner).toEqual({ x: 30, y: -30, width: 210, height: 170 }); // the first is on its side
+  const middles = ({ children, ...rest }: Group) => children.map(({ frame }) => frameInParent(frame!, rest)).map(({ x, y, width, height, rotation = 0 }) => [x + width / 2, y + height / 2, rotation].map(Math.round));
+  expect(middles(closed)).toEqual(middles(group));
+  expect(closeGroup(closed)).toEqual(closed);
+});
+
+test('a group that stands for a chart keeps its box, which a shape fills that is not seen', () => {
+  const box = { x: 0, y: 0, width: 200, height: 100 }, bar: Shape = { type: 'shape', id: '2', geometry: { preset: 'rect' }, frame: { x: 50, y: 20, width: 10, height: 80 } };
+  const group: Group = { type: 'group', id: '1', frame: FRAME, inner: box, children: [bar] }, filled = fillGroup(group);
+  expect(filled.children).toMatchObject([{ frame: box, fill: { type: 'none' } }, bar]);
+  expect(fillGroup(filled)).toEqual(filled);
+});
+
+test('text is turned by its body, whether or not that says how lines run', () => {
+  expect(bodyOf({ rotation: 90, direction: 'horizontal' }).txflTextFlow).toBe(3);
+  expect(bodyOf({ direction: 'horizontal' }).txflTextFlow).toBe(0);
+  expect(bodyOf({ wrap: true }).txflTextFlow).toBeUndefined();
 });
 
 test('text that has a place of its own in a diagram gets a box of its own', () => {
@@ -186,4 +214,13 @@ test('a GIF is kept as PNG, and pictures of a kind that there is no place for ar
   expect([store.add('gif'), store.add('svg'), store.add('gif'), store.size, lost]).toEqual([1, undefined, 1, 1, ['image/svg+xml']]);
   const kept = new ArtPictures(recordAt(concat([writeRecord(0xf000, concat([store.write().store!]), { version: 15 })]), 0));
   expect(kept.media[kept.id(1)!]).toMatchObject({ type: 'image/png' });
+});
+test('where a drawing of Word is, is said in the table for newer properties', () => {
+  const [group] = records(writeDrawings([{ type: 'shape', id: '1', geometry: { preset: 'rect' }, frame: { x: 0, y: 0, width: 9, height: 9 } } as Shape], {
+    pictures: new ArtPictureStore({}), numbers: new ArtNumbers(), colors: {}, props: () => ({ posh: 2, posrelh: 1, fAllowOverlap: true, fBehindDocument: true }), records: () => [],
+  }).container);
+  const shape = records(records(findRecord(records(group!), 0xf003) ?? group!)[1]!);
+  const ids = (type: number): number[] => { const { data } = findRecord(shape, type)!, view = new DataView(data.buffer, data.byteOffset); return Array.from({ length: data.length / 6 }, (_, i) => view.getUint16(i * 6, true) & 0x3fff); };
+  expect(ids(0xf122)).toEqual([911, 912, 959]);
+  expect(ids(0xf00b)).toContain(959);
 });

@@ -99,7 +99,12 @@ export function deltaOf(splices: readonly Splice[]): Delta {
     if (joined) delta[delta.length - 1] = joined;
     else delta.push(item);
   };
-  const deleted = splices.filter((splice): splice is Extract<Splice, { delete: number }> => 'delete' in splice && splice.delete > 0).sort((a, b) => a.at - b.at);
+  const deleted: { at: number; end: number }[] = []; // in their order, those that touch as one
+  for (const splice of splices.filter((splice) => 'delete' in splice).sort((a, b) => a.at - b.at)) {
+    const last = deleted.at(-1), end = splice.at + splice.delete;
+    if (last && splice.at <= last.end) last.end = Math.max(last.end, end);
+    else if (end > splice.at) deleted.push({ at: splice.at, end });
+  }
   const formats = splices.flatMap((splice) => ('retain' in splice ? without(splice, deleted) : []));
   const all = [...splices.filter((splice) => !('retain' in splice)), ...formats].sort((a, b) => a.at - b.at);
   for (const splice of all) {
@@ -122,13 +127,18 @@ export function deltaOf(splices: readonly Splice[]): Delta {
 type Formatting = Extract<Splice, { retain: number }>;
 
 // What is left of a formatted stretch where parts of it are deleted.
-function without(splice: Formatting, deleted: readonly { readonly at: number; readonly delete: number }[]): Formatting[] {
+function without(splice: Formatting, deleted: readonly { readonly at: number; readonly end: number }[]): Formatting[] {
   const end = splice.at + splice.retain, rest: Formatting[] = [];
-  let at = splice.at;
-  for (const gone of deleted) {
-    if (gone.at + gone.delete <= at || gone.at >= end) continue;
+  let at = splice.at, low = 0, high = deleted.length; // `low`: the first that ends after it begins
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (deleted[middle]!.end <= at) low = middle + 1;
+    else high = middle;
+  }
+  for (; low < deleted.length && deleted[low]!.at < end; low++) {
+    const gone = deleted[low]!;
     if (gone.at > at) rest.push({ ...splice, at, retain: gone.at - at });
-    at = gone.at + gone.delete;
+    at = gone.end;
   }
   if (at < end) rest.push({ ...splice, at, retain: end - at });
   return rest;

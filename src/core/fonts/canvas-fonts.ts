@@ -138,7 +138,7 @@ export function canvasFonts(context: Context, options: CanvasFontsOptions = {}):
       if (!face) {
         const css = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${SIZE}px ${quoted(resolve(family))}, sans-serif`;
         const office = !names.isItself(family) && options.likeOffice !== false
-          ? officeFont({ ...font, family: canonicalName(family) }) : undefined;
+          ? officeFont({ ...font, family: names.measuredAs(family) }) : undefined;
         faces.set(key, (face = { css, office, ratio: undefined, words: new Map(), measures: undefined }));
       }
       return face;

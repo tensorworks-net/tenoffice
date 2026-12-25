@@ -74,7 +74,12 @@ export class Filler {
   }
 
   fill(from: Cursor, options: FillOptions): Filled {
-    const { pieces, shown } = this.analysis, { start } = options;
+    const filled = this.fillLine(from, options), unit = this.paragraph.grid?.characters;
+    return unit ? { ...filled, placed: centered(filled.placed, unit, options.start) } : filled;
+  }
+
+  private fillLine(from: Cursor, options: FillOptions): Filled {
+    const { pieces, shown } = this.analysis, { start } = options, unit = this.paragraph.grid?.characters;
     const placed: Placed[] = [];
     let x = start, { limit } = options, squeezed = false;
     for (let index = from.index; index < pieces.length; index++) {
@@ -97,6 +102,7 @@ export class Filler {
       const previous = placed.at(-1)?.piece;
       const width = piece.width + (previous?.item === item ? piece.join : 0);
       if (previous) x += piece.gap;
+      if (unit && previous && previous.item.eastAsian !== item.eastAsian) x = start + Math.ceil((x - start) / unit - 0.01) * unit;
       if (piece.space || item.kind === 'mark' || x + width <= limit + TOLERANCE) {
         placed.push({ piece, index, x, width });
         x += width;
@@ -124,8 +130,8 @@ export class Filler {
 
   // Where the text ends if a justified line takes in the word that does not fit, or undefined if it had better not.
   private squeeze(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
-    const { compatibility, align } = this.paragraph, { pieces, text } = this.analysis;
-    if (!compatibility?.shrinkSpaces || (align !== 'justify' && align !== 'justifyLow')) return undefined;
+    const { compatibility, align, grid } = this.paragraph, { pieces, text } = this.analysis;
+    if (!compatibility?.shrinkSpaces || grid?.characters || (align !== 'justify' && align !== 'justifyLow')) return undefined;
     let end = x, after = index;
     do {
       end += pieces[after]!.width + (after > index ? pieces[after]!.gap + pieces[after]!.join
@@ -321,6 +327,24 @@ function decimalSign(language: string): string {
     signs.set(language, (sign ??= '.'));
   }
   return sign;
+}
+
+// Text in units of a grid: a stretch of other text than that of East Asia, which begins with a unit, is moved to the middle of
+// those it takes up. Text that runs from the right stays at their beginning.
+function centered(placed: readonly Placed[], unit: number, start: number): readonly Placed[] {
+  const result = [...placed];
+  for (let i = 0; i < placed.length; i++) {
+    const isOther = ({ piece: { item } }: Placed): boolean => item.kind === 'text' && !item.eastAsian && !item.level;
+    if (!isOther(placed[i]!)) continue;
+    let last = i;
+    while (last + 1 < placed.length && isOther(placed[last + 1]!)) last++;
+    // spaces count, but not at the end of the line
+    const end = last + 1 < placed.length ? placed[last]!.x + placed[last]!.width : endOf(placed.slice(i), placed[i]!.x);
+    const by = (Math.ceil((end - start) / unit - 0.01) * unit - (end - start)) / 2;
+    if (by > 0) for (let k = i; k <= last; k++) result[k] = { ...placed[k]!, x: placed[k]!.x + by };
+    i = last;
+  }
+  return result;
 }
 
 function endOf(placed: readonly Placed[], start: number): number {

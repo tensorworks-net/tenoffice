@@ -56,7 +56,7 @@ export const plain = ({ blocks }: RichText): string => blocks.flatMap((block, i)
 // ---- where it goes ----
 
 // Notes stand only in the body, sections only end there, and there are no comments on headers and comments.
-function allowedAt(path: Path, body: RichText): RichText {
+export function allowedAt(path: Path, body: RichText): RichText {
   const inBody = path[0] === 'body', inText = inBody && path.length === 1;
   const strip = (within: RichText, top: boolean): RichText => rewrite(within, (value) => {
     const type = typeof value['type'] === 'string' ? value['type'] : '';

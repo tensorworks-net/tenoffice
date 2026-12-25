@@ -1,6 +1,7 @@
 // What stands in a paragraph besides text and spans: links, notes, fields, marks, drawings (§6.1–6.4, §7).
-import { fromMathML } from '../../core/math/mathml.ts';
-import { DRAWINGS, linkTo, readDrawing, styleOf } from '../../core/odf/shapes.ts';
+import { readFormula } from '../../core/odf/formulas.ts';
+import { linkTo } from '../../core/odf/links.ts';
+import { DRAWINGS, readDrawing, styleOf } from '../../core/odf/shapes.ts';
 import { graphicOf } from '../../core/odf/look.ts';
 import type { InlineReader } from '../../core/odf/inline.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -65,7 +66,7 @@ const change = (at: ChangeMark['at']): Handler => ({ attributes }, props, reader
 const HANDLERS: Readonly<Record<string, Handler>> = {
   'text:a': (element, props, reader, { input }) => {
     const { attributes } = element, { 'xlink:href': href = '', 'office:target-frame-name': target, 'office:title': title } = attributes, usual = input.styles.find('text', 'Internet_20_link') ? 'Internet_20_link' : undefined;
-    const link = { ...linkTo(href, title || undefined), ...(target && { target }) };
+    const link = { ...linkTo(href, {}, title || undefined), ...(target && { target }) };
     reader.read(element, input.look.span(attributes['text:style-name'] ?? usual, { ...props, link }, {}));
   },
   'text:line-break': ({ attributes: { 'loext:clear': side } }, props, reader) => (side === 'left' || side === 'right' || side === 'all' ? reader.embed({ type: 'clearingBreak', side } as ClearingBreak, props) : reader.literal('\v', props)),
@@ -175,7 +176,7 @@ export function closeComments(text: RichText): RichText {
 // ---- drawings ----
 
 function readDrawings(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): void {
-  const { input } = text, math = formulaIn(element, input);
+  const { input } = text, object = child(element, 'draw:object'), formula = object && readFormula(object, input.file), math: MathEmbed | undefined = formula && { type: 'math', omml: formula.omml };
   if (math) return reader.embed(math, props);
   const drawing = readDrawing(element, { ...input, text: text.shapeText });
   if (!drawing) return;
@@ -187,13 +188,4 @@ function readDrawings(element: XmlElement, props: CharacterProps, reader: Inline
     const raise = readRaise(look, y, { height: drawing.frame?.height ?? 0, size: props.size ?? 12 }), { raise: _, ...others } = props;
     reader.embed(embed, raise ? { ...others, raise } : others);
   }
-}
-
-// A formula is an object in a frame: a document of its own whose content is MathML.
-function formulaIn(element: XmlElement, { file }: OdtInput): MathEmbed | undefined {
-  const object = child(element, 'draw:object');
-  if (!object) return undefined;
-  const inner = child(object, 'math:math'), part = inner ? undefined : file.object(object.attributes['xlink:href'], object);
-  const root = inner ?? (part && (part.isFlat ? child(child(part.xml('content.xml'), 'office:body'), 'math:math') : part.xml('content.xml')));
-  return root?.name === 'math:math' ? { type: 'math', omml: serialize(fromMathML(root)) } : undefined;
 }

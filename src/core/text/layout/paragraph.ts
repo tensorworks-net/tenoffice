@@ -230,7 +230,7 @@ class ParagraphLayouter {
     for (const [index, { filled, start: from, limit: allowed }] of segments.entries()) {
       // alignment is within the width all the same
       const limit = paragraph.wrap === false ? options.width - (paragraph.indentEnd ?? 0) : allowed;
-      const parts = this.partsOf(filled, limit, ends);
+      const parts = this.partsOf(filled, from, limit, ends);
       const used = this.endOf(filled) - from, room = limit - from - used;
       const shift = this.shiftOf(room, parts.justified);
       // it stays beside its text
@@ -274,7 +274,7 @@ class ParagraphLayouter {
 
   // The pieces of a segment put together to what will be drawn as one, in the order of the text, with the room left
   // over spread among them if the line is to be justified.
-  private partsOf(filled: Filled, limit: number, ends: Line['ends']): Parts {
+  private partsOf(filled: Filled, from: number, limit: number, ends: Line['ends']): Parts {
     const { baseLevel } = this.analysis;
     let { placed } = filled, trailing = placed.length;        // from `trailing` on there are only spaces
     while (trailing > 0 && isBlank(placed[trailing - 1]!)) trailing--;
@@ -295,8 +295,10 @@ class ParagraphLayouter {
       const end = placed[stop - 1]!.piece.end;
       const extra = spread && i >= spread.from && i !== spread.last && !hangs
         ? this.spreadOver(item, start, end, spread) : undefined;
-      const lead = i ? placed[i]!.x - placed[i - 1]!.x - placed[i - 1]!.width : 0;
-      list.push({ ...this.partOf(item, start, end, width + (extra?.width ?? 0), hangs ? baseLevel : item.level, extra, tab),
+      const inUnit = item.unit ? this.besideLetter(item, start, end, width) : 0;
+      const lead = inUnit / 2 + placed[i]!.x - (i ? placed[i - 1]!.x + placed[i - 1]!.width : from);
+      list.push({ ...this.partOf(item, start, end, width - inUnit / 2 + (extra?.width ?? 0), hangs ? baseLevel : item.level,
+        inUnit ? { width: 0, spacing: inUnit } : extra, tab),
         ...(Math.abs(lead) > 0.001 && { lead }) });
       if (placed[stop - 1]!.hyphen) {
         const { fragment, ...rest } = list.pop()!, hyphen = this.filler.hyphenWidth(item);
@@ -327,6 +329,12 @@ class ParagraphLayouter {
     return { fragment, level, extent, raise: raiseOf(item, extent) };
   }
 
+  // The room that a letter leaves in its unit of the grid.
+  private besideLetter({ font, options, style }: Item, start: number, end: number, width: number): number {
+    const text = this.analysis.shown.slice(start, end);
+    return (width - this.options.fonts.width(text, font, options) * (style.scale ?? 1)) / (letterCount(text) || 1);
+  }
+
   private leaderOf(item: Item, char: string, room: number): Fragment['leader'] {
     const width = this.analysis.measureText(item, char), count = Math.max(0, Math.floor(room / width));
     return { text: char.repeat(count), width: width * count };
@@ -336,7 +344,8 @@ class ParagraphLayouter {
 
   // Whether a line that ends like this is stretched to the full width, and at which places.
   private stretchOf(ends: Line['ends']): 'spaces' | 'letters' | undefined {
-    const { align, compatibility } = this.paragraph;
+    const { align, compatibility, grid } = this.paragraph;
+    if (grid?.characters) return undefined;                  // letters stay in their units
     if (align === 'distribute') return 'letters';
     if (ends === 'paragraph' || (ends && !compatibility?.expandBrokenLines)) return undefined;
     return align === 'thaiDistribute' ? 'letters' : align === 'justify' || align === 'justifyLow' ? 'spaces' : undefined;

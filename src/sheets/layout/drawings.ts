@@ -98,6 +98,16 @@ const chartsIn = (drawing: Drawing): Chart[] => (drawing.type === 'chart' ? [dra
 // How something looked that only the program knows that made it.
 const pictureOf = ({ id, frame }: Drawing, image: ImageFill): Drawing => ({ type: 'picture', id, ...(frame && { frame }), image });
 
+// How charts show numbers. For a locale always the same function: that is how they know that they still look the same.
+type FormatNumber = (value: number, code: string, date1904?: boolean) => string;
+const formatters = new Map<string | undefined, FormatNumber>();
+
+function formatterFor(locale: string | undefined): FormatNumber {
+  let format = formatters.get(locale);
+  if (!format) formatters.set(locale, format = (value, code, date1904) => formatValue(value, code, { ...(locale && { locale }), ...(date1904 && { date1904 }) }).text);
+  return format;
+}
+
 // The same scene as before if nothing has changed. `geometry` tells which rows and columns charts leave out.
 export function paintDrawings(
   workbook: Workbook, index: number, drawings: readonly PlacedDrawing[], geometry: SheetGeometry | undefined, environment: SheetEnvironment,
@@ -107,7 +117,7 @@ export function paintDrawings(
     workbook, sheet: index, cells: cellsOf(workbook, environment), ...locale,
     geometry: (sheet) => (sheet === index && geometry ? geometry : geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts)),
   };
-  const formatNumber = (value: number, code: string, date1904?: boolean): string => formatValue(value, code, { ...locale, ...(date1904 && { date1904 }) }).text;
+  const formatNumber = formatterFor(environment.locale);
   const looks = looksOf(workbook, environment.fonts);
   return drawings.flatMap(({ item, frame }) => {
     const { drawing } = item, charts = chartsIn(drawing).map((chart) => withCells(chart, context)), texts: string[] = [];

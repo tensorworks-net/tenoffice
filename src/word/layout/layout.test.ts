@@ -55,6 +55,33 @@ test('pages that an edit does not reach are the same objects', () => {
   expect(kept).toBeGreaterThanOrEqual(layout.pages.length - 2);
 });
 
+test('typing on while the rest is not laid out yet loses none of the pages there were', () => {
+  const layout = lay(book(100)), first = layout.update(replaced(layout.document, typed(0, 'Paragraph 0 with other words in it')));
+  expect(first.pageAt(0)!.index).toBe(0);
+  const second = first.update(replaced(first.document, typed(1, 'Paragraph 1 with other words in it')));
+  expect(second.pages.length).toBe(0);
+  second.finish();
+  expect(second.pages.filter((page, i) => page === layout.pages[i]).length).toBe(layout.pages.length - 1);
+  expect(seen(second)).toEqual(seen(lay(second.document)));
+});
+
+test.each([[2, 60], [60, 2], [40, 41]])('edits at %i and %i without finishing between them', (one, other) => {
+  const layout = lay(book(100)), first = layout.update(replaced(layout.document, (blocks) => blocks.splice(one, 0, paragraph('new'))));
+  first.pageAt(1);
+  const second = first.update(replaced(first.document, (blocks) => blocks.splice(other, 2)));
+  second.finish();
+  expect(seen(second)).toEqual(seen(lay(second.document)));
+});
+
+test('a layout goes on in pieces until nothing is left to do', () => {
+  const footers = { f: richText([paragraph([...field(' PAGE ', '9'), run(' of '), ...field(' NUMPAGES ', '9')])]) };
+  const document = book(40, { headers: footers, section: { footers: { default: 'f' } } }), whole = lay(document), layout = whole.withOptions({});
+  let pieces = 1;
+  while (layout.advance(0)) pieces++;
+  expect(pieces).toBe(2 * whole.pages.length + 1); // each page, and each again when their number is known
+  expect(linesOf(layout.pages[0]!.footer!.content)).toEqual(linesOf(whole.pages[0]!.footer!.content));
+});
+
 test('a number that changes far below an edit is seen', () => {
   const definition = { levels: [{ format: 'decimal', text: '%1.' }] }, item = (text: string) =>
     paragraph(text, { list: { id: '1', level: 0 } });

@@ -2,6 +2,7 @@
 import { isParagraph, type Embed, type RichText } from '../../core/text/text.ts';
 import { readDate } from '../doc/values.ts';
 import type { BookmarkEnd, BookmarkStart, Comment, CommentEnd, CommentStart, MoveMarker, Note, NoteSeparator, PageVariants, PermissionEnd, PermissionStart } from '../model.ts';
+import { revisionOf } from './character.ts';
 import type { Mutable } from './codec.ts';
 import { capture, type Destination } from './destination.ts';
 import { timeOf } from './header.ts';
@@ -141,17 +142,16 @@ function endMark(reader: Reader, story: Reader['group']['story'], key: string, m
   story.marker(make(id));
 }
 
+// {\*\mvfmf move148856603 0100768baa46}: its name, and the author and the time in six bytes.
 const MOVES = { mvfmf: 'moveFromStart', mvfml: 'moveFromEnd', mvtof: 'moveToStart', mvtol: 'moveToEnd' } as const;
 export function moveMark(reader: Reader, name: string): Destination {
   const type = MOVES[name as keyof typeof MOVES], key = `${type.replace(/Start|End$/, '')} `, { story } = reader.group;
   return capture((text) => {
-    const [tag = ''] = text.trim().split(' ');
-    if (type.endsWith('End')) endMark(reader, story, key + tag, (id): MoveMarker => ({ type, id }));
-    else {
-      const id = reader.nextMarker();
-      reader.openMarks.set(key + tag, id);
-      story.marker({ type, id, name: tag } as MoveMarker);
-    }
+    const [tag = '', who = ''] = text.trim().split(' ');
+    if (type.endsWith('End')) return endMark(reader, story, key + tag, (id): MoveMarker => ({ type, id }));
+    const id = reader.nextMarker(), [author, low, high] = (/^[0-9a-f]{12}$/i.test(who) ? who.match(/.{4}/g)! : []).map((word) => parseInt(word.slice(2) + word.slice(0, 2), 16));
+    reader.openMarks.set(key + tag, id);
+    story.marker({ type, id, name: tag, ...(high !== undefined && { revision: revisionOf(author, high * 0x10000 + low!, reader) }) } as MoveMarker);
   });
 }
 

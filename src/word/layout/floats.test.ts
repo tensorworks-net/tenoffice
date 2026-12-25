@@ -25,6 +25,15 @@ test('text does not go into a gap that is too narrow for it', () => {
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
 
+test("text goes into the hole of an outline with 'through', not with 'tight'", () => {
+  const ring = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0], [0.2, 0.25], [0.2, 0.75], [0.8, 0.75], [0.8, 0.25], [0.2, 0.25]] as const;
+  const around = (wrap: Anchor['wrap'], wrapSide: Anchor['wrapSide'] = 'both') =>
+    places(paragraph([embedded(drawing(100, 40, { wrap, wrapSide, wrapPolygon: ring })), run('one two three four five')]));
+  expect(around('through')).toEqual([['30,20 one two', '30,30 three four', '10,50 five']]);
+  expect(around('tight')).toEqual([['10,50 one two three four', '10,60 five']]);
+  expect(around('through', 'left')).toEqual(around('tight'));
+});
+
 test('text that stands above and below only', () => {
   expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'topAndBottom' })), run('one')]))).toEqual([['10,25 one']]);
   expect(places(paragraph([embedded(drawing(40, 15, { wrap: 'none' })), run('one')]))).toEqual([['10,10 one']]);

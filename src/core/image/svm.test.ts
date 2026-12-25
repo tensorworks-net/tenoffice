@@ -36,6 +36,12 @@ test('its size is in units of its own', () => {
   expect(sniff(file)).toMatchObject({ type: 'image/x-svm', width: 96, height: 48 });
 });
 
+test('an origin of the whole is where its corner is, one inside moves the zero point', () => {
+  const file = little('VCLMTF', versioned(1, u32(0), mapping(POINT, 10, 20), u32(100, 100, 3)), u16(103), versioned(1, u32(10, 20, 30, 40)),
+    u16(137), versioned(1, mapping(POINT, 10, 20)), u16(103), versioned(1, u32(10, 20, 30, 40)));
+  expect(flat(playSvm(file, fixedFonts()).scene).map(drawn)).toEqual(['M0 0 L20 0 L20 20 L0 20 Z', 'M20 40 L40 40 L40 60 L20 60 Z']);
+});
+
 test('shapes have an outline as thin as can be, and what was saved comes back', () => {
   const [first, second, third] = items(lineColor(RED), fillColor(BLUE), rect, [139, 1, u16(2)], fillColor(undefined), lineColor(undefined), lineColor(BLUE), rect, [140, 1], rect) as PathItem[];
   expect(drawn(first)).toBe('M10 20 L30 20 L30 40 L10 40 Z');

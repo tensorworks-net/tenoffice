@@ -1,10 +1,10 @@
 // Windows bitmaps: files (.bmp), and the device independent bitmaps without the file's header that metafiles and binary
 // documents hold. See [MS-WMF] 2.2.2.9 for the format.
+import { CORE, FILE_HEADER, readDibHeader } from './dib-header.ts';
 import { createRaster, type Raster } from './raster.ts';
 import { Reader } from './reader.ts';
 
 const RGB = 0, RLE8 = 1, RLE4 = 2, BITFIELDS = 3, JPEG = 4, PNG = 5, ALPHA_BITFIELDS = 6;
-const FILE_HEADER = 14;
 
 export type Color = readonly [red: number, green: number, blue: number];
 
@@ -28,9 +28,7 @@ export interface Dib {
   decode(): Raster | Uint8Array;           // or the PNG or JPEG file it contains
 }
 
-export const isBmp = (data: Uint8Array): boolean => data[0] === 0x42 && data[1] === 0x4d && data.length > FILE_HEADER + 12;
-
-// Only the header, for `sniff`; the bits are looked at when it is decoded.
+// The bits are looked at when it is decoded.
 export function readBmp(data: Uint8Array, options?: DibOptions): Dib {
   const bits = new Reader(data, 10).u32();
   const dib = readDib(data.subarray(FILE_HEADER), undefined, options);
@@ -41,15 +39,7 @@ export function readBmp(data: Uint8Array, options?: DibOptions): Dib {
 
 // `bits` are where the header ends if they are not given.
 export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions = {}): Dib {
-  const reader = new Reader(data);
-  const size = reader.u32();
-  const core = size === 12;
-  if (!core && size < 16) throw new RangeError('Not a bitmap');
-  const width = core ? reader.u16() : reader.i32(), signedHeight = core ? reader.i16() : reader.i32();
-  const depth = reader.skip(2).u16();
-  const compression = core ? RGB : reader.u32();
-  const field = (at: number): number => (size >= at + 4 ? new Reader(data, at).u32() : 0);
-  const [perMeterX, perMeterY, used] = [field(24), field(28), field(32)];
+  const { size, width, height: signedHeight, depth, compression, colors: used, dpi } = readDibHeader(data), core = size === CORE;
   let at = size;
 
   let masks: readonly number[] = depth === 16 ? [0x7c00, 0x03e0, 0x001f, 0] : [0xff0000, 0xff00, 0xff, 0];
@@ -81,7 +71,7 @@ export function readDib(data: Uint8Array, bits?: Uint8Array, options: DibOptions
     height,
     depth,
     topDown: signedHeight < 0,
-    dpi: perMeterX && perMeterY && perMeterX < 1e6 && perMeterY < 1e6 ? [perMeterX * 0.0254, perMeterY * 0.0254] : undefined,
+    dpi,
     end: at,
     decode() {
       if (compression === JPEG || compression === PNG) return body;

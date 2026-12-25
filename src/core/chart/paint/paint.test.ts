@@ -5,7 +5,7 @@ import { itemBounds } from '../../paint/bounds.ts';
 import type { Axis, Chart, DataLabels, Legend, Plot, Series, StyleSheet } from '../model.ts';
 import { data, environment, everyItem, painted, series, textsIn } from '../testing.ts';
 import type { ChartElement } from './elements.ts';
-import { boundsOfElement, hitTest } from './hit.ts';
+import { boundsOfElement, elementsIn, hitTest } from './hit.ts';
 import type { ChartEnvironment } from './environment.ts';
 import { paintChart, type ChartLayout } from './paint.ts';
 
@@ -379,4 +379,11 @@ test('shapes on a chart are where their corners say', () => {
   const layout = painted(chart({}, undefined, { shapes: [{ from: [0.25, 0.5], to: [0.75, 1], drawing: { type: 'shape', id: '1', geometry: { type: 'preset', name: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } } } as never }] }));
   const { x, y, width, height } = boundsOf(layout, { element: 'shape', shape: 0 });
   expect([x, y, width, height].map(Math.round)).toEqual([100, 150, 200, 150]);
+});
+
+test('everything that can be selected can be listed, and all of it is somewhere', () => {
+  const layout = painted(chart({}, undefined, { title: { text: { blocks: [] } }, legend: { position: 'right' } })), all = elementsIn(layout);
+  expect(all.filter((element) => element.element === 'series').slice(0, 3)).toEqual([{ element: 'series', series: 0 }, { element: 'series', series: 0, point: 0 }, { element: 'series', series: 0, point: 1 }]);
+  expect(all).toEqual(expect.arrayContaining([{ element: 'chart' }, { element: 'legend' }, { element: 'legendEntry', entry: 1 }, { element: 'axis', axis: 'v' }, { element: 'majorGridlines', axis: 'v' }]));
+  expect(all.every((element) => boundsOfElement(layout, element))).toBe(true);
 });

@@ -10,7 +10,10 @@ import { eastAsianProps } from './asian.ts';
 import { levelOf, readBullet, withRoom, writeBullets } from './bullets.ts';
 import { familyOf, readCharacter, writeCharacter, type CharacterReader } from './character.ts';
 import type { OdfInput, OdfTarget, ShapeText } from './context.ts';
+import { formatCode } from './data-styles.ts';
+import { fieldOfCode } from './date-fields.ts';
 import { InlineReader, lastCharacter, writeText } from './inline.ts';
+import { linkTo } from './links.ts';
 import { graphicOf, readBody } from './look.ts';
 import { readParagraph, writeParagraph } from './paragraph.ts';
 import type { OdfStyle } from './styles.ts';
@@ -44,7 +47,7 @@ export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): Lis
 
 export interface ShapeTextOptions {
   readonly size?: number | undefined;      // of the shape's text, for sizes in percent
-  readonly fields?: (element: XmlElement) => string | undefined; // what an element shows that is no field for us
+  readonly fields?: (element: XmlElement) => string | TextField | undefined; // what an element is that only the application knows
   readonly list?: XmlElement | undefined;  // the list style for lists that name none
   readonly indents?: (level: number) => ParagraphProps; // what paragraphs of the shape have that do not say it, without the room for bullets
   readonly plain?: ParagraphProps | undefined; // what a paragraph outside of lists has, in a shape whose style has bullets for the others
@@ -110,6 +113,12 @@ export class ShapeTextReader {
     return paragraph(content, props, span ? { ...character, ...this.#span(span.attributes['text:style-name']) } : last && equal(last.props, character) ? undefined : character);
   }
 
+  #field({ name, attributes }: XmlElement): string | undefined {
+    if (name === 'text:page-number') return 'slidenum';
+    const usual = name === 'text:date' ? 'datetime1' : name === 'text:time' ? 'datetime10' : undefined;
+    return usual && attributes['text:fixed'] !== 'true' ? fieldOfCode(formatCode(attributes['style:data-style-name'], this.#input.styles), usual) : undefined;
+  }
+
   #look(style: OdfStyle | undefined): CharacterProps {
     const element = this.#input.styles.merged(style, TEXT), props = plain(readCharacter(element, characterReader(this.#input, this.#options.size))), other = element && eastAsianProps(element.attributes);
     if (other) this.#eastAsian.set(props, other);
@@ -126,37 +135,22 @@ export class ShapeTextReader {
     const { name, attributes } = element;
     if (name === 'text:a') {
       const url = attributes['xlink:href'] ?? '';
-      reader.read(element, { ...props, link: url.startsWith('#') ? { anchor: decode(url.slice(1)) } : { url } });
+      reader.read(element, { ...props, link: linkTo(url, this.#input) });
       return true;
     }
-    const field = FIELDS[name]?.(element);
-    if (field) {
-      reader.embed({ type: 'field', field, text: this.#options.fields?.(element) ?? textContent(element) } as TextField, props);
+    const shown = this.#options.fields?.(element), field = shown === undefined ? this.#field(element) : undefined;
+    if (field || typeof shown === 'object') {
+      reader.embed((field ? { type: 'field', field, text: textContent(element) } : shown) as TextField, props);
       return true;
     }
-    const shown = this.#options.fields?.(element);
-    if (shown !== undefined) reader.literal(shown, props);
+    if (typeof shown === 'string') reader.literal(shown, props);
     return shown !== undefined || name === 'office:annotation' || name === 'office:annotation-end' || name === 'text:note' || name === 'text:bookmark' || name.startsWith('draw:');
   }
 }
 
-const decode = (text: string): string => {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-};
-
 const withoutBullet = (block: Paragraph): Paragraph => {
   const { bullet: _, ...props } = block.props;
   return { ...block, props: { ...props, bullet: { type: 'none' } } };
-};
-
-const FIELDS: Readonly<Record<string, (element: XmlElement) => string | undefined>> = {
-  'text:page-number': () => 'slidenum',
-  'text:date': ({ attributes }) => (attributes['text:fixed'] === 'true' ? undefined : 'datetime1'),
-  'text:time': ({ attributes }) => (attributes['text:fixed'] === 'true' ? undefined : 'datetime10'),
 };
 
 export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {

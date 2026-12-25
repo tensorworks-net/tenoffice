@@ -84,6 +84,8 @@ In each application:
 - Pictures are named by their id in `document.media`. Whoever draws loads them first:
   `loadImages(document.media, imagesIn(page.scene), { fonts })`, then `paintScene(context, page.scene, { images, fonts })`,
   `toSvg(page, { images })` or `toPdf(pages, { images, fonts })`.
+- The canvas keeps what takes long to draw (shadows, tiles, drawings, large pictures) with the object of the scene that it
+  shows. So a layout gives the same item again for what has not changed, and a new one for what has.
 - Text says how wide layout found it to be, and every backend draws it that wide, so what is drawn never disagrees with
   where the caret is, whichever font a machine has.
 

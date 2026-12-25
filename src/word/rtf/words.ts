@@ -14,7 +14,7 @@ import type { Reader } from './reader.ts';
 import { background, drawingObject, shapeGroup } from './shapes.ts';
 import { styleTable } from './styles.ts';
 import { ACTIONS, body, newStory, property } from './text.ts';
-import { NEW_ROW } from './table-props.ts';
+import { NEW_ROW, type RawRow } from './table-props.ts';
 
 type Enter = (reader: Reader, value: number | undefined, name: string) => Destination | null; // null: nothing in it is wanted
 const SKIP: Enter = () => null;
@@ -98,11 +98,8 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
     };
   },
   // A row in a cell says at its end what it is like.
-  nesttableprops: (reader) => {
-    const { row, cell, nested } = reader;
-    [reader.row, reader.cell, reader.nested] = [{ ...NEW_ROW, cells: [] }, {}, true];
-    return { ...body(reader), close: () => { Object.assign(reader, { row, cell, nested }); } };
-  },
+  nesttableprops: (reader) => rowApart(reader, () => {}),
+  oldtprops: (reader) => rowApart(reader, (was) => { reader.row = { ...reader.row, was }; }),
   // The same twice, for readers that know Unicode and those that do not.
   upr: (reader) => {
     const outer = through(reader);
@@ -120,9 +117,22 @@ export const DESTINATIONS: Readonly<Record<string, Enter>> = {
   },
 
   // What nothing is made of, or what was found beforehand: theme.ts.
-  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict oldtprops generator filetbl rsidtbl pnseclvl latentstyles datastore password xmlnstbl wgrffmtfilter pgptbl '
+  ...each('themedata colorschememapping nonshppict nonesttables comment shprslt mmathPict generator filetbl rsidtbl pnseclvl latentstyles datastore password xmlnstbl wgrffmtfilter pgptbl '
     + 'pgdsctbl private operator1 ebcstart ebcend nextfile objalias objsect objtime objname oleclsid xmlopen xmlclose falt gridtbl keycode', SKIP),
 };
+
+function rowApart(reader: Reader, done: (row: RawRow) => void): Destination {
+  const { row, cell, nested } = reader;
+  [reader.row, reader.cell, reader.nested] = [{ ...NEW_ROW, cells: [] }, {}, true];
+  return {
+    ...body(reader),
+    close() {
+      const inside = reader.row;
+      Object.assign(reader, { row, cell, nested });
+      done(inside);
+    },
+  };
+}
 
 export function enter(reader: Reader, name: string, value: number | undefined): Destination | null | undefined {
   const found = Object.hasOwn(DESTINATIONS, name) ? DESTINATIONS[name] : undefined;

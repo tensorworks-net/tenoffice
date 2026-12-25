@@ -79,7 +79,7 @@ export function readDrawingTable(element: XmlElement, frame: Frame, input: OdfIn
 }
 
 function readCell(cell: XmlElement, style: OdfStyle | undefined, covered: boolean, input: OdfInput): DrawingTableCell {
-  const { attributes } = cell, graphic = graphicOfCell(style, input.styles), { text } = input.text(cell, style, input), base = readTextStyle(style, input)?.base;
+  const { attributes } = cell, graphic = graphicOfCell(style, input.styles), { text, listStyle } = input.text(cell, style, input), base = listStyle?.base;
   const body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties')), [rowSpan, columnSpan] = [integer(attributes['table:number-rows-spanned']) ?? 1, integer(attributes['table:number-columns-spanned']) ?? 1];
   const { fit: _, ...shown } = body;
   return defined<DrawingTableCell>({

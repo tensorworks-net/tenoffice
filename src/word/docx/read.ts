@@ -10,6 +10,7 @@ import type { RichText } from '../../core/text/text.ts';
 import { WORD_THEME } from '../create.ts';
 import type { Note, NoteSeparators, SectionProps, WordDocument } from '../model.ts';
 import { readBackground } from './background.ts';
+import type { Within } from './chunks.ts';
 import { readContext, type ReadContext } from './context.ts';
 import { readFonts } from './fonts.ts';
 import { NoteReader, readComments } from './notes.ts';
@@ -27,9 +28,16 @@ const REFERRED: ReadonlySet<string> = new Set([
 ]);
 const BY_FILE: ReadonlySet<string> = new Set(['officeDocument', ...PROPERTY_RELATIONSHIPS, 'origin']); // origin: of signatures, which a change breaks
 
-export const read = (data: Uint8Array, options: ReadOptions = {}): WordDocument => readPackage(Package.read(data), options);
+// `within`: the files that this one lies in.
+export async function read(data: Uint8Array, options: ReadOptions = {}, within?: Within): Promise<WordDocument> {
+  const { document, hasChunks } = readParts(Package.read(data), options);
+  return hasChunks ? (await import('./chunks.ts')).withChunks(document, options, within) : document;
+}
 
-export function readPackage(file: Package, options: ReadOptions = {}): WordDocument {
+// Without the files that are to be put into the text: they stay as they are.
+export const readPackage = (file: Package, options: ReadOptions = {}): WordDocument => readParts(file, options).document;
+
+function readParts(file: Package, options: ReadOptions): { readonly document: WordDocument; readonly hasChunks: boolean } {
   const main = file.relationships('').findLast(({ type }) => type === 'officeDocument')?.target ?? file.names.find((name) => /wordprocessingml\.(document|template)\.main\+xml$|ms-word\.\w+\.macroEnabled\w*\.main\+xml$/.test(file.type(name))) ?? MAIN;
   const loader = new Loader(file, main, options.onWarning ?? (() => {}));
   const loaded = loader.load(main);
@@ -58,6 +66,7 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
     note: (type, id) => notes[type]?.note(id),
     count: { next: 0 },
     bookmarks: new Set(),
+    hasChunks: false,
   };
   for (const type of ['footnote', 'endnote'] as const) {
     const [notesRoot, notesContext] = beside(`${type}s`, text);
@@ -82,12 +91,12 @@ export function readPackage(file: Package, options: ReadOptions = {}): WordDocum
   for (const { id, type, target, uri, external } of file.relationships('')) {
     if (!external && !BY_FILE.has(type)) context.keeper.part(target, { source: '', id, type, ...(uri && { uri }) });
   }
-  const { parts: kept } = context.keeper;
-  return {
+  const { parts: kept } = context.keeper, document: WordDocument = {
     kind: 'word', body: content, section: section as SectionProps, headers, ...styles, ...numbering, comments: allComments, settings, theme,
     ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }),
     media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
   };
+  return { document, hasChunks: shared.hasChunks };
 }
 
 const NOTHING: XmlElement = { name: 'w:hdr', attributes: {}, children: [] };

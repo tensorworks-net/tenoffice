@@ -27,7 +27,7 @@ export interface MtefPile {
 }
 export interface MtefMatrix {
   readonly type: 'matrix';
-  readonly align: number;                  // in the columns
+  readonly align: number;                  // in the columns: 0 left, 1 center, 2 right, 3 at relations, 4 at decimal points
   readonly rows: number;
   readonly columns: number;
   readonly cells: readonly MtefRecord[];
@@ -76,8 +76,7 @@ class Reader {
       this.#text();                        // the program
       this.#byte();                        // whether it stands in a line of text
     }
-    const records: MtefRecord[] = [];
-    while (this.#at < this.#data.length) records.push(...this.#list());
+    const records = this.#list();          // what comes after its end is whatever was in memory
     return { version: this.#version, records, fonts: this.#fonts };
   }
 
@@ -146,7 +145,7 @@ class Reader {
       }
       case MATRIX: {
         this.#byte();
-        const align = this.#byte();
+        const align = this.#byte() & 127;  // the highest bit: all are as wide
         this.#byte();
         const rows = this.#byte(), columns = this.#byte();
         this.#at += Math.ceil((rows + 1) / 4) + Math.ceil((columns + 1) / 4); // the lines between them
@@ -166,22 +165,26 @@ class Reader {
       case PREFERENCES: this.#preferences(); break;
       case ENCODING: this.#text(); break;
       default:
-        if (kind >= FUTURE) this.#at += this.#number();
-        else if (kind > SUBSYMBOL) this.#at = this.#data.length; // nothing after it can be trusted
+        if (kind >= FUTURE) {
+          const length = this.#number();
+          this.#at += length;
+        } else if (kind > SUBSYMBOL) this.#at = this.#data.length; // nothing after it can be trusted
     }
     return undefined;
   }
 
   #char(options: number): MtefChar {
     const biased = this.#isOld ? this.#byte() : this.#number(), face = biased > 255 ? biased - 32768 : biased - 128;
-    if (this.#isOld) return { type: 'char', face, ...this.#oldCode(face, this.#version === 2 ? this.#byte() : this.#word()), marks: this.#marks((options & 2) !== 0) };
+    if (this.#isOld) return { type: 'char', face, ...this.#oldCode(face), marks: this.#marks((options & 2) !== 0) };
     const code = options & 32 ? undefined : this.#word();
     const position = options & 4 ? this.#byte() : options & 16 ? this.#word() : undefined;
     return { type: 'char', face, ...(code !== undefined && { code }), ...(position !== undefined && { position }), marks: this.#marks((options & 1) !== 0) };
   }
   // Before version 5 there is one number: of the character, or its place in the font if that is one of symbols.
-  #oldCode(face: number, value: number): Pick<MtefChar, 'code' | 'position'> {
-    return value < 256 && isSymbolic(face, this.#fonts.get(face)) ? { position: value } : { code: value };
+  #oldCode(face: number): Pick<MtefChar, 'code' | 'position'> {
+    const value = this.#version === 2 ? this.#byte() : this.#word();
+    if (value < 256 && isSymbolic(face, this.#fonts.get(face))) return { position: value };
+    return { code: this.#version === 2 ? new TextDecoder('windows-1252').decode(Uint8Array.of(value)).charCodeAt(0) : value };
   }
 
   #marks(any: boolean): number[] {
@@ -193,7 +196,7 @@ class Reader {
         break;
       }
       this.#skip(this.#isOld ? tag >> 4 : this.#byte());
-      marks.push(this.#byte());
+      marks.push(this.#version === 3 ? this.#word() : this.#byte()); // one byte says the documentation, but files have two
     }
     return marks;
   }
@@ -201,10 +204,13 @@ class Reader {
   // ---- what says how it looks ----
 
   #ruler(): void {
-    this.#byte();                          // the record's tag
+    if (this.#isOld) this.#byte();         // the record's tag
     this.#stops();
   }
-  #stops(): void { this.#at += this.#byte() * 3; }
+  #stops(): void {
+    const count = this.#byte();
+    this.#at += count * 3;
+  }
   #size(): void {
     const which = this.#byte();
     this.#at += which === 101 ? 2 : which === 100 ? 3 : 1;

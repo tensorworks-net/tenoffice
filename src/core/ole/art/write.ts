@@ -1,13 +1,13 @@
 // From our model to the records of the old drawings: the opposite of read.ts. What these cannot say (looks from the
 // theme, newer shapes, effects) is there in the nearest way they have, and in full in the DrawingML beside it.
 import { resolveColor, type Color, type ColorContext } from '../../color.ts';
-import { isSideways } from '../../drawing/geometry/transform.ts';
-import type { Drawing, Fill, Frame, Group, Shape } from '../../drawing/model.ts';
+import type { Drawing, Fill, Frame, Group } from '../../drawing/model.ts';
 import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
 import type { ArtPictureStore } from './blips.ts';
 import { isEnough } from './enough.ts';
+import { textApart, toAnchor, turn, withText } from './frames.ts';
 import { writeMetro } from './metro-write.ts';
 import { propertiesOf } from './properties-of.ts';
 import { TERTIARY, writeProperties, type ArtProps } from './properties.ts';
@@ -174,22 +174,13 @@ function writeGroup(group: Group, given: Drawing, frame: Frame, id: number, writ
   return writeContainer(SPGR_CONTAINER, [own, ...group.children.flatMap(textApart).map((each) => writeOne(each, within, true))]);
 }
 
-// In diagrams text has a place that is not that of its shape. Old shapes know no such thing: it gets a box of its own.
-function textApart(drawing: Drawing): Drawing[] {
-  if (drawing.type !== 'shape' || !drawing.textFrame || !drawing.text) return [drawing];
-  const { text, body, listStyle, textFrame, ...shape } = drawing, { style, frame } = shape, { rotation = 0, ...place } = textFrame;
-  const box: Shape = {
-    type: 'shape', id: `${drawing.id}:text`, textBox: true, frame: { ...place, rotation: (rotation + (frame?.rotation ?? 0)) % 360 }, geometry: { preset: 'rect' },
-    fill: { type: 'none' }, line: { fill: { type: 'none' } }, effects: {}, text, ...(body && { body }), ...(listStyle && { listStyle }), ...(style && { style }),
-  };
-  return [shape, box];
-}
-
-// What came with Office 2007 goes into a table of its own, for older versions stop at properties they do not know.
+// What came after Office 97 goes into a table of its own, for older versions stop at properties they do not know. Word has
+// where a drawing is there, too, and LibreOffice sees it nowhere else.
 const NEWER: ReadonlySet<string> = new Set<keyof ArtProps>([
   'fillColorExt', 'fillColorExtMod', 'fillBackColorExt', 'fillBackColorExtMod', 'lineColorExt', 'lineColorExtMod', 'lineBackColorExt', 'lineBackColorExtMod',
   'shadowColorExt', 'shadowColorExtMod', 'shadowHighlightExt', 'shadowHighlightExtMod', 'shadowSoftness', 'metroBlob', 'tableProperties', 'tableRowProperties',
-  'pctHoriz', 'pctVert', 'pctHorizPos', 'pctVertPos', 'sizerelh', 'sizerelv',
+  'pctHoriz', 'pctVert', 'pctHorizPos', 'pctVertPos', 'sizerelh', 'sizerelv', 'posh', 'posrelh', 'posv', 'posrelv',
+  'fScriptAnchor', 'fReallyHidden', 'fAllowOverlap', 'fUserDrawn', 'fHorizRule', 'fNoshadeHR', 'fStandardHR', 'fIsBullet', 'fLayoutInCell',
 ]);
 
 function writeTables(props: ArtProps): Uint8Array[] {
@@ -198,23 +189,6 @@ function writeTables(props: ArtProps): Uint8Array[] {
 }
 
 // ---- frames ----
-
-const turn = ({ rotation = 0, flipH }: Frame, flipV: boolean | undefined): ArtProps => (rotation ? { rotation: !flipH !== !flipV ? 360 - rotation : rotation } : {});
-
-// `turned` is the angle in the file.
-function toAnchor(frame: Frame, turned: ArtProps): Frame {
-  if (!isSideways(turned.rotation)) return frame;
-  const { x, y, width, height } = frame;
-  return { ...frame, x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
-}
-
-// Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings. As this is the same
-// as to mirror it sideways and turn it by half, there is always a way in which the text comes out as it should.
-function withText(drawing: Drawing, frame: Frame): Frame {
-  if (drawing.type !== 'shape' || !drawing.text) return frame;
-  const { rotation = 0, flipH = false, flipV = false } = frame, isUpright = drawing.body?.rotation === 180;
-  return flipV === isUpright ? frame : { ...frame, rotation: (rotation + 180) % 360, flipH: !flipH, flipV: !flipV };
-}
 
 const sides = ({ x, y, width, height }: Frame): [number, number, number, number] => [fromEmu(x), fromEmu(y), fromEmu(x + width), fromEmu(y + height)];
 const writeAnchor = (frame: Frame): Uint8Array => writeRecord(CHILD_ANCHOR, bytes('i4', ...sides(frame)));

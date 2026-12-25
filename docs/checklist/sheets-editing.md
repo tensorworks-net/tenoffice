@@ -30,6 +30,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [~] Two people who make a table or a name `Sales` at once have two of them, and merged cells, tables and arrays may overlap, for each was
   right where it was made
 - [~] Two people who each delete one of the last two sheets have none left
+- [~] A relative formula given to a condition whose cells are all deleted is `#REF!` until they are back
 - [ ] Taking back what an editor has forgotten: the log grows until the document is written out and started over from
 
 ## Typing (`enter.ts`, `formulas.ts`)
@@ -125,6 +126,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [~] A copy into another workbook: only by copying its cells
 - [x] Frozen panes, print areas, titles, page breaks, page setup, headers and footers, settings of the view
 - [~] Panes that are split but not frozen: a plain property
+- [~] A sheet that is only a chart has no cells. Commands do not ask; the interface shows no cells to select there
 - [x] Protection with what is still allowed, and whether cells may be changed. Commands do not ask; the interface does before calling them
 - [~] Passwords of protection are kept, not checked and not made. Protecting the workbook is a plain property
 

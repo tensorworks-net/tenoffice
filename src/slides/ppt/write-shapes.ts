@@ -5,7 +5,7 @@ import type { Warning } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, Group, Placeholder, Shape } from '../../core/drawing/model.ts';
 import { fontOf, themeFill } from '../../core/drawing/paint/look.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
-import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
+import { CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, closeGroup, fillGroup, fillOf, sceneShapes, withColor, writeDrawings, writePart, writtenFonts, type ArtNumbers, type ArtPictureStore, type ArtWriteHost } from '../../core/ole/art/index.ts';
 import { bytes, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
@@ -120,7 +120,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
 
   const metroOf = (from: Background): Uint8Array => writePart({ part: '/drs/shapexml.xml', relationship: 'shapeXml', uri: 'http://schemas.microsoft.com/office/2006/relationships/shapeXml' }, deck.pictures.media, (context) => (
     { ...writeBackgroundElement(from, context), name: 'p:background' }));
-  const fill = background && fillOfBackground(background, sheet), { container, ids } = writeDrawings(drawings, host, { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) });
+  const fill = background && fillOfBackground(background, sheet), { container, ids } = writeDrawings(drawings.map((drawing) => (drawing.type === 'group' ? closeGroup(drawing) : drawing)), host, { ...(fill ? fillOf(fill, host) : { fFilled: false }), ...(background && !isPlain(background) && { metroBlob: metroOf(background) }) });
   return { drawing: writeContainer(T.Drawing, [container]), shapes: ids, texts };
 }
 
@@ -167,10 +167,10 @@ const blot = ({ blocks }: RichText): RichText => ({
 
 // What old versions know no shape for, as what it is drawn with.
 function asGroup({ id, name, title, description, hidden, frame = NO_FRAME }: Drawing, children: readonly Drawing[]): Group {
-  return {
+  return fillGroup({
     type: 'group', id, ...(name && { name }), ...(title && { title }), ...(description && { description }), ...(hidden && { hidden }), frame,
     inner: { x: 0, y: 0, width: frame.width, height: frame.height }, children,
-  };
+  });
 }
 const NO_FRAME: Frame = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -184,8 +184,13 @@ function writeAnchor({ x, y, width, height }: Frame): Uint8Array {
 
 // A background is a fill, or one of the theme's with a color.
 const isPlain = (background: Background): boolean => 'fill' in background && background.fill.type === 'solid' && !background.effects;
-const fillOfBackground = (background: Background, { theme }: Sheet): Fill | undefined =>
-  ('fill' in background ? background.fill : withColor(themeFill(background.style, { theme }), background.style.color));
+function fillOfBackground(background: Background, { theme }: Sheet): Fill | undefined {
+  const fill = 'fill' in background ? background.fill : withColor(themeFill(background.style, { theme }), background.style.color);
+  if (fill?.type !== 'gradient' || !fill.path) return fill;
+  // Around the middle of a page a box is the same as its shape, which is the only one that LibreOffice knows for backgrounds.
+  const { left, top, right, bottom } = { left: 0, top: 0, right: 0, bottom: 0, ...fill.focus }, isCentered = left === 0.5 && top === 0.5 && right === 0.5 && bottom === 0.5;
+  return isCentered ? { ...fill, path: 'shape' } : fill;
+}
 
 export const writeTag = (version: number, content: readonly Uint8Array[]): Uint8Array => writeContainer(T.ProgTags, [
   writeContainer(T.ProgBinaryTag, [writeRecord(T.String, utf16(`___PPT${version}`)), writeRecord(T.BinaryTagData, [...content])]),
