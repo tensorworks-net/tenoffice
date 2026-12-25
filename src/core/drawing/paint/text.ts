@@ -100,6 +100,15 @@ export function layoutText(
   return { block, matrix: multiply(box.matrix, translation(startX, startY)), room };
 }
 
+// The same text in a box of this height, if it was laid out without one: what is above it is all that changes. Undefined if
+// more does, as in columns.
+export function setDown({ block, room }: TextLayout, body: TextBody, box: { readonly width: number; readonly height: number; readonly matrix: Matrix }): TextLayout | undefined {
+  const { left, top, right, bottom } = insetsOf(body), [startX] = within(box.width, left, right), [startY, height] = within(box.height, top, bottom), align = ANCHORS[body.anchor ?? ''] ?? 'top';
+  if (body.direction && body.direction !== 'horizontal' || (body.columns ?? 1) > 1 || align === 'justify' || isCut(body.verticalOverflow)) return undefined;
+  const by = align === 'top' ? 0 : (height - block.height) / (align === 'center' ? 2 : 1);
+  return { block: by ? { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) } : block, matrix: multiply(box.matrix, translation(startX, startY)), room: { ...room, height } };
+}
+
 // The text as a whole in the middle, though its lines may start at the left.
 function centered(block: BlockLayout, along: number): BlockLayout {
   const { x, width } = linesOf(block), by = width >= 0 ? (along - width) / 2 - x : 0;

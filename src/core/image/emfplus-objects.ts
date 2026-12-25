@@ -240,36 +240,53 @@ const INDEXED = 0x10000, ALPHA = 0x40000, PREMULTIPLIED = 0x80000; // flags of a
 const RGB555 = 5, RGB565 = 6, ARGB1555 = 7;                        // and its first byte counts the formats
 
 function pixels(reader: Reader, width: number, height: number, stride: number, format: number): Raster {
-  const depth = (format >> 8) & 255, kind = format & 255;
+  const depth = (format >> 8) & 255;
   const palette = format & INDEXED ? reader.skip(4).list(reader.u32(), 4, color) : [];
-  const raster = createRaster(width, height, reader.left), { data } = raster;
-  const bits = reader.bytes(reader.left), mask = (1 << depth) - 1;
-  const five = (value: number) => ((value & 31) * 255) / 31;
+  const raster = createRaster(width, height, reader.left), { data } = raster, bits = reader.bytes(reader.left);
+  const put = format & INDEXED ? indexed(data, bits, depth, palette) : depth === 16 ? packed(data, bits, format & 255) : depth > 32 ? deep(data, bits, format) : plain(data, bits, format);
   for (let y = 0, to = 0; y < height; y++) {
     const row = stride < 0 ? (height - 1 - y) * -stride : y * stride;
-    for (let x = 0; x < width; x++, to += 4) {
-      const at = row + ((x * depth) >> 3), low = bits[at] ?? 0;
-      if (format & INDEXED) {
-        const [red = 0, green = 0, blue = 0, alpha = 0] = palette[(low >> (8 - depth - ((x * depth) & 7))) & mask] ?? [];
-        data[to] = red; data[to + 1] = green; data[to + 2] = blue; data[to + 3] = alpha * 255;
-      } else if (depth === 16) {
-        const value = low | (bits[at + 1]! << 8);
-        if (kind === RGB565) { data[to] = five(value >> 11); data[to + 1] = (((value >> 5) & 63) * 255) / 63; data[to + 2] = five(value); }
-        else if (kind === RGB555 || kind === ARGB1555) { data[to] = five(value >> 10); data[to + 1] = five(value >> 5); data[to + 2] = five(value); }
-        else data[to] = data[to + 1] = data[to + 2] = value >> 8;
-        data[to + 3] = kind === ARGB1555 && !(value & 0x8000) ? 0 : 255;
-      } else {
-        // Deeper ones have 16 bits for each value, of which 13 count up to white, without gamma.
-        const wide = depth > 32, step = wide ? 2 : 1;
-        const value = (i: number) => (wide ? linear((bits[at + i * 2]! | (bits[at + i * 2 + 1]! << 8)) / 8192) : bits[at + i * step] ?? 0);
-        data[to] = value(2); data[to + 1] = value(1); data[to + 2] = value(0);
-        data[to + 3] = format & ALPHA ? (wide ? ((bits[at + 6]! | (bits[at + 7]! << 8)) / 8192) * 255 : bits[at + 3]!) : 255;
-      }
-    }
+    for (let x = 0; x < width; x++, to += 4) put(to, row + ((x * depth) >> 3), x);
   }
   if (format & PREMULTIPLIED) unmultiply(data);
   return raster;
 }
+
+// Each of these makes what puts one pixel to its place. What lies beyond the end of the file is 0.
+type Put = (to: number, at: number, x: number) => void;
+
+function indexed(data: Uint8Array, bits: Uint8Array, depth: number, palette: readonly Rgba[]): Put {
+  const mask = (1 << depth) - 1, colors = palette.map(([red, green, blue, alpha]) => [red, green, blue, alpha * 255]);
+  return (to, at, x) => {
+    const found = colors[((bits[at] ?? 0) >> (8 - depth - ((x * depth) & 7))) & mask];
+    if (found) data.set(found, to);
+  };
+}
+
+function packed(data: Uint8Array, bits: Uint8Array, kind: number): Put {
+  const five = (value: number): number => ((value & 31) * 255) / 31;
+  return (to, at) => {
+    const value = (bits[at] ?? 0) | (bits[at + 1]! << 8);
+    if (kind === RGB565) { data[to] = five(value >> 11); data[to + 1] = (((value >> 5) & 63) * 255) / 63; data[to + 2] = five(value); }
+    else if (kind === RGB555 || kind === ARGB1555) { data[to] = five(value >> 10); data[to + 1] = five(value >> 5); data[to + 2] = five(value); }
+    else data[to] = data[to + 1] = data[to + 2] = value >> 8;
+    data[to + 3] = kind === ARGB1555 && !(value & 0x8000) ? 0 : 255;
+  };
+}
+
+// 16 bits for each value, of which 13 count up to white, without gamma.
+function deep(data: Uint8Array, bits: Uint8Array, format: number): Put {
+  const value = (at: number): number => (bits[at]! | (bits[at + 1]! << 8)) / 8192;
+  return (to, at) => {
+    data[to] = linear(value(at + 4)); data[to + 1] = linear(value(at + 2)); data[to + 2] = linear(value(at));
+    data[to + 3] = format & ALPHA ? value(at + 6) * 255 : 255;
+  };
+}
+
+const plain = (data: Uint8Array, bits: Uint8Array, format: number): Put => (to, at) => {
+  data[to] = bits[at + 2]!; data[to + 1] = bits[at + 1]!; data[to + 2] = bits[at]!;
+  data[to + 3] = format & ALPHA ? bits[at + 3]! : 255;
+};
 
 const linear = (value: number): number => 255 * Math.min(1, Math.max(0, value)) ** (1 / 2.2);
 

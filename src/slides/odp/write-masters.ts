@@ -24,6 +24,7 @@ export interface MasterPage {
   readonly name: string;
   readonly styles: PageStyles;
   readonly edges: ReadonlyMap<Edge, Shape>; // what slides on it can show by saying so
+  readonly sheet: Sheet;                   // that they are on
 }
 
 export const fillOfBackground = (background: Background | undefined, theme: Theme): LookOf['fill'] => {
@@ -34,7 +35,7 @@ export const fillOfBackground = (background: Background | undefined, theme: Them
 };
 
 // The style of a page with this background. Nothing at all behind it is white.
-export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly XmlElement[], book: StyleBook, { out }: Shared): string | undefined {
+export function pageStyle(fill: LookOf['fill'], more: Readonly<Record<string, string | undefined>>, children: readonly (XmlElement | undefined)[], book: StyleBook, { out }: Shared): string | undefined {
   const { graphic } = writeGraphicStyle(fill ? { fill: fill.type === 'none' ? { type: 'solid', color: { rgb: 'FFFFFF' } } : fill } : {}, out);
   const properties = xml('style:drawing-page-properties', { ...(graphic && { 'draw:background-size': 'border', ...graphic.attributes }), ...more }, graphic?.children, children);
   return Object.keys(properties.attributes).length ? book.style('drawing-page', [properties]) : undefined;
@@ -80,10 +81,14 @@ export class MasterWriter {
   }
 
   // What a slide stands on.
-  of(layout: string): { readonly page: MasterPage; readonly arrangement: string | undefined } | undefined {
-    return this.#byLayout.get(layout) ?? (this.#first && { page: this.#first, arrangement: undefined });
+  of(layout: string): { readonly page: MasterPage; readonly arrangement: string | undefined } {
+    return this.#byLayout.get(layout) ?? { page: this.#first!, arrangement: undefined };
   }
-  #first: MasterPage | undefined;
+  #first: MasterPage | undefined;         // there is always one
+
+  get styles(): PageStyles {
+    return this.#first!.styles;
+  }
 
   #arrangement(element: XmlElement): string {
     const key = signature(element), known = this.#arrangements.get(key), wanted = element.attributes['style:name'] ?? 'AL1T0';
@@ -112,7 +117,7 @@ export class MasterWriter {
     const drawings = [...(under.length && master ? write(under, master, sheetOfMaster(presentation, layout!.master)) : []), ...write(own.shapes, own.base, sheet)];
     this.pages.push(xml('style:master-page', { 'style:name': name, 'style:display-name': display === name ? undefined : display, 'style:page-layout-name': sizes.slides, 'draw:style-name': pageStyle(background, {}, [], book, shared) },
       !(fromOdf && equal(theme.colors, OFFICE_THEME.colors)) && writeTheme(theme, out.rgb.bind(out)), drawings, this.#notes(styles)));
-    const page: MasterPage = { name, styles, edges: edgesOf(own.shapes) };
+    const page: MasterPage = { name, styles, edges: edgesOf(own.shapes), sheet };
     this.#first ??= page;
     return page;
   }

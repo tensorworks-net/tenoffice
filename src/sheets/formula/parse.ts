@@ -232,7 +232,8 @@ function split(text: string): { readonly name: string; readonly prefix?: string;
 
 function nameNode(text: string): Node {
   const { name, prefix, sheet } = split(text);
-  if (sheet) return { type: 'name', name: name.startsWith("'") ? name.slice(1, -1).replaceAll("''", "'") : name, sheet };
+  if (sheet && name.startsWith("'")) return { type: 'name', name: name.slice(1, -1).replaceAll("''", "'"), sheet, quoted: true };
+  if (sheet) return { type: 'name', name, sheet };
   return { type: 'name', name, ...(prefix && { prefix }) };
 }
 

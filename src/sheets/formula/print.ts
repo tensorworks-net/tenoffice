@@ -15,7 +15,7 @@ function bare(node: Node): string {
     case 'array': return `{${node.rows.map((row) => row.map(constantText).join(',')).join(';')}}`;
     case 'area': return areaName(node);
     case 'table': return node.text ?? tableText(node);
-    case 'name': return (node.sheet ? prefixName(node.sheet) : '') + (node.prefix ?? '') + node.name;
+    case 'name': return node.sheet ? prefixName(node.sheet) + (node.quoted ? `'${node.name.replaceAll("'", "''")}'` : node.name) : (node.prefix ?? '') + node.name;
     case 'unary': return node.operator + print(node.operand);
     case 'postfix': return print(node.operand) + node.operator;
     case 'binary': return printChain(node, print, (operator) => operator);

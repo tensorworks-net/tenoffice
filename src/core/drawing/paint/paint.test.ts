@@ -2,9 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { resolveColor } from '../../color.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { pathBounds } from '../../paint/bounds.ts';
-import { IDENTITY, multiply, solid, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
+import { IDENTITY, multiply, solid, transformPoint, translation, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { setEquations } from '../../math/in-text.ts';
-import { embedded, paragraph, richText, run } from '../../text/text.ts';
+import { embedded, paragraph, plainText, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
@@ -18,7 +18,7 @@ import { lineItems } from './outline.ts';
 import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 import { cellText, layoutTable } from './table.ts';
 import { builtInTableStyle, builtInTableStyles, DEFAULT_TABLE_STYLE } from './table-styles.ts';
-import { grownFrame, shrinkToFit, textLayout } from './text.ts';
+import { grownFrame, layoutText, setDown, shrinkToFit, textLayout } from './text.ts';
 
 const environment: DrawingEnvironment = {
   fonts: fixedFonts(), theme: OFFICE_THEME, colors: { theme: OFFICE_THEME.colors }, presets: await loadPresets(),
@@ -112,6 +112,23 @@ test('a gradient in a part of the shape is repeated, there and back if it says s
 const table = (props: Partial<DrawingTable> = {}, texts = [['a', 'b'], ['c', 'd'], ['e', 'f']]): TableFrame => ({
   type: 'table', id: '2', frame: { x: 0, y: 0, width: 100, height: 60 },
   table: { columns: [{ id: 'a', width: 60 }, { id: 'b', width: 40 }], rows: texts.map((row, i) => ({ id: String(i), height: 20, cells: row.map((text) => ({ text: richText(text) })) })), ...props },
+});
+
+test('when one cell changes, only its text is laid out again', () => {
+  const asked: string[] = [], own: DrawingEnvironment = { ...environment, paragraphs: (text, owner) => { asked.push(plainText(text)); return environment.paragraphs!(text, owner); } };
+  const before = table(), rows = before.table.rows.map((row, i) => (i === 1 ? { ...row, cells: [row.cells[0]!, { text: richText('new') }] } : row));
+  layoutTable(before, own);
+  expect(asked).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  layoutTable({ ...before, table: { ...before.table, rows } }, own);
+  expect(asked.slice(6)).toEqual(['new']);
+});
+
+test('the text of a cell stands where it would in a shape of that height', () => {
+  for (const anchor of ['top', 'center', 'bottom', 'justify'] as const) for (const height of [8, 60]) {
+    const body: TextBody = { anchor, insetLeft: 5, insetTop: 4, insetBottom: 1 }, room = { width: 60, height, matrix: translation(7, 9) }, owner = { drawing: table(), defaults: {} }, text = richText('one two three four');
+    const natural = layoutText(text, body, { width: 60, matrix: IDENTITY }, owner, environment)!, whole = layoutText(text, body, room, owner, environment);
+    expect(setDown(natural, body, room) ?? 'more changes').toEqual(anchor === 'justify' ? 'more changes' : whole);
+  }
 });
 
 test('rows grow with their text', () => {

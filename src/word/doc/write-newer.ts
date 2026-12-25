@@ -47,9 +47,9 @@ export function withStyleColor({ style, text }: Shape, document: WordDocument): 
 const PART = { part: '/drs/e2oDoc.xml', type: 'application/vnd.ms-office.DrsE2oDoc+xml', relationship: 'graphicFrameDoc', uri: 'http://schemas.microsoft.com/office/2006/relationships/graphicFrameDoc' };
 
 // Undefined where the shape says all there is, and with WordArt, whose text only it says. `textOf` gives the number of the
-// text in a shape, for that is not repeated.
-export function besideShape(drawing: Drawing, media: Readonly<Record<string, Media>>, textOf: (shape: Shape) => number | undefined): Uint8Array | undefined {
-  if (hasOwnText(drawing, textOf) || drawing.type === 'object' || (drawing.type === 'picture' && !drawing.effects && !drawing.scene3d && !drawing.style && !drawing.image.changes?.length)) return undefined;
+// text in a shape, for that is not repeated. `hasLine`: a picture has the line around it that it should have.
+export function besideShape(drawing: Drawing, media: Readonly<Record<string, Media>>, textOf: (shape: Shape) => number | undefined, hasLine = true): Uint8Array | undefined {
+  if (hasOwnText(drawing, textOf) || drawing.type === 'object' || (drawing.type === 'picture' && hasLine && !drawing.effects && !drawing.scene3d && !drawing.style && !drawing.image.changes?.length)) return undefined;
   return writePart(PART, media, (context) => {
     const { graphic } = writeGraphic(numbered(drawing, textOf), { ...context, textBox: () => xml('w:txbxContent') });
     return xml('wp:e2oholder', null, xml('wp:effectOffset', { l: 0, t: 0, r: 0, b: 0 }), withoutTexts(graphic));

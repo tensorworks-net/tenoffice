@@ -53,7 +53,9 @@ class References extends Matrix {
   }
 }
 
-export function compile(node: Node, base: { readonly row: number; readonly column: number }, sheet: number | undefined, array: boolean, context: Context): Program {
+// Without a node: of a formula that cannot be read.
+export function compile(node: Node | undefined, base: { readonly row: number; readonly column: number }, sheet: number | undefined, array: boolean, context: Context): Program {
+  if (!node) return { run: constant(NAME), precedents: [], volatile: false, foreign: true, position: false, functions: new Set() };
   const compiler = new Compiler(base, sheet, context);
   let run: Run;
   try {

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import { solid } from '../paint/scene.ts';
 import { layoutParagraph, type LayoutInline, type TextStyle } from '../text/layout.ts';
-import { equationCaret, equationPlaceAt, equationSelection, setEquations } from './in-text.ts';
+import { equationCaret, equationMove, equationPlaceAt, equationSelection, setEquations } from './in-text.ts';
 
 const fonts = fixedFonts(), style = { size: 10, font: { latin: 'Test' }, fill: solid([0, 0, 0, 1]) } as unknown as TextStyle;
 const text = (value: string): LayoutInline => ({ text: value, style }) as LayoutInline;
@@ -35,9 +35,9 @@ describe('equations of a paragraph', () => {
 });
 
 describe('the caret in them', () => {
-  const formula = math('a+b+c+d', false), { embed } = formula as unknown as { embed: { type: string } };
+  const formula = math('a+b+c+d', false);
   const laid = (width: number) => layoutParagraph({ inlines: set(text('xx '), formula).inlines, mark: style }, { width, fonts });
-  const at = (offset: number) => ({ embed, place: { row: [0], offset } });
+  const at = (offset: number) => ({ offset: 3, place: { row: [0], offset } });
 
   test('is where the letters are, and a click finds it', () => {
     const paragraph = laid(200), carets = Array.from({ length: 8 }, (_, offset) => equationCaret(paragraph, at(offset))!);
@@ -51,13 +51,18 @@ describe('the caret in them', () => {
     expect(paragraph.lines.length).toBeGreaterThan(1);
     expect(last.y).toBeGreaterThan(first.y + 5);
     expect(equationPlaceAt(paragraph, last.x, last.y + last.height / 2)).toEqual(at(7));
-    const rects = equationSelection(paragraph, embed, { anchor: { row: [0], offset: 0 }, focus: { row: [0], offset: 7 } });
+    const rects = equationSelection(paragraph, 3, { anchor: { row: [0], offset: 0 }, focus: { row: [0], offset: 7 } });
     expect(new Set(rects.map(({ y }) => Math.round(y))).size).toBe(paragraph.lines.length);
   });
   test('knows which of two neighbors it is in', () => {
     const [one, two] = [math('ab'), math('cd')], paragraph = layoutParagraph({ inlines: set(one, two).inlines, mark: style }, { width: 200, fonts });
-    const second = { embed: (two as unknown as { embed: { type: string } }).embed, place: { row: [0], offset: 1 } }, caret = equationCaret(paragraph, second)!;
+    const second = { offset: 1, place: { row: [0], offset: 1 } }, caret = equationCaret(paragraph, second)!;
     expect(caret.x).toBeCloseTo(15, 0);
     expect(equationPlaceAt(paragraph, caret.x, caret.y + 3)).toEqual(second);
+  });
+  test('leads with the arrow keys through one, into its neighbor, and out at the end', () => {
+    const paragraph = layoutParagraph({ inlines: set(math('a'), math('b')).inlines, mark: style }, { width: 200, fonts });
+    const next = (offset: number, at: number) => equationMove(paragraph, { offset, place: { row: [0], offset: at } }, 'right');
+    expect([next(0, 0), next(0, 1), next(1, 1)]).toEqual([{ offset: 0, place: { row: [0], offset: 1 } }, { offset: 1, place: { row: [0], offset: 0 } }, undefined]);
   });
 });

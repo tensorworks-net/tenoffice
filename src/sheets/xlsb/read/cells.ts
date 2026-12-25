@@ -1,6 +1,7 @@
 // The cells of a sheet with its rows and columns. These are most of a file, so they are read from its bytes as they lie
 // there, without a reader for each record, and go straight into the grid.
 import { child, elements, type XmlElement } from '../../../core/package/xml.ts';
+import { isEmpty } from '../../../core/text/text.ts';
 import { internFormat } from '../../format.ts';
 import type { Cell, CellFormat, DataTable, RowInfo } from '../../model.ts';
 import { cellName, rangeName } from '../../refs.ts';
@@ -8,6 +9,7 @@ import { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readFormula, type Links } from '../../biff/formula/read.ts';
 import { cellError, fromRk } from '../../../core/ole/biff/values.ts';
 import type { CellSink } from '../../xlsx/cells.ts';
+import { isYes } from '../../xlsx/fields.ts';
 import { readPhonetics, readText } from '../../xlsx/strings.ts';
 import { readRange, type Book, type Building } from '../fields.ts';
 import { RECORD, type Records } from '../records.ts';
@@ -32,6 +34,7 @@ export class CellReader {
   #run: { readonly at: number; count: number; readonly key: number; readonly xf: number; readonly info: RowInfo } | undefined;
   #row = 0;
   #usualHeight = 0;                        // of rows, in twentieths of a point
+  #hidesRows = false;                      // those that the file does not have: that one is there means that it shows
   #cellMetadata: number | undefined;
   #table: DataTable | undefined;
   #valueMetadata: number | undefined;
@@ -50,8 +53,9 @@ export class CellReader {
     for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
       if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
     }
-    this.#usualHeight = Math.round((Number(child(sheet, 'x:sheetFormatPr')?.attributes['defaultRowHeight'])
-      || USUAL_HEIGHT) * 20);
+    const { defaultRowHeight, zeroHeight } = child(sheet, 'x:sheetFormatPr')?.attributes ?? {};
+    this.#usualHeight = Math.round((Number(defaultRowHeight) || USUAL_HEIGHT) * 20);
+    this.#hidesRows = isYes(zeroHeight);
     while (records.move() && records.type !== RECORD.EndSheetData) {
       try {
         this.#take(records);
@@ -204,10 +208,7 @@ export class CellReader {
 
   #closeRun(): void {
     const run = this.#run;
-    if (run) for (const _ in run.info) {
-      this.#sink.grid.rows(run.at, run.count, run.info);
-      break;
-    }
+    if (run && (this.#hidesRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
     this.#run = undefined;
   }
 }

@@ -6,7 +6,7 @@ import type { Rect, Scene } from '../paint/scene.ts';
 import type { Fragment, LayoutInline, ParagraphLayout, TextStyle } from '../text/layout.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import type { Embed } from '../text/text.ts';
-import { caretAt, placeAt, selectionRects, type MathSelection } from './caret.ts';
+import { caretAt, movePlace, placeAt, selectionRects, type MathDirection, type MathSelection } from './caret.ts';
 import { layoutEquation, type EquationPiece } from './layout.ts';
 import type { Equation, Justify, MathPlace } from './model.ts';
 import { equationIn } from './omml.ts';
@@ -91,57 +91,62 @@ interface Shown {
 }
 const shown = new WeakMap<Scene, Shown>();
 
-// A place in one of the equations of a paragraph.
+// A place in one of the equations of a paragraph, which is at an offset of it as a letter is.
 export interface EquationPlace {
-  readonly embed: Embed;
+  readonly offset: number;
   readonly place: MathPlace;
 }
+
+type Layout = Pick<ParagraphLayout, 'lines'>;
 
 interface Spot extends Shown {
   readonly x: number;                      // from the paragraph's top left to the piece's
   readonly y: number;
   readonly scale: number;                  // text that is shrunk to fit its shape
+  readonly offsets: readonly number[];     // of the members in the paragraph
 }
 
-function spotOf(fragment: Fragment, top: number): Spot | undefined {
-  const { scene, x, y } = fragment, known = scene && shown.get(scene);
-  if (known) return { ...known, x, y: top + y, scale: 1 };
-  const [group] = scene ?? [], inner = group?.type === 'group' ? shown.get(group.items) : undefined;
-  return inner && { ...inner, x, y: top + y, scale: (group as { transform?: readonly number[] }).transform?.[0] ?? 1 };
+function spotsOf({ lines }: Layout): Spot[] {
+  const starts = [...new Set(lines.flatMap(({ fragments }) => fragments.flatMap(({ embed, start }) => (embed?.type === 'math' ? [start] : []))))].sort((a, b) => a - b);
+  return lines.flatMap(({ fragments, top }) => fragments.flatMap(({ scene, x, y, start }): Spot[] => {
+    const [group] = scene ?? [], shrunk = group?.type === 'group' ? shown.get(group.items) : undefined, known = (scene && shown.get(scene)) ?? shrunk;
+    if (!known) return [];
+    const scale = known === shrunk ? (group as { transform?: readonly number[] }).transform?.[0] ?? 1 : 1, first = starts.indexOf(start);
+    return [{ ...known, x, y: top + y, scale, offsets: starts.slice(first, first + known.members.length) }];
+  }));
 }
-const spotsOf = ({ lines }: Pick<ParagraphLayout, 'lines'>): Spot[] => lines.flatMap(({ fragments, top }) => fragments.flatMap((fragment) => spotOf(fragment, top) ?? []));
 
 // Which embed a line of the formula is of, and which line of it that is; and back.
-function memberAt({ members }: Shown, [line = 0, ...rest]: MathPlace['row'], offset: number): EquationPlace {
+function memberAt({ members, offsets }: Spot, { row: [line = 0, ...rest], offset }: MathPlace): EquationPlace {
   let first = 0;
-  for (const embed of members) {
+  for (const [i, embed] of members.entries()) {
     const { length } = equationIn(embed).lines;
-    if (line < first + length) return { embed, place: { row: [line - first, ...rest], offset } };
+    if (line < first + length) return { offset: offsets[i]!, place: { row: [line - first, ...rest], offset } };
     first += length;
   }
-  return { embed: members[0]!, place: { row: [line, ...rest], offset } };
+  return { offset: offsets[0]!, place: { row: [line, ...rest], offset } };
 }
-function placeIn({ members }: Shown, { embed, place: { row: [line = 0, ...rest], offset } }: EquationPlace): MathPlace | undefined {
-  const index = members.indexOf(embed as MathEmbed);
+function placeIn({ members, offsets }: Spot, { offset: at, place: { row: [line = 0, ...rest], offset } }: EquationPlace): MathPlace | undefined {
+  const index = offsets.indexOf(at);
   return index < 0 ? undefined : { row: [members.slice(0, index).reduce((sum, member) => sum + equationIn(member).lines.length, line), ...rest], offset };
 }
 
 // The place at a point of a paragraph, if there is an equation.
-export function equationPlaceAt(layout: Pick<ParagraphLayout, 'lines'>, x: number, y: number): EquationPlace | undefined {
+export function equationPlaceAt(layout: Layout, x: number, y: number): EquationPlace | undefined {
   for (const spot of spotsOf(layout)) {
     const { piece, scale } = spot, left = (x - spot.x) / scale, top = (y - spot.y) / scale;
     const [first, ...others] = piece.rows, from = first && (first.rtl ? first.x - first.width : first.x); // the room beside it is of the line
     const start = Math.min(...others.map((row) => row.x), from ?? 0), end = Math.max(...piece.rows.map((row) => (row.rtl ? row.x : row.x + row.width)));
     if (left < start - 1 || left > end + 1 || top < 0 || top > piece.ascent + piece.descent) continue;
     const place = placeAt(piece, left, top);
-    if (place) return memberAt(spot, place.row, place.offset);
+    if (place) return memberAt(spot, place);
   }
   return undefined;
 }
 
 const placedRect = ({ x, y, scale }: Spot, rect: Rect): Rect => ({ x: x + rect.x * scale, y: y + rect.y * scale, width: rect.width * scale, height: rect.height * scale });
 
-export function equationCaret(layout: Pick<ParagraphLayout, 'lines'>, at: EquationPlace): Rect | undefined {
+export function equationCaret(layout: Layout, at: EquationPlace): Rect | undefined {
   for (const spot of spotsOf(layout).reverse()) { // where a row goes on in another line, at the start of that
     const place = placeIn(spot, at), rect = place && caretAt(spot.piece, place);
     if (rect) return placedRect(spot, rect);
@@ -150,18 +155,19 @@ export function equationCaret(layout: Pick<ParagraphLayout, 'lines'>, at: Equati
 }
 
 // Where an arrow key leads from a place, which may be into the formula next to it. Nothing where the caret leaves them all.
-export function equationMove(layout: Pick<ParagraphLayout, 'lines'>, at: EquationPlace, direction: MathDirection): EquationPlace | undefined {
+export function equationMove(layout: Layout, at: EquationPlace, direction: MathDirection): EquationPlace | undefined {
   const all = spotsOf(layout), own = all.find((spot) => placeIn(spot, at));
   if (!own) return undefined;
   // One that is broken over lines has a piece in each of them.
   const rows = all.filter(({ equation }) => equation === own.equation).flatMap(({ piece, x, y, scale }) => piece.rows.map((row) => ({ ...row, x: row.x + x / scale, y: row.y + y / scale })));
   const next = movePlace(own.equation, { rows }, placeIn(own, at)!, direction);
-  return next && memberAt(own, next.row, next.offset);
+  return next && memberAt(own, next);
 }
 
-export function equationSelection(layout: Pick<ParagraphLayout, 'lines'>, embed: Embed, { anchor, focus }: MathSelection): Rect[] {
+// `offset`: of the equation.
+export function equationSelection(layout: Layout, offset: number, { anchor, focus }: MathSelection): Rect[] {
   return spotsOf(layout).flatMap((spot) => {
-    const [from, to] = [anchor, focus].map((place) => placeIn(spot, { embed, place }));
+    const [from, to] = [anchor, focus].map((place) => placeIn(spot, { offset, place }));
     return from && to ? selectionRects(spot.piece, { anchor: from, focus: to }).map((rect) => placedRect(spot, rect)) : [];
   });
 }

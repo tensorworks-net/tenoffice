@@ -21,7 +21,7 @@ calculating from scratch.
 
 - [x] From it and to it: `of:=SUM([.A1:.B2])`, `[$Sheet1.A1]`, `~` and `!`, inline arrays, functions with other names, `oooc:`, `msoxl:`, workbooks by address
 - [x] Table references, which it does not have, are written as the places they are now
-- [-] `AND` and `OR` written between two values, as old StarOffice files have them: `#NAME?`
+- [-] `AND` and `OR` written between two values, as old StarOffice files have them: cannot be read, so the result in the file stays
 
 ## Values (`values.ts`, `coerce.ts`, `input.ts`)
 
@@ -41,7 +41,7 @@ calculating from scratch.
 - [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
 - [x] Recursion with LAMBDA; too deep gives `#NUM!`
 - [x] Other workbooks: the values that the file has of them
-- [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of) keeps the result in the file,
+- [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of, formulas that cannot be read) keeps the result in the file,
   also if everything is calculated, until something it uses changes
 - [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` when they do have to be calculated
 

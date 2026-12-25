@@ -14,5 +14,5 @@ export type {
 } from './model.ts';
 export { DEFAULT_SETTINGS, readMathSettings, type MathSettings } from './settings.ts';
 export { layoutEquation, type EquationLayout, type EquationOptions, type EquationPiece } from './layout.ts';
-export { equationCaret, equationPlaceAt, equationSelection, setEquations, type EquationPlace } from './in-text.ts';
+export { equationCaret, equationMove, equationPlaceAt, equationSelection, setEquations, type EquationPlace } from './in-text.ts';
 export { caretAt, movePlace, nextPlace, placeAt, selectionRects, type MathDirection, type MathSelection } from './caret.ts';

@@ -49,6 +49,11 @@ test('values of every kind, and how rows and columns are', async () => {
 });
 
 // One of the sheet hides that of the workbook.
+test('in a sheet that hides its rows, those that the file has show', async () => {
+  const { sheets: [sheet] } = await again(book((grid) => grid.rows(1, 2, {}), { defaults: { rowHeight: 15, zeroHeight: true } }));
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);
+});
+
 const MINE = [{ name: 'mine', formula: 'One!$A$2' }, { name: 'mine', formula: 'One!$A$3', sheet: '1' }];
 test('formulas', async () => {
   const formulas = [

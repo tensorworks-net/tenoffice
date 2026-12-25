@@ -305,3 +305,10 @@ test('functions that read on from a range that is too small', async () => {
   expect(await bench.set({ C2: 5 })).toEqual(['B2', 'C2', 'E1', 'E2', 'E3']);
   expect(bench.range('E1', 'E3')).toEqual([[80], [40], [50]]);
 });
+
+test('a formula that cannot be read keeps the result in the file', async () => {
+  const bench = await Bench.of({ Sheet1: { A1: 1, B1: { formula: '(A1=1)AND(A2=0)', value: true }, C1: { formula: 'IF(B1,A1,0)', value: 5 } } }, { calculation: { fullOnLoad: true } });
+  expect(bench.range('B1', 'C1')).toEqual([[true, 1]]);
+  await bench.set({ B1: '=(A1=1)AND(A2=1)' });
+  expect(bench.range('B1', 'C1')).toEqual([['#NAME?', '#NAME?']]);
+});

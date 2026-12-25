@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { data, series } from '../testing.ts';
-import { branchesOf, squares, type Branch } from './hierarchy.ts';
+import { squares, type Branch } from './hierarchy.ts';
 import { plotViews } from './data.ts';
 
 test('rectangles as large as the numbers say, as near to squares as can be', () => {

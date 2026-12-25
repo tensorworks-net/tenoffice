@@ -1,7 +1,7 @@
 // The cells of a sheet (x:sheetData), which are most of a large file: read as the text goes by, into a grid, and written as
 // text. Everything else in the sheet comes back as elements.
 import { child, elements, escapeAttribute, escapeText, scanXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
-import { isRichText, plainText, type RichText } from '../../core/text/text.ts';
+import { isEmpty, isRichText, plainText, type RichText } from '../../core/text/text.ts';
 import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
 import { copier } from '../formula/rewrite.ts';
@@ -99,6 +99,7 @@ class CellReader {
   #source = '';
   #value: string | undefined;
   #inside: 'value' | 'formula' | undefined;
+  #hidesRows = false;                      // those that the file does not have: that one is there means that it shows
   readonly #shared = new Map<string, { readonly row: number; readonly column: number; readonly copy: (rows: number, columns: number) => string }>();
   readonly #waiting: { readonly row: number; readonly column: number; readonly group: string; readonly cell: Cell }[] = [];
 
@@ -108,6 +109,7 @@ class CellReader {
 
   // `sheet` has what stands before the cells.
   begin(sheet: XmlElement): void {
+    this.#hidesRows = isYes(child(sheet, 'x:sheetFormatPr')?.attributes['zeroHeight']);
     for (const { attributes: { min, max, style = '0' } } of elements(child(sheet, 'x:cols'), 'x:col')) {
       if (this.#sink.formats[Number(style)]) this.#formattedColumns.push([Number(min) - 1, Number(max) - 1]);
     }
@@ -147,7 +149,7 @@ class CellReader {
     let key = '';
     for (const name in attributes) if (!ROW_HINTS.has(name)) key += `${name}=${attributes[name]} `;
     if (this.#run && (this.#run.key !== key || this.#run.at + this.#run.count !== this.#row)) this.#closeRun();
-    if (key && !this.#run) {
+    if ((key || this.#hidesRows) && !this.#run) {
       const format = isYes(attributes['customFormat']) ? this.#sink.formats[Number(attributes['s'] ?? 0)] ?? PLAIN : undefined;
       this.#run = { at: this.#row, count: 0, key, info: { ...readFields({ name: '', attributes, children: [] }, ROW), ...(format && (format !== PLAIN || this.#formattedColumns.length > 0) && { format }) } };
     }
@@ -157,10 +159,7 @@ class CellReader {
 
   #closeRun(): void {
     const run = this.#run;
-    if (run) for (const _ in run.info) {
-      this.#sink.grid.rows(run.at, run.count, run.info);
-      break;
-    }
+    if (run && (this.#hidesRows || !isEmpty(run.info))) this.#sink.grid.rows(run.at, run.count, run.info);
     this.#run = undefined;
   }
 

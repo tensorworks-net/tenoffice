@@ -1,14 +1,15 @@
 // Tables on slides: which style applies where, how high the rows get, and the cells, borders and texts as items.
 import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableStyle, Fill, Frame, Line, TableFrame, TablePart } from '../model.ts';
+import { equal } from '../../equal.ts';
 import { rectPath, translation, type Effect, type Item, type Rect, type Scene } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { innerEffects, outerEffects } from './effects.ts';
-import type { DrawingEnvironment, PaintEnvironment } from './environment.ts';
+import type { DrawingEnvironment, PaintEnvironment, TextOwner } from './environment.ts';
 import { fillItem } from './fill.ts';
 import { fontOf, forReference, resolveLook, themeFill, type Styled } from './look.ts';
 import { lineItems } from './outline.ts';
 import { builtInTableStyle } from './table-styles.ts';
-import { layoutText, paintText, type TextLayout } from './text.ts';
+import { layoutText, paintText, setDown, type TextLayout } from './text.ts';
 
 export interface TableLayout {
   readonly columns: readonly number[];     // where they begin, and where the last ends, from the left of the table
@@ -38,15 +39,12 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
     const width = across[lastColumn]! - across[column]!, left = table.rtl ? total - across[lastColumn]! : across[column]!;
     return [{ row, column, cell, lastRow, left, width, defaults: cellText(table, row, column, environment) }];
   }));
-  type Place = (typeof places)[number];
-  const layText = ({ row, column, cell, defaults, width }: Place, height?: number, matrix = translation(0, 0)): TextLayout | undefined =>
-    layoutText(cell.text, cell.body ?? {}, { width, ...(height !== undefined && { height }), matrix }, { drawing: frame, cell: { row, column }, defaults }, environment);
+  const texts = places.map(({ row, column, cell, defaults, width }) => textOf(cell, { drawing: frame, cell: { row, column }, defaults }, width, environment));
 
   // Rows are at least as high as they say. What a cell over several rows needs beyond them, the last one gets.
-  const needs = places.map((place) => {
-    const { body = {} } = place.cell;
+  const needs = places.map(({ cell: { body = {} } }, i) => {
     if (body.direction && body.direction !== 'horizontal') return 0;
-    return (layText(place)?.block.height ?? 0) + (body.insetTop ?? 3.6) + (body.insetBottom ?? 3.6);
+    return (texts[i]?.block.height ?? 0) + (body.insetTop ?? 3.6) + (body.insetBottom ?? 3.6);
   });
   for (const single of [true, false]) {
     for (const [i, { row, lastRow }] of places.entries()) {
@@ -58,12 +56,23 @@ export function layoutTable(frame: TableFrame, environment: DrawingEnvironment):
   const down = edges(heights);
   return {
     columns: across, rows: down,
-    cells: places.map((place) => {
-      const { row, column, lastRow, left, width } = place, y = down[row]!, height = down[lastRow]! - y, text = layText(place, height, translation(left, y));
+    cells: places.map(({ row, column, cell: { text: content, body = {} }, lastRow, left, width, defaults }, i) => {
+      const y = down[row]!, height = down[lastRow]! - y, room = { width, height, matrix: translation(left, y) }, natural = texts[i];
+      const text = natural && (setDown(natural, body, room) ?? layoutText(content, body, room, { drawing: frame, cell: { row, column }, defaults }, environment));
       return { row, column, box: { x: left, y, width, height }, ...(text && { text }) };
     }),
   };
 }
+
+// The text of a cell in a box without a height. It is remembered: who writes in one cell waits for that one only.
+function textOf(cell: DrawingTableCell, owner: Omit<TextOwner, 'box'>, width: number, environment: DrawingEnvironment): TextLayout | undefined {
+  const { paragraphs, fonts, colors } = environment, keys = [paragraphs, fonts, colors, owner.drawing.placeholder, owner.cell, owner.defaults, width] as const, known = laid.get(cell);
+  if (known && keys.every((key, i) => (i < 4 ? key === known.keys[i] : equal(key, known.keys[i])))) return known.text;
+  const text = layoutText(cell.text, cell.body ?? {}, { width, matrix: translation(0, 0) }, owner, environment);
+  laid.set(cell, { keys, text });
+  return text;
+}
+const laid = new WeakMap<DrawingTableCell, { readonly keys: readonly unknown[]; readonly text: TextLayout | undefined }>();
 
 // ---- styles ----
 

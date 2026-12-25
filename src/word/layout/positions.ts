@@ -5,8 +5,8 @@
 // after the character before it, 1 before the character after it.
 import { get, samePath, type Path, type TextPosition } from '../../core/document/op.ts';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
-import { invertMatrix, transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
-import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line } from '../../core/text/layout.ts';
+import { invertMatrix, multiply, transformPoint, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { caretAt, endOf, lineAt, offsetAt, selectionRects as rectsOf, type Line, type ParagraphLayout } from '../../core/text/layout.ts';
 import { blockStarts, locate } from '../../core/text/text.ts';
 import type { Note } from '../model.ts';
 import { areasOf, cellsOf, rootsOf, tablesOf, type TextArea } from './areas.ts';
@@ -82,6 +82,21 @@ function positionIn(layout: WordLayout, area: TextArea, x: number, y: number): P
   const down = Math.min(Math.max(y - paragraph.y - paragraph.textTop + first.top, first.top), last.top + last.height - 0.01);
   const { offset, side } = offsetAt(paragraph.layout, x - paragraph.x, down, layout.context.fonts);
   return { path, offset: blockStarts(fragment.text)[fragment.from.block + i!]! + offset, side };
+}
+
+// The paragraph a position is in, as it is laid out, and the matrix from there to the page. core/math finds places within
+// equations in it, as others may in objects of their own.
+export interface PlacedParagraph {
+  readonly page: number;
+  readonly start: number;                  // its offset in the text
+  readonly layout: ParagraphLayout;
+  readonly matrix: Matrix;
+}
+export function placedParagraph(layout: WordLayout, position: TextPosition, side: -1 | 1 = 1, page?: number): PlacedParagraph | undefined {
+  const found = find(layout, position, side, page);
+  if (!found) return undefined;
+  const { area, paragraph, start } = found;
+  return { page: found.page.index, start, layout: paragraph.layout, matrix: multiply(area.matrix, translation(paragraph.x, topOf(paragraph))) };
 }
 
 // ---- from positions to places ----

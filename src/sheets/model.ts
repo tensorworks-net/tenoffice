@@ -158,6 +158,7 @@ export interface Sheet {
   readonly state?: 'visible' | 'hidden' | 'veryHidden';
   readonly tabColor?: Color;
   readonly grid: Grid;
+  // `zeroHeight`: rows are hidden, but for those that the grid says something of, be it only `{}`
   readonly defaults?: { readonly rowHeight?: number; readonly columnWidth?: number; readonly baseColumnWidth?: number; readonly zeroHeight?: boolean };
   readonly view?: SheetView;
   readonly otherViews?: string;

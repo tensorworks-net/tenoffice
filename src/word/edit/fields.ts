@@ -5,9 +5,9 @@ import {
   caret, edited, insertion, isCaret, mapSelection, markersIn, piecesIn, rangeOf, Splices, textOf, textsIn, type Insertion, type Pair, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { embedded, paragraph, run, type Block, type Inline, type RichText } from '../../core/text/text.ts';
+import { embedded, run, type Inline, type RichText } from '../../core/text/text.ts';
 import { updateFields, type UpdateOptions } from '../fields/index.ts';
-import type { ControlEnd, ControlStart, FieldEnd, FieldStart, WordDocument } from '../model.ts';
+import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
 import { rangesOf } from './cells.ts';
 import { builtInStyle } from './context.ts';
 import { addBookmark, isBookmarkName } from './marks.ts';
@@ -119,30 +119,6 @@ export function insertCaption(document: WordDocument, selection: TextSelection, 
     () => ({ ops: [...style.ops, ...edited(path, [{ at: offset, insert: [...insert, { insert: '\n', paragraph: { style: style.id } }] }])], selection: caret(path, offset + length) }),
     // The numbers of those after it change too.
     (document, selection) => refreshFields(document, selection, { which: ({ field }) => /^\s*SEQ\b/i.test(field.instruction) }, 'document'));
-}
-
-export interface ContentsOptions {
-  readonly title?: string;                 // above it. '': none
-  readonly instruction?: string;
-  readonly facts?: UpdateOptions;          // with `paginate`, or it cannot be made yet
-}
-
-// A table of contents at the selection, in a content control as Word has it.
-export function insertContents(document: WordDocument, selection: TextSelection, { title = 'Contents', instruction = 'TOC \\o "1-3" \\h \\z \\u', facts = {} }: ContentsOptions = {}): TextEdit {
-  const heading = title ? builtInStyle(document, 'TOCHeading') : undefined, start: FieldStart = { type: 'fieldStart', instruction, dirty: true };
-  const control: ControlStart = { type: 'controlStart', block: true, kind: 'gallery' }, end: ControlEnd = { type: 'controlEnd', block: true };
-  const blocks = [
-    control as Block, ...(heading ? [paragraph(title, { style: heading.id })] : []), paragraph([embedded(start), run('Update this field to see the contents.')]), paragraph([embedded({ type: 'fieldEnd' } satisfies FieldEnd)]), end as Block,
-  ];
-  return chain(document, selection,
-    (document, selection) => {
-      const { ops, selection: after } = insertFragment(document, selection, { blocks });
-      return { ops: [...heading?.ops ?? [], ...ops], selection: after };
-    },
-    (document, selection) => {
-      const { ops } = updateFields(document, { ...facts, which: ({ field, within }) => field === start || within?.field === start });
-      return { ops, selection: mapSelection(selection, ops) };
-    });
 }
 
 // ---- what they are ----

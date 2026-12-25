@@ -138,6 +138,11 @@ test('more than three rules for the same cells', async () => {
   expect((await sheetAgain(...parts)).conditions).toEqual(conditions);
 });
 
+test('in a sheet that hides its rows, those that the file has show', async () => {
+  const { sheets: [sheet] } = await again(book((grid) => grid.rows(1, 2, {}), { defaults: { rowHeight: 15, zeroHeight: true } }));
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}]]);
+});
+
 test('cells beyond what fits are left out', async () => {
   const {
     grid,

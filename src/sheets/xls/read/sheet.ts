@@ -53,7 +53,7 @@ export function readSheet(
   const links = linkReader.links(index);
   if (kind === CHART) sheet.type = 'chartsheet';
   if (kind === MACRO_SHEET) sheet.type = 'macro';
-  const cells = new CellReader(context, { grid, links, styles, strings, formats, phonetics, where: name });
+  const cells = new CellReader(context, { grid, links, styles, strings, formats, phonetics, where: name, hidesRows: () => sheet.defaults?.zeroHeight === true });
   const parts = [
     viewHandlers(sheet, context), pageHandlers(sheet, context), conditionHandlers(sheet, context, links, linkReader),
     filterHandlers(sheet, context, links, linkReader, differentials, () => shared.filterRange(index)),

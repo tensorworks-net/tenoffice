@@ -2,6 +2,8 @@
 // and one for the headers, with their places beside them ([MS-DOC] 2.9.190 PICF, 2.9.253 Spa, 2.9.104 FTXBXS).
 import { paintChart } from '../../core/chart/paint/paint.ts';
 import type { ColorContext } from '../../core/color.ts';
+import { equal } from '../../core/equal.ts';
+import { Reader } from '../../core/image/reader.ts';
 import type { Media } from '../../core/document/document.ts';
 import { isCfb, readCfb, writeCfb, type CfbSource } from '../../core/package/cfb.ts';
 import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
@@ -14,13 +16,14 @@ import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { Bytes } from './bytes.ts';
-import { ACROSS, AT_X, AT_Y, DOWN, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
+import { ACROSS, AT_X, AT_Y, DOWN, lineOf, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
 import type { Story } from './fib.ts';
 import { writePlc } from './plc.ts';
+import { readBorder80, writeBorder80 } from './values.ts';
 import { asOlder, besideShape, withStyleColor } from './write-newer.ts';
 import type { DrawingsWriter, Place, TextWriter } from './write-text.ts';
 
-const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff, AT_CHARACTER = 3;
+const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff, AT_CHARACTER = 3, THIN = 0.75;
 
 interface Placed {
   readonly at: number;
@@ -76,8 +79,10 @@ export class DrawingWriter implements DrawingsWriter {
   inline({ drawing }: InlineDrawing): number | undefined {
     const picture = asPicture(drawing);
     if (picture.type !== 'picture' || !picture.image.media || !picture.frame) return undefined;
-    const beside = besideShape(drawing, this.#document.media, () => undefined);
-    return this.#picture(picture, picture.frame, beside && { metroBlob: beside });
+    const { line } = picture, border = line?.fill?.type === 'solid' ? writeBorder80({ style: (line.dash ?? 'solid') === 'solid' ? 'single' : 'dashed', width: line.width ?? THIN, color: line.fill.color }, this.writer!.context) : undefined;
+    const isExact = !line || line.fill?.type === 'none' || (border !== undefined && equal(line, lineOf(readBorder80(new Reader(Uint8Array.from(border))))));
+    const beside = besideShape(drawing, this.#document.media, () => undefined, isExact);
+    return this.#picture(picture, picture.frame, { ...(beside && { metroBlob: beside }), ...(border && { fLine: false }) }, border);
   }
 
   // What keeps the room for a shape that floats where it stands in the line: a picture without anything in it.
@@ -85,13 +90,13 @@ export class DrawingWriter implements DrawingsWriter {
     return frame && this.#picture({ type: 'picture', id, frame, image: { type: 'image' } }, frame, { cropFromTop: -1, cropFromBottom: 1, fPseudoInline: true });
   }
 
-  #picture(picture: Drawing, frame: Frame, props: ArtProps | undefined): number {
+  #picture(picture: Drawing, frame: Frame, props: ArtProps, border: readonly number[] = [0, 0, 0, 0]): number {
     const host: ArtWriteHost = {
       pictures: this.#store(), numbers: new ArtNumbers(), colors: this.#colors, theme: this.#document.theme, props: () => props, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))],
     };
     const shape = writeSingle(picture, host, 1025 + this.#inline++), to = this.writer!.data, at = to.length;
     const size = [frame.width, frame.height].map((length) => Math.min(LARGEST, Math.round(length * TWIPS))) as [number, number];
-    to.u32(HEADER + shape.length).u16(HEADER, DRAWN, 0, 0, 0).zeros(14).u16(...size, WHOLE, WHOLE).zeros(HEADER - 36).bytes(shape).align(4);
+    to.u32(HEADER + shape.length).u16(HEADER, DRAWN, 0, 0, 0).zeros(14).u16(...size, WHOLE, WHOLE).zeros(10).u8(...border, ...border, ...border, ...border).zeros(6).bytes(shape).align(4);
     return at;
   }
 

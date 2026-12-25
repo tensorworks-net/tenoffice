@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Calculation } from '../src/sheets/formula/calculation.ts';
 import { isForeignFunction } from '../src/sheets/formula/functions/index.ts';
+import { tryParse } from '../src/sheets/formula/parse.ts';
 import { tokenize } from '../src/sheets/formula/tokens.ts';
 import { isRichText, plainText } from '../src/core/text/text.ts';
 import type { CellValue, Scalar, Workbook } from '../src/sheets/model.ts';
@@ -29,7 +30,7 @@ const VOLATILE = /^(RAND|RANDBETWEEN|RANDARRAY|RAND\.NV|RANDBETWEEN\.NV|NOW|TODA
 
 interface Tally { right: number; wrong: number; readonly examples: string[] }
 const tallies = new Map<string, Tally>(), unknown = new Map<string, number>(), worst: [wrong: number, file: string][] = [];
-const totals = { files: 0, unread: 0, tooLarge: 0, failed: 0, slow: 0, formulas: 0, right: 0, wrong: 0, after: 0, skipped: 0 };
+const totals = { files: 0, unread: 0, tooLarge: 0, failed: 0, slow: 0, formulas: 0, right: 0, wrong: 0, after: 0, skipped: 0, unreadable: 0 };
 const problems: string[] = [];
 
 const plain = (value: CellValue | undefined): Scalar | undefined => (isRichText(value) ? plainText(value) : value);
@@ -103,7 +104,10 @@ function compareAll(file: string, book: Workbook, calculation: Calculation): voi
       const names = [...new Set(tokenize(first?.formula ?? '').filter(({ type }) => type === 'function').map(({ text }) => text.toUpperCase()))];
       const foreign = names.filter((name) => isForeignFunction(name) && !/^(LET|LAMBDA)$/.test(name) && !defined.has(name));
       for (const name of foreign) unknown.set(name, (unknown.get(name) ?? 0) + 1);
-      if (foreign.length || names.some((name) => VOLATILE.test(name)) || /_xll|\[\d+\]!/i.test(first?.formula ?? '') || cell.value === undefined) tainted.add(key);
+      const unreadable = first?.formula !== undefined && tryParse(first.formula) === undefined;
+      if (unreadable && totals.unreadable++ < 8) problems.push(`cannot read ${first.formula!.slice(0, 150)} in ${file}`);
+      // What cannot be calculated has the result of the file, which says nothing.
+      if (calculation.formulaIn(sheet, row, column)?.program?.foreign || foreign.length || names.some((name) => VOLATILE.test(name)) || /_xll|\[\d+\]!/i.test(first?.formula ?? '') || cell.value === undefined) tainted.add(key);
       else {
         formulas.push({ sheet, row, column, names, key });
         if (!same(calculation.value(sheet, row, column), plain(cell.value), names.some((name) => ROUGH.test(name) || (isOld && ONCE_ROUGH.test(name))) ? 6 : 10)) wrong.add(key);

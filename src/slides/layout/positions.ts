@@ -7,7 +7,7 @@ import type { Drawing, Frame, TableFrame } from '../../core/drawing/model.ts';
 import { asGroup } from '../../core/drawing/paint/drawing.ts';
 import { intoText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { transformRect } from '../../core/paint/bounds.ts';
-import { transformPoint, type Matrix, type Rect } from '../../core/paint/scene.ts';
+import { multiply, transformPoint, translation, type Matrix, type Rect } from '../../core/paint/scene.ts';
 import type { TextRange } from '../../core/text/edit/index.ts';
 import * as lines from '../../core/text/layout.ts';
 import type { Sheet } from '../resolve/index.ts';
@@ -43,11 +43,22 @@ function placeAt(sheet: Sheet, path: Path, environment?: SlideEnvironment): Text
   return drawing && { drawing, ...(groups.length && { groups }), ...(part === 'table' && { cell: { row: row as number, column: column as number } }) };
 }
 
-// The text at a path as it is laid out: `block.parts` are the paragraphs, in which core/math/in-text.ts finds places in
-// equations, and `matrix` leads from there to the slide.
+// The text at a path as it is laid out: `block.parts` are the paragraphs, and `matrix` leads from there to the slide.
 export function layoutAt(sheet: Sheet, path: Path, environment: SlideEnvironment): TextLayout | undefined {
   const place = placeAt(sheet, path, environment);
   return place && textAt(place, sheet, environment);
+}
+
+// The paragraph a position is in, as it is laid out, and the matrix from there to the slide. core/math finds places within
+// equations in it.
+export interface PlacedParagraph {
+  readonly start: number;                  // its offset in the text
+  readonly layout: lines.ParagraphLayout;
+  readonly matrix: Matrix;
+}
+export function placedParagraph(sheet: Sheet, { path, offset }: TextPosition, environment: SlideEnvironment): PlacedParagraph | undefined {
+  const text = layoutAt(sheet, path, environment), part = text?.block.parts.findLast(({ start }) => start <= offset);
+  return part && { start: part.start, layout: part.layout, matrix: multiply(text!.matrix, translation(part.x, part.y)) };
 }
 
 // ---- drawings ----

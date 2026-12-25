@@ -252,7 +252,8 @@ function idOf({ host }: ArtShape): number | undefined {
   return text && text.data.length >= 4 ? new Reader(text.data).u32() : undefined;
 }
 
-function lineOf({ width, color }: BorderLine): Line {
+// The line around a picture in the text, which is a border as text has it.
+export function lineOf({ width, color }: BorderLine): Line {
   return { ...(width && { width }), ...(color && { fill: { type: 'solid', color } }) };
 }
 

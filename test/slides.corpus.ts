@@ -115,10 +115,11 @@ for (const { path, format } of documents) {
 // The shapes that effects make enter and nothing else happens to.
 function onlyComing(root: TimeNode): string[] {
   const kinds = new Map<string, Set<string>>();
-  const visit = (node: TimeNode, kind = node.preset?.class): void => {
+  const visit = (node: TimeNode, kind: string | undefined = node.preset?.class): void => {
     const shape = node.target?.shape;
     if (shape !== undefined) kinds.set(shape, (kinds.get(shape) ?? new Set()).add(kind ?? 'none'));
     for (const child of node.children ?? []) visit(child, child.preset?.class ?? kind);
+    for (const follower of node.followers ?? []) visit(follower, 'after'); // hidden by the next click, say
   };
   visit(root);
   return [...kinds].filter(([, found]) => found.size === 1 && found.has('entr')).map(([shape]) => shape);

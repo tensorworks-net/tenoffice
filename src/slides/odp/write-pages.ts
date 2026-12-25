@@ -54,6 +54,7 @@ export interface PageOptions {
   readonly styles: PageStyles;
   readonly ids?: ReadonlyMap<string, string>; // of drawings, 'shape', and of paragraphs in them, 'shape/2', that others refer to
   readonly layer?: string;
+  readonly number?: number;                // of the slide that a page of notes shows
   readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined;
 }
 
@@ -98,7 +99,7 @@ export class PageWriter {
     const className = CLASSES[type] ?? 'outline', shown = isEmpty || className === 'title' || type === 'body' ? className : 'outline';
     return writeDrawing(shape, this.target, {
       family: isPlain ? 'graphic' : 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
-      attributes: { ...at, ...(!isPlain && { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) }) },
+      attributes: { ...at, ...(!isPlain && { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'draw:page-number': type === 'slideImage' ? this.#options.number?.toString() : undefined, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) }) },
     });
   }
 

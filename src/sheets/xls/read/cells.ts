@@ -1,5 +1,6 @@
 // The cells of a sheet, with its rows and columns. These are most of a file, so they are read from its bytes as they
 // lie there, without a reader for each record.
+import { isEmpty } from '../../../core/text/text.ts';
 import { internFormat } from '../../format.ts';
 import type { GridBuilder } from '../../grid.ts';
 import type { Cell, CellFormat, CellValue, ColumnInfo, DataTable, RowInfo } from '../../model.ts';
@@ -21,6 +22,7 @@ export interface CellNeeds {
   readonly formats: readonly (CellFormat | undefined)[];
   readonly phonetics?: ReadonlyMap<number, string>;            // of the strings, as XML
   readonly where: string;
+  hidesRows(): boolean;                                        // those that the file does not have: that one is there means that it shows
 }
 
 const PLAIN = internFormat({});            // of a cell that does not look as its row or column says
@@ -265,7 +267,7 @@ export class CellReader {
 
   #closeRun(): void {
     const run = this.#run;
-    if (run && Object.keys(run.info).length) this.#needs.grid.rows(run.at, run.count, run.info);
+    if (run && (this.#needs.hidesRows() || !isEmpty(run.info))) this.#needs.grid.rows(run.at, run.count, run.info);
     this.#run = undefined;
   }
 

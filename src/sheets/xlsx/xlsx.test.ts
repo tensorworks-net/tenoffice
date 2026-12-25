@@ -70,6 +70,11 @@ test('a place that is none is passed over', async () => {
   expect(cells(sheet!).map(([row, column]) => [row, column])).toEqual([[1, 0], [1, 1]]);
 });
 
+test('in a sheet that hides its rows, those that the file has show', async () => {
+  const { sheets: [sheet] } = await read({ sheet: '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData><row r="2"/><row r="3"><c r="A3"><v>1</v></c></row><row r="5" hidden="1"/></sheetData>' });
+  expect([...sheet!.grid.rows()]).toEqual([[1, 2, {}], [4, 1, { hidden: true }]]);
+});
+
 test('a cell that comes again without anything in it leaves what is there', async () => {
   const { sheets: [sheet] } = await read({ sheet: '<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"/><c r="A1"/><c r="A1"/></row></sheetData>' });
   expect(cells(sheet!)).toEqual([[0, 0, { value: 1 }]]);

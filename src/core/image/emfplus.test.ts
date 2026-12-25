@@ -4,6 +4,7 @@ import { fixedFonts } from '../fonts/fixed-fonts.ts';
 import type { Item, Paint, PathItem, TextItem } from '../paint/scene.ts';
 import { playEmf } from './emf.ts';
 import { encodePng } from './png.ts';
+import type { Raster } from './raster.ts';
 import type { RawPicture } from './recorder.ts';
 import { drawn, emf, emfPlus, f32, flat, little, plusComment, u16, u32, u8, wide, wmf, type Part } from './testing.ts';
 
@@ -110,6 +111,28 @@ test('pictures: a file, pixels, a part, and another metafile', () => {
   const inner = wmf([0x2fa, u16(5, 0, 0), u32(0)], [0x12d, u16(0)], [0x41b, u16(100, 100, 0, 0)]);
   const { scene } = play(object(IMAGE, 1, u32(2, 1, inner.length), inner), [0x1a, 1, u32(0, 2), f32(0, 0, 100, 100), f32(10, 10, 20, 10)]);
   expect(scene).toMatchObject([{ type: 'group', transform: [expect.closeTo(0.2, 2), 0, 0, expect.closeTo(0.1, 2), expect.closeTo(10, 1), expect.closeTo(10, 1)] }]);
+});
+
+test('pixels as they are, in every format', () => {
+  const pixel = (format: number, ...bytes: Part[]) => {
+    const { media } = play(object(IMAGE, 1, u32(1, 1, 1, 8, format, 0), ...bytes, new Uint8Array(8)), [0x1a, 1, u32(0, 2), f32(0, 0, 1, 1), f32(0, 0, 9, 9)]);
+    return Array.from((Object.values(media)[0] as Raster).data);
+  };
+  const palette = little(u32(0, 2), u8(1, 2, 3, 255, 30, 20, 10, 128)); // blue, green, red, alpha
+  expect(pixel(0x30101, palette, u8(0x80))).toEqual([10, 20, 30, 128]);
+  expect(pixel(0x30402, palette, u8(0x10))).toEqual([10, 20, 30, 128]);
+  expect(pixel(0x30803, palette, u8(0))).toEqual([3, 2, 1, 255]);
+  expect(pixel(0x30803, palette, u8(9))).toEqual([0, 0, 0, 0]);         // not in the palette
+  expect(pixel(0x101004, u16(0x8000))).toEqual([128, 128, 128, 255]);
+  expect(pixel(0x21005, u16(0x7c00))).toEqual([255, 0, 0, 255]);
+  expect(pixel(0x21006, u16(0x07e0))).toEqual([0, 255, 0, 255]);
+  expect([0x801f, 0x001f].map((value) => pixel(0x61007, u16(value)))).toEqual([[0, 0, 255, 255], [0, 0, 255, 0]]);
+  expect(pixel(0x21808, u8(1, 2, 3))).toEqual([3, 2, 1, 255]);
+  expect(pixel(0x22009, u8(1, 2, 3, 4))).toEqual([3, 2, 1, 255]);
+  expect(pixel(0x26200a, u8(1, 2, 3, 4))).toEqual([3, 2, 1, 4]);
+  expect(pixel(0xe200b, u8(0, 64, 128, 128))).toEqual([255, 128, 0, 128]);
+  expect(pixel(0x10300c, u16(0, 1783, 8192))).toEqual([255, 127, 0, 255]);
+  expect(pixel(0x34400d, u16(0, 0, 8192, 4096))).toEqual([255, 0, 0, 127]);
 });
 
 test('a part of another metafile', () => {

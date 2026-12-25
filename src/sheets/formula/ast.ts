@@ -50,6 +50,7 @@ export interface NameNode {
   readonly type: 'name';
   readonly name: string;
   readonly sheet?: SheetPrefix;
+  readonly quoted?: boolean;               // [3]!'any text', of what comes by DDE
   readonly prefix?: string;                // files mark what LET and LAMBDA name with '_xlpm.'
 }
 

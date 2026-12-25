@@ -160,6 +160,13 @@ it('keeps the room for a shape in a line with a picture, and the room around the
   expect(shapes(loose) - shapes(file(box))).toBe(1);
   expect((read(loose).body.blocks[0] as Paragraph).content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
 });
+it('writes the line around a picture in the text as a border, and beside it what a border cannot say', () => {
+  const picture = (line: object): Uint8Array => write(createDocument(text(paragraph([embed({ type: 'drawing', drawing: { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 20, height: 10 }, image: { type: 'image', media: 'p' }, line } })])), { media }));
+  const lineOf = (file: Uint8Array): unknown => ((read(file).body.blocks[0] as Paragraph).content[0]!.embed as InlineDrawing).drawing, black = { width: 1, fill: { type: 'solid', color: { rgb: '000000' } } }, odd = { width: 2, dash: 'sysDot', fill: { type: 'solid', color: { rgb: '123456' } } };
+  expect(lineOf(picture(black))).toMatchObject({ line: black });
+  expect(lineOf(picture(odd))).toMatchObject({ line: odd });
+  expect(Buffer.from(open(picture(black), {}).streams.data!).subarray(46, 62).toString('hex')).toBe('08010100'.repeat(4));
+});
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
   expect(words(trip([paragraph([run('a '), embed({ type: 'math', omml })])]).body)).toEqual(['a (x+y)/z^2']);

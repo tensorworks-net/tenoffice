@@ -4,5 +4,5 @@ export { loadPainters } from '../../core/drawing/paint/load.ts';
 export { paintBackground, paintLayout, paintMaster, paintNotes, paintShapes, paintSheet, paintSlide, pages, numberOf, isEmptyPlaceholder, type DrawingSource } from './paint.ts';
 export { sizeOfSheet, type SlideEnvironment } from './environment.ts';
 export { fitShape, fitText, fitting, lettersOf, measureText, type Fit, type Fitting, type TextPlace } from './text.ts';
-export { boundsOf, caretAt, frameAt, layoutAt, lineEdges, moveLine, offsetAt, selectionRects, tableEdges, type PlacedPosition, type SlideCaret } from './positions.ts';
+export { boundsOf, caretAt, frameAt, layoutAt, lineEdges, moveLine, offsetAt, placedParagraph, selectionRects, tableEdges, type PlacedParagraph, type PlacedPosition, type SlideCaret } from './positions.ts';
 export { hitTest, type Hit, type HitOptions } from './hit.ts';
