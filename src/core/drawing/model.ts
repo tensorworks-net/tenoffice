@@ -1,0 +1,349 @@
+// Shapes, pictures, charts and what they look like, one model for slides, sheets and Word documents: DrawingML's, in
+// which VML, the old binary drawings and OpenDocument's draw elements are read as well.
+import type { Color } from '../color.ts';
+import type { CharacterProps, Hyperlink, ParagraphProps } from '../text/properties.ts';
+import type { RichText } from '../text/text.ts';
+import type { Chart } from '../chart/model.ts';
+
+// Where a drawing is: its box before rotation, in points. In a group these are the group's inner coordinates; on a
+// slide, the slide's. In text and on sheets, x and y are 0 and the anchor says where it goes.
+export interface Frame {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation?: number;      // degrees clockwise, about the middle
+  readonly flipH?: boolean;
+  readonly flipV?: boolean;
+}
+
+interface DrawingBase {
+  readonly id: string;             // unique in the document
+  readonly name?: string;
+  readonly title?: string;
+  readonly description?: string;   // alternative text
+  readonly hidden?: boolean;
+  readonly decorative?: boolean;
+  readonly frame?: Frame;          // absent: the placeholder's
+  readonly link?: Hyperlink;
+  readonly hoverLink?: Hyperlink;
+  readonly locks?: readonly string[];      // 'aspect', 'move', 'resize', 'rotate', 'select', 'text', 'group'…
+  readonly placeholder?: Placeholder;
+  readonly extra?: string;                 // XML not modeled, for writing back
+}
+
+export type Drawing = Shape | Picture | Group | ChartFrame | TableFrame | DiagramFrame | ObjectFrame | InkDrawing;
+
+export interface Shape extends DrawingBase, ShapeLook {
+  readonly type: 'shape';
+  readonly connector?: Connector;          // a line that joins shapes
+  readonly textBox?: boolean;
+  readonly text?: RichText;
+  readonly body?: TextBody;
+  readonly listStyle?: ListStyle;          // the shape's own defaults for its text
+}
+
+export interface ShapeLook {
+  readonly geometry?: Geometry;
+  readonly fill?: Fill;
+  readonly line?: Line;
+  readonly effects?: Effects;
+  readonly style?: ShapeStyle;             // the theme's looks, which the properties here override
+  readonly scene3d?: string;               // XML of the camera, lights and bevels
+  readonly blackWhite?: string;
+}
+
+export interface Connector {
+  readonly start?: { readonly shape: string; readonly site: number };
+  readonly end?: { readonly shape: string; readonly site: number };
+}
+
+export interface Picture extends DrawingBase, ShapeLook {
+  readonly type: 'picture';
+  readonly image: ImageFill;
+  readonly media?: MediaPlayback;          // the picture stands for a video or a sound
+}
+
+export interface MediaPlayback {
+  readonly kind: 'video' | 'audio';
+  readonly media?: string;                 // id of the media, or
+  readonly url?: string;
+  readonly start?: number;                 // trimmed, in seconds
+  readonly end?: number;
+}
+
+export interface Group extends DrawingBase, Pick<ShapeLook, 'fill' | 'effects'> {
+  readonly type: 'group';
+  readonly inner: Frame;                   // the box of the inner coordinates that fills `frame`
+  readonly children: readonly Drawing[];
+}
+
+export interface ChartFrame extends DrawingBase {
+  readonly type: 'chart';
+  readonly chart: Chart;
+}
+
+export interface TableFrame extends DrawingBase {
+  readonly type: 'table';
+  readonly table: DrawingTable;
+}
+
+// SmartArt: the data it is made from is kept, and drawn from the shapes it was last laid out as.
+export interface DiagramFrame extends DrawingBase {
+  readonly type: 'diagram';
+  readonly shapes?: readonly Drawing[];
+  readonly parts: { readonly data?: string; readonly layout?: string; readonly style?: string; readonly colors?: string; readonly drawing?: string }; // ids of the media that hold them
+}
+
+// An embedded or linked document, shown by its picture.
+export interface ObjectFrame extends DrawingBase {
+  readonly type: 'object';
+  readonly program?: string;               // 'Excel.Sheet.12'
+  readonly data?: string;                  // id of the media
+  readonly url?: string;                   // if linked
+  readonly icon?: boolean;
+  readonly image?: ImageFill;
+}
+
+export interface InkDrawing extends DrawingBase {
+  readonly type: 'ink';
+  readonly data: string;                   // id of the media (InkML)
+  readonly image?: ImageFill;
+}
+
+export interface Placeholder {
+  readonly type: 'title' | 'centeredTitle' | 'subtitle' | 'body' | 'object' | 'chart' | 'table' | 'clipArt' | 'diagram' | 'media' | 'picture'
+    | 'slideImage' | 'date' | 'footer' | 'header' | 'slideNumber';
+  readonly index?: number;
+  readonly size?: 'full' | 'half' | 'quarter';
+  readonly vertical?: boolean;
+  readonly customPrompt?: boolean;
+}
+
+// ---- geometry ----
+
+export type Geometry =
+  | { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> } // 'roundRect', { adj: 16667 }
+  | { readonly custom: CustomGeometry };
+
+// DrawingML's: guides are formulas ('*/ w 1 2') and coordinates are numbers or the names of guides.
+export interface CustomGeometry {
+  readonly adjust?: Readonly<Record<string, number>>;
+  readonly guides?: readonly (readonly [name: string, formula: string])[];
+  readonly handles?: string;               // XML
+  readonly sites?: readonly { readonly angle: Coordinate; readonly x: Coordinate; readonly y: Coordinate }[];
+  readonly textRect?: { readonly left: Coordinate; readonly top: Coordinate; readonly right: Coordinate; readonly bottom: Coordinate };
+  readonly paths: readonly GeometryPath[];
+}
+export type Coordinate = number | string;
+export interface GeometryPath {
+  readonly width?: number;                 // of the path's own coordinates; absent: EMU of the shape
+  readonly height?: number;
+  readonly fill?: 'norm' | 'none' | 'lighten' | 'lightenLess' | 'darken' | 'darkenLess';
+  readonly stroke?: boolean;
+  readonly commands: readonly GeometryCommand[];
+}
+export type GeometryCommand =
+  | readonly ['moveTo' | 'lineTo', Coordinate, Coordinate]
+  | readonly ['arcTo', widthRadius: Coordinate, heightRadius: Coordinate, startAngle: Coordinate, sweepAngle: Coordinate]
+  | readonly ['quadTo', Coordinate, Coordinate, Coordinate, Coordinate]
+  | readonly ['cubicTo', Coordinate, Coordinate, Coordinate, Coordinate, Coordinate, Coordinate]
+  | readonly ['close'];
+
+// ---- fills and lines ----
+
+export type Fill =
+  | { readonly type: 'none' }
+  | { readonly type: 'solid'; readonly color: Color }
+  | GradientFill
+  | { readonly type: 'pattern'; readonly preset: string; readonly foreground: Color; readonly background: Color }
+  | ImageFill
+  | { readonly type: 'group' };            // the group's fill, which spans all of the group
+
+export interface GradientFill {
+  readonly type: 'gradient';
+  readonly stops: readonly { readonly at: number; readonly color: Color }[]; // 0–1
+  readonly angle?: number;                 // linear: degrees clockwise from left-to-right
+  readonly scaled?: boolean;               // the angle is stretched with the shape
+  readonly path?: 'circle' | 'rect' | 'shape';
+  readonly focus?: Insets;                 // of the last stop, as fractions of the shape
+  readonly rotateWithShape?: boolean;
+  readonly tile?: Insets;
+  readonly flip?: 'none' | 'x' | 'y' | 'xy';
+}
+
+export interface Insets {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+export interface ImageFill {
+  readonly type: 'image';
+  readonly media?: string;                 // id in the document's media
+  readonly url?: string;                   // a linked picture
+  readonly svg?: string;                   // id of the vector original, of which `media` is the fallback
+  readonly crop?: Insets;                  // fractions cut off each side; negative adds room
+  readonly stretch?: Insets;               // where in the shape it goes; absent with no tile: all of it
+  readonly tile?: {
+    readonly x?: number; readonly y?: number;
+    readonly scaleX?: number; readonly scaleY?: number;
+    readonly align?: string;               // 'tl', 'ctr'…
+    readonly flip?: 'none' | 'x' | 'y' | 'xy';
+  };
+  readonly rotateWithShape?: boolean;
+  readonly opacity?: number;
+  readonly changes?: readonly ImageChange[];
+  readonly dpi?: number;
+  readonly extra?: string;
+}
+
+export type ImageChange =
+  | { readonly type: 'grayscale' }
+  | { readonly type: 'threshold'; readonly at: number }
+  | { readonly type: 'duotone'; readonly colors: readonly [Color, Color] }
+  | { readonly type: 'luminance'; readonly brightness: number; readonly contrast: number }
+  | { readonly type: 'recolor'; readonly from: Color; readonly to: Color };
+
+export interface Line {
+  readonly fill?: Fill;
+  readonly width?: number;
+  readonly dash?: string | readonly number[]; // a preset ('dash', 'sysDot', 'lgDashDot'…), or dash and space lengths as multiples of the width
+  readonly cap?: 'flat' | 'round' | 'square';
+  readonly join?: 'miter' | 'round' | 'bevel';
+  readonly miterLimit?: number;
+  readonly compound?: 'single' | 'double' | 'thickThin' | 'thinThick' | 'triple';
+  readonly align?: 'center' | 'inside';
+  readonly head?: LineEnd;                 // at the start of the path
+  readonly tail?: LineEnd;                 // at its end
+}
+
+export interface LineEnd {
+  readonly type: 'none' | 'triangle' | 'stealth' | 'diamond' | 'oval' | 'arrow';
+  readonly width?: 'small' | 'medium' | 'large';
+  readonly length?: 'small' | 'medium' | 'large';
+}
+
+export interface Effects {                 // absent parts are not inherited one by one: a list replaces the style's
+  readonly outerShadow?: Shadow;
+  readonly innerShadow?: Shadow;
+  readonly glow?: { readonly radius: number; readonly color: Color };
+  readonly softEdge?: { readonly radius: number };
+  readonly blur?: { readonly radius: number; readonly grow?: boolean };
+  readonly reflection?: Reflection;
+  readonly extra?: string;
+}
+export interface Shadow {
+  readonly color: Color;
+  readonly blur: number;
+  readonly distance: number;
+  readonly direction: number;              // degrees clockwise from the right
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly skewX?: number;
+  readonly skewY?: number;
+  readonly align?: string;
+  readonly rotateWithShape?: boolean;
+}
+export interface Reflection extends Omit<Shadow, 'color'> {
+  readonly startOpacity: number;
+  readonly endOpacity: number;
+  readonly startAt: number;
+  readonly endAt: number;
+  readonly fadeDirection: number;
+}
+
+export interface ShapeStyle {              // into the theme's format scheme, counted as the file does (0: none)
+  readonly line?: StyleReference;
+  readonly fill?: StyleReference;
+  readonly effect?: StyleReference;
+  readonly font?: { readonly role: 'major' | 'minor' | 'none'; readonly color?: Color };
+}
+export interface StyleReference {
+  readonly index: number;
+  readonly color?: Color;
+}
+
+// ---- text in shapes ----
+
+export interface TextBody {
+  readonly insetLeft?: number;
+  readonly insetTop?: number;
+  readonly insetRight?: number;
+  readonly insetBottom?: number;
+  readonly anchor?: 'top' | 'center' | 'bottom' | 'justify' | 'distribute';
+  readonly anchorCenter?: boolean;         // the text block is centered sideways as a whole
+  readonly wrap?: boolean;
+  readonly direction?: 'horizontal' | 'rotated90' | 'rotated270' | 'eastAsian' | 'mongolian' | 'stacked' | 'stackedRtl';
+  readonly rotation?: number;
+  readonly upright?: boolean;
+  readonly columns?: number;
+  readonly columnGap?: number;
+  readonly fit?: { readonly type: 'none' } | { readonly type: 'shape' } | { readonly type: 'text'; readonly scale?: number; readonly spacing?: number }; // grow the shape, or shrink the text to these fractions
+  readonly spaceFirstLast?: boolean;       // space before the first and after the last paragraph counts
+  readonly horizontalOverflow?: 'overflow' | 'clip';
+  readonly verticalOverflow?: 'overflow' | 'clip' | 'ellipsis';
+  readonly warp?: { readonly preset: string; readonly adjust?: Readonly<Record<string, number>> }; // WordArt
+  readonly scene3d?: string;
+}
+
+// Defaults for text by outline level: `levels[0]` is the first.
+export interface ListStyle {
+  readonly base?: TextLevel;
+  readonly levels: readonly (TextLevel | undefined)[];
+}
+export interface TextLevel {
+  readonly paragraph?: ParagraphProps;
+  readonly character?: CharacterProps;
+}
+
+// ---- tables on slides ----
+
+export interface DrawingTable {
+  readonly style?: string;                 // id in the document's table styles
+  readonly parts?: { readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean; readonly bandedRows?: boolean; readonly bandedColumns?: boolean };
+  readonly rtl?: boolean;
+  readonly fill?: Fill;
+  readonly effects?: Effects;
+  readonly columns: readonly { readonly id: string; readonly width: number }[];
+  readonly rows: readonly DrawingTableRow[];
+}
+export interface DrawingTableRow {
+  readonly id: string;
+  readonly height: number;                 // at least
+  readonly cells: readonly DrawingTableCell[];
+}
+export interface DrawingTableCell {
+  readonly text: RichText;
+  readonly body?: TextBody;
+  readonly fill?: Fill;
+  readonly borders?: CellBorders;
+  readonly rowSpan?: number;
+  readonly columnSpan?: number;
+  readonly merged?: 'across' | 'down' | 'both';     // covered by the cell to the left or above
+}
+export interface CellBorders {
+  readonly left?: Line;
+  readonly right?: Line;
+  readonly top?: Line;
+  readonly bottom?: Line;
+  readonly insideHorizontal?: Line;        // in table styles
+  readonly insideVertical?: Line;
+  readonly diagonalDown?: Line;
+  readonly diagonalUp?: Line;
+}
+export type TablePart = 'whole' | 'band1Horizontal' | 'band2Horizontal' | 'band1Vertical' | 'band2Vertical'
+  | 'firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'northWest' | 'northEast' | 'southWest' | 'southEast';
+export interface DrawingTableStyle {
+  readonly name: string;
+  readonly background?: { readonly fill?: Fill; readonly effects?: Effects; readonly style?: ShapeStyle };
+  readonly parts: Readonly<Partial<Record<TablePart, {
+    readonly text?: Pick<CharacterProps, 'bold' | 'italic' | 'color' | 'font'>;
+    readonly fontRole?: 'major' | 'minor' | 'none';
+    readonly fill?: Fill;
+    readonly fillStyle?: StyleReference;
+    readonly borders?: CellBorders;
+    readonly borderStyles?: Readonly<Partial<Record<keyof CellBorders, StyleReference>>>;
+  }>>>;
+}

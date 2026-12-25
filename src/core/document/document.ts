@@ -1,0 +1,78 @@
+// What Word documents, workbooks and presentations have in common.
+
+// A picture, sound, embedded file or font. The bytes are kept as they came.
+export interface Media {
+  readonly type: string;                   // 'image/png'
+  readonly data: Uint8Array;
+  readonly name?: string;                  // the file's or the part's
+}
+
+export interface DocumentProperties {
+  readonly title?: string;
+  readonly subject?: string;
+  readonly author?: string;
+  readonly lastAuthor?: string;
+  readonly keywords?: string;
+  readonly description?: string;
+  readonly category?: string;
+  readonly status?: string;
+  readonly language?: string;
+  readonly revision?: number;
+  readonly created?: string;               // ISO 8601
+  readonly modified?: string;
+  readonly printed?: string;
+  readonly application?: string;
+  readonly company?: string;
+  readonly manager?: string;
+  readonly template?: string;
+  readonly custom?: Readonly<Record<string, string | number | boolean>>;
+}
+
+// Parts of the file that this library does not model (macros, custom XML, ribbon changes, printer settings), so that
+// writing the same kind of file puts them back. Keyed by the part's name.
+export interface KeptPart {
+  readonly type: string;
+  readonly data: Uint8Array;
+  readonly relationships?: readonly { readonly id: string; readonly type: string; readonly target: string; readonly external?: boolean; readonly uri?: string }[];
+  readonly from?: { readonly source: string; readonly id: string; readonly type: string; readonly uri?: string }; // the relationship that led to it
+}
+
+export interface OfficeDocument {
+  readonly media: Readonly<Record<string, Media>>;
+  readonly properties: DocumentProperties;
+  readonly kept?: { readonly format: string; readonly parts: Readonly<Record<string, KeptPart>> };
+}
+
+// Something in a file that could not be read or is not supported, told to whoever opened it. Reading goes on.
+export interface Warning {
+  readonly message: string;
+  readonly where?: string;
+}
+
+// ---- file formats ----
+
+export interface ReadOptions {
+  readonly password?: string;
+  readonly onWarning?: (warning: Warning) => void;
+}
+
+// One file format, for one kind of document. Each is a module of its own (word/docx, sheets/xls…) that nothing imports
+// but for its use, so an application only loads the formats it meets.
+export interface Format<D extends OfficeDocument> {
+  readonly id: string;                     // 'docx'
+  readonly extensions: readonly string[];  // the first is the one to save with
+  readonly type: string;                   // MIME
+  read?(data: Uint8Array, options?: ReadOptions): D | Promise<D>;
+  write?(document: D): Uint8Array<ArrayBuffer> | Promise<Uint8Array<ArrayBuffer>>;
+}
+
+// The file is not what it should be, or not one that can be opened. `reason` says which, for the application to act on.
+export class DocumentError extends Error {
+  override name = 'DocumentError';
+  readonly reason: 'damaged' | 'unsupported' | 'password';
+
+  constructor(reason: DocumentError['reason'], message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.reason = reason;
+  }
+}

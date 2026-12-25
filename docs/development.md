@@ -1,0 +1,48 @@
+# Development
+
+The sources are here; everything heavy happens on a build server through `./dev`, which first brings its copy of the
+tree up to date. Nothing is installed or built locally.
+
+```
+./dev check src/word            type errors in these paths (nothing: everything)
+./dev test src/word             tests in these paths
+./dev test -t 'joins cells'     tests by name
+./dev node tools/<script>.ts    runs a script there
+./dev help
+```
+
+Node, Vitest and Bun run the TypeScript sources as they are, so there is no build step between an edit and its test.
+`npm run build` is only for publishing.
+
+## Tests
+
+- **Beside the code**: `x.ts` is tested by `x.test.ts`. Quick, no files, no network. Build the input in the test: XML in a
+  template string, a document from the model's helpers. A test says one thing about behavior in its name.
+- **Corpus** (`test/*.corpus.ts`, `./dev node test/<name>.corpus.ts`): run over thousands of real files in `~/tenoffice/corpus`
+  on the server, see `tools/corpus/README.md`. They count and compare, and keep their last result to show what got worse.
+- **Reference renderings**: LibreOffice's rendering of the corpus is in `~/tenoffice/reference`, see
+  `tools/reference/README.md`. `tools/compare` renders with tenoffice and measures the difference.
+- A bug found in a real file gets a small test beside the code that fails without the fix. Files from the corpus do not
+  go in the repository.
+
+## Checklists
+
+`docs/checklist/<area>.md` lists what the specification has, element by element, function by function, with its state:
+
+- `[x]` done and tested, `[~]` partly (say what is missing), `[ ]` not yet, `[-]` left out on purpose (say why).
+
+Whoever changes the state of something changes the list with it. The specifications are on the server in
+`~/tenoffice/specs` (`INDEX.md` there), as text to search.
+
+## Style
+
+- TypeScript that is only types erased: no enums, no namespaces, no parameter properties. Imports name the `.ts` file.
+- Plain functions and data. A class only where there is state to keep (a reader over bytes, the editor).
+- Named exports. No `any`, no casts to silence the compiler where a check would do, no non-null `!` but on indexes that are
+  known to be there.
+- A file opens with a comment saying what it is for and what one needs to know to read it. Comments say why, or what the
+  format demands ("Word ignores this when…", with the section of the specification). They do not repeat the code.
+- Tables of data over chains of conditions: most of a file format is a mapping, and should look like one.
+- Two spaces, single quotes, semicolons, lines to about 130 characters. American spelling.
+- Small files by subject. If a file passes some 600 lines, it is probably two subjects.
+- No code copied from other office suites: their behavior is a reference, their source is not ours to take.

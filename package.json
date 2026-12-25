@@ -1,0 +1,33 @@
+{
+  "name": "@tensorworks-net/tenoffice",
+  "version": "0.0.0",
+  "description": "Create, view, render and edit Word, spreadsheet and slideshow documents in the browser",
+  "keywords": ["office", "docx", "xlsx", "pptx", "odt", "ods", "odp", "word", "spreadsheet", "slides", "editor", "collaboration", "crdt"],
+  "license": "MIT",
+  "author": "Evan Jacobs",
+  "repository": { "type": "git", "url": "git+https://github.com/tensorworks-net/tenoffice.git" },
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=22.18" },
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./*": { "source": "./src/*/index.ts", "types": "./dist/*/index.d.ts", "default": "./dist/*/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vitest": "^5.1.2",
+    "fflate": "^0.8.4"
+  }
+}

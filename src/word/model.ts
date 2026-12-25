@@ -1,0 +1,392 @@
+// A Word document. The body, every table cell, header, footnote and comment is a rich text (core/text); what stands in
+// the text besides characters is one of the embeds below. Things that span text (fields, bookmarks, comments, content
+// controls) are a start and an end marker in it, as in Word's own files, so they may cross paragraphs and each other.
+import type { Color } from '../core/color.ts';
+import type { OfficeDocument } from '../core/document/document.ts';
+import type { Drawing } from '../core/drawing/model.ts';
+import type { ColorMap, Theme } from '../core/drawing/theme.ts';
+import type { BorderLine, CharacterProps, ParagraphProps, Revision, Shading } from '../core/text/properties.ts';
+import type { Embed, RichText } from '../core/text/text.ts';
+
+export interface WordDocument extends OfficeDocument {
+  readonly kind: 'word';
+  readonly body: RichText;
+  readonly section: SectionProps;          // of the last section; the others are on the paragraph that ends them (`props.section`)
+  readonly headers: Readonly<Record<string, RichText>>; // headers and footers, by the ids that sections refer to
+  readonly styles: Readonly<Record<string, Style>>;
+  readonly defaults: { readonly character: CharacterProps; readonly paragraph: ParagraphProps };
+  readonly listDefinitions: Readonly<Record<string, ListDefinition>>;
+  readonly lists: Readonly<Record<string, List>>;       // what a paragraph's `list.id` refers to
+  readonly comments: Readonly<Record<string, Comment>>;
+  readonly settings: Settings;
+  readonly theme: Theme;
+  readonly fonts?: Readonly<Record<string, FontInfo>>;
+  readonly background?: Color;
+}
+
+// ---- what stands in the text ----
+
+export type WordEmbed =
+  | Table | InlineDrawing | FieldStart | FieldEnd | Note | NoteMark | BookmarkStart | BookmarkEnd | CommentStart | CommentEnd
+  | ControlStart | ControlEnd | MathEmbed | Ruby | PositionedTab | MoveMarker | RawEmbed;
+
+export interface Table extends Embed {
+  readonly type: 'table';
+  readonly block: true;
+  readonly props: TableProps;
+  readonly columns: readonly number[];     // the grid: widths, which cells span
+  readonly rows: readonly TableRow[];
+}
+export interface TableRow {
+  readonly props: RowProps;
+  readonly cells: readonly TableCell[];
+}
+export interface TableCell {
+  readonly props: CellProps;
+  readonly content: RichText;
+}
+
+export interface InlineDrawing extends Embed {
+  readonly type: 'drawing';
+  readonly drawing: Drawing;
+  readonly anchor?: Anchor;                // absent: it stands in the line like a letter
+  readonly margin?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // kept free around it
+  readonly vml?: boolean;                  // it was VML (w:pict, w:object)
+}
+
+export interface Anchor {
+  readonly x: AnchorPosition;
+  readonly y: AnchorPosition;
+  readonly wrap: 'none' | 'square' | 'tight' | 'through' | 'topAndBottom';
+  readonly wrapSide?: 'both' | 'left' | 'right' | 'largest';
+  readonly wrapPolygon?: readonly (readonly [number, number])[]; // fractions of the drawing's box
+  readonly behind?: boolean;
+  readonly z?: number;
+  readonly overlap?: boolean;
+  readonly locked?: boolean;
+  readonly inCell?: boolean;
+  readonly width?: { readonly relativeTo: string; readonly percent: number };
+  readonly height?: { readonly relativeTo: string; readonly percent: number };
+}
+export interface AnchorPosition {
+  readonly relativeTo: 'margin' | 'page' | 'column' | 'character' | 'paragraph' | 'line' | 'leftMargin' | 'rightMargin' | 'insideMargin' | 'outsideMargin' | 'topMargin' | 'bottomMargin';
+  readonly offset?: number;
+  readonly align?: 'left' | 'center' | 'right' | 'top' | 'bottom' | 'inside' | 'outside';
+  readonly percent?: number;
+}
+
+// The result, as it was last computed, is the text between start and end.
+export interface FieldStart extends Embed {
+  readonly type: 'fieldStart';
+  readonly instruction: string;            // 'PAGE \* roman'. A field within stands between \x13 and \x15
+  readonly locked?: boolean;
+  readonly dirty?: boolean;
+  readonly form?: FormField;
+}
+export interface FieldEnd extends Embed { readonly type: 'fieldEnd' }
+
+export interface FormField {
+  readonly type: 'text' | 'checkbox' | 'dropdown';
+  readonly name?: string;
+  readonly enabled?: boolean;
+  readonly checked?: boolean;
+  readonly default?: string | boolean | number;
+  readonly entries?: readonly string[];
+  readonly maxLength?: number;
+  readonly format?: string;
+  readonly extra?: string;
+}
+
+export interface Note extends Embed {
+  readonly type: 'footnote' | 'endnote';
+  readonly content: RichText;
+  readonly mark?: string;                  // a mark of its own instead of a number
+}
+export interface NoteMark extends Embed { readonly type: 'noteMark' } // the number, in the note itself
+
+export interface BookmarkStart extends Embed { readonly type: 'bookmarkStart'; readonly id: string; readonly name: string; readonly columns?: readonly [number, number] }
+export interface BookmarkEnd extends Embed { readonly type: 'bookmarkEnd'; readonly id: string }
+export interface CommentStart extends Embed { readonly type: 'commentStart'; readonly id: string }
+export interface CommentEnd extends Embed { readonly type: 'commentEnd'; readonly id: string } // where its balloon points
+
+// Content controls. Around whole paragraphs or tables the markers are `block`.
+export interface ControlStart extends Embed {
+  readonly type: 'controlStart';
+  readonly id?: string;
+  readonly kind: 'richText' | 'text' | 'checkbox' | 'dropdown' | 'comboBox' | 'date' | 'picture' | 'gallery' | 'group' | 'repeating' | 'repeatingItem' | 'citation' | 'bibliography' | 'equation';
+  readonly alias?: string;
+  readonly tag?: string;
+  readonly lock?: 'content' | 'control' | 'both';
+  readonly placeholder?: boolean;          // what it shows is its placeholder text
+  readonly checked?: boolean;
+  readonly items?: readonly { readonly text: string; readonly value: string }[];
+  readonly date?: { readonly value?: string; readonly format?: string; readonly language?: string; readonly calendar?: string };
+  readonly extra?: string;
+}
+export interface ControlEnd extends Embed { readonly type: 'controlEnd' }
+
+export interface MathEmbed extends Embed {
+  readonly type: 'math';
+  readonly omml: string;                   // an m:oMath element
+  readonly display?: 'center' | 'left' | 'right' | 'centerGroup'; // on a line of its own
+}
+
+export interface Ruby extends Embed {
+  readonly type: 'ruby';
+  readonly base: RichText;
+  readonly text: RichText;                 // written small above it
+  readonly align?: string;
+  readonly raise?: number;
+  readonly size?: number;
+}
+
+export interface PositionedTab extends Embed {
+  readonly type: 'positionedTab';
+  readonly align: 'left' | 'center' | 'right';
+  readonly relativeTo: 'margin' | 'indent';
+  readonly leader?: string;
+}
+
+export interface MoveMarker extends Embed {
+  readonly type: 'moveFromStart' | 'moveFromEnd' | 'moveToStart' | 'moveToEnd';
+  readonly id: string;
+  readonly name?: string;
+  readonly revision?: Revision;
+}
+
+export interface RawEmbed extends Embed {
+  readonly type: 'raw';
+  readonly xml: string;
+}
+
+// ---- tables ----
+
+// A width: points, a fraction of what is available, or as the content needs.
+export type TableWidth = number | { readonly percent: number } | 'auto';
+
+export interface TableBorders {
+  readonly top?: BorderLine;
+  readonly bottom?: BorderLine;
+  readonly start?: BorderLine;
+  readonly end?: BorderLine;
+  readonly insideHorizontal?: BorderLine;
+  readonly insideVertical?: BorderLine;
+  readonly diagonalDown?: BorderLine;
+  readonly diagonalUp?: BorderLine;
+}
+export interface CellMargins {
+  readonly top?: number;
+  readonly bottom?: number;
+  readonly start?: number;
+  readonly end?: number;
+}
+
+export interface TableProps {
+  readonly style?: string;
+  readonly width?: TableWidth;
+  readonly align?: 'start' | 'center' | 'end';
+  readonly indent?: number;
+  readonly layout?: 'fixed' | 'auto';
+  readonly borders?: TableBorders;
+  readonly shading?: Shading;
+  readonly cellMargins?: CellMargins;
+  readonly cellSpacing?: number;
+  readonly look?: { readonly firstRow?: boolean; readonly lastRow?: boolean; readonly firstColumn?: boolean; readonly lastColumn?: boolean; readonly bandedRows?: boolean; readonly bandedColumns?: boolean };
+  readonly rowBandSize?: number;
+  readonly columnBandSize?: number;
+  readonly rtl?: boolean;
+  readonly floating?: {
+    readonly x?: AnchorPosition;
+    readonly y?: AnchorPosition;
+    readonly margin?: CellMargins;
+    readonly overlap?: boolean;
+  };
+  readonly title?: string;
+  readonly description?: string;
+  readonly formatChange?: Revision & { readonly before: TableProps };
+  readonly extra?: string;
+}
+
+export interface RowProps {
+  readonly height?: { readonly points: number; readonly rule: 'atLeast' | 'exactly' };
+  readonly header?: boolean;               // repeated on every page
+  readonly cantSplit?: boolean;
+  readonly hidden?: boolean;
+  readonly align?: 'start' | 'center' | 'end';
+  readonly cellSpacing?: number;
+  readonly columnsBefore?: number;         // of the grid, left empty
+  readonly columnsAfter?: number;
+  readonly widthBefore?: TableWidth;
+  readonly widthAfter?: TableWidth;
+  readonly exceptions?: Partial<TableProps>; // table properties this row overrides
+  readonly conditional?: string;
+  readonly inserted?: Revision;
+  readonly deleted?: Revision;
+  readonly formatChange?: Revision & { readonly before: RowProps };
+  readonly extra?: string;
+}
+
+export interface CellProps {
+  readonly width?: TableWidth;
+  readonly span?: number;                  // columns of the grid
+  readonly merge?: 'start' | 'continue';   // with the cells below
+  readonly borders?: TableBorders;
+  readonly shading?: Shading;
+  readonly margins?: CellMargins;
+  readonly verticalAlign?: 'top' | 'center' | 'bottom' | 'justify';
+  readonly direction?: TextDirection;
+  readonly noWrap?: boolean;
+  readonly fitText?: boolean;
+  readonly hideMark?: boolean;
+  readonly conditional?: string;
+  readonly inserted?: Revision;
+  readonly deleted?: Revision;
+  readonly formatChange?: Revision & { readonly before: CellProps };
+  readonly extra?: string;
+}
+export type TextDirection = 'horizontal' | 'down' | 'up' | 'eastAsian' | 'horizontalRotated' | 'downRotated'; // lrTb, tbRl, btLr, tbRlV…
+
+// ---- sections ----
+
+export interface SectionProps {
+  readonly start?: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage' | 'nextColumn';
+  readonly width: number;
+  readonly height: number;
+  readonly landscape?: boolean;
+  readonly marginTop: number;              // negative: exact, however tall the header is
+  readonly marginBottom: number;
+  readonly marginLeft: number;
+  readonly marginRight: number;
+  readonly headerDistance: number;
+  readonly footerDistance: number;
+  readonly gutter?: number;
+  readonly gutterSide?: 'left' | 'right' | 'top';
+  readonly columns?: {
+    readonly count: number;
+    readonly gap: number;
+    readonly separator?: boolean;
+    readonly widths?: readonly { readonly width: number; readonly gap: number }[]; // when they differ
+  };
+  readonly headers?: PageVariants;         // absent ones are those of the section before
+  readonly footers?: PageVariants;
+  readonly firstPageDiffers?: boolean;     // the 'first' header and footer are used
+  readonly pageNumbers?: { readonly start?: number; readonly format?: string; readonly chapterStyle?: number; readonly chapterSeparator?: string };
+  readonly lineNumbers?: { readonly every: number; readonly start?: number; readonly distance?: number; readonly restart?: 'page' | 'section' | 'continuous' };
+  readonly verticalAlign?: 'top' | 'center' | 'justify' | 'bottom';
+  readonly borders?: {
+    readonly top?: BorderLine; readonly bottom?: BorderLine; readonly left?: BorderLine; readonly right?: BorderLine;
+    readonly offsetFrom?: 'page' | 'text'; readonly display?: 'all' | 'first' | 'notFirst'; readonly behind?: boolean;
+  };
+  readonly footnotes?: NoteProps;
+  readonly endnotes?: NoteProps;
+  readonly grid?: { readonly type?: 'lines' | 'linesAndCharacters' | 'snapToCharacters'; readonly linePitch?: number; readonly characterSpace?: number };
+  readonly direction?: TextDirection;
+  readonly rtl?: boolean;
+  readonly formProtected?: boolean;
+  readonly extra?: string;
+}
+export interface PageVariants {
+  readonly default?: string;               // ids in `headers`
+  readonly first?: string;
+  readonly even?: string;
+}
+export interface NoteProps {
+  readonly position?: 'pageBottom' | 'beneathText' | 'sectionEnd' | 'documentEnd';
+  readonly format?: string;
+  readonly start?: number;
+  readonly restart?: 'continuous' | 'section' | 'page';
+}
+
+// ---- styles and lists ----
+
+export interface Style {
+  readonly type: 'paragraph' | 'character' | 'table' | 'list';
+  readonly name: string;
+  readonly basedOn?: string;
+  readonly next?: string;
+  readonly linked?: string;                // the character style of a paragraph style, and the other way around
+  readonly default?: boolean;
+  readonly custom?: boolean;
+  readonly quick?: boolean;                // shown in the gallery
+  readonly hidden?: boolean;
+  readonly unhideWhenUsed?: boolean;
+  readonly priority?: number;
+  readonly locked?: boolean;
+  readonly aliases?: string;
+  readonly character?: CharacterProps;
+  readonly paragraph?: ParagraphProps;
+  readonly table?: TableProps;
+  readonly row?: RowProps;
+  readonly cell?: CellProps;
+  readonly conditions?: Readonly<Partial<Record<TableCondition, StyleCondition>>>; // table styles
+  readonly extra?: string;
+}
+export type TableCondition = 'firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'oddColumns' | 'evenColumns' | 'oddRows' | 'evenRows' | 'northEast' | 'northWest' | 'southEast' | 'southWest' | 'whole';
+export type StyleCondition = Pick<Style, 'character' | 'paragraph' | 'table' | 'row' | 'cell'>;
+
+export interface ListDefinition {          // w:abstractNum
+  readonly type?: 'single' | 'multi' | 'hybrid';
+  readonly levels: readonly ListLevel[];
+  readonly name?: string;
+  readonly styleLink?: string;             // this is the definition of that list style
+  readonly numberingStyle?: string;        // the definition is that list style's
+  readonly extra?: string;
+}
+export interface ListLevel {
+  readonly start?: number;
+  readonly format: string;                 // 'decimal', 'bullet', 'lowerRoman'…
+  readonly text: string;                   // '%1.%2'
+  readonly align?: 'start' | 'center' | 'end';
+  readonly follow?: 'tab' | 'space' | 'nothing';
+  readonly restart?: number;               // after this level (counted from 1); 0: never
+  readonly legal?: boolean;                // all numbers in decimal
+  readonly style?: string;                 // the paragraph style that goes with it
+  readonly picture?: string;               // a picture bullet: id of the media
+  readonly paragraph?: ParagraphProps;
+  readonly character?: CharacterProps;
+  readonly extra?: string;
+}
+export interface List {                    // w:num
+  readonly definition: string;
+  readonly overrides?: Readonly<Record<number, { readonly start?: number; readonly level?: ListLevel }>>;
+}
+
+// ---- the rest ----
+
+export interface Comment {
+  readonly author: string;
+  readonly initials?: string;
+  readonly date?: string;
+  readonly content: RichText;
+  readonly parent?: string;                // the comment this answers
+  readonly resolved?: boolean;
+}
+
+export interface Settings {
+  readonly evenAndOddHeaders?: boolean;
+  readonly mirrorMargins?: boolean;
+  readonly defaultTabSize: number;
+  readonly trackChanges?: boolean;
+  readonly zoom?: number;
+  readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean };
+  readonly footnotes?: NoteProps;
+  readonly endnotes?: NoteProps;
+  readonly protection?: { readonly type: 'readOnly' | 'comments' | 'trackedChanges' | 'forms'; readonly enforced?: boolean; readonly extra?: string };
+  readonly colorMap?: ColorMap;
+  readonly bookFold?: boolean;
+  readonly characterSpacing?: 'none' | 'punctuation' | 'punctuationAndKana';
+  readonly math?: string;
+  readonly variables?: Readonly<Record<string, string>>;
+  readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
+  readonly extra?: string;
+}
+
+export interface FontInfo {
+  readonly alternative?: string;
+  readonly panose?: string;
+  readonly charset?: string;
+  readonly family?: 'roman' | 'swiss' | 'modern' | 'script' | 'decorative' | 'auto';
+  readonly pitch?: 'fixed' | 'variable' | 'default';
+  readonly embedded?: { readonly regular?: string; readonly bold?: string; readonly italic?: string; readonly boldItalic?: string }; // ids of the media
+  readonly extra?: string;
+}

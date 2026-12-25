@@ -1,0 +1,96 @@
+# Architecture
+
+tenoffice reads, shows, edits and writes Word documents, workbooks and presentations, in the browser and in Node. It is
+one package with a module for each application (`tenoffice/word`, `tenoffice/sheets`, `tenoffice/slides`) over a shared
+`core`. There is no user interface in it; there is everything one needs.
+
+```
+file ──read──▶ document ──layout──▶ scene ──paint──▶ canvas · SVG · PDF
+                 ▲  │
+              ops│  └──write──▶ file
+                 │
+               editor ◀──changes──▶ other people's editors
+```
+
+## Principles
+
+1. **A document is plain, immutable data.** `WordDocument`, `Workbook` and `Presentation` are typed objects that can be
+   written out as JSON, compared, and passed to a worker. No parents, no classes with behavior (the grid of a sheet is
+   the one exception), no caches inside. Every format reads into this model and writes from it; there is no "docx model".
+2. **Everything is a function of the document.** Reading, laying out, resolving styles, commands: `(document, …) =>
+   result`. What is expensive is remembered in a `WeakMap` keyed by the object it was computed from. Since an edit
+   replaces only the objects it touches, that is all there is to invalidation.
+3. **There is one way to change a document**: operations (`core/document/op.ts`) on properties, lists, rich text and
+   grids, addressed by path. Commands ("make bold", "insert row") are functions that return operations. History and
+   collaboration work on operations and know nothing of applications.
+4. **Layout makes scenes, backends draw them.** A scene (`core/paint/scene.ts`) is a list of text, paths, pictures and
+   groups in points. Layout never touches a canvas; it measures through `Fonts`.
+5. **Pay for what you use.** No module has effects on import. Formats, chart kinds, metafile players and whatever else is
+   rare are reached by `import()` or by their own entry point. A viewer never loads editing.
+6. **No dependencies at runtime.** Development uses TypeScript, Vitest, a canvas for Node and Playwright.
+7. **Nothing is lost quietly.** What a file says and the model has no place for goes in an `extra` (XML as it was) or in
+   `kept` parts, and is written back to the same format. What cannot be read is a `Warning`, not an exception.
+
+## Layers
+
+A module may import from its own layer and those above it in this list. `test/layers.test.ts` checks it.
+
+| Layer | What |
+| --- | --- |
+| `core/*.ts` | units, colors, equality |
+| `core/package` | bytes: zip, compression, XML, OPC packages, compound files, encryption |
+| `core/text` | rich text: model, deltas, paragraph layout, Unicode |
+| `core/fonts`, `core/paint` | measuring; scenes and the backends that draw them |
+| `core/document` | operations, what documents share, properties |
+| `core/drawing`, `core/chart`, `core/math`, `core/image` | shapes, themes, charts, equations, metafiles |
+| `core/odf`, `core/ole` | what the OpenDocument formats share; what the binary Office formats share |
+| `core/edit` | the editor, history, collaboration |
+| `word`, `sheets`, `slides` | the applications. None imports another |
+| `index.ts` | opens anything, by loading what it needs |
+
+In each application:
+
+| | |
+| --- | --- |
+| `model.ts` | the document's types, the contract everything else is written against |
+| `<format>/index.ts` | exports one `Format`: `read` and `write` (`docx`, `doc`, `rtf`, `odt`…) |
+| `resolve/` | the styles cascade: what a paragraph, cell or shape finally looks like |
+| `layout/` | document to pages and scenes; hit testing, carets, selections |
+| `edit/` | commands: `(document, selection, …) => Op[]` |
+
+## The model
+
+- **Lengths are points**, plain numbers, everywhere: in models, layouts and scenes (`core/units.ts` converts; what a
+  file says survives the round trip exactly). Angles are degrees clockwise. Fractions are 0–1, never percent.
+- **Absent means inherited or default.** Do not store defaults a file does not state. `null` is not used, but where a
+  comment says so.
+- **Rich text** (`core/text/text.ts`) is one sequence of characters, objects and paragraph marks. Everything textual is
+  one: the body, a cell, a header, a shape. Offsets count that sequence. Things that span text are a start and an end
+  marker in it.
+- **One vocabulary**: `CharacterProps` and `ParagraphProps` serve all applications, so the text engine, the clipboard and
+  the commands do too. `Drawing` does the same for shapes, pictures and charts.
+- **Ids** (`Drawing.id`, `Slide.id`, `Sheet.id`) are kept from the file where it has unique ones. New ones are random, for
+  two people may add things at once.
+- Properties that change independently are separate properties, for they merge separately.
+
+## Reading and writing
+
+- Readers take whatever real files contain: match names after `parseXml` has normalized prefixes, accept missing parts,
+  wrong case, unknown values. A damaged part costs that part, with a warning.
+- Writers write what the format's own application would accept without repair, in the order the schema asks for,
+  the same bytes for the same document.
+- The test of a format is the round trip: `read(write(read(file)))` equals `read(file)`.
+
+## Editing and collaboration
+
+`Editor` (`core/edit`) holds a document and applies operations. Underneath is a CRDT of our own that follows the
+operation language: properties are last-writer-wins registers, lists, text and rows and columns are sequences of
+identified elements, formatting is a register for each property of each character. What a document was opened with needs
+no metadata: its elements are identified by where they were. Undo switches a person's own change off and leaves
+everyone else's in place. `editor.changes(since)` and `editor.merge(changes)` are all a transport needs.
+
+## For the web application to come
+
+Everything a user interface asks for is a function here: what is at this point, where is the caret, which rectangles
+does the selection cover, what formatting is in force, which operations does this key make. Results are plain data, so
+Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store contract. Layout can run in a worker.

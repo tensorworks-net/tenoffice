@@ -1,0 +1,37 @@
+// The layers of docs/architecture.md: which part may import which.
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { expect, test } from 'vitest';
+
+const source = resolve(import.meta.dirname, '../src');
+const files = readdirSync(source, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'));
+
+const LAYERS = [
+  ['core/package'],
+  ['core/text', 'core/fonts', 'core/paint', 'core/document', 'core/drawing', 'core/chart', 'core/math', 'core/image'],
+  ['core/odf', 'core/ole', 'core/edit'],
+  ['word', 'sheets', 'slides'],
+];
+const partOf = (file: string) => (file.startsWith('core/') ? (file.split('/').length > 2 ? file.split('/').slice(0, 2).join('/') : 'core') : file.split('/')[0]!);
+const layerOf = (part: string) => (part === 'core' ? 0 : LAYERS.findIndex((layer) => layer.includes(part)));
+
+const imports = files.flatMap((file) =>
+  [...readFileSync(join(source, file), 'utf8').matchAll(/^(?:import|export)\s(type\s)?[^;]*?from '([^']+)'|import\('([^']+)'\)/gm)].map((match) => ({
+    file,
+    typeOnly: match[1] !== undefined,
+    target: match[2] ?? match[3]!,
+  })));
+
+test('only relative imports: there are no dependencies', () => {
+  expect(imports.filter(({ target }) => !target.startsWith('.'))).toEqual([]);
+});
+
+test('no part imports a later layer, and no application another', () => {
+  const wrong = imports.filter(({ file, target, typeOnly }) => {
+    if (typeOnly || !target.startsWith('.')) return false;
+    const from = partOf(file), to = partOf(relative(source, resolve(source, dirname(file), target)));
+    if (!file.includes('/') || from === to) return false;
+    return LAYERS[3]!.includes(to) ? true : layerOf(to) > layerOf(from);
+  });
+  expect(wrong).toEqual([]);
+});
