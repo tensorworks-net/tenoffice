@@ -126,6 +126,14 @@ it('keeps what a table style says against the defaults of the document, which go
   expect([...cell, below].map(({ props }) => props.spaceAfter)).toEqual([0, 3, undefined]);
   expect([cell[0]!, below].map(({ content }) => content[0]!.props.size)).toEqual([9, undefined]);
 });
+it('writes where tables begin, whatever says how far their text is from the edge', () => {
+  const styles = { ...createDocument().styles, Tight: { type: 'table', name: 'Tight', table: { cellMargins: { start: 0, end: 0 } } } } as const;
+  const inner = table([[cell('a')]], { props: { indent: 3 } }), indents = [
+    table([[cell('a')]], { props: { style: 'Tight', indent: 9 } }), 'between', table([[cell(text(inner, 'b'), { margins: { start: 20 } })]], { props: { indent: 12 } }),
+  ];
+  const settings = { ...createDocument().settings, compatibility: {} }, { body } = trip([...indents, 'end'], { styles, settings }), [tight, , outer] = body.blocks as unknown as Table[];
+  expect([tight, outer, outer!.rows[0]!.cells[0]!.content.blocks[0] as unknown as Table].map((one) => one!.props.indent)).toEqual([9, 12, 3]);
+});
 it('switches automatic space off before a plain number and on after it', () => {
   const data = Buffer.from(write(createDocument(text(paragraph('a', { spaceBefore: 6 }), paragraph('b', { spaceBefore: 'auto' })))));
   for (const bytes of [[0x5b, 0x24, 0, 0x13, 0xa4, 120, 0], [0x13, 0xa4, 100, 0, 0x5b, 0x24, 1]]) expect(data.includes(Buffer.from(bytes))).toBe(true);

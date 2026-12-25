@@ -2,6 +2,7 @@
 // the theme's colors.
 import type { Color, ThemeColorName } from '../../color.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
+import type { FontLooks } from '../../text/properties.ts';
 import type { Fill } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
 import type { ColorMap, EffectStyle, Theme, ThemeFont, ThemeSlot } from '../theme.ts';
@@ -16,7 +17,7 @@ import { readScene, writeScene } from './look.ts';
 import { defined } from './values.ts';
 
 const SLOTS: readonly ThemeSlot[] = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
-const FONT_NAMES = { latin: 'a:latin', eastAsian: 'a:ea', complex: 'a:cs' } as const;
+const FONT_NAMES = { latin: 'a:latin', eastAsian: 'a:ea', complex: 'a:cs' } as const, FONT_KEYS = ['latin', 'eastAsian', 'complex'] as const;
 
 // What the theme lacks is taken from Office's own.
 export function readTheme(element: XmlElement, context: ReadContext): Theme {
@@ -59,7 +60,7 @@ const readFills = (list: XmlElement | undefined, context: ReadContext): Fill[] =
 
 function readFont(element: XmlElement | undefined, context: ReadContext): ThemeFont {
   const face = (name: string): string => attribute(child(element, name), 'typeface') ?? '';
-  const looks = defined<FontLooks>(Object.fromEntries(Object.entries(FONT_NAMES).map(([key, name]) => [key, readFace(child(element, name), context)])));
+  const looks = defined<FontLooks>(Object.fromEntries(FONT_KEYS.map((key) => [key, readFace(child(element, FONT_NAMES[key]), context)])));
   const scripts = [...elements(element, 'a:font')].map((font) => [attribute(font, 'script') ?? '', attribute(font, 'typeface') ?? ''] as const);
   return { latin: face(FONT_NAMES.latin), eastAsian: face(FONT_NAMES.eastAsian), complex: face(FONT_NAMES.complex), ...(scripts.length && { scripts: Object.fromEntries(scripts) }),
     ...(Object.keys(looks).length && { looks }) };

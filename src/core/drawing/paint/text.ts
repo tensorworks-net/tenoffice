@@ -2,13 +2,15 @@
 // grow for it.
 import type { Frame, Shape, TextBody } from '../model.ts';
 import { isNowhere, NOWHERE, transformRect, union } from '../../paint/bounds.ts';
-import { IDENTITY, invertMatrix, multiply, rectPath, rotation, translation, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
+import { IDENTITY, invertMatrix, multiply, rectPath, rotation, transformPoint, translation, type GroupItem, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
 import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type ObjectPiece, type TextStyle } from '../../text/layout.ts';
 import type { LineSpacing, Spacing } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
+import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways } from '../geometry/transform.ts';
-import { cameraMatrix } from './camera.ts';
+import { isSolid } from './depth/scene.ts';
+import { inSpace, litFace, outlinesOf, spaceOf } from './depth/space.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
 import { resolveLook } from './look.ts';
 
@@ -108,7 +110,7 @@ const linesOf = ({ parts }: BlockLayout): Rect =>
 
 const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 'clip' || overflow === 'ellipsis';
 
-export function paintText(layout: TextLayout | undefined, body: TextBody = {}): Scene {
+export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>): Scene {
   if (!layout) return [];
   const items = paintBlock(layout.block);
   if (!items.length) return [];
@@ -116,16 +118,19 @@ export function paintText(layout: TextLayout | undefined, body: TextBody = {}): 
   const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';
   const [across, down] = isVertical(body) ? [lines, letters] : [letters, lines];
   const clip = down || across ? rectPath({ x: across ? 0 : -1e5, y: down ? 0 : -1e5, width: across ? width : 2e5, height: down ? height : 2e5 }) : undefined;
-  return [{ type: 'group', items, transform: seenText(layout, body), ...(clip && { clip }) }];
+  const written: GroupItem = { type: 'group', items, transform: layout.matrix, ...(clip && { clip }) };
+  return standing(written, transformRect(layout.block.transform ?? IDENTITY, linesOf(layout.block)), body, environment);
 }
 
-const seenText = ({ block, matrix }: TextLayout, { scene3d }: TextBody): Matrix =>
-  scene3d ? seenFrom(scene3d, matrix, transformRect(block.transform ?? IDENTITY, linesOf(block))) : matrix;
-
-// A text may have a camera of its own, which turns it about its middle.
-export function seenFrom(scene3d: string | undefined, matrix: Matrix, text: Rect): Matrix {
-  const camera = isNowhere(text) ? undefined : cameraMatrix(scene3d, transformRect(matrix, text));
-  return camera ? multiply(camera, matrix) : matrix;
+// A text may stand in space by itself, with a camera of its own that looks at its middle and with letters that are bodies.
+export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>): Scene {
+  if (!scene3d || isNowhere(text)) return [written];
+  const { transform: matrix = IDENTITY } = written, [x, y] = transformPoint(matrix, text.x + text.width / 2, text.y + text.height / 2), { width, height } = text;
+  const space = spaceOf(scene3d, { x: x - width / 2, y: y - height / 2, width, height, rotation: (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI });
+  if (!space) return [written];
+  const outlines = isSolid(space.depth) ? outlinesOf(written.items, environment.fonts) : [];
+  const face = { ...written, items: litFace(space, written.items, outlines, matrix) };
+  return inSpace(space, [face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
 }
 
 // ---- fitting text into a shape ----

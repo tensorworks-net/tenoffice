@@ -1,8 +1,7 @@
 // Shadows, glows, reflections and soft edges, from DrawingML's terms to those of scenes.
 import { resolveColor, type Rgba } from '../../color.ts';
-import type { Effects, Frame, Reflection, Shadow } from '../model.ts';
-import { multiply, rotation, translation, type Effect, type Matrix, type Rect } from '../../paint/scene.ts';
-import { parseXml, child, type XmlElement } from '../../package/xml.ts';
+import type { Effects, Reflection, Shadow } from '../model.ts';
+import { multiply, translation, type Effect, type Matrix, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
 
 const RADIANS = Math.PI / 180;
@@ -51,37 +50,4 @@ function reflectionEffect(reflection: Reflection, box: Rect): Effect {
   const { dx, dy, transform = translation(0, 0) } = placed(reflection, box);
   const { blur, startAt, endAt, startOpacity, endOpacity } = reflection;
   return { type: 'reflection', transform: multiply(translation(dx, dy), transform), blur, from: startAt, to: endAt, startOpacity, endOpacity };
-}
-
-// ---- bevels ----
-
-const bevels = new Map<string, number>();
-
-// Edges that stand out are only hinted at: light from the upper left, and shade at the lower right.
-export function bevelEffects(scene3d: string | undefined, frame: Frame | undefined): Effect[] {
-  if (!scene3d) return [];
-  let width = bevels.get(scene3d);
-  if (width === undefined) bevels.set(scene3d, width = bevelWidth(scene3d));
-  if (!width) return [];
-  const [x, y] = lightFrom(frame?.rotation ?? 0), blur = width, off = width / 3;
-  return [
-    { type: 'innerShadow', dx: x * off, dy: y * off, blur, color: [255, 255, 255, 0.5] },
-    { type: 'innerShadow', dx: -x * off, dy: -y * off, blur, color: [0, 0, 0, 0.35] },
-  ];
-}
-
-const lightFrom = (degrees: number): readonly [number, number] => {
-  const [a, b] = rotation(-degrees);
-  return [a - b, b + a].map((value) => value * Math.SQRT1_2) as [number, number];
-};
-
-function bevelWidth(xml: string): number {
-  let root: XmlElement;
-  try {
-    root = parseXml(`<x>${xml}</x>`);
-  } catch {
-    return 0;
-  }
-  const bevel = child(root, 'a:sp3d', 'a:bevelT');
-  return bevel ? Math.min(12, Number(bevel.attributes['w'] ?? 76_200) / 12_700) : 0;
 }

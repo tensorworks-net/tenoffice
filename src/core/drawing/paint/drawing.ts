@@ -1,12 +1,14 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
-import { transformRect } from '../../paint/bounds.ts';
+import { resolveColor, type Rgba } from '../../color.ts';
+import { sceneBounds, transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
+import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
-import { cameraMatrix } from './camera.ts';
-import { bevelEffects, innerEffects, outerEffects } from './effects.ts';
+import { inSpace, litFace, spaceOf } from './depth/space.ts';
+import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
@@ -101,7 +103,7 @@ function paintShape(shape: Shape, frame: Frame, environment: DrawingEnvironment)
     const warped = shape.body?.warp && paintWarped(shape, frame, environment);
     if (warped) return warped;
     if (environment.shapeText && (shape.text || shape.textFlow)) return shapeText(shape, frame, environment, environment.shapeText);
-    return paintText(textLayout(shape, environment, frame), shape.body);
+    return paintText(textLayout(shape, environment, frame), shape.body, environment);
   };
   return shape.body?.flat ? [...paintLook(look, frame, environment), ...text()] : paintLook(look, frame, environment, undefined, text);
 }
@@ -117,32 +119,36 @@ const BACKGROUND: Fill = { type: 'group' };  // found in `environment.background
 function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironment, image?: ImageFill, text?: () => Scene): Scene {
   const box: Rect = { x: 0, y: 0, width: frame.width, height: frame.height }, matrix = frameMatrix(frame);
   const geometry = resolveGeometry(look.geometry, frame.width, frame.height, environment.presets), resolved = resolveLook(look, environment);
-  const { effects, scene3d } = resolved, written = text?.() ?? [];
+  const { effects, line, scene3d } = resolved, space = spaceOf(scene3d, frame), written = space?.isTurnedAway && space.depth.extrusion ? [] : text?.() ?? [];
+  const edges = geometry.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const bevel = items.length ? bevelEffects(scene3d, frame) : [];
+  const outlined = items.length ? edges : [];
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
-  if (bevel.length) {
-    items = [solidBody(items, [...bevel, ...inner.filter(({ type }) => type === 'innerShadow')])];
+  if (space?.depth.bevel && items.length) {
+    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix))];
     inner = inner.filter(({ type }) => type !== 'innerShadow' && type !== 'softEdge'); // PowerPoint has no soft edges on beveled ones
-  }
-  items.push(...outlines(resolved.line, geometry, box, frame));
+  } else if (space) items = litFace(space, items, edges, matrix);
+  items.push(...outlines(line, geometry, box, frame));
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;
-  const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [], camera = cameraMatrix(scene3d, frame);
+  const turning = effects ? outerEffects(effects.value, box, effects.environment, true) : [];
   if (turning.length) all = [{ type: 'group', items: [{ type: 'group', items: all, transform: invertMatrix(matrix) }], transform: matrix, effects: turning }];
-  if (camera) all = [{ type: 'group', items: all, transform: camera }];
-  const upright = effects ? outerEffects(effects.value, transformRect(camera ? multiply(camera, matrix) : matrix, box), effects.environment, false) : [];
+  if (space) all = inSpace(space, all, outlined.map((path) => transformPath(path, matrix)), lineColor(line), environment);
+  const upright = effects ? outerEffects(effects.value, space ? sceneBounds(all) : transformRect(matrix, box), effects.environment, false) : [];
   return upright.length ? [{ type: 'group', items: all, effects: upright }] : all;
 }
 
+// The sides of a body have it where they have none of their own.
+const lineColor = (line: ResolvedLook['line']): Rgba | undefined => (line?.value.fill?.type === 'solid' ? resolveColor(line.value.fill.color, line.environment.colors) : undefined);
+
 // What has beveled edges is a body whose light and shade are those of an opaque one, however transparent it is.
-function solidBody(items: Scene, effects: readonly Effect[]): GroupItem {
+function solidBody(items: readonly Item[], effects: readonly Effect[], light: (items: readonly Item[]) => readonly Item[]): GroupItem {
   const colors = items.map((item) => (item.type === 'path' && item.fill?.type === 'solid' ? item.fill.color : undefined)), opacity = colors[0]?.[3] ?? 1;
-  if (!(opacity > 0 && opacity < 1) || colors.some((color) => color?.[3] !== opacity)) return { type: 'group', items, effects };
+  if (!(opacity > 0 && opacity < 1) || colors.some((color) => color?.[3] !== opacity)) return { type: 'group', items: light(items), effects };
   const opaque = items.map((item, i): Item => ({ ...(item as PathItem), fill: solid([colors[i]![0], colors[i]![1], colors[i]![2], 1]) }));
-  return { type: 'group', items: opaque, effects, opacity };
+  return { type: 'group', items: light(opaque), effects, opacity };
 }
 
 const overlaid = ({ fill, blend }: NonNullable<Effects['overlay']>, { paths }: ResolvedGeometry, frame: Frame, box: Rect, environment: DrawingEnvironment): GroupItem[] =>

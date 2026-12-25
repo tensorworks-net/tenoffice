@@ -100,6 +100,8 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...(props.language && { language: props.rtl || props.complex ? props.languageComplex ?? props.language : props.language }),
     ...(props.emphasis && props.emphasis !== 'none' && { emphasis: props.emphasis }),
     ...(props.snapToGrid === false && { offGrid: true }),
+    // Going by one file, Word leaves it as it is where the text is said to be of another language.
+    ...(props.languageEastAsian && !/^(zh|ja|ko)/i.test(props.languageEastAsian) && { fullPunctuation: true }),
   };
 }
 

@@ -1,0 +1,101 @@
+// What stands in space (a:scene3d and a:sp3d) as items to paint: a shape or a text with the light on its face, its beveled
+// edges, and the body behind it, as a camera sees it. Everything is made of flat pieces in the order of their distance:
+// what pierces itself, throws a shadow on itself or mirrors its surroundings is beyond this.
+import { resolveColor, type Rgba } from '../../../color.ts';
+import type { Fonts } from '../../../fonts/fonts.ts';
+import { solid, multiply, type Item, type Matrix, type Paint, type PathData, type Scene } from '../../../paint/scene.ts';
+import { transformPath } from '../../geometry/path.ts';
+import type { Frame } from '../../model.ts';
+import type { PaintEnvironment } from '../environment.ts';
+import { textOutline } from '../glyphs.ts';
+import { viewOf, type Vector, type View } from './camera.ts';
+import { colorIn, lightingOf, veil, type Lit } from './light.ts';
+import { movePath, seenBy } from './perspective.ts';
+import { depthOf, isSolid, type Depth } from './scene.ts';
+import { bevelItems, paintSide, sidesOf, wires } from './solid.ts';
+
+export interface Space {
+  readonly depth: Depth;
+  readonly view: View;
+  readonly isTurnedAway: boolean;          // one sees its back
+  light(normal: Vector, toward?: Vector): Lit; // directions on the page; without `toward`, seen from where its middle is seen
+}
+
+// Undefined for what is as flat as the page.
+export function spaceOf(scene3d: string | undefined, frame: Frame): Space | undefined {
+  const depth = depthOf(scene3d);
+  if (!depth) return undefined;
+  const view = viewOf(depth, frame);
+  if (view.isStraight && !isSolid(depth)) return undefined;
+  const lighting = lightingOf(depth, view), middle = view.toward(frame.x + frame.width / 2, frame.y + frame.height / 2, 0);
+  return { depth, view, isTurnedAway: middle[2] < 0, light: (normal, toward = middle) => lighting(normal, toward) };
+}
+
+// ---- the face ----
+
+// The fill of outlines with light on it and with its edges beveled, all in coordinates that `matrix` puts on the page.
+export function litFace({ depth: { bevel }, light, isTurnedAway }: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix): Item[] {
+  const straight = light([0, 0, isTurnedAway ? -1 : 1]), lit = items.map((item) => recolored(item, straight)), color = colorOf(items) ?? GRAY;
+  const only = items.length === 1 ? items[0] : undefined, isPlain = only?.type === 'path' && only.fill?.type === 'solid';
+  const shades = lit.includes(undefined) ? outlines.map((path): Item => ({ type: 'path', path, fill: solid(veil(straight, color)) })) : [];
+  const edges = bevel && !isTurnedAway ? outlines.flatMap((outline) => bevelItems(outline, bevel, matrix, isPlain ? light : (normal) => relative(light(normal), straight), color, isPlain)) : [];
+  return [...lit.map((item, i) => item ?? items[i]!), ...shades, ...edges];
+}
+
+const GRAY: Rgba = [128, 128, 128, 1];
+const relative = ({ share, shine }: Lit, { share: usual }: Lit): Lit => ({ share: share / Math.max(0.05, usual), shine });
+
+const paintIn = (paint: Paint, lit: Lit): Paint => {
+  if (paint.type === 'pattern') return paint;
+  return paint.type === 'solid' ? solid(colorIn(lit, paint.color)) : { ...paint, stops: paint.stops.map(({ at, color }) => ({ at, color: colorIn(lit, color) })) };
+};
+
+// With all its colors in this light; undefined for pictures and patterns.
+function recolored(item: Item, lit: Lit): Item | undefined {
+  if (item.type === 'image') return undefined;
+  if (item.type === 'group') {
+    const items = item.items.map((one) => recolored(one, lit));
+    return items.includes(undefined) ? undefined : { ...item, items: items as Item[] };
+  }
+  const { fill, stroke } = item;
+  if (fill?.type === 'pattern') return undefined;
+  return { ...item, ...(fill && { fill: paintIn(fill, lit) }), ...(stroke && { stroke: { ...stroke, paint: paintIn(stroke.paint, lit) } }) };
+}
+
+// The first color there is, that of a gradient being the mean of it.
+function colorOf(items: Scene): Rgba | undefined {
+  for (const item of items) {
+    const fill = item.type === 'path' || item.type === 'text' ? item.fill : undefined;
+    const found = item.type === 'group' ? colorOf(item.items) : fill?.type === 'solid' ? fill.color : fill && fill.type !== 'pattern' ? mean(fill.stops.map(({ color }) => color)) : undefined;
+    if (found) return found;
+  }
+  return undefined;
+}
+const mean = (colors: readonly Rgba[]): Rgba | undefined => (colors.length ? [0, 1, 2, 3].map((i) => colors.reduce((sum, color) => sum + color[i]!, 0) / colors.length) as unknown as Rgba : undefined);
+
+// ---- the body ----
+
+const WIRE = 0.75;
+
+// The scene, which lies on the page, as it is seen in space, with the body that these outlines have behind it. `color` is
+// that of its sides unless they have their own.
+export function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scene, outlines: readonly PathData[], color: Rgba | undefined, { colors, fonts }: Pick<PaintEnvironment, 'colors'> & { readonly fonts: Fonts }): Scene {
+  const { extrusion, contour, material } = depth, own = depth.extrusionColor ? resolveColor(depth.extrusionColor, colors) : color ?? colorOf(scene) ?? GRAY;
+  const opaque: Rgba = [own[0], own[1], own[2], 1], back = isTurnedAway ? extrusion : 0;
+  if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(opaque), width: WIRE } }] : scene;
+  const sides = extrusion && !view.isStraight ? sidesOf(outlines, extrusion, view) : [], face = view.isStraight ? scene : seenBy(view, scene, fonts, back);
+  const items: Item[] = sides.map(({ path, normal, toward }) => paintSide(path, colorIn(light(normal, toward), opaque)));
+  const body: Scene = own[3] < 1 && items.length ? [{ type: 'group', items, opacity: own[3] }] : items;
+  if (!contour || !outlines.length) return [...body, ...face];
+  const paint = solid(depth.contourColor ? resolveColor(depth.contourColor, colors) : own);
+  const around = [...sides.flatMap(({ path }) => path), ...outlines.flatMap((outline) => movePath(outline, (x, y) => view.at(x, y, -back)))];
+  return [{ type: 'path', path: around, fill: paint, stroke: { paint, width: 2 * contour, join: 'round' } }, ...body, ...face];
+}
+
+// The outlines of all that is painted there, of letters too if the fonts give them.
+export const outlinesOf = (scene: Scene, fonts: Fonts, matrix?: Matrix): PathData[] => scene.flatMap((item): PathData[] => {
+  if (item.type === 'group') return outlinesOf(item.items, fonts, item.transform ? (matrix ? multiply(matrix, item.transform) : item.transform) : matrix);
+  const path = item.type === 'path' && item.fill ? item.path : item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined;
+  return path?.length ? [matrix ? transformPath(path, matrix) : path] : [];
+});
+

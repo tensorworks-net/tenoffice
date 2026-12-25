@@ -14,7 +14,7 @@ export { anythingBefore, lettersOf, MARKER, OBJECT } from './letters.ts';
 export { isMarker, markersIn, pairAround, type Markers, type Pair } from './markers.ts';
 export { move, moveOffset, selectAll, selectParagraphs, selectWord, stepFrom, type Direction, type Unit } from './move.ts';
 export {
-  deltaOf, edited, insertedLength, insertion, newMark, newParagraph, newText, omit, paragraphsIn, piecesIn, type Insertion, type ParagraphAt, type Piece, type Splice,
+  deltaOf, edited, insertedLength, insertion, newMark, newParagraph, newText, omit, paragraphsIn, piecesIn, type Insertion, type ParagraphAt, type Piece, type Splice, Splices,
 } from './pieces.ts';
 export { caret, isCaret, mapSelection, paragraphEnd, rangeOf, select, selectOf, settle, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
 export { insertEmbed, insertFragment, propsAt, splitParagraph, typeText } from './type.ts';

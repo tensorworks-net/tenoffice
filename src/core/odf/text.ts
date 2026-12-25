@@ -35,14 +35,14 @@ const PARAGRAPH = 'style:paragraph-properties', TEXT = 'style:text-properties';
 const plain = <T extends { readonly extra?: string }>({ extra: _, ...props }: T): Omit<T, 'extra'> => props;
 
 // Formatting that the style of a shape gives its text, for all its levels.
-export function readTextStyle(style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ListStyle | undefined {
+export function readTextStyle(style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ListStyle {
   const defaults = input.styles.default('graphic'), layers = style?.family === 'presentation' || style?.family === 'graphic' ? defaults : undefined;
   const merged = (name: string): XmlElement | undefined => {
     const base = layers && [...elements(layers, name)][0], own = input.styles.merged(style, name);
     return mergeLayers([base && { ...base, children: [] }, own, lines && child(lines.element, name)]);
   };
-  const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = plain(readParagraph(merged(PARAGRAPH)));
-  return isEmpty(character) && isEmpty(props) ? undefined : { base: { ...(!isEmpty(props) && { paragraph: props }), ...(!isEmpty(character) && { character }) }, levels: [] };
+  const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = { lineHeight: 'fonts' as const, ...plain(readParagraph(merged(PARAGRAPH))) };
+  return { base: { paragraph: props, ...(!isEmpty(character) && { character }) }, levels: [] };
 }
 
 export interface ShapeTextOptions {

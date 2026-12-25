@@ -124,6 +124,22 @@ export function deltaOf(splices: readonly Splice[]): Delta {
   return delta;
 }
 
+// Splices in any number of texts. The inner ones of texts within others change first: they are where they are for as long
+// as those around them do not change.
+export class Splices {
+  readonly #texts = new Map<string, { readonly path: Path; readonly splices: Splice[] }>();
+
+  add(path: Path, ...splices: readonly Splice[]): void {
+    const key = JSON.stringify(path), known = this.#texts.get(key);
+    if (known) known.splices.push(...splices);
+    else this.#texts.set(key, { path, splices: [...splices] });
+  }
+
+  get ops(): TextOp[] {
+    return [...this.#texts.values()].sort((a, b) => b.path.length - a.path.length).flatMap(({ path, splices }) => edited(path, splices));
+  }
+}
+
 type Formatting = Extract<Splice, { retain: number }>;
 
 // What is left of a formatted stretch where parts of it are deleted.

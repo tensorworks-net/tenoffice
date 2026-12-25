@@ -1,0 +1,87 @@
+// What Office expects of a diagram beside what it says: which boxes the layout made of its points, and the drawing of them,
+// which is what older versions and other programs show. Made anew whenever the diagram was edited.
+import type { Media } from '../../document/document.ts';
+import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
+import { resolveGeometry } from '../geometry/shape.ts';
+import type { DiagramFrame, Frame, Shape } from '../model.ts';
+import type { WriteContext } from '../ooxml/context.ts';
+import { idFor, withSettings } from '../ooxml/diagram-data.ts';
+import { writeFrame } from '../ooxml/geometry.ts';
+import { writeLook, writeStyle } from '../ooxml/look.ts';
+import { writeText } from '../ooxml/text.ts';
+import type { DrawingEnvironment } from '../paint/environment.ts';
+import type { Box } from './boxes.ts';
+import { within } from './constraints.ts';
+import { DEFAULTS } from './data.ts';
+import { diagramSource } from './index.ts';
+import { placeBoxes } from './layout.ts';
+import { idOf, isSeen, labelOf, shapesOf } from './shapes.ts';
+
+export interface DrawnDiagram {
+  withBoxes(data: XmlElement): XmlElement;   // the data with the boxes in place of those that it had
+  drawing(context: WriteContext): XmlElement;
+}
+
+// Undefined where there is nothing to lay it out by: Office will do it then.
+export function drawDiagram(diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment): DrawnDiagram | undefined {
+  const source = diagramSource(diagram, media), { frame } = diagram, placed = source && frame && placeBoxes(source, frame.width, frame.height, environment);
+  if (!placed) return undefined;
+  const { root } = placed, ids = new Map([root, ...within(root)].map((box) => [box, box.written?.id ?? idFor(idOf(box, ''))])), byName = new Map([...ids].map(([box, id]) => [idOf(box, ''), id]));
+  const layout = source.layout.attributes['uniqueId'] ?? '', isReversed = diagram.content?.reversed === true;
+  return {
+    withBoxes: (data) => withBoxes(data, root, ids, layout, isReversed),
+    drawing: (context) => writeDrawing(shapesOf(placed, source, environment, ''), (id) => byName.get(id) ?? id, environment, context),
+  };
+}
+
+// ---- the boxes ----
+
+function withBoxes(data: XmlElement, root: Box, ids: ReadonlyMap<Box, string>, presId: string, isReversed: boolean): XmlElement {
+  const boxes = [root, ...within(root)], counts = Map.groupBy(boxes.filter(isSeen), labelOf), used = new Map<string, number>(), shown = new Map<string, number>();
+  const next = (counter: Map<string, number>, key: string): number => { const at = counter.get(key) ?? 0; counter.set(key, at + 1); return at; };
+  const connection = (type: string, from: string, box: Box, srcOrd: number, destOrd = 0): XmlElement =>
+    xml('dgm:cxn', { modelId: idFor(`${type} ${from} ${ids.get(box)!}`), type, srcId: from, destId: ids.get(box)!, srcOrd, destOrd, presId });
+  const points = boxes.map((box) => {
+    const { name, label, point, written, defaults } = box, variables: Record<string, string | undefined> = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, point.variables[key] ?? (value === DEFAULTS[key] ? '' : value)]));
+    if ('dir' in defaults) variables['dir'] = isReversed ? 'rev' : '';
+    // Of each label those that are seen are counted, and another one goes with the last before it.
+    const looks = isSeen(box) || label ? labelOf(box) : undefined, index = !looks ? undefined : isSeen(box) ? next(used, looks) : Math.max(0, (used.get(looks) ?? 0) - 1);
+    const settings = { presAssocID: point.id, presName: name, presStyleLbl: looks, presStyleIdx: index === undefined ? undefined : String(index), presStyleCnt: String(counts.get(looks ?? '')?.length ?? 0) };
+    const bare = written?.element ?? xml('dgm:pt', { modelId: ids.get(box)!, type: 'pres' }, xml('dgm:prSet'), xml('dgm:spPr'));
+    return withSettings(bare, settings, Object.keys(variables).length ? variables : undefined);
+  });
+  const connections = boxes.flatMap((box) => [
+    ...(box === root ? [connection('presOf', root.point.id, root, 0)] : []),
+    ...box.texts.map((text, i) => connection('presOf', text.id, box, next(shown, text.id), i)),
+    ...box.children.map((one, i) => connection('presParOf', ids.get(box)!, one, i)),
+  ]);
+  const isOwn = ({ attributes: { type = '' } }: XmlElement): boolean => !type.startsWith('pres');
+  const list = (name: string, more: readonly XmlElement[]): XmlElement => xml(name, null, [...elements(child(data, name))].filter(isOwn), more);
+  const rest = [...elements(data)].filter(({ name }) => name !== 'dgm:ptLst' && name !== 'dgm:cxnLst' && name !== 'dgm:extLst'), extensions = [...elements(child(data, 'dgm:extLst'))].filter((one) => !child(one, 'dsp:dataModelExt'));
+  return {
+    ...data, children: [list('dgm:ptLst', points), list('dgm:cxnLst', connections), ...rest, xml('dgm:extLst', null, extensions,
+      xml('a:ext', { uri: 'http://schemas.microsoft.com/office/drawing/2008/diagram' }, xml('dsp:dataModelExt', { relId: '', minVer: 'http://schemas.openxmlformats.org/drawingml/2006/diagram' })))],
+  };
+}
+
+// ---- the drawing ----
+
+function writeDrawing(shapes: readonly Shape[], modelId: (id: string) => string, environment: DrawingEnvironment, context: WriteContext): XmlElement {
+  const nameless = xml('dsp:cNvPr', { id: 0, name: '' });
+  return xml('dsp:drawing', null, xml('dsp:spTree', null, xml('dsp:nvGrpSpPr', null, nameless, xml('dsp:cNvGrpSpPr')), xml('dsp:grpSpPr'), shapes.map((shape) => {
+    const text = shape.text && textFrameOf(shape, environment);
+    return xml('dsp:sp', { modelId: modelId(shape.id) },
+      xml('dsp:nvSpPr', null, nameless, xml('dsp:cNvSpPr')),
+      writeLook(shape, 'dsp:spPr', context, shape.frame),
+      writeStyle(shape.style ?? {}, 'dsp:style'),
+      shape.text && writeText(shape, 'dsp:txBody', context),
+      text && writeFrame(text, 'dsp:txXfrm'));
+  })));
+}
+
+// Where its text is: every shape of a drawing says it.
+function textFrameOf({ frame, geometry, textFrame }: Shape, { presets }: DrawingEnvironment): Frame | undefined {
+  if (textFrame || !frame) return textFrame;
+  const { textRect } = resolveGeometry(geometry, frame.width, frame.height, presets);
+  return { ...frame, x: frame.x + textRect.x, y: frame.y + textRect.y, width: textRect.width, height: textRect.height };
+}

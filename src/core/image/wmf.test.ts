@@ -46,6 +46,15 @@ test('text is in the character set of its font, with places for every byte', () 
   expect(japanese).toMatchObject({ text: '日本', x: 10, width: 20 });
 });
 
+test('the signs of old formulas are letters in fonts of their own', () => {
+  const others = { ...fixedFonts(), resolve: () => 'Arial' };
+  const shown = (family: string, letter: string, charset = 0) => flat(playWmf(wmf(...font(charset, family), [0x521, u16(1), letter + '\0', u16(50, 5)]), others).scene);
+  expect(shown('Fences', 'a')).toMatchObject([{ text: '(', font: { family: 'Times New Roman', size: 5 } }]);
+  expect(shown('MT Extra', '%', 2)).toMatchObject([{ text: '˜', font: { family: 'MT Extra', size: 10 } }]);
+  expect(shown('MT Extra', '!', 2)).toEqual([]);       // one that is not known leaves a gap
+  expect(shown('Typographic Ext', '#', 2)).toMatchObject([{ text: '#' }]);
+});
+
 test('a bitmap that is stretched', () => {
   const picture = playWmf(wmf([0xf43, u32(0xcc0020), u16(0, 1, 2, 0, 0, 10, 20, 5, 5), dib(2, 1, 1, [0, 0xffffff], [0x40, 0, 0, 0])]), fixedFonts());
   expect(flat(picture.scene)).toMatchObject([{ type: 'image', bounds: { x: 5, y: 5, width: 20, height: 10 } }]);

@@ -3,7 +3,9 @@
 import type { Media } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import { memory, numberOf } from './memory.ts';
-import type { Paint, Scene } from './scene.ts';
+import type { Scene } from './scene.ts';
+
+export { imagesIn } from './scene.ts';
 
 export type Images = ReadonlyMap<string, LoadedImage>;
 
@@ -13,20 +15,6 @@ export interface LoadedImage {
   readonly source?: CanvasImageSource & { readonly width: number; readonly height: number }; // shared by all who load it: not to be closed
   readonly scene?: Scene;                  // instead: a metafile, which is drawn at whatever size it is needed
   readonly media: Media;                   // that a browser can show, or else the metafile
-}
-
-// The ids of all pictures a scene shows, also in patterns.
-export function imagesIn(scene: Scene, found = new Set<string>()): Set<string> {
-  const look = (paint: Paint | undefined) => { if (paint?.type === 'pattern') imagesIn(paint.tile, found); };
-  for (const item of scene) {
-    if (item.type === 'image') found.add(item.image);
-    else if (item.type === 'group') imagesIn(item.items, found);
-    else {
-      look(item.fill);
-      look(item.stroke?.paint);
-    }
-  }
-  return found;
 }
 
 export interface LoadOptions {

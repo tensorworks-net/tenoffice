@@ -59,3 +59,8 @@ test('what is wrong is said with its place', () => {
   }
   expect(tryParse('1+*2')).toBeUndefined();
 });
+
+test('the middle dot of Japanese is part of names of sheets and places', () => {
+  expect(parse('Sheet・1!A1')).toMatchObject({ type: 'area', sheet: { sheet: 'Sheet・1' } });
+  expect(parse('売上・合計*2')).toMatchObject({ type: 'binary', left: { type: 'name', name: '売上・合計' } });
+});

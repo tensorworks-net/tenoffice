@@ -56,12 +56,14 @@ const SHADED: Look = {
   ground: 'At40 / I / I', dark: 'As90 / I / P', front: 'At40 / P / I',
 };
 const RANGE: Look = {
-  boxes: 'As80 / P', first: 'As50 > At55 / P', edged: 'As50 > At55 / As50 > At55', glass: 'As50a50 > At55a50 / P',
-  node2: 'As80 / P', node3: 'At99 / P', node4: 'At70 / P', asst2: 'At90 / P', asst3: 'At70 / P', asst4: 'At50 / P',
-  cards: 'Pa90 / As50 > At55 / I', solidFgAcc1: 'P / As50 > At55 / I',
+  boxes: 'As80 / P', first: 'As80 > At70 / P', edged: 'As80 > At70 / As80 > At70', glass: 'As80a50 > At70a50 / P',
+  node2: 'At99 / P', node3: 'At80 / P', node4: 'At70 / P', asst2: 'At99 / P', asst3: 'At80 / P', asst4: 'At70 / P', pictures: 'At50 > At20 / P / P',
+  arrows: 'As90 > At70 / As90 > At70', line: 'As90 > At70 / As90 > At70 / T', parChTrans2D1: 'At60 / At60 / P', parChTrans2D4: 'At50 / At50 / P',
+  parChTrans1D2: 'At99 / At99 / T', parChTrans1D3: 'At80 / At80 / T', parChTrans1D4: 'At70 / At70 / T',
+  cards: 'Pa90 / As80 > At70 / I', solidFgAcc1: 'P / As80 > At70 / I', fgAcc2: 'Pa90 / At99 / I', fgAcc3: 'Pa90 / At80 / I', fgAcc4: 'Pa90 / At70 / I',
 };
 const LOOP: Look = {
-  ...RANGE, node0: 'As60 / P', first: 'As50 ~ At55 / P', edged: 'As50 ~ At55 / As50 ~ At55', glass: 'As80a50 ~ At50a50 / P', arrows: 'As90 ~ At50 / As90 ~ At50', line: 'As90 ~ At50 / As90 ~ At50 / T',
+  boxes: 'As80 / P', node0: 'As60 / P', node3: 'At99 / P', node4: 'At70 / P', asst2: 'At90 / P', asst3: 'At70 / P', asst4: 'At50 / P', pictures: 'At50 > At55 / P / P', first: 'As50 ~ At55 / P', edged: 'As50 ~ At55 / As50 ~ At55', glass: 'As80a50 ~ At50a50 / P', arrows: 'As90 ~ At50 / As90 ~ At50', line: 'As90 ~ At50 / As90 ~ At50 / T',
   cards: 'Pa90 / As50 ~ At55 / I', solidFgAcc1: 'P / As50 ~ At55 / I',
 };
 const CLEAR: Look = {
@@ -137,6 +139,8 @@ const ORDER = ['boxes', 'edged', 'glass', 'pictures', 'arrows', 'branches', 'lin
 interface Style extends LookChoice {
   readonly says: string;
   readonly solid?: Solid;
+  readonly scene?: string;                 // the camera and the light of the whole, where it is seen from aside
+  readonly urn?: string;
 }
 // How a box stands out: its camera and light, and the edges, thickness and matter of thick boxes and of thin ones. Those
 // in front and behind are as far from the others.
@@ -170,8 +174,19 @@ export const STYLES: readonly Style[] = [
     solid: { light: ['flat', 't'], thick: 'bevelT 127000 25400 softRound, translucentPowder', thin: 'bevelT 25400 6350 softRound, extrusionH 1700, dkEdge', apart: 12700 },
   },
   {
+    id: '3d6', title: 'Flat Scene', category: '3D', says: '012P 112P 012I 012- 112P 012P 100- 200I 210- 112- 110- 112- 112- 012- 010- 012- 010- 012- 000-',
+    solid: { light: ['threePt', 't'], thick: 'bevelT 50800 50800, bevelB 50800 50800, plastic', thin: 'bevelT 25400 25400, bevelB 25400 25400, plastic', apart: 50080 },
+    scene: '<a:camera prst="perspectiveRelaxedModerately" zoom="92000"/><a:lightRig rig="balanced" dir="t"><a:rot lat="0" lon="0" rev="12700000"/></a:lightRig>',
+  },
+  {
+    id: '3d8', title: 'Sunset Scene', category: '3D', urn: 'urn:microsoft.com/office/officeart/2009/2/', says: '012P 012P 012I 010- 012P 010P 100- 200- 210- 012- 010- 012- 012- 010- 010- 010- 010- 012P 000-',
+    solid: { light: ['threePt', 't'], thick: 'bevelT 120650 38100 relaxedInset, bevelB 120650 57150 relaxedInset, extrusionH 190500, matte', thin: 'bevelT 50800 19050 relaxedInset, extrusionH 63500, matte', apart: 152400 },
+    scene: '<a:camera prst="perspectiveHeroicExtremeRightFacing" zoom="82000"><a:rot lat="21300000" lon="20400000" rev="180000"/></a:camera><a:lightRig rig="morning" dir="t"><a:rot lat="0" lon="0" rev="20400000"/></a:lightRig>',
+  },
+  {
     id: '3d9', title: 'Bird\'s Eye Scene', category: '3D', says: '012P 112P 012I 010- 010P 010P 100- 200- 210- 110- 010- 012- 110- 110- 010- 010P 010- 010P 000-',
     solid: { light: ['threePt', 't'], thick: 'bevelT 165100 coolSlant, extrusionH 152250, matte', thin: 'matte', apart: 227350 },
+    scene: '<a:camera prst="perspectiveRelaxed"><a:rot lat="19149996" lon="20104178" rev="1577324"/></a:camera><a:lightRig rig="soft" dir="t"/>',
   },
 ];
 
@@ -195,9 +210,9 @@ function depthOf(said: string, z: number): XmlElement {
 }
 
 export function writeStyle(style: Style): Uint8Array {
-  const { id, solid } = style;
+  const { id, solid, scene, urn = URN } = style;
   const says = byLabel(Object.fromEntries(style.says.split(' ').map((word, i) => (i < ORDER.length ? [ORDER[i]!, word] : word.split('=') as [string, string]))));
-  return written(xml('dgm:styleDef', { uniqueId: `${URN}quickstyle/${id}` }, heading(style, style.category), sceneOf(['threePt', 't'], true), [...says].map(([label, word]) => {
+  return written(xml('dgm:styleDef', { uniqueId: `${urn}quickstyle/${id}` }, heading(style, style.category), scene ? xml('dgm:scene3d', null, { raw: scene }) : sceneOf(['threePt', 't'], true), [...says].map(([label, word]) => {
     const isLine = /1D\d|callout|revTx/.test(label), z = !solid ? 0 : /^(fg|conFg|solidFg)/.test(label) ? solid.apart : /^(bg|dkBg|trBg|solidBg)/.test(label) ? -solid.apart : 0;
     return xml('dgm:styleLbl', { name: label }, sceneOf(solid?.light ?? ['threePt', 't'], !solid || isLine), solid && !isLine ? depthOf(THICK.has(label) ? solid.thick : solid.thin, z) : xml('dgm:sp3d'), xml('dgm:txPr'),
       xml('dgm:style', null, REFERENCES.map((name, i) => xml(name, { idx: word[i] }, NO_COLOR)), xml('a:fontRef', { idx: 'minor' }, LETTERS[word[3]!] && xml('a:schemeClr', { val: LETTERS[word[3]!] }))));

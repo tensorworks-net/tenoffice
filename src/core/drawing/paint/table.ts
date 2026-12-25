@@ -166,7 +166,7 @@ export function paintTable(frame: TableFrame, environment: DrawingEnvironment, a
   const effects = effectsOf(table, style, whole, environment);
   const items = [
     ...(effects.length && look.length ? [{ type: 'group', items: look, effects } as const] : look),
-    ...cells.flatMap(({ row, column, text }) => paintText(text, table.rows[row]!.cells[column]!.body)),
+    ...cells.flatMap(({ row, column, text }) => paintText(text, table.rows[row]!.cells[column]!.body, environment)),
   ];
   return items.length ? [{ type: 'group', items, transform: translation(at.x, at.y) }] : [];
 }

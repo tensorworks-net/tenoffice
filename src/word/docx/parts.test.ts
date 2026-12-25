@@ -97,6 +97,17 @@ test('colors of a theme that is not there are what the file says besides', () =>
   expect([fillOf({}), fillOf({ theme: '<a:theme/>' })]).toEqual([{ rgb: 'DD8047' }, { theme: 'accent2' }]);
 });
 
+test('what is written in more ways than one is read as Word writes it', () => {
+  const { fonts, body } = documentOf('<w:p><w:sdt><w:sdtPr><w:date w:fullDate="2026-10-22"/></w:sdtPr><w:sdtContent/></w:sdt></w:p>', { fontTable: '<w:fonts><w:font w:name="A"><w:charset w:val="2"/></w:font><w:font w:name="B"><w:charset w:val="222"/></w:font></w:fonts>' });
+  expect([fonts!['A']!.charset, fonts!['B']!.charset]).toEqual(['02', 'DE']);
+  expect((body.blocks[0] as Paragraph).content[0]!.embed).toMatchObject({ date: { value: '2026-10-22T00:00:00Z' } });
+});
+
+test('a color of the theme stays one if its change changes nothing', () => {
+  const color = { theme: 'tx1', changes: [['alpha', 1]] } as const;
+  expect(partOf(createDocument({ blocks: [paragraph([run('x', { color })])] }), '/word/document.xml')).toContain('w:themeColor="text1"');
+});
+
 test('settings', () => {
   const settings: Settings = {
     zoom: 1.2, evenAndOddHeaders: true, mirrorMargins: true, trackChanges: true, defaultTabSize: 35.4, hyphenation: { auto: true, zone: 21.25, consecutive: 2, caps: false },

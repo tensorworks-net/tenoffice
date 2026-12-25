@@ -202,7 +202,9 @@ const isFree = (sheet: Sheet, range: CellRange, except: CellRange): boolean => {
   for (const [row, column, cell] of sheet.grid.cells(range)) {
     if (!isIn(except, row, column) && (cell.value !== undefined || cell.formula !== undefined)) return false;
   }
-  return !tablesOf(sheet).some((other) => intersection(other.range, range));
+  // There are no merged cells in a table.
+  const taken = [...tablesOf(sheet).map((other) => other.range), ...(sheet.merges ?? []).flatMap((merge) => parseRange(merge) ?? [])];
+  return !taken.some((other) => intersection(other, range));
 };
 
 const pathOf = (index: number, { item }: Pick<TableHere, 'item'>): (string | number)[] => ['sheets', index, 'tables', item];

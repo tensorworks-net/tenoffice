@@ -41,6 +41,10 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Regions: fill, frame, invert, paint
 - [x] Text: ExtTextOut in both widths, PolyTextOut, SmallTextOut; alignment, current position, escapement, spacing for each character,
   characters that rise (ETO_PDY), opaque and clipped rectangles, justification, underline and strikeout, right to left, symbol fonts
+- [x] Turned text where an axis points up: the letters stay upright, and the angle goes the other way (also in WMF)
+- [x] The signs of formulas from the Equation Editor, MathType and Mathematica, which are letters in fonts of their own (MT Extra, Fences,
+  Mathematica1 to 7): accents, brackets in every size, the pieces of tall ones. What a code means was read from equations that say it
+  in Unicode as well. A code that is not known leaves a gap, not a box
 - [x] Text by the numbers of its glyphs: the font's own table tells what they are if the font is here
 - [~] Otherwise they are taken for those of Apple's usual order, which Microsoft's fonts have up to 2006. In later ones (Calibri, Cambria)
   they are left out, but for the brackets, roots and sums that Office draws in Cambria Math; these have their usual size

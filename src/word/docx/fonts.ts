@@ -11,10 +11,11 @@ const SLOTS = { regular: 'w:embedRegular', bold: 'w:embedBold', italic: 'w:embed
 const FAMILIES = words<NonNullable<FontInfo['family']>>({ roman: 'roman', swiss: 'swiss', modern: 'modern', script: 'script', decorative: 'decorative', auto: 'auto' });
 const PITCHES = words<NonNullable<FontInfo['pitch']>>({ fixed: 'fixed', variable: 'variable', default: 'default' });
 
+const hex = (value: number): string => value.toString(16).toUpperCase().padStart(2, '0');
 const FONT: Codecs<FontInfo> = {
   'w:altName': value('alternative', String, String),
   'w:panose1': value('panose', String, String),
-  'w:charset': property('charset', ({ attributes }) => attributes['w:val'], (charset, name) => (/^[\da-f]{1,2}$/i.test(charset) ? xml(name, { 'w:val': charset.padStart(2, '0') }) : undefined)), // RTF has larger ones
+  'w:charset': property('charset', ({ attributes: { 'w:val': code } }) => (code && /^\d{3}$/.test(code) ? hex(Number(code)) : code?.padStart(2, '0')), (charset, name) => (/^[\da-f]{1,2}$/i.test(charset) ? xml(name, { 'w:val': charset.padStart(2, '0') }) : undefined)), // some write decimals, and RTF has larger ones
   'w:family': value('family', FAMILIES.read, FAMILIES.write),
   'w:notTrueType': null,
   'w:pitch': value('pitch', PITCHES.read, PITCHES.write),

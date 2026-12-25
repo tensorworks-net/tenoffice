@@ -8,7 +8,8 @@ import { embedded, paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
 import { OFFICE_THEME } from '../office-theme.ts';
-import { cameraMatrix } from './camera.ts';
+import { viewOf } from './depth/camera.ts';
+import { depthOf } from './depth/scene.ts';
 import { paintDrawing } from './drawing.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { hitTest, selectionHandles } from './hit.ts';
@@ -357,10 +358,8 @@ test('letters are not drawn where text is only hidden', () => {
 
 test('a camera turns and slants a flat shape, counterclockwise and with its text', () => {
   const box = { x: 0, y: 0, width: 20, height: 20 };
-  const at = (camera: string, x: number, y: number): number[] => {
-    const matrix = cameraMatrix(`<a:scene3d><a:camera ${camera}</a:camera></a:scene3d>`, box) ?? IDENTITY;
-    return transformPoint(matrix, x, y).map((value) => Math.round(value * 100) / 100);
-  };
+  const at = (camera: string, x: number, y: number): number[] =>
+    viewOf(depthOf(`<a:scene3d><a:camera ${camera}</a:camera></a:scene3d>`)!, box).at(x, y, 0).map((value) => Math.round(value * 100) / 100);
   expect(at('prst="orthographicFront"><a:rot lat="0" lon="0" rev="5400000"/>', 20, 10)).toEqual([10, 0]);
   expect(at('prst="isometricRightUp">', 20, 10)).toEqual([17.07, 5.92]); // up to the right, as in PowerPoint's own picture of it
   expect(at('prst="isometricTopUp">', 20, 10)).toEqual([17.07, 5.92]);

@@ -1,7 +1,7 @@
 // What each kind of field says (§17.16.5). A field that is not in the table below says nothing new: those that are only
 // marks (XE, TC), that show something from elsewhere (INCLUDEPICTURE, LINK) or that somebody clicks on (HYPERLINK).
 import type { Path } from '../../core/document/op.ts';
-import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
+import { insertion, newMark, newParagraph, type Insertion } from '../../core/text/edit/pieces.ts';
 import { blockStarts, isParagraph } from '../../core/text/text.ts';
 import type { Note, Table } from '../model.ts';
 import { formatNumber, resolveParagraph } from '../resolve/index.ts';
@@ -11,7 +11,8 @@ import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from 
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
 import { parseInstruction, type Comparison, type Instruction, type Operand } from './instruction.ts';
 import { CONTEXTS, paragraphNumber } from './numbers.ts';
-import { format, parseNumber, plain, shortDate, type Locale, type Moment, type Value } from './pictures.ts';
+import { addressOf, greetingOf, rowOf, valueOf } from './rows.ts';
+import { dateIn, format, parseNumber, plain, shortDate, type Locale, type Moment, type Value } from './pictures.ts';
 import { copyOf, isBefore, length, textBetween, type BookmarkPlace, type ParagraphPlace, type Survey } from './survey.ts';
 
 export type Result = string | readonly Insertion[];
@@ -28,7 +29,9 @@ export function evaluate(instruction: string, here: Here): Result | undefined {
   const handler = Object.hasOwn(HANDLERS, field.name) ? HANDLERS[field.name]!
     : !OTHERS.has(field.name) && isMarked(field.name, here) ? (own: Instruction) => HANDLERS['REF']!({ ...own, arguments: [field.name] }, here) : undefined;
   const answer = handler?.(field, here);
-  return answer === undefined || isRich(answer) ? answer : format(answer, field, here.locale);
+  if (answer === undefined || isRich(answer)) return answer;
+  const text = format(answer, field, here.locale);
+  return text && field.name === 'MERGEFIELD' ? `${field.switches.get('b') ?? ''}${text}${field.switches.get('f') ?? ''}` : text;
 }
 
 const isRich = (answer: Exclude<Answer, undefined>): answer is readonly Insertion[] => Array.isArray(answer);
@@ -37,18 +40,18 @@ export const textOf = (result: Result | undefined): string | undefined =>
 
 // Kinds of fields that have no handler, and so are no names of bookmarks.
 const OTHERS: ReadonlySet<string> = new Set([
-  '', 'ADDIN', 'ADDRESSBLOCK', 'ADVANCE', 'AUTOTEXT', 'AUTOTEXTLIST', 'BARCODE', 'BIBLIOGRAPHY', 'CITATION', 'CONTROL', 'DATA', 'DATABASE', 'DDE', 'DDEAUTO', 'DISPLAYBARCODE', 'DISPLAYNFC', 'EDITTIME', 'EMBED',
-  'FORMCHECKBOX', 'FORMDROPDOWN', 'FORMTEXT', 'FTNREF', 'GLOSSARY', 'GOTOBUTTON', 'GREETINGLINE', 'HTMLCONTROL', 'HYPERLINK', 'IMPORT', 'INCLUDE', 'INCLUDEPICTURE', 'INCLUDETEXT', 'INFO', 'LINK', 'LISTNUM',
-  'MACROBUTTON', 'MERGEBARCODE', 'NEXT', 'NEXTIF', 'PRINT', 'PRIVATE', 'RD', 'SHAPE', 'SKIPIF', 'SUBSCRIBER', 'TA', 'TC', 'XE',
+  '', 'ADDIN', 'ADVANCE', 'AUTOTEXT', 'AUTOTEXTLIST', 'BARCODE', 'BIBLIOGRAPHY', 'CITATION', 'CONTROL', 'DATA', 'DATABASE', 'DDE', 'DDEAUTO', 'DISPLAYBARCODE', 'DISPLAYNFC', 'EDITTIME', 'EMBED',
+  'FORMCHECKBOX', 'FORMDROPDOWN', 'FORMTEXT', 'FTNREF', 'GLOSSARY', 'GOTOBUTTON', 'HTMLCONTROL', 'HYPERLINK', 'IMPORT', 'INCLUDE', 'INCLUDEPICTURE', 'INCLUDETEXT', 'INFO', 'LINK', 'LISTNUM',
+  'MACROBUTTON', 'MERGEBARCODE', 'PRINT', 'PRIVATE', 'RD', 'SHAPE', 'SUBSCRIBER', 'TA', 'TC', 'XE',
 ]);
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   // Dates
-  DATE: (field, { facts, locale }) => moment(facts.now, 'day', field, locale),
-  TIME: (field, { facts, locale }) => moment(facts.now, 'time', field, locale),
-  CREATEDATE: (field, { document, locale }) => moment(document.properties.created, 'both', field, locale),
-  SAVEDATE: (field, { document, locale }) => moment(document.properties.modified, 'both', field, locale),
-  PRINTDATE: (field, { document, locale }) => moment(document.properties.printed, 'both', field, locale),
+  DATE: (field, { facts, locale }) => moment(facts.now, 'day', field.switches, locale),
+  TIME: (field, { facts, locale }) => moment(facts.now, 'time', field.switches, locale),
+  CREATEDATE: (field, { document, locale }) => moment(document.properties.created, 'both', field.switches, locale),
+  SAVEDATE: (field, { document, locale }) => moment(document.properties.modified, 'both', field.switches, locale),
+  PRINTDATE: (field, { document, locale }) => moment(document.properties.printed, 'both', field.switches, locale),
 
   // The document
   AUTHOR: ({ arguments: [given] }, { document }) => given ?? document.properties.author,
@@ -111,15 +114,23 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   SET: ({ arguments: [name = '', value = ''] }, here) => remember(name, value, here),
 
   // Mail merge and questions
-  MERGEFIELD: ({ arguments: [name = ''], switches }, { facts: { record } }) => {
-    const value = record && (valueIn(record, name) ?? valueIn(record, name.replaceAll('_', ' ')) ?? '');
-    return value && `${switches.get('b') ?? ''}${value}${switches.get('f') ?? ''}`;
+  MERGEFIELD: ({ arguments: [name = ''], switches }, here) => {
+    const row = rowOf(here), value = row && (valueOf(row, name) ?? '');
+    return value instanceof Date || switches.has('@') ? moment(typeof value === 'string' ? dateIn(value, here.locale) ?? value : value, 'day', switches, here.locale) : value;
   },
-  MERGEREC: (_, { facts }) => facts.recordNumber,
-  MERGESEQ: (_, { facts }) => facts.recordNumber,
-  FILLIN: ({ arguments: [prompt = ''], switches }, { facts }) => facts.ask?.(prompt, switches.get('d')),
+  MERGEREC: (_, { facts: { merge }, memory }) => merge && (merge.at ?? 0) + memory.passed + 1,
+  MERGESEQ: (_, { facts: { merge } }) => merge && (merge.letter ?? 1),
+  NEXT: (_, here) => goOn(true, here),
+  NEXTIF: ({ comparison }, here) => goOn(!!comparison && compare(comparison, here), here),
+  SKIPIF: ({ comparison }, here) => {
+    if (here.facts.merge && comparison && compare(comparison, here)) here.memory.skipped = true;
+    return here.facts.merge && '';
+  },
+  ADDRESSBLOCK: (field, here) => { const row = rowOf(here); return row && linesOf(addressOf(field, row, here.document), here); },
+  GREETINGLINE: (field, here) => { const row = rowOf(here); return row && greetingOf(field, row, here.document); },
+  FILLIN: ({ arguments: [prompt = ''], switches }, { facts }) => facts.ask?.(prompt, switches.get('d'), switches.has('o')),
   ASK: ({ arguments: [name = '', prompt = ''], switches }, here) => {
-    const answer = here.facts.ask?.(prompt, switches.get('d'));
+    const answer = here.facts.ask?.(prompt, switches.get('d'), switches.has('o'));
     return answer === undefined ? undefined : remember(name, answer, here);
   },
 
@@ -133,10 +144,23 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
 
 // ---- dates ----
 
-function moment(when: Date | string | undefined, usual: Moment, { switches }: Instruction, locale: Locale): Date | string | undefined {
+function moment(when: Date | string | undefined, usual: Moment, switches: Instruction['switches'], locale: Locale): Date | string | undefined {
   const date = typeof when === 'string' ? new Date(when) : when;
   if (!date || Number.isNaN(date.getTime())) return undefined;
   return switches.get('@') || ['h', 's', 'u'].some((calendar) => switches.has(calendar)) ? date : shortDate(date, locale, usual);
+}
+
+// ---- mail merge ----
+
+function goOn(isMet: boolean, { facts: { merge }, memory, place }: Here): string | undefined {
+  if (merge && isMet && place.at.part === 'body') memory.passed++;
+  return merge && '';
+}
+
+// Lines as paragraphs, all like the one that the field is in.
+function linesOf(text: string, { place: { at, props } }: Here): string | readonly Insertion[] {
+  const [first = '', ...others] = text.split('\n');
+  return others.length ? [insertion(first, props), ...others.flatMap((line) => [newMark(newParagraph(at.paragraph.props), at.paragraph.mark), insertion(line, props)])] : text;
 }
 
 // ---- the document ----

@@ -11,19 +11,24 @@ const WEBDINGS = '🕷🕸🕲🕶🏆🎖🖇🗨🗩🗰🗱🌶🎗🙾🙼�
 const DINGBATS = '✁✂✃✄☎✆✇✈✉☛☞✌✍✎✏✐✑✒✓✔✕✖✗✘✙✚✛✜✝✞✟✠✡✢✣✤✥✦✧★✩✪✫✬✭✮✯✰✱✲✳✴✵✶✷✸✹✺✻✼✽✾✿❀❁❂❃❄❅❆❇❈❉❊❋●❍■❏❐❑❒▲▼◆❖◗❘❙❚❛❜❝❞_❨❩❪❫❬❭❮❯❰❱❲❳❴❵___________________❡❢❣❤❥❦❧♣♦♥♠①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉➊➋➌➍➎➏➐➑➒➓➔→↔↕➘➙➚➛➜➝➞➟➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯_➱➲➳➴➵➶➷➸➹➺➻➼➽➾';
 
 const TABLES: Readonly<Record<string, string>> = {
-  symbol: SYMBOL, symbolmt: SYMBOL, 'symbol mt': SYMBOL, wingdings: WINGDINGS, 'wingdings 2': WINGDINGS_2,
+  symbol: SYMBOL, symbolmt: SYMBOL, 'symbol mt': SYMBOL, 'mt symbol': SYMBOL, mathematica1: SYMBOL, mathematica1mono: SYMBOL, wingdings: WINGDINGS, 'wingdings 2': WINGDINGS_2,
   'wingdings 3': WINGDINGS_3, webdings: WEBDINGS,
   'zapf dingbats': DINGBATS, zapfdingbats: DINGBATS, 'itc zapf dingbats': DINGBATS, 'monotype sorts': DINGBATS,
 };
-// Fonts of which few characters are in use: Marlett, the parts of old windows, and the one of the equation editors.
+// Mathematica's other fonts have the same brackets in several sizes.
+const BRACKETS = { H: '(', L: ')', '@': '[', D: ']', 8: '{', '<': '}', '\x90': '/' };
+// Fonts of which few characters are in use: Marlett, the parts of old windows, and those of the equation editors.
 const FEW: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   marlett: { a: '✓', b: '✓', h: '●', i: '●', n: '●', r: '✕', 0: '🗕', 1: '🗖', 2: '🗗', 3: '◀', 4: '▶', 5: '▲', 6: '▼', 8: '▶', t: '▲',
     u: '▼', w: '◀' },
   'mt extra': {
-    '&': '˙', '(': '⌢', ')': '⌣', '<': '⊲', '>': '⊳', C: '∐', D: 'ƛ', I: '⋂', K: '…', L: '⋯', M: '⋮', N: '⋰', O: '⋱', Q: '∵',
+    $: 'ˆ', '%': '˜', '&': '˙', ':': '∼', ';': '≃', Ñ: '∮', '(': '⌢', ')': '⌣', '<': '⊲', '>': '⊳', C: '∐', D: 'ƛ', I: '⋂', K: '…', L: '⋯', M: '⋮', N: '⋰', O: '⋱', Q: '∵',
     U: '⋃',
     a: '↦', b: '↕', c: '⇕', f: '≻', h: 'ℏ', l: 'ℓ', m: '∓', o: '∘', p: '≺', r: '→', s: '←', t: '↔', v: '⇀', w: '↼',
   },
+  // Each bracket in five sizes, an integral, and the pieces of tall brackets.
+  fences: Object.fromEntries(Array.from('((((())))){{{{{}}}}}∫⎡⎢⎣⎤⎥⎦', (sign, i) => ['abcdefghijklmnopqrstzLMNOPQ'[i], sign])),
+  ...Object.fromEntries([2, 3, 4, 5, 6, 7].flatMap((i) => [[`mathematica${i}`, BRACKETS], [`mathematica${i}mono`, BRACKETS]])),
 };
 
 // What Windows' Latin character set has at 0x80 to 0x9F, for text that was read as if it were letters.

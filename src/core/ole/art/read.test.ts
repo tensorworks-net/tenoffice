@@ -158,6 +158,18 @@ test('gradients turn the other way round and begin at the top', () => {
   expect(read({ props: { fillType: 7, fillAngle: 135, fillFocus: 100 } }).fill).toMatchObject({ angle: 315, scaled: true });
 });
 
+test('freeforms whose coordinates have no size are as large as their points', () => {
+  const props: ArtProps = {
+    geoRight: 0, geoBottom: 0,
+    pVertices: artArray(8, [bytes('i4', 0, 0), bytes('u4', 0x80000001, 0), bytes('u4', 0x80000001, 0x80000000), bytes('u4', 0, 0x80000000)]),
+    pGuides: artArray(8, [bytes('u2', 0, 5000, 0, 0), bytes('u2', 0, 15000, 0, 0)]),
+    pInscribe: artArray(16, [bytes('u4', 0, 0, 0x80000001, 0x80000000)]),
+  };
+  const { geometry } = read({ type: 0, props }), custom = geometry && 'custom' in geometry ? geometry.custom : undefined;
+  expect(custom?.paths).toEqual([{ width: 15000, height: 5000, commands: [['moveTo', 0, 0], ['lineTo', 15000, 0], ['lineTo', 15000, 5000], ['lineTo', 0, 5000], ['close']] }]);
+  expect(custom?.textRect).toEqual({ left: 0, top: 0, right: 'r', bottom: 'b' });
+});
+
 test('freeforms with formulas become custom geometry', () => {
   const props: ArtProps = {
     geoRight: 100, geoBottom: 200, shapePath: 4,

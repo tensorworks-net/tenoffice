@@ -20,6 +20,7 @@ export * from './clipboard/copy.ts';
 export * from './clipboard/exchange.ts';
 export { asFragment, paste, type PasteMode } from './clipboard/paste.ts';
 export * from './comments.ts';
+export { compareDocuments, type CompareOptions, type Comparison } from './compare/index.ts';
 export * from './controls.ts';
 export * from './drawings.ts';
 export * from './effects.ts';

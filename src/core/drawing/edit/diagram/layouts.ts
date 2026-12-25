@@ -1,7 +1,7 @@
 // The kinds of diagrams there are to choose from, each as the program that lays it out. They go by the names that Office has
 // for its own of the same look, so that it knows them again. How large things are to each other was measured in its drawings.
 import { xml, type XmlElement } from '../../../package/xml.ts';
-import { box, by, each, eitherWay, says, space, then, thenAround, when, yields, type Definition } from './definition.ts';
+import { box, by, each, eitherWay, says, space, next, nextAround, when, yields, type Definition } from './definition.ts';
 
 const DIR = { dir: undefined, resizeHandles: 'exact' }, BULLETS = { bulletEnabled: 1 }, HEADING = { chMax: 0, bulletEnabled: 1 };
 const margins = (aside: number, upright: number): readonly string[] => [`lMarg = primFontSz * ${aside}`, `rMarg = primFontSz * ${aside}`, `tMarg = primFontSz * ${upright}`, `bMarg = primFontSz * ${upright}`];
@@ -22,7 +22,7 @@ const blocks: Definition = {
     says('w ch:node = w', 'h ch:node = w ch:node * 0.6', 'w ch:sibTrans = w ch:node * 0.1', 'sp = w ch:sibTrans', 'primFontSz ch:node equ 65'),
     nodes(
       box('node', by('tx'), { label: 'node1', shape: 'rect', shows: 'desOrSelf', variables: BULLETS }, says(...margins(0.3, 0.3)), SHRINKS),
-      then(space('sibTrans')))),
+      next(space('sibTrans')))),
 };
 
 const bulletList: Definition = {
@@ -36,7 +36,7 @@ const bulletList: Definition = {
       when(HAS_CHILDREN,
         [box('childText', by('tx', { stBulletLvl: 1, lnSpAfChP: 20 }), { label: 'revTx', shape: 'rect', shows: 'des', variables: BULLETS },
           says('primFontSz = secFontSz', 'lMarg = w * 0.09', 'tMarg = primFontSz * 0.1', 'bMarg = primFontSz * 0.1'), yields('h INF'))],
-        [then(space('spacer'))]))),
+        [next(space('spacer'))]))),
 };
 
 const bulletColumns: Definition = {
@@ -49,7 +49,7 @@ const bulletColumns: Definition = {
         box('parTx', by('tx'), { label: 'alignNode1', shape: 'rect', shows: 'self', variables: HEADING }, says(...margins(0.56, 0.32)), yields('h INF')),
         box('desTx', by('tx', { stBulletLvl: 1 }), { label: 'alignAccFollowNode1', shape: 'rect', shows: 'des', variables: BULLETS },
           says('primFontSz = secFontSz', 'lMarg = primFontSz * 0.42', 'tMarg = primFontSz * 0.42', 'rMarg = primFontSz * 0.56', 'bMarg = primFontSz * 0.63'), yields('h INF'))),
-      then(space('space')))),
+      next(space('space')))),
 };
 
 const blockRows: Definition = {
@@ -61,7 +61,7 @@ const blockRows: Definition = {
         says('w ch:parentText = w * 0.36', 'w ch:descendantText = w * 0.64', 'h ch:parentText = h', 'h ch:descendantText = h * 0.8'),
         box('parentText', by('tx'), { label: 'node1', shape: 'roundRect', shows: 'self', variables: { chMax: 1, bulletEnabled: 1 } }, says(...margins(0.3, 0.15)), SHRINKS),
         when(HAS_CHILDREN, [when('var dir = norm', [beside(90)], [beside(-90)])])),
-      then(space('sp')))),
+      next(space('sp')))),
 };
 
 const beside = (turn: number): XmlElement => box('descendantText', by('tx', { stBulletLvl: 1, txAnchorVertCh: 'mid' }), { label: 'alignAccFollowNode1', shape: 'round2SameRect', turn, shows: 'des', variables: BULLETS },
@@ -80,7 +80,7 @@ const process: Definition = {
   id: 'process1', title: 'Basic Process', category: 'process',
   root: () => box('Name0', eitherWay('lin', { linDir: 'fromL' }, { linDir: 'fromR' }), { variables: DIR },
     says('w ch@node = w', 'h ch@node = w ch@node * 0.6', 'h ch@node equ', 'w ch@sibTrans = w ch@node * 0.4', 'primFontSz ch@node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch@node'),
-    nodes(rounded('node'), then(arrow('sibTrans', ARROW, 'h = w * 0.62', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22')))),
+    nodes(rounded('node'), next(arrow('sibTrans', ARROW, 'h = w * 0.62', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22')))),
 };
 
 const chevrons: Definition = {
@@ -97,7 +97,7 @@ const chevrons: Definition = {
           chevron('parTx', 'self', yields()),
           when(HAS_CHILDREN, [box('desTx', by('tx', { stBulletLvl: 1 }), { label: 'revTx', shape: 'rect', shows: 'des', variables: BULLETS }, says('primFontSz = secFontSz', 'lMarg = 0', 'rMarg = 0', 'tMarg = 0', 'bMarg = 0'), yields('h INF'))]))],
         [chevron('parTxOnly', 'desOrSelf', SHRINKS)]),
-      then(space('space')))),
+      next(space('space')))),
 };
 const UNDER = ['w ch:parTx = w', 'w ch:desTx = w * 0.8', 't ch:desTx = h ch:parTx * 1.125'];
 const chevron = (name: string, shows: string, rules: XmlElement): XmlElement => when('var dir = norm',
@@ -113,7 +113,7 @@ const alongArrow: Definition = {
     box('linearProcess', eitherWay('lin', { linDir: 'fromL' }, { linDir: 'fromR' }), {},
       // Few are not to become as wide as there is room.
       when('cnt ch node <= 3', [says('w ch:textNode = w * 0.3', 'w ch:sibTrans = w * 0.05', ...LARGE)], [says('w ch:textNode = w', 'w ch:sibTrans = w ch:textNode * 0.05', ...LARGE)]),
-      nodes(box('textNode', by('tx'), { label: 'node1', shape: 'roundRect', shows: 'desOrSelf', variables: BULLETS }, says(...margins(0.3, 0.3)), SHRINKS), then(space('sibTrans'))))),
+      nodes(box('textNode', by('tx'), { label: 'node1', shape: 'roundRect', shows: 'desOrSelf', variables: BULLETS }, says(...margins(0.3, 0.3)), SHRINKS), next(space('sibTrans'))))),
 };
 
 const down: Definition = {
@@ -122,7 +122,7 @@ const down: Definition = {
     says('h ch:node = h', 'w ch:node = h ch:node * 1.8', 'h ch:sibTrans = h ch:node * 0.5', 'primFontSz ch:node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch:node'),
     nodes(
       box('node', by('tx', { txAnchorVertCh: 'mid' }), { label: 'node1', shape: 'roundRect', adjust: { 1: 0.1 }, shows: 'desOrSelf', variables: BULLETS }, says(...margins(0.3, 0.3)), SHRINKS),
-      then(arrow('sibTrans', { begPts: 'bCtr', endPts: 'tCtr' }, 'w = h * 0.9', 'connDist', 'begPad = connDist * 0.125', 'endPad = connDist * 0.125')))),
+      next(arrow('sibTrans', { begPts: 'bCtr', endPts: 'tCtr' }, 'w = h * 0.9', 'connDist', 'begPad = connDist * 0.125', 'endPad = connDist * 0.125')))),
 };
 
 // ---- cycles ----
@@ -133,7 +133,7 @@ const cycle: Definition = {
     says('w ch@node = w', 'sibSp = w ch@node * 0.5', 'primFontSz ch@node equ 65', 'primFontSz des:connectorText equ 55', 'primFontSz des:connectorText lte primFontSz ch@node'),
     nodes(
       box('node', by('tx', { txAnchorVertCh: 'mid' }), { label: 'node1', shape: 'ellipse', shows: 'desOrSelf', variables: BULLETS }, says('h = w', ...margins(0.1, 0.1)), SHRINKS),
-      when('cnt par,ch doc,node > 1', [thenAround(arrow('sibTrans', ARROW, 'h = w * 0.3375', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22'))]))),
+      when('cnt par,ch doc,node > 1', [nextAround(arrow('sibTrans', ARROW, 'h = w * 0.3375', 'connDist', 'begPad = connDist * 0.25', 'endPad = connDist * 0.22'))]))),
 };
 
 const radial: Definition = {

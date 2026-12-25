@@ -8,7 +8,7 @@ import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow } from
 import type { ReadContext } from './context.ts';
 import { framePosition } from './paragraph.ts';
 import type { Line, TextReader } from './read-text.ts';
-import { readRow, USUAL_MARGIN, type RawRow } from './row.ts';
+import { insetOf, readRow, type RawRow } from './row.ts';
 import type { Mutable, Prl } from './sprm.ts';
 
 export interface RowParts {
@@ -67,16 +67,12 @@ export function* readTables(reader: TextReader, flow: Flow, lines: readonly Line
 const isSameTable = (a: Row, b: Row): boolean => a.raw.nesting === b.raw.nesting && a.props.style === b.props.style && (a.props.rtl ?? false) === (b.props.rtl ?? false)
   && equal(a.props.floating, b.props.floating);
 
-export function tableProps({ table, anchors, x, y, edges, left, gap, isLogical }: RawRow, { isBefore2000 }: Pick<ReadContext, 'isBefore2000'>): TableProps {
+export function tableProps({ table, anchors, x, y, gap, isLogical }: RawRow, { isBefore2000 }: Pick<ReadContext, 'isBefore2000'>): TableProps {
   const props: Mutable<TableProps> = { ...table }, { floating, align } = props;
   props.layout ??= 'fixed';
   if (isBefore2000) props.cellMargins = { start: gap / 20, end: gap / 20, ...props.cellMargins };
   if (align && !isLogical && props.rtl && align !== 'center') props.align = align === 'start' ? 'end' : 'start';
   if (align === 'start') delete props.align;
-  if (props.indent === undefined && !props.align) {
-    const indent = Math.round(firstEdge({ edges, left, gap }) + (props.cellMargins?.start ?? (props.style ? gap / 20 : USUAL_MARGIN)) * 20) / 20;
-    if (indent) props.indent = indent;
-  }
   if (props.width === undefined || props.width === 0) delete props.width;
   if (anchors !== undefined || x || y) {
     const [across, down] = framePosition(anchors ?? 0, x ?? 0, y ?? 0);
@@ -85,10 +81,19 @@ export function tableProps({ table, anchors, x, y, edges, left, gap, isLogical }
   return props;
 }
 
+// `edge`: where the leftmost of its rows begins. Older files say no more than that.
+export function withIndent(props: TableProps, { cells: [cell], gap }: RawRow, edge: number, isInner = false): TableProps {
+  if (props.indent !== undefined || props.align) return props;
+  const inset = insetOf(props.style && !props.cellMargins ? { ...props, cellMargins: { start: gap / 20 } } : props, cell, isInner);
+  const indent = Math.round(edge + inset * 20) / 20;
+  return indent ? { ...props, indent } : props;
+}
+
 function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: number): Table {
-  const first = list[0]!.props, edges = list.map(({ raw, cells }) => edgesOf(raw, cells.length));
+  const edges = list.map(({ raw, cells }) => edgesOf(raw, cells.length));
   // Positions in the grid of all edges, in twips from the left.
   const grid = [...new Set(edges.flat())].sort((a, b) => a - b), column = new Map(grid.map((edge, i) => [edge, i]));
+  const first = withIndent(list[0]!.props, list[0]!.raw, grid[0]!, depth > 1);
   const waiting = new Flow();
   const rowsOfTable = list.map(({ raw, props, parts, cells }, i): TableRow => {
     const own = edges[i]!, made: TableCell[] = [], left = column.get(own[0]!)!, right = grid.length - 1 - column.get(own.at(-1)!)!;
@@ -118,7 +123,7 @@ function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: 
 }
 
 // Rows say where their first cell begins, tables where the text in it does.
-const firstEdge = ({ edges, left, gap }: Pick<RawRow, 'edges' | 'left' | 'gap'>): number => (left === undefined ? edges[0]! : left - gap);
+export const firstEdge = ({ edges, left, gap }: Pick<RawRow, 'edges' | 'left' | 'gap'>): number => (left === undefined ? edges[0]! : left - gap);
 
 // Where the cells of a row begin and end. There may be more cells, or fewer, than the row says.
 function edgesOf(raw: RawRow, count: number): number[] {

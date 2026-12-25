@@ -9,7 +9,7 @@ import { draw, type Kit, together } from './look.ts';
 import { angleOf, fontOf, layoutLabel, stackingOf, turned, type Label } from './text.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 
-const BESIDE = 3, ABOVE = 1.5;             // around the text of a title
+const BESIDE = 3, ABOVE = 2, BELOW = 1;     // around the text of a title
 
 export const chartTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.title, chart.font?.size ? { size: chart.font.size * 1.2 } : undefined);
 export const axisTitleFont = ({ chart, font, auto: { fonts } }: Kit): CharacterProps => fontOf(font, fonts.axisTitle, chart.font?.size ? { size: chart.font.size } : undefined);
@@ -27,7 +27,7 @@ export function titleBox(title: ChartTitle, automatic: string, base: CharacterPr
     width, ...(title.paragraph && { paragraph: title.paragraph }), field: (field) => field.text, stacked: stackingOf(title),
   });
   if (!inner.width) return undefined;
-  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + 2 * ABOVE, paint: (x, y) => inner.paint(x + BESIDE, y + ABOVE) };
+  const padded: Label = { width: inner.width + 2 * BESIDE, height: inner.height + ABOVE + BELOW, paint: (x, y) => inner.paint(x + BESIDE, y + ABOVE) };
   return { title, label: turned(padded, degrees) };
 }
 

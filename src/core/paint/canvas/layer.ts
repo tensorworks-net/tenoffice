@@ -1,8 +1,7 @@
 // A canvas to draw a part of a scene on by itself, before it goes onto the real one as a whole.
 import { inflate, intersection, transformRect } from '../bounds.ts';
-import { imagesIn } from '../images.ts';
 import { memory, numberOf } from '../memory.ts';
-import type { Rect, Scene } from '../scene.ts';
+import { imagesIn, type Rect, type Scene } from '../scene.ts';
 import { type Context, matrixOf, type Painter } from './painter.ts';
 
 export type Canvas = HTMLCanvasElement | OffscreenCanvas;

@@ -421,6 +421,10 @@ describe('East Asian punctuation', () => {
     expect(line!.fragments.map(({ x }) => Math.round(x * 100) / 100)).toEqual([0, 18.33, 26.67, 55]);
     expect(ends('日，本「日」本本本', 75, { compressPunctuation: false })).toEqual([7, 9]);
   });
+  test('keeps it if its style says so', () => {
+    const { lines } = layout([{ text: '日，本「日」本本本', style: { ...style, fullPunctuation: true } }], 75, { compressPunctuation: true });
+    expect(lines.map(({ end }) => end)).toEqual([7, 9]);
+  });
   test('keeps it if the line is not too long, also beside other punctuation', () => {
     expect(eastAsian('「日」、「本」').lines[0]!.width).toBe(70);
   });

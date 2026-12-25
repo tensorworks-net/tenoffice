@@ -82,7 +82,7 @@ const UNDERLINES = choice<UnderlineStyle>({
 });
 const EFFECTS = choice<string>({ 0: 'none', 1: 'lights', 2: 'blinkBackground', 3: 'sparkle', 4: 'antsBlack', 5: 'antsRed', 6: 'shimmer' });
 
-const font = (...slots: readonly (keyof FontNames)[]): Codec<RawCharacter> => ({
+const font = (...slots: readonly Exclude<keyof FontNames, 'looks'>[]): Codec<RawCharacter> => ({
   read(value, props, context) {
     const number = value.u16(), name = context.fonts[number];
     if (name) props.font = { ...props.font, ...Object.fromEntries(slots.map((slot) => [slot, name])) };

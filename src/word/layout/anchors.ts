@@ -62,7 +62,8 @@ export interface Positions {
 export function placeAnchored({ x, y }: Positions, size: { readonly width: number; readonly height: number }, at: Surroundings): Rect {
   const left = along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), size.width, at.mirrored);
   if (at.endless) return {
-    x: Math.max(at.page.x, Math.min(left, right(at.page) - size.width)),
+    x: left >= at.page.x && left + size.width <= right(at.page) ? left
+      : Math.max(at.column.x, Math.min(left, right(at.column) - size.width)),
     y: Math.max(at.page.y, followsText(y) ? along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height) : at.paragraph.y), ...size,
   };
   let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
@@ -70,6 +71,11 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
   if (followsText(y) && at.page.height) top = Math.max(Math.min(top, bottom(at.page) - size.height), Math.min(top, at.page.y));
   return { x: left, y: top, width: size.width, height: size.height };
 }
+
+// Whether something is beside other text than its document meant it to be, as there are no pages, or as the window is narrower:
+// then only what is counted from the left is where it was.
+export const isDisplaced = ({ x, y }: Positions, box: Rect, at: Surroundings): boolean => at.endless === true && (!followsText(y)
+  || (x?.align ?? 'left') !== 'left' || x?.percent !== undefined || Math.abs(along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), 0) - box.x) > 1);
 
 const followsText = (y: AnchorPosition | undefined): boolean =>
   y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';

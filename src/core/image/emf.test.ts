@@ -64,6 +64,8 @@ test('clips narrow, are replaced, and are left with the state', () => {
   expect(drawn({ type: 'path', path: (scene[0] as Item & { type: 'group' }).clip! })).toBe('M25 25 L50 25 L50 50 L25 50 Z');
 });
 
+const matrix = (...values: number[]) => values.map((value) => expect.closeTo(value, 3));
+
 test('text stands where its alignment says, turned with its font', () => {
   const [top] = items(...font(-10), text('abc', 20, 30)) as TextItem[];
   expect(top).toMatchObject({ text: 'abc', x: expect.closeTo(20, 1), y: expect.closeTo(38, 1), font: { family: 'Arial', size: expect.closeTo(10, 1) } }); // the ascent is 8
@@ -71,6 +73,12 @@ test('text stands where its alignment says, turned with its font', () => {
   expect(end).toMatchObject({ x: expect.closeTo(35, 1), y: expect.closeTo(30, 1) });
   const { scene } = play(...font(-10, { angle: 900 }), [22, u32(24)], text('up', 20, 30));
   expect((scene[0] as Item & { type: 'group' }).transform!.map(Math.round)).toEqual([0, -1, 1, 0, 20, 30]);
+});
+
+test('where an axis points up text stays upright, but turns the other way', () => {
+  const upwards: Records = [[17, u32(8)], [9, u32(100, 100)], [11, u32(100, -100)], [12, u32(0, 100)]];
+  expect(play(...upwards, ...font(-10, { angle: 2700 }), [22, u32(24)], text('up', 20, 30)).scene).toMatchObject([{ type: 'group', transform: matrix(0, -1, 1, 0, 20, 70) }]);
+  expect(items(...upwards, ...font(-10), [22, u32(24)], text('level', 20, 30))).toMatchObject([{ x: expect.closeTo(20, 1), y: expect.closeTo(70, 1) }]);
 });
 
 test('text is cut where its characters are not where our font would have them', () => {

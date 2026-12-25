@@ -432,7 +432,7 @@ export class Gdi {
       state.position = [x + across, y + down];
     }
 
-    const frame = multiply(translation(...transformPoint(matrix, x, y)), multiply(unmirrored(matrix, !advanced), rotation(-font.angle)));
+    const frame = multiply(translation(...transformPoint(matrix, x, y)), turnedText(matrix, font.angle, !advanced));
     const items = (look: Partial<TextLine> = {}): Item[] => [...levels({ ...line, ...look }, rises)].flatMap(({ line: part, x, up }) => placeText(fonts, part, frame, left + x, base - up));
     if (this.#path?.recording) return void this.#path.texts.push(items);
     const clip = rect && clipped ? intersect(this.clip, this.regionPath([rect], matrix)) : this.clip;
@@ -507,9 +507,10 @@ function curves(points: readonly Pair[]): PathCommand[] {
   return commands;
 }
 
-// What turns and stretches text. Mirrored text is not meant: axes that count upwards are what makes a matrix mirror.
-function unmirrored([a, b, c, d]: Matrix, level: boolean): Matrix {
+// What turns and stretches text. Mirrored text is not meant: axes that count upwards are what makes a matrix mirror. The
+// letters stay as they are then, but the angle of the line, which is one between the axes, goes the other way.
+function turnedText([a, b, c, d]: Matrix, angle: number, level: boolean): Matrix {
   const mirrored = a * d - b * c < 0;
-  if ((level || mirrored) && Math.abs(b) + Math.abs(c) < 1e-9) return [Math.abs(a), 0, 0, Math.abs(d), 0, 0];
-  return mirrored ? [a, b, -c, -d, 0, 0] : [a, b, c, d, 0, 0];
+  if ((level || mirrored) && Math.abs(b) + Math.abs(c) < 1e-9) return multiply([Math.abs(a), 0, 0, Math.abs(d), 0, 0], rotation(d < 0 ? angle : -angle));
+  return mirrored ? multiply([a, b, -c, -d, 0, 0], rotation(angle)) : multiply([a, b, c, d, 0, 0], rotation(-angle));
 }

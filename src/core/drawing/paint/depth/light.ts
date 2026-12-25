@@ -17,7 +17,7 @@ interface Rig {
   readonly lights: readonly (readonly [toward: Vector, strength: number])[]; // toward the light, y downwards
 }
 
-// With light "from the top", which is how they stand. TODO of nobody: the others are not known and lit as by three points.
+// As they stand with light "from the top". What the others look like is not known: they count as the three points.
 const RIGS: Readonly<Record<string, Rig>> = {
   threePt: { ambient: 0.05, lights: [[[0.14, 0.58, 0.8], 0.62], [[-0.36, -0.75, 0.55], 0.9], [[-0.24, 0.54, -0.81], 1.21]] },
   twoPt: { ambient: 0.2, lights: [[[-0.44, 0.59, 0.68], 0.9], [[0.16, -0.96, 0.24], 0.68]] },
@@ -42,17 +42,17 @@ const MATERIALS: Readonly<Record<string, Material>> = {
 
 const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b: 180, bl: 225, l: 270, tl: 315 };
 
-// The light on what faces `normal`, both this and the way to the viewer being those of the shape. Lights stand about the
-// shape and turn with it, but those of the old cameras keep their places about the viewer.
+// The light on what faces `normal`, as seen from `toward`: directions on the page. Lights stand about the shape and turn
+// with it, but those of the old cameras keep their places about the viewer.
 export type Lighting = (normal: Vector, toward: Vector) => Lit;
 
 export function lightingOf({ light, lightFrom, lightTurn, camera, material }: Depth, view: View): Lighting {
   const { ambient, lights } = RIGS[light] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM, isLegacy = camera.startsWith('legacy');
   if (material === 'flat') return () => ({ share: 1, shine: 0 });
-  const from = axes([0, 0, -(FROM[lightFrom] ?? 0)]), turned = axes(lightTurn ?? STRAIGHT);
-  const placed = (vector: Vector): Vector => within(from, within(turned, isLegacy ? view.turned(vector) : view.upright(vector)));
+  const from = axes([0, 0, FROM[lightFrom] ?? 0]), turned = axes(lightTurn ?? STRAIGHT);
+  const placed = (vector: Vector): Vector => within(from, within(turned, vector));
   return (normal, toward) => {
-    const facing = placed(normal), seen = isLegacy ? within(from, within(turned, [0, 0, 1])) : placed(unit(toward));
+    const facing = placed(isLegacy ? view.turned(normal) : view.upright(normal)), seen = placed(isLegacy ? [0, 0, 1] : unit(view.upright(toward)));
     let share = own.ambient * ambient, shine = 0;
     for (const [direction, strength] of lights) {
       const falls = dot(facing, direction);
@@ -78,11 +78,8 @@ export function colorIn({ share, shine }: Lit, [red, green, blue, alpha]: Rgba):
 
 // What laid over any color near this one makes it look so lit.
 export function veil({ share, shine }: Lit, near: Rgba): Rgba {
-  if (share < 1) {
-    const dark = 1 - share, alpha = 1 - (1 - dark) * (1 - shine), white = alpha ? (255 * shine) / alpha : 0;
-    return [white, white, white, alpha];
-  }
-  const target = colorIn({ share, shine }, near), alpha = Math.min(1, Math.max(shine, (share - 1) * 0.75 + shine));
-  const [red, green, blue] = target.map((value, i) => (alpha ? Math.min(255, Math.max(0, near[i]! + (value - near[i]!) / alpha)) : value)) as [number, number, number];
-  return [red, green, blue, alpha];
+  const [red, green, blue] = share < 1 ? [0, 0, 0] : near.map((value) => Math.min(255, 2 * value)) as unknown as Rgba; // twice as bright: laid over by a half, 1.5 times
+  const own = Math.min(1, Math.abs(1 - share)), alpha = 1 - (1 - own) * (1 - shine);
+  const mixed = (value: number): number => (alpha ? (value * own * (1 - shine) + 255 * shine) / alpha : 0);
+  return [mixed(red), mixed(green), mixed(blue), alpha];
 }

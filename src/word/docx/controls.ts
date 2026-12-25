@@ -44,7 +44,7 @@ const items = (kind: 'dropdown' | 'comboBox'): Codec<Control> => ({
 const date: Codec<Control> = {
   read(element, props) {
     const at = (name: string): string | undefined => child(element, name)?.attributes['w:val'];
-    const given = element.attributes['w:fullDate'], when = isDate(given) ? given : undefined, format = at('w:dateFormat'), language = at('w:lid'), calendar = at('w:calendar'), stored = at('w:storeMappedDataAs');
+    const given = element.attributes['w:fullDate'], day = given && fullDate(given), when = isDate(day) ? day : undefined, format = at('w:dateFormat'), language = at('w:lid'), calendar = at('w:calendar'), stored = at('w:storeMappedDataAs');
     props.kind = 'date';
     props.date = {
       ...(when && { value: when }), ...(format !== undefined && { format }), ...(language && { language }), ...(calendar && { calendar }), ...(stored && stored !== 'dateTime' && { stored }),

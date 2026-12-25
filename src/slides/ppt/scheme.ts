@@ -18,6 +18,8 @@ export function readScheme(list: readonly OleRecord[]): Scheme | undefined {
   return Array.from({ length: COLORS }, (_, i) => Array.from(record.data.subarray(i * 4, i * 4 + 3), (value) => value.toString(16).toUpperCase().padStart(2, '0')).join(''));
 }
 
+export const sameScheme = (a: Scheme, b: Scheme | undefined): boolean => a.join() === b?.join();
+
 // The colors that text and backgrounds are named by, in the theme's words: the darker of the background and the text is
 // a dark one there, so on a dark background the map swaps them.
 const LIGHT = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' } as const, DARK = { bg1: 'dk2', tx1: 'lt1', bg2: 'dk1', tx2: 'lt2' } as const;

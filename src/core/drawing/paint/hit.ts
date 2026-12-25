@@ -6,7 +6,8 @@ import { textLength } from '../../text/text.ts';
 import { distanceTo, flatten, isInside, type Point } from '../geometry/path.ts';
 import { resolveGeometry, resolveHandles, type ResolvedHandle } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
-import { cameraMatrix } from './camera.ts';
+import { viewOf } from './depth/camera.ts';
+import { depthOf } from './depth/scene.ts';
 import type { DrawingEnvironment } from './environment.ts';
 import { DEFAULT_LINE_WIDTH } from './line.ts';
 import { resolveLook } from './look.ts';
@@ -37,8 +38,8 @@ function hitDrawing(drawing: Drawing, frame: Frame, x: number, y: number, enviro
     }
     return [];
   }
-  const camera = drawing.type === 'shape' || drawing.type === 'picture' ? cameraMatrix(drawing.scene3d, frame) : undefined;
-  const onPage = camera ? transformPoint(invertMatrix(camera), x, y) : [x, y] as const, point = transformPoint(invertMatrix(frameMatrix(frame)), ...onPage), { width, height } = frame;
+  const depth = drawing.type === 'shape' || drawing.type === 'picture' ? depthOf(drawing.scene3d) : undefined; // only the face can be hit, not the body behind it
+  const onPage = depth ? viewOf(depth, frame).onPlane(x, y) : [x, y] as const, point = transformPoint(invertMatrix(frameMatrix(frame)), ...onPage), { width, height } = frame;
   const on = drawing.type === 'shape' ? hitShape(drawing, frame, point, onPage, environment, tolerance) : inside({ x: 0, y: 0, width, height }, point) ? 'fill' : undefined;
   return on ? [{ drawing, frame, on }] : [];
 }

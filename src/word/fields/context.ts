@@ -10,9 +10,16 @@ export interface FieldFacts {
   readonly now?: Date;
   readonly file?: { readonly name?: string; readonly path?: string; readonly size?: number };
   readonly user?: { readonly name?: string; readonly initials?: string; readonly address?: string };
-  readonly record?: Readonly<Record<string, string>>; // of a mail merge
-  readonly recordNumber?: number;
-  ask?(prompt: string, suggested: string | undefined): string | undefined; // for ASK and FILLIN
+  readonly merge?: MergeFacts;
+  ask?(prompt: string, suggested: string | undefined, once: boolean): string | undefined; // for ASK and FILLIN. `once`: not for every letter
+}
+
+// What a mail merge puts into a document. The values of a row go by the names of the columns.
+export type Row = Readonly<Record<string, string | number | boolean | Date | null | undefined>>;
+export interface MergeFacts {
+  readonly rows: readonly Row[];
+  readonly at?: number;                    // the row the letter begins with. NEXT goes on to the one after it
+  readonly letter?: number;                // which one it is, counted from 1
 }
 
 // Where things are in a document that has been laid out.
@@ -49,6 +56,8 @@ export class Memory {
   readonly marks: BookmarkPlace[] = [];                             // bookmarks that a table of contents needs to lead to,
   readonly styles = new Set<string>();                              // and styles the document does not have
   readonly changes: Op[] = [];                                      // to be made around the fields, before their own
+  passed = 0;                                                       // rows that NEXT has gone on by
+  skipped = false;                                                  // there is to be no letter for this row
 }
 
 export function pageNumber({ formats }: Pick<Instruction, 'formats'>, page: PageOfField | undefined, { locale }: Here): string | undefined {

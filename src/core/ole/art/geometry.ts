@@ -6,17 +6,29 @@ import { ADJUSTMENTS, type ArtArray, type ArtProps } from './properties.ts';
 
 export interface ArtGeometry { readonly geometry: Geometry; readonly upsideDown?: true }
 interface Size { readonly width: number; readonly height: number }
+type BoxedOutline = OldOutline & Required<Pick<OldOutline, 'box'>>;
 
 export function readGeometry(type: number, props: ArtProps, size?: Size): ArtGeometry | undefined {
   if (props.pVertices?.count) {
     const outline = readOutline(type, props, size);
-    if (outline.path.length) return { geometry: { custom: customGeometry(outline) } };
+    if (outline.path.length) return { geometry: { custom: customGeometry(outline.box.width || outline.box.height ? outline : { ...outline, box: boxOf(outline) }) } };
   }
   const found = readOldShape(type, ADJUSTMENTS.map((name) => props[name]), size);
   return found ?? { geometry: { preset: 'rect' } };
 }
 
-function readOutline(type: number, props: ArtProps, size: Size | undefined): OldOutline {
+// LibreOffice writes shapes whose coordinates have no size, not even one: they are as large as the points need.
+function boxOf(outline: BoxedOutline): BoxedOutline['box'] {
+  const far = [0, 0];
+  for (const { width = 1, height = 1, commands } of customGeometry(outline).paths) {
+    for (const [name, ...at] of commands) {
+      if (name !== 'arcTo') at.forEach((value, i) => typeof value === 'number' && (far[i % 2] = Math.max(far[i % 2]!, value / (i % 2 ? height : width))));
+    }
+  }
+  return { ...outline.box, width: Math.round(far[0]!), height: Math.round(far[1]!) };
+}
+
+function readOutline(type: number, props: ArtProps, size: Size | undefined): BoxedOutline {
   const { geoLeft = 0, geoTop = 0, geoRight = 21600, geoBottom = 21600, xLimo, yLimo } = props;
   const given = readPoints(props.pVertices, vertex), points = type === ARC ? fitting(given) : given, formulas = readFormulas(props.pGuides);
   const adjust = ADJUSTMENTS.map((name) => props[name]);

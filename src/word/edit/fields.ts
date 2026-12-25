@@ -2,7 +2,7 @@
 import { chain, type Op, type Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import {
-  caret, edited, insertion, isCaret, mapSelection, markersIn, piecesIn, rangeOf, textOf, textsIn, type Insertion, type Pair, type TextEdit, type TextSelection,
+  caret, edited, insertion, isCaret, mapSelection, markersIn, piecesIn, rangeOf, Splices, textOf, textsIn, type Insertion, type Pair, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, paragraph, run, type Block, type Inline, type RichText } from '../../core/text/text.ts';
@@ -155,12 +155,8 @@ export const lockFields = (document: WordDocument, selection: TextSelection, loc
 // Makes fields the text that they show. With 'document' all there are.
 export function unlinkFields(document: WordDocument, selection: TextSelection, scope: 'selection' | 'document' = 'selection'): TextEdit {
   const all = scope === 'document' ? [...textsIn(document)].flatMap(({ path, text }) => markersIn(text).pairs.filter(({ embed }) => embed.type === 'fieldStart').map((pair) => asField(path, pair))) : fieldsOf(document, selection);
-  const byText = new Map<string, { path: Path; at: number[] }>();
-  for (const { path, from, to } of all) {
-    const holder = path.slice(0, -1), key = holder.join('/');
-    byText.set(key, { path: holder, at: [...(byText.get(key)?.at ?? []), from - 1, to] });
-  }
-  // Inner texts first: they are where they are for as long as those around them do not change.
-  const ops = [...byText.values()].sort((a, b) => b.path.length - a.path.length).flatMap(({ path, at }) => edited(path, at.map((offset) => ({ at: offset, delete: 1 }))));
+  const splices = new Splices();
+  for (const { path, from, to } of all) splices.add(path.slice(0, -1), { at: from - 1, delete: 1 }, { at: to, delete: 1 });
+  const { ops } = splices;
   return whole(document, { ops, selection: mapSelection(selection, ops) }); // half of a bookmark may be in the code of one
 }

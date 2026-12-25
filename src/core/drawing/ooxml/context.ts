@@ -115,9 +115,10 @@ export class MediaWriter {
     const { name: was = '' } = medium; // in a file of the same application it goes where it was
     const directory = was.startsWith(`${this.#root}/`) ? was.slice(0, was.lastIndexOf('/')) : `${this.#root}/${DIRECTORIES.find(([type]) => type.test(medium.type))?.[1] ?? 'media'}`;
     const extension = EXTENSIONS[medium.type] ?? /\.(\w{1,5})$/.exec(id)?.[1] ?? /^\w+\/(?:x-)?(\w{1,5})$/.exec(medium.type)?.[1] ?? 'bin';
-    let name = /^[\w.() -]+\.\w{1,7}$/.test(id) ? id : `image1.${extension}`;
-    const [, stem = 'image', ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];
-    for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `${stem || 'image'}${i}${ending}`;
+    const kind = /^(audio|video)\//.test(medium.type) ? 'media' : 'image';
+    let name = /^[\w.() -]+\.\w{1,7}$/.test(id) ? id : `${kind}1.${extension}`;
+    const [, stem = kind, ending = `.${extension}`] = /^(.*?)\d*(\.\w+)$/.exec(name) ?? [];
+    for (let i = 2; this.#package.has(`${directory}/${name}`); i++) name = `${stem || kind}${i}${ending}`;
     const part = `${directory}/${name}`;
     this.#parts.set(id, part);
     this.#package.set(part, medium.type, medium.data);

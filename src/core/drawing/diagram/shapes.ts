@@ -11,13 +11,13 @@ import { layOutText, sizesOf } from './text.ts';
 
 const isTrue = (value: string | undefined): boolean => value === '1' || value === 'true';
 
-const isSeen = ({ shape, algorithm, connection }: Box): boolean => {
+export const isSeen = ({ shape, algorithm, connection }: Box): boolean => {
   const { type = 'none', hideGeom } = shape?.attributes ?? {};
   return !isTrue(hideGeom) && (connection !== undefined || (algorithm !== 'conn' && type !== 'none' && type !== 'conn'));
 };
 
 // Which looks of the diagram's style and colors it has.
-const labelOf = ({ written, label, algorithm, connection }: Box): string =>
+export const labelOf = ({ written, label, algorithm, connection }: Box): string =>
   written?.settings['presStyleLbl'] || label || (algorithm !== 'conn' ? 'node1' : connection?.arrow ? 'sibTrans2D1' : 'parChTrans1D2');
 
 export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context }: DiagramSource, environment: DrawingEnvironment, id: string): readonly Shape[] {

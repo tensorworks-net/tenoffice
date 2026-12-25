@@ -214,8 +214,18 @@ function columnLines(columns: readonly StoryFragment[], y: number): Scene {
   });
 }
 
-function changeBars(column: StoryFragment): Scene {
-  return column.blocks.flatMap((block): Item[] => (block.type === 'paragraph' && block.format.changed
-    ? [{ type: 'path', path: rectPath({ x: column.x - BAR.away, y: column.y + block.y, width: BAR.width, height: block.height }),
-      fill: solid(BAR.color) }] : []));
+const changeBars = (column: StoryFragment): Scene => [...changesIn(column, column.y)].map(({ y, height }) =>
+  ({ type: 'path', path: rectPath({ x: column.x - BAR.away, y, width: BAR.width, height }), fill: solid(BAR.color) }));
+
+// Where paragraphs have changed, those in tables too.
+function* changesIn({ blocks }: StoryFragment, top: number): Generator<{ readonly y: number; readonly height: number }> {
+  for (const block of blocks) {
+    if (block.type === 'paragraph' && block.format.changed) yield { y: top + block.y, height: block.height };
+    if (block.type !== 'table') continue;
+    for (const { y, height, turn, content } of block.rows.flatMap(({ cells }) => cells)) {
+      const inside = changesIn(content, top + block.y + y + content.y);
+      if (!turn) yield* inside;
+      else if (!inside.next().done) yield { y: top + block.y + y, height };
+    }
+  }
 }

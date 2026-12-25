@@ -5,7 +5,7 @@
 // title slides alone, becomes the layout of these.
 import type { Drawing, Frame, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Theme } from '../../core/drawing/theme.ts';
-import type { ArtProps } from '../../core/ole/art/index.ts';
+import type { ArtProps, SchemeColor } from '../../core/ole/art/index.ts';
 import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { FontNames } from '../../core/text/properties.ts';
 import { embedded, paragraph, richText, type RichText } from '../../core/text/text.ts';
@@ -17,12 +17,12 @@ import {
   arrangementOf, FOOTERS, layoutType, PLACEHOLDERS, SIZES, TITLE_AND_BODY, TITLE_MASTER, TITLE_ONLY, TITLE_SLIDE, BLANK, type Place,
 } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripLayouts, readRoundTripMap, readRoundTripStyles, readRoundTripTheme, readRoundTripTiming } from './roundtrip.ts';
-import { DEFAULT_SCHEME, mapOf, readScheme, themeOf, type Scheme } from './scheme.ts';
+import { DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf, type Scheme } from './scheme.ts';
 import { readPageShapes, type Deck, type Page, type PageShapes } from './shapes.ts';
 import { difference, readStyles, wholeStyle, type Styles } from './styles.ts';
 import { added, stringAt } from './tags.ts';
 import { readAtom, readSlideList, type SlideAtom } from './slide-atom.ts';
-import { overLevel } from './text-style.ts';
+import { overLevel, schemeColor } from './text-style.ts';
 import { readShowInfo } from './transition.ts';
 
 export interface ReadMaster {
@@ -122,8 +122,10 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       const [only] = readRoundTripLayouts(composite.list, deck.pictures);
       if (!only) continue;
       const taken = new Set(only.layout.shapes.map((shape) => shape.id)), away = (id: number): string => (taken.has(String(id)) ? away(id + APART) : String(id));
-      const whole = readPageShapes(composite.list, { ...page, scheme: readScheme(composite.list) ?? scheme, id: (shape) => away(shape.id) }, deck);
-      found.set(only.instance, withOwn(only.layout, whole, read));
+      // A layout has the theme of its master, so that what is of another color here says so itself.
+      const theirs = readScheme(composite.list) ?? scheme, color: SchemeColor = (index) => (theirs[index] === scheme[index] ? schemeColor(index) : { rgb: theirs[index]! });
+      const whole = readPageShapes(composite.list, { ...page, scheme: theirs, color, id: (shape) => away(shape.id) }, deck);
+      found.set(only.instance, withOwn(only.layout, whole, read, sameScheme(theirs, scheme)));
       layoutsOf.set(composite.id, only.instance);
     }
     const master: ReadMaster = { id, scheme, styles, list, props, layouts: new Map(), fixed: found.size > 0 };
@@ -205,11 +207,10 @@ const fixed = (shapes: readonly Drawing[]): Drawing[] => shapes.filter(({ placeh
 const said = (props: ArtProps = {}): string => JSON.stringify(props, (name, value: unknown) => (value instanceof Uint8Array ? value.join() : /^fillRect|^bWMode/.test(name) ? undefined : value));
 
 // The layout with what a composite master shows beyond its master.
-function withOwn(layout: Omit<Layout, 'master'>, whole: PageShapes, master: PageShapes): Omit<Layout, 'master'> {
-  if (fixed(layout.shapes).length) return layout;
-  const theirs = layout.showMasterShapes === false ? [] : fixed(master.shapes), all = fixed(whole.shapes);
+function withOwn(layout: Omit<Layout, 'master'>, whole: PageShapes, master: PageShapes, sameColors: boolean): Omit<Layout, 'master'> {
+  const theirs = layout.showMasterShapes === false ? [] : fixed(master.shapes), all = fixed(layout.shapes).length ? [] : fixed(whole.shapes);
   const other = all.findIndex((shape, i) => shape.type !== theirs[i]?.type), own = other < 0 ? [] : all.slice(other);
-  const differs = said(whole.behind) !== said(master.behind) && JSON.stringify(whole.background) !== JSON.stringify(master.background);
+  const differs = (!sameColors || said(whole.behind) !== said(master.behind)) && JSON.stringify(whole.background) !== JSON.stringify(master.background);
   const { background = differs ? whole.background : undefined } = layout;
   return { ...layout, ...(background && { background }), ...(own.length && { shapes: [...own, ...layout.shapes] }) };
 }

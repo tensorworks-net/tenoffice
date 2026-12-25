@@ -1,11 +1,12 @@
 // Reads every WordprocessingML file in the corpus, writes it and reads it again: `./dev node test/docx.corpus.ts [part of a
-// path] [--out <dir>] [--part 0/5] [--from <format>]`. Says how many came back the same and shows the first difference of
-// each of the others. `--part 0/5` takes every fifth, 1/5 those after them. With --out the written files are kept, for
+// path] [--out <dir>] [--part 0/5] [--from <format>]`. Says how many came back the same and shows how
+// each of the others differs. `--part 0/5` takes every fifth, 1/5 those after them. With --out the written files are kept, for
 // test/docx.validate.py and LibreOffice to look at. With --from doc, rtf, odt… files of that format are read and written
 // as docx, which shows what a docx cannot hold of them.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { omit } from '../src/core/text/edit/index.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
 import type { ReadOptions } from '../src/core/document/document.ts';
@@ -32,18 +33,19 @@ const note = (problem: string, example: string): void => {
 
 process.on('SIGTERM', () => { report(); process.exit(1); }); // from `timeout`: what there is so far
 
-// Parts may go to other names, and those that were kept may lead to others. In kept XML namespaces may be declared
-// elsewhere, and VML has names for its shapes where others have numbers.
+// Parts may go to other names, and those that were kept may lead to others, by other ids of relationships. In kept XML
+// namespaces may be declared elsewhere. Bookmarks and drawings get numbers of their own where two have the same one.
 const comparable = ({ media, kept: _, ...document }: WordDocument): unknown => plain({
-  ...document, media: Object.fromEntries(Object.entries(media).map(([id, { name: _name, relationships: _relationships, ...medium }]) => [id, medium])),
+  ...document, media: Object.fromEntries(Object.entries(media).map(([id, { name: _name, relationships: _relationships, data, ...medium }]) => [id, { ...medium, data: medium.type.endsWith('xml') ? withoutIds(data) : data }])),
 });
-function plain(value: unknown): unknown {
+const withoutIds = (data: Uint8Array): string => new TextDecoder().decode(data).replace(/"rId\w+"/g, '""');
+function plain(value: unknown, key = ''): unknown {
   if (typeof value === 'string') return value.includes('xmlns') ? value.replace(/ xmlns(:\w+)?="[^"]*"/g, '') : value;
+  if (typeof value === 'number') return key === 'stretch' ? Math.round(value * 1e4) / 1e4 : value; // written as a part of a size
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
-  if (Array.isArray(value)) return value.map(plain);
-  const { vml, drawing, ...rest } = value as Record<string, unknown>;
-  const own = Object.fromEntries(Object.entries(rest).map(([key, inner]) => [key, plain(inner)]));
-  return drawing === undefined ? own : { ...own, vml: !!vml, drawing: vml ? plain(JSON.parse(JSON.stringify(drawing, (key, inner: unknown) => (key === 'id' ? undefined : inner)))) : plain(drawing) };
+  if (Array.isArray(value)) return value.map((item) => plain(item, key));
+  const { id, ...rest } = value as Record<string, unknown>, numbered = key === 'drawing' || key === 'children' || /^(?:bookmark|permission)/.test(String(rest['type']));
+  return Object.fromEntries(Object.entries(id === undefined || numbered ? rest : value).map(([name, inner]) => [name, plain(inner, key === 'stretch' ? key : name)]));
 }
 
 for (const { path, format, sha256 } of documents) {
@@ -57,11 +59,11 @@ for (const { path, format, sha256 } of documents) {
     const written = await file.write!(first);
     if (out) writeFileSync(join(out, `${sha256.slice(0, 8)}-${basename(path)}${from ? '.docx' : ''}`), written);
     const second = await (from ? formats.docx : file).read!(written, { onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`) });
-    const [before, after] = [comparable(first), comparable(second)];
+    const [before, after] = [comparable(first), comparable(first.noteSeparators ? second : omit(second, 'noteSeparators'))]; // there have to be some
     if (equal(before, after)) counts.same++;
     else {
       counts.different++;
-      differences.push(`${difference(before, after)}\n    ${path}`);
+      differences.push([...new Set(differencesOf(before, after))].slice(0, 5).map((difference) => `  ${difference}\n`).join('') + path);
     }
   } catch (error) {
     if (error instanceof DocumentError) {
@@ -80,19 +82,16 @@ report();
 
 function report(): void {
   console.log(counts);
-  for (const difference of differences) console.log(`differs at ${difference}`);
+  for (const difference of differences) console.log(`differs at\n${difference}`);
   for (const [problem, { count, example }] of [...problems].sort((a, b) => b[1].count - a[1].count).slice(0, 60)) console.log(`${count} × ${problem}\n    ${example}`);
 }
 
-function difference(a: unknown, b: unknown, path = ''): string {
+function* differencesOf(a: unknown, b: unknown, path = ''): Generator<string> {
+  if (equal(a, b)) return;
   if (typeof a === 'string' && typeof b === 'string') { // from a little before they part
     const [left, right] = [a, b], near = Math.max(0, [...left].findIndex((letter, i) => letter !== right[i]) - 40);
     [a, b] = [left.slice(near), right.slice(near)];
   }
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return `${path.replace(/\/\d+/g, '/*')}: ${JSON.stringify(a)?.slice(0, 160)} → ${JSON.stringify(b)?.slice(0, 160)}`;
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const left = (a as Record<string, unknown>)[key], right = (b as Record<string, unknown>)[key];
-    if (!equal(left, right)) return difference(left, right, `${path}/${key}`);
-  }
-  return path;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return yield `${path.replace(/\/\d+/g, '/*')}: ${JSON.stringify(a)?.slice(0, 160)} → ${JSON.stringify(b)?.slice(0, 160)}`;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) yield* differencesOf((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], `${path}/${key}`);
 }

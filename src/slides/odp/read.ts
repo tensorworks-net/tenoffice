@@ -24,8 +24,9 @@ import { isBlank, relative, SlideTexts } from './texts.ts';
 import { readTiming } from './timing.ts';
 import { readTransition } from './transitions.ts';
 
-// Programs whose paragraphs say again the room that their list has for bullets.
-const REPEATING = /OpenOffice|StarOffice|StarSuite|Symphony|NeoOffice|BrOffice/;
+// In these a paragraph that says the same as the room of its list means it on top of that. In the files of others,
+// OpenOffice's before 3 and PowerPoint's, it says it once more.
+const ADDING = /LibreOffice|Collabora/;
 // What shapes look like in LibreOffice in files that have no styles.
 const USUAL_STYLES = xml('office:styles', null, xml('style:style', { 'style:name': 'standard', 'style:family': 'graphic' },
   xml('style:graphic-properties', {
@@ -65,7 +66,7 @@ class PresentationReader {
     this.#ids = new Map(pages.map(({ attributes }, i) => [attributes['draw:name'] || `page${i + 1}`, String(FIRST_SLIDE + i)]).reverse() as [string, string][]);
     const input: OdfInput = { file, styles: master, media, warn, id: () => '', text: () => ({ text: { blocks: [] }, body: {} }) };
     const defaultText: ListStyle = relative(new SlideTexts(input).full(master.find('graphic', 'standard')), []) ?? { levels: [] };
-    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: REPEATING.test(textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'))) };
+    this.#book = { file, media, warn, anchor: (name) => this.#ids.get(name) ?? name, count: pages.length, defaultText, repeatsRoom: !ADDING.test(textContent(child(file.section('meta.xml', 'office:meta'), 'meta:generator'))) };
     this.#masters = new Masters([...elements(file.section('styles.xml', 'office:master-styles'), 'style:master-page')], this.#book, master);
     this.#declarations = readDeclarations(body, content);
   }
@@ -80,7 +81,7 @@ class PresentationReader {
     return {
       kind: 'slides', width: size?.width ?? WIDTH, height: size?.height ?? HEIGHT, ...(notesSize && { notesWidth: notesSize.width, notesHeight: notesSize.height }),
       slides, layouts: masters.layouts, masters: Object.fromEntries(masters.pages.map(({ id, master }) => [id, master])), masterOrder: masters.pages.map(({ id }) => id),
-      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: {}, lineHeight: 'fonts', ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
+      ...(notes && { notesMaster: notes.master }), ...(handout && { handoutMaster: handout }), themes: masters.themes, defaultText: this.#book.defaultText, tableStyles: {}, ...(readConfiguration(file).get('ParagraphSummation') !== true && { paragraphSpace: 'larger' }),
       ...(Object.keys(authors).length && { commentAuthors: authors }), ...shows, ...(fonts && { fonts }), media: media.media, properties: readOdfProperties(file.section('meta.xml', 'office:meta')),
       ...(size?.margins && { extra: serialize(size.margins) }), ...(kept && { kept }),
     };

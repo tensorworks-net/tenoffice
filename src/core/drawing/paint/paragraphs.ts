@@ -46,7 +46,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment.lineHeight),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
@@ -140,9 +140,9 @@ function withEquations(
 
 // ---- paragraphs ----
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, lineHeight: DrawingEnvironment['lineHeight']): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined): LayoutParagraph => ({
   inlines, mark,
-  compatibility: { ...(lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: 'slides' } as const) },
+  compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
   ...(label && { label }),
   ...(props.align && { align: props.align }),
@@ -175,9 +175,9 @@ const MIDDLE = 0.35;                       // of the size: how far the middle of
 
 function labelOf(
   props: ParagraphProps, level: number, { content }: Paragraph, text: TextStyle, count: ReturnType<typeof numbers>,
-  { colors, theme, images, lineHeight }: DrawingEnvironment,
+  { colors, theme, images }: DrawingEnvironment,
 ): LayoutLabel | undefined {
-  const { bullet } = props;
+  const { bullet, lineHeight } = props;
   if (!content.length) return undefined;   // no bullet before nothing, and it is not counted
   const number = count(level, bullet);
   if (!bullet?.type || bullet.type === 'none') return undefined;

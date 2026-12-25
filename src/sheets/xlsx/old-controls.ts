@@ -2,7 +2,7 @@
 // where the notes are too. Excel 2010 and later write them there as well, and beside it as DrawingML and parts of their own;
 // even then the picture of how an ActiveX control or an object looked last is only in the VML.
 import type { ReadContext } from '../../core/drawing/ooxml/context.ts';
-import type { ImageFill, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, ImageFill, Shape } from '../../core/drawing/model.ts';
 import { type Color, type ColorContext, resolveColor, toHex } from '../../core/color.ts';
 import {
   attribute, child, elements, isElement, parseXml, serialize, textContent, xml, XmlError, type XmlElement, type XmlNode,
@@ -94,8 +94,8 @@ export function withOldControls(
     return id ? [[id, one] as const] : [];
   }));
   const known = drawings.map((item) => {
-    const id = COMPATIBLE.exec(item.drawing.extra ?? '')?.[1], one = id === undefined ? undefined : old.get(id);
-    if (id !== undefined) old.delete(id);
+    const id = compatibleId(item.drawing), one = id === undefined ? undefined : old.get(id);
+    for (const drawn of compatibleIds(item.drawing)) old.delete(drawn);
     return one?.drawing.type === 'picture' ? { ...item, image: one.drawing.image } : item;
   });
   return [
@@ -107,6 +107,11 @@ const idOf = (shape: XmlElement): string | undefined =>
   [attribute(shape, 'o:spid'), attribute(shape, 'id')].find((id) => id !== undefined && NUMBERED.test(id));
 const anchorOf = (shape: XmlElement): string =>
   textContent(child(shape, CLIENT, 'xvml:Anchor')).split(/[\s,]+/).filter(Boolean).join(',');
+
+// The shapes in the VML that a drawing goes with: a group has one for each of its controls.
+const compatibleId = ({ extra }: Drawing): string | undefined => COMPATIBLE.exec(extra ?? '')?.[1];
+const compatibleIds = (drawing: Drawing): string[] =>
+  [compatibleId(drawing) ?? [], drawing.type === 'group' ? drawing.children.flatMap(compatibleIds) : []].flat();
 
 const numberOf = (id: string): string => /\d+$/.exec(id)![0];
 
@@ -160,7 +165,8 @@ export function splitDrawings(
   let next = sheet * 1024;
   for (const item of drawings) {
     const { drawing, control, image } = item, isOld = drawing.type === 'shape' && old.has(drawing.id);
-    const id = isOld ? drawing.id : COMPATIBLE.exec(drawing.extra ?? '')?.[1];
+    const id = isOld ? drawing.id : compatibleId(drawing);
+    for (const drawnToo of compatibleIds(drawing)) kept.add(drawnToo);
     const shape = id === undefined ? undefined : old.get(id);
     const settings = control === undefined || id !== undefined ? undefined : settingsOf(control);
     if (shape) {

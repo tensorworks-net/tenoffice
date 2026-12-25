@@ -28,7 +28,7 @@ export interface TokenizeOptions {
 const SPACE = /[ \t\r\n\u00a0\u3000]+/y;
 const NUMBER = /(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/y;
 const TEXT = /"(?:[^"]|"")*"/y;
-const NAME = /[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*/uy;
+const NAME = /[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?\u30fb\uff65]*/uy;      // for Excel the middle dots of Japanese are letters
 const QUOTED_NAME = /'(?:[^']|'')*'/y;     // the item of a DDE link
 const ERROR = /#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|GETTING_DATA|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|BUSY!|UNKNOWN!)/iy;
 const OPERATOR = /<=|>=|<>|[-+*/^&=<>%:@#]/y;

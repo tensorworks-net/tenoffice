@@ -65,7 +65,8 @@ function themeChanges(tint: string | undefined, shade: string | undefined): read
 
 // The same from a color's changes. Those of DrawingML that lighten or darken come to a tint or a shade, others have no
 // equal here: undefined.
-function tintOrShade(changes: readonly ColorChange[] = []): { readonly tint?: number; readonly shade?: number } | undefined {
+function tintOrShade(all: readonly ColorChange[] = []): { readonly tint?: number; readonly shade?: number } | undefined {
+  const changes = all.filter(([name, value]) => name !== 'alpha' || value !== 1);
   if (!changes.length) return {};
   const [[name, value], second] = changes as [ColorChange, ColorChange?];
   if (changes.length === 1 && name === 'themeTint') return { tint: value };

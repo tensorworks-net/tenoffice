@@ -17,7 +17,7 @@ import { readObjects } from './objects.ts';
 import { FOOTERS } from './placeholders.ts';
 import { readFooterDefaults, readRoundTripMap, readRoundTripOverride, readRoundTripStyles, readRoundTripTableStyles, readRoundTripTheme } from './roundtrip.ts';
 import { onLayout, onMaster } from '../resolve/index.ts';
-import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, themeOf } from './scheme.ts';
+import { colorsOf, DEFAULT_SCHEME, mapOf, readScheme, sameScheme, themeOf } from './scheme.ts';
 import { GUIDES_OF, readCustomShows, readGuides, readShow } from './settings.ts';
 import { readPageShapes, type Deck, type OutlineText, type Page, type PageShapes, type Placed } from './shapes.ts';
 import { readAtom, readSlideList, type Listed } from './slide-atom.ts';
@@ -216,7 +216,6 @@ function notesStyleOf(master: readonly OleRecord[] | undefined, deck: Deck): { r
 }
 
 const isContent = ({ type }: Placeholder): boolean => type === 'body' || type === 'object';
-const sameScheme = (a: readonly string[], b: readonly string[] | undefined): boolean => a.join() === b?.join();
 
 // ---- placeholders ----
 

@@ -3,7 +3,7 @@ import { applyAll, type Op, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { applyDelta, mapOffset, offsetsAfter, type Delta, type Patch } from '../../core/text/delta.ts';
 import {
-  deletion, deltaOf, difference, isCaret, isMarker, lookOf, mapSelection, markersIn, piecesIn, select, textOf, textsIn,
+  deletion, deltaOf, difference, isCaret, isMarker, lookOf, mapSelection, markersIn, paragraphEnd, piecesIn, select, textOf, textsIn,
   type Piece, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
@@ -189,7 +189,7 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
   // the next, for paragraphs that join may join with others that do. So it goes in rounds, each with those that share no
   // paragraph: if every one joins two, that leaves half of them for the next.
   function remove(ranges: readonly TextRange[]): Delta[] {
-    const all = withHolders(text, joined(text, ranges)), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
+    const all = withHolders(text, joined(text, ranges)).map((range) => fromStart(text, range)), isSimpleOne = all.map(({ from, to }) => isSimple(text, from, to)), deltas: Delta[] = [];
     const go = (splices: readonly Splice[], left: readonly TextRange[]): TextRange[] => {
       const delta = change(splices), after = offsetsAfter(delta);
       deltas.push(delta);
@@ -224,7 +224,11 @@ function removal(text: RichText, { from, to }: TextRange, accept: boolean): { re
   let look: ReturnType<typeof lookOf>;
   if (before && left.every(({ embed }) => isPlace(embed) && before.end + 1 === before.start)) {
     const gone = left.length ? before.end : to - 1;
-    if (left.length) look = lookOf(before.paragraph, text.blocks.at(-1) as Paragraph);
+    if (left.length) {
+      const { props: { section } } = before.paragraph;
+      look = lookOf(before.paragraph, text.blocks.at(-1) as Paragraph);
+      if (section !== undefined) look = { ...look, paragraph: { ...look?.paragraph, section } };
+    }
     splices.push({ at: gone, delete: 1 });
     deleted.add(gone);
   }
@@ -268,6 +272,13 @@ function withHolders(text: RichText, ranges: readonly TextRange[]): readonly Tex
     if (at !== undefined) found.set(start, { path: [], from: start, to: end + 1 });
   }
   return found.size ? joined(text, [...ranges, ...found.values()]) : ranges;
+}
+
+// A paragraph that goes takes along the places at its beginning.
+function fromStart(text: RichText, range: TextRange): TextRange {
+  const { index, offset } = locate(text, range.from), start = range.from - offset, block = text.blocks[index];
+  const isWhole = offset > 0 && isParagraph(block) && range.to > paragraphEnd(text, index) && [...piecesIn(text, start, range.from)].every(({ embed }) => isPlace(embed));
+  return isWhole ? { ...range, from: start } : range;
 }
 
 // If a stretch goes on to the end of a text, the paragraph before the one it begins in, and where the two end and start. No one deletes the last mark, but sorting

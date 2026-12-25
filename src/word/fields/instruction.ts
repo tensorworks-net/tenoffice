@@ -15,7 +15,7 @@ export interface Operand { readonly text: string; readonly quoted: boolean; read
 // The switches of a field that have an argument behind them, besides those all fields have: \* \# \@
 const TAKING: Readonly<Record<string, string>> = {
   ASK: 'd', FILLIN: 'd', HYPERLINK: 'lot', INCLUDEPICTURE: 'c', INCLUDETEXT: 'cntx', INDEX: 'bcdefghklopsz', MERGEFIELD: 'bf', REF: 'd', SEQ: 'rs', SYMBOL: 'fs', LISTNUM: 'ls', AUTONUM: 's', AUTONUMLGL: 's',
-  TA: 'clrs', TC: 'fl', TOA: 'bcdegls', TOC: 'abcdflnopst', XE: 'frty', ADVANCE: 'dulrxy',
+  ADDRESSBLOCK: 'cefl', GREETINGLINE: 'efl', TA: 'clrs', TC: 'fl', TOA: 'bcdegls', TOC: 'abcdflnopst', XE: 'frty', ADVANCE: 'dulrxy',
 };
 const COMPARING: ReadonlySet<string> = new Set(['IF', 'COMPARE', 'NEXTIF', 'SKIPIF']);
 const OPERATOR = /^(<>|<=|>=|=|<|>)/;
@@ -38,6 +38,9 @@ export function parseInstruction(text: string, nested: Nested = (_, result) => r
   if (at < 0) return { name, ...sort(name, found) };
   return { name, ...sort(name, found.slice(at + 2)), comparison: { left: side(found.slice(0, at)), operator: found[at]!.text, right: side(found.slice(at + 1, at + 2)) } };
 }
+
+// The names, in capitals, of a field and of those within its code.
+export const namesIn = (instruction: string): string[] => [...instruction.matchAll(/(?:^|\x13)\s*(=|[^\s\\"\x13-\x15]+)/g)].map(([, name = '']) => name.toUpperCase());
 
 function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'formats'> {
   const own: string[] = [], switches = new Map<string, string>(), formats: string[] = [];

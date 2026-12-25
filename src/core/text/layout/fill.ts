@@ -144,7 +144,7 @@ export class Filler {
   // Where the text then ends, before that is taken from it, or undefined if there is not enough.
   //
   // This is how Word seems to do it, going by the 42 places in eight files where it broke such a line
-  // (test/text-against-word.corpus.ts): 25 are right this way, 13 if only punctuation next to other gives up its half, and 5
+  // (test/text-against-word.corpus.ts): 26 are right this way, 13 if only punctuation next to other gives up its half, and 5
   // if a line takes in all it can.
   private tighten(placed: readonly Placed[], index: number, x: number, limit: number, start: number): number | undefined {
     const { compressPunctuation, grid } = this.paragraph, { pieces } = this.analysis;

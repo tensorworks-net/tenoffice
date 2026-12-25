@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { FontInfo } from '../document/document.ts';
-import { noteFace, writeFace } from '../drawing/ooxml/fonts.ts';
+import { readFace, writeFace } from '../drawing/ooxml/fonts.ts';
 import { xml } from '../package/xml.ts';
 import { noteFont, readLook, writeLook } from './look.ts';
 
@@ -22,11 +22,16 @@ test('what is said first about a font holds, and what others add', () => {
 
 test('DrawingML says it with each name', () => {
   const fonts: Record<string, FontInfo> = {}, latin = { typeface: 'Meta Pro', panose: '020b0504030101020102', pitchFamily: '34', charset: '-52' };
-  noteFace(xml('a:latin', latin), { fonts });
-  noteFace(xml('a:latin', { typeface: 'Meta Pro' }), { fonts });
-  noteFace(xml('a:buFont', { typeface: 'Wingdings', pitchFamily: '2', charset: '2' }), { fonts }); // as we write it anyway
+  const look = readFace(xml('a:latin', latin), { fonts }), silent = xml('a:latin', { typeface: 'Meta Pro' });
   expect(fonts).toEqual({ 'Meta Pro': { panose: '020B0504030101020102', family: 'swiss', pitch: 'variable', charset: 'CC' } });
-  expect(writeFace('a:ea', 'Meta Pro', { fonts }).attributes).toEqual({ ...latin, panose: '020B0504030101020102' });
-  expect(writeFace('a:latin', 'Other', { fonts }).attributes).toEqual({ typeface: 'Other' });
-  expect(writeFace('a:buFont', 'Wingdings', {}).attributes).toEqual({ typeface: 'Wingdings', pitchFamily: '2', charset: '2' });
+  expect(writeFace('a:ea', 'Meta Pro', look).attributes).toEqual(latin);
+  expect(writeFace('a:latin', 'Other', look).attributes).toEqual({ typeface: 'Other' }); // the font was changed since
+  expect(writeFace('a:latin', 'Meta Pro', readFace(silent, { fonts })).attributes).toEqual({ typeface: 'Meta Pro' });
+});
+
+test('fonts of signs say so, unless the file did not', () => {
+  const signs = { typeface: 'Wingdings', pitchFamily: '2', charset: '2' }, silent = readFace(xml('a:buFont', { typeface: 'Wingdings' }), {});
+  expect(readFace(xml('a:buFont', signs), {})).toBeUndefined();
+  expect(writeFace('a:buFont', 'Wingdings').attributes).toEqual(signs);
+  expect(writeFace('a:buFont', 'Wingdings', silent).attributes).toEqual({ typeface: 'Wingdings' });
 });

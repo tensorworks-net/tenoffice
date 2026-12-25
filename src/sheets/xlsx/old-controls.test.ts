@@ -43,6 +43,16 @@ describe('controls in VML', () => {
     expect(read(vmlOf(CHECK), [known])).toEqual([known]);
   });
 
+  test('in a group are there once, and stay in the VML with the group', () => {
+    const vml = vmlOf(CHECK), group: SheetDrawing = {
+      anchor: { x: 0, y: 0, width: 1, height: 1 },
+      drawing: { type: 'group', id: '2', inner: { x: 0, y: 0, width: 1, height: 1 }, children: [{ type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' }] },
+    };
+    expect(read(vml, [group])).toEqual([group]);
+    const { vml: written, drawn, gone } = split([group], vml);
+    expect([written, drawn, gone.size]).toEqual([vml, [group], 0]);
+  });
+
   test('stay as they are when nothing changes', () => {
     const vml = vmlOf(CHECK), { vml: written, drawn, gone } = split(read(vml), vml);
     expect(written).toBe(vml);

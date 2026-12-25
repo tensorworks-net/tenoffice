@@ -9,7 +9,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Section starts: next page, continuous, even page, odd page (with the blank page before it), next column
 - [x] Several sections on a page, also with columns of their own. One on other paper always starts a page
 - [x] Columns, even and of different widths, from the right in right-to-left sections, with a line between them
-- [x] Columns of equal length before a continuous break
+- [x] Columns of equal length before a continuous break. All of them begin below the space after the text above
 - [x] Vertical alignment: top, center, bottom, justified. Only on pages that hold one section
 - [x] Page numbers: start, format, going on from section to section
 - [x] Page numbers with the chapter in them (`chapStyle`): that of the heading the page begins with, or the last one before it
@@ -18,7 +18,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [-] Page borders made of pictures (apples, hearts…): the pictures are Microsoft's and not in the file. Nothing is drawn
 - [x] Page color and other backgrounds. Word itself shows them on the screen and prints them only if told to
 - [x] Line numbers: every so many, start, distance, anew by page or section or never, suppressed by paragraph
-- [~] Document grid (`docGrid`): the height of lines. The number of characters in a line is not kept to
+- [x] Document grid (`docGrid`): the height of lines; room added to every character (`linesAndChars`), and characters of East Asia in the middle of units as wide as the text in Normal (`snapToChars`). In cells only the characters go by it. LibreOffice makes its units another way
 - [~] Sections whose text runs down or up the page (`textDirection` of a section), with headers and footers as ever. What floats in such text is turned with it, where Word places it by the page
 - [-] Book fold, two pages on one sheet: a matter of printing
 
@@ -29,7 +29,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Keep with next (chains too, up to a page), keep lines together, widow and orphan control, page break before
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
-- [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none; punctuation that closes up (`characterSpacingControl`)
+- [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
+- [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless its language is not one of East Asia. No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
 - [x] Heights of plain lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
 - [~] Heights of lines with a multiple (1.08, 1.15) are not rounded either, though Word seems to do something there. Five ways of rounding to twips were tried on 322 files: the three best put two or three files right and one wrong, and changed nothing in 25 others that Word 365 wrote. What Word does is not known; it is less than 0.05 points a line
@@ -50,7 +51,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Below compatibility mode 15 tables stand out by the margins of their cells on both sides, and percentages are of that width (so in 114 of 117 grids that Word saved); tables in cells do not. LibreOffice leaves some of them (Aspose's Tables.docx) where newer ones are
 - [x] Tables that float, in headers too, with their footnotes, and across pages: the next part is at the top of the page, unless `doNotBreakWrappedTables`
 - [x] Header rows of tables that float are repeated, as Word does it today. It did not up to 2016: two files saved by it break accordingly, three by newer ones the other way
-- [ ] Text beside the first part of such a table (`allowTextAfterFloatingTableBreak`): it goes with the last part
+- [x] Text beside the first part of such a table if the document wants it (`allowTextAfterFloatingTableBreak`), else beside the last part
 - [x] Text that runs down and up in cells; letters of East Asia stay upright in `tbRl`, and in the cells of a section that runs down
 - [-] Pages of a table side by side: Word has none
 
@@ -64,7 +65,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
-- [~] `through`: text does not go into holes of the polygon, as with `tight`
+- [x] `through`: text goes into the holes of the polygon too
 - [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
 
@@ -93,11 +94,14 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Equations, set by `core/math` (`math.md`): in lines, displayed, broken over lines and pages, with their tracked changes. Without it, their letters
 - [x] Ruby
 
+- [x] Without pages, as Word's web layout (`pageless`): one column as wide as the window, no headers; notes, footnotes first, at the end. Pictures, shapes, frames and tables are no wider than the room, indents take a third of it at most, and exact row heights are only the least. It comes in stretches of about 1000 points that end between blocks or rows, to be put below each other; carets, selections and hits are the same functions
+- [~] In it a word or an equation that is wider than a cell can be still reaches over it, and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
+
 ## For the editor
 
-- [x] Pages one at a time; the first is there without the others
+- [x] Pages one at a time; the first is there without the others. The rest in pieces while the application does other things (`advance`): large tables are measured row by row, before the page they are on
 - [x] After an edit only the pages it changes are laid out: about 2 ms a keystroke in 400 pages, without what measuring fonts takes (`test/word-layout.speed.ts`)
 - [x] Points to positions and back in the body, cells, headers, notes, frames and shapes, also where text is turned
 - [x] Selection rectangles, up and down by lines and pages, start and end of a line
 - [x] Drawings, column and row edges of tables under the pointer
-- [ ] Moving through linked text boxes and from the text into shapes
+- [x] Up and down through linked text boxes; into a shape (`enterShape`) and out of it (`leaveShape`), to before or after its anchor

@@ -1,14 +1,11 @@
 // Measures our charts against Office's own layout of the same charts: where Excel puts the plot area, titles, legends,
-// bars and labels, and how it divides axes. The docx4j project had Excel lay out some 640 charts and published the
-// numbers (Apache License 2.0). They are fetched on the first run; only the data is used.
+// bars and labels, and how it divides axes.
 //
 //   ./dev node tools/charts/office.ts [--most <points>] [--list <measure>]… [--sizes] [part of a name]…
 //
 // prints how far off we are by what is measured; with --list the charts that are furthest off in it, or with names all
 // that differs in these by more than --most. --sizes adds some 1,800 charts that are others at many sizes.
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { arrange, cartesianPlotArea, type AxisTitleView } from '../../src/core/chart/paint/arrange.ts';
@@ -18,28 +15,16 @@ import type { ChartElement } from '../../src/core/chart/paint/elements.ts';
 import { boundsOfElement, elementsIn } from '../../src/core/chart/paint/hit.ts';
 import type { ChartEnvironment } from '../../src/core/chart/paint/environment.ts';
 import { kitOf, layoutChart } from '../../src/core/chart/paint/paint.ts';
-import { union } from '../../src/core/paint/bounds.ts';
+import type { Scene } from '../../src/core/paint/scene.ts';
 import { chartsIn, type FoundChart } from './find.ts';
 import { paintTitle } from '../../src/core/chart/paint/titles.ts';
+import { officeData, readJson } from './office-data.ts';
 import { chartEnvironment } from './show.ts';
-
-const SOURCE = 'https://github.com/plutext/docx4j.git', FOLDER = 'docx4j-chart-render/src/test/resources/charts/render';
-const lab = join(homedir(), 'tenoffice/tmp/charts/office/src'), folder = join(lab, FOLDER);
-
-function fetched(): void {
-  if (existsSync(folder)) return;
-  mkdirSync(lab, { recursive: true });
-  const git = (...args: string[]): void => { execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: lab, stdio: 'inherit' }); };
-  git('clone', '-q', '--depth', '1', '--filter=blob:none', '--no-checkout', SOURCE, '.');
-  git('sparse-checkout', 'set', '--no-cone', `/${FOLDER}/*`);
-  git('checkout', '-q');
-}
 
 type Measured = Map<string, number>;       // points, or what axes say, by what it is of
 
 // ---- Excel's ----
 
-const ROUND = new Set(['pie', 'doughnut']);
 const INSET = 4;                           // what Excel says is counted from here
 interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 interface ExcelAxis { readonly type: number; readonly group?: number; readonly minimumScale?: number; readonly maximumScale?: number; readonly majorUnit?: number; readonly tickLabelSpacing?: number; readonly min?: number; readonly max?: number; readonly unit?: number; readonly spacing?: number; readonly scaleType?: number; readonly title?: Box }
@@ -94,6 +79,17 @@ function excels({ plotArea, title, legend, axes, series }: ExcelLayout): Measure
 
 // ---- ours ----
 
+// Slices of pies begin at the center and go from there to the rim.
+function* slicesIn(scene: Scene, name = ''): Generator<readonly [name: string, circle: readonly [x: number, y: number, radius: number]]> {
+  for (const item of scene) {
+    const source = item.source as ChartElement | undefined, own = source?.element === 'series' && source.point !== undefined ? `${source.series}.${source.point}` : name;
+    if (item.type === 'group') yield* slicesIn(item.items, own);
+    if (item.type !== 'path' || !own) continue;
+    const [first, second, third] = item.path;
+    if (first?.[0] === 'M' && second?.[0] === 'L' && third?.[0] === 'C') yield [own, [first[1], first[2], Math.hypot(second[1] - first[1], second[2] - first[2])]];
+  }
+}
+
 function ours({ chart }: FoundChart, width: number, height: number, environment: ChartEnvironment): Measured {
   const into: Measured = new Map(), plots = plotViews(chart), kit = kitOf(chart, width, height, environment), arrangement = arrange(plots, kit), named = new Map<string, string>();
   const between = plots.filter((plot) => plot.series.length && isCartesian(plot) && !plot.plot.threeD);
@@ -113,9 +109,7 @@ function ours({ chart }: FoundChart, width: number, height: number, environment:
     const box = bounds(element), turned = box && box.height > box.width;
     if (box) into.set(`${name} x`, box.x + box.width / 2 + (turned ? over : 0)).set(`${name} y`, box.y + box.height / 2 + (turned ? 0 : over));
   };
-  const round = plots.length === 1 && ROUND.has(plots[0]!.plot.type) && !plots[0]!.series[0]?.series.explosion ? elementsIn(layout).filter(({ element }) => element === 'series').map(bounds) : [];
-  const circle = round.reduce((all, box) => (all && box ? union(all, box) : all ?? box), undefined);
-  if (circle) into.set('pie x', circle.x + circle.width / 2).set('pie y', circle.y + circle.height / 2).set('pie radius', circle.width / 2);
+  for (const [name, [x, y, radius]] of slicesIn(layout.scene)) into.set(`pie ${name} x`, x).set(`pie ${name} y`, y).set(`pie ${name} radius`, radius);
   for (const element of elementsIn(layout)) {
     if (element.element === 'legend') center('legend', element);
     if (element.element === 'legendEntry') {
@@ -141,10 +135,8 @@ function axisOf(into: Measured, { view: { axis, scale, labels } }: AxisTitleView
 // ---- both ----
 
 const { values: options, positionals: names } = parseArgs({ allowPositionals: true, options: { most: { type: 'string', default: '1' }, sizes: { type: 'boolean' }, list: { type: 'string', multiple: true } } });
-const most = Number(options.most);
-fetched();
+const most = Number(options.most), folder = officeData();
 
-const read = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
 interface Difference { readonly probe: string; readonly what: string; readonly theirs: number; readonly ours: number }
 const differences: Difference[] = [];
 const compare = (probe: string, theirs: Measured, our: Measured): void => {
@@ -155,12 +147,12 @@ for (const file of readdirSync(join(folder, 'excel-layout')).toSorted()) {
   if (!workbook || (file.endsWith('.sweep.json') && !options.sizes) || (names.length && !names.some((name) => probe.includes(name)))) continue;
   const [found] = chartsIn(workbook);
   if (!found) continue;
-  const environment = await chartEnvironment(found), [width, height] = read<ExcelLayout>(join(folder, 'excel-layout', `${probe}.json`)).size;
+  const environment = await chartEnvironment(found), [width, height] = readJson<ExcelLayout>(join(folder, 'excel-layout', `${probe}.json`)).size;
   if (file.endsWith('.sweep.json')) {
-    const { sweep, rows } = read<Sweep>(join(folder, 'excel-layout', file)), isWidth = sweep.startsWith('width');
+    const { sweep, rows } = readJson<Sweep>(join(folder, 'excel-layout', file)), isWidth = sweep.startsWith('width');
     for (const row of rows) compare(`${probe}@${row.size}`, plotOfExcel(new Map(), row, row.axes), ours(found, isWidth ? row.size : width, isWidth ? height : row.size, environment));
   } else {
-    const layout = read<ExcelLayout>(join(folder, 'excel-layout', file));
+    const layout = readJson<ExcelLayout>(join(folder, 'excel-layout', file));
     compare(probe, excels(layout), ours(found, width, height, environment));
   }
 }

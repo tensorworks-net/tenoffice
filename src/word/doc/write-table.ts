@@ -2,13 +2,13 @@
 // own; a row ends in a paragraph with nothing in it that says how the row and all its cells look ([MS-DOC] 2.4.3).
 import { equal } from '../../core/equal.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow, WordDocument } from '../model.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow } from '../model.ts';
 import { resolveTable, type Place as Around, type ResolvedTable } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
 import type { Story as StoryName } from './fib.ts';
 import { frameNumbers } from './paragraph.ts';
-import { newRow, ROW, TABLE_CHANGE, TABLE_WALL, USUAL_MARGIN, writeWidth, type RawRow } from './row.ts';
+import { insetOf, newRow, ROW, TABLE_CHANGE, TABLE_WALL, USUAL_MARGIN, writeWidth, type RawRow } from './row.ts';
 import { TEXT_FLOWS } from './section.ts';
 import { i16, u16, writePrl, writeProps } from './sprm.ts';
 import { writeBorder, writeBorder80, writeChange, writeShading } from './values.ts';
@@ -25,35 +25,33 @@ const SHADINGS = [0xd612, 0xd616, 0xd60c], OWN_SHADINGS = [0xd670, 0xd671, 0xd67
 const NO_SHADING = [...Array<number>(8).fill(255), 0, 0]; // it is as the style has it
 
 export function writeTable(writer: TextWriter, name: StoryName, source: Table, depth: number, around?: Around): void {
-  const table = depth === 1 ? placed(writer.document, source) : source, resolved = resolveTable(writer.document, table, around);
+  const { document } = writer, isInner = depth > 1, resolved = resolveTable(document, source, around);
+  // Since Word 2013 a table is placed by its edge, and here by the text in its first cell.
+  const inset = insetOf(resolved.props, resolved.rows[0]?.cells[0]?.props, isInner), isByEdge = !isInner && Number(document.settings.compatibility.compatibilityMode ?? 12) >= 15;
+  const indent = (resolved.props.indent ?? 0) + (isByEdge ? inset : 0);
+  // Word has margins of its own for documents that know no style for tables.
+  const cellMargins = Object.values(document.styles).some(({ type }) => type === 'table') ? undefined : resolved.props.cellMargins;
+  const table: Table = { ...source, props: { ...(cellMargins && { cellMargins }), ...source.props, ...(indent && { indent }) } };
   table.rows.forEach((row, r) => {
-    const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name], isInner = depth > 1;
+    const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name];
     if (!cells.length) return;
     if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
     cells.forEach(({ content }, c) => writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }),
       resolved.rows[r]!.cells[c]!.place));
-    const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r);
+    const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r, indent - inset);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
     writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, prls.plain, prls.styled);
   });
-}
-
-// Since Word 2013 a table is placed by its edge, and here by the text in its first cell.
-function placed(document: WordDocument, table: Table): Table {
-  const { compatibilityMode = 12 } = document.settings.compatibility;
-  if (Number(compatibilityMode) < 15) return table;
-  const { indent = 0, cellMargins } = resolveTable(document, table).props;
-  return { ...table, props: { ...table.props, indent: indent + (cellMargins?.start ?? USUAL_MARGIN) } };
 }
 
 // Rows of a table with a style are there twice, as in Word's files: once with all that the style gives them, for programs
 // that know no such styles, and once with what they say themselves, which stands in the Data stream.
 interface RowPrls { readonly plain: Uint8Array; readonly styled?: Uint8Array }
 
-function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow, { props: whole, rows }: ResolvedTable, r: number): RowPrls {
+function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableRow, { rows }: ResolvedTable, r: number, left: number): RowPrls {
   const { formatChange, ...now } = table.props, looks = cells.map((cell) => cell.props);
   const rowTable = (base: TableProps, { align, cellSpacing }: RowProps): TableProps => ({ layout: 'auto', ...base, ...(align && { align }), ...(cellSpacing !== undefined && { cellSpacing }) });
-  const own = rowTable({ ...now, ...props.exceptions }, props), edges = edgesOf(table, props, looks);
+  const own = rowTable({ ...now, ...props.exceptions }, props), edges = edgesOf(table.columns, props, looks, left);
   const change = (to: Bytes, write: () => void): Uint8Array => {
     if (formatChange) {
       writeProps(to, rawRow(formatChange.before, {}), ROW, context);
@@ -65,9 +63,9 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
   }, plain = new Bytes();
   if (own.style === undefined || context.style(own.style) === undefined) return { plain: change(plain, () => writePlain(plain, own, props, edges, looks, context)) };
 
-  const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable(resolved.table, resolved.props), styled = new Bytes(), raw = rawRow(own, props);
+  const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable({ ...resolved.table, ...(now.indent !== undefined && { indent: now.indent }) }, resolved.props), styled = new Bytes(), raw = rawRow(own, props);
   const shownCells = resolved.cells.slice(0, cells.length).map((cell, c) => onlyOwn(cell.props, shown, { top: r === 0, bottom: r === rows.length - 1, start: c === 0, end: c === cells.length - 1 }));
-  writePlain(plain, shown, resolved.props, edgesOf({ ...table, props: whole }, props, looks), shownCells, context);
+  writePlain(plain, shown, resolved.props, edges, shownCells, context);
   return {
     plain: plain.take(),
     styled: change(styled, () => {
@@ -123,9 +121,8 @@ function rawRow(table: TableProps, row: RowProps): RawRow {
   };
 }
 
-// Where the cells begin, and the last one ends, from where text begins that is in no table. The indent of a table is that of
-// the text in it, with the margins of the whole table, though a row can have others.
-function edgesOf({ columns, props: { indent = 0, cellMargins } }: Table, { columnsBefore = 0 }: RowProps, cells: readonly CellProps[]): number[] {
+// Where the cells begin, and the last one ends, from where text begins that is in no table. `left`: the first column.
+function edgesOf(columns: readonly number[], { columnsBefore = 0 }: RowProps, cells: readonly CellProps[], left: number): number[] {
   const grid = [0];
   for (const width of columns) grid.push(grid.at(-1)! + width);
   let column = columnsBefore, at = grid[Math.min(column, columns.length)]!;
@@ -135,7 +132,6 @@ function edgesOf({ columns, props: { indent = 0, cellMargins } }: Table, { colum
     at = isWhole ? grid[column]! : at + (typeof width === 'number' ? width : 72 * span);
     edges.push(at);
   }
-  const left = indent - (cellMargins?.start ?? USUAL_MARGIN);
   return edges.map((edge) => Math.max(-0x8000, Math.min(0x7fff, Math.round((edge + left) * TWIPS))));
 }
 

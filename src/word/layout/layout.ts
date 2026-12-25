@@ -101,7 +101,7 @@ export class WordLayout {
   #lay(start: PageStart, index: number): LaidPage {
     const { context } = this, { sections } = context.source;
     if (context.pageless) {
-      const known = this.#ahead.filter(({ start: { at } }) => at.block > start.at.block && !at.row).map((page) => page.start.at.block);
+      const known = this.#ahead.filter(({ start: { at } }) => at.block > start.at.block && !at.row && !at.offset).map((page) => page.start.at.block);
       return layStretch(context, sections.list[0]!, start, index, new Set(known));
     }
     return ended(layPage(context, sections, start, index, this.#totals));

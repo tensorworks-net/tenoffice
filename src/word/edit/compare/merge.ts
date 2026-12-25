@@ -165,19 +165,21 @@ class Output {
     return true;
   }
 
-  // What stands between paragraphs goes before the one that is not at its end yet: there is nothing in that but what goes. Two
-  // tables would become one, so there is a paragraph between them that is neither in the first version nor in the second.
+  // What stands between paragraphs goes before the one that is not at its end yet: there is nothing in that but what goes. A table
+  // that goes and one that comes would become one, so there is a paragraph between them that is in neither version.
   #between(block: Embed, stays = true): void {
     const { revision } = this.#merger, items: Insertion[] = [{ insert: block }];
     let before = this.#line - 1;
     while (isBlock(this.#items[before]) && isMarker(this.#items[before]!.insert as Embed)) before--;
-    if (block.type === 'table' && isBlock(this.#items[before])) items.unshift({ insert: '\n', props: { inserted: revision, deleted: revision } });
+    if ((isAll(block, 'inserted') && isAll(this.#items[before]?.insert, 'deleted')) || (isAll(block, 'deleted') && isAll(this.#items[before]?.insert, 'inserted'))) items.unshift({ insert: '\n', props: { inserted: revision, deleted: revision } });
     this.#items.splice(this.#line, 0, ...items);
     this.#line += items.length;
     if (stays) this.#gone = []; // nothing runs on past it
   }
 }
 
+const isAll = (item: unknown, kind: 'inserted' | 'deleted'): boolean => isTable(item) && item.rows.every(({ props }) => props[kind]);
+const isTable = (item: unknown): item is Table => typeof item === 'object' && (item as Embed).type === 'table';
 const isBlock = (item: Insertion | undefined): boolean => typeof item?.insert === 'object' && item.insert.block === true;
 const withRows = (table: Table, revision: { readonly inserted: Revision } | { readonly deleted: Revision }): Table =>
   ({ ...table, rows: table.rows.map((row) => ({ ...row, props: { ...row.props, ...revision } })) });

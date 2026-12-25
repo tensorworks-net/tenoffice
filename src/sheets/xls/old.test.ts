@@ -63,6 +63,7 @@ test('Excel 95: an object says all of itself in one record', async () => {
     drawing: { type: 'shape', id: '7', textBox: true, line: { fill: { type: 'solid', color: { rgb: '000000' } } } },
   });
   expect(found!.drawing.type === 'shape' && found!.drawing.text?.blocks).toHaveLength(1);
+  expect([found!.printed, found!.move]).toEqual([undefined, 'absolute']);
 });
 
 test('Excel 95: a long note goes on in more records, which have no place', async () => {

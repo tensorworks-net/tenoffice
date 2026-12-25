@@ -62,7 +62,7 @@ function linearScale(given: Axis, data: Range | undefined, options: ValueScaleOp
   const { min, max } = range;
   return {
     min, max, major, minor, band: 0,
-    ticks: multiples(range, major, axis.min),
+    ticks: multiples(range, major, axis.min ?? (axis.max === undefined ? undefined : range.min)),
     minorTicks: multiples(range, minor, axis.min),
     at: placed(axis, (value) => (value - min) / (max - min)),
   };

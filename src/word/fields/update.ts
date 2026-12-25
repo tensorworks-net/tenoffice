@@ -1,18 +1,17 @@
 // Brings the fields of a document up to date, as F9 does in Word. In rounds, for some depend on others: first those that
 // stand for themselves, and count; then those that repeat text; then contents, which need the pages of all that; and page
 // numbers last, for contents take pages of their own.
-import type { Op, Path } from '../../core/document/op.ts';
-import { applyAll } from '../../core/document/op.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta, sliceText, toDelta } from '../../core/text/delta.ts';
-import { edited, insertion, newText, type Insertion, type Splice } from '../../core/text/edit/pieces.ts';
+import { insertion, newText, Splices, type Insertion } from '../../core/text/edit/pieces.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { BookmarkEnd, BookmarkStart, WordDocument } from '../model.ts';
 import { BUILT_IN_STYLES } from '../built-in.ts';
 import { Memory, type FieldFacts, type Here, type Pagination } from './context.ts';
 import { evaluate, textOf, type Result } from './evaluate.ts';
-import { parseInstruction } from './instruction.ts';
+import { namesIn, parseInstruction } from './instruction.ts';
 import type { Locale } from './pictures.ts';
 import { surveyOf, textBetween, type FieldPlace } from './survey.ts';
 
@@ -35,43 +34,40 @@ const ROUNDS = 4;
 // By the names of the field and of those in its code. A name that is none is that of a bookmark.
 function roundOf(instruction: string, document: WordDocument): number {
   const { bookmarks } = surveyOf(document);
-  const rounds = [...instruction.matchAll(/(?:^|\x13)\s*(=|[^\s\\"\x13-\x15]+)/g)].map(([, name = '']) => {
-    const key = name.toUpperCase();
-    return PAGED.has(key) ? 3 : CONTENTS.has(key) ? 2 : REPEATING.has(key) || bookmarks.has(name.toLowerCase()) ? 1 : 0;
-  });
-  return Math.max(0, ...rounds);
+  return Math.max(0, ...namesIn(instruction).map((name) => (PAGED.has(name) ? 3 : CONTENTS.has(name) ? 2 : REPEATING.has(name) || bookmarks.has(name.toLowerCase()) ? 1 : 0)));
 }
 
 export function updateFields(document: WordDocument, options: UpdateOptions = {}): Updated {
+  const { memory: _, ...updated } = runFields(document, options);
+  return updated;
+}
+
+// The same, with what is remembered at the end, for what follows from it.
+export function runFields(document: WordDocument, options: UpdateOptions): Updated & { readonly memory: Memory } {
   const { paginate, which = ({ field }) => !field.locked } = options, asked = new Map<string, string | undefined>();
   const chosen = (place: FieldPlace): boolean => which(place) || (!!place.within && chosen(place.within));
   // Nobody is asked the same thing again in every round.
-  const ask: FieldFacts['ask'] = options.ask && ((prompt, suggested) => {
-    if (!asked.has(prompt)) asked.set(prompt, options.ask!(prompt, suggested));
+  const ask: FieldFacts['ask'] = options.ask && ((prompt, suggested, once) => {
+    if (!asked.has(prompt)) asked.set(prompt, options.ask!(prompt, suggested, once));
     return asked.get(prompt);
   });
   const facts: FieldFacts = { ...options, ...(ask && { ask }) }, ops: Op[] = [];
+  let memory = new Memory();
   for (let round = 0; round < ROUNDS; round++) {
     // An index is made twice: the second time knows the pages behind it as they are with the index in place.
     const now = new Set(surveyOf(document).fields.filter((place) => chosen(place) && (roundOf(place.field.instruction, document) === round || (round === 2 && isContents(place.field.instruction)))));
     if (!now.size) continue;
     const pagination = round >= 2 ? paginate?.(document) : undefined;
-    const done = updateRound(document, facts, pagination, now);
+    const done = updateRound(document, facts, pagination, now, (memory = new Memory()));
     document = applyAll(document, done);
     ops.push(...done);
   }
-  return { document, ops };
+  return { document, ops, memory };
 }
 
 // All fields are looked at, for some count, but only those of this round change.
-function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagination | undefined, wanted: ReadonlySet<FieldPlace>): Op[] {
-  const survey = surveyOf(document), memory = new Memory(), replaced = new Set<FieldPlace>(), texts = new Map<string, { readonly path: Path; readonly splices: Splice[] }>(), first: Op[] = [];
-  const splicesOf = (path: Path): Splice[] => {
-    const key = JSON.stringify(path);
-    let found = texts.get(key);
-    if (!found) texts.set(key, (found = { path, splices: [] }));
-    return found.splices;
-  };
+function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagination | undefined, wanted: ReadonlySet<FieldPlace>, memory: Memory): Op[] {
+  const survey = surveyOf(document), replaced = new Set<FieldPlace>(), splices = new Splices(), first: Op[] = [];
   for (const place of survey.fields) {
     const { field, start, end, at } = place, now = wanted.has(place);
     const here: Here = { document, survey, facts, pagination, place, memory, depth: 0, locale: localeOf(document, place.props) };
@@ -87,19 +83,17 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
     if (field.dirty && (pagination || !isContents(field.instruction))) first.push({ path: [...at.path, start, 'dirty'], set: undefined });
     if (isSame(place, result)) continue;
     const insert = typeof result === 'string' ? [insertion(result, { ...lookOf(place), ...errorLook(result, field.instruction) })] : result;
-    splicesOf(at.path).push({ at: start + 1, delete: end - start - 1 }, { at: start + 1, insert: insert.filter((item) => item.insert !== '') });
+    splices.add(at.path, { at: start + 1, delete: end - start - 1 }, { at: start + 1, insert: insert.filter((item) => item.insert !== '') });
   }
   for (const { name, at, from, to } of memory.marks) {
     const markers: readonly [number, BookmarkStart | BookmarkEnd][] = [[from, { type: 'bookmarkStart', id: name, name }], [to, { type: 'bookmarkEnd', id: name }]];
-    for (const [offset, embed] of markers) splicesOf(at.path).push({ at: offset, insert: [insertion(embed, {})] });
+    for (const [offset, embed] of markers) splices.add(at.path, { at: offset, insert: [insertion(embed, {})] });
   }
   for (const id of memory.styles) {
     const style = BUILT_IN_STYLES[id];
     if (style && !document.styles[id]) first.push({ path: ['styles', id], set: style });
   }
-  // From the inside out: an object in a text stays where it is while what is in it changes, but not the other way around.
-  const inside = [...texts.values()].sort((a, b) => b.path.length - a.path.length);
-  return [...first, ...memory.changes, ...inside.flatMap(({ path, splices }) => edited(path, splices))];
+  return [...first, ...memory.changes, ...splices.ops];
 }
 
 const isContents = (instruction: string): boolean => ['TOC', 'INDEX', 'TOA'].includes(parseInstruction(instruction).name);

@@ -14,6 +14,7 @@ export function essence(document: WordDocument): unknown {
       return applyDelta({ blocks: [] }, kept).blocks.map((block) => bare(block));
     }
     if (Array.isArray(value)) return value.map((item) => bare(item));
+    if (typeof value === 'string' && document.media[value]) return { type: document.media[value].type, size: document.media[value].data.length };
     if (typeof value !== 'object' || value === null) return value;
     if (key === 'list') return { ...value, id: definitionOf(document, String((value as { id: unknown }).id))?.levels };
     const { type } = value as Embed, rest = type === 'table' ? omit(value as Table, 'columns') : type === 'fieldStart' ? omit(value as Embed & { instruction: string }, 'instruction') : value;

@@ -1,56 +1,117 @@
-// The body behind a flat shape: its outline drawn out to the back (a:sp3d extrusionH). Of its sides those are painted that
-// face the viewer, the farthest first; the shape itself, which hides them where it is in front, comes after them.
+// The body behind a flat face: its outlines drawn out to the back (a:sp3d extrusionH), its beveled edge and the contour
+// around it. Sides are flat pieces, each in the color that the light gives it. Those that face the viewer are painted, the
+// farthest first; the face, which hides them where it is in front, comes after them.
 import type { Rgba } from '../../../color.ts';
-import { flatten, isInside, type Point, type Polyline } from '../../geometry/path.ts';
-import { solid, type Item, type PathData } from '../../../paint/scene.ts';
+import { pathBounds } from '../../../paint/bounds.ts';
+import { solid, type GradientPaint, type Item, type Matrix, type PathData } from '../../../paint/scene.ts';
+import { distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
 import { dot, type Vector, type View } from './camera.ts';
+import { colorIn, veil, type Lit } from './light.ts';
+import type { Bevel } from './scene.ts';
 
-export interface Side {
-  readonly path: PathData;
-  readonly normal: Vector;                 // of length 1, away from the body
+// A line around the body. Seen along it, with y downwards, the body is at its right, or at its left if `side` is -1.
+interface Rim {
+  readonly line: Polyline;
+  readonly side: 1 | -1;
 }
 
-// The sides of outlines that begin at z = 0 and go back by `depth`.
-export function sidesOf(outlines: readonly PathData[], depth: number, view: View): Side[] {
-  const found: (Side & { readonly away: number })[] = [];
-  for (const outline of outlines) {
-    const lines = flatten(outline).filter(({ points }) => points.length > 1);
-    for (const line of lines) {
-      const { points } = line, outward = windingOf(line) * (isHole(line, lines) ? -1 : 1);
-      const seen = points.map(([x, y]) => [view.at(x, y, 0), view.at(x, y, -depth)] as const);
-      for (const [i, [x1, y1]] of points.entries()) {
-        const next = (i + 1) % points.length, [x2, y2] = points[next]!, length = Math.hypot(x2 - x1, y2 - y1);
-        const normal: Vector = [((y2 - y1) / length) * outward, ((x1 - x2) / length) * outward, 0], middle = [(x1 + x2) / 2, (y1 + y2) / 2, -depth / 2] as const;
-        const toward = view.toward(...middle);
-        if (!(dot(normal, toward) > 0)) continue;
-        const [[a, b], [c, d]] = [seen[i]!, seen[next]!];
-        found.push({ path: [['M', ...a], ['L', ...c], ['L', ...d], ['L', ...b], ['Z']], normal, away: awayFrom(middle, toward, view) });
-      }
-    }
-  }
-  return found.sort((a, b) => b.away - a.away);
+function rimsOf(outline: PathData): Rim[] {
+  const lines = flatten(outline).filter(({ points }) => points.length > 1).map((line) => ({ line, box: pathBounds(line.points.map(([x, y], i) => [i ? 'L' : 'M', x, y] as const)) }));
+  return lines.map(({ line, box }) => {
+    const [x, y] = line.points[0]!;
+    const around = lines.filter((other) => other.line !== line && other.box.x <= box.x && other.box.y <= box.y && other.box.width >= box.width && other.box.height >= box.height).map((other) => other.line);
+    return { line, side: (areaOf(line) >= 0) === (around.length > 0 && isInside(around, [x, y], 'evenodd')) ? -1 : 1 }; // a hole has the body around it
+  });
 }
 
-// 1 where what is inside lies to the left as the points go, with y downwards: then the normals above point out of it.
-function windingOf({ points }: Polyline): number {
+function areaOf({ points }: Polyline): number {
   let area = 0, [px, py] = points.at(-1)!;
   for (const [x, y] of points) {
     area += px * y - x * py;
     [px, py] = [x, y];
   }
-  return area >= 0 ? 1 : -1;
+  return area / 2;
 }
 
-function isHole(line: Polyline, all: readonly Polyline[]): boolean {
-  const [x, y] = line.points[0]!, others = all.filter((other) => other !== line);
-  return others.length > 0 && isInside(others, [x, y], 'evenodd');
+// The way out of the body across the line from one point to the next.
+const outward = ([x1, y1]: Point, [x2, y2]: Point, side: number): Vector => {
+  const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+  return [((y2 - y1) / length) * side, ((x1 - x2) / length) * side, 0];
+};
+
+// ---- sides ----
+
+export interface Side {
+  readonly path: PathData;                 // as it is seen
+  readonly normal: Vector;                 // of length 1, away from the body
+  readonly toward: Vector;                 // the viewer
 }
 
-const awayFrom = (place: Vector, toward: Vector, { matrix }: View): number =>
-  (matrix ? -dot(place, toward) / Math.hypot(...toward) : Math.hypot(...toward));
+// The outlines are at z = 0 and the body goes back from there.
+export function sidesOf(outlines: readonly PathData[], extrusion: number, view: View): Side[] {
+  const found: (Side & { readonly away: number })[] = [];
+  for (const { line: { points }, side } of outlines.flatMap(rimsOf)) {
+    const seen = points.map(([x, y]) => [view.at(x, y, 0), view.at(x, y, -extrusion)] as const);
+    for (const [i, point] of points.entries()) {
+      const next = (i + 1) % points.length, end = points[next]!, normal = outward(point, end, side);
+      const middle: Vector = [(point[0] + end[0]) / 2, (point[1] + end[1]) / 2, -extrusion / 2], toward = view.toward(...middle);
+      if (!(dot(normal, toward) > 0)) continue;
+      const [a, b] = seen[i]!, [c, d] = seen[next]!;
+      found.push({ path: [['M', ...a], ['L', ...c], ['L', ...d], ['L', ...b], ['Z']], normal, toward, away: view.away(...middle) });
+    }
+  }
+  return found.sort((one, other) => other.away - one.away);
+}
 
 // Neighbors overlap by a hair, so that nothing shines through between them.
 const SEAM = 0.4;
-export const painted = ({ path }: Side, color: Rgba): Item => ({ type: 'path', path, fill: solid(color), stroke: { paint: solid(color), width: SEAM, join: 'round' } });
+export const paintSide = (path: PathData, color: Rgba): Item => ({ type: 'path', path, fill: solid(color), stroke: { paint: solid(color), width: SEAM, join: 'round' } });
 
-export type { Point };
+// Only the edges, those of the front, the back and between the corners of both.
+export function wires(outlines: readonly PathData[], extrusion: number, view: View): PathData {
+  return outlines.flatMap(rimsOf).flatMap(({ line: { points } }): PathData => {
+    const ends = [0, -extrusion].flatMap((z): PathData => [...points.map(([x, y], i) => [i ? 'L' : 'M', ...view.at(x, y, z)] as const), ['Z']]);
+    const corners = points.filter((point, i) => isCorner(points.at(i - 1)!, point, points[(i + 1) % points.length]!));
+    return [...ends, ...corners.flatMap(([x, y]): PathData => [['M', ...view.at(x, y, 0)], ['L', ...view.at(x, y, -extrusion)]])];
+  });
+}
+
+const isCorner = (before: Point, [x, y]: Point, after: Point): boolean => {
+  const turn = Math.atan2(after[1] - y, after[0] - x) - Math.atan2(y - before[1], x - before[0]);
+  return Math.cos(turn) < 0.9;
+};
+
+// ---- bevels ----
+
+// How far the edge leans outwards at equal steps from the outside to the face, in degrees, for one as high as it is wide.
+// Made after the pictures that menus show of them.
+const PROFILES: Readonly<Record<string, readonly number[]>> = {
+  circle: [80, 49, 30, 14, 0], softRound: [60, 50, 38, 20, 0], relaxedInset: [75, 40, 10, -12, 0], angle: [45, 45, 45, 45, 45], slope: [30, 55, 60, 45, 10], convex: [10, 20, 35, 55, 75],
+  coolSlant: [63, 63, 20, 20, 20], cross: [80, 10, 0, 60, 10], divot: [80, 0, -60, -20, 0], riblet: [70, 0, -60, 60, 0], hardEdge: [80, 80, 10, 5, 0], artDeco: [60, 15, 60, 15, 60],
+};
+const MANY = 1500;                         // edges, beyond which nobody waits for them
+
+// The edges of a face, in its own coordinates, `matrix` turning them as they are on the page. `color` is what the face is
+// painted with, if it is one opaque color; over anything else light and shade are laid.
+export function bevelItems(outline: PathData, { preset, width, height }: Bevel, matrix: Matrix, light: (normal: Vector) => Lit, color: Rgba, isPlain: boolean): Item[] {
+  const rims = rimsOf(outline), length = rims.reduce((sum, { line: { points } }) => sum + points.reduce((all, point, i) => all + distance(points.at(i - 1)!, point), 0), 0);
+  if (!length || rims.reduce((sum, { line }) => sum + line.points.length, 0) > MANY) return [];
+  // No wider than half of what there is: of a disc or a square that is its radius, of a stroke of a letter half its width.
+  const area = Math.abs(rims.reduce((sum, { line, side }) => sum + Math.abs(areaOf(line)) * (areaOf(line) >= 0 === side > 0 ? 1 : -1), 0));
+  const wide = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2)), steep = height / width;
+  const leans = (PROFILES[preset] ?? PROFILES['circle']!).map((degrees) => Math.atan(Math.tan((degrees * Math.PI) / 180) * steep));
+  const items = rims.flatMap(({ line, side }) => {
+    const { points } = line, inner = offsetPolyline({ points, closed: true }, wide * side);
+    return points.map((point, i): Item => {
+      const next = (i + 1) % points.length, end = points[next]!, [nx, ny] = outward(point, end, side), [, ...a] = inner[i] as ['L', number, number], [, ...b] = inner[next] as ['L', number, number];
+      const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny], middle: Point = [(point[0] + end[0]) / 2, (point[1] + end[1]) / 2];
+      const stops = leans.map((lean, step) => {
+        const lit = light([px * Math.sin(lean), py * Math.sin(lean), Math.cos(lean)]);
+        return { at: step / (leans.length - 1), color: isPlain ? colorIn(lit, color) : veil(lit, color) };
+      });
+      const paint: GradientPaint = { type: 'linear', from: middle, to: [middle[0] - nx * wide, middle[1] - ny * wide], stops };
+      return { type: 'path', path: [['M', ...point], ['L', ...end], ['L', ...b], ['L', ...a], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: SEAM / 2, join: 'round' } }) };
+    });
+  });
+  return [{ type: 'group', items, clip: outline }];
+}

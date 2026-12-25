@@ -170,6 +170,20 @@ export const solid = (color: Rgba): Paint => ({ type: 'solid', color });
 
 export const rectPath = ({ x, y, width, height }: Rect): PathData => [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']];
 
+// The ids of all pictures a scene shows, also in patterns.
+export function imagesIn(scene: Scene, found = new Set<string>()): Set<string> {
+  const look = (paint: Paint | undefined) => { if (paint?.type === 'pattern') imagesIn(paint.tile, found); };
+  for (const item of scene) {
+    if (item.type === 'image') found.add(item.image);
+    else if (item.type === 'group') imagesIn(item.items, found);
+    else {
+      look(item.fill);
+      look(item.stroke?.paint);
+    }
+  }
+  return found;
+}
+
 // ---- matrices ----
 
 export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];

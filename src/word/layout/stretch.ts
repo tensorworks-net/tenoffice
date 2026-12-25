@@ -1,7 +1,8 @@
 // The view without pages: one column as wide as the window, as on a phone. It is cut into stretches that follow each other
 // without a gap, so that it can be made, drawn and corrected piece by piece like pages. A stretch is a `LaidPage` that is
-// as high as what is in it, and filled by the same flow. It ends between two blocks or two rows of a table, never in one,
-// and where nothing that floats reaches over the end.
+// as high as what is in it, and filled by the same flow. It ends between two blocks or two rows of a table, where nothing
+// that floats reaches over the end, or where the document begins a new page: what stood on the page before, a picture at its
+// foot for example, stays above the text of the next.
 //
 // There are no headers, no columns and no page numbers here; the notes come after the text.
 import type { Rect } from '../../core/paint/scene.ts';
@@ -35,7 +36,8 @@ export const firstStretch: PageStart = { section: 0, at: { block: 0 }, number: 1
 // `known`: the blocks that stretches of an earlier version begin with. Ending before one lets the rest be taken over, so this
 // one may become twice as long to get there, or stay shorter, though not so short that there will be more and more of them.
 export function layStretch(context: Context, section: Section, start: PageStart, index: number, known: ReadonlySet<number>): LaidPage {
-  const { source } = context, { width } = section.props, count = context.document.body.blocks.length;
+  const { source } = context, { width } = section.props, count = context.document.body.blocks.length,
+    to = source.freshPages.find((block) => block > start.at.block) ?? count;
   const { x, width: room } = roomOf(source.options.pageless!), column = { x, y: 0, width: room, height: 0 };
   const facts = context.anywhere;
   const page = { index, number: facts.number, section, facts, width, separators: [], lineNumbers: [], notes: [], start };
@@ -47,15 +49,16 @@ export function layStretch(context: Context, section: Section, start: PageStart,
   if (start.at.block < count) {
     const obstacles = new Obstacles(), above = start.above;
     while (!(flowed = flow({
-      context, facts, ...column, height: Infinity, spaceAbove: true, obstacles,
+      context, facts, ...column, height: Infinity, spaceAbove: true, breaks: true, obstacles,
       enough: { height: known.size ? 2 * ENOUGH : ENOUGH, least: ENOUGH / 4, known },
       surroundings: { page: { ...column, x: 0, width }, margin: column, column, endless: true }, ...(above && { above }),
-    }, source.body, start.at, count))) obstacles.again();
-    if (flowed.next) {
-      return result(flowed, { height: flowed.bottom, next: { ...firstStretch, at: flowed.next, above: edgeOf(flowed.above) } });
+    }, source.body, start.at, to))) obstacles.again();
+    const next = flowed.next ?? (to < count ? { block: to } : undefined);
+    if (next) {
+      return result(flowed, { height: Math.max(flowed.bottom, lowest(flowed)), next: { ...firstStretch, at: next, above: edgeOf(flowed.above) } });
     }
   }
-  const top = flowed?.fragment.height ?? 0;
+  const top = flowed ? Math.max(flowed.fragment.height, lowest(flowed)) : 0;
   if (top >= ENOUGH && source.endnotes(0).length) {
     return result(flowed, { height: top, next: { ...firstStretch, at: { block: count }, endnotes: { index: 0, from: { block: 0 } } } });
   }
@@ -63,6 +66,8 @@ export function layStretch(context: Context, section: Section, start: PageStart,
   return result(flowed, { height, notes, separators,
     ...(next !== undefined && { next: { ...firstStretch, at: { block: count }, endnotes: { index: next, from: { block: 0 } } } }) });
 }
+
+const lowest = ({ fragment: { floats } }: Flowed): number => floats.reduce((most, { y, height }) => Math.max(most, y + height), 0);
 
 // The notes from one on, as many as are enough. `index`: where to go on.
 function layNotes(context: Context, facts: PageFacts, { x, width }: Rect, top: number, from: number): { readonly height: number;

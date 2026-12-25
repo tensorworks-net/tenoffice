@@ -1,6 +1,5 @@
 // Which parts of two texts are the same: whole paragraphs first, and words where these differ.
-import { align, pairAlike, withoutChance } from '../../../core/text/edit/index.ts';
-import { isMarker } from '../../../core/text/edit/index.ts';
+import { align, isMarker, pairAlike, withoutChance } from '../../../core/text/edit/index.ts';
 import type { Table } from '../../model.ts';
 import type { Tokenizer, Tokens, Token } from './tokens.ts';
 
@@ -104,7 +103,7 @@ export const isInLine = ({ runs, inline }: Token): boolean => runs !== undefined
 // The last paragraph of a text cannot go, unless it goes as a whole, after another that stays.
 function keepLast(a: readonly Token[], b: readonly Token[], found: Int32Array): void {
   const last = a.findLastIndex(({ mark }) => mark), other = b.findLastIndex(({ mark }) => mark);
-  if (last < 0 || other < 0 || found[last]! >= 0 || found.includes(other)) return;
+  if (last < 0 || other < 0 || found[last]! >= 0 || found.includes(other) || a[last]!.key !== b[other]!.key) return;
   // Whatever stays has to be before both.
   if (found.every((j, i) => j < 0 || (i < last && j < other))) found[last] = other;
 }

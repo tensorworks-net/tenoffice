@@ -18,7 +18,7 @@ import { isBof, RECORD, type Records } from '../../../core/ole/biff/records.ts';
 import type { SheetAxes } from './axes.ts';
 import { attempt, type Context } from './context.ts';
 import {
-  artColor, bodyOf, DrawingReader, HORIZONTAL, MOVES, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText,
+  artColor, bodyOf, DrawingReader, HORIZONTAL, PARTS, alignedText, withText, type DrawingNeeds, type ObjectText,
 } from './drawings.ts';
 import { controlXml, KIND, readObjectFormula, SCROLLS, type ReadFormula } from './objects.ts';
 import { readOldControl } from './old-controls.ts';
@@ -26,7 +26,9 @@ import { readOldControl } from './old-controls.ts';
 const IMAGE_DATA = 0x7f, POINTS = 0xa9;
 const NO_LINE = 0xff, WIDTHS = [0.25, 0.75, 1.5, 2.25];
 const DASHES: readonly (string | undefined)[] = [undefined, 'dash', 'sysDot', 'dashDot', 'lgDashDotDot'];
-const HAS_SHADOW = 2, CLOSED = 0x100, HIDDEN = 0x100, PRINTED = 0x10;
+const HAS_SHADOW = 2, CLOSED = 0x100;
+const SIZES_WITH_CELLS = 2, MOVES_WITH_CELLS = 4;
+const HIDDEN = 0x100, VISIBLE = 0x200, PRINTED = 0x400, FILTER_BUTTON = 0x8000;
 // the last two on both ends
 const ARROWS: readonly LineEnd['type'][] = ['none', 'arrow', 'triangle', 'arrow', 'triangle'];
 const SIZES = ['small', 'medium', 'large'] as const;
@@ -84,11 +86,13 @@ export class OldDrawingReader {
   }
 
   #object(records: Records): void {
-    const reader = records.reader(), isOld = this.#context.biff < 5;
-    const kind = reader.skip(4).u16(), id = reader.u16(), flags = reader.u16(), place = reader.bytes(16);
+    const reader = records.reader(), { biff } = this.#context, isOld = biff < 5;
+    const kind = reader.skip(4).u16(), id = reader.u16(), said = reader.u16(), place = reader.bytes(16);
     const macroSize = reader.u16(), nameLength = isOld ? 0 : reader.skip(2).u16();
     reader.skip(2);
-    const base = { kind, id, flags, place };
+    if (kind === KIND.dropDown && said & FILTER_BUTTON) return;
+    // Excel 3 does not know yet of drawings that are not printed, and says less of which are seen
+    const flags = biff === 3 ? said | PRINTED | VISIBLE : said, base = { kind, id, flags, place };
     if (kind === KIND.group) return void this.#objects.push({ ...base, look: {}, until: reader.skip(4).u16() });
     const { fill, line } = kind === KIND.line ? { fill: undefined, line: this.#line(reader, kind) }
       : { fill: this.#fill(reader, kind), line: this.#line(reader, kind) };
@@ -204,9 +208,9 @@ export class OldDrawingReader {
 
   finish(axes: SheetAxes): { readonly drawings: SheetDrawing[]; readonly comments: CellComment[] } {
     const found = this.#drawings(({ place, flags }) => {
-      const reader = new Reader(place), from = axes.point(reader), to = axes.point(reader), move = MOVES[flags & 3];
+      const reader = new Reader(place), from = axes.point(reader), to = axes.point(reader);
       return {
-        anchor: { from: from.point, to: to.point }, move,
+        anchor: { from: from.point, to: to.point }, move: flags & SIZES_WITH_CELLS ? undefined : flags & MOVES_WITH_CELLS ? 'oneCell' as const : 'absolute' as const,
         box: { x: from.x, y: from.y, width: Math.max(0, to.x - from.x), height: Math.max(0, to.y - from.y) },
       };
     });
@@ -259,7 +263,7 @@ export class OldDrawingReader {
 
   #drawing({ id, kind, name, flags, look: { frame, ...look }, text, chart, image }: OldObject, box: Frame): Drawing | undefined {
     const common = {
-      id: String(id), ...(name && { name }), ...(flags & HIDDEN && { hidden: true }), frame: { ...box, ...frame },
+      id: String(id), ...(name && { name }), ...((flags & HIDDEN || !(flags & VISIBLE)) && { hidden: true }), frame: { ...box, ...frame },
     };
     if (kind === KIND.chart) return chart && { type: 'chart', ...common, chart };
     if (kind === KIND.picture) {

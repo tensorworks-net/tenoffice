@@ -15,7 +15,7 @@ import { givenOf, givesNothing, gridOf, NOTHING_GIVEN, type Given } from './give
 import { linkedBoxes, type LinkedBox, type LinkedBoxes } from './linked.ts';
 import { NoteNumbers, notesIn } from './note-numbers.ts';
 import type { NoteReference } from './notes.ts';
-import { sectionsOf, type Sections } from './sections.ts';
+import { continues, sectionsOf, type Sections } from './sections.ts';
 import { onlySection } from './stretch.ts';
 import { verticalOf } from './turn.ts';
 
@@ -23,6 +23,7 @@ export class Source {
   readonly document: WordDocument;
   readonly options: SourceOptions;
   readonly sections: Sections;
+  readonly freshPages: readonly number[];  // the blocks that sections begin with on a page of their own
   readonly body: Story;
   readonly formatter: Formatter;
   readonly #notes: NoteNumbers;
@@ -38,7 +39,9 @@ export class Source {
     this.formatter = previous?.formatter.sheet === sheet && previous.options === options ? previous.formatter
       : new Formatter(sheet, options);
     const { pageless } = options;
-    this.sections = pageless ? { list: [onlySection(pageless)], starts: [0, document.body.blocks.length] } : sectionsOf(document);
+    const sections = sectionsOf(document), { list, starts } = sections;
+    this.sections = pageless ? { list: [onlySection(pageless)], starts: [0, document.body.blocks.length] } : sections;
+    this.freshPages = list.flatMap((section, i) => (i && !continues(section, list[i - 1]!) ? [starts[i]!] : []));
     // Typing changes no numbers, so they are not counted again after every key.
     const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings
       && previous.document.section === document.section

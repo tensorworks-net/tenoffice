@@ -37,6 +37,17 @@ export function parseNumber(text: string, { decimal, group }: Locale): number | 
   return (Number(digits) / (percent ? 100 : 1)) * (negative ? -1 : 1);
 }
 
+// The day a text says: '2026-12-25', or as the language writes them, '12/25/2026'. Undefined if it is none.
+export function dateIn(text: string, { language }: Pick<Locale, 'language'>): Date | undefined {
+  const [, year, month, day, time = ''] = /^\s*(\d{4})-(\d\d?)-(\d\d?)(?:[T ](\d\d?:\d\d(?::\d\d)?)\S*)?\s*$/.exec(text) ?? [], [hours = 0, minutes = 0, seconds = 0] = time ? time.split(':').map(Number) : [];
+  if (year) return new Date(Number(year), Number(month) - 1, Number(day), hours, minutes, seconds);
+  const numbers = /^\s*(\d{1,4})[/. -]+(\d{1,2})[/. -]+(\d{1,4})\s*$/.exec(text)?.slice(1).map(Number);
+  if (!numbers) return undefined;
+  const order = shortDate(new Date(2003, 3, 5), { language }, 'day').match(/\d+/g)!.map(Number); // the year is 3, the month 4, the day 5
+  const [y = 0, m = 0, d = 0] = [2003, 4, 5].map((part) => numbers[order.findIndex((number) => number === part || number === part % 100)]);
+  return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? new Date(y < 100 ? y + 2000 : y, m - 1, d) : undefined;
+}
+
 // ---- \* ----
 
 // By the names in small letters; that of a few says by its first letter whether the result has capitals.

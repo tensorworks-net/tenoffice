@@ -31,8 +31,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly chart?: (chart: Chart, width: number, height: number, environment: DrawingEnvironment) => Scene;
   readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
   readonly equations?: SetEquations;       // in the text of shapes. Absent: their letters in a line
-  readonly lineHeight?: 'fonts';           // of the text of shapes, see `Presentation.lineHeight`
-  readonly paragraphSpace?: 'larger';      // and `Presentation.paragraphSpace`
+  readonly paragraphSpace?: 'larger';      // see `Presentation.paragraphSpace`
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
   readonly group?: SharedFill;             // that of the group being painted: set on the way
 }

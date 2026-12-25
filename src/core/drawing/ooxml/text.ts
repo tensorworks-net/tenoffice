@@ -4,7 +4,7 @@ import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
 import { chooseAlternates } from '../../package/opc.ts';
 import { attribute, child, elements, parseXml, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
-import type { Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../text/properties.ts';
+import type { Bullet, CharacterProps, FontLooks, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../text/properties.ts';
 import { embedded, isEmpty, isParagraph, LINE_BREAK, paragraph, run, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import { readColor, writeColor } from './color.ts';
 import { keepXml, readTarget, relateMedia, restoreXml, type ReadContext, type WriteContext } from './context.ts';

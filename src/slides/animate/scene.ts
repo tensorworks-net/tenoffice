@@ -117,7 +117,7 @@ function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environm
     if (!look.visible) continue;
     const single = letters.filter(({ from }) => from >= start && from < end);
     const text = single.some((letter) => !isAtRest(letter.look)) ? single.flatMap((letter, i) => show(paintLetters(layout, letter, i === 0, environment), letter.look, lettersBox(layout, [letter.from, letter.to], environment)))
-      : paintText({ ...layout, block: { ...layout.block, parts } }, body);
+      : paintText({ ...layout, block: { ...layout.block, parts } }, body, environment);
     scene.push(...show(text, look, isNowhere(box) ? frame : box));
   }
   return show([{ type: 'group', items: scene, source: { of: 'slide', shape: drawing.id } }], state, frame);
@@ -125,16 +125,16 @@ function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environm
 
 // The lines that some letters stand in, cut off around them. Some letters reach over their own room. The bullet comes and
 // goes with the first of them.
-function paintLetters(layout: TextLayout, { from, to }: { readonly from: number; readonly to: number }, isFirst: boolean, { fonts }: SlideEnvironment): Scene {
+function paintLetters(layout: TextLayout, { from, to }: { readonly from: number; readonly to: number }, isFirst: boolean, environment: SlideEnvironment): Scene {
   const parts = layout.block.parts.flatMap((part) => {
     const lines = part.lines.filter((line) => part.start + line.start < to && part.start + line.end >= from);
     return lines.length ? [{ ...part, lines }] : [];
   });
   const paint = (labels: boolean): Scene => {
     const own = parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, fragments: line.fragments.filter(({ kind }) => (kind === 'label') === labels) })) }));
-    return paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts: own } });
+    return paintText({ ...layout, matrix: [1, 0, 0, 1, 0, 0], block: { ...layout.block, parts: own } }, undefined, environment);
   };
-  const clip = blockSelectionRects(layout.block, from, to, fonts).flatMap((rect) => rectPath({ ...rect, y: rect.y - rect.height / 4, height: rect.height * 1.5 }));
+  const clip = blockSelectionRects(layout.block, from, to, environment.fonts).flatMap((rect) => rectPath({ ...rect, y: rect.y - rect.height / 4, height: rect.height * 1.5 }));
   const bullet = isFirst ? paint(true) : [];
   return [...(bullet.length ? [{ type: 'group' as const, items: bullet, transform: layout.matrix }] : []), ...(clip.length ? [{ type: 'group' as const, items: paint(false), transform: layout.matrix, clip }] : [])];
 }

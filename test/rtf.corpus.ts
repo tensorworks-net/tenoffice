@@ -42,7 +42,7 @@ const sayable = (look: Readonly<Record<string, unknown>>): Readonly<Record<strin
   (NO_WORD.test(key) ? undefined : typeof value === 'string' ? value.replace(/(T\d\d:\d\d):\d\dZ$/, '$1:00Z') : value))) as Readonly<Record<string, unknown>>;
 const UNKNOWN: readonly RegExp[] = [
   /\.props\.fill$/, /\.(overhang|vml)$/, /^settings\.(extra|decimalSymbol|listSeparator|updateFields)$/, /^properties\.status$/, /\.form\.(extra|name)$/, /\.section\.paper$/, /\.section\.gutterSide$/,
-  /\.table\.(indent|title|description)$/, /\.rows\.\d+\.hidden$/, /\.cells\.\d+\.formatChange$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.paragraph\.conditional$/, /\.outline\./, /\.frame\.margin[XY]$/, /\.font\.symbol$/,
+  /\.table\.(indent|title|description)$/, /\.rows\.\d+\.hidden$/, /\.cells\.\d+\.formatChange$/, /\.cells\.\d+\.content\..*\.widowControl$/, /\.paragraph\.conditional$/, /\.outline\./, /\.mark\.fill$/, /\.frame\.margin[XY]$/, /\.font\.symbol$/,
   // Drawings are in the colors that they have now, and their lines say what is usual.
   /\.color\.(preset|rgb|changes)$/, /\.line\.(dash|join|head|tail|width|cap|compound|align|miterLimit)$/,
 ];

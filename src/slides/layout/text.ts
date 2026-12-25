@@ -46,7 +46,7 @@ export const fitting = (environment: SlideEnvironment): Fitting => ({
 
 // The outlines of a shape's letters, with its frame on the slide: `letters` of `mergeShapes` in core/drawing/edit.
 export const lettersOf = (shape: Shape, frame: Frame, sheet: Sheet, environment: SlideEnvironment): PathData[] =>
-  textOutlines(paintText(textLayout(resolveDrawing(shape, sheet), environmentOf(shape, sheet, environment), frame), shape.body), environment.fonts);
+  textOutlines(paintText(textLayout(resolveDrawing(shape, sheet), environmentOf(shape, sheet, environment), frame), shape.body, environment), environment.fonts);
 
 // ---- where a text is on the slide ----
 

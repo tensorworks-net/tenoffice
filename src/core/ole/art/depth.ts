@@ -26,7 +26,7 @@ export function readDepth(props: ArtProps, scheme: SchemeColor): string | undefi
   const material = props.c3DRenderMode ? 'wireframe' : props.fc3DMetallic ? 'metal' : (props.c3DSpecularAmt ?? 0) > 0 ? 'plastic' : 'matte';
   const color = colorOf(hasColor ? 'c3DExtrusionColor' : 'fillColor', props, scheme), bevel = { w: EDGE, h: EDGE, prst: 'angle' };
   return [
-    xml('a:scene3d', null, xml('a:camera', { prst: camera }, (lat !== 0 || lon !== 0) && xml('a:rot', { lat: turned(-lat), lon: turned(-lon), rev: 0 })),
+    xml('a:scene3d', null, xml('a:camera', { prst: camera }, (lat !== 0 || lon !== 0) && xml('a:rot', { lat: turned(-lat), lon: turned(lon), rev: 0 })),
       xml('a:lightRig', { rig: `${harsh ? 'legacyHarsh' : dim ? 'legacyNormal' : 'legacyFlat'}3`, dir: (props.c3DKeyX ?? LIGHT) < 0 ? 't' : 'b' })),
     xml('a:sp3d', { extrusionH: Math.max(0, depth - 2 * EDGE), prstMaterial: MATERIALS[material] },
       xml('a:bevelT', bevel), xml('a:bevelB', bevel), xml('a:extrusionClr', null, writeXmlColor(color))),

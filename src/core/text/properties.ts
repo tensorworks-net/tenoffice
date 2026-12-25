@@ -159,6 +159,7 @@ export interface ParagraphProps {
   readonly spaceBefore?: Spacing;
   readonly spaceAfter?: Spacing;
   readonly lineSpacing?: LineSpacing;
+  readonly lineHeight?: 'fonts' | 'size'; // of text in shapes: how high a line is, as its fonts say (in LibreOffice), or 1.2 times its size whatever the font (in PowerPoint, and the default)
   readonly contextualSpacing?: boolean;  // no space between paragraphs of the same style
   readonly tabs?: readonly TabStop[];
   readonly keepWithNext?: boolean;

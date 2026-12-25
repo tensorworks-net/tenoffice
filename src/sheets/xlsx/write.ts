@@ -72,7 +72,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   const tableNumbers = numbered(sheets.flatMap(({ tables = [] }) => tables.map(({ id }) => id)));
   for (const [id, number] of tableNumbers) names.set(`/xl/tables/table${id}.xml`, `/xl/tables/table${number}.${extension}`);
 
-  const kept = keptParts(workbook, extension, macros), media = new MediaWriter(file, workbook.media, '/xl');
+  const kept = keptParts(workbook, extension, macros, onWarning), media = new MediaWriter(file, workbook.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
   const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }) };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
@@ -210,13 +210,18 @@ export function numbered(ids: readonly string[], least = 1): Map<string, number>
   return result;
 }
 
+const PARTS_OF_ONE = /^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)|\.slicer(?:Cache)?\+xml$/;
+const EMBEDDED = /\.spreadsheetml\.(?:sheet|template)$|^application\/vnd\.ms-excel\.(?:sheet|template|addin)\.(?:binary\.)?macroEnabled(?:\.12)?$/i;
+
 // Of the parts that were kept, those that this kind of file can have. The parts that xlsb writes in binary are of use to
 // that alone, and the other way around.
-function keptParts({ kept }: Workbook, extension: 'xml' | 'bin', macros: boolean): Record<string, KeptPart> {
+function keptParts({ kept }: Workbook, extension: 'xml' | 'bin', macros: boolean, onWarning: WriteOptions['onWarning']): Record<string, KeptPart> {
   if (!kept || (kept.format !== 'xlsx' && kept.format !== 'xlsb')) return {};
   const isOther = kept.format !== (extension === 'xml' ? 'xlsx' : 'xlsb');
-  return Object.fromEntries(Object.entries(kept.parts).filter(([, { type }]) => (macros || !MACROS.test(type))
-    && !(isOther && (/^application\/vnd\.ms-excel\.(?!.*\+xml$)|\.spreadsheetml\.(?!printerSettings)|\.slicer(?:Cache)?\+xml$/.test(type)))));
+  const isOfOther = (type: string): boolean => isOther && !EMBEDDED.test(type) && PARTS_OF_ONE.test(type);
+  const parts = Object.entries(kept.parts), lost = parts.filter(([, { type }]) => isOfOther(type)).map(([name]) => name);
+  if (lost.length) onWarning?.({ message: `Parts that only an ${kept.format} can have are left out: ${lost.join(', ')}` });
+  return Object.fromEntries(parts.filter(([, { type }]) => (macros || !MACROS.test(type)) && !isOfOther(type)));
 }
 
 export function writeNames({ names, sheets }: Workbook): XmlElement[] {

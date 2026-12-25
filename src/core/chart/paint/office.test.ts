@@ -1,0 +1,110 @@
+// Where Office puts the parts of a chart. The numbers are Excel's own (tools/charts/office.ts), as far as they do not
+// depend on the widths of letters.
+import { describe, expect, test } from 'vitest';
+import type { Rect } from '../../paint/scene.ts';
+import type { Chart, DataLabels, Plot, Series } from '../model.ts';
+import { data, everyItem, painted, series, textsIn } from '../testing.ts';
+import type { ChartElement } from './elements.ts';
+import { boundsOfElement } from './hit.ts';
+import type { ChartLayout } from './paint.ts';
+
+const LINE = 9 * 1.2207, SIZE = [432, 252] as const;
+const AXES: Chart['axes'] = [{ id: 'c', type: 'category', position: 'bottom', crosses: 'v' }, { id: 'v', type: 'value', position: 'left', crosses: 'c', majorGridlines: {}, betweenCategories: true }];
+const NAMES = data('A', 'B', 'C', 'D');
+const chart = (values: readonly number[], plot: Partial<Plot> = {}, more: Partial<Chart> = {}): Chart => ({
+  plots: [{ id: '1', type: 'bar', grouping: 'clustered', axes: ['c', 'v'], ...plot }], series: [series(0, 'Ann', NAMES, data(...values))], axes: AXES, font: { size: 9 }, noAutoTitle: true, ...more,
+});
+const box = (layout: ChartLayout, element: ChartElement): Rect => {
+  const found = boundsOfElement(layout, element);
+  if (!found) throw new Error(`no ${JSON.stringify(element)}`);
+  return found;
+};
+const values = (layout: ChartLayout): number[] => textsIn(layout).map(Number).filter((value) => !Number.isNaN(value));
+const named = (count: number): Series[] => Array.from({ length: count }, (_, i) => series(i, `Name ${i}`, NAMES, data(1, 2, 3, 4)));
+
+describe('the plot area', () => {
+  test('is 11 points from the title and, with its labels, from the legend', () => {
+    const layout = painted(chart([4.3, 2.5, 3.5, 4.5], {}, { title: { font: { size: 14 } }, legend: { position: 'bottom', font: { size: 9 } } }), ...SIZE), plot = box(layout, { element: 'plotArea' });
+    expect(plot.y).toBeCloseTo(37.09, 1);
+    expect(plot.y + plot.height).toBeCloseTo(205.93, 1);
+    expect(plot.x + plot.width).toBeCloseTo(421, 1);
+  });
+  test('has the room that a legend would leave that was put somewhere else', () => {
+    const plotOf = (x?: number): Rect => box(painted(chart([1, 2], {}, { legend: { position: 'right', ...(x !== undefined && { layout: { x, y: 0.1, xEdge: true, yEdge: true } }) } }), ...SIZE), { element: 'plotArea' });
+    expect(plotOf(0.2)).toEqual(plotOf());
+  });
+});
+
+describe('the units of a value axis', () => {
+  test('leave a line and two more for each', () => {
+    // 0 to 5 in steps of a half if ten units and two lines more fit, of one if only five do.
+    const heightFor = (units: number): number => 22 + (units + 2) * LINE;
+    expect(values(painted(chart([1, 4.5]), 432, heightFor(10) + 1))).toContain(0.5);
+    expect(values(painted(chart([1, 4.5]), 432, heightFor(10) - 1))).not.toContain(0.5);
+  });
+  test('are tenths if there is nothing but zeros', () => {
+    expect(values(painted(chart([0, 0]), ...SIZE))).toEqual(expect.arrayContaining([0, 0.1, 0.9, 1]));
+  });
+  test('are counted from a maximum that is set', () => {
+    const found = values(painted(chart([12, 93], {}, { axes: [AXES[0]!, { ...AXES[1]!, max: 150 }] }), ...SIZE));
+    expect(found).toEqual(expect.arrayContaining([-10, 10, 130, 150]));
+  });
+});
+
+test('names stay at an axis on top of nothing but negative values, below it', () => {
+  const layout = painted(chart([-1, -2, -3, -4], {}, { axes: AXES.map((axis) => ({ ...axis, majorTicks: 'none' })) }), ...SIZE), plot = box(layout, { element: 'plotArea' }), names = box(layout, { element: 'axis', axis: 'c' });
+  expect(names.y).toBeGreaterThanOrEqual(plot.y - 2.1);
+  expect(names.y + names.height).toBeLessThan(plot.y + 2 * LINE);
+});
+
+describe('a legend below', () => {
+  const legendOf = (count: number): { readonly entries: readonly Rect[]; readonly all: Rect } => {
+    const layout = painted(chart([], {}, { series: named(count), legend: { position: 'bottom', font: { size: 9 } } }), ...SIZE);
+    return { entries: Array.from({ length: count }, (_, entry) => box(layout, { element: 'legendEntry', entry })), all: box(layout, { element: 'legend' }) };
+  };
+  test('has its entries in one row if they fit', () => {
+    const { entries } = legendOf(3);
+    expect(new Set(entries.map(({ y }) => y.toFixed(3))).size).toBe(1);
+  });
+  test('and otherwise in columns of the same width, as many as the fewest rows need', () => {
+    const { entries } = legendOf(12), rows = Map.groupBy(entries, ({ y }) => y.toFixed(3)), [first, second] = [...rows.values()];
+    expect(rows.size).toBe(2);
+    expect(first).toHaveLength(6);
+    expect(second!.map(({ x }) => x.toFixed(2))).toEqual(first!.map(({ x }) => x.toFixed(2)));
+    expect(second![0]!.y - first![0]!.y).toBeCloseTo(LINE + 5.9, 1);
+  });
+});
+
+describe('a pie', () => {
+  const pie = (labels?: DataLabels, more: Partial<Series> = {}, all: readonly number[] = [8.2, 3.2, 1.4, 1.2]): ChartLayout =>
+    painted({ ...chart([]), plots: [{ id: '1', type: 'pie' }], axes: [], series: [{ ...series(0, 'Ann', NAMES, data(...all)), ...(labels && { labels }), ...more }] }, 252, 252);
+  // Slices begin at the center and go from there to the rim.
+  const radiusOf = ({ scene }: ChartLayout): number => {
+    for (const item of everyItem(scene)) {
+      if (item.type !== 'path') continue;
+      const [[start, x = 0, y = 0] = [], [line, atX = 0, atY = 0] = []] = item.path as readonly (readonly [string, ...number[]])[];
+      if (start === 'M' && line === 'L' && item.path[2]?.[0] === 'C') return Math.hypot(atX - x, atY - y);
+    }
+    throw new Error('no slice');
+  };
+  const whole = radiusOf(pie());
+
+  test('gives way to labels that are outside, or may be', () => {
+    expect(whole).toBeCloseTo((252 - 22) / 2);
+    for (const position of ['outsideEnd', 'bestFit'] as const) expect(radiusOf(pie({ showValue: true, position }))).toBeCloseTo(whole * (7 / 8) - 1.376);
+    expect(radiusOf(pie({ showValue: true, position: 'center' }))).toBeCloseTo(whole);
+  });
+  test('gets smaller when it is pulled apart, but not for a single slice', () => {
+    expect(radiusOf(pie(undefined, { explosion: 25 }))).toBeCloseTo(whole / 1.25);
+    expect(radiusOf(pie(undefined, { points: { 1: { explosion: 25 } } }))).toBeCloseTo(whole);
+  });
+  test('has labels where they fit best: in their slices, or else beside them', () => {
+    const layout = pie({ showValue: true, position: 'bestFit' }, {}, [500, 490, 10, 0]), radius = radiusOf(layout), middle = (point: number): number => {
+      const { x, y, width, height } = box(layout, { element: 'label', series: 0, point });
+      return Math.hypot(x + width / 2 - 126, y + height / 2 - 126);
+    };
+    expect(middle(0)).toBeLessThan(radius);
+    expect(middle(1)).toBeLessThan(radius);
+    expect(middle(2)).toBeGreaterThan(radius);
+  });
+});

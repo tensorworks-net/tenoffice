@@ -3,6 +3,7 @@
 import type { Rect } from '../../core/paint/scene.ts';
 import type { Span } from '../../core/text/layout.ts';
 import type { Anchor } from '../model.ts';
+import { TOLERANCE } from './breaks.ts';
 
 export interface Obstacle {
   readonly owner: object;                  // the block or embed it is there for
@@ -73,7 +74,7 @@ export class Obstacles {
     return this.#inForce.some(({ box }) => overlaps(box, { x, y: top, width, height }));
   }
 
-  reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + 0.05); }
+  reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + TOLERANCE); }
 
   free(x: number, width: number, top: number, height: number, empty = false): ReturnType<typeof freeSpans> {
     return freeSpans(this.#inForce, x, width, top, height, empty ? NARROWEST_EMPTY : NARROWEST);
@@ -106,7 +107,7 @@ const MOST_ATTEMPTS = 6;
 
 const sameBox = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 0.1 && Math.abs(a.y - b.y) < 0.1
   && Math.abs(a.width - b.width) < 0.1 && Math.abs(a.height - b.height) < 0.1;
-const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01
+export const overlaps = (a: Rect, b: Rect): boolean => overlapsVertically(a, b.y, b.height) && a.x < b.x + b.width - 0.01
   && a.x + a.width > b.x + 0.01;
 
 // Text does not go into a gap thinner than this. Word's own number is not known: it uses gaps of 58 points, not of 48.
@@ -168,7 +169,7 @@ function crossed(outline: NonNullable<Obstacle['outline']>, top: number, bottom:
     const high = heights[i + 1]!, middle = (low + high) / 2;
     if (high <= low) continue;
     const at = ([[fromX, fromY], [toX, toY]]: (typeof sides)[number], y: number): number =>
-    fromX + ((y - fromY) / (toY - fromY)) * (toX - fromX);
+      fromX + ((y - fromY) / (toY - fromY)) * (toX - fromX);
     const here = sides.filter(([a, b]) => (a[1] < middle) !== (b[1] < middle)).sort((a, b) => at(a, middle) - at(b, middle));
     for (let k = 0; k + 1 < here.length; k += 2) {
       const one = here[k]!, other = here[k + 1]!;

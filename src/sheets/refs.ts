@@ -110,7 +110,7 @@ export function bounds(ranges: readonly CellRange[]): CellRange | undefined {
 // ---- areas ----
 
 // Not followed by more of a name, nor by what makes it a function or a table: A1B, LOG10(, T1[
-const END = '(?![\\p{L}\\p{M}\\p{N}_.\\\\?([])';
+const END = '(?![\\p{L}\\p{M}\\p{N}_.\\\\?\u30fb\uff65([])';
 const A1 = new RegExp(`(\\$?)([A-Za-z]{1,3})(\\$?)(\\d{1,7})${END}|(\\$?)([A-Za-z]{1,3}):(\\$?)([A-Za-z]{1,3})${END}|(\\$?)(\\d{1,7}):(\\$?)(\\d{1,7})${END}`, 'uy');
 
 // Reads an area that begins at an index of a text, and says where it ends.
@@ -166,7 +166,7 @@ const placeName = (place: Place): string => columnPart(place) + rowPart(place);
 
 // ---- sheets ----
 
-const PLAIN = '[\\p{L}\\p{M}\\p{N}_.\\\\?]+';
+const PLAIN = '[\\p{L}\\p{M}\\p{N}_.\\\\?\u30fb\uff65]+';               // for Excel the middle dots of Japanese are letters
 const QUOTED = "'(?:[^']|'')*'";
 const PREFIX = new RegExp(`(?:(${QUOTED})(?::(${QUOTED}))?|((?:\\[[^\\[\\]]*\\])?(?:${PLAIN}(?::${PLAIN})?)?))!`, 'uy');
 

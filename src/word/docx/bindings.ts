@@ -194,7 +194,7 @@ const KINDS: Partial<Record<ControlStart['kind'], Kind>> = {
   },
   date: {
     show: (value, { date }) => {
-      const now = { ...date, value: value.trim() }, text = date?.stored === 'text' ? value : showDate(now);
+      const now = { ...date, value: fullDate(value.trim()) }, text = date?.stored === 'text' ? value : showDate(now);
       return text === undefined ? undefined : { text, ...(dateOf(now.value) && { props: { date: now } }) };
     },
     store: (text, { date }) => (!date?.value || date.stored === 'text' || showDate(date) !== text ? text : date.stored === 'date' ? date.value.slice(0, 10) : fullDate(date.value).slice(0, 19)),

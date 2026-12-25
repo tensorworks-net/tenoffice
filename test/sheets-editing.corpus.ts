@@ -31,7 +31,7 @@ const documents = (await corpus())
   .filter(({ path, copies = [] }) => [path, ...copies].some((name) => name.includes(wanted)))
   .filter((_, i) => i % Number(values.every) === 0);
 
-const counts = { files: 0, refused: 0, large: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
+const counts = { files: 0, refused: 0, leftOut: 0, commands: 0, crashes: 0, wrong: 0, notWritten: 0 };
 const found = new Map<string, { count: number; example: string }>(), slowest: { label: string; time: number; path: string }[] = [];
 const note = (problem: string, example: string): void => {
   const known = found.get(problem);
@@ -78,8 +78,9 @@ for (const { path, format, sha256, password } of documents) {
     counts.refused++;
     continue;
   }
-  if (book.sheets.reduce((sum, { grid }) => sum + [...grid.cells()].length, 0) > Number(values.cells)) {
-    counts.large++;
+  const size = book.sheets.reduce((sum, { grid }) => sum + [...grid.cells()].length, 0);
+  if (!book.sheets.length || size > Number(values.cells)) {
+    counts.leftOut++;
     continue;
   }
   const dice = random(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16));

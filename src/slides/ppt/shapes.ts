@@ -1,5 +1,5 @@
 // The shapes of a slide, a master or a page of notes, with their text, their links and what they show.
-import type { ArtProps, ArtShape, ArtHost } from '../../core/ole/art/index.ts';
+import type { ArtHost, ArtProps, ArtShape, SchemeColor } from '../../core/ole/art/index.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { ArtPictures, openMetro, readDrawings, readLook, readShapes, type ArtDrawing } from '../../core/ole/art/index.ts';
 import { fitChart, readChartObject } from '../../core/ole/chart/object.ts';
@@ -39,6 +39,7 @@ export interface Page {
   readonly kind: 'slide' | 'layout' | 'master' | 'notes' | 'notesMaster' | 'handoutMaster';
   readonly styles: Styles;                 // of the master
   readonly scheme: Scheme;
+  readonly color?: SchemeColor;            // when the colors of the scheme are not those of the theme
   readonly footers?: Footers | undefined;
   readonly number?: number;
   // The outline: for each text that a shape takes from there its records, and the formatting that later versions add.
@@ -78,7 +79,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
     return client;
   };
   const host: ArtHost = {
-    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: page.color ?? schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {
@@ -160,7 +161,7 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
   const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
   const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
-    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: page.color ?? schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
     finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
   });
   return group?.type === 'group' ? group : undefined;

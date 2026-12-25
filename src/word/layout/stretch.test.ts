@@ -26,13 +26,21 @@ const picture = (width: number, height: number, anchor?: object) => embedded({ t
   drawing: { type: 'picture', id: '1', image: { type: 'image', media: 'm' }, frame: { x: 0, y: 0, width, height } }, ...(anchor && { anchor }) } as never);
 const SPACED = { spaceBefore: 4, spaceAfter: 7, borderTop: { style: 'single', width: 1 }, borderBottom: { style: 'single', width: 1 } };
 
-test('one column as wide as the window: no page breaks, headers or columns of sections', () => {
+test('one column as wide as the window: no headers or columns of sections', () => {
   const layout = layWide([paragraph(`${words(6)}\f${words(2)}`), paragraph('a', { section: { width: 300, height: 90, columns: { count: 2, gap: 10 } } as never }),
     paragraph('b', { pageBreakBefore: true })], { headers: { h: richText('header') }, section: { headers: { default: 'h' } } });
-  expect(layout.pages).toHaveLength(1);
-  expect(layout.pages[0]).toMatchObject({ width: 100, height: 40 });
+  expect(layout.pages[0]).toMatchObject({ width: 100, height: 10 });
   expect(layout.pages[0]!.header).toBeUndefined();
   expect(linesIn(layout)).toEqual(['0,0 w0 w1 w2 w3 w4 w5', '0,10 w0 w1', '0,20 a', '0,30 b']);
+});
+
+test('what stood on a page stays above the text of the next', () => {
+  const seal = picture(30, 40, { y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'none' }), next = paragraph('next');
+  const newPage = { section: { width: 300, height: 90 } } as never;
+  expect(linesIn(layWide([paragraph([seal, run('a\f')]), next]))).toEqual(['0,0 a', '0,60 next']);
+  expect(linesIn(layWide([paragraph([seal, run('a')]), paragraph('next', { pageBreakBefore: true })]))).toEqual(['0,0 a', '0,60 next']);
+  expect(linesIn(layWide([paragraph([seal, run('a')], newPage), next]))).toEqual(['0,0 a', '0,60 next']);
+  expect(layWide([paragraph([seal, run('a')])]).pages[0]!.height).toBe(60);
 });
 
 test('stretches follow each other as if they were one', () => {
@@ -68,6 +76,15 @@ test('nothing is wider than the window: pictures, tables, indents', () => {
   expect(three.type === 'paragraph' && three.format.props.indentStart).toBeCloseTo(100 / 6);
   expect(floats[0]).toMatchObject({ x: 20, y: 45, width: 80 });           // where the paragraph begins
   expect(paintPage(layout.context, layout.pages[0]!)).toMatchObject({ width: 100, height: layout.pages[0]!.height });
+});
+
+test('what the window moves covers no text: it is below its line, and what follows goes around it', () => {
+  const box = (width: number, x: number, more: object = {}) => picture(width, 20, { x: { relativeTo: 'column', offset: x }, wrap: 'none', ...more });
+  const lines = (anchored: ReturnType<typeof picture>) => linesIn(layWide([paragraph([anchored, run('name')]), paragraph('b')]));
+  expect(lines(box(90, 50))).toEqual(['0,0 name', '0,30 b']);
+  expect(lines(box(90, 10))).toEqual(['0,0 name', '0,10 b']); // not moved: as in the document
+  expect(lines(box(90, 50, { behind: true }))).toEqual(['0,0 name', '0,10 b']);
+  expect(lines(box(30, 90))).toEqual(['0,0 name', '0,10 b']); // enough room beside it
 });
 
 test('a table gives up room where its words do not need it', () => {

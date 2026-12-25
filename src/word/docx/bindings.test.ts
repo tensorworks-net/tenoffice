@@ -65,7 +65,7 @@ test('lists, checkboxes and dates store something else than they show', () => {
   const box = open(bound('/r/a', '<w14:checkbox><w14:checked w14:val="0"/><w14:checkedState w14:val="0058"/><w14:uncheckedState w14:val="004F"/></w14:checkbox>', 'O'), '<r><a>true</a></r>');
   expect([said(box), controlOf(box).checked, itemOf(typed(box, 'O', { checked: false }))]).toEqual(['X', true, '<r><a>false</a></r>']);
   const date = open(bound('/r/a', '<w:date w:fullDate="2001-01-01T00:00:00Z"><w:dateFormat w:val="d.M.yyyy"/><w:lid w:val="de-DE"/><w:storeMappedDataAs w:val="date"/></w:date>', '1.1.2001'), '<r><a>2024-05-06</a></r>');
-  expect([said(date), controlOf(date).date?.value]).toEqual(['6.5.2024', '2024-05-06']);
+  expect([said(date), controlOf(date).date?.value]).toEqual(['6.5.2024', '2024-05-06T00:00:00Z']);
   const later = typed(date, '7.5.2024', { date: { ...controlOf(date).date, value: '2024-05-07' } });
   expect(itemOf(later)).toBe('<r><a>2024-05-07</a></r>');
   expect(serialize(written(later).xml('/word/document.xml')!)).toContain('w:fullDate="2024-05-07T00:00:00Z"');

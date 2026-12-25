@@ -47,6 +47,21 @@ test('what is said about fonts, and those that come with it', async () => {
   expect(await pptx.write!(found)).toEqual(await pptx.write!(await pptx.read!(await pptx.write!(found))));
 });
 
+test('the look of a font stays where it was said, in the numbers it was said in', async () => {
+  const font = '45 Helvetica Light', look = { name: font, pitchFamily: 28, charset: 0 }, theme = Object.keys(blank.themes)[0]!, [id] = blank.masterOrder;
+  const master = blank.masters[id!]!, named = { latin: font, looks: { latin: look } }, silent = { ...blank.themes[theme]!, minor: { latin: font, eastAsian: '', complex: '' } };
+  const text = richText([paragraph([{ text: 'a', props: { font: named } }, { text: 'b', props: { font: { latin: font, complex: font, looks: { complex: look } } } }], { bullet: { type: 'character', text: '-', font, fontLook: look } })]);
+  const presentation: Presentation = { ...withSlide({ shapes: [{ ...box('7'), text }] }), themes: { ...blank.themes, [theme]: silent },
+    masters: { ...blank.masters, [id!]: { ...master, titleStyle: { levels: [{ character: { font: named } }] } } } };
+  const file = await parts(presentation), said = ' pitchFamily="28" charset="0"/>', faces = (part: string) => xmlOf(file, part).match(/<a:(latin|cs|buFont) [^>]*Helvetica[^>]*>/g);
+  expect(faces(`/ppt/theme/${theme}.xml`)).toEqual([`<a:latin typeface="${font}"/>`]);
+  expect(faces('/ppt/slideMasters/slideMaster1.xml')).toEqual([`<a:latin typeface="${font}"${said}`]);
+  expect(faces('/ppt/slides/slide1.xml')).toEqual([`<a:buFont typeface="${font}"${said}`, `<a:latin typeface="${font}"${said}`, `<a:latin typeface="${font}"/>`, `<a:cs typeface="${font}"${said}`]);
+  const found = await back(presentation);
+  expect([found.themes[theme], found.slides[0]!.shapes]).toEqual([silent, presentation.slides[0]!.shapes]);
+  expect(found.fonts).toEqual({ [font]: { charset: '00', family: 'roman' } }); // what stands in for it goes by this
+});
+
 test('what slides and the presentation say about themselves', async () => {
   const second: Slide = { ...blank.slides[0]!, id: '300', name: 'Second', hidden: true, showMasterShapes: false, colorMap: { ...blank.masters[blank.masterOrder[0]!]!.colorMap, bg1: 'dk1', tx1: 'lt1' }, shapes: [box('7')] };
   const presentation: Presentation = {
@@ -120,6 +135,11 @@ test('a sound that plays may be somewhere else', async () => {
   const presentation = withSlide({ timing: { root: { type: 'parallel', id: '1', duration: 'indefinite', children: [playing] } } });
   expect(await back(presentation)).toEqual(presentation);
   expect((await parts(presentation)).relationships('/ppt/slides/slide1.xml')).toContainEqual(expect.objectContaining({ type: 'audio', target: sound.url, external: true }));
+});
+
+test('a sound with a name that parts cannot have is no image', async () => {
+  const presentation = withSlide({ transition: { type: 'fade', sound: { media: 'Cortázar.wav', name: 'Cortázar.wav' } } }, { media: { 'Cortázar.wav': { type: 'audio/wav', data: Uint8Array.of(1, 2) } } });
+  expect((await parts(presentation)).related('/ppt/slides/slide1.xml', 'audio')).toBe('/ppt/media/media1.wav');
 });
 
 test('comments, the older and the present kind', async () => {

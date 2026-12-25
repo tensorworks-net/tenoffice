@@ -3,16 +3,17 @@
 //
 // What does not fit goes on elsewhere, from the cursor this returns. Where a break may be is decided backwards: when a
 // block does not fit, the blocks before it that must stay with it are taken out again.
+import type { Drawing } from '../../core/drawing/model.ts';
 import type { Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
-import { anchoredSize, needsLine, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
+import { anchoredSize, isDisplaced, needsLine, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
 import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, restIsEmpty, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
-import { Obstacles, type Obstacle } from './obstacles.ts';
+import { Obstacles, overlaps, type Obstacle } from './obstacles.ts';
 import { isVisible, thicknessOf } from './strokes.ts';
 import { layTable, notesInRow } from './tables.ts';
 import type { BlockFragment, Cursor, FloatFragment, ParagraphFragment, RowFragment, StoryFragment } from './types.ts';
@@ -378,14 +379,18 @@ class Flow {
         ? this.#lineAt(lines, at, textTop) : {});
       const own = context.drawingSize(drawing, facts, this.#room.width), size = anchoredSize(anchor, own, surroundings);
       let box = placeAnchored(anchor, size, surroundings);
+      // What is not where it was meant to be would cover text it was not meant to cover. Text goes around it then.
+      const wrap = anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing) && isDisplaced(anchor, box, surroundings)
+        ? 'square' : anchor.wrap;
+      if (wrap !== anchor.wrap) box = this.#clearOfLine(box, lines, at, textTop);
       if (anchor.overlap === false) box = obstacles.clearOf(box, drawing);
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
         ...(anchor.behind && { behind: true }) });
-      if (anchor.wrap === 'none') continue;
+      if (wrap === 'none') continue;
       const margin = drawing.margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
-      const outline = anchor.wrap === 'square' || anchor.wrap === 'topAndBottom' ? undefined : anchor.wrapPolygon;
+      const outline = wrap === 'square' || wrap === 'topAndBottom' ? undefined : anchor.wrapPolygon;
       const added = this.#avoid({
-        owner: drawing, wrap: anchor.wrap,
+        owner: drawing, wrap,
         box: grown(turnedBox(box, drawing.drawing.frame?.rotation ?? 0), margin),
         ...(anchor.wrapSide && { side: anchor.wrapSide }),
         ...(outline && { outline: outline.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height] as const) }),
@@ -394,6 +399,12 @@ class Flow {
       around = true;
     }
     return around;
+  }
+
+  // Below the line it is anchored in, if it would be over its text.
+  #clearOfLine(box: Rect, { layout, origin }: Lines, offset: number, textTop: number): Rect {
+    const line = lineOf(layout, offset), top = this.#room.y + textTop + line.top - origin;
+    return overlaps(box, { x: this.#room.x + line.x, y: top, width: line.width, height: line.height }) ? { ...box, y: top + line.height } : box;
   }
 
   // Keeps text away from something. The text above it on the page may have to move too: then all begins again, with
@@ -421,7 +432,7 @@ class Flow {
   }
 
   #lineAt({ layout, origin }: Lines, offset: number, textTop: number): Pick<Surroundings, 'line' | 'character'> {
-    const line = layout.lines.find((candidate) => offset < candidate.end) ?? layout.lines.at(-1)!;
+    const line = lineOf(layout, offset);
     const fragment = line.fragments.find((candidate) => candidate.end > offset) ?? line.fragments.at(-1);
     return {
       line: { x: this.#room.x, y: this.#room.y + textTop + line.top - origin, width: this.#room.width, height: line.height },
@@ -535,6 +546,10 @@ class Flow {
 const ENDLESS = 1e6; // higher than any page, for what is not to be broken
 const notesOfRow = (block: number, row: RowFragment, format: TableFormat): NoteReference[] =>
   [...notesInRow(row, format)].map(({ note, path }) => ({ note, place: { block, path: [0, ...path] } }));
+
+const lineOf = ({ lines }: ParagraphLayout, offset: number): Line => lines.find(({ end }) => offset < end) ?? lines.at(-1)!;
+// An outline and nothing else, as around text, covers nothing.
+const isHollow = (drawing: Drawing): boolean => drawing.type === 'shape' && drawing.fill?.type === 'none' && !drawing.text;
 
 const DROP_CAP_SLACK = 2;
 const NARROW = 36; // beside a table that leaves less than this there is no text

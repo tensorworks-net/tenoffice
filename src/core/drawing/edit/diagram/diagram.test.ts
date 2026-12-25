@@ -26,7 +26,7 @@ const after = <S>(page: Page, { ops }: Edit<S>): Page => applyAll(page, ops);
 const textsIn = (page: Page): string[] => shown(page).flatMap(({ text }) => (text ? [plainText(text)] : []));
 
 test('every layout shows what a new diagram says, in every color and style', () => {
-  for (const { id } of DIAGRAM_LAYOUTS) expect(textsIn(inserted(id, 'One', '>Two', 'Three').page).join('\n').split('\n').sort(), id).toEqual(['One', 'Three', 'Two']);
+  for (const { id } of DIAGRAM_LAYOUTS) expect(textsIn(inserted(id, 'One', '>Two', '>Three').page).join('\n').split('\n').sort(), id).toEqual(['One', 'Three', 'Two']);
   const { page, selection } = inserted('default', 'One', 'Two');
   for (const { id } of DIAGRAM_COLORS) expect(shown(after(page, setColors(page, selection, id))), id).toHaveLength(2);
   for (const { id } of DIAGRAM_STYLES) expect(shown(after(page, setStyle(page, selection, id)))[0]!.style?.fill?.index, id).toBeGreaterThan(0);

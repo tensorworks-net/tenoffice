@@ -115,3 +115,11 @@ test('text in shapes is painted where the shape has it, also in the second of tw
   const texts = flat(scenes([paragraph([box(0)]), paragraph([box(1)])])[0]!).filter((item) => item.type === 'text');
   expect(texts.map(({ text, at, x }) => [text, at[0] + x, Math.floor(at[1] / 10)])).toEqual([['one', 10, 1], ['two', 10, 2]]);
 });
+
+test('there are bars beside paragraphs that have changed, in tables too', () => {
+  const changed = paragraph([run('new', { inserted: { author: 'x' } })]);
+  const table = { type: 'table', block: true, columns: [40, 60], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } },
+    rows: [{ props: {}, cells: [{ props: {}, content: richText('x') }, { props: {}, content: { blocks: [changed] } }] }] } as unknown as Block;
+  const bars = boxes(scenes([paragraph('a'), changed, table, paragraph('b')])[0]!).filter(([left]) => left! < 0);
+  expect(bars.map(([left, top, right, bottom]) => [left, top, right! - left!, bottom! - top!])).toEqual([[-8, 20, 0.75, 10], [-8, 30, 0.75, 10]]);
+});

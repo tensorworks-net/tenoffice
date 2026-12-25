@@ -38,18 +38,29 @@ const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Devanagari}\p{Scrip
 const MOST_STRETCH = 0.25;                 // of letters, to make up for a font that is not the right one
 const OUT_OF_STEP = 0.12;                  // of the font's size: how far a character may be from its place
 
-// Symbol fonts that are missing are replaced by the characters that show the same. Symbol itself was made to go with Times.
+// Symbol fonts that are missing are replaced by the characters that show the same.
 export function shownText(fonts: Fonts, line: TextLine): TextLine {
-  const { text, font, advances } = line, { family } = font;
-  if (!isSymbolFont(family) || isItself(family, fonts.resolve(family))) return line;
-  const shown = Array.from(text, (character) => symbolFor(family, character));
+  const { text, font, advances } = line, { family } = font, isKnown = isSymbolFont(family);
+  if (!(isKnown || PRIVATE.test(text)) || isItself(family, fonts.resolve(family))) return line;
+  const shown = Array.from(text, (character) => symbolFor(family, character).replace(PRIVATE, (code) => (isKnown ? ' ' : String.fromCharCode(code.charCodeAt(0) - 0xf000))));
   return {
     ...line,
     text: shown.join(''),
-    ...(/^symbol$/i.test(family) && { font: { ...font, family: 'Times New Roman' } }),
+    font: { ...font, family: LIKE.find(([name]) => name.test(family))?.[1] ?? family, size: font.size * bracketSize(family, text) },
     // Some of them take two UTF-16 units, where the font's own took one.
     advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])),
   };
+}
+const PRIVATE = /[\uf020-\uf0ff]/;         // where symbol fonts have their characters; others have nothing there
+// The fonts that these were made to go with.
+const LIKE = [[/^(symbol|mt symbol|fences|mathematica\d)$/i, 'Times New Roman'], [/^mathematica\dmono$/i, 'Courier New']] as const;
+
+// Large brackets are letters of fonts that are nothing like others: those of the old Equation Editor are half as large, in
+// five sizes, a letter for each; Mathematica's are a sixth of what is said to be their height.
+function bracketSize(family: string, text: string): number {
+  if (/^mathematica[2-7]/i.test(family)) return 0.18;
+  if (!/^fences$/i.test(family)) return 1;
+  return /[a-t]/.test(text) ? [0.5, 0.6, 0.65, 0.8, 1][(text.charCodeAt(0) - 97) % 5]! : 0.5;
 }
 
 const median = (values: readonly number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;

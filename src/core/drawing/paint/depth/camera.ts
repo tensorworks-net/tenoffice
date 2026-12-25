@@ -15,6 +15,7 @@ export interface View {
   readonly matrix?: Matrix;                // of the plane z = 0. Absent: no matrix does it
   at(x: number, y: number, z: number): Point;
   toward(x: number, y: number, z: number): Vector; // from there to the viewer, of any length
+  away(x: number, y: number, z: number): number; // how far from the viewer, or from anywhere if he is far away
   onPlane(x: number, y: number): Point;    // the place on the plane z = 0 that is seen here
   turned(direction: Vector): Vector;       // to the viewer's right, down and near, as the shape would be if it was not rotated
   upright(direction: Vector): Vector;      // the same of the shape itself
@@ -36,19 +37,19 @@ const STRAIGHT: Turn = [0, 0, 0];
 
 // How a shape in this frame is seen, about its middle. It is rotated on the page after the camera has looked at it.
 export function viewOf(depth: Depth, box: Frame): View {
-  const { camera, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = FIELD } = depth, isTurned = turn.some((angle) => angle % 360 !== 0);
+  const { camera, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth, isTurned = turn.some((angle) => angle % 360 !== 0);
   const across = /Left/.test(camera) ? -1 : /Right/.test(camera) ? 1 : 0, down = /Top/.test(camera) ? -1 : /Bottom/.test(camera) ? 1 : 0, isAside = across !== 0 || down !== 0;
-  if (/^legacyPerspective/.test(camera) && isAside) return view(turn, box, { eye: [across * (box.width / 2 + ASIDE), down * (box.height / 2 + ASIDE), FAR] });
   if (/^(legacyO|o)blique/.test(camera) && isAside) {
     const slant = SLANT / Math.hypot(across, down);
     return view(turn, box, { slant: [-across * slant, -down * slant] });
   }
-  return view(turn, box, isTurned && camera.startsWith('perspective') ? { eye: [0, 0, Math.max(box.width, box.height) / 2 / Math.tan((Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360)] } : {}, !isTurned);
+  return view(turn, box, isTurned && camera.startsWith('perspective') ? { eye: [0, 0, (FAR * Math.hypot(box.width, box.height, extrusion)) / Math.tan((Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360)] } : {}, !isTurned);
 }
 
-const FIELD = 45;                          // degrees
-const SLANT = 0.5;                         // how much of the depth an oblique camera sees beside the shape
-const ASIDE = 98.4, FAR = 708.7;           // where the old cameras stand: that far from a corner of the shape, and in front of it
+const FIELD = 45, WIDE_FIELD = 80;         // degrees
+// Measured in PowerPoint's pictures: how much of the depth an oblique camera sees beside the shape, and how far away one
+// is that is near, for the size of the shape and half its field of view.
+const SLANT = 0.31, FAR = 1.63;
 
 // `slant`: how far a thing is moved for each point that it is nearer. `eye`: where the viewer is, from the middle of the box.
 function view(turn: Turn, box: Frame, { slant: [slantX, slantY] = [0, 0], eye }: { readonly slant?: Point; readonly eye?: Vector }, isStraight = false): View {
@@ -67,7 +68,7 @@ function view(turn: Turn, box: Frame, { slant: [slantX, slantY] = [0, 0], eye }:
   const [ox, oy] = at(0, 0, 0), [ax, ay] = at(1, 0, 0), [bx, by] = at(0, 1, 0);
   return {
     isStraight, ...(!eye && { matrix: [ax - ox, ay - oy, bx - ox, by - oy, ox, oy] }),
-    at, toward, upright, turned: (direction) => turned(upright(direction)),
+    at, toward, upright, away: (x, y, z) => (viewer ? Math.hypot(...toward(x, y, z)) : -dot([x, y, z], along)), turned: (direction) => turned(upright(direction)),
     onPlane: (x, y) => {
       const [u, v, w] = page(back(own(x, y, 0))), [dx, dy, dz] = toward(cx + u, cy + v, w);
       return [cx + u - (dx * w) / dz, cy + v - (dy * w) / dz];

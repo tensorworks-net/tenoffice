@@ -31,6 +31,13 @@ export interface RawRow {
 }
 
 export const USUAL_MARGIN = 5.4;             // between the edge of a cell and its text, if nothing else is said
+
+// What the indent of a table is more than where its leftmost cell begins: it is said of the text in its first cell, but of
+// the edge in a table that is in another, without the outer half of the line there. So it is in all of Word's files.
+export function insetOf({ cellMargins, borders }: TableProps, first: CellProps | undefined, isInner: boolean): number {
+  const line = first?.borders?.start ?? borders?.start;
+  return isInner ? -(line && line.style !== 'none' ? line.width / 2 : 0) : first?.margins?.start ?? cellMargins?.start ?? USUAL_MARGIN;
+}
 export const newRow = (): RawRow => ({ table: {}, row: {}, cell: {}, cells: [], edges: [0], left: 0, gap: 0 });
 
 // ---- parts of rows ----

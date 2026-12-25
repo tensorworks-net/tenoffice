@@ -65,8 +65,8 @@ const nameOf = (): string => `Name${count++}`;
 export const each = (axis: string, ptType: string, options: Settings, ...content: readonly XmlElement[]): XmlElement => xml('dgm:forEach', { name: nameOf(), axis, ptType, ...options }, content);
 
 // What is made of the transition after a point: a space, an arrow. None after the last, unless it goes round.
-export const then = (...content: readonly XmlElement[]): XmlElement => each('followSib', 'sibTrans', { cnt: 1 }, ...content);
-export const thenAround = (...content: readonly XmlElement[]): XmlElement => each('followSib', 'sibTrans', { cnt: 1, hideLastTrans: 0 }, ...content);
+export const next = (...content: readonly XmlElement[]): XmlElement => each('followSib', 'sibTrans', { cnt: 1 }, ...content);
+export const nextAround = (...content: readonly XmlElement[]): XmlElement => each('followSib', 'sibTrans', { cnt: 1, hideLastTrans: 0 }, ...content);
 
 // 'var dir = norm', 'cnt ch node >= 1', or with several steps 'cnt ch,ch node,node >= 1'.
 export function when(condition: string, yes: readonly XmlElement[], no: readonly XmlElement[] = []): XmlElement {

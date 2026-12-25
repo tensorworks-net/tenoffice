@@ -210,10 +210,15 @@ const isStructural = (op: Op): boolean =>
     ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
 // What `shiftReferences` says about references is true already when the rows, columns or sheets themselves have changed, so
 // nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Except
-// that 'Missing!A1', which was written when there was no such sheet, does not know that it has come to mean one, and that
-// 't!A5' becomes 'T!A5' if T is called so again after it had another name.
-const isExcepted = (before: Workbook, ops: readonly Op[]): boolean =>
-  before.sheets.some(({ name }) => name === 'Missing') || ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
+// that what was written when there was no such sheet does not know that it has come to mean one, and that 't!A5' becomes
+// 'T!A5' if T is called so again after it had another name.
+const isExcepted = (before: Workbook, ops: readonly Op[], strays: ReadonlySet<string>): boolean =>
+  before.sheets.some(({ name }) => strays.has(name)) || ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
+const NAMES = ['S', 'T', 'Third', 'Missing'];
+const straysIn = ({ sheets }: Workbook, ops: readonly Op[]): string[] => {
+  const written = JSON.stringify(ops);
+  return NAMES.filter((name) => !sheets.some((one) => one.name === name) && new RegExp(`\\b${name}[!:]`).test(written));
+};
 const saysReferences = (op: ChangeOp): boolean =>
   'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source', 'cell'].includes(op.key)) ||
     ('insert' in op && op.object.endsWith('/formulas'));
@@ -234,7 +239,7 @@ test(`${RUNS} random sessions converge`, () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed);
     const people = Array.from({ length: 2 + dice(2) }, (_, i) => new SharedWorkbook(START, i + 1));
-    const own = people.map(() => new Map<number, boolean>());
+    const own = people.map(() => new Map<number, boolean>()), strays = new Set(['Missing']);
     for (let step = 0; step < 24; step++) {
       const who = dice(people.length), me = people[who]!, mine = own[who]!, action = dice(10), before = me.document;
       const label = `seed ${seed}, step ${step}`;
@@ -244,10 +249,11 @@ test(`${RUNS} random sessions converge`, () => {
           ? withoutReferences
           : same;
         const { change, ops: done } = me.commit(ops);
+        for (const name of straysIn(before, ops)) strays.add(name);
         expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`)
           .toEqual(withoutEdge(compared(applyAll(before, ops))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
-        if (compared === same && ops.some(isStructural) && !isExcepted(before, ops)) {
+        if (compared === same && ops.some(isStructural) && !isExcepted(before, ops, strays)) {
           expect(change.ops.filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
         }
         if (change.ops.length) mine.set(change.seq, false);

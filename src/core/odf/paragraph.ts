@@ -199,6 +199,7 @@ const CODECS: readonly ParagraphCodec[] = [
   either('text:number-lines', 'suppressLineNumbers', 'false', 'true'), lengthOf('style:tab-stop-distance', 'defaultTabSize'), autospace,
   either('style:punctuation-wrap', 'hangingPunctuation', 'hanging', 'simple'), either('style:line-break', 'eastAsianLineBreak', 'strict', 'normal'),
   property('style:vertical-align', 'verticalAlign', (text) => VERTICAL.read(text), (value) => VERTICAL.write(value)), direction, flagOf('style:snap-to-layout-grid', 'snapToGrid'), tabs,
+  property('style:font-independent-line-spacing', 'lineHeight', (text) => (text === 'true' ? 'size' : 'fonts'), (value) => (value === 'size' ? 'true' : 'false')),
 ];
 const VERTICAL = words<NonNullable<ParagraphProps['verticalAlign']>>({ auto: 'auto', top: 'top', middle: 'center', bottom: 'bottom', baseline: 'baseline' });
 
@@ -208,7 +209,7 @@ const NOISE: Noise = {
     'fo:hyphenation-ladder-count', 'fo:hyphenation-keep', 'loext:hyphenation-keep-type', 'loext:hyphenation-keep-line', 'text:relative-tab-stop-position', 'loext:text-indent', 'style:background-image',
   ]),
   usual: {
-    'style:shadow': ['none'], 'style:join-border': ['true'], 'style:auto-text-indent': ['false'], 'text:line-number': ['0'], 'style:font-independent-line-spacing': ['false'], 'style:register-true': ['false'],
+    'style:shadow': ['none'], 'style:join-border': ['true'], 'style:auto-text-indent': ['false'], 'text:line-number': ['0'], 'style:register-true': ['false'],
     'fo:background-transparency': ['0%'], 'style:writing-mode-automatic': ['false', 'true'], 'loext:paragraph-composer': ['false'], 'fo:break-before': ['column'],
   },
 };
