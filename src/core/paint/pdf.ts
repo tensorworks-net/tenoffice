@@ -4,20 +4,24 @@ import type { DocumentProperties } from '../document/document.ts';
 import type { Fonts } from '../fonts/fonts.ts';
 import type { NewCanvas } from './canvas/layer.ts';
 import type { Images } from './images.ts';
+import { type ArchiveLevel, outputIntent } from './pdf/archive.ts';
 import { Content, type Link, type Shared } from './pdf/content.ts';
 import { name, type PdfDictionary, PdfFile, type PdfValue, raw, type Ref } from './pdf/file.ts';
 import { metadata } from './pdf/metadata.ts';
 import { rectangle } from './pdf/paint.ts';
-import { Structure } from './pdf/structure.ts';
+import { type Heading, Structure } from './pdf/structure.ts';
 import { PdfFonts } from './pdf/text.ts';
-import type { Page, Scene } from './scene.ts';
+import type { Page } from './scene.ts';
 
 export interface PdfOptions {
   readonly images?: Images;
   readonly fonts?: Fonts;
   readonly properties?: DocumentProperties;
-  readonly outline?: readonly OutlineEntry[];
+  readonly outline?: readonly OutlineEntry[]; // absent: the headings that the scenes have tags for
   readonly createCanvas?: NewCanvas;       // draws shadows and other effects; without one they are left out
+  // PDF/A-2 (ISO 19005-2), which has all in it that it takes to show it. b: looks the same; u: its text can be found and
+  // copied, too; a: and it is tagged. It needs `fonts` from files.
+  readonly archive?: ArchiveLevel;
 }
 
 // A line of the reader's table of contents.
@@ -29,22 +33,27 @@ export interface OutlineEntry {
   readonly closed?: boolean;
 }
 
-export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline = [], createCanvas }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
-  const file = new PdfFile();
-  const shared: Shared = { file, images, createCanvas, fonts: new PdfFonts(file, fonts), structure: new Structure(), made: new Map() };
-  const catalog = file.reserve(), tree = file.reserve();
+export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline, createCanvas, archive }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
+  const file = new PdfFile(), structure = new Structure();
+  const shared: Shared = {
+    file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive: archive !== undefined, language: properties.language,
+  };
+  const catalog = file.reserve(), root = file.reserve();
   const kids: Ref[] = [], heights: number[] = [];
   const destinations: [string, PdfValue][] = [];
 
   for (const page of pages) {
-    const { width, height, scene, anchors = {} } = page, ref = file.reserve();
-    const content = new Content(shared, hasTags(scene));
+    const { width, height, anchors = {} } = page, ref = file.reserve();
+    const content = new Content(shared, { ref, number: kids.length, height });
     content.page(page);
-    const annotations = content.links.map((link) => file.add(annotation(link)));
+    const annotations = content.links.map((link) => {
+      const own = file.reserve();
+      return file.add(annotation(link, link.element && structure.addAnnotation({ page: ref, annotation: own }, link.element)), own);
+    });
     file.add({
-      Type: name('Page'), Parent: tree, MediaBox: [0, 0, width, height], Resources: content.resources, Contents: file.stream({}, content.data),
+      Type: name('Page'), Parent: root, MediaBox: [0, 0, width, height], Resources: content.resources, Contents: file.stream({}, content.data),
       Annots: annotations.length ? annotations : undefined,
-      StructParents: content.marks.length ? shared.structure.addPage(ref, content.marks) : undefined,
+      StructParents: content.marks.length ? structure.addPage(content.marks) : undefined,
       Tabs: content.marks.length ? name('S') : undefined,
     }, ref);
     for (const [anchor, [x, y]] of Object.entries(anchors)) destinations.push([anchor, [ref, name('XYZ'), x, height - y, raw('null')]]);
@@ -53,16 +62,17 @@ export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, proper
   }
 
   shared.fonts.finish();
-  file.add({ Type: name('Pages'), Kids: kids, Count: kids.length }, tree);
-  const structure = shared.structure.finish(file);
-  const { information, xmp } = metadata(properties);
+  file.add({ Type: name('Pages'), Kids: kids, Count: kids.length }, root);
+  const tree = structure.finish(file), entries = outline ?? nested([...structure.headings()]);
+  const { information, xmp } = metadata(properties, archive);
   file.add({
-    Type: name('Catalog'), Pages: tree,
+    Type: name('Catalog'), Pages: root,
     Names: destinations.length ? { Dests: { Names: destinations.sort(byBytes).flat() } } : undefined,
-    Outlines: outline.length ? addOutline(file, outline, (entry) => [kids[entry.page] ?? raw('null'), name('XYZ'), raw('null'), heights[entry.page]! - (entry.y ?? 0), raw('null')]) : undefined,
-    PageMode: outline.length ? name('UseOutlines') : undefined,
-    StructTreeRoot: structure, MarkInfo: structure && { Marked: true },
-    Lang: properties.language,
+    Outlines: entries.length ? addOutline(file, entries, (entry) => [kids[entry.page] ?? raw('null'), name('XYZ'), raw('null'), heights[entry.page]! - (entry.y ?? 0), raw('null')]) : undefined,
+    PageMode: entries.length ? name('UseOutlines') : undefined,
+    StructTreeRoot: tree, MarkInfo: tree && { Marked: true },
+    Lang: shared.language,
+    OutputIntents: archive && [outputIntent(file)],
     ViewerPreferences: properties.title ? { DisplayDocTitle: true } : undefined,
     Metadata: file.stream({ Type: name('Metadata'), Subtype: name('XML') }, xmp),
   }, catalog);
@@ -75,12 +85,23 @@ const byBytes = ([a]: readonly [string, unknown], [b]: readonly [string, unknown
   return left! < right! ? -1 : 1;
 };
 
-const hasTags = (scene: Scene): boolean => scene.some((item) => item.type === 'group' && (item.tag !== undefined || hasTags(item.items)));
+const PRINTED = 4;                         // flag: without it an annotation is only for the screen
 
-const annotation = ({ bounds, url, anchor }: Link): PdfDictionary => ({
-  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0],
+const annotation = ({ bounds, url, anchor }: Link, number: number | undefined): PdfDictionary => ({
+  Type: name('Annot'), Subtype: name('Link'), Rect: rectangle(bounds), Border: [0, 0, 0], F: PRINTED, StructParent: number, Contents: url,
   ...url === undefined ? { Dest: anchor } : { A: { S: name('URI'), URI: url } },
 });
+
+// Headings as a tree. One of a deeper level than the one before is a part of it, however many levels are left out.
+function nested(headings: readonly Heading[]): OutlineEntry[] {
+  const entries: OutlineEntry[] = [];
+  for (let i = 0; i < headings.length; ) {
+    const { level, title, page, y } = headings[i]!, from = ++i;
+    while (i < headings.length && headings[i]!.level > level) i++;
+    entries.push({ title, page, y, closed: true, children: nested(headings.slice(from, i)) });
+  }
+  return entries;
+}
 
 function addOutline(file: PdfFile, entries: readonly OutlineEntry[], destination: (entry: OutlineEntry) => PdfValue): Ref {
   const root = file.reserve();

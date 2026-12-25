@@ -136,7 +136,7 @@ export function readPng(data: Uint8Array): Png {
   const channels = CHANNELS[type];
   checkSize(width, height);
   if (!channels || ![1, 2, 4, 8, 16].includes(depth) || (depth < 8 && channels > 1)) throw new RangeError('Not a PNG');
-  return { width, height, depth, type, channels, interlaced, palette: chunks.PLTE, transparency: chunks.tRNS, data: concat(parts) };
+  return { width, height, depth, type, channels, interlaced, palette: chunks.PLTE, transparency: chunks.tRNS, profile: chunks.iCCP, data: concat(parts) };
 }
 
 // Where the pixels of each of the seven passes of an interlaced picture are: first column and row, steps across and down.

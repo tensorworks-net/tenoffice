@@ -16,6 +16,7 @@ import { corner, formulaOf, NO_TOKENS, writeText as writeString, type Book } fro
 import { withPlaces } from '../pivot-names.ts';
 import { columnsOf, writeRecords } from '../pivot-records.ts';
 import { USUAL_HEIGHT } from '../read/cells.ts';
+import { binarySource } from '../read/source.ts';
 import { RECORD, RecordWriter } from '../records.ts';
 import { shapesOf } from '../shapes/index.ts';
 import { LOOKS_14, LOOKS_URI, writeRich } from '../shapes/styles.ts';
@@ -120,6 +121,7 @@ export function binaryTarget(workbook: Workbook, warn: (warning: Warning) => voi
 
   return {
     extension: 'bin',
+    read: (file, part) => binarySource(warn).xml(file, part),
     put(file, part, type, element) {
       const own = BINARY[type] ?? type, sheet = sheets;
       if (element.name === 'x:workbook') return finish(file, part, own, element);

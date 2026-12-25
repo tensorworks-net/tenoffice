@@ -5,6 +5,7 @@ import { embedded, paragraph, run, type Embed, type Paragraph } from '../../core
 import { sectionOf, type Table, type WordDocument } from '../model.ts';
 import { validate } from './check.ts';
 import { insertControl } from './controls.ts';
+import { setCoverPage } from './cover.ts';
 import { formatParagraphs, formatText } from './format.ts';
 import { acceptRevisions, nextRevision, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { insertSectionBreak, setOrientation } from './sections.ts';
@@ -201,4 +202,10 @@ test('what is typed within a minute is one change', () => {
   const [one, other] = ['2024-01-01T00:00:05Z', '2024-01-01T00:00:55Z'].map((time) => revisionBy('A', new Date(time)));
   expect(one).toEqual(other);
   expect(one).toMatchObject({ author: 'A', utc: '2024-01-01T00:00:00Z' });
+});
+
+test('a control around paragraphs of one\'s own goes with them', () => {
+  const start = document('text'), here = at(start, '|text'), cover = track(start, here, { ops: setCoverPage(start, [paragraph('Cover')]), selection: here }).document;
+  expect(shown(cover)).toContain('Cover');
+  expect(track(cover, here, { ops: setCoverPage(cover, null), selection: here }).text).toBe('text');
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { BUILT_IN_STYLES } from '../built-in.ts';
 import { formatAt, formatOf } from '../format.ts';
 import type { CellBorder, CellFormat, Workbook } from '../model.ts';
 import { parseCell } from '../refs.ts';
@@ -65,6 +66,12 @@ test('a style takes the place of what it says, and leaves the rest', () => {
   const result = after(book, applyStyle(book, at('A1'), 'Percent'));
   expect(looks(result, 'A1')).toEqual([{ ...bold, style: 'Percent' }]);
   expect(formatAt(result, result.sheets[0]!, 0, 0).number).toBe('0%');
+});
+test('a style of Excel that the workbook has not comes with it', () => {
+  const book = workbook([sheet('S', { A1: 1 })]), result = after(book, applyStyle(book, at('A1'), 'Good'));
+  expect(result.styles['Good']).toEqual(BUILT_IN_STYLES['Good']);
+  expect(formatAt(result, result.sheets[0]!, 0, 0).fill).toEqual(BUILT_IN_STYLES['Good']!.format.fill);
+  expect(applyStyle(result, at('A1'), 'Good').ops).toEqual([]);
 });
 
 test.each([

@@ -56,10 +56,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
 
   // The document
   AUTHOR: ({ arguments: [given] }, { document }) => given ?? document.properties.author,
-  TITLE: ({ arguments: [given] }, { document }) => given ?? document.properties.title ?? '',
-  SUBJECT: ({ arguments: [given] }, { document }) => given ?? document.properties.subject ?? '',
-  KEYWORDS: ({ arguments: [given] }, { document }) => given ?? document.properties.keywords ?? '',
-  COMMENTS: ({ arguments: [given] }, { document }) => given ?? document.properties.description ?? '',
+  ...Object.fromEntries(['TITLE', 'SUBJECT', 'KEYWORDS', 'COMMENTS'].map((name): [string, Handler] => [name, ({ arguments: [given] }, here) => given ?? PROPERTIES[name]!(here) ?? ''])),
   LASTSAVEDBY: (_, { document }) => document.properties.lastAuthor,
   REVNUM: (_, { document }) => document.properties.revision,
   TEMPLATE: ({ switches }, { document }) => (switches.has('p') ? undefined : document.properties.template), // where it is, nobody knows
@@ -85,16 +82,16 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   // References
   REF: reference,
   PAGEREF: (field, here) => {
-    const mark = here.survey.bookmarks.get((field.arguments[0] ?? '').toLowerCase());
-    if (!mark) return 'Error! Bookmark not defined.';
+    const mark = markNamed(field.arguments[0], here);
+    if (!mark) return NO_BOOKMARK;
     const page = pageAt(here, mark.at.path, mark.from), own = field.switches.has('p') ? pageAt(here, here.place.at.path, here.place.start) : undefined;
     if (!page) return undefined;
     return own && own.index === page.index ? direction(mark, here) : own ? `on page ${pageNumber(field, page, here)}` : pageNumber(field, page, here);
   },
-  NOTEREF: ({ arguments: [name = ''], switches }, here) => {
-    const mark = here.survey.bookmarks.get(name.toLowerCase());
+  NOTEREF: ({ arguments: [name], switches }, here) => {
+    const mark = markNamed(name, here);
     const found = mark && here.survey.notes.find(({ at, offset }) => at.text === mark.at.text && offset >= mark.from - 1 && offset < Math.max(mark.to, mark.from + 1));
-    if (!found) return 'Error! Bookmark not defined.';
+    if (!found) return NO_BOOKMARK;
     const number = found.note.mark || (here.pagination?.noteNumber?.(found.note) ?? noteNumber(found.note, here));
     return [insertion(switches.has('p') ? `${number} ${direction(mark, here)}` : number, switches.has('f') ? { ...here.place.props, script: 'super' } : here.place.props)];
   },
@@ -227,7 +224,9 @@ function noteNumber(note: Note, { document, survey }: Here): string {
 
 // ---- references ----
 
-const isMarked = (name: string, { survey, memory }: Here): boolean => survey.bookmarks.has(name.toLowerCase()) || memory.variables.has(name.toLowerCase());
+const NO_BOOKMARK = 'Error! Bookmark not defined.';
+const markNamed = (name: string | undefined, { survey }: Here): BookmarkPlace | undefined => (name === undefined ? undefined : survey.bookmarks.get(name.toLowerCase()));
+const isMarked = (name: string, here: Here): boolean => markNamed(name, here) !== undefined || variable(name, here) !== undefined;
 
 // SET and ASK give a name to a text, up to the next that does so with the same name.
 function remember(name: string, value: string, { memory }: Here): undefined {
@@ -236,7 +235,7 @@ function remember(name: string, value: string, { memory }: Here): undefined {
 const variable = (name: string, { memory }: Here): string | undefined => memory.variables.get(name.toLowerCase());
 
 function reference({ arguments: [name = ''], switches, formats }: Instruction, here: Here): Answer {
-  const set = variable(name, here), mark = here.survey.bookmarks.get(name.toLowerCase());
+  const set = variable(name, here), mark = markNamed(name, here);
   if (set !== undefined) return set;
   if (!mark) return 'Error! Reference source not found.';
   const context = Object.keys(CONTEXTS).find((letter) => switches.has(letter)), where = switches.has('p') ? direction(mark, here) : undefined;
@@ -276,9 +275,9 @@ function sequence({ arguments: [name = '', bookmark], switches, formats }: Instr
   if (!name) return 'Error! No sequence specified.';
   const { memory, place, survey, document } = here;
   if (bookmark) {
-    const mark = survey.bookmarks.get(bookmark.toLowerCase());
+    const mark = markNamed(bookmark, here);
     const near = mark && survey.fields.filter(({ field, at }) => at.part === 'body' && isSequence(field, name)).findLast((other) => isBefore(other, other.start, mark, mark.to + 1));
-    return near ? memory.results.get(near.field) ?? textBetween(near.at.text, near.start + 1, near.end) : 'Error! Bookmark not defined.';
+    return near ? memory.results.get(near.field) ?? textBetween(near.at.text, near.start + 1, near.end) : NO_BOOKMARK;
   }
   const { part, order } = place.at, key = `${part === 'body' ? '' : `${part} `}${name.toLowerCase()}`, before = memory.sequences.get(key) ?? (part === 'body' ? undefined : memory.sequences.get(name.toLowerCase()));
   const level = Number(switches.get('s')), reset = Number.parseInt(switches.get('r') ?? '', 10);
@@ -287,19 +286,20 @@ function sequence({ arguments: [name = '', bookmark], switches, formats }: Instr
   memory.sequences.set(key, { value, order });
   return switches.has('h') && !formats.some((format) => !/FORMAT$/i.test(format)) ? '' : value;
 }
+
 // ---- formulas and conditions ----
 
 function formulaContext(here: Here): FormulaContext {
-  const { document, survey, place, locale, memory } = here;
+  const { document, place, locale, memory } = here;
   const said = (mark: BookmarkPlace): string => textBetween(mark.at.text, mark.from, mark.to, memory.results);
   return {
     locale, separator: document.settings.listSeparator || ',', ...(place.at.cell && { cell: place.at.cell }),
     bookmark: (name) => {
-      const mark = survey.bookmarks.get(name.toLowerCase());
+      const mark = markNamed(name, here);
       return variable(name, here) ?? (mark && said(mark));
     },
     table: (name) => {
-      const mark = survey.bookmarks.get(name.toLowerCase());
+      const mark = markNamed(name, here);
       if (!mark) return undefined;
       const { blocks } = mark.at.text, starts = blockStarts(mark.at.text);
       return mark.at.cell?.table ?? (blocks.find((block, index) => !isParagraph(block) && block.type === 'table' && starts[index]! >= mark.from - 1 && starts[index]! < mark.to) as Table | undefined);
@@ -333,7 +333,7 @@ const ORDERS: Readonly<Record<string, (difference: number) => boolean>> = {
 
 // What is not in quotes may be the name of a bookmark or a formula.
 function operandValue({ text, quoted, computed }: Operand, asText: boolean, here: Here): string | number {
-  const { survey, memory, locale } = here, literal = quoted || computed, mark = literal ? undefined : survey.bookmarks.get(text.toLowerCase());
+  const { memory, locale } = here, literal = quoted || computed, mark = literal ? undefined : markNamed(text, here);
   const value = literal ? text : variable(text, here) ?? (mark ? textBetween(mark.at.text, mark.from, mark.to, memory.results) : text);
   if (asText) return value;
   const trimmed = value.trim();

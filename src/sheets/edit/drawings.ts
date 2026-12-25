@@ -1,13 +1,12 @@
 // Pictures, shapes and charts on a sheet. They are edited by the commands of core/drawing/edit, which know drawings in
 // lists, with frames; here each hangs on cells. So those are shown the drawings alone, and what they do is translated.
 import { applyAll, type Edit, type Op, type Path } from '../../core/document/op.ts';
-import { sourceFromCells } from '../../core/chart/cells.ts';
 import { createChart, type ChartKind } from '../../core/chart/create.ts';
 import { chart, insert, type DrawingSelection, type NewDrawing } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Frame } from '../../core/drawing/model.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Rect } from '../../core/paint/scene.ts';
-import { formatAt } from '../format.ts';
+import { chartSource } from '../chart-source.ts';
 import type { CellRange } from '../grid.ts';
 import { frameOfDrawing } from '../layout/drawings.ts';
 import { geometryOf, rangeRect, type SheetGeometry } from '../layout/geometry.ts';
@@ -115,31 +114,12 @@ export function insertChart(
   workbook: Workbook, selection: SheetSelection, kind: ChartKind, { title, byRow, frame, ...context }: NewChart,
 ): Edit<DrawingSelection> {
   const { index, sheet } = selected(workbook, selection), { range } = regionOf(workbook, selection, context);
-  const source = sourceOf(workbook, selection, range, kind, byRow, context);
+  const values = valuesOf(workbook, context), value = (row: number, column: number) => values.value(index, row, column);
+  const source = chartSource(workbook, { sheet: index, ranges: [range], kind, value, ...(byRow !== undefined && { byRow }) });
   if (!source.series.length) return { ops: [], selection: { drawings: [] } };
   const { x, y, width } = rangeRect(geometryOf(workbook, sheet, context.fonts), range);
   const place = frame ?? { x: sheet.view?.rtl ? x - CHART_SIZE.width - 18 : x + width + 18, y, ...CHART_SIZE };
   return insertDrawings(workbook, index, [chart(createChart(kind, source, title === undefined ? {} : { title }), place)], context.fonts);
-}
-
-function sourceOf(
-  workbook: Workbook, selection: SheetSelection, range: CellRange, kind: ChartKind, byRow: boolean | undefined,
-  context: EditContext,
-) {
-  const { index, sheet } = selected(workbook, selection), values = valuesOf(workbook, context);
-  const cells = Array.from({ length: heightOf(range) }, (_, i) => Array.from({ length: widthOf(range) }, (_, j) => {
-    const row = range.top + i, column = range.left + j, value = values.value(index, row, column);
-    const { number } = formatAt(workbook, sheet, row, column);
-    return {
-      value: value === undefined ? null : typeof value === 'object' ? value.error : typeof value === 'boolean' ? Number(value) : value,
-      ...(number !== undefined && number !== 'General' && { format: number }),
-    };
-  }));
-  const formula = (top: number, left: number, bottom: number, right: number): string => {
-    const part = { top: range.top + top, left: range.left + left, bottom: range.top + bottom, right: range.left + right };
-    return areaName(areaOf(part, true, { sheet: sheet.name }));
-  };
-  return sourceFromCells(cells, { kind, ...(byRow !== undefined && { byRow }), formula });
 }
 
 // ---- sparklines ----

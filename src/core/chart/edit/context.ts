@@ -45,8 +45,4 @@ export const chosen = ({ series }: Chart, element: ChartPart | undefined): numbe
 
 export const nextIndex = (series: readonly Series[]): number => series.reduce((most, { index }) => Math.max(most, index), -1) + 1;
 
-// Properties by number (of points, of the entries in a legend) after some have come, gone or moved.
-export function renumbered<T>(numbered: Readonly<Record<number, T>> | undefined, to: (index: number) => number | undefined): Readonly<Record<number, T>> | undefined {
-  const next = Object.entries(numbered ?? {}).flatMap(([index, value]) => { const now = to(Number(index)); return now === undefined ? [] : [[now, value] as const]; });
-  return next.length ? Object.fromEntries(next) : undefined;
-}
+export { renumbered } from '../filter.ts';

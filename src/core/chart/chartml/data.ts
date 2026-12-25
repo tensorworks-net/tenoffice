@@ -2,12 +2,19 @@
 // c:strLit.
 import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { ChartData, DataValue } from '../model.ts';
-import { extensions, parseNumber, type Codec } from './codec.ts';
+import { extensions, fieldsOf, parseNumber, type Codec, type Mutable } from './codec.ts';
+import { FILTER, type FileData } from './filter.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 
 const MOST_POINTS = 1 << 20; // the rows of a sheet: a count beyond it is damage
 
-const EXTRA = extensions<ChartData>();
+// What the filter of a chart says besides: where all the cells are, and for series that are hidden, where theirs are at all.
+const place: Codec<string> = {
+  read: (element) => text(child(element, 'c15:sqref')),
+  write: (value, name) => xml(name, null, xml('c15:sqref', null, value)),
+};
+const f = fieldsOf<FileData>(), FULL = f('c15:fullRef', 'full', place), FORMULA = f('c15:formulaRef', 'formula', place);
+const EXTRA = extensions<FileData>({ [FILTER]: [FULL, { ...FORMULA, write: () => [] }] });
 
 function readPoints(cache: XmlElement | undefined, numeric: boolean): { values: DataValue[]; formats: Record<number, string> } {
   const values: DataValue[] = [];
@@ -26,26 +33,24 @@ function readPoints(cache: XmlElement | undefined, numeric: boolean): { values: 
   return { values, formats };
 }
 
-export function readData(source: XmlElement, context: ReadContext): ChartData | undefined {
+export function readData(source: XmlElement, context: ReadContext): FileData | undefined {
   const kind = /^c:(num|str|multiLvlStr)(Ref|Lit)$/.exec(source.name);
   if (!kind) return undefined;
   const cache = kind[2] === 'Lit' ? source : child(source, `c:${kind[1]}Cache`);
-  const formula = kind[2] === 'Ref' ? { formula: text(child(source, 'c:f')) } : {};
-  const extra: { extra?: ChartData['extra'] } = {};
-  EXTRA.read(source, extra, context);
+  const said: Mutable<FileData> = kind[2] === 'Ref' ? { formula: text(child(source, 'c:f')) } : {};
+  EXTRA.read(source, said, context);
   if (kind[1] === 'multiLvlStr') {
     const [inner, ...outer] = [...elements(cache, 'c:lvl')].map((level) => readPoints(level, false).values);
     const count = Math.max(readPoints(cache, false).values.length, inner?.length ?? 0);
     const values = Array.from({ length: count }, (_, i) => inner?.[i] ?? null);
-    return { ...formula, values, ...(outer.length && { levels: outer }), ...extra };
+    return { ...said, values, ...(outer.length && { levels: outer }) };
   }
   const { values, formats } = readPoints(cache, kind[1] === 'num');
   const format = child(cache, 'c:formatCode');
   return {
-    ...formula, values,
+    ...said, values,
     ...(format && { format: text(format) }),
     ...(Object.keys(formats).length && { formats }),
-    ...extra,
   };
 }
 
@@ -96,7 +101,7 @@ export const pointsOfLabels: Codec<ChartData> = {
     const cache = child(element, 'c15:dlblRangeCache');
     return { formula: text(child(element, 'c15:f')), values: readPoints(cache, false).values };
   },
-  write: (value, name) => xml(name, null,
-    xml('c15:f', null, value.formula ?? ''),
+  write: (value: FileData, name) => xml(name, null,
+    xml('c15:f', null, value.full ?? value.formula ?? ''),
     xml('c15:dlblRangeCache', null, xml('c:ptCount', { val: value.values.length }), points(value.values))),
 };

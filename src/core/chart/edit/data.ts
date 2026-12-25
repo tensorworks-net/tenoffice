@@ -5,10 +5,14 @@ import type { Draft } from '../../drawing/edit/draft.ts';
 import type { ChartSource } from '../cells.ts';
 import { createChart, type ChartKind, type CreateOptions } from '../create.ts';
 import type { Chart, ChartData, DataValue, Series } from '../model.ts';
-import { onChart, renumbered, touched, type ChartSelection } from './context.ts';
+import { isFromCells, onChart, renumbered, touched, type ChartSelection } from './context.ts';
+import { countOf as categoriesOf } from '../filter.ts';
+import { isNewer } from '../paint/newer.ts';
 import { simpleText } from '../paint/number.ts';
 import { mainsOf, sharedCategories, tableOf } from '../table.ts';
+import { followBranches, isTree, plotOf } from './points.ts';
 import { fill, followLegend, insertSeries } from './series.ts';
+import { areaOf, formulaOf, type Area } from '../workbook-cells.ts';
 
 // ---- new charts ----
 
@@ -45,8 +49,6 @@ export const newChart = (kind: ChartKind, source: ChartSource = SAMPLES[kind] ??
 
 // ---- cells ----
 
-const isTree = (chart: Chart, { plot }: Series): boolean => ['treemap', 'sunburst'].includes(chart.plots.find(({ id }) => id === plot)?.type ?? '');
-
 function setCell(draft: Draft<unknown>, list: Path, row: number, value: DataValue): void {
   const old = draft.get<readonly DataValue[]>(list);
   if (!old) { if (value !== null) draft.set(list, [...Array.from({ length: row }, () => null), value]); return; }
@@ -78,7 +80,9 @@ export const setCells = (document: unknown, selection: ChartSelection, row: numb
         }
       }
     }
-    if (draft.ops.length) touched(draft, at);
+    if (!draft.ops.length) return;
+    for (const [index, series] of mainsOf(chart)) if (isTree(plotOf(chart, series))) followBranches(draft, [...at, 'series', index], series);
+    touched(draft, at);
   });
 
 // ---- rows ----
@@ -118,10 +122,11 @@ function changeRows(draft: Draft<unknown>, at: Path, rows: Rows): void {
     data([...own, 'labels', 'range']);
     for (const bar of (series.errorBars ?? []).keys()) for (const key of ['plus', 'minus']) if ((series.errorBars![bar]![key as 'plus']?.values.length ?? 0) > 1) data([...own, 'errorBars', bar, key]);
     numbers([...own, 'subtotals']);
-    if (isTree(chart, series)) continue; // there, branches are counted too
+    if (isTree(plotOf(chart, series))) { followBranches(draft, own, series, to); continue; }
     if (series.points) draft.set([...own, 'points'], renumbered(series.points, to));
     if (series.labels?.points) draft.set([...own, 'labels', 'points'], renumbered(series.labels.points, to));
   }
+  if (chart.hiddenCategories) setHidden(draft, at, chart.hiddenCategories.flatMap((index) => to(index) ?? []));
   for (const [i, { splitPoints }] of chart.plots.entries()) if (splitPoints) numbers([...at, 'plots', i, 'splitPoints']);
   followLegend(draft, at, chart, (name) => { const [plot, point] = name.split(':'), now = point === undefined ? undefined : to(Number(point)); return point === undefined ? name : now === undefined ? undefined : `${plot}:${now}`; });
 }
@@ -141,8 +146,30 @@ export const moveCategories = (document: unknown, selection: ChartSelection, fro
   return from < 0 || many <= 0 || place === from ? undefined : { move: from, count: many, to: place };
 });
 
+// Hidden categories stay in the table, and are not drawn: the filter of a chart. The newer kinds have none, and one is always left.
+export const hideCategories = (document: unknown, selection: ChartSelection, which: readonly number[], hidden: boolean): Edit<ChartSelection> => onChart(document, selection, (draft, at, chart) => {
+  if (chart.plots.some(isNewer)) return;
+  const all = new Set(chart.hiddenCategories), count = categoriesOf(chart);
+  for (const index of which) if (hidden && index >= 0 && index < count) all.add(index); else all.delete(index);
+  if (all.size < count || !hidden) setHidden(draft, at, [...all]);
+  followLegend(draft, at, chart);
+});
+
+export function setHidden(draft: Draft<unknown>, at: Path, which: readonly number[]): void {
+  const chart = draft.get<Chart>(at)!, count = categoriesOf(chart), kept = chart.plots.some(isNewer) ? [] : which.filter((index) => index < count).toSorted((a, b) => a - b);
+  draft.set([...at, 'hiddenCategories'], kept.length && kept.length < count ? kept : undefined);
+}
+
 // Makes series of the categories, and categories of the series. Not where there are sizes, or categories for each series.
+// Of a chart of cells, these have to be one block; the application then brings the values in step, as after any edit of its cells.
 export const switchRowsAndColumns = (document: unknown, selection: ChartSelection): Edit<ChartSelection> => onChart(document, selection, (draft, at, chart) => {
+  const { hiddenCategories } = chart;
+  if (isFromCells(chart)) {
+    const source = turnedCells(chart);
+    if (source) fill(draft, at, source);
+    if (source && hiddenCategories) draft.set([...at, 'hiddenCategories'], undefined);
+    return followLegend(draft, at, chart);
+  }
   const { columns, rows } = tableOf(chart), names = columns.filter(({ role }) => role === 'categories'), series = columns.filter(({ role }) => role === 'values');
   if (!rows || !sharedCategories(chart) || columns.length !== names.length + series.length) return;
   const groups = names.map(({ cells }) => { let last: DataValue = null; return cells.map((cell) => (last = cell ?? last)); }), format = series[0]?.format; // a group's name is at its first member only
@@ -155,5 +182,30 @@ export const switchRowsAndColumns = (document: unknown, selection: ChartSelectio
     ...(series.some(({ name }) => name !== null) && { categories: { values: series.map(({ name }) => name) } }),
     series: Array.from({ length: rows }, (_, row) => { const name = nameOf(row); return { ...(name !== null && { name: { values: [name] } }), values: { values: series.map(({ cells }) => cells[row]!), ...(format !== undefined && { format }) } }; }),
   });
+  if (hiddenCategories) draft.set([...at, 'hiddenCategories'], undefined);
   touched(draft, at);
 });
+
+// The same cells, read the other way round: every row of values becomes a series, named by its category. Undefined unless
+// the values of all series stand side by side, with their names and the categories beside them.
+function turnedCells(chart: Chart): ChartSource | undefined {
+  const mains = mainsOf(chart).map(([, one]) => one), shared = sharedCategories(chart), categories = shared === 'none' ? undefined : shared, [{ values: format }] = mains as [Series];
+  const swapped = ({ sheet, row, column, rows, columns }: Area): Area => ({ sheet, row: column, column: row, rows: columns, columns: rows });
+  for (const isTurned of [false, true]) {
+    const area = (data: ChartData | undefined): Area | undefined => { const found = areaOf(data?.formula); return found && isTurned ? swapped(found) : found; };
+    const formula = (own: Area): string => formulaOf(isTurned ? swapped(own) : own);
+    const values = mains.map((one) => area(one.values)), names = mains.map((one) => area(one.name)), beside = area(categories), [first] = values, [top] = names;
+    const inLine = (all: readonly (Area | undefined)[], like: Area): boolean => all.every((own, i) => own && own.sheet === first!.sheet && own.columns === 1 && own.column === first!.column + i && own.row === like.row && own.rows === like.rows);
+    if (!first || !inLine(values, first) || (top && !inLine(names, top)) || (!top && names.some(Boolean)) || (categories && (beside?.row !== first.row || beside.rows !== first.rows)) || shared === undefined || mains.some(({ sizes }) => sizes)) continue;
+    const across = mains.length, heads = mains.map((one) => one.name?.values ?? []), levels = [...(categories?.levels ?? []).toReversed(), categories?.values ?? []];
+    const headed = (place: number): DataValue[] => heads.map((own) => own[place] ?? null);
+    return {
+      ...(top && { categories: { formula: formula({ ...top, columns: across }), values: headed(top.rows - 1), ...(top.rows > 1 && { levels: Array.from({ length: top.rows - 1 }, (_, i) => headed(top.rows - 2 - i)) }) } }),
+      series: Array.from({ length: first.rows }, (_, row) => ({
+        ...(beside && { name: { formula: formula({ ...beside, row: beside.row + row, rows: 1 }), values: levels.map((own) => own[row] ?? null) } }),
+        values: { formula: formula({ ...first, row: first.row + row, rows: 1, columns: across }), values: mains.map((one) => one.values?.values[row] ?? null), ...(format?.format !== undefined && { format: format.format }) },
+      })),
+    };
+  }
+  return undefined;
+}

@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
+import { sourceFromCells } from '../cells.ts';
+import { createChart } from '../create.ts';
 import type { Chart } from '../model.ts';
 import { tableOf } from '../table.ts';
-import { insertCategories, moveCategories, newChart, removeCategories, setCells, switchRowsAndColumns } from './data.ts';
+import { hideCategories, insertCategories, moveCategories, newChart, removeCategories, setCells, switchRowsAndColumns } from './data.ts';
 import { setKind } from './kind.ts';
 import { addSeries, moveSeries, removeSeries, setSource } from './series.ts';
 import { edited } from './testing.ts';
@@ -76,4 +78,31 @@ test('the data stay whatever the kind is', () => {
     expect(cells(now), kind).toEqual(before);
   }
   expect(now.series.map(({ fill }) => fill)).toEqual(chart().series.map(({ fill }) => fill));
+});
+
+test('hidden categories go along with their rows, and one is always left', () => {
+  const hide = (of: Chart, which: readonly number[], hidden = true): Chart => edited(of, (document, selection) => hideCategories(document, selection, which, hidden));
+  const some = hide(newChart('column'), [2, 0]);
+  expect(some.hiddenCategories).toEqual([0, 2]);
+  expect(edited(some, (document, selection) => insertCategories(document, selection, 1, 2)).hiddenCategories).toEqual([0, 4]);
+  expect(edited(some, (document, selection) => moveCategories(document, selection, 0, 1, 3)).hiddenCategories).toEqual([1, 3]);
+  expect(edited(some, (document, selection) => removeCategories(document, selection, 0)).hiddenCategories).toEqual([1]);
+  expect(hide(some, [1, 3]).hiddenCategories).toEqual([0, 2]);
+  expect(hide(some, [0, 2], false).hiddenCategories).toBeUndefined();
+  expect(hide(newChart('waterfall'), [1]).hiddenCategories).toBeUndefined();
+});
+
+test('rows and columns of a chart of cells are switched as references', () => {
+  const formula = (top: number, left: number, bottom: number, right: number): string => { const at = (row: number, column: number): string => `$${'BCDEF'[column]!}$${row + 3}`; return `'My cells'!${at(top, left)}${top === bottom && left === right ? '' : `:${at(bottom, right)}`}`; };
+  const cells = [['', 'North', 'South'], ['Q1', 1, 2], ['Q2', 3, 4], ['Q3', 5, 6]].map((row) => row.map((value) => ({ value })));
+  const of = (byRow: boolean): Chart => createChart('column', sourceFromCells(cells, { byRow, formula }));
+  const data = ({ series }: Chart): unknown => series.map(({ name, categories, values }) => ({ name, categories, values }));
+  for (const byRow of [false, true]) {
+    const turned = edited(of(byRow), switchRowsAndColumns);
+    expect(data(turned)).toEqual(data(of(!byRow)));
+    expect(data(edited(turned, switchRowsAndColumns))).toEqual(data(of(byRow)));
+  }
+  // Series from here and there are left alone.
+  const apart: Chart = { ...of(false), series: of(false).series.map((one, i) => (i ? { ...one, values: { ...one.values!, formula: "'My cells'!$F$4:$F$6" } } : one)) };
+  expect(edited(apart, switchRowsAndColumns)).toEqual(apart);
 });

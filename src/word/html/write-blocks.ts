@@ -52,8 +52,10 @@ export class BlockWriter {
   }
 
   #item(block: Paragraph, place: Place, label: Label | undefined): Item {
-    const paragraph = resolveParagraph(this.#page.document, block.props, place), { props } = paragraph;
-    return { block, paragraph, ...(label && { label }), before: spaceOf(props.spaceBefore), after: spaceOf(props.spaceAfter) };
+    const paragraph = resolveParagraph(this.#page.document, block.props, place), { props } = paragraph, spaces = { before: spaceOf(props.spaceBefore), after: spaceOf(props.spaceAfter) };
+    if (!label) return { block, paragraph, ...spaces };
+    // The item of a list that shows no sign is only a paragraph, in the place of such an item.
+    return label.text.trim() || label.picture !== undefined ? { block, paragraph, label, ...spaces } : { block, paragraph: { ...paragraph, props: { ...props, indentFirst: 0 } }, ...spaces };
   }
 
   #kind({ paragraph: { style } }: Item): Kind {

@@ -2,7 +2,8 @@
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from '../../drawing/ooxml/context.ts';
 import { readSchemes, writeThemeOverride } from '../../drawing/ooxml/theme.ts';
 import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
-import type { Chart, ExtendedPlotType, PlotType } from '../model.ts';
+import type { Chart } from '../model.ts';
+import { isNewer } from '../paint/elements.ts';
 import { updateWorkbook } from '../workbook.ts';
 import { WORKBOOK_TYPE } from '../workbook-cells.ts';
 import { isYes } from './codec.ts';
@@ -24,11 +25,9 @@ const EXTENDED = { type: 'chartEx', uri: `${MICROSOFT}2014/relationships/chartEx
 const THEME = 'application/vnd.openxmlformats-officedocument.themeOverride+xml';
 const SHAPES = 'application/vnd.openxmlformats-officedocument.drawingml.chartshapes+xml';
 
-const EXTENDED_TYPES: ReadonlySet<PlotType> = new Set<ExtendedPlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map']);
-
 // Whether the chart is one of the kinds of Office 2016, which are written in a format of their own (cx:chartSpace), and
 // referred to in an mc:AlternateContent.
-export const isExtended = (chart: Chart): boolean => chart.plots.some(({ type }) => EXTENDED_TYPES.has(type));
+export const isExtended = (chart: Chart): boolean => chart.plots.some(isNewer);
 
 // The chart in a part of the package, or undefined if there is none in it.
 export function readChart(part: string, from: ReadContext): Chart | undefined {

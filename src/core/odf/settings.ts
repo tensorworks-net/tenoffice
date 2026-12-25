@@ -27,8 +27,8 @@ export function readView(file: OdfFile): ReadonlyMap<string, SettingValue> {
 }
 export const viewEntry = (file: OdfFile): XmlElement | undefined => child([...elements(itemsOf(file, VIEW), 'config:config-item-map-indexed')][0], 'config:config-item-map-entry');
 
-// Printers are those of whoever saved it. The last three are read from the document, and written by what it says then.
-const FORGOTTEN = /^(Printer(Setup|Name)|CurrentDatabase|Rsid(Root)?|RedlineProtectionKey|TabsRelativeToIndent$|GutterAtTop$)/;
+// Printers are those of whoever saved it. The last ones are read from the document, and written by what it says then.
+const FORGOTTEN = /^(Printer(Setup|Name)|CurrentDatabase|Rsid(Root)?|RedlineProtectionKey|TabsRelativeToIndent$|GutterAtTop$|ParagraphSummation$)/;
 
 // How it was looked at is not kept, but for what changes the document that one sees.
 const KEPT_VIEW: ReadonlySet<string> = new Set(['ShowRedlineChanges']);

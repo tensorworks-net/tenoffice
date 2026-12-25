@@ -70,7 +70,7 @@ export class MasterWriter {
       if (!master) continue;
       const own = used.filter((layout) => layouts[layout]?.master === id), arranged = own.filter((layout) => isArranged(layouts[layout]!, groundOf(id, master.shapes)));
       if (arranged.length || !own.length) {
-        const subtitled = arranged.find((layout) => saysSubtitle(layouts[layout]!)), page = this.#page(sheetOfMaster(presentation, id), master.name, subtitled);
+        const subtitled = [...arranged, ...master.layouts].find((layout) => layouts[layout] && saysSubtitle(layouts[layout]) && isArranged(layouts[layout], groundOf(id, master.shapes))), page = this.#page(sheetOfMaster(presentation, id), master.name, subtitled);
         for (const layout of arranged) this.#byLayout.set(layout, { page, arrangement: this.#arrangement(parseKept(layouts[layout]!.extra!)[0]!) });
       }
       for (const layout of own) {
@@ -142,7 +142,8 @@ export class MasterWriter {
   #styles(sheet: Sheet, name: string, display: string, subtitled: string | undefined): PageStyles {
     const { presentation, out, texts, common } = this.#shared, { master, layout, theme } = sheet, { defaultText, notesMaster } = presentation, called = (what: string) => ({ name: `${name}-${what}`, display: `${display}-${what}` });
     const drawings = [...(layout?.shapes ?? []), ...(master?.shapes ?? [])], look = (shape: Shape | undefined, on = sheet): LookOf => wholeLook(shape && resolveDrawing(shape, on), on);
-    const text = (shape: Shape | undefined, usual: ListStyle | undefined, on = sheet): readonly (ListStyle | undefined)[] => (shape ? stylesOf(shape, on, plainLook(resolveDrawing(shape, on), theme).text) : [usual]);
+    // In OpenDocument what the shape on a master says of its text is its own, and no slide has it.
+    const text = (shape: Shape | undefined, usual: ListStyle | undefined, on = sheet): readonly (ListStyle | undefined)[] => (shape && !(this.#options.fromOdf && usual) ? stylesOf(shape, on, plainLook(resolveDrawing(shape, on), theme).text) : [usual]);
     const add = <T extends { readonly style: unknown; readonly elements: readonly XmlElement[] }>({ style, elements }: T): T['style'] => { common.push(...elements); return style; };
     const title = holderOf(drawings, isTitle), body = mainOf(layout?.shapes ?? []) ?? mainOf(master?.shapes ?? []), on = subtitled === undefined ? undefined : sheetOfLayout(presentation, subtitled), subtitle = on && holderOf(on.layout!.shapes, ({ type }) => type === 'subtitle');
     const target = new PageWriter(this.#shared, sheet, [], { book: out.master, styles: undefined as never }).target;

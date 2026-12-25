@@ -1,10 +1,9 @@
 // The sections around an index (§17.16.5.28): with \c it stands in a section of its own, whose columns that is the number
 // of. The text before it ends its section in the paragraph with the beginning of the field, and the index ends its own in
 // an empty one behind the last entry, both within the result. So making the index anew must keep or make them.
-import type { Insertion } from '../../core/text/edit/pieces.ts';
+import { edited, type Insertion } from '../../core/text/edit/pieces.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
 import { blockStarts, isParagraph } from '../../core/text/text.ts';
-import type { Path } from '../../core/document/op.ts';
 import { sectionOf, type SectionProps } from '../model.ts';
 import type { Here } from './context.ts';
 import type { Instruction } from './instruction.ts';
@@ -26,12 +25,13 @@ export function columnsOf({ switches }: Instruction, here: Here): IndexColumns |
     return { section, ...(ending.length > 1 && { before: ending[0] }), after: { ...last, section } };
   }
   if (count === undefined || text !== document.body) return undefined;
-  const following = text.blocks.findIndex((block, i) => i >= own && isParagraph(block) && block.props.section), path: Path = following < 0 ? ['section'] : ['body', 'blocks', following, 'props', 'section'];
+  const following = text.blocks.findIndex((block, i) => i >= own && isParagraph(block) && block.props.section);
   const block = text.blocks[following], around = (isParagraph(block) && sectionOf(block.props)) || document.section;
   if ((around.columns?.count ?? 1) === count) return undefined;
   // What is behind the index goes on where that ends, and with the numbers of its pages.
   const { headers: _, footers: __, formatChange: ___, pageNumbers: { start: first, ...numbers } = {}, ...others } = around;
-  memory.changes.push({ path: [...path, 'start'], set: 'continuous' }, ...(first === undefined ? [] : [{ path: [...path, 'pageNumbers', 'start'], set: undefined }]));
+  if (following < 0) memory.changes.push({ path: ['section', 'start'], set: 'continuous' }, ...(first === undefined ? [] : [{ path: ['section', 'pageNumbers', 'start'], set: undefined }]));
+  else memory.changes.push(...edited(['body'], [{ at: starts[following + 1]! - 1, retain: 1, paragraph: { section: { ...around, start: 'continuous', ...(around.pageNumbers && { pageNumbers: numbers }) } } }]));
   const section = withColumns({ ...others, start: 'continuous', ...(Object.keys(numbers).length && { pageNumbers: numbers }) }, count);
   return { section, before: { ...paragraph.props, section: around }, after: { section } };
 }

@@ -44,7 +44,8 @@ export interface TextItem extends Source {
   readonly wordSpacing?: number; // extra after each space, for justified text
   readonly scale?: number;     // horizontal, of the glyphs, not of the spacing
   readonly features?: readonly string[]; // OpenType: 'smcp', '-liga'…
-  readonly language?: string;  // BCP 47: picks between the shapes that Chinese, Japanese and Korean give the same characters
+  readonly language?: string;  // BCP 47: how it is read aloud, and which of the shapes that Chinese, Japanese and Korean give the same characters
+  readonly means?: string;     // what is copied and read instead: '\u00ad' for a hyphen that is only there because the line ends
 }
 
 // ---- shapes ----
@@ -139,11 +140,14 @@ export interface GroupItem extends Source {
 // As CSS and PDF have them.
 export type Blend = 'multiply' | 'screen' | 'darken' | 'lighten';
 
-// What a group is to someone who has it read aloud. PDF makes its structure tree of these.
+// What a group is to someone who has it read aloud. PDF makes its structure tree of these, and bookmarks of the headings.
 export interface Tag {
-  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
+  readonly role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'LI' | 'LBody' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Formula' | 'Sect' | 'Note'
     | 'Artifact';              // page headers, backgrounds, lines: passed over
   readonly alt?: string;
+  readonly columns?: number;   // that a TH or TD spans, if more than one
+  readonly rows?: number;
+  readonly scope?: 'Column' | 'Row' | 'Both'; // what a TH is the head of; absent: its column
   readonly id?: string;        // a group with the same one on another page goes on with the same element
 }
 

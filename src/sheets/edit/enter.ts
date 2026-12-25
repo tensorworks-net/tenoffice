@@ -16,7 +16,7 @@ import { intersection, rangeName, sameName } from '../refs.ts';
 import { formatFor, readFormula, toLocal } from './formulas.ts';
 import { setLink } from './links.ts';
 import {
-  cellRange, cellWith, contentOf, cutsArray, nothing, placesIn, putCells, selected, type CellChange, type EditContext,
+  cellRange, cellWith, contentOf, cutsWhole, nothing, placesIn, putCells, selected, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followEntry, followTables, tablesOf, withTables } from './table-cells.ts';
@@ -34,7 +34,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   const { index, sheet, ranges, active: chosen } = selected(workbook, selection), active = cellAround(sheet, chosen);
   const { locale, calculation, all = false, array = false, tables = true } = options;
   const target = array ? ranges.slice(0, 1) : all ? ranges : [cellRange(active)];
-  if (cutsArray(sheet, target)) return nothing(selection);
+  if (cutsWhole(sheet, target)) return nothing(selection);
   // A number has more digits than can be seen, and rich text its formatting: left as they were, they stay.
   const old = sheet.grid.cell(active.row, active.column);
   const isKept = old?.formula === undefined && (typeof old?.value === 'number' || isRichText(old?.value));
@@ -84,7 +84,7 @@ const linkFor = (text: string): { readonly url: string } =>
 // A value as it is, with a number format for cells that have none: today's date, the choice from a list, a box that is ticked.
 export function enterValue(workbook: Workbook, selection: SheetSelection, value: CellValue, number?: string): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), { row, column } = cellAround(sheet, active);
-  if (cutsArray(sheet, [cellRange({ row, column })])) return nothing(selection);
+  if (cutsWhole(sheet, [cellRange({ row, column })])) return nothing(selection);
   const plain = isRichText(value) && isPlain(value) ? plainText(value) : value;
   const format = formatFrom(workbook, formatOf(sheet, row, column), { ...(!isRichText(plain) && { value: plain }) }, number);
   return withTables(

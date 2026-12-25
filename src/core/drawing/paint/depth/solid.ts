@@ -4,7 +4,7 @@
 import type { Rgba } from '../../../color.ts';
 import { pathBounds } from '../../../paint/bounds.ts';
 import { solid, type GradientPaint, type Item, type Matrix, type Paint, type PathData } from '../../../paint/scene.ts';
-import { distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
+import { areaOf, distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
 import { dot, type Vector, type View } from './camera.ts';
 import { colorIn, unit, veil, type Lit } from './light.ts';
 import type { Bevel } from './scene.ts';
@@ -20,17 +20,8 @@ function rimsOf(outline: PathData): Rim[] {
   return lines.map(({ line, box }) => {
     const [x, y] = line.points[0]!;
     const around = lines.filter((other) => other.line !== line && other.box.x <= box.x && other.box.y <= box.y && other.box.width >= box.width && other.box.height >= box.height).map((other) => other.line);
-    return { line, side: (areaOf(line) >= 0) === (around.length > 0 && isInside(around, [x, y], 'evenodd')) ? -1 : 1 }; // a hole has the body around it
+    return { line, side: (areaOf(line.points) >= 0) === (around.length > 0 && isInside(around, [x, y], 'evenodd')) ? -1 : 1 }; // a hole has the body around it
   });
-}
-
-function areaOf({ points }: Polyline): number {
-  let area = 0, [px, py] = points.at(-1)!;
-  for (const [x, y] of points) {
-    area += px * y - x * py;
-    [px, py] = [x, y];
-  }
-  return area / 2;
 }
 
 // The way out of the body across the line from one point to the next.
@@ -121,7 +112,7 @@ export function bevelItems(
   const rims = rimsOf(outline), length = rims.reduce((sum, { line: { points } }) => sum + points.reduce((all, point, i) => all + distance(points.at(i - 1)!, point), 0), 0);
   if (!length || rims.reduce((sum, rim) => sum + rim.line.points.length, 0) > MANY) return [];
   // No wider than half of what there is: of a disc or a square that is its radius, of a stroke of a letter half its width.
-  const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line)) * (areaOf(rim.line) >= 0 === rim.side > 0 ? 1 : -1), 0));
+  const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line.points)) * (areaOf(rim.line.points) >= 0 === rim.side > 0 ? 1 : -1), 0));
   const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = PROFILES[preset] ?? PROFILES['circle']!;
   const leans = Array.from({ length: STEPS + 1 }, (_, i) => Math.atan((Math.tan((leanAt(profile, (i * wide) / STEPS / all) * Math.PI) / 180) * height) / width));
   const items = rims.flatMap(({ line: { points }, side }) => {

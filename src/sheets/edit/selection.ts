@@ -89,8 +89,8 @@ export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly 
     const { top, left, bottom, right } = (isHuge ? usedPart(sheet, range) : range) ?? cellRange({ row: range.top, column: range.left });
     for (let row = top; row <= bottom; row++) {
       for (let column = left; column <= right; column++) {
-        const merge = mergeAt(sheet, row, column), key = `${row}:${column}`;
-        if ((merge && (merge.top !== row || merge.left !== column)) || seen.has(key)) continue;
+        const key = `${row}:${column}`;
+        if (isCovered(sheet, row, column) || seen.has(key)) continue;
         seen.add(key);
         result.push([row, column]);
       }
@@ -99,6 +99,12 @@ export function placesIn(sheet: Sheet, ranges: readonly CellRange[]): (readonly 
   return result;
 }
 export const MOST = 1_000_000;             // cells of a selection that are filled one by one
+
+// Under a merged cell, but not the one that is shown for all of it.
+export function isCovered(sheet: Pick<Sheet, 'merges'>, row: number, column: number): boolean {
+  const merge = mergeAt(sheet, row, column);
+  return merge !== undefined && (merge.top !== row || merge.left !== column);
+}
 
 // ---- changing cells ----
 
@@ -135,9 +141,10 @@ export function contentOf(cell: Cell | undefined): Omit<Cell, 'format'> {
   return content;
 }
 
-// What the array formulas and data tables of a sheet fill. Those that spill are not among them.
-export function arraysIn({ grid }: Pick<Sheet, 'grid'>): CellRange[] {
-  const found: CellRange[] = [];
+// What is only changed as a whole: pivot tables, and what array formulas and data tables fill. Those that spill are not
+// among them.
+export function wholesIn({ grid, pivots = [] }: Pick<Sheet, 'grid' | 'pivots'>): CellRange[] {
+  const found = pivots.flatMap(({ range }) => parseRange(range) ?? []);
   grid.eachFormula((_row, _column, { array, table, dynamic }) => {
     const text = dynamic ? undefined : array ?? table?.range, area = text === undefined ? undefined : parseRange(text);
     if (area) found.push(area);
@@ -145,6 +152,6 @@ export function arraysIn({ grid }: Pick<Sheet, 'grid'>): CellRange[] {
   return found;
 }
 
-// They are changed as a whole. Whether these ranges have only a part of one.
-export const cutsArray = (sheet: Pick<Sheet, 'grid'>, ranges: readonly CellRange[]): boolean =>
-  arraysIn(sheet).some((area) => !ranges.some((range) => contains(range, area)) && ranges.some((range) => intersection(range, area)));
+// Whether these ranges have only a part of one.
+export const cutsWhole = (sheet: Pick<Sheet, 'grid' | 'pivots'>, ranges: readonly CellRange[]): boolean =>
+  wholesIn(sheet).some((area) => !ranges.some((range) => contains(range, area)) && ranges.some((range) => intersection(range, area)));

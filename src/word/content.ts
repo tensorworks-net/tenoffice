@@ -156,7 +156,7 @@ const unfinished = (instruction: string, result: string): Inline[] => [object({ 
 // Blocks that Word offers to update, by the name of the gallery it has them in.
 const around = (control: Partial<ControlStart>, blocks: readonly Block[]): Block[] =>
   [{ type: 'controlStart', block: true, kind: 'gallery', ...control } as ControlStart as Block, ...blocks, { type: 'controlEnd', block: true } as ControlEnd as Block];
-const inGallery = (name: string, blocks: readonly Block[]): Block[] => around({ extra: `<w:docPartObj><w:docPartGallery w:val="${name}"/><w:docPartUnique/></w:docPartObj>` }, blocks);
+export const inGallery = (name: string, blocks: readonly Block[]): Block[] => around({ extra: `<w:docPartObj><w:docPartGallery w:val="${name}"/><w:docPartUnique/></w:docPartObj>` }, blocks);
 
 // ---- sources ----
 

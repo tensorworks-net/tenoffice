@@ -35,7 +35,7 @@ export interface GlyphRun {
 }
 
 // A font file (font-file.ts), as far as PDF needs it. The same object each time, for it stands for the font in the file.
-export type FontFace = Pick<FontFile, 'kind' | 'names' | 'measures' | 'advance' | 'outline' | 'subset' | 'table'>;
+export type FontFace = Pick<FontFile, 'kind' | 'names' | 'measures' | 'glyphCount' | 'advance' | 'outline' | 'subset' | 'table'>;
 
 export interface TextOptions {
   readonly rtl?: boolean;

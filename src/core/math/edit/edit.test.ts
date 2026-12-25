@@ -27,6 +27,7 @@ describe('typing', () => {
     expect(typed('1/(x^2+1) ').equation.lines[0]).toEqual([{ type: 'fraction', numerator: [run('1')], denominator: [{ type: 'script', base: [run('x')], sup: [run('2')] }, run('+1')] }]);
   });
   test('names become letters', () => expect(typed('\\alpha +\\beta ').equation.lines[0]).toEqual([run('α+β')]));
+  test('a space that has brackets built is used up', () => expect(typed('+(y+1) ').equation.lines[0]!.map(({ type }) => type)).toEqual(['run', 'delimiter']));
   test('spaces between letters stay', () => expect(typed('a b=').equation.lines[0]).toEqual([run('a b=')]));
   test('after a function or a sum one goes on in what it is of', () => {
     expect(typed('sin x').equation.lines[0]).toEqual([{ type: 'function', name: [run('sin', { style: 'plain' })], base: [run('x')] }]);

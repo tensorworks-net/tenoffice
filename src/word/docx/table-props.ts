@@ -7,9 +7,9 @@ import {
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { FRAME_ALIGN_X, FRAME_ALIGN_Y, FRAME_ANCHORS_X, FRAME_ANCHORS_Y, HEIGHT_RULES, readConditional, readFramePosition, writeConditional } from './paragraph.ts';
-import { TEXT_DIRECTIONS } from './section.ts';
+import { TEXT_DIRECTIONS, VERTICAL_ALIGNMENTS } from './section.ts';
 import {
-  integer, measure, readBorder, readChange, readRevision, readShading, readWidth, revisionAttributes, writeBorder, writeShading, writeWidth,
+  formatChange, integer, measure, readBorder, readRevision, readShading, readWidth, revisionAttributes, toMeasure, writeBorder, writeShading, writeWidth,
 } from './values.ts';
 
 // ---- what tables and cells share ----
@@ -89,15 +89,14 @@ const floating: Codec<TableProps> = {
   write({ floating }, name) {
     if (!floating) return undefined;
     const { x, y, margin } = floating;
-    const twips = (length: number | undefined): number | undefined => (length === undefined ? undefined : fromTwips(length));
     return xml(name, {
-      ...Object.fromEntries(FROM_TEXT.map(([side, attribute]) => [attribute, twips(margin?.[side])])),
+      ...Object.fromEntries(FROM_TEXT.map(([side, attribute]) => [attribute, toMeasure(margin?.[side])])),
       'w:vertAnchor': y && (FRAME_ANCHORS_Y.write(y.relativeTo) ?? 'margin'),
       'w:horzAnchor': x && (FRAME_ANCHORS_X.write(x.relativeTo) ?? 'text'),
       'w:tblpXSpec': FRAME_ALIGN_X.write(x?.align),
-      'w:tblpX': twips(x?.offset),
+      'w:tblpX': toMeasure(x?.offset),
       'w:tblpYSpec': FRAME_ALIGN_Y.write(y?.align),
-      'w:tblpY': twips(y?.offset),
+      'w:tblpY': toMeasure(y?.offset),
     });
   },
 };
@@ -128,8 +127,7 @@ const TABLE: Codecs<TableProps> = {
   'w:tblCaption': text('title'),
   'w:tblDescription': text('description'),
   '*': null,
-  'w:tblPrChange': property('formatChange', (element, context) => readChange(element, readTableProps, context), (change, name, context) =>
-    xml(name, revisionAttributes(change, context), writeTableProps(change.before, context) ?? xml('w:tblPr'))),
+  'w:tblPrChange': formatChange((element, context) => readTableProps(element, context), (before, context) => writeTableProps(before, context), 'w:tblPr'),
 };
 
 export const readTableProps = (element: XmlElement | undefined, context: ReadContext): TableProps => readProps(element, TABLE, context);
@@ -159,8 +157,7 @@ const ROW: Codecs<RowProps> = {
   '*': null,
   'w:ins': revision('inserted'),
   'w:del': revision('deleted'),
-  'w:trPrChange': property('formatChange', (element, context) => readChange(element, readRowProps, context), (change, name, context) =>
-    xml(name, revisionAttributes(change, context), writeRowProps(change.before, context) ?? xml('w:trPr'))),
+  'w:trPrChange': formatChange((element, context) => readRowProps(element, context), (before, context) => writeRowProps(before, context), 'w:trPr'),
 };
 
 export const readRowProps = (element: XmlElement | undefined, context: ReadContext): RowProps => readProps(element, ROW, context);
@@ -180,15 +177,14 @@ const CELL: Codecs<CellProps> = {
   'w:tcMar': property('margins', readMargins, writeMargins),
   'w:textDirection': word('direction', TEXT_DIRECTIONS),
   'w:tcFitText': flag('fitText'),
-  'w:vAlign': word('verticalAlign', words({ top: 'top', center: 'center', both: 'justify', bottom: 'bottom' })),
+  'w:vAlign': word('verticalAlign', VERTICAL_ALIGNMENTS),
   'w:hideMark': flag('hideMark'),
   'w:headers': null,
   '*': null,
   'w:cellIns': revision('inserted'),
   'w:cellDel': revision('deleted'),
   'w:cellMerge': null,
-  'w:tcPrChange': property('formatChange', (element, context) => readChange(element, readCellProps, context), (change, name, context) =>
-    xml(name, revisionAttributes(change, context), writeCellProps(change.before, context) ?? xml('w:tcPr'))),
+  'w:tcPrChange': formatChange((element, context) => readCellProps(element, context), (before, context) => writeCellProps(before, context), 'w:tcPr'),
 };
 
 export const readCellProps = (element: XmlElement | undefined, context: ReadContext): CellProps => readProps(element, CELL, context);

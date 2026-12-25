@@ -1,13 +1,12 @@
 // The kinds of charts that Office 2016 added, as plots between axes: each is brought into bars and lines that start and
 // end somewhere, with the numbers that Excel computes for them. (Treemaps and sunbursts are in hierarchy.ts.)
-import type { Axis, Chart, ChartData, DataValue, ExtendedPlotType, Plot, PlotType, Series } from '../model.ts';
+import type { Axis, Chart, ChartData, DataValue, Plot, PlotType, Series } from '../model.ts';
 import { rangeOf } from '../scale.ts';
 import type { Categories, PlotView, PointView, SeriesView } from './data.ts';
 import { numberText } from './number.ts';
 import { asNumber, binName, binsOf, boxOf, isNumber, numbersOf, type Box } from './statistics.ts';
 
-const NEWER: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] satisfies ExtendedPlotType[]);
-export const isNewer = ({ type }: Pick<Plot, 'type'>): boolean => NEWER.has(type);
+export { isNewer } from './elements.ts';
 
 interface Shown {
   readonly series: Series;

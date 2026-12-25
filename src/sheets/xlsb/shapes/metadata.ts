@@ -70,8 +70,9 @@ export const METADATA_SHAPES: readonly Shape[] = [
   many(378, 379, 'x:k', [u32('n'), word('u32', 'p', KPIS), u32('np')], { inside: 'x:mdx' }),
   many(339, 340, 'x:futureMetadata', [count('x:bk'), text('name')]),
   many(52, 53, 'x:bk', [], { inside: 'x:futureMetadata' }),
-  many(4096, 4097, 'xda:dynamicArrayProperties', [skip(4), flags(2, 'fDynamic', 'fCollapsed')], { uri: DYNAMIC_ARRAYS }),
-  many(5002, 5003, 'xlrd:rvb', [skip(4), u32('i')], { uri: RICH_VALUES }),
+  // What they say is in the record that ends them. MS-XLSB has the index of a rich value in the first one, but Excel does not
+  one(4097, 'xda:dynamicArrayProperties', [flags(2, 'fDynamic')], { front: 4096, uri: DYNAMIC_ARRAYS, version: 0x20002 }),
+  one(5003, 'xlrd:rvb', [skip(4), u32('i')], { front: 5002, uri: RICH_VALUES, version: 0x20001 }),
   many(337, 338, 'x:cellMetadata', [count('x:bk'), KIND], {
     as: (_, reader) => (reader.skip(4).u32() ? 'x:cellMetadata' : 'x:valueMetadata'),
   }),

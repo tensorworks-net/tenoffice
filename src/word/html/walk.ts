@@ -269,8 +269,8 @@ export class PageWalker {
     const from = flow.blocks.length, props = this.#inside(styled, state), { pageBreakBefore: _, style: _1, ...plain } = props, numbers = element.attributes;
     // Its text is as far in as the page says, with room for the number before it.
     const side = props.rtl ? 'right' : 'left', [margin, padding] = [`margin-${side}`, `padding-${side}`].map((name) => cssLength(own[name], { em: styled.size, whole: state.width })), outer = state.list ? this.lists.indentOf(state.list) : 0;
-    const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered);
-    const placed = margin === undefined && padding === undefined ? look : { ...look, paragraph: { indentStart: Math.round((outer + Math.max(HANG, (margin ?? 0) + (padding ?? 0))) * 20) / 20, indentFirst: -HANG } };
+    const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered), said = (margin ?? 0) + (padding ?? 0), step = said < HANG / 2 ? HANG : said;
+    const placed = margin === undefined && padding === undefined ? look : { ...look, paragraph: { indentStart: Math.round((outer + step) * 20) / 20, indentFirst: -Math.min(HANG, step) } };
     let list = this.lists.open(element, placed, isOrdered, state.list, state.around.item?.lists === true);
     if (state.around.item) state.around.item.lists = true;
     const character = this.#character({ ...styled, own: withoutBox(own) }, state.character);

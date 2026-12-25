@@ -140,6 +140,7 @@ function* decode(layout: Layout, directory: Directory, littleEndian: boolean): S
       paint(row, wide, raster.data, ((y + line) * width + x) * 4);
       if (line % 16 === 15) yield;
     }
+    yield;                                 // many have only a few lines
   }
   return raster;
 }

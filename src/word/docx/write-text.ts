@@ -345,7 +345,7 @@ function writeCharacters(text: string, props: CharacterProps, code?: true): XmlN
     switch (part) {
       case '': return [];
       case '\t': return [xml('w:tab')];
-      case '\n': case '\v': return [xml('w:br')];
+      case '\n': case '\v': return [xml(code ? 'w:cr' : 'w:br')]; // as Word has them in ADDRESSBLOCK
       case '\f': return [xml('w:br', { 'w:type': 'page' })];
       case '\x0e': return [xml('w:br', { 'w:type': 'column' })];
       case '\u00ad': return [xml('w:softHyphen')];

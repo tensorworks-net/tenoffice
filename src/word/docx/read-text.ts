@@ -6,7 +6,7 @@ import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts
 import { attribute, child, elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, PositionedTab, Ruby, WordEmbed } from '../model.ts';
 import { chooseContent, innermost } from './alternates.ts';
-import { childProps, revisionKind } from './character.ts';
+import { childProps, REVISION_KINDS } from './character.ts';
 import { entry, isOn, single, STANDARD } from './codec.ts';
 import { keepRaw, type ReadContext } from './context.ts';
 import { isControl, readControl } from './controls.ts';
@@ -311,10 +311,7 @@ const BLOCKS: Handlers = {
   'm:oMathPara': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMathPara']!(reader, element, NONE)); },
   'm:oMath': (reader, element) => { paragraphOf(reader, () => INLINES['m:oMath']!(reader, element, NONE)); },
   'w:r': (reader, element) => { paragraphOf(reader, () => reader.run(element)); },
-  'w:ins': tracked((reader, element) => reader.blocks(element)),
-  'w:del': tracked((reader, element) => reader.blocks(element)),
-  'w:moveFrom': tracked((reader, element) => reader.blocks(element)),
-  'w:moveTo': tracked((reader, element) => reader.blocks(element)),
+  ...tracked((reader, element) => reader.blocks(element)),
 };
 
 function paragraphOf(reader: TextReader, read: () => void): void {
@@ -344,10 +341,7 @@ const INLINES: Handlers = {
   'w:sdt': inlineControl,
   'w:customXml': inlineControl,
   'w:smartTag': inlineControl,
-  'w:ins': tracked((reader, element) => reader.inlines(element)),
-  'w:del': tracked((reader, element) => reader.inlines(element)),
-  'w:moveFrom': tracked((reader, element) => reader.inlines(element)),
-  'w:moveTo': tracked((reader, element) => reader.inlines(element)),
+  ...tracked((reader, element) => reader.inlines(element)),
   // Direction set by hand, for which there are characters.
   'w:dir': (reader, element, props) => directed(reader, element, props, '\u202a', '\u202b'),
   'w:bdo': (reader, element, props) => directed(reader, element, props, '\u202d', '\u202e'),
@@ -364,8 +358,8 @@ const INLINES: Handlers = {
   'w:subDoc': (reader, element, props) => reader.raw(element, props),
 };
 
-function tracked(read: (reader: TextReader, element: XmlElement) => void): Handler {
-  return (reader, element) => reader.inside({ [revisionKind(element.name)!]: readRevision(element) }, () => read(reader, element));
+function tracked(read: (reader: TextReader, element: XmlElement) => void): Handlers {
+  return Object.fromEntries(REVISION_KINDS.map(([name, kind]): [string, Handler] => [name, (reader, element) => reader.inside({ [kind]: readRevision(element) }, () => read(reader, element))]));
 }
 
 function inlineControl(reader: TextReader, element: XmlElement): void {
@@ -511,8 +505,7 @@ const IGNORED: ReadonlySet<string> = new Set([
   'w:proofErr', 'w:lastRenderedPageBreak', 'w:annotationRef',
 ]);
 
-// ---- mc:AlternateContent ----
-
+// ---- the main part ----
 
 // Word takes a main part whatever it begins with: a choice between versions, a paragraph, elements it does not know. All
 // texts in it follow one another, and the last section counts.

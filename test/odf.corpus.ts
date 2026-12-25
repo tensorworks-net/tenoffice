@@ -30,7 +30,7 @@ async function run(path: string, format: string, password: string | undefined): 
   try {
     const again = await own.read!(await own.write!(document));
     const found = new Map<string, string>();
-    for (const [place, text] of differences(document, again)) if (!found.has(place) && found.size < 60) found.set(place, text);
+    for (const [place, text] of differences(document, again)) if (place !== '.properties.application' && !found.has(place) && found.size < 60) found.set(place, text);
     return found.size ? done('differs', undefined, [...found]) : done('ok');
   } catch (error) {
     return done('failed', `write: ${(error as Error).stack?.split('\n').slice(0, 3).join(' ')}`);

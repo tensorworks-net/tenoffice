@@ -56,7 +56,7 @@ const TABLE: Readonly<Record<string, string>> = {
   'Times New Roman': TINOS, 'Courier New': COUSINE,
   Georgia: GEORGIA, 'Segoe UI': 'Selawik, Open Sans, Noto Sans', 'Segoe UI Light': 'Selawik Light, Selawik',
   'Segoe UI Semilight': 'Selawik Semilight, Selawik Light, Selawik', 'Segoe UI Semibold': 'Selawik Semibold, Selawik',
-  'Segoe UI Black': 'Selawik',
+  'Segoe UI Black': 'Open Sans Extrabold, Selawik',
   'Segoe UI Historic': 'Selawik', 'Segoe UI Emoji': 'Apple Color Emoji, Noto Color Emoji',
   'Segoe UI Symbol': 'Noto Sans Symbols2, Noto Sans Symbols 2, Noto Sans Symbols, Apple Symbols',
   'Apple Color Emoji': 'Segoe UI Emoji, Noto Color Emoji', 'Segoe Print': HAND, 'Segoe Script': 'Z003',
@@ -73,7 +73,7 @@ const TABLE: Readonly<Record<string, string>> = {
   'Book Antiqua': 'P052, Palatino Linotype, Palatino', 'Palatino Linotype': 'P052, Palatino, Book Antiqua',
   'Bookman Old Style': 'URW Bookman', 'Century Schoolbook': 'C059', Century: 'C059, Century Schoolbook',
   'Monotype Corsiva': 'Z003, Apple Chancery', 'Agency FB': 'Agdasima', 'Baskerville Old Face': 'Bacasime Antique, Baskerville',
-  'Berlin Sans FB': 'Belanosima', 'Cooper Black': 'Caprasimo', 'Lucida Sans Unicode': 'Lunasima, Lucida Grande',
+  'Berlin Sans FB': 'Belanosima', 'Cooper Black': 'Caprasimo', Elephant: 'Abril Fatface, Source Serif 4 Black', Castellar: 'Cinzel, Trajan Pro, Times New Roman, Liberation Serif', 'Lucida Sans Unicode': 'Lunasima, Lucida Grande',
   'Lucida Sans': 'Lunasima, Lucida Grande', 'Lucida Handwriting': 'Lumanosimo', 'Lucida Calligraphy': 'Lugrasimo',
   'Lucida Bright': GEORGIA, 'Franklin Gothic Book': FRANKLIN, 'Franklin Gothic Medium': `Libre Franklin Medium, ${FRANKLIN}`,
   'Franklin Gothic Demi': `Libre Franklin SemiBold, ${FRANKLIN}`, 'Franklin Gothic Medium Cond': NARROW,
@@ -130,6 +130,11 @@ const OF_KIND: Readonly<Record<FontKind, readonly string[]>> = {
 const OF_SCRIPT: Readonly<Record<EastAsianScript, Readonly<Record<'sans' | 'serif', readonly [name: string, others: string]>>>> = {
   Jpan: { sans: ['MS Gothic', GOTHIC], serif: ['MS Mincho', MINCHO] }, Hang: { sans: ['Dotum', GODIK], serif: ['Batang', MYEONGJO] },
   Hans: { sans: ['SimHei', HEI], serif: ['SimSun', SONG] }, Hant: { sans: ['Microsoft JhengHei', JHENG], serif: ['PMingLiU', MING] },
+};
+// The heaviest of a kind, for names that say so.
+const HEAVY_NAMES = /black|heavy|(ultra|extra) ?bold/i;
+const OF_HEAVY: Partial<Record<FontKind, readonly string[]>> = {
+  sans: ['Lato Black', 'Arial Black', 'Roboto Black', 'Open Sans Extrabold'], serif: ['Source Serif 4 Black', 'Abril Fatface', 'Noto Serif Black'],
 };
 const EAST_ASIAN_SANS = /gothic|ゴシック|고딕|굴림|돋움|黑|圆|圓|苹方|蘋方|hei\b|yuan\b/i;
 
@@ -208,7 +213,8 @@ export function candidates(family: string, options: SubstituteOptions = {}): str
   const listed = BY_NAME.get(canonicalName(family)) ?? BY_NAME.get(plain(family));
   const kind = said ?? kindByName(listed?.join() ?? family);
   return [...new Set([...alike(family, options), ...alternatives.flatMap((name) => alike(name, options)),
-    ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []), ...OF_KIND[kind]])];
+    ...(usual ? alike(usual, options) : []), ...(others?.split(', ') ?? []),
+    ...((HEAVY_NAMES.test(family) && OF_HEAVY[kind]) || []), ...OF_KIND[kind]])];
 }
 
 interface Choice {

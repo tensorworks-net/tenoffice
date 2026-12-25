@@ -9,7 +9,7 @@ import {
 } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 import { readSection, writeSection } from './section.ts';
-import { integer, measure, readBorder, readChange, readShading, revisionAttributes, writeBorder, writeShading } from './values.ts';
+import { formatChange, integer, measure, readBorder, readShading, toMeasure, writeBorder, writeShading } from './values.ts';
 
 // Word means the side a paragraph starts from when it says "left", so in right-to-left paragraphs that is the right.
 const ALIGNMENTS = words<Alignment>({
@@ -96,13 +96,12 @@ const indents: Codec<ParagraphProps> = {
   },
   write(props, name) {
     const chars = (number: number | undefined): number | undefined => (number === undefined ? undefined : Math.round(number * 100));
-    const points = (number: number | undefined): number | undefined => (number === undefined ? undefined : fromTwips(number));
     const { indentFirst: first, indentFirstChars: firstChars } = props;
     const element = xml(name, {
       'w:leftChars': chars(props.indentStartChars),
-      'w:left': points(props.indentStart),
+      'w:left': toMeasure(props.indentStart),
       'w:rightChars': chars(props.indentEndChars),
-      'w:right': points(props.indentEnd),
+      'w:right': toMeasure(props.indentEnd),
       ...(firstChars !== undefined && (firstChars < 0 ? { 'w:hangingChars': chars(-firstChars) } : { 'w:firstLineChars': chars(firstChars) })),
       ...(first !== undefined && (first < 0 ? { 'w:hanging': fromTwips(-first) } : { 'w:firstLine': fromTwips(first) })),
     });
@@ -116,10 +115,13 @@ export const LEADERS = words<NonNullable<TabStop['leader']>>({ none: 'none', dot
 const TAB_ALIGNMENTS = words<NonNullable<TabStop['align']>>({
   left: 'start', start: 'start', num: 'start', center: 'center', right: 'end', end: 'end', decimal: 'decimal', bar: 'bar', clear: 'clear',
 });
-const tabs = property<ParagraphProps, 'tabs'>('tabs', (element) => [...elements(element, 'w:tab')].flatMap(({ attributes: a }): TabStop[] => {
-  const at = measure(a['w:pos']), align = TAB_ALIGNMENTS.read(a['w:val']) ?? 'start', leader = LEADERS.read(a['w:leader']);
-  return at === undefined ? [] : [{ at, ...(align !== 'start' && { align }), ...(leader && leader !== 'none' && { leader }) }];
-}).sort((a, b) => a.at - b.at), (stops, name) => (stops.length
+const tabs = property<ParagraphProps, 'tabs'>('tabs', (element) => {
+  const stops = [...elements(element, 'w:tab')].flatMap(({ attributes: a }): TabStop[] => {
+    const at = measure(a['w:pos']), align = TAB_ALIGNMENTS.read(a['w:val']) ?? 'start', leader = LEADERS.read(a['w:leader']);
+    return at === undefined ? [] : [{ at, ...(align !== 'start' && { align }), ...(leader && leader !== 'none' && { leader }) }];
+  });
+  return stops.length ? stops.sort((a, b) => a.at - b.at) : undefined;
+}, (stops, name) => (stops.length
   ? xml(name, null, stops.map(({ at, align, leader }) => xml('w:tab', { 'w:val': TAB_ALIGNMENTS.write(align ?? 'start'), 'w:leader': LEADERS.write(leader), 'w:pos': fromTwips(at) })))
   : undefined));
 
@@ -179,20 +181,19 @@ const frame = property<ParagraphProps, 'frame'>('frame', ({ attributes: a }): Fr
   };
 }, (props, name) => {
   const { dropCap, lines, width, height, x, y, marginX, marginY, wrap, locked } = props as FrameProps;
-  const points = (number: number | undefined): number | undefined => (number === undefined ? undefined : fromTwips(number));
   return xml(name, {
     'w:dropCap': dropCap,
     'w:lines': lines,
-    'w:w': points(width),
-    'w:h': points(height?.points),
-    'w:vSpace': points(marginY),
-    'w:hSpace': points(marginX),
+    'w:w': toMeasure(width),
+    'w:h': toMeasure(height?.points),
+    'w:vSpace': toMeasure(marginY),
+    'w:hSpace': toMeasure(marginX),
     'w:wrap': WRAPS.write(wrap),
     'w:hAnchor': x && (FRAME_ANCHORS_X.write(x.relativeTo) ?? 'page'),
     'w:vAnchor': y && (FRAME_ANCHORS_Y.write(y.relativeTo) ?? 'page'),
-    'w:x': points(x?.offset),
+    'w:x': toMeasure(x?.offset),
     'w:xAlign': FRAME_ALIGN_X.write(x?.align),
-    'w:y': points(y?.offset),
+    'w:y': toMeasure(y?.offset),
     'w:yAlign': FRAME_ALIGN_Y.write(y?.align),
     'w:hRule': height && HEIGHT_RULES.write(height.rule),
     'w:anchorLock': locked,
@@ -238,8 +239,7 @@ const PARAGRAPH: Codecs<ParagraphProps> = {
   'w:rPr': ignored as Codec<ParagraphProps>, // the mark's: below
   'w:sectPr': property('section', readSection, (section, name, context) => writeSection(section as Parameters<typeof writeSection>[0], name, context)),
   '*': null,
-  'w:pPrChange': property('formatChange', (element, context) => readChange(element, readParagraphProps, context), (change, name, context) =>
-    xml(name, revisionAttributes(change, context), writeParagraphProps(change.before, undefined, context) ?? xml('w:pPr'))),
+  'w:pPrChange': formatChange((element, context) => readParagraphProps(element, context), (before, context) => writeParagraphProps(before, undefined, context), 'w:pPr'),
 };
 
 const CONDITIONS = [

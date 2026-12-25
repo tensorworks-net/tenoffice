@@ -6,7 +6,11 @@ import { openFile, saveFile, type OpenOptions } from '../core/document/files.ts'
 import type { Workbook } from './model.ts';
 
 export * from './model.ts';
-export { createSheet, createWorkbook, NORMAL_STYLE, sheetName, type NewWorkbook } from './create.ts';
+export { BUILT_IN_STYLES, solidFill } from './built-in.ts';
+export { dateNumber, type CellContent, type NewCell, type NewColumn, type NewRow, type NewTable, type NewTableColumn, type RowContent } from './content.ts';
+export {
+  createSheet, createWorkbook, listOf, NORMAL_STYLE, sheetName, type NewChart, type NewCondition, type NewPage, type NewSheet, type NewValidation, type NewWorkbook,
+} from './create.ts';
 export { formatAt, formatOf, formatOver, internFormat, mergeFormat, NORMAL, resolveFormat, styleFormat } from './format.ts';
 export { EMPTY_GRID, Grid, GridBuilder, gridOf, MAX_COLUMNS, MAX_ROWS, type CellRange, type GridData, type GridEdit } from './grid.ts';
 export * from './number/index.ts';

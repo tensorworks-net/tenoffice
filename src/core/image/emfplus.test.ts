@@ -165,6 +165,11 @@ test('text in a box is wrapped and aligned', () => {
   expect(found[0]!.font).toMatchObject({ family: 'Arial', bold: true });
   const centered = object(7, 5, u32(0, 0, 1, 0, 0, 0), f32(0), u32(0), f32(0, 0, 1), u32(0, 0, 0));
   expect((items(font, centered, string('ab', 5, 0, 0, 50, 50)) as TextItem[])[0]!.x).toBeCloseTo(20, 0);
+  // Read from right to left it starts on the right, and the period at its end is on the left.
+  const fromRight = object(7, 5, u32(1, 0, 0, 0, 0, 0), f32(0), u32(0), f32(0, 0, 1), u32(0, 0, 0));
+  const read = items(font, fromRight, string('ab.', 5, 0, 0, 50, 50)) as TextItem[];
+  expect(read.toSorted((a, b) => a.x - b.x).map(({ text }) => text)).toEqual(['.', 'ab']);
+  expect(Math.max(...read.map(({ x, width }) => x + width!))).toBeCloseTo(50, 0);
 });
 
 test('characters with a place each are lines again', () => {

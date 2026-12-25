@@ -12,14 +12,16 @@ export interface Shape {
   readonly fields: readonly Field[];
   readonly inside?: string;                // the parent, or the root, in which the record is this element
   readonly group?: string;                 // an element around all of them, which has no record
+  readonly front?: number;                 // an empty record that stands in front of it
   readonly uri?: string;                   // of the extension it is in
+  readonly version?: number;               // of the Excel that first had this extension
   readonly extra?: string;                 // the attribute it is written for, in front of the element's usual record
   readonly as?: (parent: Frame, reader: Reader) => string; // which of several elements it is
   readonly when?: (element: Source) => boolean; // whether it is written
   readonly only?: 'reading' | 'writing';   // for the other way there is another shape
   readonly isMore?: true;                  // no element: it says more of the one that it is in, whose name it has
 }
-type Options = Partial<Pick<Shape, 'inside' | 'group' | 'uri' | 'extra' | 'as' | 'when' | 'only'>>;
+type Options = Partial<Pick<Shape, 'inside' | 'group' | 'front' | 'uri' | 'version' | 'extra' | 'as' | 'when' | 'only'>>;
 
 export const one = (record: number, name: string, fields: readonly Field[] = [], options: Options = {}): Shape => ({
   record, name, fields, ...options,
@@ -136,8 +138,9 @@ export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shape
       else if (name === 'x:extLst') for (const extension of elements(element, 'x:ext')) writeExtension(extension, parent);
       return;
     }
-    for (const { record, end, fields, extra, when } of found) {
+    for (const { record, end, front, fields, extra, when } of found) {
       if ((extra !== undefined && attributes[extra] === undefined) || when?.(source) === false) continue;
+      if (front !== undefined) records.record(front);
       records.record(record, (out) => { for (const field of fields) field.write(out, source, book); });
       if (end === undefined) continue;
       for (const { record, end, fields, when } of shapes.moreOf(name)) {
@@ -153,15 +156,16 @@ export function writeTree(records: RecordWriter, root: XmlElement, shapes: Shape
     for (const node of children) if (typeof node === 'object' && 'name' in node) write(node, parent);
   };
   const writeExtension = (extension: XmlElement, parent: Source | undefined): void => {
-    const known = [...elements(extension)].filter(({ name }) => shapes.ofName(name, parent?.element.name, root.name).length > 0);
+    const shapesOf = ({ name }: XmlElement): readonly Shape[] => shapes.ofName(name, parent?.element.name, root.name);
+    const known = [...elements(extension)].filter((element) => shapesOf(element).length > 0);
     if (!known.length) return;
-    records.record(RECORD.FRTBegin, (out) => out.u32(VERSION));
+    records.record(RECORD.FRTBegin, (out) => out.u32(shapesOf(known[0]!)[0]?.version ?? VERSION));
     for (const element of known) write(element, parent);
     records.record(RECORD.FRTEnd);
   };
   write(root, undefined);
 }
-const VERSION = 0x0e00;                    // of the Excel that first had these
+const VERSION = 0x0e00;                    // of Excel 2010, which first had such
 
 // What stands for something newer: records have no other words for it.
 function inOldWords(alternates: XmlElement): readonly XmlNode[] {

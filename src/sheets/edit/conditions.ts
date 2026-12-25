@@ -5,7 +5,7 @@ import { equal } from '../../core/equal.ts';
 import { isError, Matrix } from '../formula/values.ts';
 import type { CellRange } from '../grid.ts';
 import type { ConditionalFormat, Scalar, Sheet, Validation, Workbook } from '../model.ts';
-import { quoted } from '../csv/fields.ts';
+import { listOf } from '../create.ts';
 import { bounds, intersection, parseRanges, rangesName } from '../refs.ts';
 import { cutConditions, joined, rebased, setRanges } from './attached.ts';
 import { readFormula } from './formulas.ts';
@@ -147,8 +147,7 @@ export function orderConditions(workbook: Workbook, selection: SheetSelection, i
 
 export type NewValidation = Omit<Validation, 'ranges'>;
 
-// The choices of a list that are written out: a formula for a validation of the type 'list'.
-export const listOf = (items: readonly string[]): string => `"${items.map((item) => quoted(item, ',')).join(',').replaceAll('"', '""')}"`;
+export { listOf };
 
 // For the selected cells, in place of what they had; null takes it away. Cells with the same one share it.
 export function setValidation(

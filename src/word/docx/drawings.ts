@@ -7,8 +7,8 @@ import { reachingAround } from '../../core/drawing/ink.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { attribute, child, elements, isElement, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
-import { digest } from './unchanged.ts';
-import { keepRaw, type ReadContext, type WriteContext } from './context.ts';
+import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
+import { digest, isUnchanged } from './unchanged.ts';
 
 type Sides = { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
 
@@ -35,8 +35,12 @@ export function readWordDrawing(element: XmlElement, context: ReadContext): Inli
     anchor: holder.name === 'wp:anchor' ? readAnchor(holder) : undefined,
     margin: readSides(holder, 'distT', 'distR', 'distB', 'distL'),
     overhang: effects && readSides(effects, 't', 'r', 'b', 'l'),
+    canvas: child(graphic, 'a:graphicData', 'lc:lockedCanvas') && { xml: keepRaw(graphic, context), of: digest(onCanvas(drawing), true) },
   });
 }
+
+// What stands on it, wherever that is.
+const onCanvas = (drawing: Drawing): InlineDrawing => ({ type: 'drawing', drawing });
 
 const WRAPS: Readonly<Record<string, Anchor['wrap']>> = {
   'wp:wrapNone': 'none', 'wp:wrapSquare': 'square', 'wp:wrapTight': 'tight', 'wp:wrapThrough': 'through', 'wp:wrapTopAndBottom': 'topAndBottom',
@@ -117,8 +121,8 @@ export function readAlternative(chosen: XmlElement | undefined, fallback: XmlEle
 // ---- writing ----
 
 export function writeWordDrawing(embed: InlineDrawing, context: WriteContext): XmlElement {
-  const { drawing, anchor, margin, overhang } = embed;
-  const { properties, frameProperties, graphic } = writeGraphic(drawing, context);
+  const { drawing, anchor, margin, overhang, canvas } = embed, written = writeGraphic(drawing, context), { properties, frameProperties } = written;
+  const graphic = (canvas && isUnchanged(onCanvas(drawing), canvas, true) && restoreRaw(canvas.xml, context).find(isElement)) || written.graphic;
   const { width = 0, height = 0 } = drawing.frame ?? {};
   const distances = { distT: toLength(margin?.top ?? 0), distB: toLength(margin?.bottom ?? 0), distL: toLength(margin?.left ?? 0), distR: toLength(margin?.right ?? 0) };
   const extent = [

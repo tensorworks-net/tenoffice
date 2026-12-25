@@ -16,6 +16,7 @@ import { open } from './open.ts';
 import { LONGEST_PARAGRAPH } from './pages.ts';
 import { read } from './read.ts';
 import { readSettings, writeSettings } from './settings.ts';
+import { readStyleHeads } from './styles.ts';
 import { write } from './write.ts';
 
 const run = (text: string, props: CharacterProps = {}): Inline => ({ text, props }), embed = (made: object, props: CharacterProps = {}): Inline => ({ embed: made as never, props });
@@ -166,6 +167,16 @@ it('writes the line around a picture in the text as a border, and beside it what
   expect(lineOf(picture(black))).toMatchObject({ line: black });
   expect(lineOf(picture(odd))).toMatchObject({ line: odd });
   expect(Buffer.from(open(picture(black), {}).streams.data!).subarray(46, 62).toString('hex')).toBe('08010100'.repeat(4));
+});
+it('writes a linked document as a field with its picture', () => {
+  const drawing = { type: 'object', id: '1', frame: { x: 0, y: 0, width: 20, height: 10 }, program: 'Excel.Sheet.12', url: 'file:///C:\\My%20files\\a.xlsx!Sheet1!R1C1', image: { type: 'image', media: 'p' } };
+  const { content } = trip([paragraph([embed({ type: 'drawing', drawing })])], { media }).body.blocks[0] as Paragraph;
+  expect(content.map((inline) => inline.embed)).toMatchObject([{ type: 'fieldStart', instruction: 'LINK Excel.Sheet.12 "C:\\\\My files\\\\a.xlsx" "Sheet1!R1C1" \\a \\p' }, { type: 'drawing', drawing: { type: 'picture' } }, { type: 'fieldEnd' }]);
+});
+it('has each of the styles that Word knows once, whatever they are called', () => {
+  const { styles } = createDocument(), twice = { ...styles, A: { type: 'paragraph', name: 'heading 7' }, B: { type: 'paragraph', name: 'Heading 7' } } as WordDocument['styles'];
+  const { fib, streams } = open(write(createDocument(text(paragraph('a')), { styles: twice })), {}), [at, length] = fib.parts.get('styles')!;
+  expect(readStyleHeads(streams.table.subarray(at, at + length)).heads.flatMap((head) => (head?.style.name.toLowerCase() === 'heading 7' ? [head!.number] : []))).toEqual([7, 0xffe, 0xffe]);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

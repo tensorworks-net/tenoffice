@@ -5,6 +5,7 @@ import type { Draft } from '../../drawing/edit/draft.ts';
 import { createChart, seriesColor } from '../create.ts';
 import type { Axis, Chart, LabelLook, Plot, PlotType, Series } from '../model.ts';
 import { colorOf, recolored } from './colors.ts';
+import { countOf } from '../filter.ts';
 import { nextIndex } from './context.ts';
 import { canStand, newId } from './kind.ts';
 
@@ -15,7 +16,11 @@ const isDone = ({ type, axes = [] }: Plot, all: readonly Axis[]): boolean => axe
 const misplaced = (look: LabelLook | undefined, plot: Plot): boolean => look?.position !== undefined && !canStand(plot, look.position);
 const twice = (all: readonly (string | number)[]): number[] => all.flatMap((one, i) => (all.indexOf(one) < i ? [i] : []));
 
-export function* faultsOfChart({ plots, series, axes }: Chart): Generator<string> {
+const isOrdered = (hidden: readonly number[], count: number): boolean => hidden.length < count && hidden.every((index, i) => index < count && (!i || index > hidden[i - 1]!));
+
+export function* faultsOfChart(chart: Chart): Generator<string> {
+  const { plots, series, axes, hiddenCategories } = chart;
+  if (hiddenCategories && !isOrdered(hiddenCategories, countOf(chart))) yield 'hides categories that are not there, or all of them';
   if (!plots.length && series.length) yield 'has series but no plot';
   if (twice(plots.map(({ id }) => id)).length) yield 'has two plots of one id';
   if (twice(axes.map(({ id }) => id)).length) yield 'has two axes of one id';
@@ -34,6 +39,11 @@ export function* faultsOfChart({ plots, series, axes }: Chart): Generator<string
 export function repairChart(draft: Draft<unknown>, at: Path): void {
   const now = (): Chart => draft.get<Chart>(at)!;
   if (faultsOfChart(now()).next().done) return;
+  const { hiddenCategories } = now();
+  if (hiddenCategories && !isOrdered(hiddenCategories, countOf(now()))) {
+    const hidden = [...new Set(hiddenCategories)].filter((index) => index < countOf(now())).sort((a, b) => a - b);
+    draft.set([...at, 'hiddenCategories'], hidden.length && hidden.length < countOf(now()) ? hidden : undefined);
+  }
   for (const key of ['plots', 'axes'] as const) for (const i of twice(now()[key].map(({ id }) => id)).reverse()) draft.remove([...at, key], i);
   if (!now().plots.length && now().series.length) draft.insert([...at, 'plots'], 0, [{ id: newId([]), type: 'bar', grouping: 'clustered' } satisfies Plot]);
   for (const [i, plot] of now().plots.entries()) if (!isDone(plot, now().axes)) giveAxes(draft, at, i);

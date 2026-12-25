@@ -1,7 +1,7 @@
 // Makes a picture ready to draw. Loaded when a document has one, for it knows all kinds of them.
 import type { Media } from '../document/document.ts';
 import { toDisplayable } from '../image/displayable.ts';
-import { ascii, isJpeg, readJpeg, segments } from '../image/jpeg.ts';
+import { ascii, isJpeg, segments } from '../image/jpeg.ts';
 import { isPng } from '../image/png-header.ts';
 import { withSvgSize } from '../image/sniff.ts';
 import { concat } from '../package/bytes.ts';
@@ -18,8 +18,9 @@ export async function loadImage(original: Media, options: LoadOptions): Promise<
   return source && { width: source.width, height: source.height, source, media: { ...shown, data } };
 }
 
-// Office shows a picture as it is stored, even if a note in it says that the camera was held sideways or that the colors
-// are those of another screen. Browsers heed the notes, and not all in the same way, so they are taken out.
+// Office goes by the color profile in a picture, as browsers do. But it shows the picture as it is stored even if a note in it
+// says that the camera was held sideways, or how bright the screen was that it was made on. Browsers heed those notes, so they
+// are taken out. (The thumbnails that PowerPoint saves of its slides tell.)
 function withoutNotes(data: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [];
   let at = 0;
@@ -33,14 +34,10 @@ function withoutNotes(data: Uint8Array): Uint8Array {
 type Note = readonly [start: number, end: number];
 
 function* notesInJpeg(data: Uint8Array): Generator<Note> {
-  const isInk = readJpeg(data)?.components === 4; // what color that is only the profile says
-  for (const { marker, body, start } of segments(data)) {
-    const isNote = marker === 0xe1 ? ascii(body, 0, 4) === 'Exif' : marker === 0xe2 && !isInk && ascii(body, 0, 11) === 'ICC_PROFILE';
-    if (isNote) yield [start, start + 4 + body.length];
-  }
+  for (const { marker, body, start } of segments(data)) if (marker === 0xe1 && ascii(body, 0, 4) === 'Exif') yield [start, start + 4 + body.length];
 }
 
-const PNG_NOTES = ['gAMA', 'cHRM', 'iCCP', 'sRGB', 'cICP', 'eXIf'];
+const PNG_NOTES = ['gAMA', 'cHRM', 'cICP', 'eXIf'];
 
 function* notesInPng(data: Uint8Array): Generator<Note> {
   const view = new DataView(data.buffer, data.byteOffset, data.length);

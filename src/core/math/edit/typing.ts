@@ -37,12 +37,19 @@ const builds = (character: string): boolean => character === ' ' || /^(binary|re
 // argument of a function, which is then where one goes on.
 function buildBefore(state: MathState, spaced: boolean): MathState | undefined {
   const { row, start } = selectedRange(state.selection), own = rowOf(state, { row }), before = slice(own, 0, start);
-  const typed: Row = spaced ? joined([...before, { type: 'run', text: ' ', ...lookAt(own, start) }]) : before, built = fromLinear(typed);
+  const typed: Row = spaced ? joined([...before, { type: 'run', text: ' ', ...lookAt(own, start) }]) : before, alone = fromLinear(before);
+  // A space that has something built is used up by it, also where it could be a space of its own, as after a bracket.
+  const built = !spaced || (!equal(alone, before) && endsInSpace(fromLinear(typed))) ? alone : fromLinear(typed);
   if (equal(built, typed)) return undefined;
   const next = replace(state, { row, start: 0, end: start }, built), last = built.at(-1), offset = rowLength(built) - 1;
   const empty = last && (last.type === 'function' || last.type === 'nary') && !last.base.length ? firstEmpty(last, row, offset) : undefined;
   return empty && spaced ? { ...next, selection: { anchor: empty, focus: empty } } : next;
 }
+
+const endsInSpace = (row: Row): boolean => {
+  const last = row.at(-1);
+  return last?.type === 'run' && last.text.endsWith(' ');
+};
 
 // A structure in the place of what is selected, which goes into its first empty part. The caret goes where there is
 // something to be written next.

@@ -10,7 +10,7 @@ import { applyAll } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { equal } from '../src/core/equal.ts';
 import { random } from '../src/sheets/edit/testing.ts';
-import { anyCommand, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
+import { anyCommand, hasMore, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
 import type { Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
 import { xls } from '../src/sheets/xls/index.ts';
@@ -97,7 +97,7 @@ for (const { path, format, sha256, password } of documents) {
       const wrong = [...isLarge(book) ? problems(next) : mistakes(book, result)].filter((problem) => !known.has(general(problem)));
       for (const problem of new Set(wrong.map(general))) note(`${label.split(' ')[0]}: ${problem}`, `${last(3)}: ${wrong[0]}`);
       if (wrong.length) counts.wrong++;
-      if (wrong.length || isLarge(next) !== isLarge(book)) continue;
+      if (wrong.length || isLarge(next) !== isLarge(book) || hasMore(next, 100_000)) continue;
       book = next;
     } catch (error) {
       counts.crashes++;

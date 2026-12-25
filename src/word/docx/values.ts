@@ -6,7 +6,7 @@ import { fromTwips, parseLength, twips } from '../../core/units.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { TableWidth } from '../model.ts';
 import { NUMBER_FORMATS } from '../resolve/number-format.ts';
-import { isOn, words } from './codec.ts';
+import { isOn, property, words, type Codec } from './codec.ts';
 import type { ReadContext, WriteContext } from './context.ts';
 
 type Attributes = Readonly<Record<string, string>>;
@@ -24,12 +24,14 @@ export const numberFormat = (name: string | undefined): string | undefined => (n
 export function measure(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
   const number = Number(text);
-  if (text !== '' && Number.isFinite(number)) return twips(Math.round(number));
+  if (text !== '' && Number.isFinite(number)) return twips(Math.round(number) || 0); // and not -0
   const points = parseLength(text);
   if (points !== undefined) return twips(fromTwips(points));
   const start = Number.parseFloat(text);
   return Number.isFinite(start) ? twips(Math.round(start)) : undefined;
 }
+
+export const toMeasure = (points: number | undefined): number | undefined => (points === undefined ? undefined : fromTwips(points));
 
 // Fractions of a point, as sizes (half points) and the widths of borders (eighths) are given.
 export const fraction = (parts: number) => (text: string | undefined): number | undefined => {
@@ -226,5 +228,8 @@ export const revisionAttributes = (revision: Revision, context: WriteContext): R
   'w16du:dateUtc': isDate(revision.utc) ? revision.utc : undefined,
 });
 
-export const readChange = <P>(element: XmlElement, read: (element: XmlElement | undefined, context: ReadContext) => P, context: ReadContext): Revision & { readonly before: P } =>
-  ({ ...readRevision(element), before: read(element.children.find(isElement), context) });
+// w:rPrChange and its like: what the properties were before, in an element of their own that has to be there.
+export const formatChange = <P extends { readonly formatChange?: Revision & { readonly before: B } }, B>(
+  read: (element: XmlElement | undefined, context: ReadContext) => B, write: (before: B, context: WriteContext) => XmlElement | undefined, own: string,
+): Codec<P> => property<P, 'formatChange'>('formatChange', (element, context) => ({ ...readRevision(element), before: read(element.children.find(isElement), context) }),
+  (change, name, context) => xml(name, revisionAttributes(change!, context), write(change!.before, context) ?? xml(own)));

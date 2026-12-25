@@ -473,6 +473,12 @@ describe('found by trying at random (layout.fuzz.test.ts)', () => {
     const { fragments } = layout([{ text: 'e\u0301', style: { ...style, caps: 'small' } }]).lines[0]!;
     expect(fragments).toMatchObject([{ text: 'E\u0301', start: 0, end: 2, font: { size: 8 } }]);
   });
+  test('letters that are moved together by more than their width lie on one another', () => {
+    const piled = (spacing: number) => layout([{ text: 'abc', style: { ...style, spacing } }, { text: 'd', style }]);
+    expect(places(piled(-400))).toEqual([['a', 0], ['b', 0], ['c', 0], ['d', 0]]);
+    expect(piled(-400).lines[0]!.fragments.slice(0, 3).map(({ width, spacing }) => [width, spacing])).toEqual([[0, -5], [0, -5], [0, -5]]);
+    expect(places(piled(-4))).toEqual([['abc', 0], ['d', 3]]);
+  });
   test('letter spacing leaves out what is not seen', () => {
     expect(layout([{ text: 'a\u00adb\u200bc', style: { ...style, spacing: 2 } }]).lines[0]!.width).toBe(3 * 7);
   });

@@ -11,10 +11,11 @@ import { selectedRange, type MathSelection } from '../caret.ts';
 import { isTracked } from '../look.ts';
 import { isStructure, partsOf, rowLength, withPart, type MathNode, type MathPlace, type Row, type RowPath, type Structure } from '../model.ts';
 import { joined } from '../omml.ts';
-import { isCaret, type MathChange } from './rows.ts';
+import { isCaret, type MathChange, type MathState } from './rows.ts';
 
 export const tracking = (who: Revision, ...changes: readonly MathChange[]): MathChange => (before) => {
-  const { equation: { lines, ...rest }, selection: { anchor, focus } } = changes.reduce((state, change) => change(state), before), old = before.equation.lines;
+  const old = before.equation.lines, bare: MathState = { ...before, equation: { ...before.equation, lines: old.map((line) => joined(line.map((node) => bareOf(node, who)))) } };
+  const { equation: { lines, ...rest }, selection: { anchor, focus } } = changes.reduce((state, change) => change(state), bare);
   if (lines.length !== old.length) return { equation: { lines, ...rest }, selection: { anchor, focus } }; // lines are paragraphs' matter
   const marker = new Marker(who, before.selection), marked = lines.map((line, i) => marker.merge(old[i]!, line, [i]));
   return { equation: { lines: marked, ...rest }, selection: { anchor: marker.there(anchor), focus: marker.there(focus) } };
@@ -49,11 +50,11 @@ class Marker {
   }
 
   merge(before: Row, after: Row, path: RowPath): Row {
-    if (equal(before, after)) return after;
-    const old = units(before), now = units(after);
+    const old = units(before), bare = old.map((node) => bareOf(node, this.#who)), now = units(after);
     let start = 0, end = 0;
-    while (start < old.length && start < now.length && equal(old[start], now[start])) start++;
-    while (end < old.length - start && end < now.length - start && equal(old.at(-1 - end), now.at(-1 - end))) end++;
+    while (start < old.length && start < now.length && equal(bare[start], now[start])) start++;
+    if (start === old.length && start === now.length) return before;
+    while (end < old.length - start && end < now.length - start && equal(bare.at(-1 - end), now.at(-1 - end))) end++;
     const head = old.slice(0, start), tail = old.slice(old.length - end), gone = old.slice(start, old.length - end), come = now.slice(start, now.length - end);
     if (gone.length === come.length && gone.every((node, i) => isAlike(node, come[i]!))) {
       return joined([...head, ...come.map((node, i) => this.#mergeParts(gone[i]!, node, [...path, rowLength(now.slice(0, start + i))])), ...tail]);
@@ -62,10 +63,13 @@ class Marker {
     // Backspace leaves the caret before what it deletes, Delete behind it.
     const isPassed = come.length > 0 || (this.#caret?.offset === offset && this.#caret.row.join() === path.join());
     this.#gaps.set(path.join(), { offset, length: rowLength(kept), isPassed });
-    return joined([...head, ...kept, ...come.map((node) => mark(plain(node), this.#shell('w:ins'))), ...tail]);
+    return joined([...head, ...kept, ...come.map((node) => this.#insert(node)), ...tail]);
   }
 
+  #insert = (node: MathNode): MathNode => mark(plain(node), this.#shell('w:ins'));
+
   #mergeParts(before: MathNode, after: MathNode, path: RowPath): MathNode {
+    if (isOwnNew(before, this.#who)) return this.#insert(after);
     if (!isStructure(before) || !isStructure(after)) return after;
     const old = partsOf(before);
     return partsOf(after).reduce<Structure>((whole, part, i) => withPart(whole, i, this.merge(old[i]!, part, [...path, i])), after);
@@ -102,6 +106,18 @@ function changesOf(node: MathNode): readonly XmlElement[] {
     next = inner;
   }
   return around;
+}
+
+// What someone has put in is as good as not tracked to themselves: without marks, commands build it up like any other text.
+// Unless others have changed something in it.
+function bareOf(node: MathNode, who: Revision): MathNode {
+  if (isOwnNew(node, who)) return plain(node);
+  return isStructure(node) ? withParts(node, (inner) => bareOf(inner, who)) : node;
+}
+function isOwnNew(node: MathNode, who: Revision): boolean {
+  const [change, ...others] = changesOf(node);
+  return change?.name === 'w:ins' && !others.length && (change.attributes['w:author'] ?? '') === (who.author ?? '')
+    && (!isStructure(node) || partsOf(node).flat().every((inner) => isOwnNew(inner, who)));
 }
 
 function withParts<S extends Structure>(structure: S, change: (node: MathNode) => MathNode): S {

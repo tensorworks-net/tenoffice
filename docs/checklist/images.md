@@ -64,8 +64,9 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 
 ## EMF+
 
-- [x] Files with both kinds of records: EMF+ is played, and EMF only where GetDC says so. In 106 of the 634 such files in documents both
-  were drawn: they are alike, and where they are not EMF+ is the better one
+- [x] Files with both kinds of records: EMF+ is played, and EMF only where GetDC says so. All 634 such files in documents were drawn both
+  ways. 571 are alike, and of the 45 that differ most EMF+ is the better one in 44, or as good.
+  In the last its Chinese was already broken by the program that wrote it
 - [x] EMF+ records that do not start right after the header are ignored, as by GDI+: they are of a part that was put in
 - [x] Objects: brushes, pens, paths, regions, images, fonts, string formats, custom line caps; also spread over several records
 - [x] Brushes: solid, all hatches, textures with every wrap mode, linear gradients (preset colors, blends, repeats), path gradients
@@ -152,7 +153,11 @@ The previews of objects and charts in old OpenDocument files: 2800 in the corpus
 
 - [x] Players, the TIFF decoder and the PNG encoder work in slices of 30 ms (`slices.ts`), with a turn for the page in between
 - [x] The browser compresses large pictures (`CompressionStream`). A picture that is drawn again and again is compressed once
-- [~] One bitmap is decoded at a stretch, about 10 ms for a million pixels, so only those of more than 5 million are noticed
+- [x] Measured on the nine largest files of each kind in the corpus (EMF, WMF, SVM, TIFF, PICT, up to 20 MB): 0.1 to 1.3 seconds, and most
+  hold the page up for no more than 30 to 60 ms at a time, the worst for 0.1
+- [~] One bitmap in a metafile is decoded at a stretch, about 10 ms for a million pixels, so only those of more than 5 million are noticed.
+  The one extreme in the corpus, an EMF of 136 MB with a scan of 22 million pixels in three layers, takes 5 to 8 seconds and stops the page for 1 to 2
+- [~] A metafile inside of an EMF+ is played at a stretch, 0.2 seconds for the largest
 
 ## Bounds
 

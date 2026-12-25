@@ -65,3 +65,6 @@ function turnOf(element: XmlElement | undefined): Turn | undefined {
 
 // Whether the shape is a body at all, on which light falls, or as flat as the page.
 export const isSolid = ({ extrusion, contour, bevel }: Depth): boolean => extrusion > 0 || contour > 0 || bevel !== undefined;
+
+// Whether it comes from an old file: there a line around a body was kept, but not drawn.
+export const isOld = ({ light, extrusion }: Depth): boolean => light.startsWith('legacy') && extrusion > 0;

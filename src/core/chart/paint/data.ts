@@ -1,7 +1,8 @@
 // The numbers of a chart as they are drawn: where each point goes, what it stands on, what stands for missing ones.
 import type { Axis, Chart, ChartData, DataValue, Plot, PlotType, Series } from '../model.ts';
 import { isDay } from '../scale.ts';
-import { isNewer, newerView } from './newer.ts';
+import { isNewer } from './elements.ts';
+import { newerView } from './newer.ts';
 import { GENERAL, isDate, numberText } from './number.ts';
 import type { ChartEnvironment } from './environment.ts';
 import { asNumber, type Box } from './statistics.ts';

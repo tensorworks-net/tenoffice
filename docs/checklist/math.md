@@ -50,7 +50,9 @@ Cambria Math itself was not at hand: the measures of Word's PDFs were taken over
 - [x] Style, script, color and size of letters and of structures
 - [x] Between built and linear form
 - [x] Commands give ops and a selection as `docs/architecture.md` has it; `in-text.ts` finds places, carets and selections in a paragraph that is laid out
-- [ ] Commands do not track their changes
+- [x] Tracked changes, as Word has them in files: letters and structures that go stay and are marked, new ones are signed (`tracking`), and `word/edit` lists, accepts and
+  rejects them (`revisions.ts`)
+- [-] How letters look is not recorded: Word does not either
 - [ ] A selection does not go from the text of the document into part of an equation: the equation is in it as a whole, as in Word
 
 ## Text

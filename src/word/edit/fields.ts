@@ -1,14 +1,15 @@
 // Fields: putting them in, changing what they ask for, and bringing up to date what they say, which word/fields works out.
-import { chain, type Op, type Path } from '../../core/document/op.ts';
+import { chain, get, type Op, type Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import {
   caret, edited, insertion, isCaret, mapSelection, markersIn, piecesIn, rangeOf, Splices, textOf, textsIn, type Insertion, type Pair, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { embedded, run, type Inline, type RichText } from '../../core/text/text.ts';
+import { embedded, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
+import { mergeField } from '../content.ts';
 import { updateFields, type UpdateOptions } from '../fields/index.ts';
 import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
-import { rangesOf } from './cells.ts';
+import { cellsAround, rangesOf } from './cells.ts';
 import { builtInStyle } from './context.ts';
 import { addBookmark, isBookmarkName } from './marks.ts';
 import { paragraphAt } from './text.ts';
@@ -83,6 +84,18 @@ export function insertPageNumber(document: WordDocument, selection: TextSelectio
   const field = (name: string): Inline[] => [embedded(start(name), look), run('1', look), embedded(end, look)];
   return insertFragment(document, selection, open(parts.flatMap((part) => (part === '#' ? field('PAGE') : part === '##' ? field('NUMPAGES') : [run(part, look)]))));
 }
+
+// Works something out in a table. Without a formula it is the sum of the numbers above, or of those to the left if there is none
+// right above. `format` is as '#,##0.00'.
+export function insertFormula(document: WordDocument, selection: TextSelection, formula?: string, format?: string, facts?: UpdateOptions): TextEdit {
+  const place = cellsAround(document, selection.focus.path)[0], above = place && place.row > 0 ? get(document, [...place.table, 'rows', place.row - 1, 'cells', place.cell, 'content']) as RichText | undefined : undefined;
+  const sum = above && /\d/.test(plainText(above)) ? 'SUM(ABOVE)' : 'SUM(LEFT)';
+  return insertField(document, selection, `=${formula?.replace(/^\s*=/, '') ?? sum}${format === undefined ? '' : ` \\# "${format}"`}`, facts && { facts });
+}
+
+// What `mailMerge` fills in from a column of its rows.
+export const insertMergeField = (document: WordDocument, selection: TextSelection, column: string, options?: Omit<Parameters<typeof mergeField>[1] & {}, 'props'>): TextEdit =>
+  insertFragment(document, selection, open(mergeField(column, { ...options, props: lookAt(document, selection) })));
 
 export type ReferenceTo = 'text' | 'page' | 'number' | 'position';
 const REFERENCES: Readonly<Record<ReferenceTo, (name: string) => string>> = {

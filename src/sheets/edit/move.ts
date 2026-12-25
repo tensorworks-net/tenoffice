@@ -9,7 +9,7 @@ import { copy } from './clip.ts';
 import { linesOf, wholeLines, type Axis } from './lines.ts';
 import { attach } from './paste.ts';
 import {
-  arraysIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { deleteLines, insertLines } from './structure.ts';
 import { headerCells, tablesOf } from './table-cells.ts';
@@ -25,10 +25,7 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
   if (ranges.length > 1 || area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || (isHere && row === range.top && column === range.left)) {
     return nothing(selection);
   }
-  const wholes = (one: typeof sheet): CellRange[] => [
-    ...arraysIn(one), ...tablesOf(one).map((table) => table.range),
-    ...(one.pivots ?? []).flatMap((pivot) => parseRange(pivot.range) ?? []),
-  ];
+  const wholes = (one: typeof sheet): CellRange[] => [...wholesIn(one), ...tablesOf(one).map((table) => table.range)];
   const isTorn = (whole: CellRange, by: CellRange): boolean => intersection(whole, by) !== undefined && !contains(by, whole);
   // In the data of a table cells may come and go like others.
   const isInData = (one: typeof sheet, by: CellRange): boolean => tablesOf(one).some(({ data }) => contains(data, by));

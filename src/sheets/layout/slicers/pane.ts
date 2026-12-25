@@ -9,7 +9,7 @@ import { PIXEL } from '../sizes.ts';
 import { filled, outlined, polygon } from '../vector.ts';
 import type { SlicerStyle } from './style.ts';
 
-const EDGE = 7 * PIXEL;
+export const EDGE = 7 * PIXEL;
 export const GAP = 3 * PIXEL;
 const PLAIN = internFormat({}), BOLD = internFormat({ font: { bold: true } });
 const GRAY: Rgba = [166, 166, 166, 1], RED: Rgba = [192, 0, 0, 1];

@@ -3,7 +3,7 @@ import { isRichText, plainText } from '../../../core/text/text.ts';
 import type { CellRange } from '../../grid.ts';
 import type { Cell, CellValue, DataTable, RowInfo } from '../../model.ts';
 import { parseCell, parseRange } from '../../refs.ts';
-import { LONGEST_TEXT, type CellSource } from '../../xlsx/cells.ts';
+import { LONGEST_TEXT, marksOf, type CellSource } from '../../xlsx/cells.ts';
 import { writeFormula as fileFormula } from '../../xlsx/formula.ts';
 import type { Writer } from '../../../core/ole/biff/bytes.ts';
 import { errorCode, toRk } from '../../../core/ole/biff/values.ts';
@@ -94,19 +94,15 @@ class CellWriter {
 
   #cell(row: number, column: number, cell: Cell): void {
     const { records } = this.#target, source = this.#source;
-    const { formula, table, dynamic, extra, phonetic, format } = cell;
+    const { formula, table, extra, phonetic, format } = cell;
     const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
     const xf = source.formatIndex(format) + (phonetic ? PHONETIC : 0);
     const start = (out: Writer): Writer => out.u32(column).u32(xf), value = this.#fitting(cell.value);
     const what = table && parseRange(table.range);
     if (what) records.record(RECORD.Table, (out) => writeTable(out, what, table));
-    if (dynamic && formula !== undefined) records.record(RECORD.CellMeta, (out) => out.u32(source.dynamicIndex()));
-    if (mark && source.keepsMetadata) {
-      for (const [name, record] of [['cm', RECORD.CellMeta], ['vm', RECORD.ValueMeta]] as const) {
-        const found = new RegExp(` ${name}="(\\d+)"`).exec(mark);
-        if (found) records.record(record, (out) => out.u32(Number(found[1])));
-      }
-    }
+    const { cm, vm } = marksOf(cell, source, true);
+    if (cm !== undefined) records.record(RECORD.CellMeta, (out) => out.u32(cm));
+    if (vm !== undefined) records.record(RECORD.ValueMeta, (out) => out.u32(vm));
     const isIn = this.#filled.length
       ? this.#filled.find(({ range }) => row >= range.top && row <= range.bottom && column >= range.left && column <= range.right)
       : undefined;

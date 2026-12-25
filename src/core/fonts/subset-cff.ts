@@ -8,10 +8,10 @@ import { FEW, MANY, readDict, readIndex, TOP, type Calls, type CffTable, type Di
 const PRIVATE_KEPT = [6, 7, 8, 9, 10, 11, 20, 21, 1209, 1210, 1211, 1212, 1213, 1214, 1217, 1218, 1219]; // hints and widths
 const SUBROUTINES = 19, BOUNDS = 5, CID_COUNT = 1234, STANDARD_STRINGS = 391;
 
-// `keep` has glyph 0, which every font begins with.
-export function subsetCff(cff: CffTable, keep: ReadonlySet<number>): Uint8Array<ArrayBuffer> {
+// `keep` has glyph 0, which every font begins with. `twins` are glyphs to have once more, by the numbers for that.
+export function subsetCff(cff: CffTable, keep: ReadonlySet<number>, twins: ReadonlyMap<number, number> = new Map()): Uint8Array<ArrayBuffer> {
   const { data, top } = cff, array = top.get(TOP.fdArray)?.[0];
-  const glyphs = [...keep].filter((glyph) => cff.charStrings[glyph]).sort((a, b) => a - b);
+  const kept = [...Array.from(keep, (glyph) => [glyph, glyph] as const), ...twins].filter(([, glyph]) => cff.charStrings[glyph]).sort(([a], [b]) => a - b), numbers = kept.map(([number]) => number), glyphs = kept.map(([, glyph]) => glyph);
   if (!glyphs.length) throw new FontError('A font without glyphs');
   const fonts = cff.isCid && array ? readIndex(data, array).items.map((item) => readDict(item)) : [top];
 
@@ -24,13 +24,13 @@ export function subsetCff(cff: CffTable, keep: ReadonlySet<number>): Uint8Array<
   }
   const used = [...called.keys()].sort((a, b) => a - b);
   const selection = Uint8Array.from([0, ...glyphs.map((glyph) => used.indexOf(cff.fontOf(glyph)))]);
-  const charset = concat([Uint8Array.of(0), ...glyphs.slice(1).map(uint16)]);
+  const charset = concat([Uint8Array.of(0), ...numbers.slice(1).map(uint16)]);
 
   const matrix = top.get(TOP.fontMatrix), bounds = top.get(BOUNDS);
   const topDict = (places: readonly number[]): Uint8Array => concat([
     entry(TOP.registry, [STANDARD_STRINGS, STANDARD_STRINGS + 1, 0], true),
     ...(bounds ? [entry(BOUNDS, bounds)] : []), ...(matrix ? [entry(TOP.fontMatrix, matrix)] : []), entry(
-      CID_COUNT, [glyphs.at(-1)! + 1],
+      CID_COUNT, [numbers.at(-1)! + 1],
     ),
     entry(TOP.charset, [places[0]!], true), entry(TOP.fdSelect, [places[1]!], true), entry(TOP.charStrings, [places[2]!], true),
     entry(TOP.fdArray, [places[3]!], true),

@@ -12,8 +12,8 @@ const NAMES: Readonly<Record<string, string>> = { 'image/jpeg': 'jpg', 'image/sv
 export function addMedia(draft: Draft<unknown>, media: Media): string {
   const all = draft.get<Readonly<Record<string, Media>>>(['media']) ?? {};
   for (const [id, known] of Object.entries(all)) if (known.type === media.type && known.data.length === media.data.length && equal(known.data, media.data) && equal(known.relationships, media.relationships)) return id;
-  // The parts of a diagram have names by which others tell them apart.
-  const part = /\.diagram(Data|Layout|Style|Colors)\+xml$/.exec(media.type)?.[1]?.toLowerCase(), kind = part ?? (media.type.slice(0, media.type.indexOf('/')) || 'file'), extension = part ? 'xml' : NAMES[media.type] ?? EXTENSION.exec(media.name ?? '')?.[0].slice(1) ?? /\/([a-z0-9]+)$/.exec(media.type)?.[1] ?? 'bin';
+  // The parts of diagrams and charts have names by which others tell them apart.
+  const part = /\.(?:diagram(Data|Layout|Style|Colors)|chart(color)style)\+xml$/.exec(media.type)?.slice(1).find(Boolean)?.toLowerCase().replace(/^color$/, 'colors'), kind = part ?? (media.type.slice(0, media.type.indexOf('/')) || 'file'), extension = part ? 'xml' : NAMES[media.type] ?? EXTENSION.exec(media.name ?? '')?.[0].slice(1) ?? /\/([a-z0-9]+)$/.exec(media.type)?.[1] ?? 'bin';
   const id = `${kind}${newNumber()}.${extension}`;
   draft.set(['media', id], media);
   return id;

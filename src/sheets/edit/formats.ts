@@ -1,8 +1,9 @@
 // How cells look: fonts, fills, number formats, styles. Whole rows and columns keep their format themselves, so that a
 // million cells do not each have to have one.
-import type { Op } from '../../core/document/op.ts';
+import { chain, type Op } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { isRichText, type RichText } from '../../core/text/text.ts';
+import { BUILT_IN_STYLES } from '../built-in.ts';
 import { formatAt, formatOf, formatOver, internFormat, mergeFormat, resolveFormat, styleFormat } from '../format.ts';
 import { MAX_COLUMNS, MAX_ROWS, type CellRange, type GridEdit } from '../grid.ts';
 import type { CellFormat, Sheet, Workbook } from '../model.ts';
@@ -36,8 +37,13 @@ const KEYS = {
   number: ['number'], font: ['font'], fill: ['fill'], borders: ['borders'], align: ['align'], protection: ['locked', 'formulaHidden'],
 } as const;
 
-// A named style. What it does not apply stays as it looks.
+// A named style: one that the workbook has, or one of Excel's, which it then gets. What it does not apply stays as it looks.
 export function applyStyle(workbook: Workbook, selection: SheetSelection, name: string): SheetCommand {
+  const made = Object.hasOwn(workbook.styles, name) || !Object.hasOwn(BUILT_IN_STYLES, name) ? undefined : BUILT_IN_STYLES[name];
+  if (made) {
+    return chain(workbook, selection,
+      () => ({ ops: [{ path: ['styles', name], set: made }], selection }), (book) => applyStyle(book, selection, name));
+  }
   const { index, sheet, ranges } = selected(workbook, selection), { styles } = workbook, applies = styles[name]?.applies;
   const base = styleFormat(styles, name);
   return { ops: restyle(index, sheet, ranges, (format) => {

@@ -46,6 +46,11 @@ describe('the caret in them', () => {
     for (const [offset, { x, y, height }] of carets.entries()) expect(equationPlaceAt(paragraph, x, y + height / 2)).toEqual(at(offset));
     expect(equationPlaceAt(paragraph, 5, 5)).toBeUndefined();
   });
+  test('what is selected in a line is one rectangle, though the line could break in it', () => {
+    const paragraph = laid(200), [from, to] = [0, 7].map((offset) => equationCaret(paragraph, at(offset))!.x), rects = equationSelection(paragraph, 3, { anchor: at(0).place, focus: at(7).place });
+    expect(rects.length).toBe(1);
+    expect([rects[0]!.x, rects[0]!.x + rects[0]!.width]).toEqual([from, to]);
+  });
   test('goes on in the next line with a broken formula', () => {
     const paragraph = laid(45), [first, last] = [equationCaret(paragraph, at(1))!, equationCaret(paragraph, at(7))!];
     expect(paragraph.lines.length).toBeGreaterThan(1);

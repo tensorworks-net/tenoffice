@@ -1,18 +1,20 @@
 // What single parts of a chart look like, whatever they are: colors, lines, effects, letters. Also taking a part away, and
 // putting it elsewhere.
 import type { Path, Edit } from '../../document/op.ts';
-import type { Effects, Fill, Line, TextBody } from '../../drawing/model.ts';
+import type { Drawing, Effects, Fill, Line, TextBody } from '../../drawing/model.ts';
 import type { Draft } from '../../drawing/edit/draft.ts';
+import { copies } from '../../drawing/edit/ids.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
-import { inlineLength, isEmpty, isParagraph, type RichText } from '../../text/text.ts';
+import { inlineLength, isEmpty, isParagraph, textLength, type RichText } from '../../text/text.ts';
 import type { Delta } from '../../text/delta.ts';
 import type { Color } from '../../color.ts';
 import type { Rect } from '../../paint/scene.ts';
 import { lineOf, seriesColor } from '../create.ts';
-import type { Chart, ChartTitle, ManualLayout, Marker, Plot, Series } from '../model.ts';
+import type { Chart, ChartShape, ChartTitle, ManualLayout, Marker, Plot, Series } from '../model.ts';
 import { colorOf, recolored } from './colors.ts';
 import { onChart, orNothing, touched, type Change, type ChartPart, type ChartSelection } from './context.ts';
 import { pathOf } from './elements.ts';
+import { inBranch, isLined, isTree, plotOf } from './points.ts';
 import { dropSeries, followLegend } from './series.ts';
 
 // null makes it automatic again. What is not named stays.
@@ -31,7 +33,7 @@ const LETTERS = ['font', 'paragraph', 'body'] as const;
 // ---- letters ----
 
 // Everything in a chart that has letters, but for the chart itself.
-function* lettered({ title, legend, dataTable, axes, series, plots }: Chart): Generator<Path> {
+export function* lettered({ title, legend, dataTable, axes, series, plots }: Chart): Generator<Path> {
   if (title) yield ['title'];
   if (legend) yield ['legend'];
   if (dataTable) yield ['dataTable'];
@@ -50,8 +52,8 @@ function* lettered({ title, legend, dataTable, axes, series, plots }: Chart): Ge
 }
 
 // Letters that are written out have formats of their own: those would hide the new one.
-function withoutOwn(text: RichText, keys: readonly string[]): Delta {
-  const none = (props: object): Readonly<Record<string, null>> | undefined => { const own = keys.filter((key) => key in props); return own.length ? Object.fromEntries(own.map((key) => [key, null])) : undefined; };
+function withoutOwn(text: RichText, keys?: readonly string[]): Delta { // absent: all
+  const none = (props: object): Readonly<Record<string, null>> | undefined => { const own = Object.keys(props).filter((key) => keys?.includes(key) ?? true); return own.length ? Object.fromEntries(own.map((key) => [key, null])) : undefined; };
   const delta: { readonly retain: number; readonly props?: Readonly<Record<string, null>> }[] = [];
   for (const block of text.blocks) {
     if (!isParagraph(block)) { delta.push({ retain: 1 }); continue; }
@@ -91,8 +93,9 @@ function setLook(draft: Draft<unknown>, path: Path, change: PartLook): void {
 export function formatPart(document: unknown, selection: ChartSelection, change: PartLook): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
     const part = selection.element ?? { element: 'chart' }, path = pathOf(chart, part);
-    if (!path || part.element === 'shape') return;
+    if (!path) return;
     const { font, paragraph, body, ...look } = change, letters = { ...(font !== undefined && { font }), ...(paragraph !== undefined && { paragraph }), ...(body !== undefined && { body }) };
+    if (part.element === 'shape') return formatShape(draft, [...at, ...path], change);
     if (part.element === 'chart') {
       const { marker: _, ...background } = look;
       setLook(draft, [...at, ...path], background);
@@ -117,8 +120,19 @@ export function formatPart(document: unknown, selection: ChartSelection, change:
   });
 }
 
+// A shape on the chart, all of it. Whatever else drawings and their texts have commands for, these do at the path that `pathOf` gives.
+function formatShape(draft: Draft<unknown>, path: Path, { font, paragraph, body, marker: _, ...look }: PartLook): void {
+  const drawing = draft.get<Drawing>(path)!;
+  if (drawing.type !== 'shape' && drawing.type !== 'picture') return;
+  setLook(draft, path, { ...look, ...(drawing.type === 'shape' && body !== undefined && { body }) });
+  if (drawing.type !== 'shape' || !drawing.text) return;
+  const delta: Delta = [{ retain: textLength(drawing.text), ...(font && { props: font }), ...(paragraph && { paragraph }) }];
+  if (font || paragraph) draft.add({ path: [...path, 'text'], delta });
+  if (font === null) { const plain = withoutOwn(drawing.text); if (plain.length) draft.add({ path: [...path, 'text'], delta: plain }); }
+}
+
 // What is said for all of a series, single points no longer say otherwise.
-function dropFromPoints(draft: Draft<unknown>, points: Path, change: PartLook): void {
+export function dropFromPoints(draft: Draft<unknown>, points: Path, change: PartLook): void {
   for (const point of Object.keys(draft.get<object>(points) ?? {})) {
     for (const [key, value] of Object.entries(change)) {
       const path = [...points, point, key], own = draft.get<object>(path);
@@ -131,9 +145,6 @@ function dropFromPoints(draft: Draft<unknown>, points: Path, change: PartLook): 
   if (isEmpty(draft.get<object>(points) ?? { some: true })) draft.set(points, undefined);
 }
 
-const LINED: ReadonlySet<Plot['type']> = new Set<Plot['type']>(['line', 'scatter', 'radar', 'stock', 'paretoLine']);
-export const isLined = ({ type, threeD, radarStyle }: Plot): boolean => LINED.has(type) && !threeD && radarStyle !== 'filled';
-const plotOf = (chart: Chart, series: Series | undefined): Plot | undefined => chart.plots.find(({ id }) => id === series?.plot);
 const takesMarker = (chart: Chart, series: number): boolean => { const plot = plotOf(chart, chart.series[series]); return plot !== undefined && isLined(plot); };
 
 // The label of a point shows what those of its series show, until it is told to show something else.
@@ -152,8 +163,9 @@ export function setColor(document: unknown, selection: ChartSelection, color: Co
   return onChart(document, selection, (draft, at, chart) => {
     const series = chart.series[element.series], plot = plotOf(chart, series);
     if (!series || !plot) return;
-    paintSeries(draft, [...at, ...pathOf(chart, element)!], series, plot, color, element.point);
-    if (element.point === undefined) dropFromPoints(draft, [...at, 'series', element.series, 'points'], isLined(plot) ? { fill: null, line: { fill: null }, marker: { fill: null, line: null } } : { fill: null });
+    const { point } = element, painted = point === undefined || !isTree(plot) ? [point] : inBranch(series, point); // a branch with all that is in it
+    for (const one of painted) paintSeries(draft, [...at, ...pathOf(chart, { ...element, point: one } as ChartPart)!], series, plot, color, one);
+    if (point === undefined) dropFromPoints(draft, [...at, 'series', element.series, 'points'], isLined(plot) ? { fill: null, line: { fill: null }, marker: { fill: null, line: null } } : { fill: null });
   });
 }
 
@@ -224,12 +236,14 @@ export function dropLabels(draft: Draft<unknown>, at: Path, chart: Chart, which:
 // ---- places ----
 
 const round = (value: number): number => Math.round(value * 1e5) / 1e5;
+type Size = Pick<Rect, 'width' | 'height'>; // of the chart
 
 // Moves or sizes a part: `from` is where `boundsOfElement` says it is, `to` where it shall be, `size` that of the chart.
-export function placePart(document: unknown, selection: ChartSelection, from: Rect, to: Rect, size: { readonly width: number; readonly height: number }): Edit<ChartSelection> {
+export function placePart(document: unknown, selection: ChartSelection, from: Rect, to: Rect, size: Size): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
     const part = selection.element, path = part && pathOf(chart, part);
     if (!path || !(size.width > 0 && size.height > 0)) return;
+    if (part.element === 'shape') return moveShape(draft, [...at, 'shapes', part.shape], from, to, size);
     const place = [...at, ...path, 'layout'], old = draft.get<ChartTitle>([...at, ...path])?.layout, x = round(to.x / size.width), y = round(to.y / size.height);
     const sides = { width: round(Math.max(to.width, 0) / size.width), height: round(Math.max(to.height, 0) / size.height) };
     switch (part.element) {
@@ -241,6 +255,27 @@ export function placePart(document: unknown, selection: ChartSelection, from: Re
         return draft.turn(place, { ...old, x: round((old?.x ?? 0) + (to.x - from.x) / size.width), y: round((old?.y ?? 0) + (to.y - from.y) / size.height) } satisfies ManualLayout);
       default: return;
     }
+  });
+}
+
+// What is seen of a shape may be more than its frame, so it goes from its old place the way that the one goes to the other.
+function moveShape(draft: Draft<unknown>, path: Path, from: Rect, to: Rect, size: Size): void {
+  const { from: [left, top], to: [right, bottom] = [left, top], size: own } = draft.get<ChartShape>(path)!, across = from.width > 0 ? to.width / from.width : 1, down = from.height > 0 ? to.height / from.height : 1;
+  const x = (value: number): number => round((to.x + (value * size.width - from.x) * across) / size.width), y = (value: number): number => round((to.y + (value * size.height - from.y) * down) / size.height);
+  draft.turn([...path, 'from'], [x(left), y(top)]);
+  if (own) draft.turn([...path, 'size'], [round(own[0] * across), round(own[1] * down)]);
+  else draft.turn([...path, 'to'], [x(right), y(bottom)]);
+}
+
+// Puts a shape, a text box or a picture on the chart, in front of all others, and selects it.
+export function insertShape(document: unknown, selection: ChartSelection, drawing: Drawing, place: Rect, size: Size): Edit<ChartSelection> {
+  return onChart(document, selection, (draft, at, { shapes }) => {
+    if (!(size.width > 0 && size.height > 0)) return undefined;
+    const from = [round(place.x / size.width), round(place.y / size.height)] as const, to = [round((place.x + place.width) / size.width), round((place.y + place.height) / size.height)] as const;
+    const shape: ChartShape = { from, to, drawing: copies([drawing]).drawings[0]! };
+    if (shapes) draft.insert([...at, 'shapes'], shapes.length, [shape]);
+    else draft.set([...at, 'shapes'], [shape]);
+    return { element: 'shape', shape: shapes?.length ?? 0 };
   });
 }
 

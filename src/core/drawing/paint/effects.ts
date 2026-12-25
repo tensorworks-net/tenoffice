@@ -3,12 +3,9 @@ import { resolveColor, type Rgba } from '../../color.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
 import { multiply, translation, type Effect, type Matrix, type Rect } from '../../paint/scene.ts';
 import type { PaintEnvironment } from './environment.ts';
+import { ANCHORS } from './fill.ts';
 
 const RADIANS = Math.PI / 180;
-
-const ANCHORS: Readonly<Record<string, readonly [number, number]>> = {
-  tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], ctr: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1],
-};
 
 // Behind and around all there is of a shape, its text as well. Some turn with the shape, and are given in its own
 // coordinates; `turning` false asks for the others, which fall the same way however it is turned.

@@ -1,7 +1,8 @@
 // Equations: objects in the line, or on a line of their own. What is in one is OMML, which core/math reads and lays out.
 import type { Op, Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
-import type { TextEdit, TextSelection } from '../../core/text/edit/index.ts';
+import { piecesIn, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import type { CharacterProps, Revision } from '../../core/text/properties.ts';
 import type { MathEmbed, WordDocument } from '../model.ts';
 import { insertEmbed } from './whole.ts';
 
@@ -14,4 +15,11 @@ export function insertEquation(document: WordDocument, selection: TextSelection,
 }
 
 export const setEquation = (document: WordDocument, path: Path, omml: string): Op[] => setProps<MathEmbed>(document, path, { omml: element(omml) });
+// With tracking on, `tracking` of core/math/edit records what changes within an equation. Not in one that the same person has
+// just put in: that is recorded already, as a whole.
+export function isOwnEquation(document: WordDocument, path: Path, { author }: Revision): boolean {
+  const offset = path.at(-1) as number, [piece] = piecesIn(textOf(document, path.slice(0, -1)), offset, offset + 1), { inserted } = (piece?.props ?? {}) as CharacterProps;
+  return inserted !== undefined && inserted.author === author;
+}
+
 export const setEquationDisplay = (document: WordDocument, path: Path, display: MathEmbed['display'] | null): Op[] => setProps<MathEmbed>(document, path, { display });

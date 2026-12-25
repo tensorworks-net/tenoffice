@@ -28,6 +28,7 @@ export interface Chart extends TextLook {           // the text's look here is t
   readonly blanks?: 'gap' | 'zero' | 'span';        // what stands for a missing value. Absent: zero
   readonly blankErrors?: boolean;                   // #N/A is a missing value too
   readonly visibleOnly?: boolean;                   // leave out hidden rows and columns. Absent: true
+  readonly hiddenCategories?: readonly number[];    // filtered out, by their place in the values; ascending. The newer kinds have no such filter
   readonly labelsOverMax?: boolean;                 // label points above the axis' maximum. Absent: true
   readonly style?: number;                          // 1–48; 101–148 are the same as Excel 2010 and later draw them
   readonly roundedCorners?: boolean;

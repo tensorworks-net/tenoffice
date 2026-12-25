@@ -2,11 +2,14 @@
 // the entries for the last two, which are fields that show nothing. What the lists say is worked out by word/fields, which has
 // to know the pages for it (`facts.paginate`); until then they say what to do.
 import { chain, type Op } from '../../core/document/op.ts';
-import { edited, find, insertion, mapSelection, rangeOf, Splices, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, isParagraph, locate, paragraph, plainText, run, sliceText, type Block } from '../../core/text/text.ts';
+import { sliceText } from '../../core/text/delta.ts';
+import { edited, insertion, mapSelection, rangeOf, Splices, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { embedded, locate, paragraph, plainText, run, type Block } from '../../core/text/text.ts';
 import { updateFields, type UpdateOptions } from '../fields/index.ts';
-import type { ControlEnd, ControlStart, FieldEnd, FieldStart, WordDocument } from '../model.ts';
+import type { FieldEnd, FieldStart, WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
+import { inGallery } from './cover.ts';
+import { find } from './format.ts';
 import { insertFragment } from './whole.ts';
 
 export interface ContentsOptions {
@@ -17,8 +20,8 @@ export interface ContentsOptions {
 
 // A table of contents at the selection, in a content control as Word has it.
 export function insertContents(document: WordDocument, selection: TextSelection, { title = 'Contents', instruction = 'TOC \\o "1-3" \\h \\z \\u', facts }: ContentsOptions = {}): TextEdit {
-  const heading = title ? builtInStyle(document, 'TOCHeading') : undefined, control: ControlStart = { type: 'controlStart', block: true, kind: 'gallery' }, end: ControlEnd = { type: 'controlEnd', block: true };
-  return insertList(document, selection, instruction, facts, (blocks) => [control as Block, ...(heading ? [paragraph(title, { style: heading.id })] : []), ...blocks, end as Block], heading?.ops);
+  const heading = title ? builtInStyle(document, 'TOCHeading') : undefined;
+  return insertList(document, selection, instruction, facts, (blocks) => inGallery('Table of Contents', [...(heading ? [paragraph(title, { style: heading.id })] : []), ...blocks]), heading?.ops);
 }
 
 // All captions with this label.
@@ -72,7 +75,10 @@ export function markCitation(document: WordDocument, selection: TextSelection, {
   return { ops, selection: mapSelection(selection, ops) };
 }
 
-const hidden = (instruction: string) => [insertion({ type: 'fieldStart', instruction } satisfies FieldStart, {}), insertion({ type: 'fieldEnd' } satisfies FieldEnd, {})];
+function hidden(instruction: string): Insertion[] {
+  const start: FieldStart = { type: 'fieldStart', instruction }, end: FieldEnd = { type: 'fieldEnd' };
+  return [insertion(start, {}), insertion(end, {})];
+}
 const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
 
 function selectedWords(document: WordDocument, selection: TextSelection): string {
@@ -82,7 +88,7 @@ function selectedWords(document: WordDocument, selection: TextSelection): string
 
 function firstOfEach(document: WordDocument, text: string): { readonly path: readonly (string | number)[]; readonly to: number }[] {
   const seen = new Set<string>();
-  return find(document, { text, matchCase: true, wholeWords: true }, undefined, ['body']).filter(({ path, from }) => {
+  return find(document, { text, matchCase: true, wholeWords: true }, ['body']).filter(({ path, from }) => {
     const key = `${path.join('/')} ${locate(textOf(document, path), from).index}`;
     return !seen.has(key) && seen.add(key);
   });

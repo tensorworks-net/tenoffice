@@ -22,6 +22,7 @@ export { asFragment, paste, pasteRows, type PasteMode } from './clipboard/paste.
 export * from './comments.ts';
 export { compareDocuments, type CompareOptions, type Comparison } from './compare/index.ts';
 export * from './controls.ts';
+export { coverPage, hasCover, setCoverPage } from './cover.ts';
 export * from './drawings.ts';
 export * from './effects.ts';
 export * from './equations.ts';

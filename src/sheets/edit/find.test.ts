@@ -93,4 +93,9 @@ describe('duplicates', () => {
     expect(cellsOf(result)).toEqual({ A1: 'h', A2: 1, A3: 2, A4: 'sum' });
     expect(result.tables![0]!.range).toBe('A1:A4');
   });
+  test('nothing moves across the header of a table', () => {
+    const table = { id: '1', name: 'T', range: 'A4:A5', columns: [{ name: 'h' }] };
+    const list = workbook([sheet('S', { A1: 'x', A2: 'x', A3: 'y', A4: 'h', A5: 1 }, { tables: [table] })]);
+    expect(removeDuplicates(list, at('A1:A5'), { header: false }).ops).toEqual([]);
+  });
 });

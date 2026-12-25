@@ -6,15 +6,14 @@ import type { Scalar, Workbook } from '../model.ts';
 import { formatValue } from '../number/index.ts';
 import { formatAt } from '../format.ts';
 import { parseArea, rangeOf, sameName } from '../refs.ts';
-import { valuesIn } from './area-values.ts';
+import { valuesIn, type Shown } from './area-values.ts';
 import type { CellSource } from './environment.ts';
-import type { SheetGeometry } from './geometry.ts';
 
 export interface ChartCells {
   readonly workbook: Workbook;
   readonly sheet: number;                  // the one the chart is on
   readonly cells: CellSource;
-  readonly geometry?: (sheet: number) => SheetGeometry; // to leave out hidden rows and columns
+  readonly geometry?: (sheet: number) => Shown; // to leave out hidden rows and columns
   readonly locale?: string;
 }
 

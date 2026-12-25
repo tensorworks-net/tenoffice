@@ -5,10 +5,12 @@ import { equal } from '../../equal.ts';
 import type { Draft } from '../../drawing/edit/draft.ts';
 import { CHART_KINDS, createChart, seriesColor, type ChartKind } from '../create.ts';
 import type { Axis, Chart, DataLabels, LabelPosition, Plot, PlotType, Series } from '../model.ts';
+import { placeInOrder } from '../paint/elements.ts';
 import { isNewer } from '../paint/newer.ts';
 import { colorOf, recolored } from './colors.ts';
 import { chosen, onChart, type ChartSelection } from './context.ts';
 import { sourceOf } from '../table.ts';
+import { isVaried } from './points.ts';
 import { followLegend, tidy } from './series.ts';
 
 export const newId = (taken: readonly { readonly id: string }[]): string => {
@@ -73,7 +75,7 @@ const LOOKS = ['fill', 'line', 'marker', 'smooth', 'shape', 'explosion', 'bubble
 const POSITIONS: Readonly<Partial<Record<PlotType, readonly LabelPosition[]>>> = {
   bar: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], line: ['bottom', 'center', 'left', 'right', 'top'], scatter: ['bottom', 'center', 'left', 'right', 'top'], bubble: ['bottom', 'center', 'left', 'right', 'top'],
   pie: ['bestFit', 'center', 'insideEnd', 'outsideEnd'], ofPie: ['bestFit', 'center', 'insideEnd', 'outsideEnd'], waterfall: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], funnel: ['center', 'insideBase', 'insideEnd', 'outsideEnd'],
-  radar: ['outsideEnd'], histogram: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], boxWhisker: ['bottom', 'center', 'left', 'right', 'top'],
+  stock: ['bottom', 'center', 'left', 'right', 'top'], radar: ['outsideEnd'], histogram: ['center', 'insideBase', 'insideEnd', 'outsideEnd'], boxWhisker: ['bottom', 'center', 'left', 'right', 'top'],
 };
 // Office takes a file for damaged that says of a label that it is where labels of this kind cannot be.
 export const canStand = ({ type, grouping, threeD }: Partial<Plot>, position: LabelPosition): boolean => !threeD && (POSITIONS[type!] ?? []).includes(position) && !(position === 'outsideEnd' && type === 'bar' && grouping !== undefined && grouping !== 'clustered');
@@ -158,6 +160,7 @@ export function setKind(document: unknown, selection: ChartSelection, kind: Char
     if (!first.threeD) draft.patch(at, { floor: undefined, sideWall: undefined, backWall: undefined });
     if (isRound || first.type === 'scatter' || first.type === 'bubble' || becomesNewer) draft.set([...at, 'dataTable'], undefined);
     if (becomesNewer !== isModern) draft.patch(at, { styleSheet: undefined, parts: undefined });
+    if (becomesNewer && chart.hiddenCategories) draft.set([...at, 'hiddenCategories'], undefined);
     if (chart.plotArea?.layout) draft.set([...at, 'plotArea', 'layout'], undefined); // it was made for the other kind
     if (isRound && !chart.legend && made.legend && chart.series.length === 1) draft.set([...at, 'legend'], made.legend);
     followLegend(draft, at, chart);
@@ -167,31 +170,53 @@ export function setKind(document: unknown, selection: ChartSelection, kind: Char
 
 // ---- some series ----
 
-const COMBINED: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'line', 'area', 'scatter']);
+const COMBINED: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'line', 'area', 'scatter', 'pie', 'doughnut', 'ofPie', 'radar']);
 export const canCombine = (kind: ChartKind): boolean => { const { plot } = CHART_KINDS[kind]; return COMBINED.has(plot.type) && !('threeD' in plot) && !('before' in CHART_KINDS[kind]); };
 
-const SECOND = { left: 'right', right: 'left', bottom: 'top', top: 'bottom' } as const;
+const SECOND = { left: 'right', right: 'left', bottom: 'top', top: 'bottom' } as const, TURNED = { left: 'bottom', bottom: 'left', right: 'top', top: 'right' } as const;
 
-// A second pair of axes like the first: the values at the other side, the categories unseen.
-function secondAxes(draft: Draft<unknown>, at: Path, [x, y]: readonly Axis[]): readonly string[] {
+// A second pair of axes like the first: the values at the other side, the categories unseen. Turned, for bars that lie
+// among columns that stand, or the other way round.
+function secondAxes(draft: Draft<unknown>, at: Path, [x, y]: readonly Axis[], isTurned = false): readonly string[] {
   const { axes } = draft.get<Chart>(at)!, first = newId(axes), second = newId([...axes, { id: first }]), { title: _, majorGridlines: __, minorGridlines: ___, min: ____, max: _____, majorUnit: ______, minorUnit: _______, ...values } = y!;
   const { title: a, majorGridlines: b, minorGridlines: c, ...names } = x!;
+  const sideOf = (axis: Axis, usual: 'left' | 'bottom'): Axis['position'] & string => (isTurned ? TURNED[axis.position ?? usual] : axis.position ?? usual);
   draft.insert([...at, 'axes'], axes.length, [
-    { ...names, id: first, crosses: second, hidden: true }, { ...values, id: second, crosses: first, crossesAt: 'max', position: SECOND[y!.position ?? 'left'], hidden: false },
+    { ...names, id: first, crosses: second, position: sideOf(x!, 'bottom'), hidden: true }, { ...values, id: second, crosses: first, crossesAt: 'max', position: SECOND[sideOf(y!, 'left')], hidden: false },
   ] satisfies Axis[]);
   return [first, second];
 }
 
 // The plot that series of this shape go to on these axes, a new one if there is none.
-function plotFor(draft: Draft<unknown>, at: Path, shape: Partial<Plot> & Pick<Plot, 'type'>, axes: readonly string[], isFree: (plot: Plot) => boolean): string {
+function plotFor(draft: Draft<unknown>, at: Path, shape: Partial<Plot> & Pick<Plot, 'type'>, axes: readonly string[] | undefined, isFree: (plot: Plot) => boolean): string {
   const { plots } = draft.get<Chart>(at)!, known = plots.find((plot) => equal(plot.axes, axes) && isAlike(plot, shape)) ?? plots.find((plot) => equal(plot.axes, axes) && plot.type === shape.type && plot.horizontal === shape.horizontal && isFree(plot));
   if (known) {
-    if (!isAlike(known, shape)) draft.turn([...at, 'plots', plots.indexOf(known)], { ...shape, id: known.id, axes, ...(known.labels && { labels: known.labels }) });
+    if (!isAlike(known, shape)) draft.turn([...at, 'plots', plots.indexOf(known)], { ...shape, id: known.id, ...(axes && { axes }), ...(known.labels && { labels: known.labels }) });
     return known.id;
   }
-  const id = newId(plots), order: readonly PlotType[] = ['area', 'bar', 'line', 'scatter'], place = plots.findLastIndex(({ type }) => order.indexOf(type) <= order.indexOf(shape.type)) + 1;
-  draft.insert([...at, 'plots'], place, [{ ...shape, id, axes }]);
+  const id = newId(plots), place = plots.findLastIndex(({ type }) => placeInOrder(type) <= placeInOrder(shape.type)) + 1;
+  draft.insert([...at, 'plots'], place, [{ ...shape, id, ...(axes && { axes }) }]);
   return id;
+}
+
+// What stands on a pair of axes together: points by two numbers, bars that lie, and everything else.
+const standing = ({ type, horizontal }: Partial<Plot>): string => (type === 'scatter' ? 'pairs' : type === 'bar' && horizontal ? 'lying' : 'standing');
+
+// The axes for series of this shape: those they are on if these suit them, or others that do, or new ones at the other sides.
+// A chart has no more than two pairs, so there may be none for them.
+function axesFor(draft: Draft<unknown>, at: Path, shape: Partial<Plot>, made: Chart, old: Plot, isLeaving: (series: number) => boolean): readonly string[] | undefined {
+  const { plots, series, axes } = draft.get<Chart>(at)!, staying = plots.filter(({ id }) => series.some(({ plot, owner }, i) => plot === id && owner === undefined && !isLeaving(i)));
+  const wanted = standing(shape), suits = (plot: Plot): boolean => plot.axes !== undefined && standing(plot) === wanted, known = [old, ...staying].find(suits)?.axes;
+  if (known) return known;
+  const taken = staying.filter((plot, i) => plot.axes && staying.findIndex((other) => equal(other.axes, plot.axes)) === i), first = taken[0];
+  if (taken.length > 1) return undefined;
+  const pair = (first?.axes ?? []).flatMap((id) => axes.find((axis) => axis.id === id) ?? []);
+  if (first && pair.length === 2 && wanted !== 'pairs' && standing(first) !== 'pairs') return secondAxes(draft, at, pair, true);
+  const a = newId(axes), b = newId([...axes, { id: a }]), [x, y] = made.axes as readonly [Axis, Axis];
+  draft.insert([...at, 'axes'], axes.length, (first
+    ? [{ ...x, id: a, crosses: b, position: SECOND[x.position ?? 'bottom'], majorGridlines: undefined, hidden: true }, { ...y, id: b, crosses: a, crossesAt: 'max' as const, position: SECOND[y.position ?? 'left'], majorGridlines: undefined }]
+    : [{ ...x, id: a, crosses: b }, { ...y, id: b, crosses: a }]).map(clean));
+  return [a, b];
 }
 
 // The selected series as another kind, the others as they are: a combination. All of them if no other kind stands beside this one.
@@ -201,17 +226,17 @@ export function setSeriesKind(document: unknown, selection: ChartSelection, kind
     const used = chart.plots.filter(({ id }) => rest.some(({ plot }) => plot === id));
     if (!wanted.length) return;
     if (!used.length || !canCombine(kind) || used.some(({ type, threeD }) => !COMBINED.has(type) || threeD)) return draft.add(...setKind(document, { path: selection.path }, kind).ops);
-    const made = createChart(kind, sourceOf({ series: wanted.map((i) => chart.series[i]!) }), { title: '' }), { id: _, axes: __, ...shape } = made.plots[0]!, main = used[0]!;
+    const made = createChart(kind, sourceOf({ series: wanted.map((i) => chart.series[i]!) }), { title: '' }), { id: _, axes, ...shape } = made.plots[0]!, waiting = new Set(wanted);
     for (const [i, index] of wanted.entries()) {
-      const series = chart.series[index]!, old = draft.get<Chart>(at)!.plots.find(({ id }) => id === series.plot)!, isXY = shape.type === 'scatter';
-      let axes = isXY === (old.type === 'scatter') && (isXY || Boolean(shape.horizontal) === Boolean(main.horizontal) || shape.type !== 'bar') ? old.axes : undefined;
-      if (isXY && !axes) {
-        const { axes: all, plots } = draft.get<Chart>(at)!, known = plots.find(({ type }) => type === 'scatter')?.axes;
-        axes = known ?? (() => { const [a, b] = [newId(all), newId([...all, { id: '' }])]; draft.insert([...at, 'axes'], all.length, [{ ...made.axes[0]!, id: a, crosses: b, position: 'top', majorGridlines: undefined, hidden: true }, { ...made.axes[1]!, id: b, crosses: a, crossesAt: 'max', position: 'right', majorGridlines: undefined }].map(clean)); return [a, b]; })();
-      }
-      const plot = plotFor(draft, at, shape, axes ?? main.axes ?? [], ({ id }) => draft.get<Chart>(at)!.series.every((one, j) => one.plot !== id || wanted.includes(j)));
-      const { labels } = series, target = draft.get<Chart>(at)!.plots.find(({ id }) => id === plot)!, look = lookIn(kind, series, made.series[i]!);
-      draft.patch([...at, 'series', index], { ...Object.fromEntries(LOOKS.map((key) => [key, undefined])), ...look, plot, labels: fitting(labels, target), ...(!canTrend(target) && { trendlines: undefined }), ...(!canErr(target) && { errorBars: undefined }) });
+      const series = chart.series[index]!, old = draft.get<Chart>(at)!.plots.find(({ id }) => id === series.plot)!, on = axes && axesFor(draft, at, shape, made, old, (one) => waiting.has(one));
+      if (axes && !on) continue;
+      const plot = plotFor(draft, at, shape, on, ({ id }) => draft.get<Chart>(at)!.series.every((one, j) => one.plot !== id || wanted.includes(j)));
+      const { labels } = series, target = draft.get<Chart>(at)!.plots.find(({ id }) => id === plot)!, wasVaried = isVaried(chart, old), look = lookIn(kind, series, made.series[i]!);
+      draft.patch([...at, 'series', index], {
+        ...Object.fromEntries(LOOKS.map((key) => [key, undefined])), ...look, plot, labels: fitting(labels, target), ...(!canTrend(target) && { trendlines: undefined }), ...(!canErr(target) && { errorBars: undefined }),
+        ...(wasVaried !== (shape.varyColors === true) && { points: made.series[i]!.points }),
+      });
+      waiting.delete(index);
     }
     tidy(draft, at);
     followLegend(draft, at, chart);
@@ -222,15 +247,16 @@ const clean = <T extends object>(values: T): T => Object.fromEntries(Object.entr
 // The selected series on axes of their own, at the other side; or back on the first ones.
 export function setSecondary(document: unknown, selection: ChartSelection, secondary: boolean, which?: readonly number[]): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
-    const [main] = chart.plots, pair = (axes: readonly string[] | undefined): Axis[] => (axes ?? []).flatMap((id) => draft.get<Chart>(at)!.axes.find((axis) => axis.id === id) ?? []);
-    if (!main?.axes || main.threeD || !COMBINED.has(main.type)) return;
+    const main = chart.plots.find(({ axes, threeD, type }) => axes && !threeD && COMBINED.has(type)), pair = (axes: readonly string[] | undefined): Axis[] => (axes ?? []).flatMap((id) => draft.get<Chart>(at)!.axes.find((axis) => axis.id === id) ?? []);
+    if (!main) return;
     for (const index of which ?? chosen(chart, selection.element)) {
       const { plots, series } = draft.get<Chart>(at)!, own = series[index], plot = plots.find(({ id }) => id === own?.plot), base = plots.find(({ axes }) => equal(axes, main.axes)) ?? main;
       const isSecond = plot && !equal(plot.axes, base.axes);
-      if (!own || !plot || isSecond === secondary || own.owner !== undefined) continue;
+      if (!own || !plot?.axes || isSecond === secondary || own.owner !== undefined) continue;
       if (secondary && series.every((one) => one.plot === plot.id || !plots.some((other) => other.id === one.plot && equal(other.axes, base.axes))) && series.filter((one) => one.plot === plot.id).length === 1) continue; // something has to stay on the first ones
-      const { id: _, axes: __, labels: ___, ...shape } = plot, second = plots.find((other) => !equal(other.axes, base.axes) && pair(other.axes)[0]?.type !== 'value')?.axes;
-      draft.set([...at, 'series', index, 'plot'], plotFor(draft, at, shape, secondary ? second ?? secondAxes(draft, at, pair(base.axes)) : base.axes!, () => false));
+      const { id: _, axes: __, labels: ___, ...shape } = plot, other = secondary ? plots.find(({ axes }) => axes && !equal(axes, base.axes)) : base;
+      if (other && standing(other) !== standing(plot)) continue;
+      draft.set([...at, 'series', index, 'plot'], plotFor(draft, at, shape, other ? other.axes! : secondAxes(draft, at, pair(base.axes)), () => false));
     }
     tidy(draft, at);
     followLegend(draft, at, chart);

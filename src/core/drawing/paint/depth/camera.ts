@@ -38,20 +38,21 @@ const FIELD = 45, WIDE_FIELD = 80;         // degrees
 // Measured in PowerPoint's pictures: how much of the depth an oblique camera sees beside the shape, and how far away one
 // is that is near, for the size of the shape and half its field of view.
 const SLANT = 0.31, FAR = 1.63;
+const OLD_FAR = 9_000_000 / 12_700;        // points, for shapes of any size
 
 // How a shape in this frame is seen, about its middle. It is rotated on the page after the camera has looked at it.
 //
-// The lights stand about the shape and turn with it, but those of the old cameras about the viewer. Turning in the plane
-// takes these along as well. The old cameras for a perspective see the same as if they were far away.
+// The lights stand about the shape and turn with it, but new ones with an old camera about the viewer. Turning in the
+// plane takes these along as well.
 export function viewOf(depth: Depth, box: Frame): View {
-  const { camera, height, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
+  const { camera, light, height, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
   const isTurned = turn.some((angle) => angle % 360 !== 0), isOblique = /^(legacyO|o)blique/.test(camera);
   const across = !isOblique ? 0 : camera.endsWith('Left') ? -1 : camera.endsWith('Right') ? 1 : 0, down = !isOblique ? 0 : camera.includes('Top') ? -1 : camera.includes('Bottom') ? 1 : 0;
   const slant = SLANT / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;
   return view(turn, box, {
     slant: [-across * slant, -down * slant], isStraight: !isTurned && !across && !down,
-    distance: isTurned && camera.startsWith('perspective') ? (FAR * Math.hypot(box.width, box.height, extrusion)) / Math.tan(half) : 0,
-    height, lights: axes(camera.startsWith('legacy') ? [turn[0], turn[1], 0] : STRAIGHT),
+    distance: !isTurned ? 0 : camera.startsWith('perspective') ? (FAR * Math.hypot(box.width, box.height, extrusion)) / Math.tan(half) : camera.startsWith('legacyP') ? OLD_FAR : 0,
+    height, lights: axes(camera.startsWith('legacy') && !light.startsWith('legacy') ? [turn[0], turn[1], 0] : STRAIGHT),
   });
 }
 

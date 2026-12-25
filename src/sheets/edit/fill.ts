@@ -10,7 +10,7 @@ import { contains } from '../refs.ts';
 import { copy, isFiltered } from './clip.ts';
 import { attach, FILL, paste } from './paste.ts';
 import {
-  cellWith, contentOf, cutsArray, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, widthOf, type CellChange,
+  cellWith, contentOf, cutsWhole, heightOf, isCovered, nothing, putCells, select, selected, usedPart, valuesOf, widthOf, type CellChange,
   type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
@@ -55,7 +55,7 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   const area = isDown
     ? { ...to, ...(isForward ? { top: source.bottom + 1 } : { bottom: source.top - 1 }) }
     : { ...to, ...(isForward ? { left: source.right + 1 } : { right: source.left - 1 }) };
-  if (options.only !== 'formats' && cutsArray(sheet, [area])) return nothing(selection);
+  if (options.only !== 'formats' && cutsWhole(sheet, [area])) return nothing(selection);
 
   const size = isDown ? heightOf(source) : widthOf(source), start = isDown ? source.top : source.left;
   const cells: CellChange[] = [], skips = isFiltered(sheet), copiers = new Map<string, ReturnType<typeof copier>>();
@@ -117,7 +117,7 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
 function fillBack(workbook: Workbook, selection: SheetSelection, source: CellRange, to: CellRange): SheetCommand {
   const { index, sheet } = selected(workbook, selection);
   const gone = to.bottom < source.bottom ? { ...source, top: to.bottom + 1 } : { ...source, left: to.right + 1 };
-  if ((to.bottom === source.bottom && to.right === source.right) || cutsArray(sheet, [gone])) return nothing(selection);
+  if ((to.bottom === source.bottom && to.right === source.right) || cutsWhole(sheet, [gone])) return nothing(selection);
   const cells = Array.from(
     sheet.grid.cells(gone),
     ([row, column, { format }]): CellChange => [row, column, cellWith(sheet, row, column, {}, format)],
@@ -154,7 +154,7 @@ export function fillSeries(
   workbook: Workbook, selection: SheetSelection, { type, step = type === 'growth' ? 2 : 1, stop, byRow }: SeriesRule,
 ): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), { date1904 = false } = workbook.calculation, cells: CellChange[] = [];
-  if (cutsArray(sheet, ranges)) return nothing(selection);
+  if (cutsWhole(sheet, ranges)) return nothing(selection);
   for (const range of ranges) {
     const isRow = byRow ?? widthOf(range) > heightOf(range), count = isRow ? widthOf(range) : heightOf(range);
     const lines = isRow ? heightOf(range) : widthOf(range);
@@ -170,7 +170,7 @@ export function fillSeries(
         const isDownward = type === 'growth' ? Math.abs(step) < 1 : step < 0;
         if (stop !== undefined && (isDownward ? value < stop : value > stop)) break;
         const { row, column } = place(i);
-        cells.push([row, column, cellWith(sheet, row, column, { value }, format)]);
+        if (!isCovered(sheet, row, column)) cells.push([row, column, cellWith(sheet, row, column, { value }, format)]);
       }
     }
   }

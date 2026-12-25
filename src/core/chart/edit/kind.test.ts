@@ -53,7 +53,34 @@ test('some of the series as another kind make a combination, and back', () => {
 });
 
 test('a kind that stands with no other is for all of the chart', () => {
-  expect(kindOf(edited(chart(), (document, selection) => setSeriesKind(document, selection, 'doughnut', [1])))).toBe('doughnut');
+  expect(kindOf(edited(chart(), (document, selection) => setSeriesKind(document, selection, 'bubble', [1])))).toBe('bubble');
+});
+
+test('bars that lie among columns have axes of their own, as columns among such bars', () => {
+  const sides = (of: Chart, series: number): unknown[] => of.plots.find(({ id }) => id === of.series[series]!.plot)!.axes!.map((id) => of.axes.find((axis) => axis.id === id)!).map(({ position, hidden = false }) => [position, hidden]);
+  const lying = edited(chart(), (document, selection) => setSeriesKind(document, selection, 'bar', [1, 3]));
+  expect([lying.plots.length, lying.axes.length]).toEqual([2, 4]);
+  expect(sides(lying, 0)).toEqual([['bottom', false], ['left', false]]);
+  expect(sides(lying, 3)).toEqual([['left', true], ['top', false]]);
+  const line = edited(chart('bar'), (document, selection) => setSeriesKind(document, selection, 'line', [2]));
+  expect(sides(line, 2)).toEqual([['bottom', true], ['right', false]]);
+  expect(kinds(edited(lying, (document, selection) => setSeriesKind(document, selection, 'column', [1, 3])))).toEqual(kinds(chart()));
+  // There are no more than two pairs of axes, so points by two numbers have no place any more.
+  expect(kinds(edited(lying, (document, selection) => setSeriesKind(document, selection, 'scatter', [0])))).toEqual(kinds(lying));
+  for (const one of [lying, line]) expect([...faultsOfChart(one)]).toEqual([]);
+});
+
+test('pies, doughnuts and radars stand beside columns and lines', () => {
+  for (const kind of ['pie', 'doughnut', 'pieOfPie', 'radarMarkers'] as const) {
+    const both = edited(chart(), (document, selection) => setSeriesKind(document, selection, kind, [1]));
+    expect([both.plots.length, kindOf(both, [1]), kindOf(both, [0, 2, 3])], kind).toEqual([2, kind, 'column']);
+    expect(Object.keys(both.series[1]!.points ?? {}), kind).toHaveLength(kind === 'radarMarkers' ? 0 : 3); // its slices have colors of their own
+    expect([...faultsOfChart(both)], kind).toEqual([]);
+    const back = edited(both, (document, selection) => setSeriesKind(document, selection, 'column', [1]));
+    expect([back.plots.length, back.axes.length, back.series[1]!.points], kind).toEqual([1, 2, undefined]);
+  }
+  const more = edited(chart('pie'), (document, selection) => setSeriesKind(document, selection, 'column', [1, 2]));
+  expect([kindOf(more, [0]), kindOf(more, [1, 2]), more.axes.length]).toEqual(['pie', 'column', 2]);
 });
 
 test('a second axis comes with the first series that is on it, and goes with the last', () => {

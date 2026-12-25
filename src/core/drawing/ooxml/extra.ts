@@ -24,6 +24,7 @@ const UNDERSTOOD: Readonly<Record<string, string>> = {
   grpSp: '>nvGrpSpPr >cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
   wgp: '>cNvPr >cNvGrpSpPr >grpSpPr sp wsp pic grpSp cxnSp graphicFrame contentPart AlternateContent',
   wpc: 'sp wsp pic wgp grpSp cxnSp graphicFrame contentPart AlternateContent',
+  lockedCanvas: '>nvGrpSpPr >grpSpPr sp txSp pic grpSp cxnSp graphicFrame AlternateContent',
   graphicFrame: '>nvGraphicFramePr >cNvPr >cNvFrPr xfrm graphic',
   contentPart: '@r:id @bwMode >nvContentPartPr xfrm',
   control: '@spid >pic',

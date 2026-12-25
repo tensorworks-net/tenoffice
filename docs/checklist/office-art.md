@@ -6,6 +6,7 @@ All properties are in one table (`properties.ts`) that serves reading and writin
 (`core/drawing/geometry/old-shapes.ts`, `old-geometry.ts`). `[r]`: only read, `[w]`: only written.
 
 `test/art.corpus.ts` reads the shapes of all .ppt files twice, from the old properties and from the DrawingML that Office put beside many of them, and compares.
+Many .ppt files hold a small picture that PowerPoint made of their first slide (`tools/drawing/thumbnails.ts` puts ours beside it): the best word there is on how it draws.
 Nothing of this has been opened in Office itself: what is written was checked with LibreOffice and by reading it again.
 
 ## Records (2.2)
@@ -22,7 +23,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 
 - [x] Anchors of children in the coordinates of their group, groups in groups, and children that have an anchor of the page
 - [x] Shapes on their side (the box in the file is the one they cover), mirrored and turned ones, by the angle that is in the file
-- [x] Text in a shape that is upside down stays upright here and turns with it in DrawingML: both ways
+- [x] Text in a shape that is upside down stays upright here and turns with it in DrawingML: both ways. The letters of WordArt are the shape and are mirrored and turned with it
 - [x] `closeGroup` `[w]`: the coordinates of a group are what the boxes of its children cover, as in 869 of 871 groups of real files. LibreOffice goes by the boxes alone
 - [x] `fillGroup` `[w]`: a chart or a diagram that becomes a group keeps its own box
 - [-] Positions relative to the parent (2.3.19): in none of the 263 .ppt files looked at
@@ -32,6 +33,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] The 202 shape types: presets of DrawingML with their adjustments worked out for the size, or custom geometry where none looks the same
 - [x] Freeforms: vertices, segments with all commands, formulas, adjustments, text rectangles, connection sites, handles; points where the shape stretches (limo) `[r]`
 - [x] Arcs that only say where their points are, also those with numbers too large for two bytes
+- [x] Freeforms that give no size for their coordinates (LibreOffice, POI): as large as their points
 - [x] Presets that came with Office 2007 are written as freeforms
 - [~] Handles are read; written ones only come from the type of the shape
 - [~] Callouts (2.3.3): the line goes where the adjustments say. How it is to follow the text box is not read
@@ -39,7 +41,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 ## Fills and lines (2.3.7–2.3.12)
 
 - [x] Colors: RGB, scheme, system, of another part of the same shape, darker and lighter ones, and the theme's color with its tint (the `…Ext` properties)
-- [x] Solid fills with opacity, all four gradients along a line, around a box, around the shape; focus, several colors, the opacity of both ends
+- [x] Solid fills with opacity, all four gradients along a line, around a box, around the shape; focus, several colors, the opacity of both ends; an angle below zero has the colors the other way round
 - [x] A gradient turns with its shape only if `fUseShapeAnchor` says so (as in all 89 shapes for which the DrawingML beside them tells it too)
 - [~] A gradient around a circle is written as one around a box, with the DrawingML beside it
 - [x] Patterns: bitmaps of 8 × 8 are recognized as the presets they come from, in both colors
@@ -49,14 +51,15 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] Lines: width, color, opacity, dashes (named and own), compound lines, joins, caps, ends of six forms in nine sizes
 - [~] Lines with a pattern are lines in their first color
 - [-] Lines different on each side (2.3.9–2.3.12): 36 of 263 .ppt files have them, always switched off. Tables have lines of their own
-- [x] What the document says about all its shapes (the Dgg's properties): for .doc and .xls. PowerPoint does not apply them, seen on 430 shapes in 20 files
+- [-] What the document says about all its shapes (the Dgg's properties): can be read (`readDefaults`), but shapes do not go by it, seen on 430 shapes in 20 .ppt files and in .doc files
 
 ## Effects (2.3.13–2.3.16)
 
 - [x] Shadows: offset, color, opacity, softness, scale, slant, which point stays where it is
 - [~] Double and embossed shadows: only the first of the two (34 shapes of 263 files)
 - [-] Perspective of shapes (2.3.14): in none of the 263 .ppt files looked at
-- [~] Extrusions become the legacy cameras, lights and materials of DrawingML, as Office does it, and are written from these. They are kept, but not drawn
+- [x] Extrusions become the legacy cameras, lights and materials of DrawingML, as Office does it, and are written from these; those of WordArt are its letters'.
+  From where they are seen and the color of their sides are as in PowerPoint's own pictures (the color counts although every file says that it does not)
 - [-] Glow, reflection, soft edges, bevels: the format has none. They are in the DrawingML beside the shape
 
 ## Text and WordArt (2.3.21, 2.3.22)
@@ -71,7 +74,7 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 - [x] WMF with the header that files need, and without it when written; the size that a metafile is meant to be shown in
 - [x] GIF is written as PNG, for there is no place for it. For pictures of other kinds (SVG, WebP) the host is told
 - [x] Each picture is written once, with its checksum and how often it is used
-- [x] Crop, brightness, contrast, gray, black and white, a transparent color, recoloring with one color
+- [x] Crop, brightness, contrast, gray, black and white, a transparent color (one of the picture as it is in the file), recoloring with one color
 - [x] Links to pictures (`pibName`)
 
 ## The DrawingML beside a shape (`metroBlob`)

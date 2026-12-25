@@ -7,6 +7,7 @@ import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
+import { isOld } from './depth/scene.ts';
 import { inSpace, litFace, litLine, spaceOf } from './depth/space.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
@@ -123,7 +124,7 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const edges = geometry.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const outlined = items.length ? edges : [], drawn = outlines(line, geometry, box, frame);
+  const outlined = items.length ? edges : [], drawn = space && isOld(space.depth) ? [] : outlines(line, geometry, box, frame);
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
   if (space?.depth.bevel && items.length) {
     items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix, drawn.length ? line?.value.width : 0))];

@@ -318,7 +318,7 @@ class ParagraphLayouter {
   private partOf(item: Item, start: number, end: number, width: number, level: number, extra: Extra | undefined,
     tab: TabStop | undefined): Part {
     const { style, inline, font, options, part = inline } = item, scene = 'scene' in part ? part.scene : undefined, isText = item.kind === 'text';
-    const spacing = (style.spacing ?? 0) + (extra?.spacing ?? 0), leader = tab?.leader && LEADERS[tab.leader];
+    const spacing = (item.spacing ?? style.spacing ?? 0) + (extra?.spacing ?? 0), leader = tab?.leader && LEADERS[tab.leader];
     const fragment: Part['fragment'] = {
       kind: item.kind, start, end, width, style,
       ...(isText && { text: item.shows ?? this.analysis.shown.slice(start, end), features: options.features }),

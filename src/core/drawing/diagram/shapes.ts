@@ -1,5 +1,6 @@
 // Makes shapes of the boxes of a diagram: their outlines, looks and texts, and what somebody changed on single ones.
 import type { Frame, Shape, ShapeLook } from '../model.ts';
+import { isSideways } from '../geometry/transform.ts';
 import { child } from '../../package/xml.ts';
 import { readLook, readStyle } from '../ooxml/look.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
@@ -7,7 +8,7 @@ import type { Box } from './boxes.ts';
 import { depthOf } from './data.ts';
 import type { DiagramSource, PlacedBoxes } from './layout.ts';
 import { readLooks } from './looks.ts';
-import { geometryOf, isSideways, roomOf, textTurnOf, turnOf } from './room.ts';
+import { geometryOf, roomOf, textTurnOf, turnOf } from './room.ts';
 import { layOutText, sizesOf } from './text.ts';
 
 const isTrue = (value: string | undefined): boolean => value === '1' || value === 'true';

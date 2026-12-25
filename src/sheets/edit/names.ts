@@ -4,28 +4,13 @@ import { copyFormula } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
 import type { DefinedName, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
-import { areaName, areaOf, parseArea, sameName, scanPrefix, scanR1C1, type SheetPrefix } from '../refs.ts';
+import { nameProblem, type NameProblem } from '../names.ts';
+import { areaName, areaOf, parseArea, sameName, scanPrefix, type SheetPrefix } from '../refs.ts';
 import { readFormula } from './formulas.ts';
 import { nothing, selected, usedPart, valuesOf, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
 import { rewriteFormulas } from './table-cells.ts';
 
-export type NameProblem = 'empty' | 'invalid' | 'place' | 'taken';
-
-// What is wrong with a name for cells or a table. `scope` is the id of the sheet if it is for that alone; `except` is what
-// has the name now.
-export function nameProblem(
-  { names, sheets }: Pick<Workbook, 'names' | 'sheets'>, name: string,
-  { scope, except }: { readonly scope?: string; readonly except?: string } = {},
-): NameProblem | undefined {
-  if (name === '') return 'empty';
-  if (parseArea(name) || scanR1C1(name, 0, { row: 0, column: 0 })?.end === name.length || /^[rc]$/i.test(name)) return 'place';
-  if (name.length > 255 || !/^[\p{L}_\\][\p{L}\p{M}\p{N}_.\\?]*$/u.test(name) || /^(?:true|false)$/i.test(name)) return 'invalid';
-  const isOther = (other: string): boolean => sameName(other, name) && !(except !== undefined && sameName(other, except));
-  return names.some((one) => one.sheet === scope && isOther(one.name)) ||
-    sheets.some(({ tables = [] }) => tables.some((table) => isOther(table.name)))
-    ? 'taken'
-    : undefined;
-}
+export { nameProblem, type NameProblem };
 
 export interface NewName {
   readonly name: string;

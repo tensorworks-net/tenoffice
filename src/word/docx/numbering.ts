@@ -90,7 +90,7 @@ function readPicture(element: XmlElement, context: ReadContext): Picture {
   const style = Object.fromEntries((found('v:shape')?.attributes['style'] ?? '').split(';').map((part) => part.split(':').map((side) => side.trim()))) as Record<string, string | undefined>;
   const { cx, cy } = found('wp:extent')?.attributes ?? {};
   const width = cx ? length(cx) : parseLength(style['width'] ?? ''), height = cy ? length(cy) : parseLength(style['height'] ?? '');
-  return { ...(picture !== undefined && { picture }), ...(width && height && { pictureSize: { width, height } }) };
+  return picture === undefined ? {} : { picture, ...(width && height && { pictureSize: { width, height } }) };
 }
 
 function find(element: XmlElement, name: string): XmlElement | undefined {

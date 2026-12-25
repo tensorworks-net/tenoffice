@@ -23,6 +23,11 @@ const RIGS: Readonly<Record<string, Rig>> = {
   twoPt: { ambient: 0.21, lights: [[[-0.43, 0.58, 0.69], 0.89], [[0.15, -0.96, 0.24], 0.68]] },
   harsh: { ambient: 0.44, lights: [[[-0.86, -0.33, 0.38], 1.01], [[-0.5, 0.81, -0.3], 0.52]] },
   flat: { ambient: 1, lights: [] },
+  // Those of old files, whose names have a number after them. With their material a face is as bright as its color is, or
+  // nearly. After the previews that old versions of PowerPoint left in their files; "normal" has not been seen.
+  legacyHarsh: { ambient: 0.52, lights: [[[0, 0, 1], 0.46]] },
+  legacyFlat: { ambient: 0.55, lights: [[[1, 0, 0], 0.35], [[-1, 0, 0], 0.35], [[0, 0, 1], 0.21]] },
+  legacyNormal: { ambient: 0.55, lights: [[[1, 0, 0], 0.35], [[-1, 0, 0], 0.35], [[0, 0, 1], 0.21]] },
 };
 
 interface Material {
@@ -46,7 +51,7 @@ const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b
 export type Lighting = (normal: Vector, toward: Vector) => Lit;
 
 export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, view: View): Lighting {
-  const { ambient, lights } = RIGS[light] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM;
+  const { ambient, lights } = RIGS[light.replace(/\d$/, '')] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM;
   if (material === 'flat') return () => ({ share: 1, shine: 0 });
   const from = axes([0, 0, FROM[lightFrom] ?? 0]), turned = axes(lightTurn ?? STRAIGHT);
   const placed = (vector: Vector): Vector => within(from, within(turned, view.toLight(vector)));

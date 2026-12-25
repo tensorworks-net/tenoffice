@@ -19,5 +19,10 @@ const pick = <T extends object>(props: T, keep: (key: string, value: unknown) =>
 // What takes back the things that are said below, where they are not the default anyway.
 export const takenBack = <T extends object>(below: T, defaults: T): T => pick(defaults, (key, value) => value !== undefined && (below as Values)[key] !== undefined && !equal((below as Values)[key], value));
 
-// What is not so already.
-export const beyond = <T extends object>(props: T, below: T): T => pick(props, (key, value) => key === 'style' || !equal(value, (below as Values)[key]));
+// What is not so already. Of fonts, those for the scripts that have another one.
+export function beyond<T extends object>(props: T, below: T): T {
+  const found = pick(props, (key, value) => key === 'style' || !equal(value, (below as Values)[key])), { font } = found as Values, there = (below as Values)['font'];
+  if (!font || !there) return found;
+  const faces = pick(font, (script, face) => face !== (there as Values)[script]);
+  return Object.keys(faces).length ? { ...found, font: faces } : pick(found, (key) => key !== 'font');
+}

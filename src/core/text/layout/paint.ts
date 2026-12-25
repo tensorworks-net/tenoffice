@@ -110,8 +110,11 @@ function upright(fragment: Fragment, common: Pick<Extract<Item, { type: 'text' }
   });
 }
 
-function withEffects({ style, y: top, x: left, width, height }: Fragment, items: Item[], x: number, y: number): Item[] {
-  const effects = typeof style.effects === 'function' ? style.effects({ x: x + left, y: y + top, width, height }) : style.effects;
+// Effects are about what one sees: letters that do not go below their line are mirrored at the line, and do not leave room.
+const GOES_BELOW = /[^\p{Lu}\p{Nd}\p{Zs}a-fhik-or-xz.:!?'"%&+\-*=<>#~^]/u;
+function withEffects({ style, y: top, x: left, width, height, baseline, text = '' }: Fragment, items: Item[], x: number, y: number): Item[] {
+  const seen = GOES_BELOW.test(text) ? height : Math.min(height, baseline - top);
+  const effects = typeof style.effects === 'function' ? style.effects({ x: x + left, y: y + top, width, height: seen }) : style.effects;
   if (!items.length || (!effects?.length && !style.link)) return items;
   const link = style.link && { link: { ...style.link, bounds: { x: x + left, y: y + top, width, height } } };
   return [{ type: 'group', items, ...(effects?.length && { effects }), ...link }];

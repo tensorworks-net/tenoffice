@@ -31,7 +31,7 @@ const breakRules = (key: 'notAtStart' | 'notAtEnd'): Codec<Settings> => ({
     const language = attributes['w:lang'], characters = attributes['w:val'];
     if (characters) props.lineBreakRules = { ...props.lineBreakRules, ...(language && { language }), [key]: characters };
   },
-  write: ({ lineBreakRules: rules }, name) => (rules?.[key] ? xml(name, { 'w:lang': rules.language ?? 'ja-JP', 'w:val': rules[key] }) : undefined),
+  write: ({ lineBreakRules: rules }, name) => (rules?.[key] ? xml(name, { 'w:lang': rules.language ?? '', 'w:val': rules[key] }) : undefined),
 });
 
 // ---- those with more to them ----

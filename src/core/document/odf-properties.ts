@@ -61,11 +61,14 @@ function writeValue(name: string, value: string | number | boolean): XmlElement 
   return xml('meta:user-defined', { 'meta:name': name, 'meta:value-type': type }, String(value));
 }
 
+// Programs read files by who wrote them, with allowances for the mistakes of each: so a file says that it is ours.
+const GENERATOR = 'Tenoffice';
+
 // The <office:meta> element.
 export function writeOdfProperties(properties: DocumentProperties): XmlElement {
   const isDate = (name: string): boolean => name.endsWith('date');
   const texts = Object.entries(META).flatMap(([name, key]) => {
-    const value = properties[key];
+    const value = key === 'application' ? GENERATOR : properties[key];
     return value && (!isDate(name) || DATE.test(value)) ? xml(name, null, value) : [];
   });
   const keywords = (properties.keywords ?? '').split(',').map((keyword) => keyword.trim()).filter(Boolean);

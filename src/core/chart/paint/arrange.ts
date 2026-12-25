@@ -7,9 +7,9 @@ import { axisUses, axisView, scaleOf, axisFont, type AxisView } from './axes.ts'
 import type { Spans } from './axis-labels.ts';
 import { nameOf, type PlotView } from './data.ts';
 import { layoutTable, type TableBox } from './data-table.ts';
+import { isNewer } from './elements.ts';
 import { layoutLegend, legendEntries, type LegendBox } from './legend.ts';
 import type { Kit } from './look.ts';
-import { isNewer } from './newer.ts';
 import { scaleLegend } from './regions.ts';
 import { axisTitleFont, chartTitleFont, moved, titleBox, titleRoom, type TitleBox } from './titles.ts';
 import { lineHeight } from './text.ts';

@@ -15,7 +15,7 @@ const lookOf = (view: SeriesView, top: number, count: number, branch: Branch, ki
   combine(combine(combine(kit.auto.filled(top, count), { line: { width: 1, fill: { type: 'solid', color: { theme: 'bg1' } } } }), view.series), view.series.points?.[branch.index]);
 
 export const topLooks = (view: SeriesView, kit: Kit): { readonly name: string; readonly look: ShapeLook }[] => {
-  const branches = branchesOf(view).toSorted((a, b) => a.index - b.index);
+  const branches = branchesOf(view.series).toSorted((a, b) => a.index - b.index);
   return branches.map((branch, i) => ({ name: branch.name, look: lookOf(view, i, branches.length, branch, kit) }));
 };
 
@@ -71,7 +71,7 @@ const INSET = 3.5, BANNER = 2;             // around text, and a banner's height
 export function drawTreemap(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const [view] = plot.series;
   if (!view) return [];
-  const branches = branchesOf(view), places = placesOf(branches), size = fontOf(kit.font, labelsOf(view)?.font).size ?? 9;
+  const branches = branchesOf(view.series), places = placesOf(branches), size = fontOf(kit.font, labelsOf(view)?.font).size ?? 9;
   const text = (words: Words | undefined, { x, y, width, height }: Rect, at: 'top' | 'bottom'): Item[] => {
     const room = width - 2 * INSET;
     if (!words || !fits(words, room, kit)) return [];
@@ -106,7 +106,7 @@ const depthOf = (branches: readonly Branch[]): number => branches.reduce((depth,
 export function drawSunburst(plot: PlotView, area: Rect, kit: Kit): Item[] {
   const [view] = plot.series;
   if (!view) return [];
-  const branches = branchesOf(view), places = placesOf(branches), rings = depthOf(branches), total = branches.reduce((sum, { size }) => sum + size, 0);
+  const branches = branchesOf(view.series), places = placesOf(branches), rings = depthOf(branches), total = branches.reduce((sum, { size }) => sum + size, 0);
   if (!rings || !total) return [];
   const center = [area.x + area.width / 2, area.y + area.height / 2] as const, radius = Math.min(area.width, area.height) / 2, ring = radius / (rings + 1);
   const items: Item[] = [], box: Rect = { x: center[0] - radius, y: center[1] - radius, width: 2 * radius, height: 2 * radius };

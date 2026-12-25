@@ -22,14 +22,17 @@ export function readDepth(props: ArtProps, scheme: SchemeColor): string | undefi
   const isParallel = props.fc3DParallel !== false, seen = `${y < 0 ? 'Top' : y > 0 ? 'Bottom' : ''}${x < 0 ? 'Left' : x > 0 ? 'Right' : ''}` || FRONT;
   const camera = isParallel ? `legacyOblique${amount ? SIDES[Math.round((angle + 180) / 45) & 7]! : FRONT}` : `legacyPerspective${seen}`;
   const { c3DKeyIntensity: key = KEY, c3DAmbientIntensity: ambient = AMBIENT } = props, harsh = key > KEY + NEAR || ambient < DARK, dim = key < KEY - NEAR;
-  const depth = (props.c3DExtrudeForward ?? 0) + (props.c3DExtrudeBackward ?? DEPTH), hasColor = props.fc3DUseExtrusionColor === true;
+  const depth = (props.c3DExtrudeForward ?? 0) + (props.c3DExtrudeBackward ?? DEPTH);
   const material = props.c3DRenderMode ? 'wireframe' : props.fc3DMetallic ? 'metal' : (props.c3DSpecularAmt ?? 0) > 0 ? 'plastic' : 'matte';
-  const color = colorOf(hasColor ? 'c3DExtrusionColor' : 'fillColor', props, scheme), bevel = { w: EDGE, h: EDGE, prst: 'angle' };
+  // A color that is stated counts. Files always say as well that it does not (fc3DUseExtrusionColor), but the pictures that
+  // PowerPoint keeps of its first slides show it. Without one the sides have the color of the shape.
+  const colored = props.c3DExtrusionColor !== undefined ? 'c3DExtrusionColor' as const : !props.fillType ? 'fillColor' as const : undefined;
+  const bevel = { w: EDGE, h: EDGE, prst: 'angle' };
   return [
     xml('a:scene3d', null, xml('a:camera', { prst: camera }, (lat !== 0 || lon !== 0) && xml('a:rot', { lat: turned(-lat), lon: turned(lon), rev: 0 })),
       xml('a:lightRig', { rig: `${harsh ? 'legacyHarsh' : dim ? 'legacyNormal' : 'legacyFlat'}3`, dir: (props.c3DKeyX ?? LIGHT) < 0 ? 't' : 'b' })),
     xml('a:sp3d', { extrusionH: Math.max(0, depth - 2 * EDGE), prstMaterial: MATERIALS[material] },
-      xml('a:bevelT', bevel), xml('a:bevelB', bevel), xml('a:extrusionClr', null, writeXmlColor(color))),
+      xml('a:bevelT', bevel), xml('a:bevelB', bevel), colored && xml('a:extrusionClr', null, writeXmlColor(colorOf(colored, props, scheme)))),
   ].map(serialize).join('');
 }
 

@@ -1,7 +1,6 @@
 // For tests of merging: how large an area is, exactly, and random outlines.
 import type { PathData } from '../../../paint/scene.ts';
-import { pathOf, subpaths, type Point, type Segment } from '../../geometry/path.ts';
-import { pointAt } from './curves.ts';
+import { pathOf, pointAt, subpaths, type Point, type Segment } from '../../geometry/path.ts';
 
 // Half the integral of x dy - y dx, in five places of each curve, which is exact for cubic ones.
 const NODES = [[0.04691007703066802, 0.11846344252809454], [0.23076534494715845, 0.23931433524968324], [0.5, 0.28444444444444444], [0.7692346550528415, 0.23931433524968324], [0.9530899229693319, 0.11846344252809454]] as const;

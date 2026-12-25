@@ -10,10 +10,10 @@ import { cellFrom } from './enter.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  cellWith, cutsArray, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  cellWith, cutsWhole, heightOf, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
-import { movedLines } from './sort.ts';
+import { fitsTables, movedLines } from './sort.ts';
 import { setTableRange, tablesOf, withTables } from './table-cells.ts';
 
 export type FieldKind = 'general' | 'text' | 'skip' | 'DMY' | 'MDY' | 'YMD' | 'YDM' | 'DYM' | 'MYD'; // the last six: dates in this order
@@ -72,7 +72,7 @@ export function textToColumns(workbook: Workbook, selection: SheetSelection, opt
     widest = Math.max(widest, column - to.column);
   }
   const area: CellRange = { top: to.row, left: to.column, bottom: to.row + heightOf(part) - 1, right: to.column + widest - 1 };
-  if (area.right >= MAX_COLUMNS || cutsArray(sheet, [area])) return nothing(selection);
+  if (area.right >= MAX_COLUMNS || cutsWhole(sheet, [area])) return nothing(selection);
   return withTables(workbook, index, { ops: putCells(index, sheet, cells), selection: select(index, area) });
 }
 
@@ -122,7 +122,9 @@ export function removeDuplicates(
   const { header = guessed } = options, first = range.top + (header ? 1 : 0), values = valuesOf(workbook, options);
   const { columns = Array.from({ length: range.right - range.left + 1 }, (_, i) => range.left + i) } = options;
   const data = { ...range, top: first }, none = { ...nothing(selection), removed: 0 };
-  if (first > range.bottom || cutsArray(sheet, [data]) || hasMerges(workbook, select(index, data))) return none;
+  if (
+    first > range.bottom || cutsWhole(sheet, [data]) || hasMerges(workbook, select(index, data)) || !fitsTables(sheet, data, false)
+  ) return none;
   const seen = new Set<string>(), kept: number[] = [];
   for (let row = first; row <= range.bottom; row++) {
     const key = JSON.stringify(columns.map((column) => {

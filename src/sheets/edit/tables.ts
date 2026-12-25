@@ -15,7 +15,7 @@ import { readFormula } from './formulas.ts';
 import { nameProblem } from './names.ts';
 import { regionOf } from './region.ts';
 import {
-  arraysIn, cellWith, contentOf, heightOf, nothing, putCells, select, selected, valuesOf, widthOf, type CellChange,
+  wholesIn, cellWith, contentOf, heightOf, nothing, putCells, select, selected, valuesOf, widthOf, type CellChange,
   type EditContext, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { insertCells } from './structure.ts';
@@ -38,7 +38,7 @@ export function createTable(
   workbook: Workbook, selection: SheetSelection, { header, name, style }: NewTable = {}, context: EditContext = {},
 ): SheetCommand {
   const { index, sheet } = selected(workbook, selection), { range, header: guessed } = regionOf(workbook, selection, context);
-  const blocked = [...tablesOf(sheet).map((here) => here.range), ...arraysIn(sheet)];
+  const blocked = [...tablesOf(sheet).map((here) => here.range), ...wholesIn(sheet)];
   if (blocked.some((other) => intersection(other, range)) || (name !== undefined && nameProblem(workbook, name))) return nothing(selection);
   const isNamed = header ?? guessed, isSingle = isNamed && range.top === range.bottom;
   const whole = isNamed && !isSingle ? range : { ...range, bottom: range.bottom + 1 };
@@ -92,7 +92,7 @@ export function resizeTable(workbook: Workbook, selection: SheetSelection, range
     heightOf(range) < heightOf(here.range) - (here.data.bottom - here.data.top)
   ) return nothing(selection);
   const others = tablesOf(sheet).filter(({ item }) => item !== here.item).map((other) => other.range), { table } = here;
-  if (table.totals || [...others, ...arraysIn(sheet)].some((other) => intersection(other, range))) return nothing(selection);
+  if (table.totals || [...others, ...wholesIn(sheet)].some((other) => intersection(other, range))) return nothing(selection);
   const kept = table.columns.map(({ name }) => name)
     .filter((_, i) => here.range.left + i >= range.left && here.range.left + i <= range.right);
   const names = new Names(kept);

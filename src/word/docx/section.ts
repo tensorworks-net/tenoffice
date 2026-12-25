@@ -6,7 +6,7 @@ import {
   flag, isOn, optionalOn, property, readProps, single, word, words, writeFlag, writeProps, type Codec, type Codecs, type Mutable,
 } from './codec.ts';
 import { relateStory, storyOf, type ReadContext, type WriteContext } from './context.ts';
-import { integer, measure, numberFormat, readBorder, readChange, revisionAttributes, writeBorder } from './values.ts';
+import { formatChange, integer, measure, numberFormat, readBorder, toMeasure, writeBorder } from './values.ts';
 
 // The section a document without one has in Word: a letter page with margins of an inch.
 export const DEFAULT_SECTION: SectionProps = {
@@ -107,7 +107,7 @@ const lineNumbers = property<SectionProps, 'lineNumbers'>('lineNumbers', ({ attr
   // No countBy, or one of 0: no numbers.
   return every ? { every, ...(start !== undefined && { start }), ...(distance !== undefined && { distance }), ...(restart && { restart }) } : undefined;
 }, ({ every, start, distance, restart }, name) => xml(name, {
-  'w:countBy': every, 'w:start': start, 'w:distance': distance === undefined ? undefined : fromTwips(distance), 'w:restart': LINE_RESTARTS.write(restart),
+  'w:countBy': every, 'w:start': start, 'w:distance': toMeasure(distance), 'w:restart': LINE_RESTARTS.write(restart),
 }));
 
 const CHAPTER_SEPARATORS: ReadonlySet<string> = new Set(['hyphen', 'period', 'colon', 'emDash', 'enDash']);
@@ -145,13 +145,15 @@ const grid = property<SectionProps, 'grid'>('grid', ({ attributes: a }) => {
   const type = GRIDS.read(a['w:type']), linePitch = measure(a['w:linePitch']), space = integer(a['w:charSpace']);
   return { ...(type && { type }), ...(linePitch !== undefined && { linePitch }), ...(space && { characterSpace: space / 4096 }) };
 }, ({ type, linePitch, characterSpace }, name) => xml(name, {
-  'w:type': GRIDS.write(type), 'w:linePitch': linePitch === undefined ? undefined : fromTwips(linePitch), 'w:charSpace': characterSpace && Math.round(characterSpace * 4096),
+  'w:type': GRIDS.write(type), 'w:linePitch': toMeasure(linePitch), 'w:charSpace': characterSpace && Math.round(characterSpace * 4096),
 }));
 
 export const TEXT_DIRECTIONS = words<TextDirection>({
   lrTb: 'horizontal', tb: 'horizontal', tbRl: 'down', rl: 'down', btLr: 'up', lr: 'up',
   tbRlV: 'eastAsian', rlV: 'eastAsian', lrTbV: 'horizontalRotated', tbV: 'horizontalRotated', tbLrV: 'downRotated', lrV: 'downRotated',
 });
+
+export const VERTICAL_ALIGNMENTS = words<'top' | 'center' | 'justify' | 'bottom'>({ top: 'top', center: 'center', both: 'justify', bottom: 'bottom' });
 
 const SECTION: Codecs<SectionProps> = {
   'w:headerReference': references('headers'),
@@ -167,7 +169,7 @@ const SECTION: Codecs<SectionProps> = {
   'w:pgNumType': pageNumbers,
   'w:cols': columns,
   'w:formProt': flag('formProtected'),
-  'w:vAlign': word('verticalAlign', words({ top: 'top', center: 'center', both: 'justify', bottom: 'bottom' })),
+  'w:vAlign': word('verticalAlign', VERTICAL_ALIGNMENTS),
   'w:noEndnote': null,
   'w:titlePg': flag('firstPageDiffers'),
   'w:textDirection': word('direction', TEXT_DIRECTIONS),
@@ -176,7 +178,7 @@ const SECTION: Codecs<SectionProps> = {
   'w:docGrid': grid,
   'w:printerSettings': null,
   '*': null,
-  'w:sectPrChange': property('formatChange', (element, context) => readChange(element, readSection, context), (change, name, context) => xml(name, revisionAttributes(change, context), writeSection(change.before, 'w:sectPr', context))),
+  'w:sectPrChange': formatChange((element, context) => readSection(element, context), (before, context) => writeSection(before, 'w:sectPr', context), 'w:sectPr'),
 };
 
 // The last section's, at the end of the body. If they are there more than once, the headers of the first count.

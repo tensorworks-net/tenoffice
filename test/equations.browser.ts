@@ -62,7 +62,7 @@ try {
     await press('Control+z');
 
     await click(empty, [0], 0);
-    await page.keyboard.type('x=1/2 +√(y+1) ');
+    await page.keyboard.type('x=1/2 +\\sqrt(y+1) ');
     await check('typing builds up', await ask('said()'), 'x=1/2+√(y+1)');
     await picture('typed');
     const places: string[] = [];

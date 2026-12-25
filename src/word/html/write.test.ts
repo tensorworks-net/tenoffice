@@ -112,6 +112,12 @@ test('items that are further in than others take their signs with them, and what
   expect(starts).toEqual([36, 18, 54, 18]);
 });
 
+test('an item that shows no sign is a paragraph in its place', () => {
+  const levels = [{ start: 1, format: 'none', text: '' }], document: WordDocument = { ...documentOf(paragraph('a', { list: { id: '1', level: 0 }, indentStart: 36, indentFirst: -18 })), listDefinitions: { a: { type: 'hybrid', levels } }, lists: { 1: { definition: 'a' } } };
+  expect(writeFragment(document)).toMatch(/^<p style="[^"]*margin:0 0 8pt 36pt[^>]*>a<\/p>$/);
+  expect(plain(document)).toBe('<p>a</p>');
+});
+
 test('a drawing that is a line across the page', async () => {
   const rule = (more: object, frame: object): Paragraph => paragraph([{ props: {}, embed: { type: 'drawing', rule: { align: 'center', ...more }, drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, ...frame }, fill: { type: 'solid', color: { rgb: '112233' } } } } as Embed }]);
   const [all, half] = (await page(documentOf(rule({}, { width: 0, height: 2 }), rule({ percent: 0.5 }, { width: 0, height: 1 })))).match(/<hr[^>]*>/g)!;

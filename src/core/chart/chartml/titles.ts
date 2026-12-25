@@ -166,6 +166,12 @@ const point = struct<DataLabel>(
   }),
 );
 
+// A label that is taken away has nothing else: the schema has a choice there.
+export const pointLabel: Codec<DataLabel> = {
+  read: point.read,
+  write: (value, name, context) => point.write(value.hidden ? { hidden: true, ...(value.extra && { extra: value.extra }) } : value, name, context),
+};
+
 const ofLabels = fieldsOf<DataLabels>();
 const leaderLines = (show: string, lines: string): Field<DataLabels> => ({
   name: show, also: lines,
@@ -180,7 +186,7 @@ const leaderLines = (show: string, lines: string): Field<DataLabels> => ({
 
 // `pies`: only there the standard has leader lines; elsewhere they are in an extension.
 export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
-  byIndex<DataLabels>()('c:dLbl', 'points', withoutRest(point)),
+  byIndex<DataLabels>()('c:dLbl', 'points', pointLabel),
   ofLabels('c:delete', 'hidden', flag),
   ...LABEL,
   { ...leaderLines('c:showLeaderLines', 'c:leaderLines'), write: (from, context) => (pies ? leaderLines('c:showLeaderLines', 'c:leaderLines').write(from, context) : []) },
@@ -193,11 +199,6 @@ export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
     ],
   }),
 );
-
-// A label that is taken away has nothing else: the schema has a choice there.
-function withoutRest(codec: Codec<DataLabel>): Codec<DataLabel> {
-  return { read: codec.read, write: (value, name, context) => codec.write(value.hidden ? { hidden: true, ...(value.extra && { extra: value.extra }) } : value, name, context) };
-}
 
 // The cells whose text labels show.
 export const labelRange: Codec<NonNullable<DataLabels['range']>> = pointsOfLabels;

@@ -57,7 +57,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     ]),
   ),
   toggleFont: (book, on) => edit.toggleFont(book, on, 'italic'),
-  applyStyle: (book, on) => edit.applyStyle(book, on, 'Normal'),
+  applyStyle: (book, on, dice) => edit.applyStyle(book, on, pick(dice, ['Normal', 'Good', 'Heading 1'])),
   changeDecimals: (book, on, dice) => edit.changeDecimals(book, on, dice(2) ? 1 : -1),
   setBorders: (book, on, dice) => edit.setBorders(
     book, on, dice(2) ? edit.outline({ style: 'thin' }) : edit.allBorders(dice(2) ? { style: 'thin' } : null),
@@ -305,12 +305,13 @@ function difference(a: unknown, b: unknown, path = ''): string {
   return path;
 }
 
-// Whole rows that were filled make everything after them slow.
-export const isLarge = ({ sheets }: Workbook): boolean => sheets.some(({ grid }) => {
+export const hasMore = ({ sheets }: Workbook, cells: number): boolean => sheets.some(({ grid }) => {
   let count = 0;
-  for (const _ of grid.cells()) if (++count > 2000) return true;
+  for (const _ of grid.cells()) if (++count > cells) return true;
   return false;
 });
+// Whole rows that were filled make everything after them slow.
+export const isLarge = (book: Workbook): boolean => hasMore(book, 2000);
 
 export interface Tried {
   readonly label: string;
@@ -322,7 +323,6 @@ export function anyCommand(book: Workbook, dice: Dice): Tried {
   const name = pick(dice, Object.keys(COMMANDS)), on = anySelection(book, dice), calculation = dice(3) ? new Calculation(book) : undefined;
   calculation?.calculate();
   const label = `${name} on ${book.sheets[on.path[1] as number]!.name}!${on.ranges}`, start = performance.now();
-  if (process.env['TRACE']) process.stderr.write(`@${Math.round(start)} ${label} ${JSON.stringify(book).length}\n`);
   try {
     const result = COMMANDS[name]!(book, on, dice, { fonts, now: new Date(0), ...(calculation && { calculation }) });
     return { label, result, time: performance.now() - start };
@@ -337,6 +337,7 @@ export function* mistakes(book: Workbook, { ops, selection }: ReturnType<Command
   const isSame = (a: Workbook, b: Workbook): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
   yield* problems(next);
   if (selection) yield* badSelection(next, selection as SheetSelection);
+  if (hasMore(next, 100_000)) return;      // a filled column takes more memory to compare than there is
   const shared = new edit.SharedWorkbook(book, 1), { change } = shared.commit(ops);
   if (!isSame(shared.document, next)) yield `a shared workbook differs: ${difference(sorted(next), sorted(shared.document))}`;
   if (change.ops.length) shared.toggle([1], true);

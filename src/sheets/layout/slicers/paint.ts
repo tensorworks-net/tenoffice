@@ -4,7 +4,7 @@ import type { Slicer, TableStyle } from '../../model.ts';
 import type { Looks } from '../look.ts';
 import { PIXEL } from '../sizes.ts';
 import type { SlicerButton } from './buttons.ts';
-import { box, GAP, paintPane, textIn } from './pane.ts';
+import { box, EDGE, GAP, paintPane, textIn } from './pane.ts';
 import { slicerStyle } from './style.ts';
 import { paintTimeline } from './timeline.ts';
 

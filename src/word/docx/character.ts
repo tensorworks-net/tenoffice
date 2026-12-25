@@ -10,7 +10,7 @@ import {
 import type { ReadContext, WriteContext } from './context.ts';
 import { NO_OUTLINE, TEXT_EFFECTS } from './text-effects.ts';
 import {
-  HIGHLIGHTS, halfPoints, integer, lineColor, measure, percent, readBorder, readChange, readColor, readLineColor, readRevision, readShading, revisionAttributes,
+  formatChange, HIGHLIGHTS, halfPoints, integer, lineColor, measure, percent, readBorder, readColor, readLineColor, readRevision, readShading, revisionAttributes,
   toHalfPoints, writeBorder, writeColor, writeShading,
 } from './values.ts';
 
@@ -116,7 +116,6 @@ const eastAsianLayout = property<CharacterProps, 'eastAsianLayout'>('eastAsianLa
 const REVISIONS = { 'w:ins': 'inserted', 'w:del': 'deleted', 'w:moveFrom': 'movedFrom', 'w:moveTo': 'movedTo' } as const;
 export type RevisionKind = (typeof REVISIONS)[keyof typeof REVISIONS];
 export const REVISION_KINDS = Object.entries(REVISIONS) as readonly (readonly [string, RevisionKind])[];
-export const revisionKind = (name: string): RevisionKind | undefined => (Object.hasOwn(REVISIONS, name) ? REVISIONS[name as keyof typeof REVISIONS] : undefined);
 
 const nothing = ignored as Codec<CharacterProps>;
 
@@ -178,8 +177,7 @@ const RUN: Codecs<CharacterProps> = {
   'w:oMath': null,
   ...TEXT_EFFECTS,
   '*': null,
-  'w:rPrChange': property('formatChange', (element, context) => readChange(element, readCharacter, context), (change, name, context) =>
-    xml(name, revisionAttributes(change, context), writeProps('w:rPr', change.before, RUN, context) ?? xml('w:rPr'))),
+  'w:rPrChange': formatChange((element, context) => readCharacter(element, context), (before, context) => writeCharacter(before, context), 'w:rPr'),
 };
 
 // Of a paragraph mark: here the properties say whether it was inserted or deleted.

@@ -173,7 +173,8 @@ export function imageItem(fill: ImageFill, box: Rect, environment: PaintEnvironm
   };
 }
 
-const ALIGN: Readonly<Record<string, readonly [number, number]>> = {
+// Where the corners, sides and the middle of a box are, as shares of it.
+export const ANCHORS: Readonly<Record<string, readonly [number, number]>> = {
   tl: [0, 0], t: [0.5, 0], tr: [1, 0], l: [0, 0.5], ctr: [0.5, 0.5], r: [1, 0.5], bl: [0, 1], b: [0.5, 1], br: [1, 1],
 };
 
@@ -192,7 +193,7 @@ function imagePaint(fill: ImageFill, box: Rect, environment: PaintEnvironment): 
   const image = imageItem(fill, cell, environment, cell);
   if (!image) return undefined;
 
-  const [across, down] = ALIGN[tile.align ?? 'tl'] ?? [0, 0];
+  const [across, down] = ANCHORS[tile.align ?? 'tl'] ?? [0, 0];
   const x = box.x + (box.width - width) * across + (tile.x ?? 0), y = box.y + (box.height - height) * down + (tile.y ?? 0);
   return repeated(image, cell, tile.flip, x, y);
 }

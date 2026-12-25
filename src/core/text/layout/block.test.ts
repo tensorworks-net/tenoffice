@@ -118,6 +118,11 @@ describe('painting', () => {
     expect(scene.map(({ type }) => type)).toEqual(['path', 'text', 'path', 'path', 'path']);
   });
   test('emphasis marks, one for each letter', () => expect(of(paint([t('abc', { emphasis: 'dot' })]), 'path')).toHaveLength(3));
+  test('effects are placed by what is seen: down to the line, or below it if a letter goes there', () => {
+    const bottoms: number[] = [], shown = { ...style, effects: ({ y, height }: { y: number; height: number }) => { bottoms.push(y + height); return []; } };
+    for (const text of ['TEXT', 'type']) paintBlock(block([{ paragraph: { inlines: [{ text, style: shown }], mark: style } }]));
+    expect(bottoms).toEqual([8, 10]);
+  });
   test('links and effects take the text into a group', () => {
     expect(paint([t('one', { link: { url: 'https://example.com' } })])).toMatchObject([{ type: 'group',
       link: { url: 'https://example.com', bounds: { x: 10, y: 20, width: 15, height: 10 } } }]);

@@ -5,7 +5,8 @@ named below. PowerPoint 95 has no public one: its records were worked out from f
 
 How it was checked: `test/ppt.corpus.ts` reads every file of the corpus; `test/ppt-against-pptx.corpus.ts` compares what we read with our reading of the .pptx that
 LibreOffice makes of the same file; `test/ppt-write.corpus.ts` writes .ppt and .pptx files as .ppt and reads them again; `test/ppt.fuzz.ts` damages real ones.
-Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself.
+Written files were opened with LibreOffice and compared with the originals by eye. Nothing was opened in PowerPoint itself, but most of its files hold a small picture
+that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ours beside these.
 
 ## The file (2.1–2.3)
 
@@ -39,6 +40,7 @@ Written files were opened with LibreOffice and compared with the originals by ey
 - [x] Slide masters and title masters; files with several. A title master becomes the layout of title slides
 - [x] Layouts of PowerPoint 2007 and later, which are in the file as DrawingML; what else is on them is taken from the "composite" masters for older programs
 - [x] The 14 fixed arrangements of placeholders of older files become a layout each, where slides use them
+- [x] Composite masters with a color scheme and a background of their own: the layout has them, for its DrawingML says nothing of it
 - [x] Written for both: masters and composite masters in the old records, layouts, themes, color maps and text styles beside them
 - [~] The order of a layout's own shapes among its placeholders is lost: the placeholders come last
 - [x] Notes and handout masters
@@ -53,11 +55,12 @@ Written files were opened with LibreOffice and compared with the originals by ey
 
 ## Text (2.9)
 
-- [x] Characters of one and two bytes, line breaks, fields (slide number, date and time in 13 forms and in one's own, header, footer), special characters
+- [x] Characters of one and two bytes, line breaks, fields (slide number, date and time in 13 forms and in one's own, header, footer; whether a date is today's is said once for all slides or by the slide), special characters
 - [x] All formatting of characters and paragraphs; only what differs from the master is written
 - [x] The styles of masters by kind of text and level, and the document's
 - [x] Rulers: indents by level, tabs
-- [x] Bullets: characters with font, size and color, pictures, automatic numbers in 41 forms (2.9.69)
+- [x] Bullets: characters with font, size and color, each only where a flag says that the bullet does not go by the text; pictures, automatic numbers in 41 forms (2.9.69)
+- [x] Shadows of text, in the colors that PowerPoint gives them when it makes a .pptx: by how light the background and the text are
 - [x] Languages, with spelling and grammar marks left out
 - [x] When DrawingML with blotted-out text is beside a shape, its formatting is joined with the characters of the records, which may have been changed since
 - [~] Fonts for complex scripts and further East Asian ones (extension 10) `[r]`; when written they are in the DrawingML beside the text
@@ -83,8 +86,8 @@ Written files were opened with LibreOffice and compared with the originals by ey
 - [x] Transitions of the format with direction, speed, sound and time
 - [-] Transitions of newer versions become a fade, with a warning; exact durations are left out
 - [x] Animations since PowerPoint 2002: the whole tree of times, conditions, effects, targets and builds; the newest version of it when written by 2007 and later
-- [~] Animations of PowerPoint 97 and 2000 `[r]`: effect, order, times and text by paragraph become what newer versions make of them. Written files have only the
-  tree, so PowerPoint 97 and 2000 show no animation
+- [~] Animations of PowerPoint 97 and 2000 `[r]`: effect, order, times and text by paragraph become what newer versions make of them: the same as LibreOffice's on 831 of 900
+  slides of 38 files, and by the specification on the rest. Written files have only the tree, so PowerPoint 97 and 2000 show no animation
 - [x] Sounds in the file (WAV, AIFF), videos and sounds outside of it
 - [~] Videos in a .pptx: PowerPoint 2010 and later find them in the DrawingML; older versions see their picture
 - [-] MP3 and other kinds of sound are left out with a warning: there is no place for them. Tracks of a CD are read as their picture

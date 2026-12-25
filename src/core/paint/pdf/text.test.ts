@@ -10,7 +10,7 @@ import { PdfFonts } from './text.ts';
 
 // A font whose glyphs all are half as wide as it is large, and that has whatever number they are given.
 const face = {
-  kind: 'truetype', names: { postscript: 'Half' }, advance: () => 500, outline: () => [['Z']], table: () => undefined, subset: () => new Uint8Array(4),
+  kind: 'truetype', glyphCount: 10, names: { postscript: 'Half' }, advance: () => 500, outline: () => [['Z']], table: () => undefined, subset: () => new Uint8Array(4),
   measures: { unitsPerEm: 1000, bounds: [0, 0, 1, 1], embeddable: true, weight: 400, ascent: 1, descent: 1, capHeight: 1, italicAngle: 0 },
 } as unknown as FontFace;
 const glyph = (glyph: number, cluster: number, more: Partial<Glyph> = {}): Glyph => ({ glyph, cluster, code: 97 + cluster, advance: 500, x: 0, y: 0, ...more });

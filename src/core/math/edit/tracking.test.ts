@@ -40,6 +40,13 @@ test('one takes back what one has put in oneself, and marks what others have', (
   expect(equationText(byBen.equation)).toContain('<w:ins w:id="0" w:author="Ada" w:date="2026-01-01T10:00:00Z"><w:del w:id="0" w:author="Ben" w:date="2026-01-01T11:00:00Z"><m:t>y</m:t></w:del></w:ins>');
 });
 
+test('what one types builds up as it does otherwise', () => {
+  const typed = Array.from('q^2 ').reduce((state, letter) => tracking(ADA, typeText(letter))(state), tracking(ADA, deleteText(false))(at('7a', [0], 2)));
+  expect(typed.equation.lines[0]!.map(({ type }) => type)).toEqual(['run', 'script', 'run']);
+  expect(settled(typed)).toEqual(['7q^2', '7a']);
+  expect(typed.selection.focus).toEqual({ row: [0], offset: 2 });
+});
+
 test('what is deleted already stays as it is', () => {
   const once = tracking(ADA, deleteText(false))(at('abc', [0], 2)), twice = tracking(BEN, deleteText(false))(move(once, [0], 0, 3));
   const marks = mathRevisions(equationText(twice.equation));

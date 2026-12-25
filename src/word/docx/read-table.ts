@@ -1,7 +1,7 @@
 // Tables: w:tbl (§17.4). Content controls and markers may stand around and between the rows and cells: the first are noted
 // with the rows and cells, the others go into the next cell.
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
-import type { Inline } from '../../core/text/text.ts';
+import { isEmpty, type Inline } from '../../core/text/text.ts';
 import type { CellProps, Controls, ControlStart, Table, TableCell, TableRow } from '../model.ts';
 import { chooseContent } from './alternates.ts';
 import { single } from './codec.ts';
@@ -28,8 +28,8 @@ export function readTable(element: XmlElement, reader: TextReader): { readonly t
       else cells.push(merged === undefined ? cell : { ...cell, props });
     }
     if (!cells.length) return undefined;
-    const exceptions = single(row, 'w:tblPrEx');
-    return { props: { ...readRowProps(single(row, 'w:trPr'), context), ...(exceptions && { exceptions: readTableProps(exceptions, context) }) }, cells };
+    const exceptions = readTableProps(single(row, 'w:tblPrEx'), context);
+    return { props: { ...readRowProps(single(row, 'w:trPr'), context), ...(!isEmpty(exceptions) && { exceptions }) }, cells };
   });
   reader.flow = flow;
   if (!rows.length) return { waiting: between.take() };

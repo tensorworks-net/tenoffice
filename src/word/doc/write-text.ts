@@ -61,6 +61,15 @@ const SYMBOLS = /([\uf000-\uf0ff])/;
 const DRAWINGS = 'Drawings in notes, comments and text boxes';
 const HUGE = 0x6646, TABLE_PROPS = 0x646b, STYLE = 0x4600, NO_PRLS = new Uint8Array();
 
+const plain = (url: string): string => { try { return decodeURIComponent(url); } catch { return url; } };
+
+// The field for a document that is only linked: what kind it is, where, and which part of it.
+function linkOf(drawing: Drawing): string | undefined {
+  if (drawing.type !== 'object' || !drawing.url || drawing.data) return undefined;
+  const [file = '', ...part] = plain(drawing.url.replace(/^file:\/\/\//i, '')).split('!');
+  return `LINK ${drawing.program ?? 'Package'} ${[file, part.join('!')].filter(Boolean).map((text) => `"${text.replace(/["\x00-\x1f]/g, '').replaceAll('\\', '\\\\')}"`).join(' ')} \\a \\p`;
+}
+
 export class TextWriter {
   readonly document: WordDocument;
   readonly context: WriteContext;
@@ -284,8 +293,15 @@ export class TextWriter {
           if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
           else if (canFloat) this.#float(name, drawing, props);
           story.endField(this.#special(props));
-        } else if (at !== undefined) story.put('\x01', this.#special(props, { data: at }));
-        else if (!canFloat) this.context.lost(DRAWINGS);
+        } else if (at !== undefined) {
+          const link = linkOf(drawing.drawing);
+          if (link) {
+            this.#field(name, link, {}, props);
+            story.separateField(this.#special(props));
+          }
+          story.put('\x01', this.#special(props, { data: at }));
+          if (link) story.endField(this.#special(props));
+        } else if (!canFloat) this.context.lost(DRAWINGS);
         else if (!isInLine) this.#float(name, drawing, props);
         else {
           // Only pictures can be in a line. Others are in a field that holds them there.

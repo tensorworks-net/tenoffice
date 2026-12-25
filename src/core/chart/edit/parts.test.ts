@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest';
 import { paragraph, plainText } from '../../text/text.ts';
-import { applyAll } from '../../document/op.ts';
+import { applyAll, type Edit } from '../../document/op.ts';
 import type { Chart } from '../model.ts';
 import { painted, textsIn } from '../testing.ts';
 import { boundsOfElement, hitTest } from '../paint/hit.ts';
-import { newChart } from './data.ts';
+import type { ChartSelection } from './context.ts';
+import { moveCategories, newChart } from './data.ts';
 import { mapChartSelection } from './elements.ts';
-import { formatPart, placePart, removePart, setColor } from './format.ts';
-import { setAxis, setCrossing, setElements, setErrorBars, setGridlines, setLabels, setLegend, setPlot, setTitle, setTrendline } from './parts.ts';
+import { formatPart, insertShape, placePart, removePart, setColor } from './format.ts';
+import { setAxis, setCrossing, setElements, setErrorBars, setGridlines, setLabels, setLabelText, setLegend, setPlot, setTitle, setTrendline } from './parts.ts';
 import { CHART_COLORS } from './colors.ts';
-import { CHART_STYLES, QUICK_LAYOUTS, resetLooks, setColors, setStyle } from './styles.ts';
+import { removeSeries } from './series.ts';
+import { CHART_STYLES, quickLayouts, resetLooks, resetPart, setColors, setStyle } from './styles.ts';
 import { at, chartAfter, documentOf, edited } from './testing.ts';
 
 const chart = (): Chart => newChart('column');
@@ -100,7 +102,7 @@ test('what is dragged is where it was dropped', () => {
 });
 
 test('every part that can be hit can be taken away or stays as it is', () => {
-  const full = edited(chart(), (document, selection) => setElements(document, selection, QUICK_LAYOUTS['complete']!)), layout = painted(full);
+  const full = edited(chart(), (document, selection) => setElements(document, selection, quickLayouts(chart())['complete']!)), layout = painted(full);
   const seen = new Set<string>();
   for (let x = 0; x < 400; x += 5) for (let y = 0; y < 300; y += 5) {
     const element = hitTest(layout, x, y);
@@ -113,10 +115,10 @@ test('every part that can be hit can be taken away or stays as it is', () => {
 });
 
 test('layouts show what they say, and styles leave it at that', () => {
-  for (const kind of ['column', 'lineMarkers', 'pie', 'scatter', 'waterfall'] as const) for (const [name, layout] of Object.entries(QUICK_LAYOUTS)) {
+  for (const kind of ['column', 'lineMarkers', 'pie', 'scatter', 'waterfall', 'treemap', 'radar'] as const) for (const [name, layout] of Object.entries(quickLayouts(newChart(kind)))) {
     const next = edited(newChart(kind), (document, selection) => setElements(document, selection, layout));
-    expect([Boolean(next.title), next.legend?.position ?? false, Boolean(next.series[0]!.labels)], `${kind} ${name}`).toEqual([layout.title, layout.legend, layout.labels]);
-    if (name !== 'complete') continue;
+    expect([Boolean(next.title), next.legend?.position ?? false, Boolean(next.series[0]!.labels)], `${kind} ${name}`).toEqual([layout.title, layout.legend, Boolean(layout.labels)]);
+    if (name !== 'complete' && name !== 'named') continue;
     for (const style of Object.keys(CHART_STYLES)) {
       const styled = edited(next, (document, selection) => setStyle(document, selection, style));
       expect([Boolean(styled.title), styled.legend?.position ?? false, styled.series.length], `${kind} ${name} ${style}`).toEqual([layout.title, layout.legend, next.series.length]);
@@ -132,6 +134,90 @@ test('colors go for series, or for the slices of a pie', () => {
     expect(new Set(Object.values(slices.series[0]!.points!).map(({ fill }) => JSON.stringify(fill))).size, name).toBe(4);
   }
   expect(edited(edited(chart(), (document, selection) => setStyle(document, selection, 'gradient')), (document, selection) => setColors(document, selection, [red])).series[0]!.fill).toMatchObject({ type: 'gradient', stops: [{ color: { rgb: 'FF0000', changes: [['lumMod', 0.7], ['lumOff', 0.3]] } }, { color: red }] });
+});
+
+test('the newer kinds keep telling their branches and steps apart, whatever their style and colors', () => {
+  const fills = (kind: 'treemap' | 'waterfall', ...commands: readonly ((document: unknown, selection: ChartSelection) => Edit<ChartSelection>)[]): Set<string> => {
+    const scene = JSON.stringify(painted(commands.reduce((now, command) => edited(now, command), newChart(kind))).scene);
+    return new Set([...scene.matchAll(/"fill":\{"type":"solid","color":(\[[^\]]*\])/g)].map(([, color]) => color!));
+  };
+  for (const kind of ['treemap', 'waterfall'] as const) {
+    const plain = fills(kind).size;
+    expect(plain, kind).toBeGreaterThan(3);
+    for (const style of Object.keys(CHART_STYLES)) expect(fills(kind, (document, selection) => setStyle(document, selection, style)).size, `${kind} ${style}`).toBeGreaterThan(3);
+    for (const name of Object.keys(CHART_COLORS)) expect(fills(kind, (document, selection) => setColors(document, selection, name)).size, `${kind} ${name}`).toBeGreaterThan(3);
+  }
+  const colored = edited(newChart('treemap'), (document, selection) => setColors(document, selection, 'accent3Light'));
+  expect(colored.styleSheet).toMatchObject({ colors: [{ theme: 'accent3' }], method: 'withinLinearReversed' });
+  // The first branch has two groups' numbers after it; rows that come before it change them.
+  const red2 = edited(newChart('treemap'), (document, selection) => setColor(document, selection, red), { element: 'series', series: 0, point: 0 });
+  expect(Object.keys(red2.series[0]!.points!).map(Number)).toEqual([0, 1, 2, 3]);
+  const moved = edited(red2, (document, selection) => moveCategories(document, selection, 0, 3, 3));
+  expect(Object.keys(moved.series[0]!.points!)).toHaveLength(4);
+});
+
+test('on a dark background, lines between and around are light', () => {
+  const next = edited(edited(newChart('lineMarkers'), (document, selection) => setElements(document, selection, { dropLines: true, highLowLines: true, upDownBars: true, errorBars: true })), (document, selection) => setStyle(document, selection, 'dark'));
+  const [plot] = next.plots, light = { width: 0.75, fill: { type: 'solid', color: { theme: 'bg1', changes: [['lumMod', 0.95]] } } };
+  for (const look of [plot!.dropLines, plot!.highLowLines, plot!.upDownBars!.up, plot!.upDownBars!.down, next.series[0]!.errorBars![0]]) expect(look!.line).toMatchObject(light);
+  expect(edited(newChart('boxWhisker'), (document, selection) => setStyle(document, selection, 'dark')).series[0]!.line).toMatchObject(light);
+});
+
+test('a color for each point, or one for all', () => {
+  const single = edited(chart(), (document, selection) => removeSeries(document, selection, [1, 2]));
+  const many = edited(single, (document, selection) => setPlot(document, selection, { varyColors: true }));
+  expect(new Set(Object.values(many.series[0]!.points!).map(({ fill }) => JSON.stringify(fill))).size).toBe(many.series[0]!.values!.values.length);
+  expect(edited(many, (document, selection) => setPlot(document, selection, { varyColors: false })).series[0]).toEqual(single.series[0]);
+  const pie = edited(newChart('pie'), (document, selection) => setPlot(document, selection, { varyColors: false }));
+  expect(pie.series[0]).toMatchObject({ fill: { color: { theme: 'accent1' } } });
+  expect(Object.values(pie.series[0]!.points ?? {}).some(({ fill }) => fill)).toBe(false);
+});
+
+test('the bands of a surface have colors', () => {
+  const next = edited(newChart('contour'), (document, selection) => setColors(document, selection, [red, { rgb: '00FF00' }]));
+  expect(JSON.stringify(painted(next).scene)).toContain('[0,255,0,1]');
+});
+
+test('one label says something else, and stops doing so', () => {
+  const element = { element: 'label', series: 0, point: 1 } as const, said = edited(chart(), (document, selection) => setLabelText(document, selection, 'The most'), element);
+  expect(plainText(said.series[0]!.labels!.points![1]!.text!)).toBe('The most');
+  expect(JSON.stringify(painted(said).scene)).toContain('most');
+  expect(edited(said, (document, selection) => setLabelText(document, selection, undefined), element).series[0]!.labels!.points![1]!.text).toBeUndefined();
+  const cell = { formula: 'Sheet1!$F$2', values: ['From a cell'] };
+  expect(edited(chart(), (document, selection) => setLabelText(document, selection, undefined, cell), element).series[0]!.labels!.points![1]!.source).toEqual(cell);
+  const line = edited(chart(), (document, selection) => setTrendline(document, selection, {}), { element: 'series', series: 0 });
+  const trend = { element: 'trendlineLabel', series: 0, index: 0 } as const, equation = edited(line, (document, selection) => setLabelText(document, selection, 'y = x'), trend);
+  expect(equation.series[0]!.trendlines![0]).toMatchObject({ showEquation: true, label: { text: { blocks: [{ content: [{ text: 'y = x' }] }] } } });
+  expect(edited(line, (document, selection) => setTrendline(document, selection, { format: '0.0' }), trend).series[0]!.trendlines![0]!.label).toEqual({ format: '0.0' });
+});
+
+test('a number format of labels is no longer that of the cells', () => {
+  const linked: Chart = { ...chart(), series: chart().series.map((one) => ({ ...one, labels: { showValue: true, format: 'General', formatLinked: true } })) };
+  expect(edited(linked, (document, selection) => setLabels(document, selection, { format: '0.0' })).series[0]!.labels).toEqual({ showValue: true, format: '0.0' });
+});
+
+test('whether values cross between categories is asked for with either axis', () => {
+  for (const id of ['1', '2']) expect(edited(chart(), (document, selection) => setAxis(document, selection, id, { betweenCategories: false })).axes.map(({ betweenCategories }) => betweenCategories)).toEqual([undefined, false]);
+});
+
+test('one part is reset, and the others stay as they are', () => {
+  const night = edited(edited(chart(), (document, selection) => setTitle(document, selection, 'Results')), (document, selection) => setStyle(document, selection, 'night'));
+  const painted1 = edited(night, (document, selection) => setColor(document, selection, red), { element: 'series', series: 0, point: 1 });
+  const again = edited(painted1, resetPart, { element: 'series', series: 0, point: 1 });
+  expect([again.series[0]!.points?.[1]?.fill, again.area]).toEqual([undefined, night.area]);
+  const title = edited(night, resetPart, { element: 'title' });
+  expect([title.title!.font, title.axes[0]!.font]).toEqual([newChart('column', undefined, { title: 'x' }).title!.font, night.axes[0]!.font]);
+});
+
+test('shapes on a chart are put in, moved, sized and painted', () => {
+  const size = { width: 400, height: 300 }, drawing = { type: 'shape', id: '1', geometry: { preset: 'rect' }, text: { blocks: [paragraph('Look')] } } as const;
+  const document = documentOf(chart()), made = insertShape(document, at(), drawing, { x: 100, y: 60, width: 80, height: 30 }, size), one = chartAfter(document, made);
+  expect([made.selection.element, one.shapes![0]!.from, one.shapes![0]!.to]).toEqual([{ element: 'shape', shape: 0 }, [0.25, 0.2], [0.45, 0.3]]);
+  const element = made.selection.element!, place = { x: 100, y: 60, width: 80, height: 30 };
+  const other = edited(edited(one, (now, selection) => placePart(now, selection, place, { x: 0, y: 30, width: 160, height: 30 }, size), element), (now, selection) => formatPart(now, selection, { fill: { type: 'solid', color: red }, font: { bold: true } }), element).shapes![0]!;
+  expect([other.from, other.to]).toEqual([[0, 0.1], [0.4, 0.2]]);
+  expect(other.drawing).toMatchObject({ fill: { color: red }, text: { blocks: [{ content: [{ text: 'Look', props: { bold: true } }] }] } });
+  expect(edited(one, removePart, element).shapes).toBeUndefined();
 });
 
 test('reset, a chart looks like a new one', () => {

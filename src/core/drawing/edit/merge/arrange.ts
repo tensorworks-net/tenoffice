@@ -5,8 +5,8 @@
 // curves can be put together again. What makes it hold when edges touch, lie on each other or cross in one point: points
 // nearer to each other than TOGETHER become one, an edge passing that near by a point goes through it, and this is repeated
 // until there is nothing left to cut. Points are on a grid so fine that the sums on which decisions rest have no rounding.
-import { distance, flattenSegment, type Point, type Segment } from '../../geometry/path.ts';
-import { crossing, isLine, nearest, pointAt, stretch } from './curves.ts';
+import { distance, flattenSegment, pointAt, type Point, type Segment } from '../../geometry/path.ts';
+import { crossing, isLine, nearest, stretch } from './curves.ts';
 
 export interface OutlineCurve {
   readonly segment: Segment;

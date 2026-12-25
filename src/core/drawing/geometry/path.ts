@@ -86,10 +86,17 @@ export function flattenSegment(segment: Segment, tolerance = 0.1): Point[] {
   return Array.from({ length: count }, (_, i) => (i === count - 1 ? segment.at(-1)! : pointAt(segment, (i + 1) / count)));
 }
 
-function pointAt(segment: Segment, t: number): Point {
-  let points = segment;
-  while (points.length > 1) points = points.slice(1).map((point, i) => between(points[i]!, point, t));
-  return points[0]!;
+export function pointAt(segment: Segment, t: number): Point {
+  if (t <= 0) return segment[0]!;
+  if (t >= 1) return segment.at(-1)!;
+  const s = 1 - t;
+  const by = segment.length === 2 ? [s, t] : segment.length === 3 ? [s * s, 2 * s * t, t * t] : [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
+  let x = 0, y = 0;
+  for (const [i, share] of by.entries()) {
+    x += share * segment[i]![0];
+    y += share * segment[i]![1];
+  }
+  return [x, y];
 }
 
 export interface Polyline {
@@ -105,6 +112,16 @@ export const flatten = (path: PathData, tolerance?: number): Polyline[] => subpa
 });
 
 export const distance = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+// Of a closed polygon: positive if it goes round clockwise, as one sees it with y downwards.
+export function areaOf(points: readonly Point[]): number {
+  let area = 0, [fromX, fromY] = points.at(-1) ?? [0, 0];
+  for (const [x, y] of points) {
+    area += fromX * y - x * fromY;
+    [fromX, fromY] = [x, y];
+  }
+  return area / 2;
+}
 
 // ---- cutting short ----
 

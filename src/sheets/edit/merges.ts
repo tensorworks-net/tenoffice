@@ -5,27 +5,26 @@ import { intersection, rangeName } from '../refs.ts';
 import { meets, unmerge } from './attached.ts';
 import { formatCells } from './formats.ts';
 import {
-  arraysIn, cellWith, contentOf, heightOf, isOneCell, nothing, putCells, selected, usedPart, type CellChange, type SheetCommand,
+  wholesIn, cellWith, contentOf, heightOf, isOneCell, nothing, putCells, selected, usedPart, type CellChange, type SheetCommand,
   type SheetSelection,
 } from './selection.ts';
 
 // 'across' merges each row for itself, 'center' centers what is left as well. What stays is the first content there is; a
 // merged range has one format, though each cell keeps its lines. Tables and array formulas cannot be merged.
 export function mergeCells(workbook: Workbook, selection: SheetSelection, how: 'all' | 'across' | 'center' = 'all'): SheetCommand {
-  const { index, sheet, ranges } = selected(workbook, selection), tables = [...(sheet.tables ?? []), ...(sheet.pivots ?? [])];
+  const { index, sheet, ranges } = selected(workbook, selection), { tables = [] } = sheet;
   const whole = how === 'across' ? ranges.flatMap((range) => {
     const part = heightOf(range) > 10_000 ? usedPart(sheet, range) ?? { ...range, bottom: range.top } : range;
     return Array.from({ length: heightOf(part) }, (_, i) => ({ ...range, top: part.top + i, bottom: part.top + i }));
   }) : ranges;
   const targets = whole.filter((range) => !isOneCell(range));
-  const arrays = arraysIn(sheet).filter((area) => !isOneCell(area));
+  const arrays = wholesIn(sheet).filter((area) => !isOneCell(area));
   if (
     !targets.length ||
     targets.some((range) => tables.some((table) => meets(table.range, range)) || arrays.some((area) => intersection(area, range)))
   ) return nothing(selection);
-  if (targets.some((range, i) => targets.slice(0, how === 'across' ? 0 : i).some((other) => intersection(range, other)))) {
-    return nothing(selection);
-  }
+  const several = ranges.filter((range) => !isOneCell(range));
+  if (several.some((range, i) => several.slice(0, i).some((other) => intersection(range, other)))) return nothing(selection);
   const cells: CellChange[] = [];
   for (const range of targets) {
     const inside = [...sheet.grid.cells(range)], first = inside.find(([, , cell]) => Object.keys(contentOf(cell)).length);

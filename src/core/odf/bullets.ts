@@ -91,6 +91,6 @@ const isAbout = (value: number | undefined, other: number): boolean => value !==
 // Where the lines of a paragraph are when its list has room for the bullet. What OpenOffice 2 wrote says it twice.
 export function withRoom(props: ParagraphProps, { space, width }: { readonly space: number; readonly width: number }, { repeatsRoom = false }: Pick<OdfInput, 'repeatsRoom'> = {}): ParagraphProps {
   if (repeatsRoom && width && isAbout(props.indentStart, space + width) && isAbout(props.indentFirst, -width)) return props;
-  const start = (props.indentStart ?? 0) + space + width, first = (props.indentFirst ?? 0) - width;
+  const start = round((props.indentStart ?? 0) + space + width), first = round((props.indentFirst ?? 0) - width);
   return { ...props, ...((start || props.indentStart !== undefined) && { indentStart: start }), ...((first || props.indentFirst !== undefined) && { indentFirst: first }) };
 }

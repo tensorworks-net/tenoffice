@@ -90,12 +90,13 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 ## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
 
-- [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; GIF is written as PNG, of others such as SVG the writer warns; those before Word 97 with their picture in the Data stream `[r]`
+- [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; GIF is written as PNG, of others such as SVG the writer warns; the line around them, as a border; those before Word 97 with their picture in the Data stream `[r]`
 - [x] Drawings beside the text, in the text and in headers: position, wrapping, order. What shapes can be is the Office Art reader's and writer's (`core/ole/art`)
 - [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
 - [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text
 - [x] OLE objects with their data, picture and program, as package too, in the text and beside it. Those of Microsoft Graph are read as charts as well
+- [x] Documents that are only linked are a LINK field with their picture, as Word has it
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
 - [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does. No Word was there to open one

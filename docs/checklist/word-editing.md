@@ -58,7 +58,7 @@ What Word's own commands do, by its ribbon and its keyboard, as functions that g
 - [ ] Indexes and tables of authorities: their fields can be inserted (`insertField`), marking entries has no command of its own
 - [x] Content controls: insert around text or paragraphs, checkboxes, lists, dates, remove. The fields of old forms
 - [ ] Repeating sections: another one put in
-- [x] Equations inserted and replaced as OMML. Editing within them is not done here
+- [x] Equations inserted and replaced as OMML. Editing within them is `core/math/edit`, and what it tracks is accepted and rejected here
 - [x] Document properties, settings
 
 ## Tracked changes

@@ -7,6 +7,7 @@ import { cssLength, unquote } from '../../core/html/values.ts';
 import { equal } from '../../core/equal.ts';
 import { isSymbolFont } from '../../core/fonts/symbols.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
+import { formatNumber } from '../resolve/number-format.ts';
 import { characterOf, fontOf, type Mutable } from './look.ts';
 
 export const LEVELS = 9, STEP = 36, HANG = 18;
@@ -153,14 +154,38 @@ function wordLevel(own: Style, level: number): ListLevel {
 }
 const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, (letter) => String.fromCharCode(0xf000 + letter.charCodeAt(0)));
 
-const ROMAN = /^[ivxlc]+$/;
+// What the numbers of lists are written with, those that are seen most first.
+const SIGNS = ['decimal', 'lowerRoman', 'upperRoman', 'lowerLetter', 'upperLetter', 'ordinal', 'cardinalText', 'ordinalText', 'decimalFullWidth', 'decimalEnclosedCircle', 'chineseCounting', 'ideographTraditional', 'aiueoFullWidth',
+  'ganada', 'russianLower', 'russianUpper', 'hebrew1', 'arabicAlpha', 'hindiNumbers', 'thaiLetters', 'thaiNumbers'] as const;
+const PIECES = /\d+(?:st|nd|rd|th)(?!\p{L})|\p{Nd}+|第|[一二三四五六七八九十百]+|[\p{L}\p{M}]+|\p{No}/gu, MOST = 50;
+let formats: Map<string, string> | undefined;
+
+// The format of a number as it is written, that in which it is the smallest: 'v' is five and 'c' is three.
+function formatOf(piece: string): string | undefined {
+  if (/^\d+$/.test(piece)) return 'decimal';
+  if (!formats) {
+    formats = new Map();
+    for (let value = 1; value <= MOST; value++) for (const format of SIGNS) {
+      const text = formatNumber(value, format).replace(/\u200c/g, '');
+      if (!formats.has(text)) formats.set(text, format);
+    }
+  }
+  return formats.get(piece);
+}
+
+// The level that has this sign: '1.', '(b)', 'Article 2', '第三章'.
 function guess(sign: string, font: string | undefined, level: number): ListLevel {
-  const text = sign.replace(/[\s\u00a0]+/g, ''), [, before = '', above = '', value = '', after = ''] = /^([^\p{L}\p{N}]*)((?:[\p{L}\p{N}]+[^\p{L}\p{N}]+)*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u.exec(text) ?? [];
-  if (!value || (font && isSymbolFont(font)) || text === 'o') return bullet(level, font && isSymbolFont(font) ? { text: toSymbols(text), font } : text === 'o' ? BULLETS[1] : text ? { text } : BULLETS[0]);
-  const lower = value.toLowerCase(), isUpper = value !== lower, isRoman = ROMAN.test(lower) && (lower.length > 1 || lower === 'i');
-  const format = /^\d+$/.test(value) ? 'decimal' : isRoman ? (isUpper ? 'upperRoman' : 'lowerRoman') : isUpper ? 'upperLetter' : 'lowerLetter';
+  const text = sign.replace(/[\s\u00a0]+/g, ' ').trim(), isSymbol = font !== undefined && isSymbolFont(font), pieces = text.match(PIECES) ?? [];
+  if (isSymbol) return bullet(level, { text: toSymbols(text), font });
+  if (text === 'o' || !text) return bullet(level, BULLETS[text ? 1 : 0]);
+  if (!pieces.length) return bullet(level, { text });
+  const numbers = pieces.filter(formatOf), format = numbers.length ? formatOf(numbers.at(-1)!)! : 'none';
   // '2.1.' has the number of the level above, if there is one.
-  const numbers = above.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-  let next = level - numbers;
-  return { ...number(level, format), text: `${before}${numbers <= level ? above.replace(/[\p{L}\p{N}]+/gu, () => `%${++next}`) : above}%${level + 1}${after}` };
+  let left = numbers.length, own = level - left + 1;
+  const hasAbove = own >= 0;
+  return { ...number(level, format), text: text.replace(PIECES, (piece) => {
+    if (!formatOf(piece)) return piece;
+    left--; own++;
+    return left && !hasAbove ? piece : `%${own}`;
+  }) };
 }

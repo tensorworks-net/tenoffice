@@ -45,6 +45,10 @@ export function removeWhere<T>(
   return (list ?? []).flatMap((item, at) => (isGone(item) ? [{ path: ['sheets', index, key], at, remove: 1, insert: [] }] : [])).reverse();
 }
 
+// Those whose cells all go.
+export const removePivots = (index: number, { pivots }: Sheet, ranges: readonly CellRange[]): Op[] =>
+  removeWhere(index, 'pivots', pivots, ({ range }) => isWithin(range, ranges));
+
 export const unmerge = (index: number, { merges }: Sheet, ranges: readonly CellRange[]): Op[] =>
   removeWhere(index, 'merges', merges, (merge) => ranges.some((range) => meets(merge, range)));
 

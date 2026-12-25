@@ -155,6 +155,12 @@ test('an index', () => {
   expect(contents('INDEX \\r', more).lines).toEqual(['10 a, 3', '9 a, 3', 'b, 2, See c; x, 2; y, 2', 'c: z, 2']);
 });
 
+test('the section after an index in columns goes on where that ends, as an operation on the text', () => {
+  const section = { ...LETTER, pageNumbers: { start: 5 } }, document = documentOf([p(field('INDEX \\c 2', 'old')), p('x', field('XE a')), paragraph('last', { section }), p('')]), { ops, document: after } = updateFields(document, { paginate });
+  expect(ops.filter(({ path }) => path.includes('blocks'))).toEqual([]);
+  expect((after.body.blocks.at(-2) as Paragraph).props.section).toEqual({ ...section, pageNumbers: {}, start: 'continuous' });
+});
+
 test('an index in columns stands in a section of its own', () => {
   const entry = p('x', field('XE a')), section = { ...LETTER, headers: { default: 'h' }, pageNumbers: { start: 5, format: 'lowerRoman' } };
   const document = documentOf([p('before'), p(field('INDEX \\c 2 \\e "\t"', 'old')), entry], { section }), after = updateFields(document, { paginate }).document;

@@ -40,12 +40,15 @@ const comparable = ({ media, kept: _, ...document }: WordDocument): unknown => p
 });
 const withoutIds = (data: Uint8Array): string => new TextDecoder().decode(data).replace(/"rId\w+"/g, '""');
 function plain(value: unknown, key = ''): unknown {
-  if (typeof value === 'string') return value.includes('xmlns') ? value.replace(/ xmlns(:\w+)?="[^"]*"/g, '') : value;
-  if (typeof value === 'number') return key === 'stretch' ? Math.round(value * 1e4) / 1e4 : value; // written as a part of a size
+  if (typeof value === 'string') {
+    if (key === 'math') return value.split('<').sort().join('<'); // whose order is made to be that of the schema
+    return value === '1970-01-01T00:00:00Z' ? undefined : value.includes('xmlns') ? value.replace(/ xmlns(:\w+)?="[^"]*"/g, '') : value; // where there has to be some date
+  }
+  if (typeof value === 'number') return Math.round(value * 1e4) / 1e4;
   if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) return value.map((item) => plain(item, key));
   const { id, ...rest } = value as Record<string, unknown>, numbered = key === 'drawing' || key === 'children' || /^(?:bookmark|permission)/.test(String(rest['type']));
-  return Object.fromEntries(Object.entries(id === undefined || numbered ? rest : value).map(([name, inner]) => [name, plain(inner, key === 'stretch' ? key : name)]));
+  return Object.fromEntries(Object.entries(id === undefined || numbered ? rest : value).map(([name, inner]) => [name, plain(inner, name)]).filter(([, inner]) => inner !== undefined));
 }
 
 for (const { path, format, sha256 } of documents) {

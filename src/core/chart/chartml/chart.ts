@@ -8,6 +8,7 @@ import { axisNumbers, readAxis, writeAxis } from './axes.ts';
 import {
   choice, extensions, fieldsOf, flag, kept, missing2007, number, parseNumber, readFields, string, struct, switchOf, whole, within, writeFields, type Codec, type Field,
 } from './codec.ts';
+import { readFilter, writeFilter } from './filter.ts';
 import { looked, look, textLook } from './looks.ts';
 import { isPlot, readPlot, writePlot } from './plots.ts';
 import { pictureOptions } from './series.ts';
@@ -138,7 +139,7 @@ const NOTHING = { plots: [], series: [], axes: [] } as const;
 // The chart without what is in other parts: its workbook, its styles, the shapes on it.
 export function readChartSpace(root: XmlElement, context: ReadContext): Chart {
   const chart = { ...NOTHING, ...readFields([...CHART_SPACE, PRINTING, EXTENSIONS], root, context) };
-  return chart.plots.length ? { ...chart, plots: withKnownAxes(chart.plots, chart.axes) } : chart;
+  return chart.plots.length ? readFilter({ ...chart, plots: withKnownAxes(chart.plots, chart.axes) }) : chart;
 }
 
 // Some files name axes in their plots that they do not have.
@@ -152,7 +153,8 @@ function withKnownAxes(plots: readonly Plot[], axes: readonly Axis[]): readonly 
   });
 }
 
-export function writeChartSpace(chart: Chart, context: WriteContext, parts: { readonly workbook?: XmlElement; readonly shapes?: XmlElement } = {}): XmlElement {
+export function writeChartSpace(given: Chart, context: WriteContext, parts: { readonly workbook?: XmlElement; readonly shapes?: XmlElement } = {}): XmlElement {
+  const chart = writeFilter(given);
   return xml('c:chartSpace', null,
     writeFields(CHART_SPACE, chart, context) as XmlElement[],
     parts.workbook,

@@ -113,6 +113,7 @@ export const setSeriesData = (document: unknown, selection: ChartSelection, seri
 export const setSource = (document: unknown, selection: ChartSelection, source: ChartSource): Edit<ChartSelection> =>
   onChart(document, selection, (draft, at, chart) => {
     fill(draft, at, source);
+    if (chart.hiddenCategories) draft.set([...at, 'hiddenCategories'], undefined); // these were others
     followLegend(draft, at, chart);
     if (draft.ops.length) touched(draft, at);
   });

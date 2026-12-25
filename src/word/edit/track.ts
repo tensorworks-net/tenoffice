@@ -231,7 +231,7 @@ class Tracker {
   #deleted(path: Path, { offset, length, props, embed, paragraph }: Piece): { readonly kept: boolean; readonly splice?: Splice } {
     const gone: Splice = { at: offset, delete: length };
     if (embed && !paragraph) {
-      if (embed.type !== 'table') return { kept: true };
+      if (embed.type !== 'table') return this.#isAllOwn(path, offset) ? { kept: false, splice: gone } : { kept: true };
       const { rows } = embed as Table;
       if (rows.every((row) => this.#isOwn(row.props))) return { kept: false, splice: gone };
       for (const [row, { props }] of rows.entries()) if (!props.deleted) this.#do({ path: [...path, offset, 'rows', row, 'props', 'deleted'], set: this.#revision });
@@ -239,6 +239,13 @@ class Tracker {
     }
     if (this.#isOwn(props) && this.#isOwn(this.#otherHalf(path, offset, embed) ?? props)) return { kept: false, splice: gone };
     return props.deleted || (embed && isPlace(embed)) ? { kept: true } : { kept: true, splice: { at: offset, retain: length, props: { deleted: this.#revision } } };
+  }
+
+  // Whether everything between a marker that stands between paragraphs and its other half is one's own.
+  #isAllOwn(path: Path, offset: number): boolean {
+    const text = textOf(this.#document, path), pair = markersIn(text).pairs.find(({ start, end }) => start === offset || end === offset);
+    return pair !== undefined && [...piecesIn(text, pair.start + 1, pair.end)].every(({ props, paragraph, embed }) =>
+      (paragraph ? this.#isOwn(props) : embed?.type === 'table' ? (embed as Table).rows.every((row) => this.#isOwn(row.props)) : embed !== undefined && isMarker(embed)));
   }
 
   // Only one of the two may have been accepted. What is left of a field or control has to be both.

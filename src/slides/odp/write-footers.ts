@@ -35,7 +35,7 @@ const NUMBER: TextField = { type: 'field', field: 'slidenum', text: '<number>' }
 // A master of ours prompts with words that no page shows. In a file of OpenDocument all pages show those of its master.
 export function patternText(text: RichText | undefined, edge: Edge, fromOdf: boolean): RichText {
   const paragraphs = text?.blocks.filter(isParagraph) ?? [], [first = { type: 'paragraph', props: {}, content: [] }] = paragraphs, isNumber = edge === 'slideNumber';
-  if (isNumber ? paragraphs.some(({ content }) => content.some((inline) => fieldOf(inline)?.field === 'slidenum')) : fromOdf && paragraphs.length) {
+  if (paragraphs.length && (fromOdf || (isNumber && paragraphs.some(({ content }) => content.some((inline) => fieldOf(inline)?.field === 'slidenum'))))) {
     return isNumber ? text! : { blocks: paragraphs.map((block) => { const [stand] = block.content.filter(isStand); return { ...block, ...(stand && { mark: stand.props }), content: block.content.filter((inline) => !isStand(inline)) }; }) };
   }
   const props = first.content[0]?.props ?? first.mark ?? {}, content: Inline[] = isNumber ? [{ embed: NUMBER, props }] : [];

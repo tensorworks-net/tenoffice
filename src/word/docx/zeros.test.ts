@@ -1,5 +1,7 @@
 // A property that is 0 or off is not the same as none: it takes away what a style or a list says. So each comes back as it was.
 import { expect, test } from 'vitest';
+import type { Paragraph } from '../../core/text/text.ts';
+import type { Table } from '../model.ts';
 import { bodyOf, documentOf } from './testing.ts';
 
 const OFF = '="0"/>';
@@ -37,4 +39,11 @@ test('of tables', () => {
   ], table)).toBe('');
   expect(lost(flags('cantSplit tblHeader hidden'), (props) => table('', props))).toBe('');
   expect(lost([borders('tcBorders'), ...flags('noWrap tcFitText hideMark'), margins('tcMar'), '<w:vAlign w:val="top"/>', '<w:shd w:val="clear" w:color="auto" w:fill="auto"/>'], (props) => table('', '', props))).toBe('');
+});
+
+test('but what says nothing at all is not there', () => {
+  const [first, second] = documentOf('<w:p><w:pPr><w:tabs/><w:ind w:left="-0.4"/></w:pPr></w:p><w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr><w:tblPrEx/><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>').body.blocks;
+  expect(first).toMatchObject({ props: { indentStart: 0 } });
+  expect((first as Paragraph).props).not.toHaveProperty('tabs');
+  expect((second as Table).rows[0]!.props).toEqual({});
 });

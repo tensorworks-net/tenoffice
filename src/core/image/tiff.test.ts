@@ -6,7 +6,7 @@ import { readJpeg, segments } from './jpeg.ts';
 import type { Raster } from './raster.ts';
 import type { RawPicture } from './recorder.ts';
 import { big, flat, little, u16, u32, u8, type Part } from './testing.ts';
-import { readTiff } from './tiff.ts';
+import { readTiff, tiffSteps } from './tiff.ts';
 
 const SHORT = 3, LONG = 4, UNDEFINED = 7;
 
@@ -39,6 +39,11 @@ test('strips of colors, in either order of bytes', () => {
   const expected = [[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 255], [10, 11, 12, 255]];
   expect(pixels(tiff(tags, rows))).toEqual(expected);
   expect(pixels(tiff(tags, rows, big))).toEqual(expected);
+});
+
+test('the page may have its turn after each strip, however short', () => {
+  const strips = [1, 2, 3].map((gray) => strip(u8(gray)));
+  expect([...tiffSteps(tiff({ 256: 1, 257: 3, 258: 8, 262: 1, 278: 1 }, strips))]).toHaveLength(3);
 });
 
 test('tiles reach over the edge', () => {

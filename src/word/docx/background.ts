@@ -25,8 +25,8 @@ function readVml(element: XmlElement | undefined, context: ReadContext): Fill | 
 export function writeBackground({ background, backgroundFill: fill }: Background, context: WriteContext): XmlElement | undefined {
   if (!background && !fill) return undefined;
   const { 'w:color': _, ...theme } = background ? lineColor(background, context) : {};
-  const color = background ? context.rgb(background) : 'FFFFFF', vml = fill && writeVml(fill, context);
-  return xml('w:background', { 'w:color': color, ...theme }, vml && xml('v:background', { id: '_x0000_s1025', 'o:bwmode': 'white', fillcolor: vml.color ?? `#${color}`, 'o:targetscreensize': '1024,768' }, vml.fill));
+  const color = background && context.rgb(background), vml = fill && writeVml(fill, context);
+  return xml('w:background', { 'w:color': color, ...theme }, vml && xml('v:background', { id: '_x0000_s1025', 'o:bwmode': 'white', fillcolor: vml.color ?? (color && `#${color}`), 'o:targetscreensize': '1024,768' }, vml.fill));
 }
 
 const hex = (color: Color): string => `#${toHex(resolveColor(color))}`;

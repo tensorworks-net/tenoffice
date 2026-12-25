@@ -1,7 +1,7 @@
 // Outlines put together: what is in any of several areas, in all of them, in the first alone, or every piece into which
 // they cut each other. Curves stay curves, and pieces that are next to each other have the same points between them.
 import type { PathCommand, PathData } from '../../../paint/scene.ts';
-import { distance, isInside, subpaths, type Point, type Segment } from '../../geometry/path.ts';
+import { areaOf, distance, isInside, subpaths, type Point, type Segment } from '../../geometry/path.ts';
 import { arrange, TooMuch, type Edge, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
 import { isLine, straightened, stretch } from './curves.ts';
 
@@ -110,15 +110,6 @@ function loopsOf(all: readonly Step[], points: readonly Point[]): Loop[] {
     if (Math.abs(area) > THIN * length) loops.push({ steps, places, area });
   }
   return loops;
-}
-
-function areaOf(places: readonly Point[]): number {
-  let sum = 0;
-  for (const [i, [x, y]] of places.entries()) {
-    const [beforeX, beforeY] = places.at(i - 1)!;
-    sum += beforeX * y - x * beforeY;
-  }
-  return sum / 2;
 }
 
 // Each outer loop with the holes in it.

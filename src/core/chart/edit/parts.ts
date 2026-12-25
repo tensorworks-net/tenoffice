@@ -1,17 +1,20 @@
 // The parts of a chart: titles, axes, gridlines, legend, labels, trendlines, error bars, the data table, and the options of
 // plots and series. A change names only what is new; null makes it automatic again. What is added looks as in new charts.
-import type { Edit } from '../../document/op.ts';
+import type { Edit, Path } from '../../document/op.ts';
+import type { Draft } from '../../drawing/edit/draft.ts';
 import { isParagraph, paragraph, plainText, type RichText } from '../../text/text.ts';
 import { FAINT, gray, SMALL, solid, TITLE, WHITE } from '../create.ts';
 import type {
-  Axis, Chart, ChartLook, ChartTitle, DataLabels, DataTable, DisplayUnits, ErrorBars, LabelLook, Legend, Plot, PlotType, Series, TextLook, Trendline, UpDownBars, View3D,
+  Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabels, DataTable, DisplayUnits, ErrorBars, LabelLook, Legend, Plot, PlotType, Series, TextLook, Trendline, UpDownBars, View3D,
 } from '../model.ts';
 import { isNewer } from '../paint/newer.ts';
 import { colorOf } from './colors.ts';
 import { chosen, onChart, orNothing, type Change, type ChartSelection } from './context.ts';
 import { pathOf } from './elements.ts';
-import { automaticColor, dropLabels, ownLabel, removePart } from './format.ts';
+import { automaticColor, dropFromPoints, dropLabels, ownLabel, paintSeries, removePart } from './format.ts';
 import { canErr, canStand, canTrend } from './kind.ts';
+import { isLined, isVaried, paintPoints } from './points.ts';
+import { followLegend } from './series.ts';
 
 type Looks = keyof ChartLook | keyof TextLook;
 const LINES: ChartLook = { line: { width: 0.75, cap: 'flat', join: 'round', fill: solid(gray(0.65)) } };
@@ -30,14 +33,19 @@ export function setTitle(document: unknown, selection: ChartSelection, text: str
   return onChart(document, selection, (draft, at, chart) => {
     const path = pathOf(chart, part);
     if (!path || (isUnits && !draft.get([...at, ...path.slice(0, -1)]))) return;
-    const place = [...at, ...path], old = draft.get<ChartTitle>(place), first = old?.text?.blocks.find(isParagraph);
+    const place = [...at, ...path], old = draft.get<ChartTitle>(place);
     if (!old) draft.set(place, looking(chart, axis === undefined && !isUnits ? { font: TITLE } : { font: { ...SMALL, size: 10 } }));
-    const said = typeof text !== 'string' ? text : text === '' ? undefined : { blocks: text.split('\n').map((line) => paragraph(first?.content[0] ? [{ text: line, props: first.content[0].props }] : line, first?.props)) };
-    if (!said || !old?.text || plainText(old.text) !== plainText(said) || typeof text !== 'string') draft.patch(place, { text: said, source: undefined });
+    if (typeof text !== 'string' || !text || !old?.text || plainText(old.text) !== text) draft.patch(place, { text: typeof text === 'string' ? saidLike(text, old?.text) : text, source: undefined });
     draft.patch(place, orNothing(more));
     if (part.element === 'title') draft.set([...at, 'noAutoTitle'], undefined);
     return part;
   });
+}
+
+// In the letters that the old text begins with.
+function saidLike(text: string, old: RichText | undefined): RichText | undefined {
+  const first = old?.blocks.find(isParagraph), [run] = first?.content ?? [];
+  return text === '' ? undefined : { blocks: text.split('\n').map((line) => paragraph(run ? [{ text: line, props: run.props }] : line, first?.props)) };
 }
 
 // ---- axes ----
@@ -51,7 +59,10 @@ export function setAxis(document: unknown, selection: ChartSelection, id: string
   return onChart(document, selection, (draft, at, chart) => {
     const place = chart.axes.findIndex((axis) => axis.id === id), axis = chart.axes[place], path = [...at, 'axes', place];
     if (!axis || !positive(change.majorUnit) || !positive(change.minorUnit)) return;
-    const { displayUnits, logBase, ...plain } = change;
+    const { displayUnits, logBase, betweenCategories, ...plain } = change;
+    // Office asks for it with the categories; the file has it with the values.
+    const values = axis.type === 'value' ? place : acrossFrom(chart, id);
+    if (betweenCategories !== undefined && chart.axes[values]?.type === 'value') draft.set([...at, 'axes', values, 'betweenCategories'], betweenCategories ?? undefined);
     draft.patch(path, orNothing(plain));
     if (plain.format !== undefined && plain.formatLinked === undefined) draft.set([...path, 'formatLinked'], plain.format === null ? true : undefined);
     if (plain.type !== undefined && plain.auto === undefined) draft.set([...path, 'auto'], undefined); // said by hand
@@ -66,10 +77,16 @@ export function setAxis(document: unknown, selection: ChartSelection, id: string
 }
 
 // Where the other axis crosses this one: at a value, at an end, or by itself. (The file has it with the other axis.)
-export const setCrossing = (document: unknown, selection: ChartSelection, id: string, at: Exclude<Axis['crossesAt'], undefined>): Edit<ChartSelection> => onChart(document, selection, (draft, path, { axes, plots }) => {
-  const pair = plots.find(({ axes: own }) => own?.includes(id))?.axes, other = axes.findIndex((axis) => axis.crosses === id && axis.type !== 'series' && (!pair || pair.includes(axis.id)));
+export const setCrossing = (document: unknown, selection: ChartSelection, id: string, at: Exclude<Axis['crossesAt'], undefined>): Edit<ChartSelection> => onChart(document, selection, (draft, path, chart) => {
+  const other = acrossFrom(chart, id);
   if (other >= 0) draft.set([...path, 'axes', other, 'crossesAt'], at === 'auto' ? undefined : at);
 });
+
+// The place of the axis that crosses this one.
+function acrossFrom({ axes, plots }: Chart, id: string): number {
+  const pair = plots.find(({ axes: own }) => own?.includes(id))?.axes;
+  return axes.findIndex((axis) => axis.crosses === id && axis.type !== 'series' && (!pair || pair.includes(axis.id)));
+}
 
 export const setGridlines = (document: unknown, selection: ChartSelection, id: string, { major, minor }: { readonly major?: boolean; readonly minor?: boolean }): Edit<ChartSelection> => onChart(document, selection, (draft, at, chart) => {
   const place = chart.axes.findIndex((axis) => axis.id === id);
@@ -93,9 +110,10 @@ export const showEntry = (document: unknown, selection: ChartSelection, entry: n
 });
 
 const TABULATED: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'line', 'area', 'stock']);
+export const canTabulate = ({ type }: Plot): boolean => TABULATED.has(type);
 export const setDataTable = (document: unknown, selection: ChartSelection, change: Change<Omit<DataTable, Looks>> | null): Edit<ChartSelection> => onChart(document, selection, (draft, at, { dataTable, plots }) => {
   if (!change) return draft.set([...at, 'dataTable'], undefined);
-  if (!plots.some(({ type }) => TABULATED.has(type))) return;
+  if (!plots.some(canTabulate)) return;
   if (!dataTable) return draft.set([...at, 'dataTable'], { horizontalBorder: true, verticalBorder: true, outline: true, keys: true, ...FAINT, font: SMALL, ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== null)) });
   draft.patch([...at, 'dataTable'], orNothing(change));
 });
@@ -117,7 +135,7 @@ export function setLabels(document: unknown, selection: ChartSelection, change: 
     for (const index of chosen(chart, element)) {
       const series = chart.series[index]!, plot = chart.plots.find(({ id }) => id === series.plot), path = [...at, 'series', index, 'labels'];
       if (!plot || series.owner !== undefined) continue;
-      const { position, leaderLines, range, ...rest } = change, right = position === undefined || position === null ? position : canStand(plot, position) ? position : undefined;
+      const { position, leaderLines, range, ...others } = change, rest = { ...others, ...(change.format && change.formatLinked === undefined && { formatLinked: null }) }, right = position === undefined || position === null ? position : canStand(plot, position) ? position : undefined;
       const wanted = { ...rest, ...(right !== undefined && { position: right }) }, inherited = series.labels ?? plot.labels;
       if (point !== undefined) {
         ownLabel(draft, at, chart, index, point);
@@ -136,9 +154,26 @@ export function setLabels(document: unknown, selection: ChartSelection, change: 
   });
 }
 
+// What one label says instead of what it would say by itself: a text, which can have fields in it, or what is in a cell. The
+// same for the label of a trendline. Without either, it says that again.
+export function setLabelText(document: unknown, selection: ChartSelection, text: string | RichText | undefined, source?: ChartData): Edit<ChartSelection> {
+  return onChart(document, selection, (draft, at, chart) => {
+    const { element } = selection;
+    if (element?.element !== 'label' && element?.element !== 'trendlineLabel') return;
+    const path = pathOf(chart, element);
+    if (!path) return;
+    if (element.element === 'label') ownLabel(draft, at, chart, element.series, element.point);
+    const old = draft.get<ChartTitle>([...at, ...path])?.text, said = typeof text === 'string' ? saidLike(text, old) : text;
+    if (!old || !said || source || typeof text !== 'string' || plainText(old) !== text) draft.patch([...at, ...path], { text: said, source });
+    if (element.element === 'label') draft.set([...at, ...path, 'hidden'], undefined);
+    else if (said && !draft.get([...at, ...path.slice(0, -1), 'showRSquared'])) draft.set([...at, ...path.slice(0, -1), 'showEquation'], true); // there is no label without
+  });
+}
+
 // ---- trendlines and error bars ----
 
-export type TrendlineChange = Change<Omit<Trendline, 'type' | 'label' | Looks>> & { readonly type?: Trendline['type'] };
+// `format` is that of the numbers in its label.
+export type TrendlineChange = Change<Omit<Trendline, 'type' | 'label' | Looks>> & { readonly type?: Trendline['type']; readonly format?: string | null };
 
 const fitted = ({ type, order, period, intercept, ...rest }: Trendline): Trendline => ({
   ...rest, type, ...(type === 'polynomial' && { order: between(Math.round(order ?? 2), [2, 6]) }), ...(type === 'movingAverage' && { period: Math.max(2, Math.round(period ?? 2)) }),
@@ -149,13 +184,19 @@ const fitted = ({ type, order, period, intercept, ...rest }: Trendline): Trendli
 export function setTrendline(document: unknown, selection: ChartSelection, change: TrendlineChange): Edit<ChartSelection> {
   return onChart(document, selection, (draft, at, chart) => {
     const { element } = selection, old = element?.element === 'trendline' || element?.element === 'trendlineLabel' ? chart.series[element.series]?.trendlines?.[element.index] : undefined;
-    const kept = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== null));
-    if (old && element && 'index' in element) return draft.turn([...at, 'series', element.series, 'trendlines', element.index], fitted({ ...old, ...orNothing(change) } as Trendline));
+    const { format, ...own } = change, kept = Object.fromEntries(Object.entries(own).filter(([, value]) => value !== null));
+    const number = format === undefined ? {} : { format: format ?? undefined, formatLinked: undefined };
+    if (old && element && 'index' in element) {
+      const path = [...at, 'series', element.series, 'trendlines', element.index];
+      draft.turn(path, fitted({ ...old, ...orNothing(own) } as Trendline));
+      if (format !== undefined && (old.label || format !== null)) draft.patch([...path, 'label'], number);
+      return undefined;
+    }
     let added: ChartSelection['element'];
     for (const index of chosen(chart, element)) {
       const series = chart.series[index]!, plot = chart.plots.find(({ id }) => id === series.plot), { trendlines } = series;
       if (!plot || !canTrend(plot) || series.owner !== undefined) continue;
-      const line = fitted({ type: 'linear', line: { width: 1.5, cap: 'round', dash: 'sysDot', fill: solid(colorOf(series) ?? automaticColor(series)) }, ...kept } as Trendline), path = [...at, 'series', index, 'trendlines'];
+      const line = fitted({ type: 'linear', line: { width: 1.5, cap: 'round', dash: 'sysDot', fill: solid(colorOf(series) ?? automaticColor(series)) }, ...kept, ...(format && { label: { format } }) } as Trendline), path = [...at, 'series', index, 'trendlines'];
       if (trendlines) draft.insert(path, trendlines.length, [line]);
       else draft.set(path, [line]);
       added = { element: 'trendline', series: index, index: trendlines?.length ?? 0 };
@@ -215,6 +256,7 @@ export function setPlot(document: unknown, selection: ChartSelection, change: Pl
       if (own !== undefined ? plot.id !== own : !fits(plot, change)) continue;
       const path = [...at, 'plots', i], { dropLines, highLowLines, seriesLines, upDownBars, ...plain } = change;
       draft.patch(path, inside(plain));
+      if (plain.varyColors !== undefined && !isNewer(plot)) varyPoints(draft, at, chart, plot, plain.varyColors === true);
       for (const [key, wanted] of Object.entries({ dropLines, highLowLines, seriesLines })) if (wanted !== undefined && wanted !== Boolean(plot[key as 'dropLines'])) draft.set([...path, key], wanted ? LINES : undefined);
       if (upDownBars !== undefined && upDownBars !== Boolean(plot.upDownBars)) draft.set([...path, 'upDownBars'], upDownBars ? UP_DOWN : undefined);
       // The newer kinds have the gap with their axis.
@@ -224,6 +266,18 @@ export function setPlot(document: unknown, selection: ChartSelection, change: Pl
       if (axis >= 0) draft.set([...at, 'axes', axis, 'gapWidth'], between(change.gapWidth, LIMITS['gapWidth']!) / 100);
     }
   });
+}
+
+// A color for each point, or one for all: they are written out, as in new charts.
+function varyPoints(draft: Draft<unknown>, at: Path, chart: Chart, plot: Plot, wanted: boolean): void {
+  if (isVaried(chart, plot) === (wanted && isVaried(chart, { ...plot, varyColors: true }))) return;
+  for (const [i, series] of chart.series.entries()) {
+    const path = [...at, 'series', i];
+    if (series.plot !== plot.id) continue;
+    if (wanted) { paintPoints(draft, path, series, plot, (point) => automaticColor(series, point)); continue; }
+    dropFromPoints(draft, [...path, 'points'], isLined(plot) ? { line: { fill: null }, marker: { fill: null, line: null } } : { fill: null });
+    if (!colorOf(series)) paintSeries(draft, path, series, plot, automaticColor(series));
+  }
 }
 
 const OPTIONS: Readonly<Record<string, readonly PlotType[]>> = {
@@ -267,12 +321,17 @@ export interface Elements {
   readonly legend?: Legend['position'] | false;
   readonly labels?: boolean | LabelChange;
   readonly dataTable?: boolean;
+  readonly errorBars?: boolean;
+  readonly trendline?: boolean;
+  readonly dropLines?: boolean;
+  readonly highLowLines?: boolean;
+  readonly upDownBars?: boolean;
 }
 
 export function setElements(document: unknown, { path }: ChartSelection, wanted: Elements, words = { chart: 'Chart Title', axis: 'Axis Title' }): Edit<ChartSelection> {
   const all: ChartSelection = { path };
   return onChart(document, all, (draft, at, chart) => {
-    const say = (command: (document: unknown) => Edit<ChartSelection>): void => draft.add(...command(draft.document).ops), { title, axisTitles, axes, majorGridlines, minorGridlines, crossGridlines, legend, labels, dataTable } = wanted;
+    const say = (command: (document: unknown) => Edit<ChartSelection>): void => draft.add(...command(draft.document).ops), { title, axisTitles, axes, majorGridlines, minorGridlines, crossGridlines, legend, labels, dataTable, errorBars, trendline, ...lines } = wanted;
     const main = chart.plots.find((plot) => plot.axes)?.axes ?? [], shown = chart.axes.filter(({ id, type }) => type !== 'series' && chart.plots.some((plot) => plot.axes?.includes(id)));
     if (title !== undefined && (Boolean(title) !== Boolean(chart.title) || title)) say((now) => setTitle(now, all, title ? (chart.title ? (chart.title.text ?? '') : chart.series.length === 1 ? '' : words.chart) : undefined, title ? { overlay: title === 'over' || null } : {}));
     for (const axis of shown) {
@@ -286,5 +345,13 @@ export function setElements(document: unknown, { path }: ChartSelection, wanted:
     if (legend !== undefined) say((now) => setLegend(now, all, legend === false ? null : { position: legend }));
     if (labels !== undefined) say((now) => setLabels(now, all, labels === true ? {} : labels || null));
     if (dataTable !== undefined && dataTable !== Boolean(chart.dataTable)) say((now) => setDataTable(now, all, dataTable ? {} : null));
+    if (errorBars !== undefined && errorBars !== chart.series.some((series) => series.errorBars)) say((now) => setErrorBars(now, all, errorBars ? {} : null));
+    if (trendline && !chart.series.some(({ trendlines }) => trendlines)) say((now) => setTrendline(now, all, {}));
+    if (trendline === false) {
+      const before = draft.get<Chart>(at)!;
+      for (const i of before.series.keys()) draft.set([...at, 'series', i, 'trendlines'], undefined);
+      followLegend(draft, at, before);
+    }
+    if (Object.keys(lines).length) say((now) => setPlot(now, all, lines));
   });
 }

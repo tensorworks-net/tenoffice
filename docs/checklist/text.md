@@ -31,6 +31,8 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Outlines as paths; smaller files with some of the glyphs, for PDF. Of PostScript fonts only the subroutines that these call: a page of Japanese takes some 20 KB
 - [x] Instructions for hinting are left alone: text is placed as if there were none
 - [x] What stands in for missing fonts: same widths, then alike, then the kind by name; also for names as programs write them (`Arial Bold`, `OpenSans-Regular`, `Foo;Arial`)
+- [x] A heavy one for names that say so (Arial Black, Franklin Gothic Heavy), where LibreOffice takes a regular one
+- [~] Hebrew and Arabic letters are as wide as in the font that stands in (Noto Naskh is 14% wider than Arial), not as in Office's
 - [x] What a document says about its fonts (`fontsFor(document, fonts)`): alternatives, and what stands in for those; PANOSE, family, pitch, characters. From docx, doc, rtf, odt, ods, odp, pptx, ppt, xlsx, xlsb, xls and SpreadsheetML
 - [x] A missing font for Chinese, Japanese or Korean becomes what Windows takes for its characters (SimSun, MS Mincho…), also for Latin letters. LibreOffice takes a Latin font for those
 - [x] Fonts that come with a document, from docx, odt, ods, odp, rtf, pptx and ppt: used where the font is missing, read when they are needed. Those that may only be looked at do not go into a PDF
@@ -64,6 +66,7 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] Room between East Asian and Latin letters or digits
 - [x] Punctuation of East Asia that gives up its empty half beside other punctuation (`compressPunctuation`), and that hangs in the margin
 - [ ] The same at the end of a line, and for kana (`compressPunctuationAndJapaneseKana`)
+- [x] Letters moved together by more than they are wide lie on one another, as in PowerPoint
 - [x] Superscript and subscript, raised text, letter spacing, scaled letters, small and all capitals by language
 - [x] Objects in the line; letters of several sizes aligned at the top, middle, baseline or bottom
 - [x] Breaks of line, page and column; laying out only the rest of a paragraph

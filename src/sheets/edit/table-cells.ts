@@ -10,25 +10,11 @@ import { plainValue } from '../layout/environment.ts';
 import type { Cell, Sheet, SheetTable, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
 import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
+import { escaped, tablesOf, totalIn, TOTALS, type TableHere, type TotalFunction } from '../tables.ts';
 import { cellWith, isIn, putCells, type CellChange, type Place, type SheetCommand } from './selection.ts';
 import { textsIn } from './texts.ts';
 
-export interface TableHere {
-  readonly item: number;                   // in the sheet's list
-  readonly table: SheetTable;
-  readonly range: CellRange;
-  readonly data: CellRange;                // without header and totals. Its bottom is above its top if it has no rows
-}
-
-export const tablesOf = ({ tables = [] }: Pick<Sheet, 'tables'>): TableHere[] => tables.flatMap((table, item): TableHere[] => {
-  const range = parseRange(table.range);
-  return range
-    ? [{
-      item, table, range,
-      data: { ...range, top: range.top + (table.header === false ? 0 : 1), bottom: range.bottom - (table.totals ? 1 : 0) },
-    }]
-    : [];
-});
+export { escaped, tablesOf, totalIn, type TableHere };
 
 export const tableAt = (sheet: Pick<Sheet, 'tables'>, { row, column }: Place): TableHere | undefined =>
   tablesOf(sheet).find(({ range }) => isIn(range, row, column));
@@ -104,18 +90,8 @@ export function calculatedCells(sheet: Sheet, here: TableHere, top: number, bott
 
 // ---- totals ----
 
-const TOTALS = { average: 101, countNums: 102, count: 103, max: 104, min: 105, stdDev: 107, sum: 109, var: 110 } as const;
-export type TableTotal = keyof typeof TOTALS | 'none' | 'custom';
+export type TableTotal = TotalFunction | 'none' | 'custom';
 type Column = SheetTable['columns'][number];
-
-const isTotal = (name: string | undefined): name is keyof typeof TOTALS => name !== undefined && Object.hasOwn(TOTALS, name);
-
-// What a column has in the row of totals.
-export const totalIn = ({ name: table }: Pick<SheetTable, 'name'>, column: Omit<Column, 'formats'>): Pick<Cell, 'value' | 'formula'> => {
-  const { name, totalsFunction: what, totalsLabel, totalsFormula } = column;
-  const formula = isTotal(what) ? `SUBTOTAL(${TOTALS[what]},${table}[${escaped(name)}])` : what === 'custom' ? totalsFormula : undefined;
-  return formula !== undefined ? { formula } : totalsLabel !== undefined ? { value: totalsLabel } : {};
-};
 
 // And the other way round: what a column says of it, as it is there now. So it comes back when the row does.
 function followTotals(index: number, sheet: Sheet, here: TableHere): Op[] {
@@ -124,7 +100,7 @@ function followTotals(index: number, sheet: Sheet, here: TableHere): Op[] {
   return table.columns.flatMap((column, i) => {
     const { formula, value } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
     if (formula === said.formula && (formula !== undefined || value === said.value)) return [];
-    const known = formula === undefined ? undefined : (Object.keys(TOTALS) as (keyof typeof TOTALS)[])
+    const known = formula === undefined ? undefined : (Object.keys(TOTALS) as TotalFunction[])
       .find((name) => sameText(formula, totalIn(table, { name: column.name, totalsFunction: name }).formula!));
     const label = formula === undefined ? textAt(sheet, row, range.left + i) : '';
     const now = {
@@ -289,7 +265,6 @@ function renameColumn(workbook: Workbook, index: number, here: TableHere, item: 
   ];
 }
 
-export const escaped = (name: string): string => name.replace(/[[\]#'@]/g, "'$&");
 
 // Where a formula is: in a cell, or in something else of a sheet or of the workbook.
 export interface FormulaPlace {

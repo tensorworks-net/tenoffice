@@ -121,7 +121,8 @@ const LOOK = { fill: NONE, line: { fill: NONE }, effects: {}, geometry: { preset
 function relativeTo<D extends Drawing>(drawing: D, drawings: readonly Drawing[]): D {
   const from = drawings.filter((one) => one.type === 'shape'), own = { ...drawing } as Record<string, unknown>;
   const behind = drawings.find(({ frame }) => frame)?.frame, isTitle = drawing.placeholder?.type === 'title' && drawing.type === 'shape' && !behind;
-  if (isTitle) own['body'] = { anchor: 'top', ...drawing.body }; // else it stands in the middle
+  if (drawing.type === 'shape' && !from.length) own['body'] = relativeBody(drawing.body, {});
+  if (isTitle) own['body'] = { anchor: 'top', ...own['body'] as TextBody }; // else it stands in the middle
   if (!from.length) return own as unknown as D;
   if (drawing.frame && behind && isSamePlace(drawing.frame, behind)) delete own['frame'];
   if (drawing.type !== 'shape' && drawing.type !== 'picture') return own as unknown as D;

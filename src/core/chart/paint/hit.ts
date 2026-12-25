@@ -3,13 +3,11 @@ import { distanceTo, flatten, isInside, type Point } from '../../drawing/geometr
 import { itemBounds, NOWHERE, isNowhere, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, transformPoint, type GroupItem, type Item, type Matrix, type Paint, type Rect } from '../../paint/scene.ts';
 import { equal } from '../../equal.ts';
-import type { ChartElement } from './elements.ts';
+import { elementOf, type ChartElement } from './elements.ts';
 import type { ChartLayout } from './paint.ts';
 
 // These are hit anywhere in their box, also between their letters and lines.
 const BOXES: ReadonlySet<ChartElement['element']> = new Set(['title', 'legend', 'legendEntry', 'axis', 'axisTitle', 'axisUnits', 'label', 'trendlineLabel', 'dataTable'] as const);
-
-const elementOf = ({ source }: Item): ChartElement | undefined => (typeof source === 'object' && source !== null && 'element' in source ? source as ChartElement : undefined);
 
 // What was painted last is found first. `tolerance` is how far off a line one may be, in points.
 export const hitTest = ({ scene }: ChartLayout, x: number, y: number, tolerance = 3): ChartElement | undefined => hitItems(scene, [x, y], tolerance, undefined);

@@ -291,16 +291,33 @@ export function writeRows(source: CellSource): string {
 
 const spaceOf = (text: string): string => (needsSpace(text) ? ' xml:space="preserve"' : '');
 
+const CM = / cm="(\d+)"/, VM = / vm="(\d+)"/;
+const newerError = (value: CellValue | undefined): ErrorCode | undefined =>
+  (typeof value === 'object' && !isRichText(value) && NEWER.has(value.error) ? value.error : undefined);
+
+// The numbers of a cell in the metadata: of its formula, and of a value that is richer than what a cell can have. `always`:
+// of a newer error even if no formula gave it.
+export function marksOf({ value, formula, dynamic, extra }: Cell, source: CellSource, always = false): { readonly cm?: number | undefined; readonly vm?: number | undefined } {
+  const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '', error = newerError(value);
+  if (!mark && !dynamic && error === undefined) return {};
+  const kept = (attribute: RegExp): number | undefined => { const text = attribute.exec(mark)?.[1]; return text === undefined ? undefined : Number(text); };
+  const cm = source.keepsMetadata ? kept(CM) : undefined, vm = kept(VM), isRich = always || formula !== undefined || vm !== undefined;
+  return {
+    cm: dynamic && formula !== undefined ? source.dynamicIndex() : cm,
+    vm: source.valueIndex ? source.valueIndex(isRich ? error : undefined, vm) : source.keepsMetadata ? vm : undefined,
+  };
+}
+
 function writeCell(cell: Cell, row: number, column: number, source: CellSource): string {
-  const { formula, array, dynamic, table, format, phonetic, extra } = cell;
+  const { formula, array, table, format, phonetic, extra } = cell;
   let { value } = cell, head = `<c r="${columnName(column)}${row + 1}"`, content = '';
   const style = source.formatIndex(format);
   if (style) head += ` s="${style}"`;
   const mark = extra?.startsWith('<x:c') ? extra.slice(0, extra.indexOf('/>') + 2) : '';
   if (table) content = `<f${writeDataTable(table)}/>`;
   else if (formula !== undefined) {
-    const text = writeFormula(formula, source.tableAt(row, column));
-    content = `<f${array === undefined ? '' : ` t="array" ref="${escapeAttribute(array)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
+    const text = writeFormula(formula, source.tableAt(row, column)), filled = array ?? (cell.dynamic ? cellName(row, column) : undefined);
+    content = `<f${filled === undefined ? '' : ` t="array" ref="${escapeAttribute(filled)}"`}${spaceOf(text)}>${escapeText(text)}</f>`;
     if (isRichText(value)) value = plainText(value);
   }
   const text = typeof value === 'string' ? value : isRichText(value) ? plainText(value) : '';
@@ -308,7 +325,7 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     source.onLongText(text.length);
     value = text.slice(0, LONGEST_TEXT);
   }
-  const isRich = typeof value === 'object' && !isRichText(value) && NEWER.has(value.error) && (formula !== undefined || mark.includes(' vm='));
+  const isRich = newerError(value) !== undefined && (formula !== undefined || mark.includes(' vm='));
   if (typeof value === 'number') {
     if (Number.isFinite(value)) content += `<v>${value}</v>`;
     else value = { error: '#NUM!' };
@@ -326,13 +343,9 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
     head += ' t="e"';
     content += `<v>${CLASSIC.has(value.error) || (!isRich && NEWER.has(value.error)) ? value.error : '#VALUE!'}</v>`;
   }
-  if (dynamic && formula !== undefined) head += ` cm="${source.dynamicIndex()}"`;
-  if (source.valueIndex) {
-    const { cm, vm } = /(?: cm="(?<cm>\d+)")?(?: vm="(?<vm>\d+)")?\/>$/.exec(mark)?.groups ?? {}, error = typeof cell.value === 'object' && !isRichText(cell.value) ? cell.value.error : undefined;
-    const index = source.valueIndex(isRich ? error : undefined, vm === undefined ? undefined : Number(vm));
-    if (cm !== undefined && source.keepsMetadata) head += ` cm="${cm}"`;
-    if (index !== undefined) head += ` vm="${index}"`;
-  } else if (mark && source.keepsMetadata) head += mark.slice(4, -2);
+  const { cm, vm } = marksOf(cell, source);
+  if (cm !== undefined) head += ` cm="${cm}"`;
+  if (vm !== undefined) head += ` vm="${vm}"`;
   if (phonetic) head += ' ph="1"';
   return content ? `${head}>${content}</c>` : `${head}/>`;
 }

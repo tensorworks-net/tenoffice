@@ -6,12 +6,12 @@ import type { NewCanvas } from '../canvas/layer.ts';
 import { blendsInside, fadesAsOne } from '../fading.ts';
 import { isOpaque, simplified } from '../gradient.ts';
 import type { Images } from '../images.ts';
-import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathData, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem } from '../scene.ts';
-import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref } from './file.ts';
+import { type Blend, type GradientPaint, type GroupItem, IDENTITY, type ImageItem, invertMatrix, type Item, type Matrix, multiply, type Page, type Paint, type PathItem, type PatternPaint, type Rect, rectPath, type Scene, type Stroke, type TextItem, transformPoint } from '../scene.ts';
+import { name, number, numbers, type PdfDictionary, type PdfFile, type Ref, write } from './file.ts';
 import { addImage } from './images.ts';
-import { boxProgram, inAlpha, inColor, rectangle, shading } from './paint.ts';
+import { boxProgram, inAlpha, inColor, pathOperators, rectangle, shading } from './paint.ts';
 import { isBehind, pictureOf } from './picture.ts';
-import type { Element, Structure } from './structure.ts';
+import type { Element, Mark, Structure } from './structure.ts';
 import type { PdfFonts } from './text.ts';
 
 // What all pages share, so that it is in the file once.
@@ -22,12 +22,22 @@ export interface Shared {
   readonly structure: Structure;
   readonly createCanvas?: NewCanvas;       // for what PDF cannot draw
   readonly made: Map<string, Ref | undefined>; // pictures and graphics states, by what they are of
+  readonly archive?: boolean;              // PDF/A: nothing may be left to the program that shows it
+  language?: string;                       // of the document: that of its first text, if it does not say it
+}
+
+// The page that the content is of. Only a page is tagged, not the forms and patterns that it uses.
+export interface PagePlace {
+  readonly ref: Ref;
+  readonly number: number;                 // from 0
+  readonly height: number;
 }
 
 export interface Link {
   readonly bounds: Rect;                   // in the page's own coordinates, from the bottom
   readonly url?: string;
   readonly anchor?: string;
+  readonly element?: Element;
 }
 
 // What changes on the way into groups.
@@ -36,6 +46,7 @@ interface State {
   readonly opacity: number;
   readonly visible?: Rect;                 // of the page; unknown in what is used in several places
   readonly element?: Element;              // of the structure tree: what this is part of
+  readonly aside?: boolean;                // passed over when the page is read aloud
   readonly unseen?: boolean;               // only text to select, over a picture of it
   readonly alone?: boolean;                // in a form of its own, where groups may blend their items
 }
@@ -57,17 +68,16 @@ export class Content {
   readonly links: Link[] = [];
   readonly marks: Element[] = [];          // of the page, by their number in it
   readonly #shared: Shared;
-  readonly #tagged: boolean;
+  readonly #page?: PagePlace;
   readonly #operators: string[] = [];
   readonly #resources = new Map<Category, Map<string, Ref>>();
   #set = new Map<string, string>();        // the operator each part of the graphics state was last set by
   readonly #saved: Map<string, string>[] = [];
-  #marked: Element | 'artifact' | undefined;
+  #marked: { readonly element?: Element; readonly language?: string; readonly mark?: Mark } | undefined;
 
-  // Tagged if it is a page and has something to tell of its structure.
-  constructor(shared: Shared, tagged = false) {
+  constructor(shared: Shared, page?: PagePlace) {
     this.#shared = shared;
-    this.#tagged = tagged;
+    this.#page = page;
   }
 
   get data(): string {
@@ -107,17 +117,37 @@ export class Content {
 
   // ---- structure ----
 
-  #mark(element: Element | undefined): void {
-    if (!this.#tagged || this.#marked === (element ?? 'artifact')) return;
-    this.#unmark();
-    this.#marked = element ?? 'artifact';
-    if (element) this.add(`/${element.role} <</MCID ${this.marks.push(element) - 1}>> BDC`);
-    else this.add('/Artifact BMC');
+  // What follows is of this element, or of none.
+  #mark(element: Element | undefined, text?: TextItem, { matrix } = { matrix: IDENTITY }): void {
+    if (!this.#page) return;
+    const { ref, number, height } = this.#page, language = text?.language === this.#shared.language ? undefined : text?.language;
+    if (!this.#marked || this.#marked.element !== element || (text && this.#marked.language !== language)) {
+      this.#unmark();
+      if (!element) {
+        this.#marked = {};
+        return this.add('/Artifact BMC');
+      }
+      const place = text && { page: number, y: height - transformPoint(matrix, text.x, text.y - text.font.size)[1] };
+      const mark: Mark = { page: ref, mark: this.marks.push(element) - 1, place, text: '' };
+      element.children.push(mark);
+      this.#marked = { element, language, mark };
+      this.add(`/${element.role} ${write({ MCID: mark.mark, Lang: language })} BDC`);
+    }
+    if (text && this.#marked?.mark) this.#marked.mark.text += text.means ?? text.text;
   }
 
   #unmark(): void {
     if (this.#marked) this.add('EMC');
     this.#marked = undefined;
+  }
+
+  // What a group is of. An artifact is of nothing, and so is all in it.
+  #elementOf({ tag, link }: GroupItem, { element, aside }: State): Pick<State, 'element' | 'aside'> {
+    const { structure } = this.#shared;
+    if (!this.#page || aside) return { element, aside };
+    if (tag?.role === 'Artifact') return { aside: true };
+    const own = tag ? structure.element(tag, element) : element;
+    return { element: link ? structure.link(link.url ?? `#${link.anchor}`, own) : own };
   }
 
   // ---- items ----
@@ -129,14 +159,20 @@ export class Content {
     this.#unmark();
   }
 
+  // Text that no tag says anything about is a paragraph, for it has to be read as well.
   draw(scene: Scene, state: State): void {
-    for (const item of scene) this.#item(item, state);
+    let paragraph: Element | undefined;
+    for (const item of scene) {
+      const isBare = this.#page && item.type === 'text' && !state.element && !state.aside;
+      this.#item(item, isBare ? { ...state, element: paragraph ??= this.#shared.structure.element({ role: 'P' }) } : state);
+    }
   }
 
   #item(item: Item, state: State): void {
     if (item.type === 'group') return this.#group(item, state);
     if (state.unseen && item.type !== 'text') return;
-    this.#mark(state.element);
+    if (item.type === 'text' && !state.aside) this.#shared.language ??= item.language;
+    this.#mark(state.element, item.type === 'text' ? item : undefined, state);
     if (item.type === 'text') this.#text(item, state);
     else if (item.type === 'path') this.#path(item, state);
     else this.#image(item, state);
@@ -188,7 +224,7 @@ export class Content {
     const opacity = state.opacity * (item.opacity ?? 1), asOne = opacity < 1 ? IDENTITY : undefined;
     const ref = this.#once(`image ${item.image} ${image.scene ? !asOne : JSON.stringify(filters)}`, () => (image.scene
       ? this.#form(image.scene, { x: 0, y: 0, width: image.width, height: image.height }, asOne)
-      : addImage(this.#shared.file, image, filters, this.#shared.createCanvas)));
+      : addImage(this.#shared, image, filters)));
     if (!ref) return;
     const width = bounds.width / crop.width, height = bounds.height / crop.height;
     const x = bounds.x - crop.x * width, y = bounds.y - crop.y * height;
@@ -218,15 +254,15 @@ export class Content {
   // ---- groups ----
 
   #group(group: GroupItem, state: State): void {
-    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend, link, tag } = group;
+    const { items, transform = IDENTITY, clip, clipRule, opacity = 1, effects = [], blend, link } = group;
     if (opacity <= 0) return;
-    const { structure, createCanvas } = this.#shared;
+    const { createCanvas } = this.#shared;
     this.#unmark();
     const matrix = multiply(state.matrix, transform);
-    const element = this.#tagged && tag ? (tag.role === 'Artifact' ? undefined : structure.element(tag, state.element)) : state.element;
+    const { element, aside } = this.#elementOf(group, state);
     const visible = state.visible && transformRect(invertMatrix(transform), state.visible);
-    const inner: State = { ...state, matrix, element, visible, opacity: state.opacity * opacity, alone: false };
-    if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds) });
+    const inner: State = { ...state, matrix, element, aside, visible, opacity: state.opacity * opacity, alone: false };
+    if (link) this.links.push({ ...link, bounds: transformRect(matrix, link.bounds), element });
 
     this.#within(() => {
       if (transform !== IDENTITY) this.add(`${numbers(...transform)} cm`);
@@ -357,27 +393,3 @@ function alphaOf(paint: Paint): number {
 
 // How wide the line around letters is that makes up for a missing bold, as a part of their size. Canvases do the same.
 const boldness = (size: number): number => 1 / Math.min(32, Math.max(24, 24 + ((size - 9) / 27) * 8));
-
-function pathOperators(path: PathData): string {
-  const [a, b, c, d, end] = path;
-  if (path.length === 5 && a![0] === 'M' && b![0] === 'L' && c![0] === 'L' && d![0] === 'L' && end![0] === 'Z' && a![2] === b![2] && b![1] === c![1] && c![2] === d![2] && d![1] === a![1]) {
-    return `${numbers(a![1], a![2], b![1]! - a![1]!, c![2]! - b![2]!)} re`;
-  }
-  const operators: string[] = [];
-  let x = 0, y = 0;
-  for (const command of path) {
-    switch (command[0]) {
-      case 'M': operators.push(`${numbers(command[1], command[2])} m`); break;
-      case 'L': operators.push(`${numbers(command[1], command[2])} l`); break;
-      case 'C': operators.push(`${numbers(...command.slice(1) as number[])} c`); break;
-      case 'Q': {                          // which PDF has only as a cubic curve
-        const [, x1, y1, toX, toY] = command, third = (from: number, by: number) => from + (by - from) * (2 / 3);
-        operators.push(`${numbers(third(x, x1), third(y, y1), third(toX, x1), third(toY, y1), toX, toY)} c`);
-        break;
-      }
-      case 'Z': operators.push('h'); break;
-    }
-    if (command[0] !== 'Z') [x, y] = command.slice(-2) as [number, number];
-  }
-  return operators.join(' ');
-}

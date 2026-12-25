@@ -9,7 +9,7 @@ import type { RichText } from '../../text/text.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways } from '../geometry/transform.ts';
-import { isSolid } from './depth/scene.ts';
+import { isOld, isSolid } from './depth/scene.ts';
 import { inSpace, litFace, spaceOf } from './depth/space.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
 import { filledOutlines } from './glyphs.ts';
@@ -233,8 +233,7 @@ export function grownFrame(shape: Shape, environment: DrawingEnvironment, frame 
   if (!frame.rotation) return moved;
   // A turned shape turns about its new middle: move it back so that the side that was to stay does.
   const here = frameMatrix(frame), there = frameMatrix(moved), anchorX = frame.width * shareX, anchorY = frame.height * shareY;
-  const point = (matrix: Matrix, x: number, y: number): readonly [number, number] => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
-  const [x1, y1] = point(here, anchorX, anchorY), [x2, y2] = point(there, width * shareX, height * shareY);
+  const [x1, y1] = transformPoint(here, anchorX, anchorY), [x2, y2] = transformPoint(there, width * shareX, height * shareY);
   return { ...moved, x: moved.x + x1 - x2, y: moved.y + y1 - y2 };
 }
 

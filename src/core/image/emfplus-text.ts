@@ -39,7 +39,7 @@ export function drawString(player: PlusPlayer, text: string, font: PlusFont, bru
   }
   const tracked = (text: string): TextLine => {
     const line = lineOf(player, text, font, brush);
-    return { ...line, spacing: ((format.tracking - 1) * lineWidth(fonts, line)) / (line.text.length || 1) };
+    return { ...line, ...(format.rtl && { rtl: true }), spacing: ((format.tracking - 1) * lineWidth(fonts, line)) / (line.text.length || 1) };
   };
   const line = lineOf(player, '', font, brush), { ascent, descent, lineGap } = fonts.metrics(line.font), { size } = line.font;
   const before = format.leading * size, room = width - before - format.trailing * size;

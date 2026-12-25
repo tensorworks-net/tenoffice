@@ -96,6 +96,19 @@ test('a formula without its result, results of every kind, arrays and data table
   }));
 });
 
+test('errors that came after the format are in the metadata, which is written as it was or anew', async () => {
+  const errors = book((grid) => {
+    grid.cell(0, 0, { value: { error: '#SPILL!' }, formula: 'B1:B3' });
+    grid.cell(1, 0, { value: { error: '#CALC!' } });
+    grid.cell(2, 0, { value: 1, formula: 'SORT(B1:B3)', array: 'A3:A5', dynamic: true });
+  });
+  const valuesOf = ({ sheets: [sheet] }: Workbook): unknown[] =>
+    [...sheet!.grid.cells()].map(([, , { value, dynamic }]) => [value, dynamic]);
+  const once = await again(errors);
+  expect(valuesOf(once)).toEqual([[{ error: '#SPILL!' }, undefined], [{ error: '#CALC!' }, undefined], [1, true]]);
+  expect(valuesOf(await again(once))).toEqual(valuesOf(once));
+});
+
 test('texts with fonts, and how they are pronounced', async () => {
   const extra = '<x:rPh sb="0" eb="2"><x:t>トウキョウ</x:t></x:rPh><x:phoneticPr fontId="0"/>';
   const { sheets: [sheet] } = await again(book((grid) => {

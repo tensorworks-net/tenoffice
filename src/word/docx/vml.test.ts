@@ -63,3 +63,13 @@ test('lines across the column', () => {
   expect(drawingOf(document)).toMatchObject({ rule: { align: 'center' }, drawing: { frame: { height: 1.5 } } });
   expect(bodyOf(apply(document, { path: ['body', 0, 'rule', 'percent'], set: 0.5 }))).toMatch(/^<w:p><w:r><w:pict><v:rect .*o:hrpct="500"/);
 });
+
+test('what stands on a locked canvas stays as it was until it is changed, for its text goes by the rules of slides', () => {
+  const shape = '<a:sp><a:nvSpPr><a:cNvPr id="4" name="S"/><a:cNvSpPr/></a:nvSpPr><a:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="127000" cy="127000"/></a:xfrm></a:spPr>'
+    + '<a:txSp><a:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr/><a:t>slide</a:t></a:r></a:p></a:txBody></a:txSp></a:sp>';
+  const canvas = `<lc:lockedCanvas xmlns:lc="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas"><a:nvGrpSpPr><a:cNvPr id="0" name=""/><a:cNvGrpSpPr/></a:nvGrpSpPr><a:grpSpPr/>${shape}</lc:lockedCanvas>`;
+  const document = documentOf(p(`<w:drawing><wp:inline><wp:extent cx="127000" cy="127000"/><wp:docPr id="1" name="G"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas">${canvas}</a:graphicData></a:graphic></wp:inline></w:drawing>`));
+  expect(drawingOf(document).drawing).toMatchObject({ type: 'group', name: 'G', children: [{ type: 'shape', name: 'S' }] });
+  expect(bodyOf(document)).toMatch(/<lc:lockedCanvas>.*<a:defRPr sz="2400"\/>.*slide/);
+  expect(bodyOf(apply(document, { path: ['body', 0, 'drawing', 'children', 0, 'frame', 'x'], set: 5 }))).toMatch(/<wpg:wgp>.*slide/);
+});

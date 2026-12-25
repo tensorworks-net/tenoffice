@@ -108,6 +108,14 @@ test('a list is as far in as the page says, with the numbers that it says', () =
   expect([labels.get(0)!.text, labels.get(1)!.text]).toEqual(['1)', '1.a.']);
   expect(paragraphs(document.body).map(({ props }) => resolveParagraph(document, props).props.indentStart)).toEqual([20, 50]);
   expect(signs('<ol start="2"><li style="list-style-type:\'4.2 \'">a<li style="list-style-type:\'4.3 \'">b</ol>')).toEqual(['4.2', '4.3']);
+  const [little, none] = ['14pt', '0'].map((by) => { const page = read(`<ul style="padding-left:${by}"><li>a</ul>`), { props } = paragraphs(page.body)[0]!; return resolveParagraph(page, props).props; });
+  expect([little, none]).toMatchObject([{ indentStart: 14, indentFirst: -14 }, { indentStart: 18, indentFirst: -18 }]);
+});
+
+test('the numbers of a list are known by how they are written', () => {
+  const sign = (text: string): string | undefined => signs(`<ol><li style="list-style-type:'${text} '">a<li>b</ol>`)[1];
+  expect(['(1)', 'c.', 'v.', 'IV.', 'Article 1.', 'Step 1:', '第１章', '第一章', '①', '1st', 'First', 'б)', '3.1', 'Note'].map(sign)).toEqual(
+    ['(2)', 'b.', 'ii.', 'II.', 'Article 2.', 'Step 2:', '第２章', '第二章', '②', '2nd', 'Second', 'б)', '3.2', 'Note']);
 });
 
 test('a list without signs is only text', () => {

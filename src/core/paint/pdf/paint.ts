@@ -1,7 +1,7 @@
-// Gradients and patterns as PDF has them: shadings, which are functions of one or two numbers that give a color.
+// Paths and gradients as PDF has them. These are shadings: functions of one or two numbers that give a color.
 import type { Rgba } from '../../color.ts';
 import { inflate } from '../bounds.ts';
-import type { GradientPaint, GradientStop, Rect } from '../scene.ts';
+import type { GradientPaint, GradientStop, PathData, Rect } from '../scene.ts';
 import { name, number, numbers, type PdfDictionary, type PdfValue, raw } from './file.ts';
 
 type Channels = (color: Rgba) => readonly number[];
@@ -50,3 +50,27 @@ function colorProgram([from, ...rest]: readonly GradientStop[], channels: Channe
 }
 
 export const rectangle = ({ x, y, width, height }: Rect): PdfValue => raw(`[${numbers(x, y, x + width, y + height)}]`);
+
+export function pathOperators(path: PathData): string {
+  const [a, b, c, d, end] = path;
+  if (path.length === 5 && a![0] === 'M' && b![0] === 'L' && c![0] === 'L' && d![0] === 'L' && end![0] === 'Z' && a![2] === b![2] && b![1] === c![1] && c![2] === d![2] && d![1] === a![1]) {
+    return `${numbers(a![1], a![2], b![1]! - a![1]!, c![2]! - b![2]!)} re`;
+  }
+  const operators: string[] = [];
+  let x = 0, y = 0;
+  for (const command of path) {
+    switch (command[0]) {
+      case 'M': operators.push(`${numbers(command[1], command[2])} m`); break;
+      case 'L': operators.push(`${numbers(command[1], command[2])} l`); break;
+      case 'C': operators.push(`${numbers(...command.slice(1) as number[])} c`); break;
+      case 'Q': {                          // which PDF has only as a cubic curve
+        const [, x1, y1, toX, toY] = command, third = (from: number, by: number) => from + (by - from) * (2 / 3);
+        operators.push(`${numbers(third(x, x1), third(y, y1), third(toX, x1), third(toY, y1), toX, toY)} c`);
+        break;
+      }
+      case 'Z': operators.push('h'); break;
+    }
+    if (command[0] !== 'Z') [x, y] = command.slice(-2) as [number, number];
+  }
+  return operators.join(' ');
+}

@@ -1,21 +1,8 @@
 // What merging outlines needs to know about lines and Bézier curves: where a point is on one, a stretch of one, and where
 // exactly two cross.
-import { distance, splitSegment, type Point, type Segment } from '../../geometry/path.ts';
+import { distance, pointAt, splitSegment, type Point, type Segment } from '../../geometry/path.ts';
 
 export const isLine = (segment: Segment): boolean => segment.length === 2;
-
-export function pointAt(segment: Segment, t: number): Point {
-  if (t <= 0) return segment[0]!;
-  if (t >= 1) return segment.at(-1)!;
-  const s = 1 - t;
-  const by = segment.length === 2 ? [s, t] : segment.length === 3 ? [s * s, 2 * s * t, t * t] : [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
-  let x = 0, y = 0;
-  for (let i = 0; i < by.length; i++) {
-    x += by[i]! * segment[i]![0];
-    y += by[i]! * segment[i]![1];
-  }
-  return [x, y];
-}
 
 // Which way it goes at t, and how fast.
 function speedAt(segment: Segment, t: number): Point {

@@ -36,17 +36,18 @@ export function rasterOperation(rop: number, pattern: number, source?: Raster): 
 
 export const isIdle = ({ keep, flip }: RasterOperation): boolean => keep.every((bits, at) => bits === ALL && !flip[at]);
 
-// First one, then the other, in the resolution of the finer.
+// First one, then the other, in the resolution of the finer. The first is used up: its numbers become those of the result,
+// for a scanned page takes a hundred megabytes for each.
 export function compose(first: RasterOperation, second: RasterOperation): RasterOperation {
   const width = Math.max(first.width, second.width), height = Math.max(first.height, second.height);
   checkSize(width, height);
-  const a = resize(first, width, height), one = second.keep.length === 1, b = one ? second : resize(second, width, height), each = one ? 0 : 1;
-  return {
-    width,
-    height,
-    keep: a.keep.map((keep, at) => keep & b.keep[at * each]!),
-    flip: a.flip.map((flip, at) => (flip & b.keep[at * each]!) ^ b.flip[at * each]!),
-  };
+  const both = resize(first, width, height), one = second.keep.length === 1, { keep, flip } = one ? second : resize(second, width, height);
+  for (let at = 0; at < both.keep.length; at++) {
+    const from = one ? 0 : at, kept = keep[from]!;
+    both.keep[at]! &= kept;
+    both.flip[at] = (both.flip[at]! & kept) ^ flip[from]!;
+  }
+  return both;
 }
 
 function resize(operation: RasterOperation, width: number, height: number): RasterOperation {
@@ -70,8 +71,12 @@ export function mixedColor(mode: number, [red, green, blue, alpha]: Rgba): Rgba 
 }
 
 // An icon is drawn with its mask and then its colors. Where the mask leaves the page alone but the colors are not black, as
-// they should be, Windows inverts it. Nobody meant that.
-export const cleaned = (operation: RasterOperation): RasterOperation => ({ ...operation, flip: operation.flip.map((flip, at) => (operation.keep[at] === ALL ? 0 : flip)) });
+// they should be, Windows inverts it. Nobody meant that. This changes the operation itself.
+export function cleaned(operation: RasterOperation): RasterOperation {
+  const { keep, flip } = operation;
+  for (let at = 0; at < keep.length; at++) if (keep[at] === ALL) flip[at] = 0;
+  return operation;
+}
 
 // The picture that looks the same painted over a white page. Where the operation is to darken by a gray, or to leave
 // some pixels alone, it is right over anything.

@@ -81,6 +81,3 @@ export function selectionHandles(drawing: Drawing, frame: Frame, { presets }: Pi
     adjust: geometry ? resolveHandles(geometry, width, height, presets).map(({ x, y, handle }) => ({ handle, at: transformPoint(own, x, y) })) : [],
   };
 }
-
-// The upright box around a drawing as it is turned.
-export const boundsOf = (frame: Frame): Rect => transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });

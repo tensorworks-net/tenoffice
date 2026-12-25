@@ -133,6 +133,11 @@ test('an extrusion becomes the camera and the material that DrawingML has for ol
   expect(read({ props: { f3D: false, c3DExtrudeBackward: 5 } }).scene3d).toBeUndefined();
 });
 
+test('the sides of a body have their own color if one is stated, whatever is said of its use', () => {
+  const sides = (props: ArtProps) => /<a:extrusionClr><a:srgbClr val="(\w+)"/.exec(read({ props: { f3D: true, fillColor: 0x0000ff, ...props } }).scene3d ?? '')?.[1];
+  expect([sides({ c3DExtrusionColor: 0x0066ff, fc3DUseExtrusionColor: false }), sides({}), sides({ fillType: 7 })]).toEqual(['FF6600', 'FF0000', undefined]);
+});
+
 test('the lights of an extrusion are weak, usual or harsh, and the usual ones may be stated', () => {
   const rig = (props: ArtProps) => /rig="(\w+)"/.exec(read({ props: { f3D: true, ...props } }).scene3d ?? '')?.[1];
   expect(rig({})).toBe('legacyFlat3');

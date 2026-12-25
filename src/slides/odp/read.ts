@@ -26,7 +26,7 @@ import { readTransition } from './transitions.ts';
 
 // In these a paragraph that says the same as the room of its list means it on top of that. In the files of others,
 // OpenOffice's before 3 and PowerPoint's, it says it once more.
-const ADDING = /LibreOffice|Collabora/;
+const ADDING = /LibreOffice|Collabora|Tenoffice/;
 // What shapes look like in LibreOffice in files that have no styles.
 const USUAL_STYLES = xml('office:styles', null, xml('style:style', { 'style:name': 'standard', 'style:family': 'graphic' },
   xml('style:graphic-properties', {

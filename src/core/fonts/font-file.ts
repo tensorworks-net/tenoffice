@@ -128,16 +128,17 @@ export class FontFile implements Shapeable {
 
   // A smaller font file with only these glyphs (and what they are made of), under the same numbers. For a font of kind
   // 'truetype' a TrueType file, for 'cff' a bare CFF table: what PDF embeds. A FontError if the file is too damaged.
-  subset(glyphs: Iterable<number>): Uint8Array<ArrayBuffer> {
-    const part = unlessDamaged(() => this.part(new Set([0, ...glyphs])), undefined);
+  // `twins` are glyphs that a CFF table shall have once more, by the numbers for that. With TrueType the PDF can say it.
+  subset(glyphs: Iterable<number>, twins?: ReadonlyMap<number, number>): Uint8Array<ArrayBuffer> {
+    const part = unlessDamaged(() => this.part(new Set([0, ...glyphs]), twins), undefined);
     if (!part) throw new FontError('Damaged font');
     return part;
   }
 
-  private part(keep: Set<number>): Uint8Array<ArrayBuffer> | undefined {
+  private part(keep: Set<number>, twins?: ReadonlyMap<number, number>): Uint8Array<ArrayBuffer> | undefined {
     if (this.kind === 'cff') {
       const cff = this.cff();
-      return cff && subsetCff(cff, keep);
+      return cff && subsetCff(cff, keep, twins);
     }
     const { data } = this.trueType();
     for (const glyph of keep) for (const part of componentsOf(data(glyph))) keep.add(part);

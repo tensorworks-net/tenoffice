@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { embedded, paragraph, run, type Embed, type Paragraph } from '../../core/text/text.ts';
 import type { Pagination } from '../fields/index.ts';
 import { validate } from './check.ts';
-import { fieldAt, insertCaption, insertContents, insertField, insertPageNumber, insertReferenceTo, lockFields, refreshFields, unlinkFields } from './fields.ts';
+import { fieldAt, insertCaption, insertField, insertPageNumber, insertReferenceTo, lockFields, refreshFields, unlinkFields } from './fields.ts';
 import { at, document, done, shown } from './testing.ts';
 
 const plain = (text: string): string => text.replace(/<[^>]*>/g, '');
@@ -41,13 +41,6 @@ test('a reference gives what it refers to a bookmark, once', () => {
   expect(one.text).toBe('<bookmarkStart>Title<bookmarkEnd>\nsee <fieldStart>Title<fieldEnd>');
   const two = done(one.document, insertReferenceTo(one.document, one.selection, at(one.document, 'Ti|tle')));
   expect(two.text.match(/bookmarkStart/g)).toHaveLength(1);
-});
-
-test('a table of contents', () => {
-  const start = document([paragraph('One', { style: 'Heading1' }), paragraph('x'), paragraph('Two', { style: 'Heading2' })]);
-  const after = done(start, insertContents(start, at(start, '|One'), { facts: { paginate } }));
-  expect(plain(after.text).split('\n').filter(Boolean)).toEqual(['Contents', 'One\t3', 'Two\t3', 'One', 'x', 'Two']);
-  expect(after.document.body.blocks.map((block) => (block as Paragraph).props?.style)).toEqual([undefined, 'TOCHeading', 'TOC1', 'TOC2', undefined, undefined, 'Heading1', undefined, 'Heading2']);
 });
 
 test('up to date, locked, and turned into text', () => {

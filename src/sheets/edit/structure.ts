@@ -5,7 +5,7 @@ import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangesName } from '../refs.ts';
 import { shiftReferences, type SheetEdit } from '../shift.ts';
 import {
-  arraysIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { limitOf, linesIn, linesOf, wholeLines, type Axis, type Lines } from './lines.ts';
 import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-cells.ts';
@@ -18,7 +18,7 @@ export function insertLines(workbook: Workbook, selection: SheetSelection, axis:
   const { index, sheet, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges), { used } = sheet.grid;
   const count = lines.reduce((sum, [first, last]) => sum + last - first + 1, 0), end = axis === 'rows' ? used?.bottom : used?.right;
   if ((end ?? 0) + count >= limitOf(axis)) return nothing(selection);
-  if (arraysIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
+  if (wholesIn(sheet).some((area) => lines.some(([first]) => first > linesOf(axis, area)[0] && first <= linesOf(axis, area)[1]))) {
     return nothing(selection);
   }
   let before = 0;
@@ -86,7 +86,7 @@ function inTables(workbook: Workbook, index: number, before: Sheet, { top, botto
 
 export function deleteLines(workbook: Workbook, selection: SheetSelection, axis: Axis): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), lines = linesIn(axis, ranges);
-  const isCut = arraysIn(sheet).some((area) => lines.some(([first, last]) => {
+  const isCut = wholesIn(sheet).some((area) => lines.some(([first, last]) => {
     const [from, to] = linesOf(axis, area);
     return first <= to && last >= from && (first > from || last < to);
   }));
@@ -181,9 +181,8 @@ function comesApart(sheet: Sheet, range: CellRange, axis: Axis, isInsert: boolea
   // Rows of a table may come and go in it.
   const isAcross = (table: CellRange): boolean => contains(table, range) && linesOf(across, table).join() === `${low},${high}`;
   return (sheet.merges ?? []).some((merge) => isTorn(parseRange(merge), false)) ||
-    arraysIn(sheet).some((area) => isTorn(area, true)) ||
-    tablesOf(sheet).some((table) => isTorn(table.range, false) && !isAcross(table.range)) ||
-    (sheet.pivots ?? []).some((pivot) => isTorn(parseRange(pivot.range), true));
+    wholesIn(sheet).some((area) => isTorn(area, true)) ||
+    tablesOf(sheet).some((table) => isTorn(table.range, false) && !isAcross(table.range));
 }
 
 function insertedCells(workbook: Workbook, index: number, range: CellRange, axis: Axis): Op[] | undefined {

@@ -93,6 +93,7 @@ export interface InlineDrawing extends Embed {
   readonly overhang?: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }; // how far its outline, shadow or rotation reach beyond its box: counts in the line
   readonly rule?: { readonly percent?: number; readonly align: 'left' | 'center' | 'right' }; // a line across the column (<hr>), all of it if it has no width
   readonly vml?: DrawingSource;            // the w:pict or w:object that it was read from, with its texts left out
+  readonly canvas?: DrawingSource;         // the a:graphic that a group was read from, if it is a locked canvas: what was pasted from PowerPoint, with text in the way of slides
   readonly alternative?: DrawingSource;    // the mc:Choice with the same in markup that is not understood here, of which this is the fallback
 }
 // XML that is written again for as long as the drawing is what it was when it was read, which `of` tells.

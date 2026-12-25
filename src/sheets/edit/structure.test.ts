@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import type { Sheet, Workbook } from '../model.ts';
 import { clear } from './clear.ts';
+import { copy } from './clip.ts';
+import { enterText } from './enter.ts';
 import { linkAt, removeLinks, setLink } from './links.ts';
 import { hasMerges, mergeCells, unmergeCells } from './merges.ts';
+import { paste } from './paste.ts';
 import type { SheetCommand } from './selection.ts';
 import { deleteCells, deleteLines, insertCells, insertLines } from './structure.ts';
 import { after, at, cellsOf, sheet, workbook } from './testing.ts';
@@ -44,6 +47,15 @@ describe('rows and columns', () => {
     expect(insertLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A2'), 'rows').ops).toEqual([]);
     expect(deleteLines(array, at('A1:A3'), 'rows').ops).not.toEqual([]);
+  });
+  test('a pivot table stays whole, and goes with all its cells', () => {
+    const own = workbook([sheet('S', { A1: 'x', B2: 'Sum', B3: 1, B4: 2 }, { pivots: [{ name: 'P', range: 'B2:B4' }] })]);
+    const pivots = (edit: SheetCommand) => first(own, edit).pivots!.map(({ range }) => range);
+    for (const edit of [
+      insertLines(own, at('A3'), 'rows'), deleteLines(own, at('A3'), 'rows'), enterText(own, at('B3'), '5'), clear(own, at('B3:B9')),
+    ]) expect(edit.ops).toEqual([]);
+    expect([pivots(insertLines(own, at('A2'), 'rows')), pivots(deleteLines(own, at('A1'), 'rows'))]).toEqual([['B3:B5'], ['B1:B3']]);
+    expect([pivots(clear(own, at('B2:B4'))), pivots(paste(own, at('B1:B4'), copy(own, at('A1'))!))]).toEqual([[], []]);
   });
   test('inserted in a table have its formulas and names', () => {
     const from = workbook([sheet('S', { A1: 'a', B1: 'b', A2: 1, B2: '=A2*2', A3: 2, B3: '=A3*2' }, { tables: [table] })]);
@@ -96,6 +108,13 @@ describe('merging', () => {
     expect(after(result, unmergeCells(result, at('B2:C9'))).sheets[0]!.merges).toEqual([]);
   });
   test('row by row', () => expect(first(book, mergeCells(book, at('A1:B2'), 'across')).merges).toEqual(['A1:B1', 'A2:B2']));
+  test('one cell is not pasted under a merged one', () => {
+    const merged = first(book, mergeCells(book, at('A1:B2'))), now = { ...book, sheets: [merged] };
+    expect(paste(now, at('B2'), copy(now, at('D9'))!).ops).toEqual([]);
+  });
+  test('not twice', () => {
+    for (const how of ['all', 'across'] as const) expect(mergeCells(book, at('D1:E2 E2:F3'), how).ops).toEqual([]);
+  });
   test('takes in older merges, but no tables', () => {
     const old = workbook([sheet('S', {}, { merges: ['A1:B1', 'D1:E1'], tables: [{ ...table, range: 'G1:H2' }] })]);
     expect(first(old, mergeCells(old, at('A1:B2'))).merges).toEqual(['D1:E1', 'A1:B2']);

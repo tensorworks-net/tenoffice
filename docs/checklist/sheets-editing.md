@@ -52,7 +52,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 
 - [x] Fonts, fills, alignment, number formats, protection, of cells, whole rows, whole columns and the whole sheet, which keep them themselves
 - [x] Bold and its like: on for all if the active cell has it not
-- [x] Named styles; more and fewer decimals; what the selected cells have in common, for the buttons
+- [x] Named styles, Excel's own too; more and fewer decimals; what the selected cells have in common, for the buttons
 - [x] Borders: outline, inside, single sides, diagonals, none. The cell beside gives up its line
 - [x] Clearing contents, formats, comments, links, validations or all, where a column's own format does not show through
 - [~] Making and changing named styles, themes: plain properties of the workbook, with no commands
@@ -104,7 +104,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
 - [ ] Data tables, scenarios, goal seek, forecasts
-- [ ] Pivot tables: kept, moved along with their cells and shown, not edited or refreshed
+- [ ] Pivot tables: kept, moved along with their cells and shown, not edited or refreshed. Like array formulas they are not torn apart
 
 ## What belongs to cells (`names.ts`, `conditions.ts`, `comments.ts`, `links.ts`, `drawings.ts`)
 

@@ -2,6 +2,7 @@
 import type { Geometry } from '../model.ts';
 import { child, elements } from '../../package/xml.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
+import { isSideways } from '../geometry/transform.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import type { Box } from './boxes.ts';
 import { connect } from './lines.ts';
@@ -32,7 +33,6 @@ export function textTurnOf({ shape, values, parameters: { autoTxRot = 'upr' } }:
   if (autoTxRot === 'none') return 0;
   return ((path ? -Math.round((own + path) / 90) * 90 : -own) % 360 + 360) % 360;
 }
-export const isSideways = (degrees: number): boolean => { const turned = ((degrees % 180) + 180) % 180; return turned >= 45 && turned < 135; };
 
 // Where a box has its text, from its corner: what the outline leaves, though it be turned.
 export function roomOf(box: Box, { presets }: DrawingEnvironment): Room {

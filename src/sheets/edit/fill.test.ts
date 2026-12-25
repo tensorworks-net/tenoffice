@@ -107,4 +107,6 @@ test('series by a rule', () => {
   expect(values(fillSeries(book, at('A1:A5'), { type: 'growth', step: 3, stop: 60 }))).toEqual([2, 45322, 6, 18, 54]);
   expect(values(fillSeries(book, at('B1:B3'), { type: 'months' }))).toEqual([2, 45322, 45351, 45382]);
   expect(values(fillSeries(book, at('A1:A3'), { type: 'linear', step: -0.1 }))).toEqual([2, 45322, 1.9, 1.8]);
+  const merged = workbook([sheet('S', { A1: 1 }, { merges: ['A2:A3'] })]);
+  expect(cellsOf(after(merged, fillSeries(merged, at('A1:A4'), { type: 'linear' })).sheets[0]!)).toEqual({ A1: 1, A2: 2, A4: 4 });
 });

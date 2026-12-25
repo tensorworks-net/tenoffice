@@ -31,6 +31,7 @@ import { StyleWriter } from './styles.ts';
 
 export interface PartTarget {
   readonly extension: 'xml' | 'bin';
+  read(file: Package, part: string): XmlElement | undefined; // one that was kept
   put(file: Package, part: string, type: string, element: XmlElement): void;
   // `element` has an empty x:sheetData, where the cells go.
   sheet(file: Package, part: string, type: string, element: XmlElement, cells: CellSource): void;
@@ -43,6 +44,7 @@ export interface SharedString {
 
 export const XML_TARGET: PartTarget = {
   extension: 'xml',
+  read: (file, part) => file.xml(part),
   put: (file, part, type, element) => file.set(part, type, writeXml(element, { prefix: 'x' })),
   sheet(file, part, type, element, cells) {
     const text = writeXml(element, { prefix: 'x' }), at = text.indexOf('<sheetData/>'), rows = at < 0 ? '' : writeRows(cells);
@@ -100,10 +102,11 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
   const styles = new StyleWriter(workbook), strings: SharedString[] = [], stringNumbers = new Map<string | RichText, number>();
   let count = 0;
   const metadataPart = Object.entries(kept).find(([, { type: kind }]) => kind.includes('heetMetadata'))?.[0];
+  const keptMetadata = metadataPart === undefined ? undefined : target.read(file, metadataPart);
   let dynamic: ReturnType<typeof withDynamic> | undefined;
   // Errors that came later than the format have an entry in the metadata: one that the file had, or a new one in a file without any
   const newErrors: ErrorCode[] = [], partOfKind = (kind: string): XmlElement | undefined => { const name = Object.entries(kept).find(([, { type: one }]) => one.endsWith(kind))?.[0]; return name === undefined ? undefined : file.xml(name); };
-  const knownErrors = metadataPart === undefined ? undefined : readErrors({ metadata: file.xml(metadataPart), values: partOfKind('rdrichvalue+xml'), structures: partOfKind('rdrichvaluestructure+xml') });
+  const knownErrors = metadataPart === undefined ? undefined : readErrors({ metadata: keptMetadata, values: partOfKind('rdrichvalue+xml'), structures: partOfKind('rdrichvaluestructure+xml') });
   const valueIndex = (error: ErrorCode | undefined, mark: number | undefined): number | undefined => {
     const marked = mark === undefined ? undefined : knownErrors?.get(mark);
     if (knownErrors && mark !== undefined && (marked === undefined || marked === error)) return mark; // of something else than an error, or as it was
@@ -113,7 +116,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
     return at < 0 ? newErrors.push(error) : at + 1;
   };
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
-    ...(extension === 'xml' && { valueIndex }),
+    valueIndex,
     formatIndex: (format) => styles.format(format),
     stringIndex(text, phonetics, format) {
       const value = typeof text === 'string' ? text : completeText(text, resolveFormat(workbook, format).font);
@@ -123,7 +126,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning, diag
       if (number === undefined) stringNumbers.set(key, (number = strings.push({ value, ...(phonetics !== undefined && { phonetics }) }) - 1));
       return number;
     },
-    dynamicIndex: () => (dynamic ??= withDynamic(metadataPart === undefined ? undefined : file.xml(metadataPart))).index,
+    dynamicIndex: () => (dynamic ??= withDynamic(keptMetadata)).index,
     keepsMetadata: metadataPart !== undefined,
     onLongText: (length) => onWarning?.({ message: `A text of ${length} characters was cut: Excel has room for 32,767 in a cell` }),
   };

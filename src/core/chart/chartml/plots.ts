@@ -1,11 +1,12 @@
 // The sixteen elements of kinds of charts (c:barChart, c:pie3DChart…). What they are made of is the same, so each is a
 // kind and the list of its children in the order of the schema.
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
-import { attribute, child, elements, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { attribute, child, elements, isElement, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { ChartLook, Plot, PlotType, Series, UpDownBars } from '../model.ts';
 import {
   byIndex, choice, extensions, fieldsOf, flag, number, parseNumber, readFields, string, struct, switchOf, whole, type Field,
 } from './codec.ts';
+import { FILTER } from './filter.ts';
 import { looked } from './looks.ts';
 import { isPie, readSeries, SHAPES, writeSeries } from './series.ts';
 import { labels } from './titles.ts';
@@ -92,8 +93,16 @@ const KINDS: Readonly<Record<string, Kind>> = {
 export const isPlot = (element: XmlElement): boolean => Object.hasOwn(KINDS, element.name);
 
 // Series that a filter hides are in an extension of their plot, an element for each kind.
-const FILTERED = '{02D57815-91ED-43cb-92C2-25804820EDAC}';
 const filteredName = (type: PlotType): string => `c15:filtered${type[0]!.toUpperCase()}${type.slice(1)}Series`;
+
+// There the cells are not in c:f but, so that no program takes the series for one that is shown, in an extension as well.
+function withoutFormulas(element: XmlElement): XmlElement {
+  const children = element.children.map((node) => (isElement(node) ? withoutFormulas(node) : node)), formula = children.find((node): node is XmlElement => isElement(node) && node.name === 'c:f');
+  if (!formula) return { ...element, children };
+  const cells = xml('c:ext', { uri: FILTER }, xml('c15:formulaRef', null, xml('c15:sqref', null, formula.children)));
+  const others = children.filter((node) => node !== formula), list = others.find((node): node is XmlElement => isElement(node) && node.name === 'c:extLst');
+  return { ...element, children: [...others.filter((node) => node !== list), xml('c:extLst', null, list?.children, cells)] };
+}
 
 type Ordered = Series & { readonly order: number };
 
@@ -104,11 +113,11 @@ export function readPlot(element: XmlElement, id: string, context: ReadContext):
   const standard = type !== 'bar' && children.startsWith('grouping'); // what lines and areas are where nothing is said
   const plot: Plot = { ...(standard && { grouping: 'standard' }), ...readFields(fields, element, context), id, type, ...(threeD && { threeD }), ...(axes.length && { axes }) };
   const shown = [...elements(element, 'c:ser')].map((series) => readSeries(series, id, type, context));
-  const extension = [...elements(child(element, 'c:extLst'))].find((found) => attribute(found, 'uri') === FILTERED);
+  const extension = [...elements(child(element, 'c:extLst'))].find((found) => attribute(found, 'uri') === FILTER);
   const hidden = [...elements(extension)].flatMap((filtered) =>
     [...elements(filtered, 'c15:ser')].map((series): Ordered => ({ ...readSeries(series, id, type, context), hidden: true })));
   if (!hidden.length) return { plot, series: shown };
-  const { [FILTERED]: _, ...extra } = plot.extra ?? {};
+  const { [FILTER]: _, ...extra } = plot.extra ?? {};
   const { extra: __, ...rest } = plot;
   return { plot: Object.keys(extra).length ? { ...rest, extra } : rest, series: [...shown, ...hidden] };
 }
@@ -125,8 +134,8 @@ export function writePlot(plot: Plot, series: readonly Series[], axis: (id: stri
     if (part === 'axId') return (plot.axes ?? []).map((id) => xml('c:axId', { val: axis(id) }));
     return (part === 'dLbls' ? labelled : FIELD.get(`c:${part}`)!).write(complete, context);
   });
-  const filtered = hidden.length > 0 && xml('c:ext', { uri: FILTERED },
-    hidden.map(([order, one]) => xml(filteredName(plot.type), null, writeSeries(one, order, plot.type, 'c15:ser', context))));
+  const filtered = hidden.length > 0 && xml('c:ext', { uri: FILTER },
+    hidden.map(([order, one]) => xml(filteredName(plot.type), null, withoutFormulas(writeSeries(one, order, plot.type, 'c15:ser', context)))));
   const extension = FIELD.get('c:extLst')!.write(plot, context)[0] as XmlElement | undefined;
   return xml(name, null, written as XmlNode[], (filtered || extension) && xml('c:extLst', null, extension?.children as XmlNode[], filtered));
 }

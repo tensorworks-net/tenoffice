@@ -15,11 +15,11 @@ import {
   type Place as FixedPlace,
 } from '../refs.ts';
 import { renameInFormula } from '../shift.ts';
-import { cutConditions, cutLinks, cutOut, joined, rebased, removeComments, setRanges, unmerge } from './attached.ts';
+import { cutConditions, cutLinks, cutOut, joined, rebased, removeComments, removePivots, setRanges, unmerge } from './attached.ts';
 import { countOf, keyOf, piecesOf, translated, wholeOf, type CellClip, type Piece } from './clip.ts';
 import { changedFormat, restyle } from './formats.ts';
 import {
-  cellWith, contentOf, cutsArray, heightOf, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart, widthOf,
+  cellWith, contentOf, cutsWhole, heightOf, isIn, MOST, nothing, placesIn, putCells, select, selected, usedPart, widthOf,
   type CellChange, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { followPaste, freeTableName, tablesOf } from './table-cells.ts';
@@ -83,9 +83,10 @@ export function paste(workbook: Workbook, selection: SheetSelection, clip: CellC
   // One cell may go into whole columns, which then have its format themselves.
   const { areas, covered } = landing;
   const places = isOne ? placesIn(sheet, areas).map(([row, column]) => ({ row, column })) : areas.flatMap((area) => placesFor(area, size));
+  if (!places.length) return nothing(selection); // only cells under a merged one
   const spread = isOne && parts.format === 'all', cellParts: Parts = spread ? { ...(parts.content && { content: parts.content }) } : parts;
   const result = chain(workbook, selection,
-    () => ({ ops: unmerge(index, sheet, covered), selection }),
+    () => ({ ops: [...unmerge(index, sheet, covered), ...(parts.content ? removePivots(index, sheet, areas) : [])], selection }),
     () => ({
       ops: spread ? restyle(index, sheet, areas, () => cellFormat(workbook, clip, clip.rows[0]![0], clip.columns[0]![0])) : [],
       selection,
@@ -113,7 +114,7 @@ export function landingOf(
 ): { readonly areas: readonly CellRange[]; readonly covered: readonly CellRange[] } | undefined {
   const areas = ranges.map((range) => targetOf(sheet, range, size)), isOne = size[0] === 1 && size[1] === 1;
   if (
-    areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS) || (content && cutsArray(sheet, areas)) ||
+    areas.some((range) => range.bottom >= MAX_ROWS || range.right >= MAX_COLUMNS) || (content && cutsWhole(sheet, areas)) ||
     (!isOne && areas.some((range, i) => areas.some((other, j) => j < i && intersection(other, range))))
   ) return undefined;
   const covered = content && !merges && !isOne

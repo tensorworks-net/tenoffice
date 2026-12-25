@@ -28,6 +28,7 @@ export interface Item {
   readonly shows?: string;                // text that stands for the one character this is
   readonly upright: boolean;
   readonly eastAsian: boolean;
+  readonly spacing?: number;               // instead of the style's
   readonly part?: ObjectPiece;            // of an object in several pieces
   readonly unit?: number;                 // of the grid its letters stand in, one in each
 }
@@ -78,6 +79,7 @@ const CLOSES = /[、。，．」』”’）〕］｝〉》】〗〙〛]/, OPENS
 const HALF = 0.5;
 // of the size: what stacked letters on slides have around them, beside and below each other
 const STACKED = 0.2;
+const NARROW = 0.15;                       // no letter is narrower than this, or hardly any
 // Lines on slides go by the size of the font, these by its own height (from the sizes of text boxes that PowerPoint fitted).
 const loosened = ({ ascent, descent, size: _, ...metrics }: FontMetrics, size: number): FontMetrics =>
   ({ ...metrics, ascent: ascent + (STACKED / 2) * size, descent: descent + (STACKED / 2) * size, lineGap: 0 });
@@ -294,13 +296,31 @@ class Analyzer {
     const unit = kind === 'text' && role === 'eastAsian' && !style.offGrid ? this.paragraph.grid?.characters : undefined;
     const metrics = this.fonts.metrics(font, kind === 'text' && role !== 'latin'
       ? shows ?? this.shown.slice(start, end) : undefined);
-    this.items.push({
+    const item: Item = {
       kind, start, end, inline, style, level, font, options, eastAsian: role === 'eastAsian',
       upright: kind === 'text' && (this.vertical === 'stacked' || (this.vertical === 'eastAsian' && role === 'eastAsian')),
       metrics: this.vertical === 'stacked' && this.paragraph.compatibility?.lineHeight === 'slides'
         ? loosened(metrics, font.size) : metrics,
       ...(shows !== undefined && { shows }), ...(unit && { unit }),
-    });
+    };
+    if (kind === 'text' && !item.upright && !unit && shows === undefined && (style.spacing ?? 0) < -NARROW * font.size) this.addPiled(item);
+    else this.items.push(item);
+  }
+
+  // Letters that are moved together by more than they are wide lie on one another. None goes back behind the one before.
+  private addPiled(item: Item): void {
+    const text = this.shown.slice(item.start, item.end), widths = this.letterWidths(item, text), spacing = item.style.spacing!;
+    let start = item.start, at = start;
+    for (const [i, letter] of [...graphemes(text)].entries()) {
+      const end = at + letter.length;
+      if (widths[i]! + spacing < 0) {
+        if (at > start) this.items.push({ ...item, start, end: at });
+        this.items.push({ ...item, start: at, end, spacing: -widths[i]! });
+        start = end;
+      }
+      at = end;
+    }
+    if (at > start) this.items.push({ ...item, start, end: at });
   }
 
   private cut(breaks: Uint8Array): Piece[] {
@@ -386,8 +406,7 @@ class Analyzer {
     Array.from(graphemes(text), (letter) => this.fonts.width(letter, font, options) * (style.scale ?? 1));
 
   private readonly measureText = (item: Item, text: string): number => {
-    const { style } = item;
-    const spacing = style.spacing ? style.spacing * letterCount(text) : 0;
+    const { style } = item, each = item.spacing ?? style.spacing, spacing = each ? each * letterCount(text) : 0;
     if (item.unit) return letterCount(text) * Math.ceil(item.font.size / item.unit - 0.01) * item.unit;
     if (item.upright) return letterCount(text) * this.stepOf(item) + spacing;
     return this.fonts.width(text, item.font, item.options) * (style.scale ?? 1) + spacing;

@@ -7,20 +7,20 @@ const NAMES = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" x
 const read = (content: string) => readOdfProperties(parseXml(`<office:document-meta ${NAMES}><office:meta>${content}</office:meta></office:document-meta>`));
 const again = (properties: DocumentProperties) => readOdfProperties(parseXml(writeXml(writeOdfProperties(properties))));
 
-test('all properties come back', () => {
+test('all properties come back, and the file says that it is ours', () => {
   const full: DocumentProperties = {
     title: 'Q&A', subject: 'x', author: 'Ann', lastAuthor: 'Bob', keywords: 'a, b', description: 'd', category: 'c', status: 'Draft', language: 'en-US',
     revision: 7, created: '2020-01-02T03:04:05', modified: '2021-01-02T03:04:05.039000000', printed: '2019-01-01T00:00:00Z',
     application: 'LibreOffice/25.8', company: 'C', manager: 'M', template: 'T',
     custom: { text: 'a<b', number: -3.5, yes: true, no: false, on: '2020-01-02', long: 'PT5M', empty: '' },
   };
-  expect(again(full)).toEqual(full);
+  expect(again(full)).toEqual({ ...full, application: 'Tenoffice' });
 });
 
 test('nothing gives nothing', () => {
   expect(readOdfProperties(undefined)).toEqual({});
   expect(read('')).toEqual({});
-  expect(writeOdfProperties({}).children).toEqual([]);
+  expect(again({})).toEqual({ application: 'Tenoffice' });
 });
 
 test('each keyword is an element, and custom values have a type', () => {

@@ -2,13 +2,14 @@
 import type { DataPoint, ErrorBars, Marker, PictureOptions, PlotType, Series, Trendline } from '../model.ts';
 import type { ReadContext, WriteContext } from '../../drawing/ooxml/context.ts';
 import { readColor, writeColor } from '../../drawing/ooxml/color.ts';
-import { child, xml, type XmlElement } from '../../package/xml.ts';
+import { child, isElement, textContent, xml, type XmlElement } from '../../package/xml.ts';
 import {
   byIndex, choice, content, extensions, fieldsOf, flag, listOf, number, readFields, struct, switchOf, whole, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { data, nameData } from './data.ts';
+import { FILTER, type FileSeries, type HiddenPoint } from './filter.ts';
 import { look } from './looks.ts';
-import { labelRange, labels, trendlineLabel } from './titles.ts';
+import { labelRange, labels, pointLabel, trendlineLabel } from './titles.ts';
 
 const ofPicture = fieldsOf<PictureOptions>();
 export const pictureOptions = struct<PictureOptions>(
@@ -79,11 +80,36 @@ const errorBars = struct<ErrorBars>(
   look(), extensions(),
 );
 
-const DATA_EXTENSION = '{02D57815-91ED-43cb-92C2-25804820EDAC}';
-const f = fieldsOf<Series>();
+// A point that the filter hides, with the same elements as any other, but in the names of Excel 2013 and in another order.
+const OF_HIDDEN = ['c:spPr', 'c:explosion', 'c:invertIfNegative', 'c:bubble3D', 'c:marker'];
+const newerName = ({ name, ...element }: XmlElement): XmlElement => ({ ...element, name: name.replace('c:', 'c15:') });
+const hiddenPoint: Codec<HiddenPoint> = {
+  read(element, context) {
+    const same = { ...element, children: element.children.map((node) => (isElement(node) ? { ...node, name: node.name.replace('c15:', 'c:') } : node)) };
+    const look = point.read(same, context), text = child(same, 'c:dLbl'), label = text && pointLabel.read(text, context);
+    return { cell: textContent(child(same, 'c:sqref')), ...(look && Object.keys(look).length && { look }), ...(label && { label }) };
+  },
+  write({ cell, look, label }, name, context) {
+    const written = look ? point.write(look, 'c:dPt', context)?.children.filter(isElement) ?? [] : [];
+    const text = label && pointLabel.write(label, 'c:dLbl', context);
+    return xml(name, null, xml('c15:sqref', null, cell), OF_HIDDEN.flatMap((part) => written.filter((one) => one.name === part).map(newerName)),
+      text && newerName({ ...text, children: [xml('c:idx', { val: 0 }), ...text.children] }));
+  },
+};
+const HIDDEN = listOf<FileSeries>()('c15:categoryFilterException', 'hiddenPoints', hiddenPoint);
+const hiddenPoints: Field<FileSeries> = {
+  name: 'c15:categoryFilterExceptions',
+  read(parent, into, context) {
+    const list = child(parent, 'c15:categoryFilterExceptions');
+    if (list) HIDDEN.read(list, into, context);
+  },
+  write: (from, context) => (from.hiddenPoints?.length ? [xml('c15:categoryFilterExceptions', null, HIDDEN.write(from, context) as XmlElement[])] : []),
+};
+
+const f = fieldsOf<FileSeries>();
 
 // The text that labels take from cells belongs to the series in the file, and to its labels here.
-const range: Field<Series> = {
+const range: Field<FileSeries> = {
   name: 'c15:datalabelsRange',
   read(parent, into, context) {
     const element = child(parent, 'c15:datalabelsRange');
@@ -93,33 +119,33 @@ const range: Field<Series> = {
   write: ({ labels: own }, context) => (own?.range ? [labelRange.write(own.range, 'c15:datalabelsRange', context)] : []),
 };
 
-const labelled = (pies: boolean): Field<Series> => {
+const labelled = (pies: boolean): Field<FileSeries> => {
   const field = f('c:dLbls', 'labels', labels(pies));
   return { ...field, write: (from, context) => (from.labels && Object.keys(from.labels).some((key) => key !== 'range') ? field.write(from, context) : []) };
 };
 
-const FIELDS: readonly Field<Series>[] = [
+const FIELDS: readonly Field<FileSeries>[] = [
   f('c:tx', 'name', nameData),
   look(),
-  switchOf<Series>()('c:invertIfNegative', 'invertIfNegative'),
+  switchOf<FileSeries>()('c:invertIfNegative', 'invertIfNegative'),
   f('c:pictureOptions', 'picture', pictureOptions),
   f('c:marker', 'marker', marker),
   f('c:explosion', 'explosion', whole),
-  byIndex<Series>()('c:dPt', 'points', point),
+  byIndex<FileSeries>()('c:dPt', 'points', point),
   labelled(false),
-  listOf<Series>()('c:trendline', 'trendlines', trendline),
-  listOf<Series>()('c:errBars', 'errorBars', errorBars),
+  listOf<FileSeries>()('c:trendline', 'trendlines', trendline),
+  listOf<FileSeries>()('c:errBars', 'errorBars', errorBars),
   f('c:cat', 'categories', data()),
   f('c:val', 'values', data(true)),
   f('c:xVal', 'categories', data()),
   f('c:yVal', 'values', data(true)),
   f('c:shape', 'shape', SHAPES),
-  switchOf<Series>()('c:smooth', 'smooth'),
+  switchOf<FileSeries>()('c:smooth', 'smooth'),
   f('c:bubbleSize', 'sizes', data(true)),
-  switchOf<Series>()('c:bubble3D', 'bubble3D'),
+  switchOf<FileSeries>()('c:bubble3D', 'bubble3D'),
   extensions({
     [INVERTED]: [f('c14:invertSolidFillFmt', 'invertedColor', invertedColor)],
-    [DATA_EXTENSION]: [range],
+    [FILTER]: [range, hiddenPoints],
   }),
 ];
 
@@ -141,8 +167,8 @@ const ALLOWED: Readonly<Partial<Record<PlotType, string>>> = {
 const PIES: ReadonlySet<PlotType> = new Set(['pie', 'doughnut', 'ofPie']);
 export const isPie = (type: PlotType): boolean => PIES.has(type);
 
-const chosen = new Map<PlotType, readonly Field<Series>[]>();
-function fieldsFor(type: PlotType): readonly Field<Series>[] {
+const chosen = new Map<PlotType, readonly Field<FileSeries>[]>();
+function fieldsFor(type: PlotType): readonly Field<FileSeries>[] {
   let fields = chosen.get(type);
   if (!fields) {
     const names = new Set(`${ALWAYS} ${ALLOWED[type] ?? ''}`.split(' '));

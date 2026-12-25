@@ -2,6 +2,7 @@
 // puts how they look. Equations next to each other are one formula, as in Word, and one that has a line to itself and says
 // so is set as large as it needs and placed in the column.
 import type { Fonts } from '../fonts/fonts.ts';
+import { union } from '../paint/bounds.ts';
 import type { Rect, Scene } from '../paint/scene.ts';
 import type { Fragment, LayoutInline, ParagraphLayout, TextStyle } from '../text/layout.ts';
 import type { CharacterProps } from '../text/properties.ts';
@@ -107,11 +108,12 @@ interface Spot extends Shown {
 }
 
 function spotsOf({ lines }: Layout): Spot[] {
-  const starts = [...new Set(lines.flatMap(({ fragments }) => fragments.flatMap(({ embed, start }) => (embed?.type === 'math' ? [start] : []))))].sort((a, b) => a - b);
+  // The pieces of a broken formula start between two offsets.
+  const starts = [...new Set(lines.flatMap(({ fragments }) => fragments.flatMap(({ embed, start }) => (embed?.type === 'math' ? [Math.floor(start)] : []))))].sort((a, b) => a - b);
   return lines.flatMap(({ fragments, top }) => fragments.flatMap(({ scene, x, y, start }): Spot[] => {
     const [group] = scene ?? [], shrunk = group?.type === 'group' ? shown.get(group.items) : undefined, known = (scene && shown.get(scene)) ?? shrunk;
     if (!known) return [];
-    const scale = known === shrunk ? (group as { transform?: readonly number[] }).transform?.[0] ?? 1 : 1, first = starts.indexOf(start);
+    const scale = known === shrunk ? (group as { transform?: readonly number[] }).transform?.[0] ?? 1 : 1, first = starts.indexOf(Math.floor(start));
     return [{ ...known, x, y: top + y, scale, offsets: starts.slice(first, first + known.members.length) }];
   }));
 }
@@ -164,10 +166,17 @@ export function equationMove(layout: Layout, at: EquationPlace, direction: MathD
   return next && memberAt(own, next);
 }
 
-// `offset`: of the equation.
+// `offset`: of the equation. One rectangle for each line, though a line may have several pieces of it with room between them.
 export function equationSelection(layout: Layout, offset: number, { anchor, focus }: MathSelection): Rect[] {
-  return spotsOf(layout).flatMap((spot) => {
+  const rects: Rect[] = [];
+  for (const spot of spotsOf(layout)) {
     const [from, to] = [anchor, focus].map((place) => placeIn(spot, { offset, place }));
-    return from && to ? selectionRects(spot.piece, { anchor: from, focus: to }).map((rect) => placedRect(spot, rect)) : [];
-  });
+    if (!from || !to) continue;
+    for (const each of selectionRects(spot.piece, { anchor: from, focus: to })) {
+      const rect = placedRect(spot, each), last = rects.at(-1);
+      if (last && last.y < rect.y + rect.height && rect.y < last.y + last.height) rects[rects.length - 1] = union(last, rect);
+      else rects.push(rect);
+    }
+  }
+  return rects;
 }

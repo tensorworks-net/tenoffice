@@ -1,5 +1,10 @@
 // What the parts of a chart are called, and which come first.
-import type { PlotType } from '../model.ts';
+import type { Item } from '../../paint/scene.ts';
+import type { Chart, ExtendedPlotType, Plot, PlotType } from '../model.ts';
+
+// The kinds of Office 2016, which are written in a format of their own (cx:chartSpace).
+const NEWER: ReadonlySet<PlotType> = new Set<PlotType>(['waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map'] satisfies ExtendedPlotType[]);
+export const isNewer = ({ type }: Pick<Plot, 'type'>): boolean => NEWER.has(type);
 
 // In which plots are drawn and listed in the legend: what covers most is behind.
 export const PLOT_ORDER: Readonly<Partial<Record<PlotType, number>>> = { area: 0, surface: 0, bar: 1, histogram: 1, waterfall: 1, line: 2, stock: 2, paretoLine: 2, scatter: 3, bubble: 3 };
@@ -15,3 +20,19 @@ export type ChartElement =
   | { readonly element: 'trendline' | 'trendlineLabel' | 'errorBars'; readonly series: number; readonly index: number }
   | { readonly element: 'dropLines' | 'highLowLines' | 'upBars' | 'downBars' | 'seriesLines'; readonly plot: string }
   | { readonly element: 'shape'; readonly shape: number };
+
+export const elementOf = ({ source }: Item): ChartElement | undefined => (typeof source === 'object' && source !== null && 'element' in source ? source as ChartElement : undefined);
+
+const ROUND: ReadonlySet<string> = new Set(['pie', 'doughnut', 'ofPie']), OWN_ENTRIES: ReadonlySet<string> = new Set(['surface', 'waterfall', 'treemap', 'sunburst', 'map', 'paretoLine']);
+
+// What the legend lists, in the order in which its entries are counted: names that stay the same when things move.
+export function entriesOf({ plots, series }: Chart): readonly string[] {
+  const entries: string[] = [], lines: string[] = [];
+  for (const { id, type, varyColors } of plots.toSorted((a, b) => placeInOrder(a.type) - placeInOrder(b.type))) {
+    const own = series.filter(({ plot, hidden }) => plot === id && !hidden);
+    if (OWN_ENTRIES.has(type)) return [];
+    if (varyColors && own[0] && (ROUND.has(type) || own.length === 1)) entries.push(...Array.from({ length: Math.max(own[0].values?.values.length ?? 0, own[0].categories?.values.length ?? 0) }, (_, i) => `${id}:${i}`));
+    else for (const { index, trendlines = [] } of own) { entries.push(`${index}`); lines.push(...trendlines.map((_, i) => `${index}/${i}`)); }
+  }
+  return [...entries, ...lines];
+}

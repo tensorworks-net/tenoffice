@@ -89,7 +89,7 @@ function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = f
   const ends = new Map(starts.map((start, i) => [start, starts[i + 1] ?? text.length]));
   // Everything here is in thousandths of the size.
   const extra = (letters: string) => ((spacing + (letters === ' ' || letters === '\u00a0' ? wordSpacing : 0)) / scale / size) * 1000;
-  const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, groups.map(({ start, glyphs }) => {
+  const lines = runs.map(({ run, font, groups }) => new Line(run, font, size, rtl, groups.map(({ start, glyphs }) => {
     const letters = text.slice(start, ends.get(start));
     return { letters, glyphs, extra: extra(letters) };
   })));
@@ -104,8 +104,8 @@ function showRuns(content: Content, { x, y, text, font: { size }, width, rtl = f
   }
 }
 
-// Glyphs that together stand for some characters: mostly one for one, but a syllable of an Indian script may have its
-// parts in another order than its letters.
+// Glyphs that together stand for some characters: mostly one for one, but a letter may be drawn with its accent, and a
+// syllable of an Indian script may have its parts in another order than its letters.
 interface Group { readonly start: number; readonly glyphs: GlyphRun['glyphs'] }
 
 function groupsOf({ glyphs }: GlyphRun, rtl: boolean, starts?: ReadonlySet<number>): Group[] {
@@ -125,6 +125,16 @@ function groupsOf({ glyphs }: GlyphRun, rtl: boolean, starts?: ReadonlySet<numbe
   return rtl ? groups.reverse() : groups;
 }
 
+// What to call each glyph of a group so that together they say its letters, for that is all that can be copied: it does not
+// matter that a vowel sign that comes first is called by the consonant. Accents and dots, which take no room, say nothing.
+function sayings(glyphs: GlyphRun['glyphs'], letters: string, rtl: boolean): string[] {
+  const said = glyphs.map(() => ''), left = [...letters];
+  const speaking = [...glyphs.keys()].filter((i) => glyphs[i]!.advance > 0), order = speaking.length ? speaking : [0];
+  if (rtl) order.reverse();
+  for (const i of order) said[i] = i === order.at(-1) ? left.join('') : left.shift() ?? '';
+  return said;
+}
+
 interface LineGroup { readonly letters: string; readonly glyphs: GlyphRun['glyphs']; readonly extra: number } // `extra`: space after it
 
 // One run as operators. What the font itself would do is left to it: only where a glyph is not where the one before
@@ -140,25 +150,23 @@ class Line {
   #rise = 0;
   readonly #size: number;
 
-  constructor({ face, slanted = false }: GlyphRun, font: EmbeddedFont, size: number, groups: readonly LineGroup[]) {
+  constructor({ face, slanted = false }: GlyphRun, font: EmbeddedFont, size: number, rtl: boolean, groups: readonly LineGroup[]) {
     this.font = font;
     this.slanted = slanted;
     this.#size = size;
     const scale = 1000 / face.measures.unitsPerEm;
     let width = 0;
     for (const { letters, glyphs, extra } of groups) {
-      const single = glyphs.length === 1;
-      // All glyphs are used first, so that each is told what it stands for.
-      const told = glyphs.map(({ glyph, code }) => font.use(glyph, single ? letters : String.fromCodePoint(code)));
-      const spelled = !single || !told[0];
+      const said = sayings(glyphs, letters, rtl);
+      const spelled = said.some((text, i) => !text && glyphs[i]!.advance > 0); // it would be taken for a space
       if (spelled) {
         this.#flush();
         this.#parts.push(`/Span <</ActualText ${textString(letters)}>> BDC`);
       }
-      for (const { glyph, advance, x, y } of glyphs) {
+      for (const [i, { glyph, advance, x, y }] of glyphs.entries()) {
         this.#moveUp(y * scale);
         this.#move += x * scale;
-        this.#glyph(glyph);
+        this.#show(font.code(glyph, said[i]!));
         this.#move += (advance - x) * scale - font.width(glyph);
         width += advance * scale;
       }
@@ -175,13 +183,13 @@ class Line {
     this.operators = this.#parts.join(' ');
   }
 
-  #glyph(glyph: number): void {
+  #show(code: number): void {
     if (Math.abs(this.#move) >= 0.5) {
       const move = Math.round(-this.#move);
       this.#shown += `>${move}<`;
       this.#move += move;
     }
-    this.#shown += hex(glyph);
+    this.#shown += hex(code);
   }
 
   #moveUp(y: number): void {

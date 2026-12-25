@@ -16,7 +16,7 @@ import { NUMBER_FORMATS } from './values.ts';
 // ---- styles ----
 
 // The places before are for the styles that have to be there; two of them are left empty.
-const FIRST_FREE = 15;
+const FIRST_FREE = 15, MOST_STYLES = 4093;
 const DEFAULTS: readonly (readonly [number: number, type: Style['type'], name: string])[] = [
   [NORMAL, 'paragraph', 'Normal'], [DEFAULT_FONT, 'character', 'Default Paragraph Font'], [NORMAL_TABLE, 'table', 'Normal Table'], [NO_LIST, 'list', 'No List'],
 ];
@@ -35,7 +35,7 @@ export function placeStyles(styles: WordDocument['styles']): readonly (PlacedSty
     else rest.push({ id, style });
   }
   for (const [number, type, name] of DEFAULTS) places[FIXED.indexOf(number)] ??= { id: undefined, style: { type, name, default: true } };
-  return [...places, ...rest];
+  return [...places, ...rest].slice(0, MOST_STYLES);
 }
 
 // `standard`: what the document says about all text, for which there is no place but the styles that are based on nothing.
@@ -46,18 +46,25 @@ export function writeStyles(places: readonly (PlacedStyle | undefined)[], { defa
   const names = [font?.latin, font?.eastAsian, font?.other ?? font?.latin, ...(font?.complex || latent.count ? [font?.complex] : [])];
   const fonts = names.map((name) => context.font(name ?? 'Times New Roman'));
   to.u16(12 + fonts.length * 2 + latent.data.length, places.length, 18, 1, latent.count, FIRST_FREE, 0, ...fonts).bytes(latent.data);
+  if (places.length === MOST_STYLES) context.lost(`Styles after the ${MOST_STYLES}rd`);
+  const numbers = new Set<number>();
   places.forEach((place, istd) => {
-    const style = place && writeStyle(place, istd, places, context, { character: others, paragraph });
+    const known = place && numberOf(place.style), number = known === undefined || numbers.has(known) ? USER_STYLE : known; // two of one name happen
+    numbers.add(number);
+    const style = place && writeStyle(place, istd, number, places, context, { character: others, paragraph });
     to.u16(style?.length ?? 0);
     if (style) to.bytes(style).align(2);
   });
   return to.take();
 }
 
-function writeStyle({ style }: PlacedStyle, istd: number, places: readonly (PlacedStyle | undefined)[], context: WriteContext, standard: WordDocument['defaults']): Uint8Array {
+// Which of Word's own styles it is.
+const numberOf = ({ type, name, default: isDefault, custom }: Style): number | undefined =>
+  (isDefault ? DEFAULTS.find(([, kind]) => kind === type)![0] : custom ? undefined : STYLE_NUMBERS.get(name.toLowerCase()));
+
+function writeStyle({ style }: PlacedStyle, istd: number, number: number, places: readonly (PlacedStyle | undefined)[], context: WriteContext, standard: WordDocument['defaults']): Uint8Array {
   const placeOf = (id: string | undefined): number => (id === undefined ? -1 : places.findIndex((place) => place?.id === id)), { type } = style;
   const base = placeOf(style.basedOn), next = placeOf(style.next), linked = placeOf(style.linked), isFirst = type === 'paragraph' && base < 0;
-  const number = style.default ? DEFAULTS.find(([, kind]) => kind === type)![0] : (style.custom ? undefined : STYLE_NUMBERS.get(style.name.toLowerCase())) ?? USER_STYLE;
   const { character = {}, paragraph = {} } = isFirst ? onDefaults(style, standard) : style;
 
   const paragraphs = new Bytes().u16(istd), characters = new Bytes(), tables = new Bytes();

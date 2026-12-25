@@ -1,6 +1,7 @@
 // Draws charts. `layoutChart` gives the scene with what its parts were drawn for (elements.ts), `paintChart` only the
 // scene, which is what frames in documents want.
 import { rectPath, type Item, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
+import { entriesInto, shownCategories, withoutHidden } from '../filter.ts';
 import type { Chart, PlotType } from '../model.ts';
 import { arrange, plainPlotArea } from './arrange.ts';
 import { automatic, modern } from './automatic.ts';
@@ -8,11 +9,11 @@ import { isContour } from './axes.ts';
 import { drawCartesian, isCartesian } from './cartesian.ts';
 import { drawCube, isCube } from './cube-plots.ts';
 import { plotViews, type PlotView } from './data.ts';
+import { elementOf, isNewer, type ChartElement } from './elements.ts';
 import { environmentOf, type ChartEnvironment } from './environment.ts';
 import { drawSunburst, drawTreemap } from './hierarchy.ts';
 import { combine, draw, type Kit } from './look.ts';
 import { drawMap } from './regions.ts';
-import { isNewer } from './newer.ts';
 import { drawRadar } from './radar.ts';
 import { drawRound } from './round.ts';
 import { isRound } from './series-look.ts';
@@ -71,6 +72,8 @@ export function kitOf(chart: Chart, width: number, height: number, given: ChartE
 
 export function layoutChart(chart: Chart, width: number, height: number, given: ChartEnvironment): ChartLayout {
   if (!(width > 0 && height > 0)) return { width, height, scene: [] };
+  const left = shownCategories(chart);
+  if (left) return filtered(chart, left, (shown) => layoutChart(shown, width, height, given));
   const kit = kitOf(chart, width, height, given), { auto } = kit;
   const plots = plotViews(chart), arrangement = arrange(plots, kit), { title, legend } = arrangement;
   const area: Rect = { x: 0, y: 0, width, height };
@@ -84,6 +87,20 @@ export function layoutChart(chart: Chart, width: number, height: number, given: 
       ...drawShapes(kit),
     ],
   };
+}
+
+// Drawn without the categories that are hidden, but what was drawn for a point says which of all it is.
+function filtered(chart: Chart, left: readonly number[], drawn: (shown: Chart) => ChartLayout): ChartLayout {
+  const shown = withoutHidden(chart, left), layout = drawn(shown), entries = entriesInto(chart, shown, (index) => left[index]);
+  const named = (source: ChartElement): ChartElement => {
+    if (source.element === 'legendEntry') return { ...source, entry: entries(source.entry) ?? source.entry };
+    return 'point' in source && source.point !== undefined ? { ...source, point: left[source.point] ?? source.point } : source;
+  };
+  const again = (items: Scene): Scene => items.map((item): Item => {
+    const source = elementOf(item), own = source ? { ...item, source: named(source) } : item;
+    return own.type === 'group' ? { ...own, items: again(own.items) } : own;
+  });
+  return { ...layout, scene: again(layout.scene) };
 }
 
 // Those that need no axes and fill the plot area.

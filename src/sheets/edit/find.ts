@@ -12,7 +12,7 @@ import { parseCell } from '../refs.ts';
 import { cellFrom, textOfCell } from './enter.ts';
 import { changedFormat, restyle, type FormatChange } from './formats.ts';
 import {
-  cellRange, cutsArray, isIn, isOneCell, nothing, putCells, selected, valuesOf, type CellChange, type EditContext, type Place,
+  cellRange, cutsWhole, isIn, isOneCell, nothing, putCells, selected, valuesOf, type CellChange, type EditContext, type Place,
   type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { withTables } from './table-cells.ts';
@@ -101,7 +101,7 @@ export function replaceInCells(
       if (!pattern || insert === undefined || query.lookIn === 'comments') return nothing(selection);
       const sheet = book.sheets[index]!, changes = cells.flatMap(({ row, column }): CellChange[] => {
         const cell = sheet.grid.cell(row, column);
-        if (!cell || cutsArray(sheet, [cellRange({ row, column })]) || cell.array !== undefined || cell.table) return [];
+        if (!cell || cutsWhole(sheet, [cellRange({ row, column })]) || cell.array !== undefined || cell.table) return [];
         if (isRichText(cell.value)) return [[row, column, { ...cell, value: replacedIn(cell.value, pattern, insert) }]];
         const old = textOfCell(book, cell, locale), now = old.replace(pattern, insert);
         return now === old ? [] : [[row, column, keepSpill(cell, cellFrom(book, sheet, row, column, now, locale))]];

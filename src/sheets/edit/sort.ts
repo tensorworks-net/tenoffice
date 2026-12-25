@@ -10,7 +10,7 @@ import { colorsIn, colorsOf, hexOf, type CellColors } from './colors.ts';
 import { hasMerges } from './merges.ts';
 import { regionOf } from './region.ts';
 import {
-  arraysIn, cellWith, contentOf, isIn, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
+  wholesIn, cellWith, contentOf, isIn, nothing, putCells, select, selected, usedPart, valuesOf, type CellChange, type EditContext,
   type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { tablesOf } from './table-cells.ts';
@@ -38,9 +38,8 @@ export function sortCells(
   const { header = false, byColumn = false, caseSensitive = false } = options, area = usedPart(sheet, ranges[0]!);
   if (!area || !keys.length) return nothing(selection);
   const range = !header ? area : byColumn ? { ...area, left: area.left + 1 } : { ...area, top: area.top + 1 }, own = select(index, range);
-  const blocked = [...arraysIn(sheet), ...(sheet.pivots ?? []).flatMap((pivot) => parseRange(pivot.range) ?? [])];
   if (
-    range.top > range.bottom || range.left > range.right || blocked.some((one) => intersection(one, range)) ||
+    range.top > range.bottom || range.left > range.right || wholesIn(sheet).some((one) => intersection(one, range)) ||
     hasMerges(workbook, own) || !fitsTables(sheet, range, byColumn)
   ) return nothing(selection);
 
@@ -64,7 +63,7 @@ export function sortCells(
 }
 
 // Of a table only the data can be sorted, and only its rows.
-const fitsTables = (sheet: Sheet, range: CellRange, byColumn: boolean): boolean =>
+export const fitsTables = (sheet: Sheet, range: CellRange, byColumn: boolean): boolean =>
   tablesOf(sheet).every((table) => !intersection(table.range, range) || (!byColumn && contains(table.data, range)));
 
 // Sorts what the active cell is in by its column: what the buttons A to Z and Z to A do.

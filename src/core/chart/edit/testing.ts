@@ -2,6 +2,7 @@
 import type { Dice } from '../../../../test/dice.ts';
 import { pick } from '../../../../test/dice.ts';
 import { applyAll, type Edit } from '../../document/op.ts';
+import { paragraph } from '../../text/text.ts';
 import { CHART_KINDS, type ChartKind } from '../create.ts';
 import type { Chart, DataValue } from '../model.ts';
 import { tableOf } from '../table.ts';
@@ -52,6 +53,7 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
   insertCategories: (chart, roll) => (document, selection) => charts.insertCategories(document, selection, roll(tableOf(chart).rows + 1), 1 + roll(3)),
   removeCategories: (chart, roll) => (document, selection) => charts.removeCategories(document, selection, roll(tableOf(chart).rows + 1), 1 + roll(2)),
   moveCategories: (chart, roll) => (document, selection) => charts.moveCategories(document, selection, roll(tableOf(chart).rows + 1), 1 + roll(2), roll(6)),
+  hideCategories: (chart, roll) => (document, selection) => charts.hideCategories(document, selection, [roll(tableOf(chart).rows + 1), roll(3)], roll(3) > 0),
   switchRowsAndColumns: () => charts.switchRowsAndColumns,
   addSeries: (chart, roll) => (document, selection) => charts.addSeries(document, selection, { name: { values: [pick(roll, WORDS)] }, values: numbers(roll) }, yes(roll) ? roll(chart.series.length + 1) : undefined),
   removeSeries: () => (document, selection) => charts.removeSeries(document, selection),
@@ -73,7 +75,7 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
   setTitle: (_, roll) => (document, selection) => charts.setTitle(document, selection, pick(roll, [undefined, ...WORDS]), { overlay: some(roll, true) }),
   setAxis: (chart, roll) => (document, selection) => charts.setAxis(document, selection, chart.axes[roll(chart.axes.length + 1)]?.id ?? '', pick(roll, [
     { min: some(roll, roll(20)) }, { max: some(roll, roll(20)) }, { logBase: some(roll, roll(12)) }, { reversed: yes(roll) }, { hidden: yes(roll) }, { displayUnits: some(roll, 'thousands' as const) }, { majorUnit: some(roll, roll(5)) },
-    { format: some(roll, '0.00') }, { labels: pick(roll, ['low', 'high', 'none', 'nextTo'] as const) }, { majorTicks: 'cross', minorTicks: 'inside' },
+    { format: some(roll, '0.00') }, { betweenCategories: yes(roll) }, { labels: pick(roll, ['low', 'high', 'none', 'nextTo'] as const) }, { majorTicks: 'cross', minorTicks: 'inside' },
   ])),
   setCrossing: (chart, roll) => (document, selection) => charts.setCrossing(document, selection, chart.axes[roll(chart.axes.length + 1)]?.id ?? '', pick(roll, ['auto', 'min', 'max', roll(20)] as const)),
   setGridlines: (chart, roll) => (document, selection) => charts.setGridlines(document, selection, chart.axes[roll(chart.axes.length + 1)]?.id ?? '', { major: yes(roll), minor: yes(roll) }),
@@ -87,7 +89,10 @@ const COMMANDS: Readonly<Record<string, (chart: Chart, roll: Dice) => Command>> 
   setSeries: (_, roll) => (document, selection) => charts.setSeries(document, selection, pick(roll, [{ smooth: yes(roll) }, { explosion: some(roll, roll(50)) }, { invertIfNegative: yes(roll) }, { subtotals: [0, 2] }, { bins: { count: 3 } }])),
   setChart: (_, roll) => (document, selection) => charts.setChart(document, selection, { blanks: some(roll, pick(roll, ['gap', 'zero', 'span'] as const)), roundedCorners: some(roll, true) }),
   setView: (_, roll) => (document, selection) => charts.setView(document, selection, { rotationX: roll(90), rotationY: some(roll, roll(360)) }),
-  setElements: (_, roll) => (document, selection) => charts.setElements(document, selection, pick(roll, Object.values(charts.QUICK_LAYOUTS))),
+  setElements: (chart, roll) => (document, selection) => charts.setElements(document, selection, pick(roll, [...Object.values(charts.quickLayouts(chart)), { errorBars: yes(roll), trendline: yes(roll) }, { dropLines: yes(roll), highLowLines: yes(roll), upDownBars: yes(roll) }])),
+  resetPart: () => charts.resetPart,
+  setLabelText: (_, roll) => (document, selection) => charts.setLabelText(document, selection, pick(roll, [undefined, ...WORDS])),
+  insertShape: (_, roll) => (document, selection) => charts.insertShape(document, selection, { type: 'shape', id: '1', geometry: { preset: 'rect' }, fill: { type: 'solid', color: pick(roll, COLORS) }, text: { blocks: [paragraph(pick(roll, WORDS))] } }, { x: roll(200), y: roll(100), width: 20 + roll(100), height: 20 + roll(50) }, { width: 400, height: 300 }),
   setColors: (_, roll) => (document, selection) => charts.setColors(document, selection, pick(roll, Object.keys(charts.CHART_COLORS))),
   setStyle: (_, roll) => (document, selection) => charts.setStyle(document, selection, pick(roll, Object.keys(charts.CHART_STYLES))),
   resetLooks: () => charts.resetLooks,

@@ -2,19 +2,20 @@
 import type { Op } from '../../core/document/op.ts';
 import type { CellRange } from '../grid.ts';
 import type { Sheet, Workbook } from '../model.ts';
-import { cutConditions, cutLinks, isWithin, removeComments, removeWhere, unmerge } from './attached.ts';
+import { cutConditions, cutLinks, isWithin, removeComments, removePivots, removeWhere, unmerge } from './attached.ts';
 import { restyle } from './formats.ts';
-import { cellWith, cutsArray, nothing, putCells, selected, type SheetCommand, type SheetSelection } from './selection.ts';
+import { cellWith, cutsWhole, nothing, putCells, selected, type SheetCommand, type SheetSelection } from './selection.ts';
 import { withTables } from './table-cells.ts';
 
 export type Clearing = 'contents' | 'formats' | 'comments' | 'links' | 'validations' | 'all';
 
-// Nothing happens if only a part of an array formula would go.
+// Nothing happens if only a part of an array formula or a pivot table would go.
 export function clear(workbook: Workbook, selection: SheetSelection, what: Clearing = 'contents'): SheetCommand {
   const { index, sheet, ranges } = selected(workbook, selection), all = what === 'all';
-  if ((all || what === 'contents') && cutsArray(sheet, ranges)) return nothing(selection);
+  if ((all || what === 'contents') && cutsWhole(sheet, ranges)) return nothing(selection);
   const ops: Op[] = [];
   if (all) ops.push(...removeWhere(index, 'tables', sheet.tables, ({ range }) => isWithin(range, ranges)));
+  if (all || what === 'contents') ops.push(...removePivots(index, sheet, ranges));
   if (all || what === 'contents') ops.push(...clearContents(index, sheet, ranges));
   if (all || what === 'contents' || what === 'links') ops.push(...cutLinks(index, sheet, ranges));
   if (all || what === 'formats') {

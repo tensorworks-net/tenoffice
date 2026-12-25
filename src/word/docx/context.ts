@@ -86,7 +86,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
 
 // Numbers for ids that may be any text, from `first` on: those that are such numbers already stay.
 export function numbersFor(ids: readonly string[], first: number): Record<string, number> {
-  const isNumber = (id: string): boolean => /^(0|[1-9]\d{0,8})$/.test(id) && Number(id) >= first;
+  const isNumber = (id: string): boolean => /^(0|[1-9]\d{0,9})$/.test(id) && Number(id) >= first && Number(id) < 0x7fff0000;
   let next = Math.max(first - 1, ...ids.filter(isNumber).map(Number));
   return Object.fromEntries(ids.map((id) => [id, isNumber(id) ? Number(id) : ++next]));
 }
