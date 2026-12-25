@@ -88,11 +88,17 @@ if (share >= 0) {
   process.exit();
 }
 const results: Result[] = flags.includes('--again') ? JSON.parse(readFileSync(store, 'utf8')) : [];
-if (!results.length) await Promise.all(Array.from({ length: JOBS }, (_, i) => new Promise((done, fail) => {
-  const child = fork(import.meta.filename, process.argv.slice(2), { env: { ...process.env, SHARE: String(i) } });
-  child.on('message', (result: Result) => results.push(result));
-  child.on('exit', (code) => (code ? fail(new Error('A process ended before its work was done')) : done(undefined)));
-})));
+if (!results.length) {
+  const children = Array.from({ length: JOBS }, (_, i) => fork(import.meta.filename, process.argv.slice(2), { env: { ...process.env, SHARE: String(i) } }));
+  const ended = children.map((child) => new Promise((done, fail) => {
+    child.on('message', (result: Result) => results.push(result));
+    child.on('exit', (code) => (code ? fail(new Error('A process ended before its work was done')) : done(undefined)));
+  }));
+  // The queue stops what takes too long: what there is until then is worth something as well.
+  const stopped = new Promise((done) => process.once('SIGTERM', () => done(console.log('stopped before the end'))));
+  await Promise.race([Promise.all(ended), stopped]);
+  for (const child of children) child.kill();
+}
 
 const measured = results.filter(({ score }) => score >= 0).sort((a, b) => a.score - b.score);
 const show = ({ file, score, time, items, error }: Result) => console.log(score.toFixed(3), file, `${time.toFixed(0)} ms`, items, error ?? '');

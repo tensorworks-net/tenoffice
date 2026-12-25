@@ -16,6 +16,7 @@ import {
 export interface RawParagraph extends ParagraphProps {
   readonly listId?: number;                // LFO, from 1. 0: none
   readonly listLevel?: number;
+  readonly isOfLevel?: boolean;            // what a level of a list says: its tab is a list tab
   readonly linesBefore?: number;           // hundredths of a line
   readonly linesAfter?: number;
   readonly autoBefore?: boolean;
@@ -41,7 +42,7 @@ export interface RawParagraph extends ParagraphProps {
 
 // ---- tabs ----
 
-const TAB_ALIGNMENTS = choice<NonNullable<TabStop['align']>>({ 0: 'start', 1: 'center', 2: 'end', 3: 'decimal', 4: 'bar', 6: 'start' });
+const TAB_ALIGNMENTS = choice<NonNullable<TabStop['align']>>({ 0: 'start', 1: 'center', 2: 'end', 3: 'decimal', 4: 'bar', 6: 'start' }), LIST_TAB = 6;
 const TAB_LEADERS = choice<NonNullable<TabStop['leader']>>({ 0: 'none', 1: 'dot', 2: 'hyphen', 3: 'underscore', 4: 'heavy', 5: 'middleDot', 7: 'none' });
 
 // Stops taken away, then stops added. `close`: how near to a stop one has to be to be taken away with it.
@@ -59,12 +60,12 @@ const tabs = (close: boolean): Codec<RawParagraph> => ({
     props.tabs = [...stops.values()].sort((a, b) => a.at - b.at);
   },
   ...(!close && {
-    write({ tabs: stops }: RawParagraph) {
+    write({ tabs: stops, isOfLevel }: RawParagraph) {
       if (!stops?.length) return undefined;
       const cleared = stops.filter(({ align }) => align === 'clear').slice(0, 64), added = stops.filter(({ align }) => align !== 'clear').slice(0, 64);
       return [
         cleared.length, ...cleared.flatMap(({ at }) => i16(at * 20)), added.length, ...added.flatMap(({ at }) => i16(at * 20)),
-        ...added.map(({ align, leader }) => (TAB_ALIGNMENTS.write(align ?? 'start') ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
+        ...added.map(({ align = 'start', leader }) => (align === 'start' && isOfLevel ? LIST_TAB : TAB_ALIGNMENTS.write(align) ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
       ];
     },
   }),
@@ -335,7 +336,7 @@ function rawParagraph(props: ParagraphProps, context: WriteContext): RawParagrap
   const space = (side: 'Before' | 'After', spacing: Spacing | undefined): Partial<RawParagraph> => (spacing === undefined ? {}
     : spacing === 'auto' ? { [`auto${side}`]: true, [`space${side}`]: 5 }
       : typeof spacing === 'object' ? { [`auto${side}`]: false, [`lines${side}`]: Math.round(spacing.lines * 100), [`space${side}`]: spacing.lines * 12 }
-        : { [`auto${side}`]: false, [`lines${side}`]: 0 });
+        : context.hasOtherSpace ? { [`auto${side}`]: false, [`lines${side}`]: 0 } : {});
   const listId = list === null || list?.id === NO_LIST.id ? 0 : list?.id ? context.list(list.id) : undefined;
   return {
     ...props, ...space('Before', spaceBefore), ...space('After', spaceAfter),

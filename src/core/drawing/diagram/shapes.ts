@@ -4,6 +4,7 @@ import { child } from '../../package/xml.ts';
 import { readLook, readStyle } from '../ooxml/look.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import type { Box } from './boxes.ts';
+import { depthOf } from './data.ts';
 import type { DiagramSource, PlacedBoxes } from './layout.ts';
 import { readLooks } from './looks.ts';
 import { geometryOf, isSideways, roomOf, textTurnOf, turnOf } from './room.ts';
@@ -16,9 +17,19 @@ export const isSeen = ({ shape, algorithm, connection }: Box): boolean => {
   return !isTrue(hideGeom) && (connection !== undefined || (algorithm !== 'conn' && type !== 'none' && type !== 'conn'));
 };
 
-// Which looks of the diagram's style and colors it has.
-export const labelOf = ({ written, label, algorithm, connection }: Box): string =>
-  written?.settings['presStyleLbl'] || label || (algorithm !== 'conn' ? 'node1' : connection?.arrow ? 'sibTrans2D1' : 'parChTrans1D2');
+// Which looks of the diagram's style and colors it has. Where the layout says nothing it goes by what the box shows, and how
+// deep that is.
+export const labelOf = (box: Box): string => box.written?.settings['presStyleLbl'] || box.label || usualLabel(box);
+
+function usualLabel({ texts: [shown], point, connection, parent }: Box): string {
+  const about = shown ?? point, depth = depthOf(about), upTo4 = (level: number): number => Math.max(0, Math.min(4, level)), joining = connection ?? parent?.connection;
+  switch (about.type) {
+    case 'asst': return `asst${upTo4(depth - 1)}`;
+    case 'parTrans': return `parChTrans${joining?.arrow ? '2D' : '1D'}${upTo4(depth)}`;
+    case 'sibTrans': return joining && !joining.arrow ? 'sibTrans1D1' : 'sibTrans2D1';
+    default: return `node${upTo4(depth)}`;
+  }
+}
 
 export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context }: DiagramSource, environment: DrawingEnvironment, id: string): readonly Shape[] {
   const looks = readLooks(colors, style, environment.colors), boxes = [...inOrder(root)];
@@ -37,7 +48,7 @@ export function shapesOf({ root, texts }: PlacedBoxes, { colors, style, context 
     const room = roomOf(speaker, environment), isApart = turn !== 0 || caption !== undefined, textTurn = textTurnOf(box);
     const textFrame: Frame = { ...room, x: speaker.x + room.x, y: speaker.y + room.y, ...(textTurn && { rotation: textTurn }) };
     const shape: Shape = {
-      type: 'shape', id: idOf(box, id), frame, geometry: outlineOf(box),
+      type: 'shape', id: idOf(box, id), frame, geometry: outlineOf(box, environment),
       ...named, ...changed, ...(changed.line && { line: { ...named.line, ...changed.line } }),
       ...(text && layOutText(speaker, text, sizesOf(speaker, text))),
       ...(text && isApart && { textFrame }),
@@ -75,7 +86,12 @@ export function captionsOf(boxes: readonly Box[], hasText: (box: Box) => boolean
   return captions;
 }
 
-const outlineOf = (box: Box): Shape['geometry'] => (box.connection?.geometry ? { custom: box.connection.geometry } : box.connection?.arrow ?? geometryOf(box));
+function outlineOf(box: Box, { presets }: DrawingEnvironment): Shape['geometry'] {
+  const { geometry: custom, arrow } = box.connection ?? {}, geometry = arrow ?? geometryOf(box), known = presets?.shape(geometry.preset)?.adjust;
+  if (custom) return { custom };
+  // Only by the names that the preset has for them.
+  return known && geometry.adjust ? { ...geometry, adjust: Object.fromEntries(Object.entries(geometry.adjust).filter(([name]) => name in known)) } : geometry;
+}
 
 // The box as it is before it is turned.
 function frameOf(box: Box, turn: number): Frame {

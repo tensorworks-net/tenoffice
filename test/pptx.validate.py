@@ -8,10 +8,31 @@ from lxml import etree
 SPECS = os.path.expanduser('~/tenoffice/specs/ecma-376/xsd/')
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
-SCHEMAS = [(re.compile(pattern), etree.XMLSchema(etree.parse(SPECS + file))) for pattern, file in [
+
+# The drawing that Microsoft's applications keep of a diagram, [MS-ODRAWXML] 2.5: it is in no schema of the standard.
+DRAWN = f'''<x:schema xmlns:x="http://www.w3.org/2001/XMLSchema" xmlns="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+  xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" targetNamespace="http://schemas.microsoft.com/office/drawing/2008/diagram" elementFormDefault="qualified">
+  <x:import namespace="http://schemas.openxmlformats.org/drawingml/2006/main" schemaLocation="{SPECS}Transitional/dml-main.xsd"/>
+  <x:import namespace="http://schemas.openxmlformats.org/drawingml/2006/diagram" schemaLocation="{SPECS}Transitional/dml-diagram.xsd"/>
+  <x:complexType name="Shape"><x:sequence>
+    <x:element name="nvSpPr"><x:complexType><x:sequence><x:element name="cNvPr" type="a:CT_NonVisualDrawingProps"/><x:element name="cNvSpPr" type="a:CT_NonVisualDrawingShapeProps"/></x:sequence></x:complexType></x:element>
+    <x:element name="spPr" type="a:CT_ShapeProperties"/><x:element name="style" type="a:CT_ShapeStyle" minOccurs="0"/><x:element name="txBody" type="a:CT_TextBody" minOccurs="0"/>
+    <x:element name="txXfrm" type="a:CT_Transform2D" minOccurs="0"/><x:element name="extLst" type="a:CT_OfficeArtExtensionList" minOccurs="0"/>
+  </x:sequence><x:attribute name="modelId" type="dgm:ST_ModelId" use="required"/></x:complexType>
+  <x:complexType name="Tree"><x:sequence>
+    <x:element name="nvGrpSpPr"><x:complexType><x:sequence><x:element name="cNvPr" type="a:CT_NonVisualDrawingProps"/><x:element name="cNvGrpSpPr" type="a:CT_NonVisualGroupDrawingShapeProps"/></x:sequence></x:complexType></x:element>
+    <x:element name="grpSpPr" type="a:CT_GroupShapeProperties"/>
+    <x:choice minOccurs="0" maxOccurs="unbounded"><x:element name="sp" type="Shape"/><x:element name="grpSp" type="Tree"/></x:choice><x:element name="extLst" type="a:CT_OfficeArtExtensionList" minOccurs="0"/>
+  </x:sequence></x:complexType>
+  <x:element name="drawing"><x:complexType><x:sequence><x:element name="spTree" type="Tree"/></x:sequence></x:complexType></x:element>
+</x:schema>'''.encode()
+
+SCHEMAS = [(re.compile(pattern), etree.XMLSchema(etree.fromstring(file) if isinstance(file, bytes) else etree.parse(SPECS + file))) for pattern, file in [
     (r'^ppt/(presentation|presProps|viewProps|commentAuthors|(slides|slideLayouts|slideMasters|notesSlides|notesMasters|handoutMasters)/[^/]+|comments/comment\d+|tags/[^/]+)\.xml$', 'Transitional/pml.xsd'),
     (r'^ppt/(tableStyles|theme/[^/]+)\.xml$', 'Transitional/dml-main.xsd'),
     (r'^ppt/charts/chart\d*\.xml$', 'Transitional/dml-chart.xsd'),
+    (r'^ppt/diagrams/(data|layout|colors|quickStyle|style)\d*\.xml$', 'Transitional/dml-diagram.xsd'),
+    (r'^ppt/diagrams/drawing\d*\.xml$', DRAWN),
     (r'^docProps/app\.xml$', 'Transitional/shared-documentPropertiesExtended.xsd'),
     (r'^docProps/custom\.xml$', 'Transitional/shared-documentPropertiesCustom.xsd'),
     (r'\.rels$', 'OPC/opc-relationships.xsd'),

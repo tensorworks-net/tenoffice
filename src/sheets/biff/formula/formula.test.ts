@@ -32,7 +32,8 @@ test('formulas are the same text again', () => {
     '{1,2;"a",TRUE;#N/A,-3}', 'Two!A1&"x"', 'Two!$A$1:B2', '(A1,B2:C3)', 'A1:C3 B2', 'OFFSET(A1,1,1):B5',
     'A:$C', '$2:5', 'total*2', 'mine(1,A1)', 'IF(A1,,2)', 'SUM((A1:A2,B1))', '"say ""hi"""', '1E+300', '0.1', 'TRUE', '#N/A',
     '#REF!', 'NOW()', 'A1=B1<>C1',
-    ' A1', 'A1 +2', 'SUM( A1, 2 )', 'SUM(1, A1*12, B1:B2 C1, 5%, )', '( 1 + 1 )', 'SUM(A1) & "."', '1&mine(A1) &2', '  {2}', '  PI(  )', 'A1+ #N/A', 'A1\n+2',
+    ' A1', 'A1 +2', 'SUM( A1, 2 )', 'SUM(1, A1*12, B1:B2 C1, 5%, )', '( 1 + 1 )', 'SUM(A1) & "."', '1&mine(A1) &2', '  {2}',
+    '  PI(  )', 'A1+ #N/A', 'A1\n+2',
   ];
   for (const biff of [8, 12] as const) {
     expect(formulas.map((formula) => {

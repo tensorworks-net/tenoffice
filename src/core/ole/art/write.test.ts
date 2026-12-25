@@ -66,10 +66,24 @@ test('the depth of old shapes comes back', () => {
   }
 });
 
+test('bodies are seen from where PowerPoint shows them from', () => {
+  // Turned like this, WordArt shows its lower and right sides.
+  expect(readDepth({ f3D: true, fc3DParallel: false, c3DXRotationAngle: 18, c3DYRotationAngle: 18 }, () => undefined)).toContain('<a:rot lat="20520000" lon="1080000" rev="0"/>');
+});
+
 test('colors that come back the way they went are written with a focus', () => {
   const [red, blue] = [{ rgb: 'FF0000' }, { rgb: '0000FF' }], fill = { type: 'gradient', angle: 90, stops: [{ at: 0, color: blue }, { at: 0.4, color: red }, { at: 1, color: blue }] } as const;
   expect(again([{ ...full, fill }]).drawings[0]).toMatchObject({ fill });
   expect(fillOf(fill, { pictures: new ArtPictureStore({}), colors: {} })).toMatchObject({ fillColor: 0xff0000, fillBackColor: 0x0000ff, fillFocus: 40 });
+});
+
+test('WordArt stands as it did when it is mirrored or turned', () => {
+  const seen = (frame: { readonly rotation?: number; readonly flipV?: boolean; readonly flipH?: boolean }, rotation?: number): number => {
+    const body = { warp: { preset: 'textArchUp' }, wrap: false, fromWordArt: true, ...(rotation && { rotation }) } as const;
+    const [found] = again([{ type: 'shape', id: '1', geometry: { preset: 'rect' }, frame: { ...FRAME, ...frame }, body, text: richText('a') }]).drawings;
+    return ((found?.frame?.rotation ?? 0) + (found?.frame?.flipV ? 180 : 0) + (found?.type === 'shape' ? found.body?.rotation ?? 0 : 0)) % 360;
+  };
+  expect([seen({}), seen({ rotation: 30, flipH: true, flipV: true }), seen({ rotation: 30, flipV: true }), seen({ rotation: 30, flipH: true }), seen({ rotation: 30 }, 180)]).toEqual([0, 210, 210, 30, 210]);
 });
 
 test('text stands as it did in shapes that are mirrored or turned', () => {

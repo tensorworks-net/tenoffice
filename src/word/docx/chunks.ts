@@ -2,15 +2,14 @@
 // where their text belongs. Word brings that text in when it opens the file, and writes it like any other from then on. What
 // it makes of each kind was seen in files that Word 365 saved.
 import { DocumentError, type ReadOptions } from '../../core/document/document.ts';
-import type { SetOp } from '../../core/document/op.ts';
 import { parseReference } from '../../core/package/references.ts';
 import { sniff } from '../../core/package/sniff.ts';
 import { child, parseXml } from '../../core/package/xml.ts';
 import { omit, textsIn } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { embedded, embeds, paragraph, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { adapt } from '../edit/clipboard/adapt.ts';
-import { needsOf, pick, rewrite } from '../edit/clipboard/content.ts';
+import { onlyNeeded, rewrite } from '../edit/clipboard/content.ts';
+import { Host } from '../edit/clipboard/host.ts';
 import { allowedAt } from '../edit/clipboard/paste.ts';
 import type { RawEmbed, Style, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet } from '../resolve/index.ts';
@@ -25,12 +24,7 @@ const DEEPEST = 10, MOST = 10_000;
 // The document with the text of these files in its place. What cannot be read stays as it is.
 export async function withChunks(document: WordDocument, options: ReadOptions, within: Within = { depth: 0, left: { count: MOST } }): Promise<WordDocument> {
   const { body, headers, comments, kept } = document, texts = { body, headers, comments }, parts = kept?.parts ?? {};
-  const sources = new Map<string, Source | undefined>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>();
-  // Of the text that is here, only its bookmarks matter to what comes: of two with one name the first stays.
-  const marks = bookmarksOf(texts);
-  // What they bring along is added to these, for there may be thousands of files with lists of their own.
-  const styles = { ...document.styles }, lists = { ...document.lists }, listDefinitions = { ...document.listDefinitions }, media = { ...document.media };
-  const host = { ...document, styles, lists, listDefinitions, media, headers: { ...headers }, comments: { ...comments } };
+  const sources = new Map<string, Source | undefined>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>(), host = new Host(document);
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
@@ -42,18 +36,15 @@ export async function withChunks(document: WordDocument, options: ReadOptions, w
         continue;
       }
       within.left.count--;
-      const { body, ops } = adapt({ ...host, body: { blocks: [paragraph(marks.map((mark) => embedded(mark)))] } }, keepLook ? source.document : withLook(source, document), keepLook);
-      for (const { path: [part, id], set } of ops as readonly SetOp[]) (host[part as keyof WordDocument] as Record<string, unknown>)[id!] = set;
-      marks.push(...bookmarksOf(body));
-      found.set(block, allowedAt(path, body).blocks);
+      found.set(block, allowedAt(path, host.take(keepLook ? source.document : withLook(source, document), keepLook)).blocks);
     }
   }
   const put = <T>(value: T): T => rewrite(value, (value) => {
     const { blocks } = value as Partial<RichText>;
     return Array.isArray(blocks) && blocks.some((block) => found.has(block)) ? { ...value, blocks: blocks.flatMap((block: Block) => found.get(block) ?? [block]) } : value;
   }) as T;
-  const { kept: _, ...rest } = host, left = Object.entries(parts).filter(([name]) => !sources.has(name) || staying.has(name));
-  return { ...rest, body: put(body), headers: put(host.headers), comments: put(host.comments), ...(kept && left.length && { kept: { ...kept, parts: Object.fromEntries(left) } }) };
+  const { kept: _, ...rest } = host.document, left = Object.entries(parts).filter(([name]) => !sources.has(name) || staying.has(name));
+  return { ...rest, body: put(body), headers: put(rest.headers), comments: put(rest.comments), ...(kept && left.length && { kept: { ...kept, parts: Object.fromEntries(left) } }) };
 }
 
 const isChunk = (block: Block): block is Block & RawEmbed => block.type === 'raw' && (block as RawEmbed).xml.startsWith('<w:altChunk');
@@ -63,8 +54,6 @@ function anchorOf({ xml }: RawEmbed): { readonly name: string; readonly keepLook
   const element = child(parseXml(`<kept>${xml}</kept>`), 'w:altChunk')!, matchSrc = child(child(element, 'w:altChunkPr'), 'w:matchSrc');
   return { name: parseReference(element.attributes['r:id'] ?? '')?.target ?? '', keepLook: matchSrc !== undefined && isOn(matchSrc.attributes['w:val']) };
 }
-
-const bookmarksOf = (texts: unknown): Embed[] => [...textsIn(texts)].flatMap(({ text }) => [...embeds(text)].flatMap(({ embed }) => (embed.type === 'bookmarkStart' ? [embed] : [])));
 
 // ---- reading them ----
 
@@ -94,12 +83,7 @@ async function readSource({ type, data }: { readonly type: string; readonly data
   try {
     if (!kind) throw new DocumentError('unsupported', `${type || 'its type'} is not known here`);
     if (depth >= DEEPEST) throw new DocumentError('damaged', 'files lie too deep within files');
-    const document = await kind.read(data, onWarning ? { onWarning } : {}, { depth: depth + 1, left }), needs = needsOf(document, document.body);
-    const { styles, lists, listDefinitions, media, comments, headers } = document;
-    return { look: kind.look, document: {
-      ...document, styles: pick(styles, needs.styles), lists: pick(lists, needs.lists), listDefinitions: pick(listDefinitions, needs.definitions),
-      media: pick(media, needs.media), comments: pick(comments, needs.comments), headers: pick(headers, needs.headers),
-    } };
+    return { look: kind.look, document: onlyNeeded(await kind.read(data, onWarning ? { onWarning } : {}, { depth: depth + 1, left })) };
   } catch (error) {
     if (!(error instanceof DocumentError)) throw error;
     onWarning?.({ message: `What is to be put into the text could not be read: ${error.message}`, where });

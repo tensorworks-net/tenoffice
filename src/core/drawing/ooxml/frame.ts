@@ -6,7 +6,8 @@ import { attribute, child, elements, isElement, parseXml, xml, type XmlElement }
 import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { isControl } from './controls.ts';
-import { drawnFrom, drawnShapes } from '../diagram-shapes.ts';
+import { drawnFrom, drawnShapes, isEdited } from '../diagram-shapes.ts';
+import type { DrawnDiagram } from '../diagram/write.ts';
 import { dataOf, openDiagram, readContent } from './diagram-data.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawings, writeDrawing, writeProperties, type Vocabulary } from './drawing.ts';
@@ -154,23 +155,33 @@ function writeDiagram(diagram: DiagramFrame, context: WriteContext): XmlElement 
   const { parts } = diagram;
   // Copies of a diagram are written with files of their own, as Office does: what the data names is on one slide only.
   for (const media of new Set(Object.values(parts))) context.media.own(media);
+  const data = parts.data === undefined ? undefined : context.media.add(parts.data), made = isEdited(diagram) ? context.diagram?.(diagram) : undefined;
   // Without a drawing that is right Office lays it out by itself.
-  const drawing = !diagram.drawn || drawnShapes(diagram) ? relateMedia(parts.drawing, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
-  const data = parts.data === undefined ? undefined : context.media.add(parts.data);
-  if (data !== undefined) writeDiagramData(diagram, data, drawing, context);
+  const drawing = made ? writeDiagramDrawing(made, data!, context) : !diagram.drawn || drawnShapes(diagram) ? relateMedia(parts.drawing, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
+  if (data !== undefined) writeDiagramData(diagram, data, drawing, context, made);
   return xml('dgm:relIds', Object.fromEntries(DIAGRAM_PARTS.map(([key, name, type]) => [name, relateMedia(parts[key], context, type)])));
 }
 
-function writeDiagramData(diagram: DiagramFrame, part: string, drawing: string | undefined, context: WriteContext): void {
+function writeDiagramDrawing(made: DrawnDiagram, data: string, context: WriteContext): string {
+  const directory = data.slice(0, data.lastIndexOf('/')), number = lastNumber(data);
+  let part = `${directory}/drawing${number}.xml`;
+  for (let i = 1; context.package.has(part); i++) part = `${directory}/drawing${number}${i}.xml`;
+  context.package.set(part, 'application/vnd.ms-office.drawingml.diagramDrawing+xml', '');
+  context.package.set(part, context.package.type(part), made.drawing(forPart(context, part)));
+  return context.package.relate(context.source, 'diagramDrawing', part, { uri: DIAGRAM_DRAWING });
+}
+
+// `drawing` is the relationship to it, from the part with the frame: the data names it.
+function writeDiagramData(diagram: DiagramFrame, part: string, drawing: string | undefined, context: WriteContext, made: DrawnDiagram | undefined): void {
   const media = Object.fromEntries(Object.values(diagram.parts).flatMap((id) => { const medium = context.media.get(id); return medium ? [[id, medium]] : []; }));
   const type = context.package.type(part), open = openDiagram(diagram, media), now = dataOf(diagram, { ...open, write: forPart(context, part) });
+  if (now && made) return context.package.set(part, type, made.withBoxes(now, drawing!));
   if (now && now !== open.parts.data) {
     // The boxes in it go by a layout that is no longer theirs, and it names a drawing that is gone.
     const rest = now.children.map((one) => (isElement(one) && one.name === 'dgm:extLst' ? { ...one, children: [...elements(one)].filter((extension) => !child(extension, 'dsp:dataModelExt')) } : one));
     return context.package.set(part, type, { ...now, children: rest.filter((one) => !isElement(one) || one.name !== 'dgm:extLst' || one.children.length > 0) });
   }
   const text = new TextDecoder().decode(context.package.data(part));
-  // The data names the relationship to the drawing, as it is in the part with the frame.
   if (drawing !== undefined && text.includes('dataModelExt') && !text.includes(`relId="${drawing}"`)) context.package.set(part, type, text.replace(/\brelId="[^"]*"/, `relId="${drawing}"`));
 }
 

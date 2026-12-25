@@ -43,10 +43,26 @@ describe('controls in VML', () => {
     expect(read(vmlOf(CHECK), [known])).toEqual([known]);
   });
 
+  test('a picture of cells is only itself, and stays in the VML', () => {
+    const vml = vmlOf(box(1025, 'Pict', '<x:FmlaPict>$A$1</x:FmlaPict>', '<v:imagedata o:relid="rId1"/>'));
+    const picture: SheetDrawing = {
+      anchor: { x: 0, y: 0, width: 1, height: 1 },
+      drawing: {
+        type: 'picture', id: '4', image: { type: 'image', media: 'image1.emf' },
+        extra: '<a14:cameraTool cellRange="$A$1" spid="_x0000_s1025"/>',
+      },
+    };
+    expect(read(vml, [picture])).toEqual([picture]);
+    expect(split([picture], vml)).toMatchObject({ vml, drawn: [picture] });
+  });
+
   test('in a group are there once, and stay in the VML with the group', () => {
     const vml = vmlOf(CHECK), group: SheetDrawing = {
       anchor: { x: 0, y: 0, width: 1, height: 1 },
-      drawing: { type: 'group', id: '2', inner: { x: 0, y: 0, width: 1, height: 1 }, children: [{ type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' }] },
+      drawing: {
+        type: 'group', id: '2', inner: { x: 0, y: 0, width: 1, height: 1 },
+        children: [{ type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' }],
+      },
     };
     expect(read(vml, [group])).toEqual([group]);
     const { vml: written, drawn, gone } = split([group], vml);

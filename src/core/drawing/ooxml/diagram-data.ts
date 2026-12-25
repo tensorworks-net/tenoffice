@@ -152,7 +152,7 @@ function withParts(point: XmlElement, ...parts: readonly XmlElement[]): XmlEleme
 export function withSettings(point: XmlElement, settings: Readonly<Record<string, string | undefined>>, variables?: Readonly<Record<string, string | undefined>>): XmlElement {
   const old = child(point, 'dgm:prSet'), attributes = Object.fromEntries(Object.entries({ ...old?.attributes, ...settings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   const list = child(old, 'dgm:presLayoutVars'), left = [...elements(list)].filter(({ name }) => !(variables && name.slice(4) in variables));
-  const own = VARIABLES.flatMap((name) => { const value = variables?.[name]; return value === undefined ? left.filter((one) => one.name === `dgm:${name}`) : [xml(`dgm:${name}`, { val: value })]; });
+  const own = VARIABLES.flatMap((name) => { const value = variables?.[name]; return value === undefined ? left.filter((one) => one.name === `dgm:${name}`) : [xml(`dgm:${name}`, { val: value || undefined })]; });
   const others = [...elements(old)].filter(({ name }) => name !== 'dgm:presLayoutVars');
   return withParts(point, xml('dgm:prSet', attributes, own.length > 0 && xml('dgm:presLayoutVars', null, own), others));
 }

@@ -5,6 +5,8 @@ import type { Package } from '../../package/opc.ts';
 import { keepReferences, restoreReferences } from '../../package/references.ts';
 import { serialize, type XmlElement } from '../../package/xml.ts';
 import type { RichText } from '../../text/text.ts';
+import type { DrawnDiagram } from '../diagram/write.ts';
+import type { DiagramFrame } from '../model.ts';
 import type { ShapeIds } from './ids.ts';
 
 export interface ReadContext {
@@ -29,6 +31,7 @@ export interface WriteContext {
   readonly part?: (anchor: string) => string | undefined;    // the part that an anchor means, when it is not a place in one
   readonly textBox?: (text: RichText) => XmlElement;         // gives w:txbxContent
   readonly place?: (part: string) => string | undefined;     // where a part is now that kept XML leads to; default: among the media
+  readonly diagram?: (diagram: DiagramFrame) => DrawnDiagram | undefined; // lays out those that were edited; without it Office does when it opens the file
 }
 
 export const forPart = <C extends ReadContext | WriteContext>(context: C, source: string): C => ({ ...context, source });

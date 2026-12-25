@@ -8,7 +8,7 @@ import { connect } from './lines.ts';
 
 type Room = Pick<Box, 'x' | 'y' | 'width' | 'height'>;
 
-export function geometryOf({ shape, values }: Box): Geometry {
+export function geometryOf({ shape, values }: Box): Extract<Geometry, { preset: string }> {
   const type = shape?.attributes['type'] ?? 'rect', adjust: Record<string, number> = {};
   for (const { attributes: { idx = '1', val } } of elements(child(shape, 'dgm:adjLst'), 'dgm:adj')) {
     // Angles are in degrees, and all others shares.

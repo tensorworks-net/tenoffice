@@ -29,6 +29,7 @@ export * from './fields.ts';
 export * from './format.ts';
 export * from './input-rules.ts';
 export * from './keys.ts';
+export { joinDocuments } from './join.ts';
 export * from './lists.ts';
 export * from './marks.ts';
 export * from './move.ts';

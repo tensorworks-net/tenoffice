@@ -58,6 +58,7 @@ export function readDict(data: Uint8Array): Dict {
 }
 
 interface Subroutines { readonly local: readonly Uint8Array[]; readonly global: readonly Uint8Array[] }
+export interface Calls { readonly local: Set<number>; readonly global: Set<number> } // the numbers of subroutines
 
 export interface CffTable {
   readonly data: Uint8Array;
@@ -68,7 +69,8 @@ export interface CffTable {
   readonly top: Dict;
   readonly charStrings: readonly Uint8Array[];
   readonly isCid: boolean;
-  outline(glyph: number): PathCommand[];   // in the units of the font, y upwards
+  outline(glyph: number, calls?: Calls): PathCommand[]; // in the units of the font, y upwards. `calls` gets what it takes to draw it
+  fontOf(glyph: number): number;           // which of the fonts within a CID font it is of
 }
 
 export function readCff(data: Uint8Array): CffTable {
@@ -88,16 +90,16 @@ export function readCff(data: Uint8Array): CffTable {
   const locals = isCid && array ? readIndex(data, array).items.map((item) => localsOf(readDict(item))) : [localsOf(top)];
   const fontOf = isCid && select ? readSelect(data, select) : () => 0;
   return {
-    data, names, tops, strings, globals, top, charStrings, isCid,
-    outline(glyph) {
+    data, names, tops, strings, globals, top, charStrings, isCid, fontOf,
+    outline(glyph, calls) {
       const program = charStrings[glyph];
-      return program ? run(program, { local: locals[fontOf(glyph)] ?? [], global: globals.items }) : [];
+      return program ? run(program, { local: locals[fontOf(glyph)] ?? [], global: globals.items }, calls) : [];
     },
   };
 }
 
 // Which of the fonts within a CID font a glyph is of.
-export function readSelect(data: Uint8Array, at: number): (glyph: number) => number {
+function readSelect(data: Uint8Array, at: number): (glyph: number) => number {
   if (data[at] === 0) return (glyph) => data[at + 1 + glyph] ?? 0;
   const view = viewOf(data), count = view.getUint16(at + 1);
   return (glyph) => {
@@ -114,10 +116,13 @@ export function readSelect(data: Uint8Array, at: number): (glyph: number) => num
 // The most that a glyph may take: a damaged font can have programs that call each other without end.
 const MAX_CALLS = 10, MAX_STEPS = 400_000, MAX_STACK = 600;
 
-function run(program: Uint8Array, { local, global }: Subroutines): PathCommand[] {
+// What is added to the number of a subroutine to call it, so that most numbers are short. It depends on how many there are.
+export const biasOf = (count: number): number => (count < FEW ? 107 : count < MANY ? 1131 : 32768);
+export const FEW = 1240, MANY = 33900;
+
+function run(program: Uint8Array, { local, global }: Subroutines, calls?: Calls): PathCommand[] {
   const path: PathCommand[] = [], stack: number[] = [], memory: number[] = [];
   let x = 0, y = 0, hints = 0, open = false, started = false, steps = 0;
-  const bias = (list: readonly Uint8Array[]): number => (list.length < 1240 ? 107 : list.length < 33900 ? 1131 : 32768);
   const move = (dx: number, dy: number): void => {
     if (open) path.push(['Z']);
     open = true;
@@ -190,7 +195,8 @@ function run(program: Uint8Array, { local, global }: Subroutines): PathCommand[]
           break;
         }
         case 10: case 29: {                                                   // callsubr, callgsubr
-          const list = op === 10 ? local : global, called = list[stack.pop()! + bias(list)];
+          const list = op === 10 ? local : global, number = stack.pop()! + biasOf(list.length), called = list[number];
+          if (called) calls?.[op === 10 ? 'local' : 'global'].add(number);
           if (called && depth < MAX_CALLS && execute(called, depth + 1)) return true;
           break;
         }

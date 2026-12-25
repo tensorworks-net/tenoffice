@@ -2,6 +2,7 @@
 // cells show. Only what is asked for is looked at, and what reaches into it from beside it: text that goes on over empty
 // cells, merged cells, slanted ones. A scene may draw a little outside of its area; whoever shows it cuts that off.
 import { resolveColor } from '../../core/color.ts';
+import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { type Item, type Paint, type Rect, type Scene, solid } from '../../core/paint/scene.ts';
 import { formatOf } from '../format.ts';
 import type { CellRange } from '../grid.ts';
@@ -9,6 +10,7 @@ import type { PageSetup, Sheet, Workbook } from '../model.ts';
 import { type Edges, edgesOf, gridPath, Lines } from './borders.ts';
 import { paintCellBorders } from './cell-borders.ts';
 import { paintFills } from './cell-fills.ts';
+import { paintCellPicture } from './cell-pictures.ts';
 import { CellTexts } from './cell-texts.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
 import { buttonAt, commentAt } from './extras.ts';
@@ -52,16 +54,18 @@ export function paintCells(
   if (!rows.length || !columns.length) return [];
   const texts = new CellTexts(cells, sheet.grid);
   const geometryAt = (sheet: number): SheetGeometry => geometryOf(workbook, workbook.sheets[sheet]!, environment.fonts);
+  const images = environment.images ?? ((id: string) => sizeOf(workbook.media[id]));
   const source = cellsOf(workbook, environment), behind: Item[] = [], above: Item[] = [], lines = new Lines();
 
   const draw = (r: number, cell: CellView, own: Rect, merge?: CellRange): void => {
-    const { row, column, value, look, conditions } = cell, { diagonalUp, diagonalDown } = look.borders ?? {}, { x, y, width, height } = own;
+    const { row, column, value, picture, look, conditions } = cell, { diagonalUp, diagonalDown } = look.borders ?? {}, { x, y, width, height } = own;
     if (diagonalUp) lines.add(diagonalUp, ['M', x, y + height], ['L', x + width, y]);
     if (diagonalDown) lines.add(diagonalDown, ['M', x, y], ['L', x + width, y + height]);
     if (conditions?.bar) behind.push(...paintBar(conditions.bar, own, looks));
     const sparkline = sparklineAt(sheet.sparklines, row, column);
     if (sparkline) texts.scene.push(...paintSparkline(sparkline, own, { workbook, sheet: index, cells: source, geometry: geometryAt }, looks));
-    if (look.format.checkbox && typeof value === 'boolean') texts.scene.push(...paintCheckbox(own, look, value));
+    if (picture) texts.scene.push(...paintCellPicture(picture, own, look, images(picture.media)));
+    else if (look.format.checkbox && typeof value === 'boolean') texts.scene.push(...paintCheckbox(own, look, value));
     else if (value !== undefined || conditions?.icon) {
       const box = merge ? own : texts.boxAcross(r, cell, own);
       if (conditions?.icon) behind.push(...paintIcon(conditions.icon, box, look, looks, conditions.hidesValue === true));
@@ -89,11 +93,11 @@ export function paintCells(
   return [...(plain ? [] : paintFills(cells)), ...grid, ...behind, ...ink(lines.scene()), ...ink(texts.scene), ...above];
 }
 
-function marksOf(sheet: Sheet, { row, column, look }: CellView, box: Rect, rtl: boolean, value: CellView['value']): Scene {
+function marksOf(sheet: Sheet, { row, column, look, picture }: CellView, box: Rect, rtl: boolean, value: CellView['value']): Scene {
   const button = buttonAt(sheet, row, column, look.format.pivotButton), comment = commentAt(sheet, row, column);
   return [
     ...(button ? paintFilterButton(box, button, rtl) : []), ...(comment ? paintCommentMark(box, comment.threaded === true, rtl) : []),
-    ...(mistakeAt(sheet, row, column, value) ? paintMistakeMark(box) : []),
+    ...(!picture && mistakeAt(sheet, row, column, value) ? paintMistakeMark(box) : []),
   ];
 }
 

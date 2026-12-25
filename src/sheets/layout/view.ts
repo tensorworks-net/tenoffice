@@ -2,7 +2,7 @@
 // the bottom up these are the usual style, tables and pivot tables, the cell's own format, and conditional formats.
 import { mergeFormat, internFormat } from '../format.ts';
 import type { CellRange } from '../grid.ts';
-import type { CellFormat, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
+import type { CellFormat, CellPicture, CellValue, Scalar, Sheet, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { type CellConditions, conditionsIn } from './conditions/rules.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
@@ -18,6 +18,7 @@ export interface CellView {
   readonly column: number;
   readonly value: Scalar | undefined;      // as shown: a formula where the sheet shows formulas, nothing for a zero it hides
   readonly source?: CellValue;             // what the document has, for rich text
+  readonly picture?: CellPicture;          // is there instead of a value
   readonly look: Look;
   readonly conditions?: CellConditions;
 }
@@ -56,8 +57,10 @@ export function viewOf(workbook: Workbook, index: number, area: CellRange, envir
     const actual = cells.value(index, row, column), under = inTables?.(row, column) ?? inPivots?.(row, column);
     const value = view.formulas && cell?.formula !== undefined ? `=${cell.formula}` : actual === 0 && view.zeros === false ? undefined : actual;
     const format = looks.resolved(own, under), found = conditions?.(row, column, actual);
+    // To the calculation a picture is an error; a formula may also have come to something else since.
+    const picture = typeof value === 'object' ? cell?.picture : undefined;
     return {
-      row, column, value, look: looks.of(found?.format ? internFormat(mergeFormat(format, found.format)) : format),
+      row, column, value: picture ? undefined : value, ...(picture && { picture }), look: looks.of(found?.format ? internFormat(mergeFormat(format, found.format)) : format),
       ...(cell?.value !== undefined && cell.formula === undefined && { source: cell.value }), ...(found && { conditions: found }),
     };
   };

@@ -108,19 +108,49 @@ test('half of a pair of characters survives', async () => {
   expect((await again(withGrid((grid) => grid.cell(0, 0, { value: 'a\ud801 \ud801\udc05 \udc05' })))).sheets[0]!.grid.cell(0, 0)?.value).toBe('a\ud801 \ud801\udc05 \udc05');
 });
 
+// Rich values, of which cells have the numbers. `values` and `structures` are what is in the parts.
+const RICH = 'http://schemas.microsoft.com/office/2017/06/relationships/', RELATIONS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const withRichValues = (count: number, values: string, structures: string, more: (part: (name: string, type: string, text: string) => string, file: Package) => void = () => undefined) => (file: Package): void => {
+  const xlrd = 'xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"', each = (make: (i: number) => string): string => Array.from({ length: count }, (_, i) => make(i)).join('');
+  const part = (name: string, type: string, text: string): string => {
+    file.set(`/xl/${name}.xml`, `application/vnd.ms-excel.${type.toLowerCase()}+xml`, text);
+    file.relate('/xl/workbook.xml', type, `/xl/${name}.xml`, { uri: `${RICH}${type}` });
+    return `/xl/${name}.xml`;
+  };
+  file.set('/xl/metadata.xml', `${TYPE}.sheetMetadata+xml`, `<metadata ${MAIN} xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE"/></metadataTypes>
+    <futureMetadata name="XLRICHVALUE" count="${count}">${each((i) => `<bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="${i}"/></ext></extLst></bk>`)}</futureMetadata><valueMetadata count="${count}">${each((i) => `<bk><rc t="1" v="${i}"/></bk>`)}</valueMetadata></metadata>`);
+  file.relate('/xl/workbook.xml', 'sheetMetadata', '/xl/metadata.xml');
+  part('richData/rdrichvalue', 'rdRichValue', `<rvData ${xlrd} count="${count}">${values}</rvData>`);
+  part('richData/rdrichvaluestructure', 'rdRichValueStructure', `<rvStructures ${xlrd}>${structures}</rvStructures>`);
+  more(part, file);
+};
+
 test('errors of newer functions are found beside the cell, and stay so', async () => {
-  const xlrd = 'xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"', uri = 'http://schemas.microsoft.com/office/2017/06/relationships/';
-  const book = await read({ sheet: '<sheetData><row><c t="e" vm="1"><f>_xlfn.SEQUENCE(9)</f><v>#VALUE!</v></c><c t="e"><v>#SPILL!</v></c></row></sheetData>', more: (file) => {
-    const part = (name: string, type: string, text: string, options = {}): void => { file.set(`/xl/${name}.xml`, `application/vnd.ms-excel.${type.toLowerCase()}+xml`, text); file.relate('/xl/workbook.xml', type, `/xl/${name}.xml`, options); };
-    file.set('/xl/metadata.xml', `${TYPE}.sheetMetadata+xml`, `<metadata ${MAIN} xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE"/></metadataTypes>
-      <futureMetadata name="XLRICHVALUE" count="1"><bk><extLst><ext uri="{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"><xlrd:rvb i="0"/></ext></extLst></bk></futureMetadata><valueMetadata count="1"><bk><rc t="1" v="0"/></bk></valueMetadata></metadata>`);
-    file.relate('/xl/workbook.xml', 'sheetMetadata', '/xl/metadata.xml');
-    part('richData/rdrichvalue', 'rdRichValue', `<rvData ${xlrd} count="1"><rv s="0"><v>1</v><v>8</v></rv></rvData>`, { uri: `${uri}rdRichValue` });
-    part('richData/rdrichvaluestructure', 'rdRichValueStructure', `<rvStructures ${xlrd} count="1"><s t="_error"><k n="colOffset" t="i"/><k n="errorType" t="i"/></s></rvStructures>`, { uri: `${uri}rdRichValueStructure` });
-  } });
+  const book = await read({
+    sheet: '<sheetData><row><c t="e" vm="1"><f>_xlfn.SEQUENCE(9)</f><v>#VALUE!</v></c><c t="e"><v>#SPILL!</v></c></row></sheetData>',
+    more: withRichValues(1, '<rv s="0"><v>1</v><v>8</v></rv>', '<s t="_error"><k n="colOffset" t="i"/><k n="errorType" t="i"/></s>'),
+  });
   expect(cells(book.sheets[0]!).map(([, , { value }]) => value)).toEqual([{ error: '#SPILL!' }, { error: '#SPILL!' }]);
   expect(await partOf(book, '/xl/worksheets/sheet1.xml')).toMatch(/<c r="A1" t="e" vm="1"><f>[^<]*<\/f><v>#VALUE!<\/v><\/c><c r="B1" t="e"><v>#SPILL!<\/v>/);
   expect((await again(book)).sheets[0]!.grid.cell(0, 0)).toEqual(book.sheets[0]!.grid.cell(0, 0));
+});
+
+test('pictures in cells are found, those placed there and those of IMAGE()', async () => {
+  const book = await read({
+    sheet: '<sheetData><row><c t="e" vm="1"><v>#VALUE!</v></c><c t="e" vm="2"><f>_xlfn.IMAGE("https://example.com/b.png",,1)</f><v>#VALUE!</v></c></row></sheetData>',
+    more: withRichValues(2, '<rv s="0"><v>0</v><v>5</v><v>A cat</v></rv><rv s="1"><v>0</v><v>1</v></rv>',
+      '<s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/><k n="Text" t="s"/></s><s t="_webimage"><k n="WebImageIdentifier" t="i"/><k n="ImageSizing" t="i"/></s>', (part, file) => {
+        const list = (name: string, type: string, text: string, picture: string): void => {
+          file.set(`/xl/media/${picture}`, 'image/png', new Uint8Array([picture.length]));
+          file.relate(part(name, type, text), 'image', `/xl/media/${picture}`, { id: 'rId1' });
+        };
+        list('richData/richValueRel', 'richValueRel', `<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="${RELATIONS}"><rel r:id="rId1"/></richValueRels>`, 'cat.png');
+        list('richData/rdRichValueWebImage', 'rdRichValueWebImage', `<webImagesSrd xmlns="http://schemas.microsoft.com/office/spreadsheetml/2020/richdatawebimage" xmlns:r="${RELATIONS}"><webImageSrd><blip r:id="rId1"/></webImageSrd></webImagesSrd>`, 'b.png');
+      }),
+  });
+  const pictures = [{ media: 'cat.png', text: 'A cat' }, { media: 'b.png', size: 'fill' }];
+  expect(cells(book.sheets[0]!).map(([, , { picture }]) => picture)).toEqual(pictures);
+  expect(cells((await again(book)).sheets[0]!).map(([, , { picture }]) => picture)).toEqual(pictures);
 });
 
 test('a sheet of macros has the root that Excel looks for', async () => {

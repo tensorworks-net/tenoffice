@@ -134,9 +134,16 @@ it('writes where tables begin, whatever says how far their text is from the edge
   const settings = { ...createDocument().settings, compatibility: {} }, { body } = trip([...indents, 'end'], { styles, settings }), [tight, , outer] = body.blocks as unknown as Table[];
   expect([tight, outer, outer!.rows[0]!.cells[0]!.content.blocks[0] as unknown as Table].map((one) => one!.props.indent)).toEqual([9, 12, 3]);
 });
-it('switches automatic space off before a plain number and on after it', () => {
-  const data = Buffer.from(write(createDocument(text(paragraph('a', { spaceBefore: 6 }), paragraph('b', { spaceBefore: 'auto' })))));
+it('switches automatic space off before a plain number and on after it, if a style has any', () => {
+  const blocks = text(paragraph('a', { spaceBefore: 6 }), paragraph('b', { spaceBefore: 'auto' })), Web = { type: 'paragraph', name: 'Web', paragraph: { spaceBefore: 'auto' } } as const;
+  const data = Buffer.from(write(createDocument(blocks, { styles: { ...createDocument().styles, Web } })));
+  expect(Buffer.from(write(createDocument(blocks))).includes(Buffer.from([0x5b, 0x24, 0]))).toBe(false);
   for (const bytes of [[0x5b, 0x24, 0, 0x13, 0xa4, 120, 0], [0x13, 0xa4, 100, 0, 0x5b, 0x24, 1]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+});
+it('writes the tab of a level as that of a list, and the mark before a table apart from its text', () => {
+  const levels = [{ start: 1, format: 'bullet', text: '-', paragraph: { tabs: [{ at: 18 }] } }] as const;
+  const data = Buffer.from(write(createDocument(text(paragraph('ab', { tabs: [{ at: 20 }] }), table([[cell('c')]])), { listDefinitions: { a: { type: 'single', levels } }, lists: { 1: { definition: 'a' } } })));
+  for (const bytes of [[0x0d, 0xc6, 5, 0, 1, 0x68, 1, 6], [0x0d, 0xc6, 5, 0, 1, 0x90, 1, 0], [0, 6, 0, 0, 4, 6, 0, 0, 6, 6, 0, 0]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

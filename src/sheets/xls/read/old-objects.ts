@@ -146,8 +146,12 @@ export class OldDrawingReader {
         ? { effects: { outerShadow: { color: { rgb: '000000' }, distance: 3, direction: 45, blur: 0 } } } : {};
       const shape: OldObject = { ...object, look: { ...object.look, geometry, ...effects } };
       const { text, ...parts } = readOldControl(kind, reader, this.#formula, this.#context.text.characters, readName) ?? {};
-      if (text) this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [[0, 0]], () => SYSTEM_FONT), body: MIDDLE } });
-      else this.#objects.push({ ...shape, ...(kind === KIND.rectangle || kind === KIND.oval ? more() : parts) });
+      if (text) {
+        this.#objects.push({ ...shape, ...parts, text: { text: alignedText(text, [[0, 0]], () => SYSTEM_FONT), body: MIDDLE } });
+      } 
+      else {
+        this.#objects.push({ ...shape, ...(kind === KIND.rectangle || kind === KIND.oval ? more() : parts) });
+      }
     }
   }
 
@@ -210,11 +214,14 @@ export class OldDrawingReader {
     const found = this.#drawings(({ place, flags }) => {
       const reader = new Reader(place), from = axes.point(reader), to = axes.point(reader);
       return {
-        anchor: { from: from.point, to: to.point }, move: flags & SIZES_WITH_CELLS ? undefined : flags & MOVES_WITH_CELLS ? 'oneCell' as const : 'absolute' as const,
+        anchor: { from: from.point, to: to.point },
+        move: flags & SIZES_WITH_CELLS ? undefined : flags & MOVES_WITH_CELLS ? 'oneCell' as const : 'absolute' as const,
         box: { x: from.x, y: from.y, width: Math.max(0, to.x - from.x), height: Math.max(0, to.y - from.y) },
       };
     });
-    const drawings = found.map(({ object: { flags, kind, macro, control = controlXml(kind, {}) }, drawing, place: { anchor, move } }): SheetDrawing => ({
+    const drawings = found.map(({
+      object: { flags, kind, macro, control = controlXml(kind, {}) }, drawing, place: { anchor, move },
+    }): SheetDrawing => ({
       anchor, drawing: { ...drawing, frame: { ...drawing.frame!, x: 0, y: 0 } }, ...(move && { move }),
       ...(!(flags & PRINTED) && { printed: false }), ...(macro && { macro }),
       ...(control && { control }),
@@ -263,7 +270,8 @@ export class OldDrawingReader {
 
   #drawing({ id, kind, name, flags, look: { frame, ...look }, text, chart, image }: OldObject, box: Frame): Drawing | undefined {
     const common = {
-      id: String(id), ...(name && { name }), ...((flags & HIDDEN || !(flags & VISIBLE)) && { hidden: true }), frame: { ...box, ...frame },
+      id: String(id), ...(name && { name }), ...((flags & HIDDEN || !(flags & VISIBLE)) && { hidden: true }),
+      frame: { ...box, ...frame },
     };
     if (kind === KIND.chart) return chart && { type: 'chart', ...common, chart };
     if (kind === KIND.picture) {

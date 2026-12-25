@@ -48,7 +48,9 @@ export class StyleTable {
 
   readonly #losses: Losses;
 
-  constructor(workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle' | 'fonts'>, palette: Palette, losses: Losses) {
+  constructor(
+    workbook: Pick<Workbook, 'styles' | 'tableStyles' | 'defaultTableStyle' | 'fonts'>, palette: Palette, losses: Losses,
+  ) {
     this.#losses = losses;
     this.#workbook = workbook;
     this.#palette = palette;
@@ -76,7 +78,8 @@ export class StyleTable {
     const { fontOf, fonts } = this.#known;
     let number = fontOf.get(font);
     if (number !== undefined) return number;
-    const record = this.#fontRecord(font, isOfCell ? undefined : this.#workbook.fonts?.[font.font?.latin ?? '']), key = String(record);
+    const record = this.#fontRecord(font, isOfCell ? undefined : this.#workbook.fonts?.[font.font?.latin ?? '']);
+    const key = String(record);
     number = fonts.get(key);
     if (number === undefined) {
       const at = this.#fonts.push(record) - 1;

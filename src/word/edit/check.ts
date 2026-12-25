@@ -9,7 +9,7 @@
 // takes a property away, so what readers have as null has to be NO_LIST. A repair takes away rather than adds, and sets things to what they would be for everybody: when
 // two people repair the same document at the same time, it comes to the same as if one had.
 import { applyAll, type Op, type Path } from '../../core/document/op.ts';
-import { deltaOf, isMarker, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
+import { isMarker, Splices, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
 import { NO_LIST } from '../../core/text/properties.ts';
 import { blockStarts, embedAt, embeds, isParagraph, type Embed } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
@@ -31,17 +31,12 @@ export function repair(document: WordDocument, isMeant: (problem: Problem) => bo
   for (let round = 0; round < 5; round++) {
     const problems = validate(document).filter(isMeant);
     if (!problems.length) break;
-    const texts = new Map<string, { readonly path: Path; readonly splices: Splice[] }>(), done: Op[] = [];
+    const splices = new Splices(), done: Op[] = [];
     for (const { path, fix } of problems) {
       if ('ops' in fix) done.push(...fix.ops);
-      else {
-        const key = path.join('/'), known = texts.get(key);
-        if (known) known.splices.push(...fix.splices);
-        else texts.set(key, { path, splices: [...fix.splices] });
-      }
+      else splices.add(path, ...fix.splices);
     }
-    // What is set stays where it is; of the texts, those within others come first.
-    done.push(...[...texts.values()].sort((a, b) => b.path.length - a.path.length).map(({ path, splices }): Op => ({ path, delta: deltaOf(splices) })));
+    done.push(...splices.ops); // what is set stays where it is
     document = applyAll(document, done);
     ops.push(...done);
   }

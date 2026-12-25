@@ -12,7 +12,7 @@ import { cellsIn, selectedCells, type SelectedCells } from '../cells.ts';
 import { isHalf, repair } from '../check.ts';
 import { acceptRevisions } from '../revisions.ts';
 import { deleteSelection } from '../text.ts';
-import { needsOf, pick } from './content.ts';
+import { onlyNeeded } from './content.ts';
 
 // Undefined if nothing is selected.
 export function copy(document: WordDocument, selection: TextSelection): WordDocument | undefined {
@@ -52,12 +52,7 @@ function fragment(document: WordDocument, body: RichText): WordDocument {
   // What has been deleted, though it is still there, is not copied.
   const accepted = applyAll(all, acceptRevisions(all, { anchor: at, focus: at }).ops);
   // Halves of pairs stay behind too. The end may well be open.
-  const settled = applyAll(accepted, repair(accepted, isHalf)), needs = needsOf(settled, settled.body);
-  const { styles, lists, listDefinitions, media, comments, headers } = settled;
-  return {
-    ...settled, styles: pick(styles, needs.styles), lists: pick(lists, needs.lists), listDefinitions: pick(listDefinitions, needs.definitions),
-    media: pick(media, needs.media), comments: pick(comments, needs.comments), headers: pick(headers, needs.headers),
-  };
+  return onlyNeeded(applyAll(accepted, repair(accepted, isHalf)));
 }
 
 // ---- for the clipboard ----

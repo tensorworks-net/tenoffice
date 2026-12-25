@@ -1,8 +1,8 @@
 // What two sequences have in common: words of two texts, paragraphs, rows. Items are the same if their numbers are.
 type Numbers = Int32Array | readonly number[];
 
-const SMALL = 3000;                        // so many items of both are compared exactly
-const MOST = 1500;                         // differences between them after which they have nothing in common
+const SMALL = 1000;                        // so many items of both are compared exactly
+const MOST = 600;                          // differences between them after which they have nothing in common
 
 // For each item of `a` the index of the same in `b`, or -1. The indices rise.
 export function align(a: Numbers, b: Numbers): Int32Array {

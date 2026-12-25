@@ -33,6 +33,9 @@ export async function loadPainters(document: OfficeDocument): Promise<Painters> 
   return { ...(presets && { presets }), ...(charts && { charts }), ...(diagrams && { diagrams }), ...(equations && { equations }) };
 }
 
+// Whether a diagram has to be laid out to be shown or written.
+export const needsDiagrams = (document: OfficeDocument): boolean => (needsOf(document) & DIAGRAMS) !== 0;
+
 // For the environment that the drawings of a document are painted in. Charts that say nothing of their background have
 // none on slides and in Word documents, and a white one in sheets. A diagram is laid out once.
 export function paintingWith(

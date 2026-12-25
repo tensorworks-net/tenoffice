@@ -21,12 +21,13 @@ export class Story {
 
   get text(): string { return this.#texts.join(''); }
 
-  // `data`: the modifications of these characters. The same ones are the same object.
-  put(text: string, data: Uint8Array = NO_DATA): void {
+  // `data`: the modifications of these characters. The same ones are the same object. `isApart`: it does not go on with what
+  // is before it, though it looks the same.
+  put(text: string, data: Uint8Array = NO_DATA, isApart = false): void {
     if (!text) return;
     this.#texts.push(text);
     this.length += text.length;
-    if (this.characters.at(-1)?.data === data) this.characters.pop();
+    if (!isApart && this.characters.at(-1)?.data === data) this.characters.pop();
     this.characters.push({ end: this.length, data });
   }
 

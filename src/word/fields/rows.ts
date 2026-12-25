@@ -60,7 +60,7 @@ function columnsOf(extra: string | undefined): ReadonlyMap<string, string> | und
 // ---- formats ----
 
 // Groups like '<<, _STATE_>>', which are there if the part in them is.
-const GROUP = /<<([^<>]*)>>/g, PART = /_([A-Z]+[01]?)_|\/([a-z][01]?)/;
+const GROUP = /<<([^<>]*)>>/g, PART = /_([A-Z]+[012]?)_|\/([a-z][01]?)/;
 const partIn = (group: string): string | undefined => { const [, name, code] = PART.exec(group) ?? []; return name ?? (code && BY_CODE[code]); };
 const fillGroup = (group: string, text: string): string => (text ? group.replace(PART, () => text) : '');
 

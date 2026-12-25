@@ -56,8 +56,10 @@ Cambria Math itself was not at hand: the measures of Word's PDFs were taken over
 ## Text
 
 - [x] UnicodeMath, read and written (`linear/`): as one types it, or `exact`, so that reading it gives the same equation
-- [~] Some equations of the corpus are read otherwise from it: spaces before an operator, brackets that nothing closes, functions with unusual names
+- [~] Of the corpus' 1271 equations 67 are read otherwise from it, 14 if it is `exact`. In those looked at: spaces before an operator, brackets that nothing closes, functions
+  with bold names, linear text that was never built up
 - [x] LaTeX, read and written (`latex/`): what amsmath, amssymb and mathtools have for all of the above; environments; `\left … \right`; some 500 names
+- [~] 134 of them are read otherwise from their LaTeX. In those looked at: a hyphen comes back as a minus sign, spaces, functions with bold names
 - [ ] Macros (`\newcommand`), other packages, text in tables
 - [x] MathML, read and written (`mathml.ts`): presentation elements, as ODF and HTML have them
 - [ ] Content MathML

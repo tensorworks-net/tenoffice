@@ -29,5 +29,6 @@ export function isTextEnough(drawing: Drawing, isKnown: (color: Color) => boolea
   const paragraph: Checks<ParagraphProps> = { align: (align) => align === first && HORIZONTAL.some((one) => one === align) };
   return blocks.every((block) => isParagraph(block) && block.props.align === first && passes(block.props, paragraph)
     && passes(block.mark ?? {}, checks)
-    && block.content.every(({ text, props }) => text && !text.includes('\v') && props.font && props.size && passes(props, checks)));
+    && block.content.every(({ text, props }) =>
+      text && !text.includes('\v') && props.font && props.size && passes(props, checks)));
 }

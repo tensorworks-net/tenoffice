@@ -126,10 +126,12 @@ export class CellReader {
   }
 
   #addMetadata(cell: Mutable<Cell>): void {
-    const { errors, dynamic, keepsMetadata } = this.#sink, cm = this.#cellMetadata, vm = this.#valueMetadata;
+    const { errors, pictures, dynamic, keepsMetadata } = this.#sink, cm = this.#cellMetadata, vm = this.#valueMetadata;
     this.#cellMetadata = this.#valueMetadata = undefined;
     const error = vm === undefined ? undefined : errors?.get(vm);
     if (error && typeof cell.value === 'object' && 'error' in cell.value) cell.value = { error };
+    const picture = vm === undefined ? undefined : pictures?.get(vm);
+    if (picture) cell.picture = picture;
     if (cm !== undefined && cell.array !== undefined && dynamic?.has(cm)) cell.dynamic = true;
     const own = cell.dynamic ? undefined : cm;
     if (keepsMetadata && (own !== undefined || vm !== undefined)) {

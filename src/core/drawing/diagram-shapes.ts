@@ -21,6 +21,9 @@ export function drawnShapes(diagram: DiagramFrame): readonly Drawing[] | undefin
   return known.get(diagram);
 }
 
+// Whether the diagram has been edited since its file was read, or never had one.
+export const isEdited = (diagram: DiagramFrame): boolean => diagram.drawn !== undefined && !isRight(diagram, diagram.drawn);
+
 function isRight(diagram: DiagramFrame, { size, parts, content }: DiagramDrawn): boolean {
   const now = drawnFrom(diagram);
   // A size that a file rounds is still the same.

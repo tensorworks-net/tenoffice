@@ -18,7 +18,7 @@ import { keepText, leftover, type Known } from './extra.ts';
 import { readExternal } from './externals.ts';
 import { flag, integer, isYes, number, readFields, text, unescape, unless, words, type Fields } from './fields.ts';
 import { readFormula } from './formula.ts';
-import { readErrors, readMetadata } from './metadata.ts';
+import { readErrors, readMetadata, readPictures, type PictureLists } from './metadata.ts';
 import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
@@ -102,7 +102,8 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
   const styles = readStyles(load('formats', file.related(part, 'styles')), readBags(load('boxes to tick', file.related(part, BAGS.relationship))));
   const stringsPart = file.related(part, 'sharedStrings'), { strings, phonetics } = (stringsPart && attempt('texts', stringsPart, () => readStrings(file, stringsPart, source))) || { strings: [], phonetics: new Map<number, string>() };
   const metadataPart = file.related(part, 'sheetMetadata'), metadataRoot = load('metadata', metadataPart), metadata = readMetadata(metadataRoot);
-  const errors = metadata.hasMore ? readErrors(metadataRoot, load('values', file.related(part, 'rdRichValue')), load('values', file.related(part, 'rdRichValueStructure'))) : undefined;
+  const richParts = { metadata: metadataRoot, values: load('values', file.related(part, 'rdRichValue')), structures: load('values', file.related(part, 'rdRichValueStructure')) };
+  const richValues = metadata.hasMore && { errors: readErrors(richParts), pictures: readPictures(richParts, picturesInCells(file, part, load, media)) };
   const themePart = file.related(part, 'theme'), themeRoot = themePart === undefined ? undefined : attempt('theme', themePart, () => file.xml(themePart));
   const theme = themeRoot ? readTheme(themeRoot, forPart(drawing, themePart!)) : OFFICE_THEME;
   const date1904 = isYes(attribute(child(workbook, 'x:workbookPr'), 'date1904'));
@@ -119,7 +120,7 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
 
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
-    sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...(errors && { errors }), date1904 },
+    sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...richValues, date1904 },
     code: styles.code, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(),
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
@@ -202,6 +203,20 @@ function sameRange(formula: string, range: string): boolean {
 
 // People have an address and where it is known, which is kept unless it is only their name again.
 const keepPeople = (root: XmlElement): string => ([...elements(root)].some(({ attributes: { displayName, userId = displayName, providerId = 'None' } }) => userId !== displayName || providerId !== 'None') ? serialize(xml('xltc:personList', null, [...elements(root)].map((person) => ({ ...person, attributes: { userId: '', providerId: 'None', ...person.attributes } })))) : '');
+
+// ---- pictures in cells ----
+
+// Parts of the workbook have lists of them, the one for those placed there and the other for what IMAGE() found.
+function picturesInCells(file: Package, workbook: string, load: (what: string, part: string | undefined) => XmlElement | undefined, media: MediaReader): PictureLists {
+  const list = (relationship: string, idOf: (element: XmlElement) => string | undefined) => {
+    const part = file.related(workbook, relationship), entries = [...elements(load('pictures in cells', part))];
+    return (index: number): string | undefined => {
+      const entry = entries[index], target = part !== undefined && entry ? file.relationship(part, idOf(entry)) : undefined;
+      return target && !target.external ? media.add(target.target) : undefined;
+    };
+  };
+  return { placed: list('richValueRel', (entry) => attribute(entry, 'r:id')), found: list('rdRichValueWebImage', (entry) => attribute(child(entry, 'xlrdwi:blip'), 'r:id')) };
+}
 
 // ---- shared strings ----
 

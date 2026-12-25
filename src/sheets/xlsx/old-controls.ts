@@ -17,7 +17,8 @@ import { writePoint } from './drawings.ts';
 import { escape } from './fields.ts';
 
 const CLIENT = 'xvml:ClientData', SHAPE = '_x0000_t201', NUMBERED = /^_x0000_s\d+$/;
-const COMPATIBLE = /<a14:compatExt spid="(_x0000_s\d+)"/;      // what DrawingML has of the shape in VML it goes with
+// What DrawingML has of the shape in VML it goes with: controls and objects, and pictures of cells.
+const COMPATIBLE = /<a14:(?:compatExt|cameraTool)\b[^<>]*? spid="(_x0000_s\d+)"/;
 
 const capital = (name: string): string => name[0]!.toUpperCase() + name.slice(1);
 
@@ -96,7 +97,7 @@ export function withOldControls(
   const known = drawings.map((item) => {
     const id = compatibleId(item.drawing), one = id === undefined ? undefined : old.get(id);
     for (const drawn of compatibleIds(item.drawing)) old.delete(drawn);
-    return one?.drawing.type === 'picture' ? { ...item, image: one.drawing.image } : item;
+    return one?.drawing.type === 'picture' && item.drawing.type !== 'picture' ? { ...item, image: one.drawing.image } : item;
   });
   return [
     ...known, ...[...old].flatMap(([id, one]) => (isShown(one.element) ? [toDrawing(id, one, controls.get(numberOf(id)))] : [])),

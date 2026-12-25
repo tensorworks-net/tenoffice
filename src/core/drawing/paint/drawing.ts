@@ -7,7 +7,7 @@ import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
-import { inSpace, litFace, spaceOf } from './depth/space.ts';
+import { inSpace, lighten, litFace, spaceOf } from './depth/space.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
@@ -129,7 +129,8 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
     items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix))];
     inner = inner.filter(({ type }) => type !== 'innerShadow' && type !== 'softEdge'); // PowerPoint has no soft edges on beveled ones
   } else if (space) items = litFace(space, items, edges, matrix);
-  items.push(...outlines(line, geometry, box, frame));
+  const drawn = outlines(line, geometry, box, frame);
+  items.push(...(space ? lighten(space, drawn) : drawn));
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;

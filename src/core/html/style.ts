@@ -138,9 +138,15 @@ function matches(selector: Selector, element: XmlElement, parent: Styled | undef
     for (let around = parent; around; around = around.parent) if (matches(before.selector, around.element, around.parent)) return true;
     return false;
   }
-  const siblings = parent ? [...elements(parent.element)] : [], place = siblings.indexOf(element);
-  if (before.relation === '+') return place > 0 && matches(before.selector, siblings[place - 1]!, parent);
-  return siblings.slice(0, Math.max(0, place)).some((sibling) => matches(before.selector, sibling, parent));
+  if (!parent) return false;
+  const { children, places, first } = siblingsIn(parent.element), place = (places.get(element)?.[0] ?? 0) - 1;
+  if (before.relation === '+') return place > 0 && matches(before.selector, children[place - 1]!, parent);
+  let from = first.get(before.selector);
+  if (from === undefined) {
+    const found = children.findIndex((sibling) => matches(before.selector, sibling, parent));
+    first.set(before.selector, (from = found < 0 ? Infinity : found));
+  }
+  return from < place;
 }
 
 function passes(test: SelectorTest, element: XmlElement, parent: Styled | undefined): boolean {
@@ -153,7 +159,7 @@ function passes(test: SelectorTest, element: XmlElement, parent: Styled | undefi
     case 'empty': return !element.children.length;
     case 'nth': {
       if (!parent) return false;
-      const place = placeOf(element, parent.element, test.ofType ?? false, test.fromEnd ?? false) - test.offset;
+      const place = (siblingsIn(parent.element).places.get(element)?.[(test.ofType ? 2 : 0) + (test.fromEnd ? 1 : 0)] ?? 0) - test.offset;
       return test.step === 0 ? place === 0 : place % test.step === 0 && place / test.step >= 0;
     }
   }
@@ -172,19 +178,23 @@ function attributePasses(actual: string | undefined, operator: string | undefine
   }
 }
 
-// Places among siblings, worked out for all of them at once: tables have thousands.
-const places = new WeakMap<XmlElement, Map<XmlElement, readonly [number, number, number, number]>>();
+// What is worked out for all the elements beside each other at once: there may be thousands.
+interface Siblings {
+  readonly children: readonly XmlElement[];
+  readonly places: Map<XmlElement, readonly [number, number, number, number]>; // from 1: from the start, the end, and of its name alone
+  readonly first: Map<Selector, number>;   // where the first is that the selector means
+}
+const siblings = new WeakMap<XmlElement, Siblings>();
 
-function placeOf(element: XmlElement, parent: XmlElement, ofType: boolean, fromEnd: boolean): number {
-  let known = places.get(parent);
-  if (!known) {
-    known = new Map();
-    const children = parent.children.filter(isElement), counts = new Map<string, number>();
+function siblingsIn(parent: XmlElement): Siblings {
+  let found = siblings.get(parent);
+  if (!found) {
+    const children = parent.children.filter(isElement), counts = new Map<string, number>(), places: Siblings['places'] = new Map();
     const before = children.map(({ name }) => { const count = (counts.get(name) ?? 0) + 1; counts.set(name, count); return count; });
-    children.forEach((child, i) => known!.set(child, [i + 1, children.length - i, before[i]!, counts.get(child.name)! - before[i]! + 1]));
-    places.set(parent, known);
+    children.forEach((child, i) => places.set(child, [i + 1, children.length - i, before[i]!, counts.get(child.name)! - before[i]! + 1]));
+    siblings.set(parent, (found = { children, places, first: new Map() }));
   }
-  return known.get(element)?.[(ofType ? 2 : 0) + (fromEnd ? 1 : 0)] ?? 0;
+  return found;
 }
 
 // ---- attributes that say what CSS says now ----

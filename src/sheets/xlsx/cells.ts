@@ -6,7 +6,7 @@ import { internFormat } from '../format.ts';
 import { toSerial } from '../formula/dates.ts';
 import { copier } from '../formula/rewrite.ts';
 import type { Grid, GridBuilder } from '../grid.ts';
-import type { Cell, CellFormat, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
+import type { Cell, CellFormat, CellPicture, CellValue, DataTable, ErrorCode, RowInfo } from '../model.ts';
 import { cellName, columnName } from '../refs.ts';
 import { escape, flag, isYes, needsSpace, number, readFields, unescape, writeFields, type Fields } from './fields.ts';
 import { readFormula, writeFormula } from './formula.ts';
@@ -21,6 +21,7 @@ export interface CellSink {
   readonly dynamic?: ReadonlySet<number>;                      // the cell metadata that say a formula spills, from 1
   readonly keepsMetadata?: boolean;                            // cells say which metadata is theirs, for the part is kept
   readonly errors?: ReadonlyMap<number, ErrorCode>;            // the value metadata that say which error it really is, from 1
+  readonly pictures?: ReadonlyMap<number, CellPicture>;        // and those that say which picture a cell shows
   readonly date1904?: boolean;
 }
 
@@ -183,7 +184,7 @@ class CellReader {
   }
 
   #closeCell(): void {
-    const { strings, phonetics, formats, date1904 = false, keepsMetadata, errors, grid } = this.#sink, { t: type, s: style = '0', cm, vm } = this.#cell;
+    const { strings, phonetics, formats, date1904 = false, keepsMetadata, errors, pictures, grid } = this.#sink, { t: type, s: style = '0', cm, vm } = this.#cell;
     const row = this.#row, column = this.#column, cell: Mutable<Cell> = {};
     const error = type === 'e' && vm !== undefined ? errors?.get(Number(vm)) : undefined;
     const value = error ? { error } : this.rich ? readText(this.rich) : readValue(type, this.#value, strings, date1904);
@@ -192,6 +193,8 @@ class CellReader {
     if (this.#formula) this.#readFormula(cell, this.#formula, row, column);
     const format = formats[Number(style)];
     if (format) cell.format = format;
+    const picture = vm === undefined ? undefined : pictures?.get(Number(vm));
+    if (picture) cell.picture = picture;
     if (isYes(this.#cell['ph'])) cell.phonetic = true;
     const metadata = keepsMetadata ? metadataMark(cell.dynamic ? undefined : cm, vm) : '';
     const extra = metadata + (this.rich ? readPhonetics(this.rich) : type === 's' ? phonetics?.get(Number(this.#value)) ?? '' : '');

@@ -8,12 +8,15 @@ import type { WordDocument } from './model.ts';
 export * from './model.ts';
 export { A4, createDocument, LETTER, WORD_THEME, wordStyles, type NewDocument } from './create.ts';
 export {
-  bookmark, bullets, caption, cell, contents, control, endnote, field, font, footnote, heading, link, numbers, paragraph, picture, pictureSize, row, section, table,
+  bookmark, bullets, caption, cell, contents, control, endnote, field, font, footnote, heading, link, mergeField, numbers, paragraph, picture, pictureSize, row, run, section, table,
   type Blocks, type Content, type PictureOptions, type TableOptions,
 } from './content.ts';
-export { COLUMN_BREAK, LINE_BREAK, PAGE_BREAK, plainText, run, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
+export { COLUMN_BREAK, LINE_BREAK, PAGE_BREAK, plainText, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
 export { pictureFrom } from '../core/drawing/edit/media.ts';
+export { type Row } from './fields/context.ts';
+export { mailMerge } from './fields/merge.ts';
 export { updateFields, type Updated, type UpdateOptions } from './fields/update.ts';
+export { joinDocuments } from './edit/join.ts';
 
 const FORMATS = {
   docx: async () => (await import('./docx/index.ts')).docx,

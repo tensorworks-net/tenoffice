@@ -148,7 +148,8 @@ export class TextWriter {
         const { props, mark = NONE, content } = around ? sayInTable(this.document, this.#written, block, around) : block, isLast = last !== undefined && i === end && blocks.slice(i + 1).every(({ type }) => type !== 'table');
         this.#content(name, [...waiting.splice(0), ...content]);
         const own = isLast ? last!() : undefined, section = !depth && name === 'main' ? (props as { readonly section?: SectionProps }).section : undefined;
-        story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark));
+        // LibreOffice forgets what a paragraph before a table looks like if its mark is not apart from its text.
+        story.put(own?.mark ?? (section ? '\f' : '\r'), this.look(mark), blocks[i + 1]?.type === 'table');
         this.endParagraph(story, props, { ...inTable, ...own?.more });
         if (section) this.sections.push({ end: story.length, props: section });
       } else if (block.type === 'table') {

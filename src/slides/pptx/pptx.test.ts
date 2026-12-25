@@ -1,11 +1,14 @@
 import { expect, test } from 'vitest';
-import type { Group, Shape } from '../../core/drawing/model.ts';
+import { applyAll } from '../../core/document/op.ts';
+import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
+import { insertDiagram, removePoints } from '../../core/drawing/edit/diagram/index.ts';
+import type { DiagramFrame, Group, Shape } from '../../core/drawing/model.ts';
 import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
 import { child, elements, parseXml, serialize } from '../../core/package/xml.ts';
 import { tinyFont } from '../../../test/tiny-font.ts';
 import { unwrapFont } from '../../core/fonts/sfnt.ts';
-import { paragraph, richText } from '../../core/text/text.ts';
+import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode } from '../model.ts';
 import { potx, pptm, pptx } from './index.ts';
@@ -273,4 +276,22 @@ test('a link in a diagram leads to a slide, and does not take the slide for a pi
   const back = await pptx.read!(data);
   expect(Object.keys(back.media)).toEqual(['data1.xml']);
   expect(back.media['data1.xml']!.relationships).toEqual([{ id: 'rId5', type: 'slide', target: '300', anchor: true }]);
+});
+
+test('a diagram that was edited is written with the boxes and the drawing that it comes to now', async () => {
+  const base = createPresentation(), start = { ...base, slides: [{ ...base.slides[0]!, shapes: [] }] }, frame = { x: 50, y: 50, width: 400, height: 300 };
+  const point = (id: string, level: number) => ({ id: `{${id}}`, level, text: richText(id) });
+  const { ops, selection } = insertDiagram(start, ['slides', 0, 'shapes'], frame, { layout: 'hierarchy1' }, [point('Top', 0), point('Left', 1), point('Right', 1)]), made = applyAll(start, ops);
+  const file = await pptx.write!(made), back = await pptx.read!(file), diagram = back.slides[0]!.shapes[0] as DiagramFrame;
+  const texts = (shown: DiagramFrame) => (drawnShapes(shown) ?? []).flatMap((shape) => (shape.type === 'shape' && shape.text ? [plainText(shape.text)] : []));
+  expect(texts(diagram)).toEqual(['Top', 'Left', 'Right']);
+  expect(diagram.content!.points).toMatchObject([{ id: '{Top}', level: 0 }, { id: '{Left}', level: 1 }, { id: '{Right}', level: 1 }]);
+  const written = Package.read(file), names = written.names.filter((name) => /diagrams.(data|drawing)/.test(name)).sort(), data = written.xml(names[0]!)!, boxes = [...elements(child(data, 'dgm:ptLst'))].filter(({ attributes }) => attributes['type'] === 'pres');
+  expect(boxes.filter((box) => child(box, 'dgm:prSet')?.attributes['presStyleLbl'] === 'node2').map((box) => child(box, 'dgm:prSet')!.attributes['presStyleIdx'])).toEqual(['0', '1']);
+  // Once more, with a point less.
+  const less = applyAll(back, removePoints(back, { ...selection, points: [{ path: [...selection.diagram.path, 'content', 'points', 2] }] }).ops), again = await pptx.read!(await pptx.write!(less));
+  expect(texts(again.slides[0]!.shapes[0] as DiagramFrame)).toEqual(['Top', 'Left']);
+  // And what nobody touched is written as it was.
+  const same = Package.read(await pptx.write!(back));
+  for (const name of names) expect(new TextDecoder().decode(same.data(name))).toBe(new TextDecoder().decode(written.data(name)));
 });

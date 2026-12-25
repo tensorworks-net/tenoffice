@@ -1,9 +1,10 @@
 // xl/metadata.xml says what is special about cells. Of that the model has formulas that spill; the rest (data types, pictures
 // in cells, sets of OLAP cubes) is kept as it is, and cells keep the numbers of what is theirs.
 import { attribute, child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { ErrorCode } from '../model.ts';
+import type { CellPicture, ErrorCode } from '../model.ts';
 import { isYes } from './fields.ts';
 
+const PIXEL = 0.75;                        // in points
 const DYNAMIC = 'XLDAPR', RICH = 'XLRICHVALUE', PROPERTIES = '{BDBB8CDC-FA1E-496E-A857-3C3F30C029C3}';
 
 export interface Metadata {
@@ -26,17 +27,48 @@ const ERRORS: Readonly<Record<string, ErrorCode>> = {
   4: '#NAME?', 8: '#SPILL!', 9: '#CONNECT!', 10: '#BLOCKED!', 11: '#UNKNOWN!', 12: '#FIELD!', 13: '#CALC!', 14: '#BUSY!', 17: '#BUSY!', 18: '#PYTHON!', 19: '#TIMEOUT!',
 };
 
-export function readErrors(root: XmlElement | undefined, values: XmlElement | undefined, structures: XmlElement | undefined): ReadonlyMap<number, ErrorCode> {
-  const shapes = [...elements(structures, 'xlrd:s')].map((shape) => (attribute(shape, 't') === '_error' ? [...elements(shape, 'xlrd:k')].findIndex((key) => attribute(key, 'n') === 'errorType') : -1));
-  const errors = [...elements(values, 'xlrd:rv')].map((value) => { const at = shapes[Number(attribute(value, 's'))] ?? -1; return at < 0 ? undefined : ERRORS[textContent([...elements(value, 'xlrd:v')][at])]; });
-  const types = [...elements(child(root, 'x:metadataTypes'), 'x:metadataType')].map((type) => attribute(type, 'name'));
-  const rich = [...elements([...elements(root, 'x:futureMetadata')].find((list) => attribute(list, 'name') === RICH), 'x:bk')]
+export interface RichParts {
+  readonly metadata?: XmlElement | undefined;
+  readonly values?: XmlElement | undefined;
+  readonly structures?: XmlElement | undefined;
+}
+interface RichValue { readonly type: string; part(name: string): string | undefined }
+
+// The values that are richer than what is in cells, by the `vm` of these.
+function richValues({ metadata, values, structures }: RichParts): ReadonlyMap<number, RichValue> {
+  const shapes = [...elements(structures, 'xlrd:s')].map((shape) => ({ type: attribute(shape, 't') ?? '', names: [...elements(shape, 'xlrd:k')].map((key) => attribute(key, 'n')) }));
+  const rich = [...elements(values, 'xlrd:rv')].map((value): RichValue | undefined => {
+    const shape = shapes[Number(attribute(value, 's'))], parts = [...elements(value, 'xlrd:v')];
+    return shape && { type: shape.type, part: (name) => { const part = parts[shape.names.indexOf(name)]; return part && textContent(part); } };
+  });
+  const types = [...elements(child(metadata, 'x:metadataTypes'), 'x:metadataType')].map((type) => attribute(type, 'name'));
+  const entries = [...elements([...elements(metadata, 'x:futureMetadata')].find((list) => attribute(list, 'name') === RICH), 'x:bk')]
     .map((block) => Number([...elements(child(block, 'x:extLst'), 'x:ext')].map((extension) => attribute(child(extension, 'xlrd:rvb'), 'i')).find((i) => i !== undefined) ?? -1));
-  return new Map([...elements(child(root, 'x:valueMetadata'), 'x:bk')].flatMap((block, i) => {
-    const record = [...elements(block, 'x:rc')].find(({ attributes: { t } }) => types[Number(t) - 1] === RICH), error = record && errors[rich[Number(record.attributes['v'])] ?? -1];
-    return error ? [[i + 1, error] as const] : [];
+  return new Map([...elements(child(metadata, 'x:valueMetadata'), 'x:bk')].flatMap((block, i) => {
+    const record = [...elements(block, 'x:rc')].find(({ attributes: { t } }) => types[Number(t) - 1] === RICH), value = record && rich[entries[Number(record.attributes['v'])] ?? -1];
+    return value ? [[i + 1, value] as const] : [];
   }));
 }
+
+const pick = <T, R>(map: ReadonlyMap<number, T>, get: (value: T) => R | undefined): ReadonlyMap<number, R> =>
+  new Map([...map].flatMap(([key, value]) => { const found = get(value); return found === undefined ? [] : [[key, found] as const]; }));
+
+export const readErrors = (parts: RichParts): ReadonlyMap<number, ErrorCode> =>
+  pick(richValues(parts), ({ type, part }) => (type === '_error' ? ERRORS[part('errorType') ?? ''] : undefined));
+
+// Pictures placed in cells, and those that IMAGE() found. Each is a number in a list of its own (MS-XLSX 2.3.6.1).
+export interface PictureLists {
+  placed(index: number): string | undefined; // the id of the media
+  found(index: number): string | undefined;
+}
+export const readPictures = (parts: RichParts, { placed, found }: PictureLists): ReadonlyMap<number, CellPicture> =>
+  pick(richValues(parts), ({ type, part }) => {
+    const media = type === '_localImage' ? placed(Number(part('_rvRel:LocalImageIdentifier'))) : type === '_webimage' ? found(Number(part('WebImageIdentifier'))) : undefined;
+    if (media === undefined) return undefined;
+    const text = part('Text'), width = Number(part('ImageWidth')), height = Number(part('ImageHeight')), sizing = part('ImageSizing');
+    const size = sizing === '1' ? 'fill' : sizing === '2' ? 'original' : sizing === '3' && width > 0 && height > 0 ? { width: width * PIXEL, height: height * PIXEL } : undefined;
+    return { media, ...(text && { text }), ...(size && { size }) };
+  });
 
 const COPIED = { minSupportedVersion: 120000, copy: true, pasteAll: true, pasteValues: true, merge: true, splitFirst: true, rowColShift: true, clearFormats: true, clearComments: true, assign: true, coerce: true };
 

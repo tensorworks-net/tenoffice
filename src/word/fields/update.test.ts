@@ -76,10 +76,10 @@ test('references to numbered paragraphs', () => {
 });
 
 test('conditions', () => {
-  const record = { Name: 'Smith', Sum: '1,200' };
+  const merge = { rows: [{ Name: 'Smith', Sum: '1,200' }] };
   const cases = ['IF 2 > 10 yes no', 'IF 2 = 2.0 yes no', 'IF "10" > "9" yes no', 'IF 5=5 yes no', 'IF abc = "a*" yes no', 'IF abc = "a?" yes no', 'IF \x13 MERGEFIELD Name \x14\x15 <> "" "Dear \x13 MERGEFIELD Name \x14\x15" "Hello"', 'IF \x13 MERGEFIELD Sum \x14\x15 >= 1000 big small', 'IF 1 = 2 yes'];
-  expect(cases.map((text) => one(text, { record }))).toEqual(['no', 'yes', 'no', 'Error! Unknown op code for conditional.', 'yes', 'no', 'Dear Smith', 'big', '']);
-  expect(one('MERGEFIELD Name \\b "Mr. " \\f ","', { record })).toBe('Mr. Smith,');
+  expect(cases.map((text) => one(text, { merge }))).toEqual(['no', 'yes', 'no', 'Error! Unknown op code for conditional.', 'yes', 'no', 'Dear Smith', 'big', '']);
+  expect(one('MERGEFIELD Name \\b "Mr. " \\f ","', { merge })).toBe('Mr. Smith,');
   expect(one('COMPARE a = a')).toBe('1');
 });
 

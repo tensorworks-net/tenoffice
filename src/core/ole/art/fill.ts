@@ -65,14 +65,16 @@ function readGradient(props: ArtProps, scheme: SchemeColor): Fill {
   const given = readShadeColors(props, scheme);
   const stops: Stop[] = (given.length ? given : [{ at: 0, color: colorOf('fillColor', props, scheme) }, { at: 1, color: colorOf('fillBackColor', props, scheme) }])
     .map(({ at, color }) => ({ at, color: withOpacity(color, fillOpacity + (fillBackOpacity - fillOpacity) * at) }));
-  const spread = focused(stops, Math.max(-100, Math.min(100, fillFocus)) / 100);
+  const focus = Math.max(-100, Math.min(100, fillFocus)) / 100;
   const turning = { rotateWithShape: props.fUseShapeAnchor ?? false }; // without a word on it, unlike in DrawingML, it neither turns nor is mirrored
   if (fillType === SHADE || fillType === SHADE_SCALE) {
-    return { type: 'gradient', stops: spread, angle: ((90 - fillAngle) % 360 + 360) % 360, ...(fillType === SHADE_SCALE && { scaled: true }), ...turning };
+    // An angle below zero has the colors the other way round, which only shows where they do not go straight through.
+    const [along, angle] = fillAngle < 0 ? [mirrored(focused(mirrored(stops), focus)), 270 - fillAngle] : [focused(stops, focus), 90 - fillAngle];
+    return { type: 'gradient', stops: along, angle: ((angle % 360) + 360) % 360, ...(fillType === SHADE_SCALE && { scaled: true }), ...turning };
   }
   const { fillToLeft: left = 0, fillToTop: top = 0, fillToRight: right = 0, fillToBottom: bottom = 0 } = props;
-  const focus: Insets = { left: round(left), top: round(top), right: round(1 - right), bottom: round(1 - bottom) };
-  return { type: 'gradient', stops: spread, path: fillType === SHADE_SHAPE || fillType === SHADE_TITLE ? 'shape' : 'rect', focus, ...turning };
+  const center: Insets = { left: round(left), top: round(top), right: round(1 - right), bottom: round(1 - bottom) };
+  return { type: 'gradient', stops: focused(stops, focus), path: fillType === SHADE_SHAPE || fillType === SHADE_TITLE ? 'shape' : 'rect', focus: center, ...turning };
 }
 
 function readShadeColors({ fillShadeColors: list }: ArtProps, scheme: SchemeColor): Stop[] {

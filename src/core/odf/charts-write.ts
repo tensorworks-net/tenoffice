@@ -176,7 +176,7 @@ class ChartWriter {
     const { axes, series } = this.#chart, used = new Set<string>(), elements: XmlElement[] = [], categories = series.map((one) => one.categories).find((data) => data !== undefined);
     if (PIES.has(plots[0]!.type)) {
       const address = this.#cells(categories);
-      return address ? [xml('chart:axis', { 'chart:dimension': 'x', 'chart:name': 'primary-x', 'chart:style-name': this.#style({}, {}, undefined) }, xml('chart:categories', { 'table:cell-range-address': address }))] : [];
+      return address ? [xml('chart:axis', { 'chart:dimension': 'x', 'chart:name': 'primary-x', 'chart:style-name': this.#style({ 'chart:reverse-direction': toBoolean(plots[0]!.counterclockwise ?? false) }, {}, undefined) }, xml('chart:categories', { 'table:cell-range-address': address }))] : [];
     }
     [primaryOf(this.#chart, plots), ...plots].forEach((plot) => plot.axes?.forEach((id, i) => {
       const axis = axes.find((one) => one.id === id), dimension = (['x', 'y', 'z'] as const)[i] ?? 'z';

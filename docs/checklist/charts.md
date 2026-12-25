@@ -4,9 +4,15 @@ ECMA-376 part 1 §21.2 (ChartML) with Microsoft's additions ([MS-ODRAWXML]: `c14
 applications and formats; `chartml/` reads and writes it, `paint/` draws it, `create.ts` makes new charts.
 
 Checked by the tests beside the code; by `test/charts.corpus.ts`, which reads, writes, reads again and paints every chart of the corpus
-at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and by eye with `tools/charts/show.ts`: beside Excel's own
-pictures (39 charts of XlsxWriter's documentation), beside the pictures Word and PowerPoint saved with the newer kinds, and beside
-LibreOffice (a sample of the corpus over all types, and the workbooks of `tools/charts/make.py`).
+at two sizes; by `test/charts.fuzz.ts`, which paints charts made at random; and against Office itself:
+
+- `tools/charts/office.ts` compares with the places that Excel gives the parts of some 600 charts, or 2,400 with other sizes of the same
+  (published by the docx4j project): limits and units of axes are the same in all, titles, legends, plot areas, bars and pies are
+  where Excel has them to a tenth of a point in nine of ten, labels of points to one and a half
+- `tools/charts/office-texts.ts` compares where Word and PowerPoint drew the texts of such charts: within 0.6 points in nine of ten
+- `tools/charts/show.ts` draws them beside Excel's pictures (39 charts of XlsxWriter's documentation), the pictures that Word and
+  PowerPoint saved with the newer kinds, and LibreOffice's; `tools/charts/compare.ts` cuts the charts of real documents out of the pages
+  and lists them by how different LibreOffice's are; `tools/charts/speed.ts` takes the time
 
 Where LibreOffice and Excel differ, Excel is followed. The differences that show most:
 
@@ -18,7 +24,10 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - Bars that cross the axis stand on it, wherever it crosses; bars in a reversed group are reversed too
 - The colors of the 48 styles, and their shades beyond the sixth series; the order of legends of stacked and lying bars, each
   plot for itself
-- Fonts of 10 points (18 for titles) in plain charts, and distances measured from Excel's pictures
+- Fonts of 10 points (18 for titles) in plain charts, and all distances: Excel lays charts out from the outside to the inside with fixed
+  margins of 11 points, and lines of text are 1.2207 times their size high, whatever the font
+- As many units on an axis as leave a line of text and two more for each, at most ten; LibreOffice has more on small charts
+- Pies get smaller by the same part for any labels outside, or that may be there, however large these are
 
 ## Model
 
@@ -71,7 +80,8 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 - [~] Maps: drawn from the shapes in the file, in all projections. Without these, which only Bing has, the places are tiles with their names
 - [x] Three dimensions: box, cylinder, cone, pyramid, also cut off; lines, areas, pies, surfaces; turned, in perspective or oblique; walls,
   floor and their gridlines. Faces are drawn from back to front, shaded by where they face
-- [~] In three dimensions: the thickness of walls and pictures piled up on bars are not drawn, nor bevels and materials
+- [~] In three dimensions: the thickness of walls (one chart in four hundred has it) and pictures piled up on bars are not drawn, nor bevels and
+  materials
 
 ## Drawing: axes
 
@@ -87,11 +97,12 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
 ## Drawing: the rest
 
 - [x] Data labels: value, x, y, category, series, share, size, cells, key, own text with fields; all positions; moved, with lines leading to them
-- [x] Labels that go where they fit best around a pie move along its rim until none lies on another. `[~]` Others may overlap, as in Excel
+- [x] Labels that go where they fit best are in their slice near the rim if their text fits there, in two lines if need be, and else beside
+  the pie, where they move along the rim until none lies on another. `[~]` Excel moves crowded ones other ways. Others may overlap, as in Excel
 - [x] Trendlines: linear, exponential, logarithmic, polynomial, power, moving average; carried on, through a point, with equation and R²
 - [x] Error bars: fixed, percentage, standard deviation, standard error, custom; x and y; with or without caps
 - [x] Legend at all sides, moved and sized; columns as many as fit; hidden entries; trendlines; the points of varied plots
-- [~] A legend at the top right begins below the title. LibreOffice puts it beside; Excel's rule is not known
+- [x] A legend at the top right begins below the title and takes the room beside the plot and above it. LibreOffice puts it beside the title
 - [x] Data table, with keys and borders, also below 3-D charts
 - [x] Fills, lines, shadows and glows, rounded corners, text with several formats: by the shared drawing and text layers
 - [x] Styles 1–48 by the tables of §21.2.2.227, over the document's theme; the plainer look where no style applies.
@@ -101,7 +112,10 @@ Where LibreOffice and Excel differ, Excel is followed. The differences that show
   table is left out where its columns would be narrower than a point
 - [x] Numbers of any size, scales and settings that make no sense: everything has a place, and nothing goes on forever. Numbers count up to
   1E+150, dates up to the year 9999
-- [x] Automatic layout, measured from Excel's pictures, which it meets within a few points. `[~]` For 3-D charts there were few pictures to measure
+- [x] Automatic layout by the rules that Excel's numbers show, see above. `[~]` For 3-D charts, radar charts and pies with a second plot
+  there are no numbers, only few pictures
+- [x] A chart that has not changed is not laid out again: `paintChart` remembers its scene for as long as the chart object, its size and
+  what it needs from outside are the same
 
 ## Not here
 

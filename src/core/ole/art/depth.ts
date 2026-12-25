@@ -46,7 +46,7 @@ export function writeDepth(scene3d: string | undefined, write: (color: Color) =>
   }
   const camera = child(root, 'a:scene3d', 'a:camera'), solid = child(root, 'a:sp3d'), light = child(root, 'a:scene3d', 'a:lightRig'), [, kind, side = FRONT] = LEGACY.exec(attribute(camera, 'prst') ?? '') ?? [];
   if (!kind || !solid) return {};
-  const at = SIDES.indexOf(side as (typeof SIDES)[number]), rotation = child(camera, 'a:rot'), angle = (name: string): number => { const value = (Number(attribute(rotation, name)) || 0) / 60_000; return value > 180 ? 360 - value : -value || 0; };
+  const at = SIDES.indexOf(side as (typeof SIDES)[number]), rotation = child(camera, 'a:rot'), angle = (name: string): number => { const value = (Number(attribute(rotation, name)) || 0) / 60_000; return value > 180 ? value - 360 : value; };
   const [lat, lon] = [angle('lat'), angle('lon')], color = readXmlColor(child(solid, 'a:extrusionClr')), material = attribute(solid, 'prstMaterial'), rig = attribute(light, 'rig') ?? '';
   return {
     f3D: true, c3DExtrudeBackward: (Number(attribute(solid, 'extrusionH')) || 0) + 2 * EDGE, ...(color && { c3DExtrusionColor: write(color), fc3DUseExtrusionColor: true }),
@@ -54,7 +54,7 @@ export function writeDepth(scene3d: string | undefined, write: (color: Color) =>
       fc3DParallel: false, c3DXViewpoint: side.includes('Left') ? -VIEW : side.includes('Right') ? VIEW : 0, c3DYViewpoint: side.startsWith('Top') ? -VIEW : side.startsWith('Bottom') ? VIEW : 0, c3DZViewpoint: FAR,
       c3DOriginX: side.includes('Left') ? -0.5 : side.includes('Right') ? 0.5 : 0, c3DOriginY: side.startsWith('Top') ? -0.5 : side.startsWith('Bottom') ? 0.5 : 0,
     }),
-    ...(lat && { c3DXRotationAngle: lat }), ...(lon && { c3DYRotationAngle: lon }), ...(attribute(light, 'dir') === 't' && { c3DKeyX: -LIGHT, c3DFillX: LIGHT }),
+    ...(lat && { c3DXRotationAngle: -lat }), ...(lon && { c3DYRotationAngle: lon }), ...(attribute(light, 'dir') === 't' && { c3DKeyX: -LIGHT, c3DFillX: LIGHT }),
     ...(rig.startsWith('legacyHarsh') && { c3DAmbientIntensity: HARSH }), ...(rig.startsWith('legacyNormal') && { c3DKeyIntensity: DIM }),
     ...(material === MATERIALS.wireframe && { c3DRenderMode: 1 }), ...(material === MATERIALS.metal && { fc3DMetallic: true, c3DSpecularAmt: SHINY }), ...(material === MATERIALS.plastic && { c3DSpecularAmt: SHINY }),
   };

@@ -18,7 +18,7 @@ import { placeBoxes } from './layout.ts';
 import { idOf, isSeen, labelOf, shapesOf } from './shapes.ts';
 
 export interface DrawnDiagram {
-  withBoxes(data: XmlElement): XmlElement;   // the data with the boxes in place of those that it had
+  withBoxes(data: XmlElement, drawing: string): XmlElement; // the data with the boxes in place of those that it had. `drawing` is the relationship to that
   drawing(context: WriteContext): XmlElement;
 }
 
@@ -29,30 +29,30 @@ export function drawDiagram(diagram: DiagramFrame, media: Readonly<Record<string
   const { root } = placed, ids = new Map([root, ...within(root)].map((box) => [box, box.written?.id ?? idFor(idOf(box, ''))])), byName = new Map([...ids].map(([box, id]) => [idOf(box, ''), id]));
   const layout = source.layout.attributes['uniqueId'] ?? '', isReversed = diagram.content?.reversed === true;
   return {
-    withBoxes: (data) => withBoxes(data, root, ids, layout, isReversed),
+    withBoxes: (data, drawing) => withBoxes(data, drawing, root, ids, layout, isReversed),
     drawing: (context) => writeDrawing(shapesOf(placed, source, environment, ''), (id) => byName.get(id) ?? id, environment, context),
   };
 }
 
 // ---- the boxes ----
 
-function withBoxes(data: XmlElement, root: Box, ids: ReadonlyMap<Box, string>, presId: string, isReversed: boolean): XmlElement {
+function withBoxes(data: XmlElement, drawing: string, root: Box, ids: ReadonlyMap<Box, string>, presId: string, isReversed: boolean): XmlElement {
   const boxes = [root, ...within(root)], counts = Map.groupBy(boxes.filter(isSeen), labelOf), used = new Map<string, number>(), shown = new Map<string, number>();
   const next = (counter: Map<string, number>, key: string): number => { const at = counter.get(key) ?? 0; counter.set(key, at + 1); return at; };
   const connection = (type: string, from: string, box: Box, srcOrd: number, destOrd = 0): XmlElement =>
     xml('dgm:cxn', { modelId: idFor(`${type} ${from} ${ids.get(box)!}`), type, srcId: from, destId: ids.get(box)!, srcOrd, destOrd, presId });
   const points = boxes.map((box) => {
-    const { name, label, point, written, defaults } = box, variables: Record<string, string | undefined> = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, point.variables[key] ?? (value === DEFAULTS[key] ? '' : value)]));
+    const { name, point, written, defaults } = box, variables: Record<string, string | undefined> = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, point.variables[key] ?? (value === DEFAULTS[key] ? '' : value)]));
     if ('dir' in defaults) variables['dir'] = isReversed ? 'rev' : '';
     // Of each label those that are seen are counted, and another one goes with the last before it.
-    const looks = isSeen(box) || label ? labelOf(box) : undefined, index = !looks ? undefined : isSeen(box) ? next(used, looks) : Math.max(0, (used.get(looks) ?? 0) - 1);
+    const looks = isShape(box) ? labelOf(box) : undefined, index = !looks ? undefined : isSeen(box) ? next(used, looks) : Math.max(0, (used.get(looks) ?? 0) - 1);
     const settings = { presAssocID: point.id, presName: name, presStyleLbl: looks, presStyleIdx: index === undefined ? undefined : String(index), presStyleCnt: String(counts.get(looks ?? '')?.length ?? 0) };
     const bare = written?.element ?? xml('dgm:pt', { modelId: ids.get(box)!, type: 'pres' }, xml('dgm:prSet'), xml('dgm:spPr'));
     return withSettings(bare, settings, Object.keys(variables).length ? variables : undefined);
   });
   const connections = boxes.flatMap((box) => [
     ...(box === root ? [connection('presOf', root.point.id, root, 0)] : []),
-    ...box.texts.map((text, i) => connection('presOf', text.id, box, next(shown, text.id), i)),
+    ...(isShape(box) ? box.texts : []).map((text, i) => connection('presOf', text.id, box, next(shown, text.id), i)),
     ...box.children.map((one, i) => connection('presParOf', ids.get(box)!, one, i)),
   ]);
   const isOwn = ({ attributes: { type = '' } }: XmlElement): boolean => !type.startsWith('pres');
@@ -60,9 +60,12 @@ function withBoxes(data: XmlElement, root: Box, ids: ReadonlyMap<Box, string>, p
   const rest = [...elements(data)].filter(({ name }) => name !== 'dgm:ptLst' && name !== 'dgm:cxnLst' && name !== 'dgm:extLst'), extensions = [...elements(child(data, 'dgm:extLst'))].filter((one) => !child(one, 'dsp:dataModelExt'));
   return {
     ...data, children: [list('dgm:ptLst', points), list('dgm:cxnLst', connections), ...rest, xml('dgm:extLst', null, extensions,
-      xml('a:ext', { uri: 'http://schemas.microsoft.com/office/drawing/2008/diagram' }, xml('dsp:dataModelExt', { relId: '', minVer: 'http://schemas.openxmlformats.org/drawingml/2006/diagram' })))],
+      xml('a:ext', { uri: 'http://schemas.microsoft.com/office/drawing/2008/diagram' }, xml('dsp:dataModelExt', { relId: drawing, minVer: 'http://schemas.openxmlformats.org/drawingml/2006/diagram' })))],
   };
 }
+
+// One that only holds others shows nothing.
+const isShape = ({ shape }: Box): boolean => !!shape?.attributes['type'];
 
 // ---- the drawing ----
 

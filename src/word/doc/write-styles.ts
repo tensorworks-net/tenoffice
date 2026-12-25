@@ -149,7 +149,7 @@ function putLevel(to: Bytes, { start = 1, format, text, align = 'start', follow 
     if (piece.length === 2 && piece[0] === '%' && places.length < MOST_LEVELS) places.push(at);
   }
   const paragraphs = new Bytes(), characters = new Bytes();
-  writeParagraph(paragraphs, paragraph, context);
+  writeParagraph(paragraphs, paragraph, context, { isOfLevel: true });
   writeCharacter(characters, { ...character, ...(bullet >= 0 && { bullet, bulletFlags: 1 }) }, context);
   const [papx, chpx] = [paragraphs, characters].map((part) => (part.length > 255 ? new Uint8Array() : part.take())) as [Uint8Array, Uint8Array];
   to.u32(start).u8(NUMBER_FORMATS.write(format) ?? 0, ALIGNS.indexOf(align) | (legal ? 4 : 0) | (restart !== undefined ? 8 : 0) | (tentative ? 0x80 : 0));

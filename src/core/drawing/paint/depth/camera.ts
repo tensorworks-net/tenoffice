@@ -17,8 +17,7 @@ export interface View {
   toward(x: number, y: number, z: number): Vector; // from there to the viewer, of any length
   away(x: number, y: number, z: number): number; // how far from the viewer, or from anywhere if he is far away
   onPlane(x: number, y: number): Point;    // the place on the plane z = 0 that is seen here
-  turned(direction: Vector): Vector;       // to the viewer's right, down and near, as the shape would be if it was not rotated
-  upright(direction: Vector): Vector;      // the same of the shape itself
+  toLight(direction: Vector): Vector;      // the same direction in the space where the lights have their places
 }
 
 const LEAN = 35.264; // of a cube of which one sees three sides alike
@@ -35,50 +34,63 @@ const TURNS: Readonly<Record<string, Turn>> = {
 };
 const STRAIGHT: Turn = [0, 0, 0];
 
-// How a shape in this frame is seen, about its middle. It is rotated on the page after the camera has looked at it.
-export function viewOf(depth: Depth, box: Frame): View {
-  const { camera, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth, isTurned = turn.some((angle) => angle % 360 !== 0);
-  const across = /Left/.test(camera) ? -1 : /Right/.test(camera) ? 1 : 0, down = /Top/.test(camera) ? -1 : /Bottom/.test(camera) ? 1 : 0, isAside = across !== 0 || down !== 0;
-  if (/^(legacyO|o)blique/.test(camera) && isAside) {
-    const slant = SLANT / Math.hypot(across, down);
-    return view(turn, box, { slant: [-across * slant, -down * slant] });
-  }
-  return view(turn, box, isTurned && camera.startsWith('perspective') ? { eye: [0, 0, (FAR * Math.hypot(box.width, box.height, extrusion)) / Math.tan((Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360)] } : {}, !isTurned);
-}
-
 const FIELD = 45, WIDE_FIELD = 80;         // degrees
 // Measured in PowerPoint's pictures: how much of the depth an oblique camera sees beside the shape, and how far away one
 // is that is near, for the size of the shape and half its field of view.
 const SLANT = 0.31, FAR = 1.63;
 
-// `slant`: how far a thing is moved for each point that it is nearer. `eye`: where the viewer is, from the middle of the box.
-function view(turn: Turn, box: Frame, { slant: [slantX, slantY] = [0, 0], eye }: { readonly slant?: Point; readonly eye?: Vector }, isStraight = false): View {
-  const [across, down, near] = axes(turn), [cos, sin] = rotation(box.rotation ?? 0), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-  const rotated = (x: number, y: number): Point => [x * cos - y * sin, x * sin + y * cos], upright = ([x, y, z]: Vector): Vector => [x * cos + y * sin, y * cos - x * sin, z];
-  const own = (x: number, y: number, z: number): Vector => upright([x - cx, y - cy, z]), page = ([x, y, z]: Vector): Vector => [...rotated(x, y), z];
-  const turned = (place: Vector): Vector => [dot(across, place), dot(down, place), dot(near, place)];
-  const back = ([x, y, z]: Vector): Vector => sum(scaled(across, x), scaled(down, y), scaled(near, z));
-  const along = page(back([-slantX, -slantY, 1])), viewer = eye && back(eye);
+// How a shape in this frame is seen, about its middle. It is rotated on the page after the camera has looked at it.
+//
+// The lights stand about the shape and turn with it, but those of the old cameras about the viewer. Turning in the plane
+// takes these along as well. The old cameras for a perspective see the same as if they were far away.
+export function viewOf(depth: Depth, box: Frame): View {
+  const { camera, height, extrusion, turn = TURNS[camera] ?? STRAIGHT, fieldOfView = camera.includes('HeroicExtreme') ? WIDE_FIELD : FIELD } = depth;
+  const isTurned = turn.some((angle) => angle % 360 !== 0), isOblique = /^(legacyO|o)blique/.test(camera);
+  const across = !isOblique ? 0 : camera.endsWith('Left') ? -1 : camera.endsWith('Right') ? 1 : 0, down = !isOblique ? 0 : camera.includes('Top') ? -1 : camera.includes('Bottom') ? 1 : 0;
+  const slant = SLANT / (Math.hypot(across, down) || 1), half = (Math.min(170, Math.max(1, fieldOfView)) * Math.PI) / 360;
+  return view(turn, box, {
+    slant: [-across * slant, -down * slant], isStraight: !isTurned && !across && !down,
+    distance: isTurned && camera.startsWith('perspective') ? (FAR * Math.hypot(box.width, box.height, extrusion)) / Math.tan(half) : 0,
+    height, lights: axes(camera.startsWith('legacy') ? [turn[0], turn[1], 0] : STRAIGHT),
+  });
+}
+
+interface Camera {
+  readonly isStraight: boolean;
+  readonly slant: Point;                   // how far a thing is moved for each point that it is nearer
+  readonly distance: number;               // 0: far away
+  readonly height: number;                 // of the face, which has z = 0 for the rest of the program
+  readonly lights: Axes;
+}
+
+function view(turn: Turn, box: Frame, { isStraight, slant: [slantX, slantY], distance, height, lights }: Camera): View {
+  const space = axes(turn), [across, down, near] = space, [cos, sin] = rotation(box.rotation ?? 0), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const rotated = (x: number, y: number): Point => [x * cos - y * sin, x * sin + y * cos], page = ([x, y, z]: Vector): Vector => [...rotated(x, y), z];
+  const upright = ([x, y, z]: Vector): Vector => [x * cos + y * sin, y * cos - x * sin, z], own = (x: number, y: number, z: number): Vector => upright([x - cx, y - cy, z + height]);
+  const back = ([x, y, z]: Vector): Vector => page(sum(scaled(across, x), scaled(down, y), scaled(near, z)));
+  const viewer = back([-slantX, -slantY, 1]); // the way to him, or where he is if that is times the distance
+  const toward = (x: number, y: number, z: number): Vector => (distance ? sum(scaled(viewer, distance), [cx - x, cy - y, -z - height]) : viewer);
   const at = (x: number, y: number, z: number): Point => {
-    const [u, v, w] = turned(own(x, y, z)), share = eye ? eye[2] / Math.max(eye[2] - w, eye[2] / 20) : 1; // what is behind the viewer is not turned over
-    const [px, py] = eye ? rotated(eye[0] + (u - eye[0]) * share, eye[1] + (v - eye[1]) * share) : rotated(u + slantX * w, v + slantY * w);
+    const [u, v, w] = within(space, own(x, y, z)), larger = distance ? distance / Math.max(distance - w, distance / 20) : 1; // what is behind the viewer is not turned over
+    const [px, py] = rotated((u + slantX * w) * larger, (v + slantY * w) * larger);
     return [cx + px, cy + py];
   };
-  const toward = (x: number, y: number, z: number): Vector => (viewer ? page(sum(viewer, scaled(own(x, y, z), -1))) : along);
   const [ox, oy] = at(0, 0, 0), [ax, ay] = at(1, 0, 0), [bx, by] = at(0, 1, 0);
   return {
-    isStraight, ...(!eye && { matrix: [ax - ox, ay - oy, bx - ox, by - oy, ox, oy] }),
-    at, toward, upright, away: (x, y, z) => (viewer ? Math.hypot(...toward(x, y, z)) : -dot([x, y, z], along)), turned: (direction) => turned(upright(direction)),
+    isStraight, ...(!distance && { matrix: [ax - ox, ay - oy, bx - ox, by - oy, ox, oy] }),
+    at, toward, toLight: (direction) => within(lights, upright(direction)), away: (x, y, z) => (distance ? Math.hypot(...toward(x, y, z)) : -dot([x, y, z], viewer)),
     onPlane: (x, y) => {
-      const [u, v, w] = page(back(own(x, y, 0))), [dx, dy, dz] = toward(cx + u, cy + v, w);
+      const [u, v, w] = sum(back(sum(own(x, y, 0), [0, 0, -height])), [0, 0, -height]), [dx, dy, dz] = toward(cx + u, cy + v, w);
       return [cx + u - (dx * w) / dz, cy + v - (dy * w) / dz];
     },
   };
 }
 
+type Axes = readonly [Vector, Vector, Vector];
+
 // Where the directions to the viewer's right, down and toward him lie in the shape's space. It is turned about the
 // upright axis, then tilted, and at last turned in the plane, counterclockwise.
-export function axes([latitude, longitude, revolution]: Turn): readonly [Vector, Vector, Vector] {
+export function axes([latitude, longitude, revolution]: Turn): Axes {
   const [cos, sin] = rotation(longitude), [upright, lean] = rotation(latitude), [c, s] = rotation(revolution);
   const across: Vector = [cos, 0, -sin], down: Vector = [lean * sin, upright, lean * cos];
   return [sum(scaled(across, c), scaled(down, s)), sum(scaled(across, -s), scaled(down, c)), [upright * sin, -lean, upright * cos]];
@@ -87,3 +99,4 @@ export function axes([latitude, longitude, revolution]: Turn): readonly [Vector,
 export const dot = (a: Vector, b: Vector): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const scaled = ([x, y, z]: Vector, by: number): Vector => [x * by, y * by, z * by];
 const sum = (...all: readonly Vector[]): Vector => all.reduce(([x, y, z], [dx, dy, dz]) => [x + dx, y + dy, z + dz]);
+export const within = ([x, y, z]: Axes, vector: Vector): Vector => [dot(x, vector), dot(y, vector), dot(z, vector)];

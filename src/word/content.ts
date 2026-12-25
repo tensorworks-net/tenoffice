@@ -13,7 +13,7 @@ import type { Picture } from '../core/drawing/model.ts';
 import { newNumber } from '../core/drawing/edit/ids.ts';
 import { sizeOf } from '../core/drawing/edit/media.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../core/text/properties.ts';
-import { embedded, isParagraph, LINE_BREAK, paragraph as plainParagraph, run, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
+import { embedded, isParagraph, LINE_BREAK, paragraph as plainParagraph, run as plainRun, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
 import type {
   Anchor, CellProps, ControlEnd, ControlStart, ControlSymbol, Note, RowProps, SectionProps, Table, TableCell, TableProps, TableRow, WordEmbed,
 } from './model.ts';
@@ -41,7 +41,7 @@ export function section(content: Blocks, props: SectionProps): Block[] {
 }
 
 export function inlinesOf(content: Content): Inline[] {
-  if (typeof content === 'string') return content ? [run(content.replaceAll('\n', LINE_BREAK))] : [];
+  if (typeof content === 'string') return content ? [plainRun(content.replaceAll('\n', LINE_BREAK))] : [];
   return 'props' in content ? [content] : content.flatMap(inlinesOf);
 }
 export function blocksOf(content: Blocks): readonly Block[] {
@@ -59,13 +59,16 @@ export function textOf(content: Blocks): RichText {
 
 const object = (embed: WordEmbed, props?: CharacterProps): Inline => embedded(embed, props);
 
+// Text that looks like this, but for what parts of it say themselves.
+export const run = (content: Content, props: CharacterProps): Inline[] => inlinesOf(content).map((inline) => ({ ...inline, props: { ...props, ...inline.props } }));
+
 // One font for all scripts.
 export const font = (name: string): FontNames => ({ latin: name, other: name, eastAsian: name, complex: name });
 
 // To an address, or to a bookmark: '#name'.
 export const link = (content: Content, to: string | Hyperlink): Inline[] => {
   const target: Hyperlink = typeof to !== 'string' ? to : to.startsWith('#') ? { anchor: to.slice(1) } : { url: to };
-  return inlinesOf(content).map((inline) => ({ ...inline, props: { style: 'Hyperlink', ...inline.props, link: target } }));
+  return run(content, { style: 'Hyperlink', link: target });
 };
 
 export const bookmark = (name: string, content: Content): Inline[] =>
@@ -74,7 +77,15 @@ export const bookmark = (name: string, content: Content): Inline[] =>
 // 'PAGE', 'REF name', 'DATE \@ "d MMMM yyyy"', with what it says until it is computed. Page numbers are by whoever shows the
 // document, the others by `updateFields`.
 export const field = (instruction: string, result: Content = '', props: CharacterProps = {}): Inline[] =>
-  [object({ type: 'fieldStart', instruction }, props), ...inlinesOf(result).map((inline) => ({ ...inline, props: { ...props, ...inline.props } })), object({ type: 'fieldEnd' }, props)];
+  [object({ type: 'fieldStart', instruction }, props), ...run(result, props), object({ type: 'fieldEnd' }, props)];
+
+// What `mailMerge` fills in from this column. `format` is for numbers, '#,##0.00', or for dates, 'd MMMM yyyy'; what is
+// before and after it is only there with it.
+export function mergeField(column: string, { format, before, after, props }: { readonly format?: string; readonly before?: string; readonly after?: string; readonly props?: CharacterProps } = {}): Inline[] {
+  const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
+  const switches = [format !== undefined && `${/[#0]/.test(format) ? '\\#' : '\\@'} ${quoted(format)}`, before !== undefined && `\\b ${quoted(before)}`, after !== undefined && `\\f ${quoted(after)}`].filter(Boolean);
+  return field(['MERGEFIELD', /^\w+$/.test(column) ? column : quoted(column), ...switches].join(' '), `\u00ab${column}\u00bb`, props);
+}
 
 export const footnote = (content: Blocks): Inline => note('footnote', content);
 export const endnote = (content: Blocks): Inline => note('endnote', content);
@@ -83,7 +94,7 @@ const NOTE_STYLES = { footnote: ['FootnoteText', 'FootnoteReference'], endnote: 
 function note(type: Note['type'], content: Blocks): Inline {
   const [style, reference] = NOTE_STYLES[type], [first, ...others] = textOf(content).blocks.map((block) => (isParagraph(block) ? { ...block, props: { style, ...block.props } } : block));
   const number = object({ type: 'noteMark' }, { style: reference });
-  const blocks = isParagraph(first) ? [{ ...first, content: [number, run(' '), ...first.content] }, ...others] : [paragraph(number, { style }), first!, ...others];
+  const blocks = isParagraph(first) ? [{ ...first, content: [number, ...inlinesOf(' '), ...first.content] }, ...others] : [paragraph(number, { style }), first!, ...others];
   return object({ type, content: { blocks } }, { style: reference });
 }
 
@@ -175,7 +186,7 @@ export function control(kind: ControlStart['kind'], props: Partial<Omit<ControlS
   const between = (start: ControlStart, inner: Inline[]): Inline[] => [object(start), ...inner, object({ type: 'controlEnd' })];
   if (kind === 'checkbox') {
     const { checked = false, symbols = { checked: CHECKED, unchecked: UNCHECKED } } = props, symbol = checked ? symbols.checked : symbols.unchecked;
-    return between({ type: 'controlStart', kind, ...props, checked, symbols }, [run(symbol.text, symbolProps(symbol))]);
+    return between({ type: 'controlStart', kind, ...props, checked, symbols }, run(symbol.text, symbolProps(symbol)));
   }
-  return content === undefined ? between({ type: 'controlStart', kind, placeholder: true, ...props }, [run(promptOf(kind), { style: 'PlaceholderText' })]) : between({ type: 'controlStart', kind, ...props }, inlinesOf(content));
+  return content === undefined ? between({ type: 'controlStart', kind, placeholder: true, ...props }, run(promptOf(kind), { style: 'PlaceholderText' })) : between({ type: 'controlStart', kind, ...props }, inlinesOf(content));
 }

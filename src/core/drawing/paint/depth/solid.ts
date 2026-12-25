@@ -3,10 +3,10 @@
 // farthest first; the face, which hides them where it is in front, comes after them.
 import type { Rgba } from '../../../color.ts';
 import { pathBounds } from '../../../paint/bounds.ts';
-import { solid, type GradientPaint, type Item, type Matrix, type PathData } from '../../../paint/scene.ts';
+import { solid, type GradientPaint, type Item, type Matrix, type Paint, type PathData } from '../../../paint/scene.ts';
 import { distance, flatten, isInside, offsetPolyline, type Point, type Polyline } from '../../geometry/path.ts';
 import { dot, type Vector, type View } from './camera.ts';
-import { colorIn, veil, type Lit } from './light.ts';
+import { colorIn, unit, veil, type Lit } from './light.ts';
 import type { Bevel } from './scene.ts';
 
 // A line around the body. Seen along it, with y downwards, the body is at its right, or at its left if `side` is -1.
@@ -41,31 +41,45 @@ const outward = ([x1, y1]: Point, [x2, y2]: Point, side: number): Vector => {
 
 // ---- sides ----
 
+// A flat piece of a side as it is seen: along the front from `corners[0]` to [1], and back at the back.
 export interface Side {
-  readonly path: PathData;                 // as it is seen
-  readonly normal: Vector;                 // of length 1, away from the body
+  readonly corners: readonly [Point, Point, Point, Point];
+  readonly normals: readonly [Vector, Vector]; // away from the body, where it starts and where it ends: the same unless it is part of a round side
   readonly toward: Vector;                 // the viewer
 }
+
+const ROUND = 0.8;                         // the cosine of the angle up to which neighbors are taken for a curve
 
 // The outlines are at z = 0 and the body goes back from there.
 export function sidesOf(outlines: readonly PathData[], extrusion: number, view: View): Side[] {
   const found: (Side & { readonly away: number })[] = [];
   for (const { line: { points }, side } of outlines.flatMap(rimsOf)) {
-    const seen = points.map(([x, y]) => [view.at(x, y, 0), view.at(x, y, -extrusion)] as const);
-    for (const [i, point] of points.entries()) {
-      const next = (i + 1) % points.length, end = points[next]!, normal = outward(point, end, side);
-      const middle: Vector = [(point[0] + end[0]) / 2, (point[1] + end[1]) / 2, -extrusion / 2], toward = view.toward(...middle);
+    const seen = points.map(([x, y]) => [view.at(x, y, 0), view.at(x, y, -extrusion)] as const), count = points.length;
+    const normals = points.map((point, i) => outward(point, points[(i + 1) % count]!, side)), round = (one: Vector, next: Vector): Vector => (dot(one, next) < ROUND ? one : unit([one[0] + next[0], one[1] + next[1], 0]));
+    for (const [i, [x, y]] of points.entries()) {
+      const next = (i + 1) % count, [endX, endY] = points[next]!, normal = normals[i]!;
+      const middle: Vector = [(x + endX) / 2, (y + endY) / 2, -extrusion / 2], toward = view.toward(...middle);
       if (!(dot(normal, toward) > 0)) continue;
       const [a, b] = seen[i]!, [c, d] = seen[next]!;
-      found.push({ path: [['M', ...a], ['L', ...c], ['L', ...d], ['L', ...b], ['Z']], normal, toward, away: view.away(...middle) });
+      found.push({ corners: [a, c, d, b], normals: [round(normal, normals.at(i - 1)!), round(normal, normals[next]!)], toward, away: view.away(...middle) });
     }
   }
   return found.sort((one, other) => other.away - one.away);
 }
 
+export const sidePath = ({ corners: [a, b, c, d] }: Side): PathData => [['M', ...a], ['L', ...b], ['L', ...c], ['L', ...d], ['Z']];
+
 // Neighbors overlap by a hair, so that nothing shines through between them.
 const SEAM = 0.4;
-export const paintSide = (path: PathData, color: Rgba): Item => ({ type: 'path', path, fill: solid(color), stroke: { paint: solid(color), width: SEAM, join: 'round' } });
+
+export function paintSide(side: Side, light: (normal: Vector, toward: Vector) => Lit, color: Rgba): Item {
+  const { corners: [[x, y], [endX, endY], , [backX, backY]], normals, toward } = side, [start, end] = normals.map((normal) => colorIn(light(normal, toward), color)) as [Rgba, Rgba];
+  // Colors change along the side, straight across the way to its back.
+  const depth = Math.hypot(backX - x, backY - y), across: Point = depth ? [(y - backY) / depth, (backX - x) / depth] : [0, 0], along = (endX - x) * across[0] + (endY - y) * across[1];
+  const isEven = Math.abs(along) < 0.01 || start.every((value, i) => Math.abs(value - end[i]!) < 1);
+  const fill: Paint = isEven ? solid(start) : { type: 'linear', from: [x, y], to: [x + across[0] * along, y + across[1] * along], stops: [{ at: 0, color: start }, { at: 1, color: end }] };
+  return { type: 'path', path: sidePath(side), fill, stroke: { paint: fill, width: SEAM, join: 'round' } };
+}
 
 // Only the edges, those of the front, the back and between the corners of both.
 export function wires(outlines: readonly PathData[], extrusion: number, view: View): PathData {

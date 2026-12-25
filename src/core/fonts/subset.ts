@@ -30,6 +30,11 @@ export function subsetTrueType(sfnt: Sfnt, glyphCount: number, keep: ReadonlySet
   const measured = Math.min(viewOf(hhea).getUint16(34), count);
   viewOf(hhea).setUint16(34, measured);
   const hmtx = (sfnt.table('hmtx') ?? new Uint8Array()).slice(0, 4 * measured + 2 * (count - measured));
+  for (let glyph = 0; glyph < count; glyph++) {               // zeros take no room when they are packed
+    if (keep.has(glyph) || glyph === measured - 1) continue;  // that one's width is the width of all behind it
+    if (glyph < measured) hmtx.fill(0, 4 * glyph, 4 * glyph + 4);
+    else hmtx.fill(0, 4 * measured + 2 * (glyph - measured), 4 * measured + 2 * (glyph - measured) + 2);
+  }
 
   const tables = new Map<string, Uint8Array>([
     ['glyf', glyf], ['head', head], ['hhea', hhea], ['hmtx', hmtx], ['loca', offsets], ['maxp', maxp],

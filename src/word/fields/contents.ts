@@ -2,8 +2,8 @@
 // the entries that stand in the text.
 import type { ParagraphProps, CharacterProps } from '../../core/text/properties.ts';
 import { insertion, type Insertion } from '../../core/text/edit/pieces.ts';
-import { isParagraph } from '../../core/text/text.ts';
-import { sectionOf, type FieldEnd, type FieldStart, type SectionProps, type WordDocument } from '../model.ts';
+import type { FieldEnd, FieldStart, SectionProps, WordDocument } from '../model.ts';
+import { allSections } from '../sections.ts';
 import { resolveParagraph } from '../resolve/index.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { columnsOf, inColumns } from './index-columns.ts';
@@ -164,10 +164,7 @@ export function tabs(document: WordDocument, style: string, width: number, numbe
   return { tabs: [...(numbered ? [{ at: 22 * Math.min(level + (level > 1 ? 1 : 0), 6) }] : []), ...(paged ? [{ at: width, align: 'end', leader: 'dot' } as const] : [])] };
 }
 
-export function columnWidth({ body, section }: WordDocument, number: number): number {
-  const sections = [...body.blocks.flatMap((block) => (isParagraph(block) ? sectionOf(block.props) ?? [] : [])), section], own = sections[number - 1] ?? section;
-  return widthIn(own);
-}
+export const columnWidth = (document: WordDocument, number: number): number => widthIn(allSections(document)[number - 1] ?? document.section);
 function widthIn({ width, marginLeft, marginRight, gutter = 0, columns }: SectionProps): number {
   const room = width - marginLeft - marginRight - gutter;
   return columns && columns.count > 1 ? columns.widths?.[0]?.width ?? (room - columns.gap * (columns.count - 1)) / columns.count : room;

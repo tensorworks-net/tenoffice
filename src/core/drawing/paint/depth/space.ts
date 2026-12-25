@@ -12,7 +12,7 @@ import { viewOf, type Vector, type View } from './camera.ts';
 import { colorIn, lightingOf, veil, type Lit } from './light.ts';
 import { movePath, seenBy } from './perspective.ts';
 import { depthOf, isSolid, type Depth } from './scene.ts';
-import { bevelItems, paintSide, sidesOf, wires } from './solid.ts';
+import { bevelItems, paintSide, sidePath, sidesOf, wires } from './solid.ts';
 
 export interface Space {
   readonly depth: Depth;
@@ -32,6 +32,9 @@ export function spaceOf(scene3d: string | undefined, frame: Frame): Space | unde
 }
 
 // ---- the face ----
+
+// Items on the face with the light on them.
+export const lighten = ({ light, isTurnedAway }: Space, items: readonly Item[]): Item[] => items.map((item) => recolored(item, light([0, 0, isTurnedAway ? -1 : 1])) ?? item);
 
 // The fill of outlines with light on it and with its edges beveled, all in coordinates that `matrix` puts on the page.
 export function litFace({ depth: { bevel }, light, isTurnedAway }: Space, items: readonly Item[], outlines: readonly PathData[], matrix: Matrix): Item[] {
@@ -84,11 +87,11 @@ export function inSpace({ depth, view, isTurnedAway, light }: Space, scene: Scen
   const opaque: Rgba = [own[0], own[1], own[2], 1], back = isTurnedAway ? extrusion : 0;
   if (material === 'legacyWireframe') return outlines.length ? [{ type: 'path', path: wires(outlines, extrusion, view), stroke: { paint: solid(opaque), width: WIRE } }] : scene;
   const sides = extrusion && !view.isStraight ? sidesOf(outlines, extrusion, view) : [], face = view.isStraight ? scene : seenBy(view, scene, fonts, back);
-  const items: Item[] = sides.map(({ path, normal, toward }) => paintSide(path, colorIn(light(normal, toward), opaque)));
+  const items: Item[] = sides.map((side) => paintSide(side, light, opaque));
   const body: Scene = own[3] < 1 && items.length ? [{ type: 'group', items, opacity: own[3] }] : items;
   if (!contour || !outlines.length) return [...body, ...face];
   const paint = solid(depth.contourColor ? resolveColor(depth.contourColor, colors) : own);
-  const around = [...sides.flatMap(({ path }) => path), ...outlines.flatMap((outline) => movePath(outline, (x, y) => view.at(x, y, -back)))];
+  const around = [...sides.flatMap(sidePath), ...outlines.flatMap((outline) => movePath(outline, (x, y) => view.at(x, y, -back)))];
   return [{ type: 'path', path: around, fill: paint, stroke: { paint, width: 2 * contour, join: 'round' } }, ...body, ...face];
 }
 

@@ -158,6 +158,16 @@ test('gradients turn the other way round and begin at the top', () => {
   expect(read({ props: { fillType: 7, fillAngle: 135, fillFocus: 100 } }).fill).toMatchObject({ angle: 315, scaled: true });
 });
 
+test('gradients of negative angles have their colors the other way round', () => {
+  const colors = { fillType: 7, fillColor: 0x0000ff, fillBackColor: 0xff0000 }, red = { rgb: 'FF0000' }, blue = { rgb: '0000FF' };
+  // As PowerPoint converts them itself
+  expect(read({ props: { ...colors, fillAngle: -90, fillFocus: 100 } }).fill).toMatchObject({ angle: 0, stops: [{ at: 0, color: red }, { at: 1, color: blue }] });
+  expect(read({ props: { ...colors, fillAngle: -45, fillFocus: 0 } }).fill).toMatchObject({ angle: 315, stops: [{ at: 0, color: blue }, { at: 1, color: red }] });
+  // As it draws them
+  expect(read({ props: { ...colors, fillAngle: -90, fillFocus: 50 } }).fill).toMatchObject({ stops: [{ at: 0, color: blue }, { at: 0.5, color: red }, { at: 1, color: blue }] });
+  expect(read({ props: { ...colors, fillAngle: 90, fillFocus: 50 } }).fill).toMatchObject({ stops: [{ at: 0, color: red }, { at: 0.5, color: blue }, { at: 1, color: red }] });
+});
+
 test('freeforms whose coordinates have no size are as large as their points', () => {
   const props: ArtProps = {
     geoRight: 0, geoBottom: 0,

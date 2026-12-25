@@ -13,6 +13,7 @@ import { embedded, paragraph, plainText, richText, type RichText } from '../../c
 import type { InlineDrawing, Separator, WordDocument, WordEmbed } from '../model.ts';
 import { layStory, type Flowed } from './flow.ts';
 import type { Extents, PageFacts, Story, TableFormat } from './format.ts';
+import type { Formatter } from './formatter.ts';
 import { sizeOfObject } from './objects.ts';
 import { shapeSize, type Size } from './shapes.ts';
 import type { Source } from './source.ts';
@@ -33,6 +34,17 @@ export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new We
 
 const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
+
+// The same object for all versions of a document that have the same looks and pictures: what has been painted goes by it.
+const environments = new WeakMap<Formatter, Pick<WordDocument, 'theme' | 'media'> & { readonly environment: DrawingEnvironment }>();
+function environmentOf({ document: { theme, media }, options, formatter }: Source): DrawingEnvironment {
+  const known = environments.get(formatter);
+  if (known && known.theme === theme && known.media === media) return known.environment;
+  const environment: DrawingEnvironment = { fonts: options.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
+    ...paintingWith(options, media, { transparentCharts: true }) };
+  environments.set(formatter, { theme, media, environment });
+  return environment;
+}
 
 export class Context {
   readonly document: WordDocument;
@@ -60,9 +72,7 @@ export class Context {
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);
-    const { document: { theme, media }, options, formatter } = source;
-    this.environment = { fonts: this.fonts, theme, colors: formatter.sheet.colors, images: (id) => sizeOf(media[id]),
-      ...paintingWith(options, media, { transparentCharts: true }) };
+    this.environment = environmentOf(source);
   }
 
   // The lines of a paragraph in a column of its own, from an offset where a line begins.

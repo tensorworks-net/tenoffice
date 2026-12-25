@@ -67,4 +67,13 @@ export function needsOf(document: WordDocument, content: unknown): Needs {
   return needs;
 }
 
-export const pick = <T>(from: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(from).filter(([id]) => ids.has(id)));
+const pick = <T>(from: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(from).filter(([id]) => ids.has(id)));
+
+// The document with none but the styles, lists, pictures, comments and headers that its body needs.
+export function onlyNeeded(document: WordDocument): WordDocument {
+  const { styles, lists, listDefinitions, media, comments, headers } = document, needs = needsOf(document, document.body);
+  return {
+    ...document, styles: pick(styles, needs.styles), lists: pick(lists, needs.lists), listDefinitions: pick(listDefinitions, needs.definitions),
+    media: pick(media, needs.media), comments: pick(comments, needs.comments), headers: pick(headers, needs.headers),
+  };
+}

@@ -1,7 +1,6 @@
 // Draws a page that has been laid out. Nothing is decided here about where things are; what is drawn when, from the
 // back to the front, is: the page's color, headers, what floats behind the text, the text, what floats before it.
 import { resolveColor, type ColorContext } from '../../core/color.ts';
-import { paintDrawing } from '../../core/drawing/paint/drawing.ts';
 import { fillItem } from '../../core/drawing/paint/fill.ts';
 import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect,
   type Scene, type Tag } from '../../core/paint/scene.ts';
@@ -9,10 +8,9 @@ import { paintLines } from '../../core/text/layout.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { SectionProps, WordEmbed } from '../model.ts';
 import type { Context } from './context.ts';
-import { drawingEnvironment, paintObject, type DrawingPainter } from './drawings.ts';
+import { paintObject, paintPlaced, type DrawingPainter } from './drawings.ts';
 import type { ParagraphFormat } from './format.ts';
 import { paintBorders, paintShading } from './paint-table.ts';
-import { framed } from './shapes.ts';
 import { drawnStyle, isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnedRect } from './turn.ts';
@@ -31,7 +29,7 @@ const BAR = { away: 18, width: 0.75, color: [209, 52, 56, 1] } as const; // besi
 class Painter implements DrawingPainter {
   readonly context: Context;
   readonly facts: LaidPage['facts'];
-  readonly environment: DrawingPainter['environment'];
+  texts: DrawingPainter['texts'];
   readonly #page: LaidPage;
   readonly #colors: ColorContext;
   readonly #anchors: Record<string, readonly [number, number]> = {};
@@ -41,7 +39,6 @@ class Painter implements DrawingPainter {
     this.facts = page.facts;
     this.#page = page;
     this.#colors = context.source.formatter.sheet.colors;
-    this.environment = drawingEnvironment(context, page.facts, (fragment) => this.story(fragment));
   }
 
   page(): Page {
@@ -80,8 +77,7 @@ class Painter implements DrawingPainter {
   }
 
   #float({ drawing, content, x, y, width, height }: FloatFragment, story: StoryFragment): Scene {
-    if (drawing) return paintDrawing(drawing.drawing, this.environment,
-      framed(drawing.drawing, { x: story.x + x, y: story.y + y, width, height }));
+    if (drawing) return paintPlaced(this, drawing.drawing, { x: story.x + x, y: story.y + y, width, height });
     const items = this.story(content!);
     return items.length ? [{ type: 'group', items, transform: translation(story.x + x, story.y + y) }] : [];
   }
@@ -162,7 +158,7 @@ class Painter implements DrawingPainter {
     const { background, backgroundFill } = this.context.document, { width, height } = this.#page, box = { x: 0, y: 0, width, height };
     const color = background ? { type: 'path', path: rectPath(box), fill: solid(resolveColor(background, this.#colors)) } as const
       : undefined;
-    const item = (backgroundFill && fillItem(rectPath(box), backgroundFill, box, this.environment)) ?? color;
+    const item = (backgroundFill && fillItem(rectPath(box), backgroundFill, box, this.context.environment)) ?? color;
     return item ? [{ type: 'group', items: [item], tag: { role: 'Artifact' } }] : [];
   }
 

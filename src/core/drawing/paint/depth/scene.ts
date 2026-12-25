@@ -13,6 +13,7 @@ export interface Depth {
   readonly light: string;                  // the name of a preset
   readonly lightFrom: string;              // 't', 'tl'…
   readonly lightTurn?: Turn;
+  readonly height: number;                 // of the face over the page
   readonly extrusion: number;              // points, from the face to the back
   readonly extrusionColor?: Color;
   readonly contour: number;
@@ -51,7 +52,7 @@ function read(text: string): Depth | undefined {
   return {
     camera: attribute(camera, 'prst') ?? 'orthographicFront', ...(turn && { turn }), ...(fieldOfView !== undefined && { fieldOfView }),
     light: attribute(light, 'rig') ?? 'threePt', lightFrom: attribute(light, 'dir') ?? 't', ...(lightTurn && { lightTurn }),
-    extrusion: size(solid, 'extrusionH'), ...(extrusionColor && { extrusionColor }), contour: size(solid, 'contourW'), ...(contourColor && { contourColor }),
+    height: length(attribute(solid, 'z')) ?? 0, extrusion: size(solid, 'extrusionH'), ...(extrusionColor && { extrusionColor }), contour: size(solid, 'contourW'), ...(contourColor && { contourColor }),
     material: attribute(solid, 'prstMaterial') ?? 'warmMatte', ...(edge && edge.width > 0 && edge.height > 0 && { bevel: edge }),
   };
 }

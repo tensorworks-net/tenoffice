@@ -1,6 +1,7 @@
 // The binary spreadsheets of the corpus:
 //
-//   ./dev node test/xls.corpus.ts [part of a path] [--format xls|xlsb] [--compare] [--tokens] [--write <dir>] [--converted <dir>] [--shard 1/4]
+//   ./dev node test/xls.corpus.ts [part of a path] [--format xls|xlsb] [--compare] [--tokens] [--write <dir>] [--converted
+//   <dir>] [--shard 1/4]
 //
 // Reads them all and groups what went wrong. --compare holds each against LibreOffice's conversion to xlsx (made by
 // test/xls.convert.ts), read by our own reader of that. --write writes them again as the same format, reads that and
@@ -24,13 +25,19 @@ import { LAB } from '../tools/corpus/source.ts';
 const { values: options, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
   options: {
-    format: { type: 'string', default: 'xls' }, compare: { type: 'boolean' }, write: { type: 'string' }, converted: { type: 'string' }, against: { type: 'string' }, shard: { type: 'string', default: '1/1' }, only: { type: 'string' },
+    format: { type: 'string', default: 'xls' }, compare: { type: 'boolean' }, write: { type: 'string' },
+    converted: { type: 'string' }, against: { type: 'string' }, shard: { type: 'string', default: '1/1' },
+    only: { type: 'string' },
     most: { type: 'string', default: '40' }, examples: { type: 'string', default: '2' },
   },
 });
 const { format: name } = options, [shard = 1, shards = 1] = options.shard.split('/').map(Number);
-const module = await import(`../src/sheets/${name === 'xlt' ? 'xls' : name}/index.ts`) as Record<string, Format<Workbook>>, format = Object.values(module).find((one) => typeof one.read === 'function')!;
-const documents = (await corpus()).filter((one) => one.format === name && [one.path, one.sha256, ...one.copies ?? []].some((path) => path.includes(wanted))).filter((_, i) => i % shards === shard - 1);
+const module = await import(`../src/sheets/${name === 'xlt' ? 'xls' : name}/index.ts`) as Record<string, Format<Workbook>>;
+const format = Object.values(module).find((one) => typeof one.read === 'function')!;
+const documents =
+  (await corpus()).filter((one) =>
+    one.format === name && [one.path, one.sha256, ...one.copies ?? []].some((path) => path.includes(wanted))).filter((_, i) =>
+      i % shards === shard - 1);
 
 const problems = new Map<string, { count: number; files: Set<string>; examples: string[] }>();
 const counts: Record<string, number> = {}, times: [ms: number, path: string][] = [];
@@ -46,34 +53,51 @@ function note(problem: string, path: string, example = ''): void {
 
 function describe(sheet: Sheet): void {
   count(sheet.type ?? 'worksheet');
-  for (const key of ['merges', 'conditions', 'validations', 'tables', 'links', 'comments', 'drawings', 'pivots'] as const) if (sheet[key]?.length) count(key, sheet[key].length);
+  for (const key of ['merges', 'conditions', 'validations', 'tables', 'links', 'comments', 'drawings', 'pivots'] as const) {
+    if (sheet[key]?.length) count(key, sheet[key].length);
+  }
   for (const { drawing } of sheet.drawings ?? []) count(`drawing ${drawing.type}`);
 }
 
 // ---- comparing ----
 
 function compare(ours: Workbook, theirs: Workbook, path: string): void {
-  if (ours.sheets.map(({ name }) => name).join('|') !== theirs.sheets.map(({ name }) => name).join('|')) note('sheets differ', path, `${ours.sheets.map(({ name }) => name).join('|').slice(0, 80)} → ${theirs.sheets.map(({ name }) => name).join('|').slice(0, 80)}`);
+  if (ours.sheets.map(({ name }) => name).join('|') !== theirs.sheets.map(({ name }) => name).join('|')) {
+    note('sheets differ', path,
+      `${ours.sheets.map(({ name }) => name).join('|').slice(0, 80)} → ${theirs.sheets.map(({ name }) => name).join('|').slice(0, 80)}`);
+  }
   for (const sheet of ours.sheets) {
     const other = theirs.sheets.find((one) => one.name.toLowerCase() === sheet.name.toLowerCase());
     if (other) compareSheets(ours, sheet, theirs, other, path);
   }
-  const names = ({ names }: Workbook): string => names.map(({ name }) => name.replace(/_xlnm\.|^Excel_BuiltIn_/i, '').toLowerCase()).filter((name) => !/filterdatabase/.test(name)).sort().join(' ');
+  const names = ({ names }: Workbook): string =>
+    names.map(({ name }) => name.replace(/_xlnm\.|^Excel_BuiltIn_/i, '').toLowerCase()).filter((name) =>
+      !/filterdatabase/.test(name)).sort().join(' ');
   if (names(ours) !== names(theirs)) note('names differ', path, `${names(ours).slice(0, 90)} → ${names(theirs).slice(0, 90)}`);
   for (const { name, formula, sheet } of ours.names) {
-    const same = theirs.names.find((one) => one.name.toLowerCase() === name.toLowerCase() && (one.sheet === undefined) === (sheet === undefined) && placeOf(ours, sheet) === placeOf(theirs, one.sheet));
-    if (same && plain(same.formula) !== plain(formula)) note('formula of a name differs', path, `${name}: ${formula.slice(0, 100)} → ${same.formula.slice(0, 100)}`);
+    const same = theirs.names.find((one) =>
+      one.name.toLowerCase() === name.toLowerCase() && (one.sheet === undefined) === (sheet === undefined)
+        && placeOf(ours, sheet) === placeOf(theirs, one.sheet));
+    if (same && plain(same.formula) !== plain(formula)) {
+      note('formula of a name differs', path, `${name}: ${formula.slice(0, 100)} → ${same.formula.slice(0, 100)}`);
+    }
   }
 }
 const placeOf = ({ sheets }: Workbook, id: string | undefined): number => sheets.findIndex((one) => one.id === id);
 
-const plain = (formula: string | undefined): string | undefined => formula?.split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/).map((part, i) => (i % 2 ? part : part.replace(/\s+/g, '').toUpperCase())).join('')
-  .replace(/\b(TRUE|FALSE)\(\)/g, '$1').replace(/'([\w.]+)'!/g, '$1!').replace(/_XLFN\.|_XLWS\.|_XLUDF\./gi, '').replace(/COM\.MICROSOFT\./g, '');
-const text = (value: CellValue | undefined): unknown => (typeof value === 'object' ? ('blocks' in value ? plainText(value) : value.error) : value);
+const plain = (formula: string | undefined): string | undefined =>
+  formula?.split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/).map((part, i) => (i % 2 ? part : part.replace(/\s+/g, '').toUpperCase()))
+    .join('')
+    .replace(/\b(TRUE|FALSE)\(\)/g, '$1').replace(/'([\w.]+)'!/g, '$1!').replace(/_XLFN\.|_XLWS\.|_XLUDF\./gi, '')
+    .replace(/COM\.MICROSOFT\./g, '');
+const text = (value: CellValue | undefined): unknown =>
+  (typeof value === 'object' ? ('blocks' in value ? plainText(value) : value.error) : value);
 
 function same(a: CellValue | undefined, b: CellValue | undefined): boolean {
   const [left, right] = [text(a), text(b)];
-  return left === right || (typeof left === 'number' && typeof right === 'number' && Math.abs(left - right) <= Math.abs(left) * 1e-12) || (left === '' && right === undefined) || (right === '' && left === undefined)
+  return left === right
+    || (typeof left === 'number' && typeof right === 'number' && Math.abs(left - right) <= Math.abs(left) * 1e-12)
+    || (left === '' && right === undefined) || (right === '' && left === undefined)
     || (typeof left === 'string' && typeof right === 'string' && left.replace(/\r\n?/g, '\n') === right.replace(/\r\n?/g, '\n'));
 }
 
@@ -81,17 +105,25 @@ function same(a: CellValue | undefined, b: CellValue | undefined): boolean {
 function coveredBy(merges: readonly string[] = []): Set<number> {
   const covered = new Set<number>();
   for (const { top, left, bottom, right } of merges.flatMap(parseRanges)) {
-    for (let row = top; row <= Math.min(bottom, top + 1000); row++) for (let column = left; column <= right; column++) covered.add(row * 16384 + column);
+    for (let row = top; row <= Math.min(bottom, top + 1000); row++) {
+      for (let column = left; column <= right; column++) covered.add(row * 16384 + column);
+    }
   }
   return covered;
 }
-const isWithin = (ours: unknown, theirs: unknown): boolean => { const sides = String(theirs).split(','); return String(ours).split(',').every((side, i) => !side || side === sides[i]); };
+const isWithin = (ours: unknown, theirs: unknown): boolean => {
+  const sides = String(theirs).split(',');
+  return String(ours).split(',').every((side, i) => !side || side === sides[i]);
+};
 
 function compareSheets(ours: Workbook, sheet: Sheet, theirs: Workbook, other: Sheet, path: string): void {
   const where = (row: number, column: number): string => `${sheet.name}!${cellName(row, column)}`;
   const covered = coveredBy(sheet.merges);
   let differences = 0;
-  const report = (what: string, place: string, a: unknown, b: unknown): void => { differences++; note(what, path, `${place}: ${show(a)} → ${show(b)}`); };
+  const report = (what: string, place: string, a: unknown, b: unknown): void => {
+    differences++;
+    note(what, path, `${place}: ${show(a)} → ${show(b)}`);
+  };
   for (const [row, column, cell] of sheet.grid.cells()) {
     const their = other.grid.cell(row, column);
     if (differences > 3000) break;
@@ -100,64 +132,114 @@ function compareSheets(ours: Workbook, sheet: Sheet, theirs: Workbook, other: Sh
       if (cell.value !== undefined && cell.value !== '') report('cell missing there', where(row, column), cell, undefined);
       continue;
     }
-    if (!same(cell.value, their.value)) (cell.formula ? !/^#/.test(String(text(their.value))) || !/\[|!/.test(cell.formula) : true) && report(cell.formula ? 'result differs' : 'value differs', where(row, column), text(cell.value), text(their.value));
+    if (!same(cell.value, their.value)) {
+      (cell.formula ? !/^#/.test(String(text(their.value))) || !/\[|!/.test(cell.formula) : true)
+        && report(cell.formula ? 'result differs' : 'value differs', where(row, column), text(cell.value), text(their.value));
+    }
     if (cell.formula !== undefined || their.formula !== undefined) {
       count('formulas');
       if (cell.table) count('data tables');
-      else if (plain(cell.formula) !== plain(their.formula) && !/^TABLE\(/.test(their.formula ?? '')) report(cell.formula === undefined ? `formula missing here${/^(TRUE|FALSE)\(\)$/.test(their.formula!) ? ' (a logical value)' : ''}` : their.formula === undefined ? 'formula missing there' : 'formula differs', where(row, column), cell.formula, their.formula);
+      else if (plain(cell.formula) !== plain(their.formula) && !/^TABLE\(/.test(their.formula ?? '')) {
+        report(cell.formula === undefined
+          ? `formula missing here${/^(TRUE|FALSE)\(\)$/.test(their.formula!) ? ' (a logical value)' : ''}`
+          : their.formula === undefined ? 'formula missing there' : 'formula differs', where(row, column), cell.formula,
+          their.formula);
+      }
     }
     if (covered.has(row * 16384 + column) || cell.format?.align?.horizontal === 'centerContinuous') continue;
-    const mine = look(ours, formatAt(ours, sheet, row, column)), yours = look(theirs, formatAt(theirs, other, row, column)), isForeign = /[^\0-\u024f]/.test(String(text(cell.value) ?? '') + String(mine.font));
+    const mine = look(ours, formatAt(ours, sheet, row, column)), yours = look(theirs, formatAt(theirs, other, row, column));
+    const isForeign = /[^\0-\u024f]/.test(String(text(cell.value) ?? '') + String(mine.font));
     for (const key of Object.keys(mine)) {
-      if (mine[key] === yours[key] || (isForeign && (key === 'font' || key === 'size')) || (cell.format?.quotePrefix && key === 'number') || (key === 'borders' && isWithin(mine[key], yours[key]))) continue;
+      if (mine[key] === yours[key] || (isForeign && (key === 'font' || key === 'size'))
+        || (cell.format?.quotePrefix && key === 'number') || (key === 'borders' && isWithin(mine[key], yours[key]))) continue;
       report(`format: ${key}`, where(row, column), mine[key], yours[key]);
     }
   }
-  for (const [row, column, cell] of other.grid.cells()) if (cell.value !== undefined && cell.value !== '' && !sheet.grid.cell(row, column)) report('cell missing here', where(row, column), undefined, cell);
-  for (const key of ['conditions', 'validations', 'links', 'comments', 'drawings', 'tables', 'pivots'] as const) if ((sheet[key]?.length ?? 0) !== (other[key]?.length ?? 0)) report(`number of ${key}`, sheet.name, sheet[key]?.length ?? 0, other[key]?.length ?? 0);
+  for (const [row, column, cell] of other.grid.cells()) {
+    if (cell.value !== undefined && cell.value !== '' && !sheet.grid.cell(row, column)) {
+      report('cell missing here', where(row, column), undefined, cell);
+    }
+  }
+  for (const key of ['conditions', 'validations', 'links', 'comments', 'drawings', 'tables', 'pivots'] as const) {
+    if ((sheet[key]?.length ?? 0) !== (other[key]?.length ?? 0)) {
+      report(`number of ${key}`, sheet.name, sheet[key]?.length ?? 0, other[key]?.length ?? 0);
+    }
+  }
   const sorted = (ranges: readonly string[] = []): string => [...ranges].sort().join(' ');
   if (sorted(sheet.merges) !== sorted(other.merges)) report('merges', sheet.name, sorted(sheet.merges), sorted(other.merges));
   if (sheet.state !== other.state) report('state', sheet.name, sheet.state, other.state);
   if (sheet.filter?.range !== other.filter?.range) report('filter', sheet.name, sheet.filter?.range, other.filter?.range);
-  if (JSON.stringify(other.view ?? {}).length > 40) for (const key of ['frozenRows', 'frozenColumns', 'gridLines', 'formulas', 'rtl', 'zoom'] as const) if (ours.sheets.indexOf(sheet) === (ours.activeSheet ?? 0) && sheet.view?.[key] !== other.view?.[key]) report(`view: ${key}`, sheet.name, sheet.view?.[key], other.view?.[key]);
+  if (JSON.stringify(other.view ?? {}).length > 40) {
+    for (const key of ['frozenRows', 'frozenColumns', 'gridLines', 'formulas', 'rtl', 'zoom'] as const) {
+      if (ours.sheets.indexOf(sheet) === (ours.activeSheet ?? 0) && sheet.view?.[key] !== other.view?.[key]) {
+        report(`view: ${key}`, sheet.name, sheet.view?.[key], other.view?.[key]);
+      }
+    }
+  }
   for (const [at, count, info] of sheet.grid.columns()) for (let column = at; column < Math.min(at + count, 60); column++) {
     const [mine, yours] = [info, other.grid.column(column)];
-    if (yours?.width !== undefined && Math.abs((mine.width ?? 0) - yours.width) > 0.4 && mine.width !== undefined && !mine.hidden) report('column width', `${sheet.name} ${column}`, mine, yours);
+    if (yours?.width !== undefined && Math.abs((mine.width ?? 0) - yours.width) > 0.4 && mine.width !== undefined
+      && !mine.hidden) {
+      report('column width', `${sheet.name} ${column}`, mine, yours);
+    }
     if ((mine.hidden ?? false) !== (yours?.hidden ?? false)) report('column hidden', `${sheet.name} ${column}`, mine, yours);
   }
   for (const [i, { ranges, rule }] of (sheet.conditions ?? []).entries()) {
     const theirs = (other.conditions ?? [])[i];
-    if (theirs && sheet.conditions!.length === other.conditions!.length && JSON.stringify(rule) !== JSON.stringify(theirs.rule)) report('condition', `${sheet.name} ${ranges}`, rule, theirs.rule);
+    if (theirs && sheet.conditions!.length === other.conditions!.length && JSON.stringify(rule) !== JSON.stringify(theirs.rule)) {
+      report('condition', `${sheet.name} ${ranges}`, rule, theirs.rule);
+    }
   }
   for (const { ranges, ...rule } of sheet.validations ?? []) {
     const theirs = other.validations?.find((one) => one.ranges === ranges);
-    if (theirs && JSON.stringify(rule.formulas) !== JSON.stringify(theirs.formulas)) report('validation', `${sheet.name} ${ranges}`, rule, theirs);
+    if (theirs && JSON.stringify(rule.formulas) !== JSON.stringify(theirs.formulas)) {
+      report('validation', `${sheet.name} ${ranges}`, rule, theirs);
+    }
   }
   for (const comment of sheet.comments ?? []) {
     const theirs = other.comments?.find(({ cell }) => cell === comment.cell);
-    if (!theirs || plainText(theirs.text) !== plainText(comment.text)) report('comment', `${sheet.name} ${comment.cell}`, plainText(comment.text), theirs && plainText(theirs.text));
+    if (!theirs || plainText(theirs.text) !== plainText(comment.text)) {
+      report('comment', `${sheet.name} ${comment.cell}`, plainText(comment.text), theirs && plainText(theirs.text));
+    }
   }
   for (const link of sheet.links ?? []) {
     const theirs = other.links?.find(({ range }) => range === link.range);
-    if (JSON.stringify([theirs?.link.url, theirs?.link.anchor]) !== JSON.stringify([link.link.url, link.link.anchor])) report('link', `${sheet.name} ${link.range}`, link.link, theirs?.link);
+    if (JSON.stringify([theirs?.link.url, theirs?.link.anchor]) !== JSON.stringify([link.link.url, link.link.anchor])) {
+      report('link', `${sheet.name} ${link.range}`, link.link, theirs?.link);
+    }
   }
-  const page = ({ page: { landscape = false, scale, fitWidth, fitHeight, headerFooter, rowBreaks } = {} }: Sheet): Record<string, unknown> => ({ landscape, scale: scale ?? 1, header: band(headerFooter?.oddHeader), footer: band(headerFooter?.oddFooter), rowBreaks });
+  const page = ({
+    page: { landscape = false, scale, fitWidth, fitHeight, headerFooter, rowBreaks } = {},
+  }: Sheet): Record<string, unknown> => ({
+    landscape, scale: scale ?? 1, header: band(headerFooter?.oddHeader), footer: band(headerFooter?.oddFooter), rowBreaks,
+  });
   const [paper, their] = [page(sheet), page(other)];
-  for (const key of Object.keys(paper)) if (JSON.stringify(paper[key]) !== JSON.stringify(their[key])) report(`page: ${key}`, sheet.name, paper[key], their[key]);
+  for (const key of Object.keys(paper)) {
+    if (JSON.stringify(paper[key]) !== JSON.stringify(their[key])) report(`page: ${key}`, sheet.name, paper[key], their[key]);
+  }
   if (sheet.drawings?.length === other.drawings?.length) sheet.drawings?.forEach((drawing, i) => {
     const theirs = other.drawings![i]!, mine = summary(drawing.drawing), yours = summary(theirs.drawing);
     if (mine !== yours) report('drawing', `${sheet.name} ${i}`, mine, yours);
-    if (JSON.stringify(anchor(drawing.anchor)) !== JSON.stringify(anchor(theirs.anchor))) report('anchor', `${sheet.name} ${i}`, anchor(drawing.anchor), anchor(theirs.anchor));
+    if (JSON.stringify(anchor(drawing.anchor)) !== JSON.stringify(anchor(theirs.anchor))) {
+      report('anchor', `${sheet.name} ${i}`, anchor(drawing.anchor), anchor(theirs.anchor));
+    }
   });
 }
-const band = (text: string | undefined): string | undefined => text?.replace(/&[LCR](?=&[LCR]|$)/g, '').replace(/^&C/, '').replace(/&"([^"]*),[^"]*"/g, '&"$1"');
-const anchor = (value: object): unknown => ('from' in value ? { from: (value.from as { cell: string }).cell, to: 'to' in value ? (value.to as { cell: string }).cell : undefined } : value);
-const cpu = (): number => process.cpuUsage().user / 1000;                                       // the server is busy with other things
+const band = (text: string | undefined): string | undefined =>
+  text?.replace(/&[LCR](?=&[LCR]|$)/g, '').replace(/^&C/, '').replace(/&"([^"]*),[^"]*"/g, '&"$1"');
+const anchor = (value: object): unknown =>
+  ('from' in value
+    ? { from: (value.from as { cell: string }).cell, to: 'to' in value ? (value.to as { cell: string }).cell : undefined }
+    : value);
+// the server is busy with other things
+const cpu = (): number => process.cpuUsage().user / 1000;
 const show = (value: unknown): string => (JSON.stringify(value) ?? 'nothing').slice(0, 200);
 
 function summary(drawing: Drawing): string {
   if (drawing.type === 'group') return `group(${drawing.children.map(summary).join(',')})`;
-  if (drawing.type === 'chart') return `chart ${drawing.chart.plots.map(({ type }) => type).join('+')} ${drawing.chart.series.map(({ values }) => plain(values?.formula)).sort().join(' ')}`;
+  if (drawing.type === 'chart') {
+    return `chart ${drawing.chart.plots.map(({ type }) => type).join('+')} ${drawing.chart.series.map(({ values }) => plain(values?.formula)).sort().join(' ')}`;
+  }
   if (drawing.type === 'shape') return `shape ${drawing.text ? plainText(drawing.text) : ''}`;
   return drawing.type;
 }
@@ -166,13 +248,21 @@ const looks = new WeakMap<CellFormat, Record<string, unknown>>();
 function look(workbook: Workbook, format: CellFormat): Record<string, unknown> {
   const known = looks.get(format);
   if (known) return known;
-  const hex = (color: Color | undefined): string | undefined => (color ? toHex(resolveColor(color, { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) })) : undefined);
+  const hex = (color: Color | undefined): string | undefined =>
+    (color ? toHex(resolveColor(color, { theme: workbook.theme.colors, ...(workbook.palette && { palette: workbook.palette }) }))
+      : undefined);
   const { font = {}, align = {}, borders = {}, fill, number } = format;
   const result = {
-    number: (number ?? 'General').toUpperCase().replace(/^\[\$-409\]/, '').replace(/ ?"|_X000D_/g, '').replace(/\\([- /.,])/g, '$1').replace(/;@$/, ''), font: font.font?.latin, size: font.size, bold: font.bold ?? false, italic: font.italic ?? false, underline: font.underline ?? 'none', strike: (font.strike ?? 'none') !== 'none', color: hex(font.color) ?? '000000',
-    fill: !fill || (fill.type === 'pattern' && fill.pattern === 'none') ? undefined : fill.type === 'pattern' ? `${fill.pattern} ${hex(fill.color)}` : fill.type,
-    borders: (['left', 'right', 'top', 'bottom'] as const).map((side) => (borders[side] && borders[side].style !== 'none' ? `${side} ${borders[side].style} ${hex(borders[side].color) ?? '000000'}` : '')).join(','),
-    horizontal: align.horizontal ?? 'general', vertical: align.vertical ?? 'bottom', wrap: align.wrap ?? false, indent: align.indent ?? 0, rotation: align.rotation ?? 0, locked: format.locked ?? true,
+    number: (number ?? 'General').toUpperCase().replace(/^\[\$-409\]/, '').replace(/ ?"|_X000D_/g, '').replace(/\\([- /.,])/g,
+      '$1').replace(/;@$/, ''), font: font.font?.latin, size: font.size, bold: font.bold ?? false, italic: font.italic ?? false,
+      underline: font.underline ?? 'none', strike: (font.strike ?? 'none') !== 'none', color: hex(font.color) ?? '000000',
+    fill: !fill || (fill.type === 'pattern' && fill.pattern === 'none') ? undefined : fill.type === 'pattern'
+      ? `${fill.pattern} ${hex(fill.color)}` : fill.type,
+    borders: (['left', 'right', 'top', 'bottom'] as const).map((side) =>
+      (borders[side] && borders[side].style !== 'none' ? `${side} ${borders[side].style} ${hex(borders[side].color) ?? '000000'}`
+        : '')).join(','),
+    horizontal: align.horizontal ?? 'general', vertical: align.vertical ?? 'bottom', wrap: align.wrap ?? false,
+    indent: align.indent ?? 0, rotation: align.rotation ?? 0, locked: format.locked ?? true,
   };
   looks.set(format, result);
   return result;
@@ -181,22 +271,33 @@ function look(workbook: Workbook, format: CellFormat): Record<string, unknown> {
 // ---- after writing and reading again nothing should have changed ----
 
 function compareAll(ours: Workbook, again: Workbook, path: string): void {
-  const { sheets, media, properties, theme, ...rest } = ours, { sheets: sheetsAgain, media: _, properties: propertiesAgain, theme: themeAgain, ...restAgain } = again;
+  const { sheets, media, properties, theme, ...rest } = ours;
+  const { sheets: sheetsAgain, media: _, properties: propertiesAgain, theme: themeAgain, ...restAgain } = again;
   const found = new Set<string>(), report = (where: string, at: string, a: unknown, b: unknown): void => {
-    const what = `${a === undefined ? 'added' : 'changed'}: ${at.replace(/\b\d+\b/g, '#').replace(/^(styles|externals\.#\.sheets\.#\.cells|tableStyles)\..*?(\.format)?(?=\.[a-z]|$)/, '$1.*$2')}`;
+    const what =
+      `${a === undefined ? 'added' : 'changed'}: ${at.replace(/\b\d+\b/g, '#').replace(/^(styles|externals\.#\.sheets\.#\.cells|tableStyles)\..*?(\.format)?(?=\.[a-z]|$)/, '$1.*$2')}`;
     if (!found.has(what)) note(what, path, `${where} ${at}: ${show(a)} → ${show(b)}`);
     found.add(what);
   };
   const diff = (a: unknown, b: unknown, at: string, where: string): void => {
-    if (Object.is(a, b) || at === 'palette' || /drawing\.(.*\.)?id$/.test(at) || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < (/frame|anchor|box/.test(at) ? 0.05 : /layout/.test(at) ? 1e-3 : 1e-6))) return;
+    if (Object.is(a, b) || at === 'palette' || /drawing\.(.*\.)?id$/.test(at)
+      || (typeof a === 'number' && typeof b === 'number'
+        && Math.abs(a - b) < (/frame|anchor|box/.test(at) ? 0.05 : /layout/.test(at) ? 1e-3 : 1e-6))) return;
     if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return report(where, at, a, b);
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) diff((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], at ? `${at}.${key}` : key, where);
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      diff((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], at ? `${at}.${key}` : key, where);
+    }
   };
   diff(rest, restAgain, '', '');
   diff(properties, propertiesAgain, 'properties', '');
   diff(theme, themeAgain, 'theme', '');
   // The order says as much as the numbers do.
-  const ranked = <S extends Partial<Sheet>>(sheet: S) => ({ ...sheet, ...(sheet.conditions && { conditions: [...sheet.conditions].sort((a, b) => a.priority - b.priority).map((one) => ({ ...one, priority: 0 })) }) });
+  const ranked = <S extends Partial<Sheet>>(sheet: S) => ({
+    ...sheet,
+    ...(sheet.conditions && {
+      conditions: [...sheet.conditions].sort((a, b) => a.priority - b.priority).map((one) => ({ ...one, priority: 0 })),
+    }),
+  });
   sheets.forEach(({ grid, ...sheet }, i) => {
     const { grid: gridAgain, ...other } = sheetsAgain[i] ?? { grid };
     diff(ranked(sheet), ranked(other), 'sheet', sheet.name);
@@ -223,7 +324,11 @@ for (const { path, sha256, password } of documents) {
   const data = new Uint8Array(readFileSync(join(LAB, 'corpus', path)));
   try {
     const start = cpu();
-    const book = await format.read!(data, { ...(password !== undefined && { password }), onWarning: ({ message, where = '' }) => note(`warning: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where) });
+    const book = await format.read!(data, {
+      ...(password !== undefined && { password }),
+      onWarning: ({ message, where = '' }) =>
+        note(`warning: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where),
+    });
     times.push([cpu() - start, path]);
     count('read');
     count('MB', data.length / 1e6);
@@ -231,13 +336,19 @@ for (const { path, sha256, password } of documents) {
     if (options.write) {
       const written = await format.write!(book);
       writeFileSync(join(options.write, `${id}.${name}`), written);
-      compareAll(book, await format.read!(written, { onWarning: ({ message, where = '' }) => note(`written: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where) }), path);
+      compareAll(book,
+        await format.read!(written, {
+          onWarning: ({ message, where = '' }) =>
+            note(`written: ${message.replace(/\b\d+\b/g, "#").replace(/(name|sheet) \S+/i, "$1 …")}`, path, where),
+        }), path);
     }
     if (options.compare) {
       count('compared');
       const against = options.against && join(options.against, `${id}.xlsx`);
       if (!against) compare(book, readXlsx(new Uint8Array(readFileSync(converted))), path);
-      else if (existsSync(against)) compare(readXlsx(new Uint8Array(readFileSync(against))), readXlsx(new Uint8Array(readFileSync(converted))), path);
+      else if (existsSync(against)) {
+        compare(readXlsx(new Uint8Array(readFileSync(against))), readXlsx(new Uint8Array(readFileSync(converted))), path);
+      }
     }
   } catch (error) {
     if (error instanceof DocumentError) note(`refused: ${error.message}`, path);
@@ -246,6 +357,10 @@ for (const { path, sha256, password } of documents) {
 }
 
 console.log(Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, Math.round(value)])));
-for (const [problem, { count, files, examples }] of [...problems].sort((a, b) => Number(a[0].startsWith('added')) - Number(b[0].startsWith('added')) || b[1].files.size - a[1].files.size).slice(0, Number(options.most))) console.log(`${files.size} files, ${count} × ${problem}\n    ${examples.join('\n    ')}`);
+for (const [
+  problem, { count, files, examples },
+] of [...problems].sort((a, b) =>
+  Number(a[0].startsWith('added')) - Number(b[0].startsWith('added')) || b[1].files.size - a[1].files.size).slice(0,
+  Number(options.most))) console.log(`${files.size} files, ${count} × ${problem}\n    ${examples.join('\n    ')}`);
 console.log('slowest');
 for (const [ms, path] of times.sort((a, b) => b[0] - a[0]).slice(0, 6)) console.log(`${ms.toFixed(0).padStart(7)} ms  ${path}`);

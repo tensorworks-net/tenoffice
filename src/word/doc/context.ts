@@ -1,6 +1,5 @@
 // What the numbers in formatting refer to: fonts, authors, styles and lists by their place in the file's tables.
 import type { Color } from '../../core/color.ts';
-import type { CharacterProps } from '../../core/text/properties.ts';
 
 export interface ReadContext {
   readonly fonts: readonly (string | undefined)[];
@@ -17,6 +16,6 @@ export interface WriteContext {
   readonly style: (id: string) => number | undefined;
   readonly list: (id: string) => number | undefined;
   readonly rgb: (color: Color) => string;            // 'RRGGBB', whatever the color is made of
-  readonly defaults?: CharacterProps;
+  readonly hasOtherSpace: boolean;                   // a style has space that is automatic or in lines, which wins over a number
   readonly lost: (what: string) => void;             // the file has no way to say this
 }

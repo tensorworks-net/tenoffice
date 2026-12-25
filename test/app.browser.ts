@@ -3,6 +3,7 @@
 //
 //   ./dev node test/app.browser.ts [docx xlsx pptx: parts of paths in the corpus] [--pictures directory]
 //   ./dev node test/app.browser.ts --sample 30        so many of each application, of all formats: only what goes wrong, and the slowest
+//   … --browser firefox (or webkit)
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -10,12 +11,13 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
-import { openBrowser } from '../tools/browser.ts';
+import { isBrowser, openBrowser } from '../tools/browser.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { sample } from '../tools/compare/sample.ts';
 import { corpus } from '../tools/documents.ts';
 
-const { values: { pictures, sample: size }, positionals } = parseArgs({ allowPositionals: true, options: { pictures: { type: 'string' }, sample: { type: 'string' } } });
+const { values: { pictures, sample: size, browser: name }, positionals } = parseArgs({ allowPositionals: true, options: { pictures: { type: 'string' }, sample: { type: 'string' }, browser: { type: 'string', default: 'chromium' } } });
+if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
 const { outputFiles } = await build({
   entryPoints: { app: join(import.meta.dirname, 'app/page.ts') }, bundle: true, splitting: true, minify: true, write: false, sourcemap: false,
   format: 'esm', platform: 'browser', target: 'es2023', outdir: '/', conditions: ['source'], logLevel: 'error',
@@ -39,7 +41,7 @@ interface Outcome {
 }
 
 const weight = (): number => [...loaded].reduce((sum, name) => sum + gzipSync(scripts.get(name)!).length, 0);
-const browser = await openBrowser();
+const browser = await openBrowser(name);
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1200 } });

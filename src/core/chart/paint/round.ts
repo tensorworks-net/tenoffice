@@ -52,10 +52,10 @@ export const totalOf = (points: readonly PointView[]): number => points.reduce((
 export const explosionOf = ({ series }: SeriesView, { index }: PointView): number => Math.max(series.points?.[index]?.explosion ?? series.explosion ?? 0, 0) / 100;
 
 export function slicesOf(view: SeriesView, points: readonly PointView[], start: number, center: Point, inner: number, outer: number, exploded: boolean): Slice[] {
-  const total = totalOf(points);
+  const total = totalOf(points), { counterclockwise } = view.plot.plot;
   let at = start;
   return points.map((point): Slice => {
-    const share = total ? Math.abs(point.value) / total : 0, from = at, to = at += share * 360;
+    const share = total ? Math.abs(point.value) / total : 0, a = at, b = at += share * 360, [from, to] = counterclockwise ? [2 * start - b, 2 * start - a] : [a, b];
     const out = exploded ? explosionOf(view, point) * outer : 0;
     return { view, point, center: out ? onCircle(center, out, (from + to) / 2) : center, inner, outer, from, to, share };
   }).filter(({ share }) => share > 0);

@@ -2,10 +2,11 @@
 import { OFFICE_THEME } from '../core/drawing/office-theme.ts';
 import type { Theme } from '../core/drawing/theme.ts';
 import type { ParagraphProps } from '../core/text/properties.ts';
-import { isEmpty, isParagraph, type RichText } from '../core/text/text.ts';
+import { isEmpty, type RichText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, bulletLevels, numberLevels, TEMPLATE_STYLES } from './built-in.ts';
 import { textOf, type Blocks } from './content.ts';
-import { sectionOf, type SectionProps, type Settings, type Style, type WordDocument } from './model.ts';
+import type { SectionProps, Settings, Style, WordDocument } from './model.ts';
+import { withFirstSection } from './sections.ts';
 
 // Office's theme since 2023.
 export const WORD_THEME: Theme = {
@@ -80,10 +81,7 @@ function localSettings(language: string): Partial<Settings> {
 function withMargins(document: WordDocument, texts: { readonly headers?: RichText; readonly footers?: RichText }): WordDocument {
   const own = Object.fromEntries(Object.keys(texts).map((kind) => [kind, { default: kind }]));
   if (isEmpty(own)) return document;
-  const { blocks } = document.body, first = blocks.findIndex((block) => isParagraph(block) && sectionOf(block.props)), last = blocks[first];
-  const headers = { ...document.headers, ...texts };
-  if (!isParagraph(last)) return { ...document, headers, section: { ...document.section, ...own } };
-  return { ...document, headers, body: { blocks: blocks.with(first, { ...last, props: { ...last.props, section: { ...sectionOf(last.props), ...own } } }) } };
+  return withFirstSection({ ...document, headers: { ...document.headers, ...texts } }, (section) => ({ ...section, ...own }));
 }
 
 // Adds what the content names and the document does not have: Word's own styles, and the lists that content.ts makes.

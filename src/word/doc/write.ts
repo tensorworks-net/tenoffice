@@ -6,6 +6,7 @@ import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { newRc4 } from '../../core/package/crypto/binary.ts';
 import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
+import type { Spacing } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/run.ts';
@@ -34,6 +35,8 @@ const CLASS = '00020906-0000-0000-C000-000000000046';
 const USUAL_FONT = 'Times New Roman', USUAL_BULLET = { width: 9, height: 9 };
 const NOTHING: RichText = { blocks: [] };
 
+const isOther = (space: Spacing | undefined): boolean => space !== undefined && typeof space !== 'number';
+
 export function write(document: WordDocument, isTemplate = false, { password, onWarning }: WriteOptions = {}): Uint8Array<ArrayBuffer> {
   const { body, section, headers, settings, properties } = document, lock = password ? newRc4(password) : undefined;
   const losses = new Set<string>(), lost = (what: string): void => {
@@ -53,6 +56,7 @@ export function write(document: WordDocument, isTemplate = false, { password, on
   const context: WriteContext = {
     font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: (id) => listNumbers.get(id),
     rgb: (color) => resolveColor(color, colors).slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, '0')).join('').toUpperCase(),
+    hasOtherSpace: [document.defaults, ...Object.values(document.styles)].some(({ paragraph: { spaceBefore, spaceAfter } = {} }) => isOther(spaceBefore) || isOther(spaceAfter)),
     lost,
   };
   // The first ones are where every document has them.

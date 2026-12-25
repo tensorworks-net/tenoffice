@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { applyAll } from '../../core/document/op.ts';
 import { richText } from '../../core/text/text.ts';
 import { Calculation } from '../formula/calculation.ts';
 import type { Cell, Workbook } from '../model.ts';
@@ -115,6 +116,10 @@ describe('beside a table', () => {
     const result = type('5', 'A4');
     expect(result.tables).toEqual([{ ...table, range: 'A1:B4', filter: { range: 'A1:B4' } }]);
     expect(cellsOf(result)['B4']).toBe('=T[@a]*2');
+  });
+  test('but not over merged cells', () => {
+    const merged = applyAll(from, [{ path: ['sheets', 0, 'merges'], set: ['A4:B4', 'C2:C3'] }]);
+    for (const where of ['A4', 'C2']) expect(after(merged, enterText(merged, at(where), '5')).sheets[0]!.tables).toEqual([table]);
   });
   test('a column on the right gets a name, and a formula in it fills it', () => {
     const result = type('=A2+1', 'C2');

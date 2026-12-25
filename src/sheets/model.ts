@@ -58,8 +58,17 @@ export interface Cell {
   readonly dynamic?: boolean;              // it spills as far as it needs, instead of being fixed to `array`
   readonly table?: DataTable;              // a what-if table's cell
   readonly format?: CellFormat;
+  readonly picture?: CellPicture;          // is the value; programs that know no such cells find #VALUE! in `value`
   readonly phonetic?: boolean;
   readonly extra?: string;
+}
+
+// A picture placed in a cell, or what IMAGE() got when it was last calculated.
+export interface CellPicture {
+  readonly media: string;
+  readonly text?: string;                  // that says what is to be seen
+  // Fitted into the cell as a whole if absent; its shape is kept except for 'fill', and a size, in points, may go beyond the cell.
+  readonly size?: 'fill' | 'original' | { readonly width: number; readonly height: number };
 }
 
 export interface DataTable {

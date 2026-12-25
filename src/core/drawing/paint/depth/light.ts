@@ -4,7 +4,7 @@
 // materials and three lights have been taken apart into ambient light, lights far away and a shine (Blinn and Phong's, on
 // the values of sRGB as they are). They give what is in these pictures to within some 4 of 255.
 import type { Rgba } from '../../../color.ts';
-import { axes, dot, type Vector, type View } from './camera.ts';
+import { axes, dot, within, type Vector, type View } from './camera.ts';
 import type { Depth, Turn } from './scene.ts';
 
 export interface Lit {
@@ -19,9 +19,9 @@ interface Rig {
 
 // As they stand with light "from the top". What the others look like is not known: they count as the three points.
 const RIGS: Readonly<Record<string, Rig>> = {
-  threePt: { ambient: 0.05, lights: [[[0.14, 0.58, 0.8], 0.62], [[-0.36, -0.75, 0.55], 0.9], [[-0.24, 0.54, -0.81], 1.21]] },
-  twoPt: { ambient: 0.2, lights: [[[-0.44, 0.59, 0.68], 0.9], [[0.16, -0.96, 0.24], 0.68]] },
-  harsh: { ambient: 0.44, lights: [[[-0.85, -0.35, 0.39], 0.98], [[-0.53, 0.8, -0.29], 0.53]] },
+  threePt: { ambient: 0.05, lights: [[[-0.35, -0.68, 0.64], 1.02], [[0.19, 0.73, 0.66], 0.5], [[-0.19, 0.53, -0.83], 1.19]] },
+  twoPt: { ambient: 0.22, lights: [[[-0.42, 0.55, 0.72], 0.85], [[0.14, -0.97, 0.22], 0.67]] },
+  harsh: { ambient: 0.45, lights: [[[-0.86, -0.33, 0.38], 1.02], [[-0.46, 0.84, -0.29], 0.5]] },
   flat: { ambient: 1, lights: [] },
 };
 
@@ -32,27 +32,26 @@ interface Material {
   readonly power: number;                  // how small the shine is
 }
 
-const WARM: Material = { ambient: 1, diffuse: 1, shine: 0.25, power: 24 }, MATTE: Material = { ambient: 1.15, diffuse: 0.87, shine: 0, power: 1 };
-const PLASTIC: Material = { ambient: 1.08, diffuse: 0.91, shine: 0.53, power: 24 }, METAL: Material = { ambient: 1.19, diffuse: 0.88, shine: 0.65, power: 20 };
+const WARM: Material = { ambient: 1, diffuse: 1, shine: 0.42, power: 26 }, MATTE: Material = { ambient: 1.15, diffuse: 0.9, shine: 0, power: 1 };
+const PLASTIC: Material = { ambient: 1.1, diffuse: 0.97, shine: 0.57, power: 24 }, METAL: Material = { ambient: 1.2, diffuse: 0.92, shine: 0.7, power: 20 };
 const MATERIALS: Readonly<Record<string, Material>> = {
   warmMatte: WARM, matte: MATTE, legacyMatte: MATTE, powder: MATTE, translucentPowder: MATTE,
   plastic: PLASTIC, legacyPlastic: PLASTIC, softEdge: PLASTIC, clear: PLASTIC,
-  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.68, diffuse: 0.63, shine: 0.7, power: 29 }, dkEdge: { ambient: 1.02, diffuse: 0.74, shine: 0.84, power: 57 },
+  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.69, diffuse: 0.68, shine: 0.75, power: 29 }, dkEdge: { ambient: 1.03, diffuse: 0.78, shine: 0.87, power: 54 },
 };
 
 const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b: 180, bl: 225, l: 270, tl: 315 };
 
-// The light on what faces `normal`, as seen from `toward`: directions on the page. Lights stand about the shape and turn
-// with it, but those of the old cameras keep their places about the viewer.
+// The light on what faces `normal`, as seen from `toward`: directions on the page.
 export type Lighting = (normal: Vector, toward: Vector) => Lit;
 
-export function lightingOf({ light, lightFrom, lightTurn, camera, material }: Depth, view: View): Lighting {
-  const { ambient, lights } = RIGS[light] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM, isLegacy = camera.startsWith('legacy');
+export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, view: View): Lighting {
+  const { ambient, lights } = RIGS[light] ?? RIGS['threePt']!, own = MATERIALS[material] ?? WARM;
   if (material === 'flat') return () => ({ share: 1, shine: 0 });
   const from = axes([0, 0, FROM[lightFrom] ?? 0]), turned = axes(lightTurn ?? STRAIGHT);
-  const placed = (vector: Vector): Vector => within(from, within(turned, vector));
+  const placed = (vector: Vector): Vector => within(from, within(turned, view.toLight(vector)));
   return (normal, toward) => {
-    const facing = placed(isLegacy ? view.turned(normal) : view.upright(normal)), seen = placed(isLegacy ? [0, 0, 1] : unit(view.upright(toward)));
+    const facing = placed(normal), seen = placed(unit(toward));
     let share = own.ambient * ambient, shine = 0;
     for (const [direction, strength] of lights) {
       const falls = dot(facing, direction);
@@ -65,7 +64,6 @@ export function lightingOf({ light, lightFrom, lightTurn, camera, material }: De
 }
 
 const STRAIGHT: Turn = [0, 0, 0];
-const within = ([x, y, z]: readonly [Vector, Vector, Vector], vector: Vector): Vector => [dot(x, vector), dot(y, vector), dot(z, vector)];
 export const unit = ([x, y, z]: Vector): Vector => {
   const length = Math.hypot(x, y, z) || 1;
   return [x / length, y / length, z / length];

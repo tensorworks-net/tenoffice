@@ -4,10 +4,12 @@
 //   ./dev long node test/viewer.browser.ts             the scenes, and a few documents of each application
 //   ./dev node test/viewer.browser.ts scenes           only those
 //   ./dev node test/viewer.browser.ts <file or name>…  only these documents
+//   … --browser firefox (or webkit)
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import type { Page as Tab } from 'playwright';
 import { paintScene } from '../src/core/paint/canvas.ts';
-import { openBrowser } from '../tools/browser.ts';
+import { isBrowser, openBrowser, pixelsOf } from '../tools/browser.ts';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
 import { referencePicture } from '../tools/compare/reference.ts';
 import { sample } from '../tools/compare/sample.ts';
@@ -20,7 +22,9 @@ import { sceneImages, SCENES } from './scenes.ts';
 const PATIENCE = 60_000;                   // milliseconds for a document
 const ALIKE = 0.85;                        // text is drawn a little bolder in one than in the other
 
-const viewer = await serve(), browser = await openBrowser();
+const { values: { browser: name }, positionals: chosen } = parseArgs({ allowPositionals: true, options: { browser: { type: 'string', default: 'chromium' } } });
+if (!isBrowser(name)) throw new Error(`There is no browser ${name}`);
+const viewer = await serve(), browser = await openBrowser(name);
 let failures = 0;
 
 async function look(query: string, what: string, check: (tab: Tab) => Promise<string | undefined>): Promise<void> {
@@ -38,24 +42,15 @@ async function look(query: string, what: string, check: (tab: Tab) => Promise<st
   await tab.close();
 }
 
-async function pixelsOf(tab: Tab): Promise<Pixels> {
-  const { width, height, data } = await tab.evaluate(() => {
-    const { width, height } = document.querySelector('canvas')!;
-    const { data } = document.querySelector('canvas')!.getContext('2d')!.getImageData(0, 0, width, height);
-    return { width, height, data: Array.from(new Uint32Array(data.buffer)) };
-  });
-  return { width, height, data: new Uint8ClampedArray(Uint32Array.from(data).buffer) };
-}
-
 const isBlank = ({ data }: Pixels): boolean => data.every((value, i) => value === data[i % 4]);
 
-const chosen = process.argv.slice(2), onlyScenes = chosen[0] === 'scenes';
+const onlyScenes = chosen[0] === 'scenes';
 if (!chosen.length || onlyScenes) {
   const images = await sceneImages({ decode: decodeImage });
   for (const [i, [name, page]] of Object.entries(SCENES).entries()) {
     const asInNode = async (tab: Tab) => {
       const theirs = await pixelsOf(tab);
-      const { context } = canvas(theirs.width, theirs.height, 'transparent');
+      const { context } = canvas(theirs.width, theirs.height);
       context.scale(96 / 72, 96 / 72);
       paintScene(context, page.scene, { ...paintOptions, images, crisp: true });
       const alike = likeness(theirs, context.getImageData(0, 0, theirs.width, theirs.height));

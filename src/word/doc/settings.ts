@@ -25,6 +25,18 @@ const COMPATIBILITY: Bits = [
     + 'doNotAutofitConstrainedTables autofitToFirstFixedWidthCell underlineTabInNumList displayHangulFixedWidth splitPgBreakAndParaMark '
     + 'doNotVertAlignCellWithSp doNotBreakConstrainedForcedTable doNotVertAlignInTxbx useAnsiKerningPairs cachedColBalance'),
 ];
+// What a version of Word switches on in the documents of those before it, to show them as they did: up to which size of the
+// record. So it is in all of its files, and since Word 2007 all documents in this format have the last ones.
+const UPGRADES = ([
+  [544, 'shapeLayoutLikeWW8 footnoteLayoutLikeWW8 doNotUseHTMLParagraphAutoSpacing forgetLastTabAlignment alignTablesRowByRow layoutRawTableWidth '
+    + 'layoutTableRowsApart useWord97LineBreakRules'],
+  [594, 'doNotBreakWrappedTables doNotSnapToGridInCell selectFldWithFirstOrLastChar doNotWrapTextWithPunct doNotUseEastAsianBreakRules'],
+  [616, 'useWord2002TableStyleRules growAutofit'],
+  [674, 'useNormalStyleForList doNotUseIndentAsNumberingTabStop useAltKinsokuLineBreakRules allowSpaceOfSameStyleInTable doNotSuppressIndentation '
+    + 'doNotAutofitConstrainedTables autofitToFirstFixedWidthCell displayHangulFixedWidth splitPgBreakAndParaMark doNotVertAlignCellWithSp '
+    + 'doNotBreakConstrainedForcedTable doNotVertAlignInTxbx useAnsiKerningPairs cachedColBalance'],
+] as const).map(([before, words]): readonly [number, readonly string[]] => [before, words.split(' ')]);
+const ALWAYS = UPGRADES.at(-1)![1];
 // Those that have no place in the model: they are kept as elements of w:settings.
 const OTHERS: Bits = [
   ...names(4, '- - - - - - - - hideSpellingErrors hideGrammaticalErrors - - - - linkStyles - - - - - - - - - - - - - - - - embedTrueTypeFonts'),
@@ -53,7 +65,9 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
 
   const settings: Mutable<Settings> = {
     defaultTabSize: word(10) / 20 || 36,
-    compatibility: Object.fromEntries(isOn(COMPATIBILITY).filter((name) => size >= SIZE_2000 || name !== 'adjustLineHeightInTable').map((name) => [name, true])),
+    compatibility: Object.fromEntries([
+      ...isOn(COMPATIBILITY).filter((name) => size >= SIZE_2000 || name !== 'adjustLineHeightInTable'), ...UPGRADES.flatMap(([before, own]) => (size < before ? own : [])),
+    ].map((name) => [name, true])),
   };
   const on = { evenAndOddHeaders: bit(EVEN_AND_ODD), mirrorMargins: bit(MIRROR), gutterAtTop: bit(GUTTER_AT_TOP), trackChanges: bit(TRACK), bookFold: bit(BOOK_FOLD), showBackground: bit(BACKGROUND) };
   for (const [key, value] of Object.entries(on) as [keyof typeof on, boolean][]) if (value) settings[key] = true;
@@ -108,7 +122,7 @@ export function writeSettings({ settings, dates }: { readonly settings: Settings
   const word = (at: number, value: number): void => view.setUint16(at, value, true);
   const set = (at: number, isOn: boolean | undefined): void => { if (isOn) data[at >> 3]! |= 1 << (at & 7); };
   const setAll = (list: Bits, isOn: (name: string) => boolean): void => { for (const [at, name, isOpposite] of list) set(at, isOn(name) !== (isOpposite ?? false)); };
-  setAll(COMPATIBILITY, (name) => settings.compatibility[name] === true);
+  setAll(COMPATIBILITY, (name) => settings.compatibility[name] === true || ALWAYS.includes(name));
   setAll(OTHERS, (name) => settings.extra?.includes(`<w:${name}/>`) ?? false);
   view.setUint32(84, word16(view, 8) | (word16(view, 86) << 16), true);
   view.setUint32(508, view.getUint32(84, true), true);

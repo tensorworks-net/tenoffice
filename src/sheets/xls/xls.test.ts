@@ -336,5 +336,7 @@ test('what does not fit is told', async () => {
 
 test('names of sheets that are too long become short, and stay different', () => {
   const long = 'A name of more characters than fit';
-  expect(shortNames(['One', long, `${long} too`])).toEqual(['One', 'A name of more characters than ', 'A name of more characters tha~2']);
+  expect(shortNames(['One', long, `${long} too`])).toEqual([
+    'One', 'A name of more characters than ', 'A name of more characters tha~2',
+  ]);
 });

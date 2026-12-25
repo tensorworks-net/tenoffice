@@ -135,5 +135,5 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 `test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were inserted;
 opening a million cells costs nothing; a row inserted there 16 ms.
 
-- [~] A row inserted above 100,000 formulas that all have to be written anew takes about 400 to 600 ms, not the 200 ms that were wanted.
+- [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were wanted.
   Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better

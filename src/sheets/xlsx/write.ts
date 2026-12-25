@@ -102,7 +102,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
   let dynamic: ReturnType<typeof withDynamic> | undefined;
   // Errors that came later than the format have an entry in the metadata: one that the file had, or a new one in a file without any
   const newErrors: ErrorCode[] = [], partOfKind = (kind: string): XmlElement | undefined => { const name = Object.entries(kept).find(([, { type: one }]) => one.endsWith(kind))?.[0]; return name === undefined ? undefined : file.xml(name); };
-  const knownErrors = metadataPart === undefined ? undefined : readErrors(file.xml(metadataPart), partOfKind('rdrichvalue+xml'), partOfKind('rdrichvaluestructure+xml'));
+  const knownErrors = metadataPart === undefined ? undefined : readErrors({ metadata: file.xml(metadataPart), values: partOfKind('rdrichvalue+xml'), structures: partOfKind('rdrichvaluestructure+xml') });
   const valueIndex = (error: ErrorCode | undefined, mark: number | undefined): number | undefined => {
     const marked = mark === undefined ? undefined : knownErrors?.get(mark);
     if (knownErrors && mark !== undefined && (marked === undefined || marked === error)) return mark; // of something else than an error, or as it was

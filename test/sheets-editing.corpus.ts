@@ -79,7 +79,7 @@ for (const { path, format, sha256, password } of documents) {
     continue;
   }
   const size = book.sheets.reduce((sum, { grid }) => sum + [...grid.cells()].length, 0);
-  if (!book.sheets.length || size > Number(values.cells)) {
+  if (size > Number(values.cells) || !book.sheets.some(({ type }) => type !== 'chartsheet')) {
     counts.leftOut++;
     continue;
   }

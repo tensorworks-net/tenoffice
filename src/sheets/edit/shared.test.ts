@@ -328,11 +328,12 @@ test('references that make no sense are #REF!', () => {
 
 test('a condition that does not say where it is looks the same to all', () => {
   const rule = { type: 'formula', formulas: ['B5'] } as const;
-  const [ann, bob] = people(workbook([sheet('S', {}, { conditions: [{ ranges: 'B4', priority: 1, rule }, { priority: 2, rule } as never] })]));
+  const conditions = [{ ranges: 'B4', priority: 1, rule }, { priority: 2, rule } as never];
+  const [ann, bob] = people(workbook([sheet('S', {}, { conditions })]));
   ann!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
   ann!.commit([{ path: ['sheets', 0, 'conditions', 1, 'priority'], set: 3 }]);
-  const { conditions } = sync(ann!, bob!).sheets[0]!;
-  expect(conditions!.map((one) => ('formulas' in one.rule ? one.rule.formulas : []))).toEqual([['B6'], ['#REF!']]);
+  const after = sync(ann!, bob!).sheets[0]!.conditions!;
+  expect(after.map((one) => ('formulas' in one.rule ? one.rule.formulas : []))).toEqual([['B6'], ['#REF!']]);
 });
 
 test('names that mean something in JavaScript mean nothing here', () => {

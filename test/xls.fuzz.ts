@@ -19,7 +19,8 @@ import { dice, pick, type Dice } from './dice.ts';
 const { values: options, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
   options: {
-    formats: { type: 'string', default: 'xls,xlsb' }, seed: { type: 'string', default: '1' }, seconds: { type: 'string', default: '60' },
+    formats: { type: 'string', default: 'xls,xlsb' }, seed: { type: 'string', default: '1' },
+    seconds: { type: 'string', default: '60' },
     only: { type: 'string' },
   },
 });
@@ -67,18 +68,22 @@ const shortHeadOf = ({ type, data }: Piece): Uint8Array => {
 
 // Of the types in use each is as likely as any other, or it would always be cells that are hit.
 function anyOf(pieces: readonly Piece[], roll: Dice): number {
-  const type = pick(roll, [...new Set(pieces.map((piece) => piece.type))]), places = pieces.flatMap((piece, i) => (piece.type === type ? [i] : []));
+  const type = pick(roll, [...new Set(pieces.map((piece) => piece.type))]);
+  const places = pieces.flatMap((piece, i) => (piece.type === type ? [i] : []));
   return pick(roll, places);
 }
-const changed = (pieces: readonly Piece[], at: number, ...by: Piece[]): readonly Piece[] => [...pieces.slice(0, at), ...by, ...pieces.slice(at + 1)];
+const changed = (pieces: readonly Piece[], at: number, ...by: Piece[]): readonly Piece[] =>
+  [...pieces.slice(0, at), ...by, ...pieces.slice(at + 1)];
 const DAMAGE: readonly ((pieces: readonly Piece[], at: number, roll: Dice) => readonly Piece[])[] = [
   ...Array.from({ length: 4 }, () => (pieces: readonly Piece[], at: number, roll: Dice) => {
     const { type } = pieces[at]!, data = pieces[at]!.data.slice();
     for (let n = 1 + roll(3); n > 0 && data.length; n--) data[roll(data.length)] = roll(2) ? pick(roll, SPECIAL) : roll(256);
     return changed(pieces, at, { type, data });
   }),
-  (pieces, at, roll) => changed(pieces, at, { ...pieces[at]!, data: pieces[at]!.data.subarray(0, roll(pieces[at]!.data.length + 1)) }),
-  (pieces, at, roll) => changed(pieces, at, { ...pieces[at]!, data: concat([pieces[at]!.data, new Uint8Array(roll(40)).fill(pick(roll, SPECIAL))]) }),
+  (pieces, at, roll) =>
+    changed(pieces, at, { ...pieces[at]!, data: pieces[at]!.data.subarray(0, roll(pieces[at]!.data.length + 1)) }),
+  (pieces, at, roll) =>
+    changed(pieces, at, { ...pieces[at]!, data: concat([pieces[at]!.data, new Uint8Array(roll(40)).fill(pick(roll, SPECIAL))]) }),
   (pieces, at) => changed(pieces, at),
   (pieces, at, roll) => changed(pieces, at, ...Array.from({ length: 2 + roll(3) }, () => pieces[at]!)),
   (pieces, at, roll) => { const other = pieces[anyOf(pieces, roll)]!; return changed(pieces, at, other, pieces[at]!); },
@@ -94,19 +99,25 @@ const damaged = (data: Uint8Array, roll: Dice, split: typeof piecesOf, head: typ
 // Gives the file with something else wrong each time.
 function damager(data: Uint8Array, format: string): ((roll: Dice) => Uint8Array) | undefined {
   if (format === 'xls') {
-    const root = readCfb(data), name = ['Workbook', 'Book'].find((one) => readStream(root, one)), stream = name && readStream(root, name);
-    return stream ? (roll) => writeCfb({ entries: [...root.entries].map(([one, entry]) => [one, one === name ? damaged(stream, roll, piecesOf, headOf) : entry]) }) : undefined;
+    const root = readCfb(data), name = ['Workbook', 'Book'].find((one) => readStream(root, one));
+    const stream = name && readStream(root, name);
+    return stream
+      ? (roll) => writeCfb({
+        entries: [...root.entries].map(([one, entry]) => [one, one === name ? damaged(stream, roll, piecesOf, headOf) : entry]),
+      }) : undefined;
   }
   const files = [...readZip(data).values()].map((entry) => ({ name: entry.name, data: entry.read() }));
   const parts = files.flatMap(({ name }, i) => (/\.bin$/i.test(name) && !/vba|printer|embed|activeX/i.test(name) ? [i] : []));
   return parts.length ? (roll) => {
     const at = pick(roll, parts);
-    return writeZip(files.map((file, i) => (i === at ? { ...file, data: damaged(file.data, roll, shortPiecesOf, shortHeadOf) } : file)));
+    return writeZip(files.map((file, i) =>
+      (i === at ? { ...file, data: damaged(file.data, roll, shortPiecesOf, shortHeadOf) } : file)));
   } : undefined;
 }
 
 const formats = options.formats.split(','), all = (await corpus()).filter(({ format, path, password, flags }) =>
-  formats.includes(format) && path.includes(wanted) && password === undefined && !flags?.length && statSync(join(LAB, 'corpus', path)).size < LARGEST);
+  formats.includes(format) && path.includes(wanted) && password === undefined && !flags?.length
+    && statSync(join(LAB, 'corpus', path)).size < LARGEST);
 const counts = { tried: 0, refused: 0, warned: 0, slow: 0, failed: 0 }, failures = new Map<string, string>();
 const [onlyFile, onlyRound] = options.only?.split(':').map(Number) ?? [];
 const end = performance.now() + Number(options.seconds) * 1000;
@@ -121,7 +132,8 @@ for (let i = onlyFile ?? 0; performance.now() < end; i++) {
     writeFileSync(join(LAB, 'tmp/xls/fuzz.txt'), place);
     const fail = (error: unknown, doing: string): void => {
       counts.failed++;
-      const where = error instanceof Error ? (error.stack ?? '').split('\n').slice(0, 5).join(' ').replace(/file:\/\/\S*\/src\//g, '') : String(error);
+      const where = error instanceof Error
+        ? (error.stack ?? '').split('\n').slice(0, 5).join(' ').replace(/file:\/\/\S*\/src\//g, '') : String(error);
       if (!failures.has(where)) failures.set(where, `${doing}, ${place}`);
     };
     let book: Awaited<ReturnType<typeof read>> | undefined, warned = false;
@@ -134,9 +146,14 @@ for (let i = onlyFile ?? 0; performance.now() < end; i++) {
       else fail(error, 'reading');
     }
     const middle = performance.now();
-    try { if (book) await read(await write(book, format as WorkbookFormat)); } catch (error) { fail(error, 'writing and reading again'); }
+    try {
+      if (book) await read(await write(book, format as WorkbookFormat));
+    } catch (error) { fail(error, 'writing and reading again'); }
     const took = performance.now() - start;
-    if (took > SLOW) { counts.slow++; failures.set(`slow: ${Math.round(took)} ms, reading ${Math.round(middle - start)}`, place); }
+    if (took > SLOW) {
+      counts.slow++;
+      failures.set(`slow: ${Math.round(took)} ms, reading ${Math.round(middle - start)}`, place);
+    }
     if (onlyRound !== undefined) break;
   }
   if (onlyFile !== undefined) break;

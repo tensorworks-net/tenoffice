@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { elements, type XmlElement } from '../package/xml.ts';
+import { child, elements, type XmlElement } from '../package/xml.ts';
 import { parseHtml } from './parse.ts';
 import { Styles, type Styled } from './style.ts';
 import { cssColor, cssFonts, cssLength, unquote } from './values.ts';
@@ -77,4 +77,12 @@ test('values', () => {
     { rgb: 'AABBCC' }, { rgb: 'AABBCC' }, { rgb: '010203' }, { rgb: 'FF0000', changes: [['alpha', 0.5]] }, { rgb: '00FF00' }, { rgb: '000080' }, { auto: true }, undefined, undefined]);
   expect(cssFonts('"Segoe UI", Arial, sans-serif')).toEqual(['Segoe UI', 'Arial', 'Arial']);
   expect(unquote('"\\#\\,\\#\\#0\\.00\\F0B7"')).toBe('#,##0.00\uf0b7');
+});
+
+test('selectors that look at the elements before do not look at all of them every time', () => {
+  const many = 20_000, start = process.cpuUsage().user;
+  const root = parseHtml(`<style>h1 ~ p { color: red } p + p { font-style: italic }</style>${'<p>one</p>'.repeat(many)}`), styles = new Styles(root);
+  const body = styles.of(child(root, 'body')!);
+  for (const element of elements(body.element)) styles.of(element, body);
+  expect(process.cpuUsage().user - start).toBeLessThan(2_000_000);
 });

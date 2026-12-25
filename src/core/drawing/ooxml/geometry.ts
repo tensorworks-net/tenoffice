@@ -119,6 +119,19 @@ function readHandle(element: XmlElement): AdjustHandle {
     : { ...at, type: 'xy', horizontal: range('X'), vertical: range('Y') });
 }
 
+// Coordinates are whole numbers in a file. Those of a path with a size of its own may be small, and are made larger first.
+function wholePath(path: GeometryPath): GeometryPath {
+  const { width, height, commands } = path, numbers = commands.flatMap((command) => command.slice(1)) as Coordinate[];
+  if (numbers.every((one) => typeof one !== 'number' || Number.isInteger(one)) && Number.isInteger(width ?? 0) && Number.isInteger(height ?? 0)) return path;
+  const larger = width && height && numbers.every((one) => typeof one === 'number') ? Math.max(1, Math.ceil(100_000 / Math.min(width, height))) : 1;
+  const whole = <T>(value: T): T | number => (typeof value === 'number' ? Math.round(value * larger) : value);
+  return {
+    ...path, ...(width !== undefined && { width: whole(width) }), ...(height !== undefined && { height: whole(height) }),
+    commands: commands.map((command) => (command[0] === 'arcTo' ? ['arcTo', whole(command[1]), whole(command[2]), roundAngle(command[3]), roundAngle(command[4])] : command.map(whole)) as unknown as typeof command),
+  };
+}
+const roundAngle = (angle: Coordinate): Coordinate => (typeof angle === 'number' ? Math.round(angle) : angle);
+
 function writeCustom(geometry: CustomGeometry): XmlElement {
   const point = (name: string, x: Coordinate, y: Coordinate): XmlElement => xml(name, { x, y });
   const range = (which: string, value: AdjustRange | undefined) =>
@@ -132,7 +145,7 @@ function writeCustom(geometry: CustomGeometry): XmlElement {
       : xml('a:ahPolar', { ...range('R', handle.radius), ...range('Ang', handle.angle) }, point('a:pos', handle.x, handle.y))))),
     xml('a:cxnLst', null, geometry.sites?.map((site) => xml('a:cxn', { ang: site.angle }, point('a:pos', site.x, site.y)))),
     textRect && xml('a:rect', { l: textRect.left, t: textRect.top, r: textRect.right, b: textRect.bottom }),
-    xml('a:pathLst', null, geometry.paths.map((path) => xml('a:path', { w: path.width, h: path.height, fill: path.fill, stroke: path.stroke },
+    xml('a:pathLst', null, geometry.paths.map(wholePath).map((path) => xml('a:path', { w: path.width, h: path.height, fill: path.fill, stroke: path.stroke },
       path.commands.map((command) => {
         if (command[0] === 'close') return xml('a:close');
         if (command[0] === 'arcTo') return xml('a:arcTo', { wR: command[1], hR: command[2], stAng: command[3], swAng: command[4] });

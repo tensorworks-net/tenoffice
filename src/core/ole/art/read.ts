@@ -164,7 +164,7 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   const turned = upsideDown ? !frame?.flipV : frame?.flipV;
   const { flipV: _, ...unturned } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
   // Mirrored from top to bottom, text used to stay as it was; in DrawingML it is turned over.
-  const written = props.lTxid !== undefined || props.gtextUNICODE !== undefined || shape.host.some(({ type }) => type === CLIENT_TEXT);
+  const lettered = isWordArt(shape.type, props), written = !lettered && (props.lTxid !== undefined || shape.host.some(({ type }) => type === CLIENT_TEXT));
   const body = { ...readBody(inherits ? shape.props : props), ...(turned && written && { rotation: 180 }) };
   const result: Shape = {
     type: 'shape', ...common, ...(frame && { frame: { ...unturned, ...(turned && { flipV: true }) } }), ...looks,
@@ -172,7 +172,7 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
     ...(shape.type === TEXT_BOX && { textBox: true }),
     ...(Object.keys(body).length && { body }),
   };
-  return isWordArt(shape.type, props) ? toWordArt(result, shape.type, props, frame) : result;
+  return lettered ? toWordArt(result, shape.type, props, frame) : result;
 }
 
 const LOCKS = {

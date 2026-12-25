@@ -115,8 +115,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
 
   // Mail merge and questions
   MERGEFIELD: ({ arguments: [name = ''], switches }, here) => {
-    const row = rowOf(here), value = row && (valueOf(row, name) ?? '');
-    return value instanceof Date || switches.has('@') ? moment(typeof value === 'string' ? dateIn(value, here.locale) ?? value : value, 'day', switches, here.locale) : value;
+    const row = rowOf(here), value = row && (valueOf(row, name) ?? ''), date = typeof value === 'string' && switches.has('@') ? dateIn(value, here.locale) : value;
+    return date instanceof Date ? moment(date, 'day', switches, here.locale) : value;
   },
   MERGEREC: (_, { facts: { merge }, memory }) => merge && (merge.at ?? 0) + memory.passed + 1,
   MERGESEQ: (_, { facts: { merge } }) => merge && (merge.letter ?? 1),

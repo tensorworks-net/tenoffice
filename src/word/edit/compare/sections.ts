@@ -3,8 +3,9 @@
 import { newId } from '../../../core/document/patch.ts';
 import { equal } from '../../../core/equal.ts';
 import { omit } from '../../../core/text/edit/index.ts';
-import { isEmpty, isParagraph, richText, type RichText } from '../../../core/text/text.ts';
-import { sectionOf, type PageVariants, type SectionProps, type WordDocument } from '../../model.ts';
+import { isEmpty, richText, type RichText } from '../../../core/text/text.ts';
+import type { PageVariants, SectionProps, WordDocument } from '../../model.ts';
+import { allSections } from '../../sections.ts';
 
 interface Headers { readonly headers: PageVariants; readonly footers: PageVariants }
 const NONE: Headers = { headers: {}, footers: {} }, VARIANTS = ['default', 'first', 'even'] as const;
@@ -13,8 +14,7 @@ const after = (last: Headers, { headers, footers }: Partial<Headers>): Headers =
 // What each section shows.
 export function headersOf(document: WordDocument): { readonly section: SectionProps; readonly shows: Headers }[] {
   let last = NONE;
-  const sections = [...document.body.blocks.flatMap((block) => (isParagraph(block) ? (sectionOf(block.props) ?? []) : [])), document.section];
-  return sections.map((section) => ({ section, shows: (last = after(last, section)) }));
+  return allSections(document).map((section) => ({ section, shows: (last = after(last, section)) }));
 }
 
 export class Sections {

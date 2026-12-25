@@ -12,11 +12,15 @@ export function toAnchor(frame: Frame, turned: ArtProps): Frame {
   return { ...frame, x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width };
 }
 
+const isWordArt = ({ body }: Shape): boolean => body?.warp !== undefined && body.warp.preset !== 'textNoShape';
+
 // Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings. As this is the same
-// as to mirror it sideways and turn it by half, there is always a way in which the text comes out as it should.
+// as to mirror it sideways and turn it by half, there is always a way in which the text comes out as it should. Letters of
+// WordArt were shapes and mirrored like these, which they no longer are.
 export function withText(drawing: Drawing, frame: Frame): Frame {
   if (drawing.type !== 'shape' || !drawing.text) return frame;
   const { rotation = 0, flipH = false, flipV = false } = frame, isUpright = drawing.body?.rotation === 180;
+  if (isWordArt(drawing)) return flipH === flipV && !isUpright ? frame : { ...frame, rotation: (rotation + (flipV !== isUpright ? 180 : 0)) % 360, flipH: false, flipV: false };
   return flipV === isUpright ? frame : { ...frame, rotation: (rotation + 180) % 360, flipH: !flipH, flipV: !flipV };
 }
 
