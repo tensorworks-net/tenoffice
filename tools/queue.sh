@@ -49,7 +49,7 @@ while :; do
   if [ -z "$waiting" ]; then
     waiting=$SECONDS; before=0
     for other in "$tickets"/*; do [ "$other" = "$ticket" ] && break; before=$((before + 1)); done
-    echo "all places for long jobs are taken here, and $before jobs are waiting before this one. The other server may have room (TENOFFICE_HOST=server1 or server2, ./dev queue)" >&2
+    echo "all places for long jobs are taken here, and $before jobs are waiting before this one. The other server may have room (TENOFFICE_HOST=server1 or server2, ./dev queue), and what needs no documents of the corpus need not wait: ./dev light <command>" >&2
   fi
   sleep 1
 done
