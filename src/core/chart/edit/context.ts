@@ -52,6 +52,11 @@ export function setHidden(draft: Draft<unknown>, at: Path, which: readonly numbe
 export const chosen = ({ series }: Chart, element: ChartPart | undefined): number[] =>
   (element && 'series' in element ? (series[element.series] ? [element.series] : []) : [...series.keys()]);
 
-export const nextIndex = (series: readonly Series[]): number => series.reduce((most, { index }) => Math.max(most, index), -1) + 1;
+// Numbers for new series: those after the others, unless somebody gave one a number far from all of them.
+export function newIndices(series: readonly Series[], count = 1): number[] {
+  const taken = new Set(series.map(({ index }) => index)), next = series.reduce((most, { index }) => Math.max(most, index), -1) + 1, free: number[] = [];
+  for (let index = next + count > 1000 ? 0 : next; free.length < count; index++) if (!taken.has(index)) free.push(index);
+  return free;
+}
 
 export { renumbered } from '../filter.ts';

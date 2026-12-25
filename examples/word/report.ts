@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import {
   bibliography, bullets, caption, citation, contents, createDocument, field, footnote, heading, LETTER, numbers, PAGE_BREAK, paragraph, picture, pictureFrom, pictureSize, run, table, updateFields, write,
   type UpdateOptions,
-} from '../../src/word/index.ts';
+} from '@tensorworks-net/tenoffice/word';
 
 const chart = pictureFrom(await readFile(new URL('sales.png', import.meta.url)));
 

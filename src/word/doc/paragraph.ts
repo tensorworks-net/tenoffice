@@ -303,7 +303,8 @@ function apply(prls: readonly Prl[], context: ReadContext, below: Below, style: 
 
 function paragraphProps(raw: RawParagraph, context: ReadContext, below: Below): ParagraphProps {
   const { listId, listLevel } = raw, whole = { ...below.raw, ...raw }, props = without(raw, RAW_ONLY);
-  // Automatic space wins over lines, and these over points, also those of the style over what the paragraph says.
+  // Automatic space wins over lines, and these over points, also those of the style over what the paragraph says. Not so in
+  // .docx (docx/spacing.ts): here points under such a style come with the switch turned off, in all files of the corpus but one.
   const space = (side: 'Before' | 'After'): Spacing | undefined => {
     const points = `space${side}` as const, lines = `lines${side}` as const, automatic = `auto${side}` as const;
     if (raw[points] === undefined && raw[lines] === undefined && raw[automatic] === undefined) return undefined;

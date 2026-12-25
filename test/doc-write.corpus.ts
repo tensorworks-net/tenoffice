@@ -6,9 +6,8 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
 import { doc } from '../src/word/doc/index.ts';
-import { docx } from '../src/word/docx/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
-import { corpus } from '../tools/documents.ts';
+import { corpus, openDocument } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { outline } from './word-outline.ts';
 
@@ -32,7 +31,8 @@ const difference = (a: string, b: string): string => {
   const from = [...(left[at] ?? '')].findIndex((character, i) => character !== (right[at] ?? '')[i]), begin = Math.max(0, from - 40);
   return `${(left[at] ?? '').slice(begin, begin + 130)}\n      → ${(right[at] ?? '').slice(begin, begin + 130)}`;
 };
-const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":');
+// The color map belongs to the theme, which is not written: Word does not read it from these files.
+const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":').replace(/"colorMap":\{[^}]*\},?/g, '');
 // Every file has the default styles and a list of Word's own, whether the document says something about them or not.
 const withoutNew = (after: string, before: string): string => {
   const had = new Set(before.split('\n').flatMap((line) => /^-- style \S+/.exec(line)?.[0] ?? []));
@@ -42,7 +42,7 @@ const withoutNew = (after: string, before: string): string => {
 for (const { path, sha256, password } of documents) {
   counts.files++;
   try {
-    const first: WordDocument = await (wantedFormat === 'docx' ? docx : doc).read!(readFileSync(join(LAB, 'corpus', path)), password === undefined ? {} : { password });
+    const first = (await openDocument(readFileSync(join(LAB, 'corpus', path)), path, password)).document as WordDocument;
     const written = await doc.write!(first);
     if (out) writeFileSync(join(out, `${sha256.slice(0, 12)}.doc`), written);
     const second = await doc.read!(written, { onWarning: ({ message }) => note(`written: ${message.replace(/\d+/g, '#')}`, path) });

@@ -15,20 +15,23 @@ export function toAnchor(frame: Frame, turned: ArtProps): Frame {
 
 const isWordArt = ({ body }: Shape): boolean => body?.warp !== undefined && body.warp.preset !== 'textNoShape';
 
-// Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings. As this is the same
-// as to mirror it sideways and turn it by half, there is always a way in which the text comes out as it should. Letters of
-// WordArt were shapes and mirrored like these, which they no longer are.
-export function withText(drawing: Drawing, frame: Frame): Frame {
-  if (drawing.type !== 'shape' || !drawing.text) return frame;
-  const { rotation = 0, flipH = false, flipV = false } = frame, isUpright = drawing.body?.rotation === 180;
-  if (isWordArt(drawing)) return flipH === flipV && !isUpright ? frame : { ...frame, rotation: (rotation + (flipV !== isUpright ? 180 : 0)) % 360, flipH: false, flipV: false };
-  return flipV === isUpright ? frame : { ...frame, rotation: (rotation + 180) % 360, flipH: !flipH, flipV: !flipV };
+// Mirrored from top to bottom, a shape takes its text with it in DrawingML, but not in the old drawings, other than those of
+// PowerPoint, which can turn text over by itself as well; for these `over` says whether the old shape is the new one upside
+// down. As it is the same to mirror a shape sideways and turn it by half, there is always a way in which the text comes out
+// as it should. Letters of WordArt were shapes and mirrored like these, which they no longer are.
+export function withText(drawing: Drawing, frame: Frame, over?: boolean): { readonly frame: Frame; readonly props?: ArtProps } {
+  if (drawing.type !== 'shape' || !drawing.text) return { frame };
+  const { rotation = 0, flipH = false, flipV = false } = frame, { rotation: turned, direction = 'horizontal' } = drawing.body ?? {}, isUpright = turned === 180;
+  if (isWordArt(drawing)) return { frame: flipH === flipV && !isUpright ? frame : { ...frame, rotation: (rotation + (flipV !== isUpright ? 180 : 0)) % 360, flipH: false, flipV: false } };
+  if ((over ?? flipV) === isUpright) return { frame };
+  if (over !== undefined && direction === 'horizontal') return { frame, props: { cdirFont: 2 } };
+  return { frame: { ...frame, rotation: (rotation + 180) % 360, flipH: !flipH, flipV: !flipV } };
 }
 
 // The box that is written for a drawing.
 export function boxOf(drawing: Drawing): Frame | undefined {
   if (!drawing.frame) return undefined;
-  const frame = withText(drawing, drawing.frame);
+  const { frame } = withText(drawing, drawing.frame); // on its side or not, whichever way its text is
   return toAnchor(frame, turn(frame, frame.flipV));
 }
 

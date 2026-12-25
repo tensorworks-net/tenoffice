@@ -3,7 +3,8 @@
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { Warning } from '../../core/document/document.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
-import { child, parseXml, type XmlElement } from '../../core/package/xml.ts';
+import { readKept as elementsKept } from '../../core/package/kept.ts';
+import { child, type XmlElement } from '../../core/package/xml.ts';
 import type { Build, TimeCondition, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
 import { SCHEME, T } from './names.ts';
 import {
@@ -69,7 +70,7 @@ function writeNode(node: TimeNode, context: Context, type: number = TM.Tree): Ui
 interface Kept { readonly time: Readonly<Record<string, string>>; readonly own: Readonly<Record<string, string>>; readonly behavior: Readonly<Record<string, string>> }
 
 function readKept({ extra }: TimeNode): Kept {
-  const element: XmlElement | undefined = extra ? parseXml(extra) : undefined, behavior = child(element, 'p:cBhvr') ?? child(element, 'p:cMediaNode');
+  const [element] = (extra && elementsKept(extra)) || [], behavior = child(element, 'p:cBhvr') ?? child(element, 'p:cMediaNode');
   return { time: child(behavior ?? element, 'p:cTn')?.attributes ?? {}, own: element?.attributes ?? {}, behavior: behavior?.attributes ?? {} };
 }
 

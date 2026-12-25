@@ -91,7 +91,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
 - [x] The compatibility switches that newer versions of Word turn on in documents of older ones, by the size of the DOP; counted in the files of the corpus
-- [~] The theme that Word 2007 adds, with its color map: read, for shapes whose DrawingML names its colors. Not written, as it needs the longer FIB of 2007: shapes get the colors themselves, as the text does; automatic colors of charts are those of the theme that a reader assumes
+- [~] The theme that Word 2007 adds, with its color map: read, for shapes whose DrawingML names its colors. Not written, as it needs the longer FIB of 2007: shapes get the colors themselves, as the text does, and charts a theme of their own
 
 ## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
 
@@ -104,7 +104,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Documents that are only linked are a LINK field with their picture, as Word has it
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
-- [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does. No Word was there to open one
+- [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does; a chart has the document's theme as its own. No Word was there to open one
 - [~] Ink is written as its picture, if it has one
 - [~] A chart or shape can only be in the main text and in headers: those in notes, comments and text boxes are not written, pictures are
 - [x] The color or fill of the pages

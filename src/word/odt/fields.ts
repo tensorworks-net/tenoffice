@@ -44,7 +44,7 @@ const numeric = (attributes: Attributes, { format }: FieldSource): string => {
   return code && !/^(general|@)$/i.test(code) ? ` \\# ${argument(code)}` : '';
 };
 
-const plain = (code: string): Reader => () => ({ code, exact: true });
+const plain = (code: string): Reader => (attributes) => ({ code, exact: true, ...(attributes['text:fixed'] === 'true' && { locked: true }) });
 const moment = (code: string, value?: string): Reader => (attributes, _, source) => {
   const locked = attributes['text:fixed'] === 'true';
   return { code: `${code}${picture(attributes, source)}`, exact: !locked && !attributes['text:date-adjust'] && !attributes['text:time-adjust'] && !(value && entryOf(attributes, value) && locked), locked };
@@ -106,8 +106,8 @@ const READERS: Readonly<Record<string, Reader>> = {
   'text:date': moment('DATE', 'text:date-value'), 'text:time': moment('TIME', 'text:time-value'),
   'text:creation-date': moment('CREATEDATE'), 'text:creation-time': moment('CREATEDATE'), 'text:modification-date': moment('SAVEDATE'), 'text:modification-time': moment('SAVEDATE'), 'text:print-date': moment('PRINTDATE'), 'text:print-time': moment('PRINTDATE'),
   'text:title': plain('TITLE'), 'text:subject': plain('SUBJECT'), 'text:keywords': plain('KEYWORDS'), 'text:description': plain('COMMENTS'), 'text:initial-creator': plain('AUTHOR'), 'text:creator': plain('LASTSAVEDBY'),
-  'text:author-name': (attributes) => ({ code: 'USERNAME', exact: attributes['text:fixed'] !== 'true', locked: attributes['text:fixed'] === 'true' }),
-  'text:author-initials': (attributes) => ({ code: 'USERINITIALS', exact: attributes['text:fixed'] !== 'true', locked: attributes['text:fixed'] === 'true' }),
+  'text:author-name': (attributes) => ({ code: 'USERNAME', exact: attributes['text:fixed'] !== 'false', locked: attributes['text:fixed'] === 'true' }),
+  'text:author-initials': (attributes) => ({ code: 'USERINITIALS', exact: attributes['text:fixed'] !== 'false', locked: attributes['text:fixed'] === 'true' }),
   'text:editing-cycles': plain('REVNUM'), 'text:editing-duration': () => ({ code: 'EDITTIME' }), 'text:template-name': (attributes) => ({ code: 'TEMPLATE', exact: attributes['text:display'] === 'name-and-extension' }),
   'text:file-name': (attributes) => {
     const display = attributes['text:display'] ?? 'full', locked = attributes['text:fixed'] === 'true';

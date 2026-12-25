@@ -436,8 +436,10 @@ function writeCell(cell: Cell, row: number, column: number, source: CellSource):
 }
 
 function writeDataTable({ range, rowInput, columnInput }: DataTable): string {
-  const both = rowInput !== undefined && columnInput !== undefined;
-  const place = (number: 1 | 2, name = '#REF!'): string => (parseCell(name) ? ` r${number}="${escapeAttribute(name)}"` : ` del${number}="1" r${number}="A1"`);
-  const rest = both ? ` dt2D="1" dtr="1"${place(1, rowInput)}${place(2, columnInput)}` : rowInput !== undefined ? ` dtr="1"${place(1, rowInput)}` : place(1, columnInput);
-  return ` t="dataTable" ref="${escapeAttribute(range)}"${rest}`;
+  const start = ` t="dataTable" ref="${escapeAttribute(range)}"`;
+  const place = (number: 1 | 2, name = '#REF!'): string =>
+    parseCell(name) ? ` r${number}="${escapeAttribute(name)}"` : ` del${number}="1" r${number}="A1"`;
+  if (rowInput === undefined) return `${start}${place(1, columnInput)}`;
+  if (columnInput === undefined) return `${start} dtr="1"${place(1, rowInput)}`;
+  return `${start} dt2D="1" dtr="1"${place(1, rowInput)}${place(2, columnInput)}`;
 }

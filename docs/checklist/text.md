@@ -51,13 +51,14 @@ Checked by unit tests beside the code, and on the lab machine by
 
 An application puts a directory on its server that `tools/fonts/pack.ts` makes of the open fonts of the lab, and gets its `Fonts` from `webFonts('/fonts/')` (`core/fonts/web`). Whatever fonts somebody has, a document looks the same and its lines end at the same places.
 
-- [x] Each font in pieces by script; Chinese, Japanese and Korean in some 330 each, by how often characters occur. 173 families are 137 MB in 8,373 files, the index with all of them is 18 KB compressed
+- [x] Each font in pieces by script; Chinese, Japanese and Korean in some 330 each, by how often characters occur. 170 families are 137 MB in 8,378 files, the index with all of them is 18 KB compressed
 - [x] Only the pieces with characters that occur are loaded: 25 KB for a letter in Calibri, 51 with bold; 43 for a slide with bullets in Arial and Wingdings; 250 to 370 for 400 letters of Japanese, 375 to 530 for 1,000; 257 for a formula
 - [x] For layout, painting in a window and in a worker (`FontFace`) and PDF: the same bytes for all. Of 552 words in 12 fonts and 9 scripts as wide as measured are 552 in Chromium, 544 in Firefox, 543 in WebKit (Playwright's, on Linux; no Mac or phone has been tried)
 - [~] Of the rest, bold that is made up is 2% wider in Firefox (signs), and WebKit is 0.4 to 4% off at "ffi" in fonts that have ligatures and no U+200C (Open Sans, Noto CJK): painting stretches these words to what was measured, so lines and the words beside them stay in place
 - [x] Ligatures that Office does not show are off in WebKit too, which does not turn them off for letter spacing (`Fonts.written`)
 - [x] WOFF, not WOFF2, which is a fifth to a quarter smaller (26 KB for 33 of Carlito, whole features) but needs a decoder for PDF; leaving out hinting saves more (52 to 33 KB) and nobody's screen needs it
-- [x] Layout before the fonts are there, with the measures in the index: widths of the letters for those that replace Office's most used ones, an average for others
+- [x] Layout before the fonts are there, with the measures in the index: widths of the letters for those that replace Office's most used ones, an average for others. It costs 2.4 KB of the index. In 28 documents of the corpus the lines of the first page kept their text when the fonts came, but for 4% of them in ODT; in 42 of 57 nothing moved at all, and in the others text that is centered or in charts moved by a few points
+- [x] 57 documents of the corpus look as with the whole fonts, and load 25 KB in the middle (ODT 16, PPT 90; the most was 205)
 - [x] Licenses: each font says its own (OFL, Apache, Bitstream Vera, GUST), with their texts in `LICENSES.txt`. Left out is what is under GPL, LGPL or IPA's (URW's, Culmus's, IPA's, Liberation Sans Narrow, OpenSymbol); other fonts take their place, TeX Gyre for URW's. A font whose name is reserved has another one inside
 - [-] Forms of letters that Office does not offer (`aalt`, `dnom`, `case`…), and emoji, which are the system's: a font of them is 10 MB
 - [x] What a font turns out not to have, since the index says only roughly what each has, comes from the next one in another round

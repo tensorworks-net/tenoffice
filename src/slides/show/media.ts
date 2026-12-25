@@ -1,9 +1,10 @@
 // The films and sounds of a show: which are to be heard and seen at a moment, and how far they are. Whoever plays them
 // (see players.ts) has only to follow.
 import { entryOf } from '../../core/entries.ts';
-import type { Drawing, Picture } from '../../core/drawing/model.ts';
+import type { Picture } from '../../core/drawing/model.ts';
 import { everyDrawing } from '../../core/drawing/edit/ids.ts';
-import type { Presentation, Slide, TimeNode, Timing } from '../model.ts';
+import type { Presentation, Slide, TimeNode } from '../model.ts';
+import { timingOf } from '../animate/inherited.ts';
 import { stateOf } from '../animate/scene.ts';
 import type { MediaState } from '../animate/state.ts';
 import { actsAt } from '../animate/timeline.ts';
@@ -50,7 +51,7 @@ const playersOf = remember((slide: Slide): ReadonlyMap<string, Player> => {
 });
 
 // Whether a click on a drawing starts and stops it, though no animation says so.
-export const isPlayer = (slide: Slide, drawing: Drawing): boolean => { const player = playersOf(slide).get(drawing.id); return player !== undefined && !player.isTriggered; };
+export const isPlayer = (slide: Slide, shape: string): boolean => { const player = playersOf(slide).get(shape); return player !== undefined && !player.isTriggered; };
 
 export function playing(presentation: Presentation, state: ShowState, now: number): readonly Playing[] {
   const slide = currentSlide(presentation, state), time = timeOf(state, now), stands = state.paused !== undefined;
@@ -82,14 +83,14 @@ function toggled(media: MediaState | undefined, { clicks }: ShowState, shape: st
 }
 
 function soundsOfEffects(presentation: Presentation, slide: Slide, state: ShowState, now: number, isPaused: boolean): Playing[] {
-  if (!hasSounds(slide.timing)) return [];
-  return [...actsAt(slide.timing, momentOf(presentation, state, now))].flatMap(({ node, target, since }, i): Playing[] => {
+  const timing = timingOf(slide, presentation);
+  if (!timing?.root || !soundful(timing.root)) return [];
+  return [...actsAt(timing, momentOf(presentation, state, now))].flatMap(({ node, target, since }, i): Playing[] => {
     const { media, url } = node.type === 'audio' ? target?.sound ?? {} : {};
     if (media === undefined && url === undefined) return [];
     return [{ id: `${slide.id} ${i} ${media ?? url}`, kind: 'audio', ...(media !== undefined ? { media } : { url: url! }), at: since, isPaused, loop: false, volume: node.media?.volume ?? 1 }];
   });
 }
-const hasSounds = (timing: Timing | undefined): boolean => timing?.root !== undefined && soundful(timing.root);
 const soundful = remember((node: TimeNode): boolean => node.target?.sound !== undefined || [...node.children ?? [], ...node.followers ?? []].some(soundful));
 
 // What goes on to be heard when a show leaves a slide for another one.

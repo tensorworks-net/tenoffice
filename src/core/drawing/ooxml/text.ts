@@ -4,7 +4,8 @@ import { equal } from '../../equal.ts';
 import { mergeLevel } from '../list-style.ts';
 import type { ListStyle, TextBody, TextField, TextLevel, TextMath } from '../model.ts';
 import { chooseAlternates } from '../../package/opc.ts';
-import { attribute, child, elements, parseXml, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
+import { readKept } from '../../package/kept.ts';
+import { attribute, child, elements, serialize, textContent, xml, type XmlElement, type XmlNode } from '../../package/xml.ts';
 import type { Bullet, CharacterProps, FontLooks, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../text/properties.ts';
 import { embedded, isEmpty, isParagraph, LINE_BREAK, paragraph, run, type Inline, type Paragraph, type RichText } from '../../text/text.ts';
 import { readColor, writeColor } from './color.ts';
@@ -138,7 +139,7 @@ export function writeListStyle(style: ListStyle | undefined, name: string, conte
     value.character && writeCharacterProps(value.character, 'a:defRPr', context));
   const { base, levels = [], extra } = style ?? {};
   return xml(name, null,
-    extra && parseXml(restoreXml(extra, context)),
+    extra && readKept(restoreXml(extra, context)),
     (base ? Array.from({ length: 9 }, (_, i) => mergeLevel(base, levels[i])) : levels).map((value, i) => level(value, `a:lvl${i + 1}pPr`)));
 }
 

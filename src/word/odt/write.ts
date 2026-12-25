@@ -43,7 +43,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
       return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, marks: { open: 0 }, room: room > 0 ? room : inner.room }, place));
     };
     return {
-      out, book, text, theme, inText: true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
+      out, book, text, theme, inText: true, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
       numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
     };
   };
@@ -136,15 +136,21 @@ function lineNumbering({ lineNumbers }: SectionProps): XmlElement {
 // The switches that make LibreOffice lay a text out as Word does, which it sets when it reads a file of Word's itself.
 const AS_WORD = [
   'AddVerticalFrameOffsets', 'AlignTabStopPosition', 'ApplyParagraphMarkFormatToEmptyLineAtEndOfParagraph', 'ApplyParagraphMarkFormatToNumbering',
-  'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'ClippedPictures', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
-  'FootnoteInColumnToPageEnd', 'ForceTopAlignmentInCellWithFloatingAnchor', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
+  'AutoFirstLineIndentDisregardLineSpace', 'BackgroundParaOverDrawings', 'ClippedPictures', 'CollapseEmptyCellPara', 'ConsiderTextWrapOnObjPos', 'ContinuousEndnotes', 'DisableOffPagePositioning', 'DoNotCaptureDrawObjsOnPage', 'DoNotMirrorRtlDrawObjs', 'DropCapPunctuation', 'EmptyDbFieldHidesPara',
+  'FootnoteInColumnToPageEnd', 'FrameAutowidthWithMorePara', 'HeaderSpacingBelowLastPara', 'IgnoreHiddenCharsForLineCalculation', 'IgnoreTabsAndBlanksForLineCalculation', 'InvertBorderSpacing', 'MathBaselineAlignment', 'MinRowHeightInclBorder', 'MsWordCompGridMetrics',
   'MsWordCompTrailingBlanks', 'NoClippingWithWrapPolygon', 'NoGapAfterNoteNumber', 'NoNumberingShowFollowBy', 'PaintHellOverHeaderFooter', 'SurroundTextWrapSmall', 'TabAtLeftIndentForParagraphsInList', 'TabOverSpacing', 'TabOverflow',
   'TableRowKeep', 'TreatSingleColumnBreakAsPageBreak', 'UnbreakableNumberings',
 ] as const;
 const NOT_AS_WORD = [
-  'AdjustTableLineHeightsToGridHeight', 'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotCaptureDrawObjsOnPage', 'DoNotJustifyLinesWithManualBreak', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering',
+  'ClipAsCharacterAnchoredWriterFlyFrames', 'DoNotResetParaAttrsForNumFont', 'IgnoreFirstLineIndentInNumbering',
   'OutlineLevelYieldsNumbering', 'SmallCapsPercentage66', 'SubtractFlysAnchoredAtFlys', 'UseFormerObjectPositioning', 'UseFormerTextWrapping', 'UseOldNumbering', 'UseOldPrinterMetrics',
 ] as const;
+
+// Those that Word has too.
+const FLAGS: Readonly<Record<string, string>> = {
+  AdjustTableLineHeightsToGridHeight: 'adjustLineHeightInTable', BalanceSpacesAndIdeographicSpaces: 'balanceSingleByteDoubleByteWidth', DoNotJustifyLinesWithManualBreak: 'doNotExpandShiftReturn',
+  ForceTopAlignmentInCellWithFloatingAnchor: 'doNotVertAlignCellWithSp', MsWordUlTrailSpace: 'ulTrailSpace',
+};
 
 // What a new document of LibreOffice's has of all these. If some are said and others are not, the others are taken to be as
 // they were in OpenOffice 1.
@@ -155,8 +161,9 @@ const AS_NEW: ReadonlySet<string> = new Set([
 
 function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
   const { settings } = document, kept = keptPart(document, 'office:settings'), recent = Number(settings.compatibility.compatibilityMode ?? 12) >= 15;
-  const usual: Record<string, SettingValue> = kept ? {} : fromOdf ? { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries([...AS_WORD, ...NOT_AS_WORD, ...BY_AGE.map(([name]) => name)].map((name) => [name, AS_NEW.has(name)])) }
-    : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])) };
+  const usual: Record<string, SettingValue> = kept ? {} : fromOdf ? { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries([...AS_WORD, ...NOT_AS_WORD, ...Object.keys(FLAGS), ...BY_AGE.map(([name]) => name)].map((name) => [name, AS_NEW.has(name)])) }
+    : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])),
+      ...Object.fromEntries(Object.entries(FLAGS).map(([name, flag]) => [name, settings.compatibility[flag] === true])) };
   const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
   const { noneAtStart, belowCellText, linesAbove, fullFirstLines } = settings.olderSpacing ?? {};
   const { noLeading } = settings.compatibility, spacing = {

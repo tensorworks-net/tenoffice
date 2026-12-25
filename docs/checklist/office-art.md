@@ -22,8 +22,9 @@ Nothing of this has been opened in Office itself: what is written was checked wi
 ## Where shapes are (2.2.38–2.2.40, 2.3.18)
 
 - [x] Anchors of children in the coordinates of their group, groups in groups, and children that have an anchor of the page
-- [x] Shapes on their side (the box in the file is the one they cover), mirrored and turned ones, by the angle that is in the file
-- [x] Text in a shape that is upside down stays upright here and turns with it in DrawingML: both ways. The letters of WordArt are the shape and are mirrored and turned with it
+- [x] Shapes on their side (the box in the file is the one they cover), mirrored and turned ones, by the angle that is in the file. A picture in a line of text has no anchor and keeps its own box
+- [x] Text in a shape that is upside down: in PowerPoint it turns with the shape, as in DrawingML; in Word and Excel it stays upright. Both ways. The letters of WordArt are the shape
+  and are mirrored and turned with it
 - [x] `closeGroup` `[w]`: the coordinates of a group are what the boxes of its children cover, as in 869 of 871 groups of real files. LibreOffice goes by the boxes alone
 - [x] `fillGroup` `[w]`: a chart or a diagram that becomes a group keeps its own box
 - [-] Positions relative to the parent (2.3.19): in none of the 263 .ppt files looked at

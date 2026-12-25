@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { applyAll, get } from '../../core/document/op.ts';
-import { insertDiagram, removePoints, selectPoints } from '../../core/drawing/edit/diagram/index.ts';
-import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
-import { caret, formattingOf, select, typeText } from '../../core/text/edit/index.ts';
-import { plainText, richText, type RichText } from '../../core/text/text.ts';
-import { createPresentation } from '../create.ts';
-import type { Presentation } from '../model.ts';
-import { sheetAt } from '../resolve/index.ts';
-import { inDiagrams, toPoint, toShape } from './diagram-text.ts';
-import { boundsOf, caretAt, hitTest, loadPainters, moveLine, selectionRects, type SlideEnvironment } from './index.ts';
+import { applyAll, get } from '../../../core/document/op.ts';
+import { insertDiagram, removePoints, selectPoints } from '../../../core/drawing/edit/diagram/index.ts';
+import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
+import { caret, formattingOf, select, typeText } from '../../../core/text/edit/index.ts';
+import { plainText, richText, type RichText } from '../../../core/text/text.ts';
+import { createPresentation } from '../../create.ts';
+import type { Presentation } from '../../model.ts';
+import { sheetAt } from '../../resolve/index.ts';
+import { inDiagrams, toPoint, toShape } from './index.ts';
+import { boundsOf, caretAt, hitTest, loadPainters, moveLine, selectionRects, type SlideEnvironment } from '../index.ts';
 
 const fonts = fixedFonts(), blank = createPresentation(), empty: Presentation = { ...blank, slides: [{ ...blank.slides[0]!, shapes: [] }] };
 const DIAGRAM = ['slides', 0, 'shapes', 0], textOf = (point: number) => [...DIAGRAM, 'content', 'points', point, 'text'];

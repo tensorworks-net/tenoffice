@@ -72,6 +72,14 @@ export interface CellFragment extends Rect { // in the table's coordinates
   readonly turn?: 90 | 270;                // the text runs down or up
 }
 
+// Whether something has begun on an earlier page, or in another column.
+export const isBegun = ({ block, offset = 0, row = 0, cells }: Cursor): boolean => block > 0 || offset > 0 || row > 0 || cells !== undefined;
+export const isRowBegun = ({ row, cells }: RowFragment): boolean => cells.some((cell) => cell.row === row && isBegun(cell.content.from));
+export function isTableBegun({ rows }: TableFragment): boolean {
+  const first = rows.find(({ repeated }) => !repeated);
+  return first !== undefined && (first.row > 0 || isRowBegun(first));
+}
+
 // Takes up no room: a marker, a hidden paragraph, or one that is shown elsewhere, in a frame or with the one before.
 export interface EmptyFragment {
   readonly type: 'empty';

@@ -1,7 +1,7 @@
 // A newsletter: a heading across the page, then text in two columns of the same height, in styles of its own. `node examples/word/newsletter.ts`
 // writes newsletter.docx here.
 import { writeFile } from 'node:fs/promises';
-import { bullets, createDocument, font, heading, LETTER, link, paragraph, run, section, wordStyles, write } from '../../src/word/index.ts';
+import { bullets, createDocument, font, heading, LETTER, link, paragraph, run, section, wordStyles, write } from '@tensorworks-net/tenoffice/word';
 
 const rust = { rgb: 'A63D1E' }, line = { style: 'single', width: 1.5, color: rust, space: 4 };
 

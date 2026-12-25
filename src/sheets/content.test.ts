@@ -52,6 +52,8 @@ test('dates are numbers with a format, unless a format is there', () => {
   });
   expect(dateNumber('2027-02-26', true)).toBe(46444 - 1462);
   expect(() => dateNumber('26.2.2027')).toThrow('is no date');
+  for (const wrong of ['2027-02-29', '2027-13-01', '2027-00-10', '09:75', '2027-02-01T25:00'])
+    expect(() => dateNumber(wrong)).toThrow(`There is no '${wrong}'`);
 });
 
 test('a cell looks as its column, its row and itself say, the last first', () => {

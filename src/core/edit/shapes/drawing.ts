@@ -8,7 +8,7 @@ import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/them
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { byType, either, later, listOf, objectOf, oneOf, only, recordOf, TEXT, tupleOf, XML, type OfType, type Shape } from './shape.ts';
-import { COLOR, COUNT, FONT_LOOKS, LINK, NUMBER } from './text.ts';
+import { COLOR, COUNT, FONT_LOOKS, LEVEL, LINK, NUMBER } from './text.ts';
 
 // ---- fills and lines ----
 
@@ -143,7 +143,7 @@ export function drawingsOf(texts: Texts, charts: (drawings: Shape<Drawing>) => S
     table: objectOf<Of<'table'>>({ ...id, table }, BASE),
     diagram: objectOf<Of<'diagram'>>({ ...id, parts }, {
       ...BASE, shapes: list, background: backdrop, drawn: objectOf<DiagramDrawn>({ parts, content: TEXT }, { size: objectOf<{ width: number; height: number }>({ width: NUMBER, height: NUMBER }, {}) }),
-      content: objectOf<DiagramContent>({ points: listOf(objectOf<DiagramPoint>({ id: TEXT, level: COUNT, text }, { branch: TEXT, look })) }, {}),
+      content: objectOf<DiagramContent>({ points: listOf(objectOf<DiagramPoint>({ id: TEXT, level: LEVEL, text }, { branch: TEXT, look })) }, {}),
     }),
     object: objectOf<Of<'object'>>(id, { ...BASE, program: TEXT, label: TEXT, data: TEXT, url: TEXT, image: IMAGE, instead: plain, look, chart }),
     ink: objectOf<Of<'ink'>>({ ...id, data: TEXT }, { ...BASE, image: IMAGE }),

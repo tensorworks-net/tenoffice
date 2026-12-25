@@ -22,7 +22,7 @@ interface GridCell { readonly column: number; readonly span: number; readonly ce
 const points = (width: TableWidth | undefined, whole: number): number | undefined => (width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined);
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 
-export function writeTable(table: Table, target: OdtTarget, place: Place, write: CellWriter, extras: ParagraphExtras = {}): XmlElement | undefined {
+export function writeTable(table: Table, target: OdtTarget, place: Place, write: CellWriter, extras: ParagraphExtras = {}): { readonly element: XmlElement; readonly width: number } | undefined {
   const { out, book, shared, room } = target, resolved = resolveTable(shared.document, table, place), { props } = resolved, grid = gridOf(table, resolved.rows);
   const asked = points(props.width, room), columns = columnsOf(table, grid, room, asked), width = typeof props.width === 'number' && asked && Math.abs(asked - sum(columns)) < 1 ? asked : sum(columns);
   if (!table.rows.length || !columns.length) return undefined;
@@ -37,8 +37,9 @@ export function writeTable(table: Table, target: OdtTarget, place: Place, write:
   }, children);
   const own = keptElement(props.extra, 'table:table'), style = book.style('table', [properties], { ...extras.attributes });
   const rows = resolved.rows.map((row, r) => writeRow(row, grid, r, columns, { target, write, breaks, shading: props.shading })), headers = table.rows.findIndex((row) => !row.props.header), count = headers < 0 ? rows.length : headers;
-  return xml('table:table', { ...own?.attributes, 'table:style-name': style }, props.title && xml('table:title', null, props.title), props.description && xml('table:desc', null, props.description),
+  const element = xml('table:table', { ...own?.attributes, 'table:style-name': style }, props.title && xml('table:title', null, props.title), props.description && xml('table:desc', null, props.description),
     writeColumns(columns, target), count > 0 && xml('table:table-header-rows', null, rows.slice(0, count)), rows.slice(count));
+  return { element, width: whole ? room : width };
 }
 
 // ---- the grid ----

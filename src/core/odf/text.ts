@@ -187,6 +187,6 @@ export function bodyOf(style: OdfStyle | undefined, input: OdfInput): TextBody {
 }
 
 export const hasText = (element: XmlElement): boolean => {
-  for (const { name, children } of elements(element)) if ((name === 'text:p' && children.length > 0) || name === 'text:list' || name === 'text:h') return true;
+  for (const { name, children } of elements(element)) if ((name === 'text:p' && children.length > 0) || name === 'text:list' || name === 'text:h' || name === 'loext:table') return true;
   return false;
 };

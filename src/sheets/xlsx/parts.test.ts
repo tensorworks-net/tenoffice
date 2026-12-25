@@ -158,6 +158,28 @@ test('kept elements that lead nowhere are not written, nor what is empty without
   expect(warnings).toEqual([{ message: expect.stringContaining('x:control'), where: '/xl/worksheets/sheet1.xml' }]);
 });
 
+test('a page whose printer is gone keeps what else is said of it', async () => {
+  const extra = (id: string) => `<x:worksheet><x:pageSetup verticalDpi="0" r:id="${id}"/></x:worksheet>`;
+  for (const id of ['', 'printerSettings|/xl/printerSettings/printerSettings1.bin'])
+    expect(textOf(await fileOf(bookOf({ extra: extra(id) })), '/xl/worksheets/sheet1.xml')).toContain('<pageSetup verticalDpi="0"/>');
+});
+
+test('a picture that a kept part has too is there once', async () => {
+  const image = '/xl/media/image1.png';
+  const parts = {
+    [image]: DOT,
+    '/xl/webextensions/a.xml': {
+      type: 'application/vnd.ms-office.webextension+xml',
+      data: new TextEncoder().encode('<a/>'),
+      relationships: [{ id: 'rId1', type: 'image', target: image }],
+    },
+  };
+  const book = bookOf({ background: 'image1.png' }, { media: { 'image1.png': { ...DOT, name: image } }, kept: { format: 'xlsx', parts } });
+  expect((await fileOf(book)).names.filter((name) => name.includes('media'))).toEqual([image]);
+  const other = { ...book, media: { 'image1.png': { ...DOT, data: Uint8Array.of(1), name: image } } }; // another picture by its name
+  expect((await fileOf(other)).names.filter((name) => name.includes('media'))).toEqual([image, '/xl/media/image2.png']);
+});
+
 test('another workbook of which a sheet was not found', async () => {
   const externals: Workbook['externals'] = [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { B2: 5 } }, { name: 'Gone', cells: { A1: 'x' }, lost: true }] }];
   expect((await again(bookOf({ grid: gridOf({ cells: [[0, 0, { value: 5, formula: '[1]There!B2' }]] }) }, { externals }))).externals).toEqual(externals);

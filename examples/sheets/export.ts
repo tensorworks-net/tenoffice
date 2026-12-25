@@ -1,7 +1,7 @@
 // An export of 100,000 rows, as an application would make it from its database: rows come from a generator, one after the
 // other, into a table that can be sorted and filtered. `node examples/sheets/export.ts` writes export.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { createWorkbook, write } from '../../src/sheets/index.ts';
+import { createWorkbook, write } from '@tensorworks-net/tenoffice/sheets';
 
 const REGIONS = ['North', 'East', 'South', 'West'],
   PRODUCTS = ['Chair', 'Table', 'Shelf', 'Lamp', 'Bench'],

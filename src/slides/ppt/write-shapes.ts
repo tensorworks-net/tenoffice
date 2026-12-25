@@ -57,7 +57,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
   const onMaster = kind !== 'slide' && kind !== 'notes';
   let position = kind === 'master' ? PLACES.length : 0;
   const host: ArtWriteHost = {
-    pictures: deck.pictures, numbers: deck.numbers, colors, theme,
+    pictures: deck.pictures, numbers: deck.numbers, colors, theme, turnsText: true,
     scheme: (color) => {
       const { theme: slot } = 'theme' in color ? color : {}, index = SCHEME.findIndex((name) => name === slot);
       const mapped = index < 0 ? SCHEME.findIndex((name) => sheet.colorMap[name as keyof ColorMap] === slot) : index; // 'lt1' is what 'bg1' stands for

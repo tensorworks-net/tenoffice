@@ -43,6 +43,14 @@ export function enterTable(document: WordDocument, path: Path, direction: Direct
   return cell && edge(document, contentPath(cell), direction);
 }
 
+// The first and the last place of the text that one at a path belongs to: of the body also from a cell in it, of a header or a
+// shape its own.
+export function endsOf(document: WordDocument, path: Path): readonly [first: TextPosition, last: TextPosition] {
+  const cells = cellsAround(document, path), own = cells.length ? cells.at(-1)!.table.slice(0, -1) : path, text = textOf(document, own), last = textLength(text) - 1;
+  const at = (offset: number, direction: Direction): TextPosition => (tableAt(text, offset) ? enterTable(document, [...own, offset], direction) : undefined) ?? { path: own, offset: settle(text, offset) ?? 0 };
+  return [at(0, 1), at(last, -1)];
+}
+
 // The cells of a table that show, in reading order.
 export const places = (table: Table, path: Path): CellPlace[] =>
   gridCells(table).flatMap((cells, row) => cells.flatMap(({ rows }, cell) => (rows ? [{ table: path, row, cell }] : [])));

@@ -25,6 +25,7 @@ export interface ArtWriteHost {
   records(drawing: Drawing, frame: Frame, child: boolean): readonly Uint8Array[];
   replace?(drawing: Drawing): Drawing | undefined;             // what to write instead of tables, charts and the like
   props?(drawing: Drawing): ArtProps | undefined;              // more properties
+  readonly turnsText?: boolean;                                // text is turned over with its shape, see `ArtHost`
   readonly theme?: Theme;                                      // for the looks that styles take from it
   // Puts DrawingML beside the shapes: that of the drawing it gives, or what it has written itself.
   metro?(drawing: Drawing): Drawing | Uint8Array | undefined;
@@ -143,15 +144,15 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const drawing = host.theme ? withoutStyle(shown, host.theme) : shown;
   const id = numbers.next();
   ids.set(given.id, id);
-  const frame = withText(drawing, drawing.frame ?? NOWHERE);
-  if (drawing.type === 'group') return writeGroup(drawing, given, frame, id, writing, child);
-  const { type, props, upsideDown } = propertiesOf(drawing, host, writing.groupFill);
+  if (drawing.type === 'group') return writeGroup(drawing, given, drawing.frame ?? NOWHERE, id, writing, child);
+  const { type, props, upsideDown = false } = propertiesOf(drawing, host, writing.groupFill);
+  const { frame, props: lies } = withText(drawing, drawing.frame ?? NOWHERE, host.turnsText ? upsideDown : undefined);
   const flipV = upsideDown ? !frame.flipV : frame.flipV, turned = turn(frame, flipV), anchor = toAnchor(frame, turned);
   const connector = drawing.type === 'shape' ? drawing.connector : undefined;
   if (connector) writing.joined.push({ connector: id, ...connector });
   const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
-  const all = { ...turned, ...props, ...host.props?.(given) };
-  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme, host.enough.body));
+  const all = { ...turned, ...props, ...lies, ...host.props?.(given) };
+  const needed = host.metro && !writing.described && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor, turnsText: host.turnsText }, host.enough.scheme, host.enough.body));
   const metro = needed ? metroOf(host, given, (known) => writeMetro(filled(known, writing.groupFill), host.pictures.media, all)) : undefined;
   return writeContainer(SP_CONTAINER, [
     shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),

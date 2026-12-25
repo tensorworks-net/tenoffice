@@ -3,6 +3,7 @@ import type { Shape } from '../../drawing/model.ts';
 import { bytes, concat, utf16, writeContainer, writeRecord } from '../records.ts';
 import { ArtPictures } from './blips.ts';
 import { focused } from './fill.ts';
+import { patternBitmap } from './patterns.ts';
 import { artArray, readProperties, writeProperties, type ArtArray, type ArtProps } from './properties.ts';
 import { readDrawings, type ArtHost } from './read.ts';
 import { readShapes } from './shapes.ts';
@@ -57,6 +58,16 @@ test('a shape without properties looks as the format says', () => {
   });
 });
 
+test('a pattern is one of the presets, also in a document within another', () => {
+  const bitmap = writeRecord(0xf01f, concat([new Uint8Array(17), patternBitmap('pct70').subarray(14)]), { instance: 0x7a8 }), props = { fillType: 1, fillColor: 0x0000ff, fillBlip: bitmap };
+  const outer = new ArtPictures(), pictures = new ArtPictures(undefined, undefined, undefined, outer);
+  expect(read({ props }, { pictures }).fill).toMatchObject({ type: 'pattern', preset: 'pct70', foreground: { rgb: 'FF0000' } });
+  expect(Object.keys(outer.media)).toHaveLength(1);
+  const own = bitmap.slice();
+  own[own.length - 4] = 0x18;                                 // which is none of them
+  expect(read({ props: { ...props, fillBlip: own } }).fill).toMatchObject({ type: 'image', tile: {}, changes: [{ type: 'duotone', colors: [{ rgb: 'FFFFFF' }, { rgb: 'FF0000' }] }] });
+});
+
 test('a shape that inherits says only what it has itself', () => {
   const { fill, line, geometry } = read({ props: { fillColor: 0x0000ff } }, { inherits: () => true, defaults: { lineWidth: 12700 } });
   expect([fill, line, geometry]).toEqual([{ type: 'solid', color: { rgb: 'FF0000' } }, undefined, undefined]);
@@ -86,6 +97,15 @@ test('a gradient turns with its shape only if that is said', () => {
 test('text in a shape that is upside down stays upright', () => {
   expect(read({ flags: FLIP_V, text: true }).body).toMatchObject({ rotation: 180 });
   expect(read({ flags: FLIP_V }).body).toBeUndefined();
+});
+
+test('in PowerPoint text is turned over with its shape', () => {
+  const turned = (props: ArtProps, type = 1): unknown => { const { frame, body } = read({ type, flags: FLIP_V, text: true, props }, { turnsText: true }); return [frame?.flipV, body?.rotation]; };
+  expect(turned({})).toEqual([true, undefined]);
+  expect(turned({ cdirFont: 2 })).toEqual([true, 180]);
+  // The old trapezoid is the new one upside down.
+  expect(turned({ cdirFont: 2 }, 8)).toEqual([undefined, undefined]);
+  expect(turned({}, 8)).toEqual([undefined, 180]);
 });
 
 test('children of groups are placed in the coordinates around the group', () => {

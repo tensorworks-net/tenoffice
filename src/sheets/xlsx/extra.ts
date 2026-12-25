@@ -110,27 +110,28 @@ export const ORDER: Readonly<Record<string, readonly string[]>> = {
   'x:styleSheet': names('numFmts fonts fills borders cellStyleXfs cellXfs cellStyles dxfs tableStyles colors extLst'),
   'x:colors': names('indexedColors mruColors'),
   'x:worksheet': names(
-    'sheetPr dimension sheetViews sheetFormatPr cols sheetData sheetCalcPr sheetProtection protectedRanges scenarios autoFilter sortState ' +
-      'dataConsolidate customSheetViews mergeCells phoneticPr conditionalFormatting dataValidations hyperlinks printOptions pageMargins pageSetup headerFooter ' +
-      'rowBreaks colBreaks customProperties cellWatches ignoredErrors smartTags drawing legacyDrawing legacyDrawingHF drawingHF picture oleObjects controls ' +
-      'webPublishItems tableParts extLst',
+    'sheetPr dimension sheetViews sheetFormatPr cols sheetData sheetCalcPr sheetProtection protectedRanges scenarios autoFilter ' +
+      'sortState dataConsolidate customSheetViews mergeCells phoneticPr conditionalFormatting dataValidations hyperlinks ' +
+      'printOptions pageMargins pageSetup headerFooter rowBreaks colBreaks customProperties cellWatches ignoredErrors smartTags ' +
+      'drawing legacyDrawing legacyDrawingHF drawingHF picture oleObjects controls webPublishItems tableParts extLst',
   ),
   'x:chartsheet': names(
-    'sheetPr sheetViews sheetProtection customSheetViews pageMargins pageSetup headerFooter drawing legacyDrawing legacyDrawingHF drawingHF picture webPublishItems extLst',
+    'sheetPr sheetViews sheetProtection customSheetViews pageMargins pageSetup headerFooter drawing legacyDrawing legacyDrawingHF ' +
+      'drawingHF picture webPublishItems extLst',
   ),
   'x:dialogsheet': names(
-    'sheetPr sheetViews sheetFormatPr sheetProtection customSheetViews printOptions pageMargins pageSetup headerFooter drawing legacyDrawing ' +
-      'legacyDrawingHF drawingHF oleObjects controls extLst',
+    'sheetPr sheetViews sheetFormatPr sheetProtection customSheetViews printOptions pageMargins pageSetup headerFooter drawing ' +
+      'legacyDrawing legacyDrawingHF drawingHF oleObjects controls extLst',
   ),
   'x:sheetPr': names('tabColor outlinePr pageSetUpPr'),
   'x:table': names('autoFilter sortState tableColumns tableStyleInfo extLst'),
   'x:tableColumn': names('calculatedColumnFormula totalsRowFormula xmlColumnPr extLst'),
+  'xm:macrosheet': names(
+    'sheetPr dimension sheetViews sheetFormatPr cols sheetData sheetProtection autoFilter sortState dataConsolidate customSheetViews ' +
+      'phoneticPr conditionalFormatting printOptions pageMargins pageSetup headerFooter rowBreaks colBreaks customProperties drawing ' +
+      'legacyDrawing legacyDrawingHF drawingHF picture oleObjects extLst',
+  ),
 };
-(ORDER as Record<string, readonly string[]>)['xm:macrosheet'] = names(
-  'sheetPr dimension sheetViews sheetFormatPr cols sheetData sheetProtection autoFilter sortState dataConsolidate ' +
-    'customSheetViews phoneticPr conditionalFormatting printOptions pageMargins pageSetup headerFooter rowBreaks colBreaks customProperties drawing legacyDrawing legacyDrawingHF ' +
-    'drawingHF picture oleObjects extLst',
-);
 
 export const sorted = (element: XmlElement): XmlElement => ({
   ...element,

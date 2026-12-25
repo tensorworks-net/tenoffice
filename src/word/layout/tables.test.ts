@@ -260,3 +260,9 @@ test('letters of East Asia stand upright in cells that run down, and in all cell
   };
   expect([upright(), upright('down'), upright(undefined, 'down')]).toEqual([undefined, 'eastAsian', 'eastAsian']);
 });
+
+test('a cell without a paragraph, as no file has it, is empty', () => { // what a stranger may put into a shared document
+  const whole = table([40, 60], [['a', 'b'], ['c', 'd']]) as Table, [first, second] = whole.rows;
+  const rows = [first!, { ...second!, cells: [{ ...second!.cells[0]!, content: { blocks: [] } }, second!.cells[1]!] }];
+  expect(places([{ ...whole, rows } as Table, end])).toEqual([['10,10 a', '50,10 b', '50,20 d', '10,30 end']]);
+});

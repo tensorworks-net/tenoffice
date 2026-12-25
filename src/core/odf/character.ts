@@ -4,6 +4,7 @@
 import type { Color } from '../color.ts';
 import type { ColorMap } from '../drawing/theme.ts';
 import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from '../text/properties.ts';
+import { entryOf } from '../entries.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import { readBorders, writeBorders } from './borders.ts';
 import { either, percentOf, property, readProps, wordOf, writeProps, type Codec, type Noise } from './codec.ts';
@@ -127,7 +128,7 @@ const underline: TextCodec = {
   },
   write({ underline, underlineColor }, out, context) {
     if (underline === undefined) return;
-    const [line, type, width] = UNDERLINES[underline] ?? UNDERLINES.single;
+    const [line, type, width] = entryOf(UNDERLINES, underline) ?? UNDERLINES.single;
     out['style:text-underline-style'] = line;
     if (line === 'none') return;
     if (type) out['style:text-underline-type'] = type;

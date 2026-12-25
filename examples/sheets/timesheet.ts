@@ -1,8 +1,8 @@
 // A sheet for the hours of a month, to be filled in and printed: dates with their weekdays, weekends in gray, a list to
 // choose from, and hours that add up to more than a day. `node examples/sheets/timesheet.ts` writes timesheet.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, solidFill, write } from '../../src/sheets/index.ts';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, solidFill, write } from '@tensorworks-net/tenoffice/sheets';
 
 const YEAR = 2027, MONTH = 2, PROJECTS = ['Harbor hall', 'Library', 'School roof', 'Office'];
 const days = Array.from({ length: new Date(YEAR, MONTH, 0).getDate() }, (_, i) => new Date(YEAR, MONTH - 1, i + 1));

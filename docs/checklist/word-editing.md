@@ -125,6 +125,7 @@ Firefox and WebKit.
 
 - [x] What a document has to be, `validate`, and `repair`, which everybody derives alike
 - [x] Undo of any command restores what was there
+- [x] What a stranger sends is refused if it could not be laid out or written (`fits.ts`, asked by `editDocument`), what our own commands do never. `fits.fuzz.test.ts` and `test/word-strangers.corpus.ts` damage documents at random and then lay out, paint, repair, write and read them; `word.fuzz.test.ts` and `test/word-editing.corpus.ts` do the honest part
 - [x] What readers give as `list: null` (no list though the style has one) is `NO_LIST` once a document is repaired, for a change of null could not be undone
 - [x] Pairs of markers in two texts, such as a bookmark around several cells: one half goes with the other (`whole.ts`)
 - [~] Undo leaves the files that were put in, for others may use them by then

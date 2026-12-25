@@ -59,7 +59,7 @@ function beside(presentation: Presentation, state: ShowState, delta: 1 | -1): Sl
 // ---- time ----
 
 const NOTHING: Step = { seconds: 0, shapes: [] };
-export const stepsOfSlide = ({ show }: Presentation, slide: Slide | undefined): readonly Step[] => (slide && show?.animation !== false ? stepsOf(slide)[0]!.steps : [NOTHING]);
+export const stepsOfSlide = (presentation: Presentation, slide: Slide | undefined): readonly Step[] => (slide && presentation.show?.animation !== false ? stepsOf(presentation, slide)[0]!.steps : [NOTHING]);
 
 // While a show stands still it is always the moment when that began.
 export const timeOf = ({ paused }: ShowState, now: number): number => (paused === undefined ? now : Math.min(now, paused));
@@ -184,7 +184,7 @@ export function tick(presentation: Presentation, state: ShowState, now: number):
 export function restsFor(presentation: Presentation, state: ShowState, now: number): number {
   const slide = currentSlide(presentation, state);
   if (state.paused !== undefined || !slide) return Infinity;
-  const moment = momentOf(presentation, state, now), sequences = presentation.show?.animation === false ? [] : stepsOf(slide);
+  const moment = momentOf(presentation, state, now), sequences = presentation.show?.animation === false ? [] : stepsOf(presentation, slide);
   const moves = now < arrivalOf(presentation, state, slide) || sequences.some(({ trigger, steps }) => {
     const at = trigger === undefined ? moment : entryOf(moment.triggered!, trigger);
     if (!at) return false;

@@ -1,8 +1,8 @@
 // What strangers do to Word documents of the corpus that are shared: `./dev node test/word-strangers.corpus.ts [part of a path]
-// [--every 10] [--times 30] [--seed 1] [--largest 200] [--formats docx,odt] [--last <file>]`. Each time one thing somewhere in a
-// file is exchanged for another, see strange.ts; if src/word/edit/fits.ts lets it through, everything has to be laid out,
-// written and put right without an error. Says what went wrong, how often, and an
-// example. The file `--last` has what is being tried, for when it never ends.
+// [--every 10] [--times 30] [--each] [--seed 1] [--largest 200] [--formats docx,odt] [--last <file>]`. Each time one thing
+// somewhere in a file is exchanged for another, see strange.ts; if src/word/edit/fits.ts lets it through, everything has to be
+// laid out, written and put right without an error. With --each every kind of place in a file gets all that is extreme for it.
+// Says what went wrong, how often, and an example. The file `--last` has what is being tried, for when it never ends.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,11 +15,11 @@ import type { WordDocument } from '../src/word/model.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
 import { dice } from './dice.ts';
-import { Places, strangeOp } from './strange.ts';
+import { extremeOps, Places, strangeOp } from './strange.ts';
 import { troubleWith } from './word-bear.ts';
 
 const { values, positionals: [wanted = ''] } = parseArgs({ allowPositionals: true, options: {
-  every: { type: 'string', default: '10' }, times: { type: 'string', default: '30' }, seed: { type: 'string', default: '1' }, largest: { type: 'string', default: '200' }, formats: { type: 'string' }, last: { type: 'string' },
+  every: { type: 'string', default: '10' }, times: { type: 'string', default: '30' }, each: { type: 'boolean' }, seed: { type: 'string', default: '1' }, largest: { type: 'string', default: '200' }, formats: { type: 'string' }, last: { type: 'string' },
 } });
 const formats = values.formats?.split(',') as WordFormat[] | undefined, fonts = fixedFonts();
 const files = (await corpus()).filter(({ format, path, size }) => (WORD_FORMATS as readonly string[]).includes(format) && path.includes(wanted) && size < Number(values.largest) * 1000)
@@ -44,8 +44,9 @@ for (const { path, sha256 } of files) {
   counts.files++;
   if (await troubleWith(document, fonts, formats)) { counts['troubled before']++; continue; }
   const roll = dice(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16)), places = new Places(document);
-  for (let i = 0; i < Number(values.times) && !isStopped; i++) {
-    const op = strangeOp(places, roll), stranger = new Editor<WordDocument>(document, { client: 2 }), honest = editDocument(document, { client: 1 }), said = `${path}\n    ${JSON.stringify(op).slice(0, 500)}`;
+  for (const op of values.each ? extremeOps(places) : Array.from({ length: Number(values.times) }, () => strangeOp(places, roll))) {
+    if (isStopped) break;
+    const stranger = new Editor<WordDocument>(document, { client: 2 }), honest = editDocument(document, { client: 1 }), said = `${path}\n    ${JSON.stringify(op).slice(0, 500)}`;
     try { stranger.apply([op]); } catch { counts['nobody would take']++; continue; }
     if (values.last) writeFileSync(values.last, said);
     if (honest.merge(stranger.changes()).length) { counts.refused++; continue; }

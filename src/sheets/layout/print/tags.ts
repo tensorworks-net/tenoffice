@@ -13,7 +13,8 @@ export const ASIDE: Tag = { role: 'Artifact' };
 // How many of the lines from `first` to `last` are on the page.
 const span = (first: number, last: number, end: number): number => Math.min(last, end) - first + 1;
 
-export const tableTag = ({ id }: Sheet): Tag => ({ role: 'Table', id: `sheet ${id}` });
+// There is one of each in a workbook, on however many pages.
+export const tableTag = ({ id }: Sheet): Tag => ({ role: 'Table', id: `sheet ${id}`, continued: true });
 
 // For the cells of a range that stands on one page. What reaches into it from beside has been read where it begins.
 export function tagsOf({ id, tables = [] }: Sheet, range: CellRange, { rows: heads, columns: sides }: Titles): CellTags {
@@ -25,7 +26,7 @@ export function tagsOf({ id, tables = [] }: Sheet, range: CellRange, { rows: hea
     (heads !== undefined && row >= heads[0] && row <= heads[1]) || headers.some((header) => isWithin(header, row, column));
   const isSide = (column: number): boolean => sides !== undefined && column >= sides[0] && column <= sides[1];
   return {
-    row: (row) => (row < range.top || row > range.bottom ? ASIDE : { role: 'TR', id: `sheet ${id} row ${row + 1}` }),
+    row: (row) => (row < range.top || row > range.bottom ? ASIDE : { role: 'TR', id: `sheet ${id} row ${row + 1}`, continued: true }),
     cell(row, column, merge) {
       if (!isWithin(range, row, column)) return ASIDE;
       const head = isHead(row, column), side = !head && isSide(column);

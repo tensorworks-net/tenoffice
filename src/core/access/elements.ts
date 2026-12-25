@@ -39,7 +39,7 @@ const KINDS: Readonly<Record<AccessRole, Kind>> = {
   heading: { tag: 'div', role: 'heading', name: 'none' }, paragraph: { tag: 'p', name: 'none' }, list: { tag: 'ul', role: 'list' }, item: { tag: 'li', role: 'listitem', name: 'none' },
   table: { tag: 'div', role: 'table' }, grid: { tag: 'div', role: 'grid' }, row: { tag: 'div', role: 'row' }, cell: { tag: 'div', role: 'cell' },
   columnHeader: { tag: 'div', role: 'columnheader' }, rowHeader: { tag: 'div', role: 'rowheader' },
-  picture: { tag: 'span', role: 'img' }, math: { tag: 'span', role: 'math' },
+  picture: { tag: 'span', role: 'img' }, math: { tag: 'span', role: 'math' }, button: { tag: 'div', role: 'button' }, radio: { tag: 'div', role: 'radio' },
   text: { tag: 'span', name: 'none' }, link: { tag: 'a', role: 'link' }, noteLink: { tag: 'a', role: 'doc-noteref' },
   inserted: { tag: 'ins', name: 'title' }, deleted: { tag: 'del', name: 'title' }, marked: { tag: 'mark', name: 'title' },
   checkbox: { tag: 'span', role: 'checkbox' }, field: { tag: 'span', role: 'textbox' }, choice: { tag: 'span', role: 'combobox' },
@@ -53,7 +53,7 @@ function kindOf({ role, level = 1, ordered, name, look }: AccessNode, inGrid: bo
   return role === 'group' && !name ? { tag: 'div' } : KINDS[role];
 }
 
-const REACHED: ReadonlySet<AccessRole> = new Set(['link', 'noteLink', 'checkbox', 'field', 'choice']); // by a screen reader, not by Tab
+const REACHED: ReadonlySet<AccessRole> = new Set(['link', 'noteLink', 'checkbox', 'field', 'choice', 'button', 'radio']); // by a screen reader, not by Tab
 
 export function elementFor(node: AccessNode, context: ElementContext): ElementLook {
   const { role, name, description, language, rtl, id, refers, level = 1, rows, columns, row, column, checked, locked, required, selected } = node, { words, prefix, inGrid = false } = context;
@@ -66,7 +66,7 @@ export function elementFor(node: AccessNode, context: ElementContext): ElementLo
     'aria-level': role === 'heading' && level > 6 ? level : undefined,
     'aria-rowcount': isTable ? rows : undefined, 'aria-colcount': isTable ? columns : undefined, 'aria-rowindex': role === 'row' && row !== undefined ? row + 1 : undefined,
     'aria-colindex': isCell && column !== undefined ? column + 1 : undefined, 'aria-rowspan': isCell && (rows ?? 1) > 1 ? rows : undefined, 'aria-colspan': isCell && (columns ?? 1) > 1 ? columns : undefined,
-    'aria-checked': role === 'checkbox' ? checked === true : undefined, 'aria-readonly': locked && (role === 'field' || role === 'checkbox' || role === 'choice' || (isCell && inGrid)) ? true : undefined,
+    'aria-checked': role === 'checkbox' || role === 'radio' ? checked === true : undefined, 'aria-pressed': role === 'button' ? checked : undefined, 'aria-multiselectable': role === 'grid' || undefined, 'aria-readonly': locked && (role === 'field' || role === 'checkbox' || role === 'choice' || (isCell && inGrid)) ? true : undefined,
     'aria-required': required || undefined, 'aria-selected': selected, ...(role === 'choice' && { 'aria-expanded': false, 'aria-haspopup': 'listbox' }),
   };
   const attributes: Record<string, string> = {};
@@ -78,12 +78,12 @@ export function elementFor(node: AccessNode, context: ElementContext): ElementLo
 
 const px = (value: number): string => `${Math.round(value * 100) / 100}px`;
 
-function styleOf(node: AccessNode, { place, fonts, inGrid, measure }: ElementContext): string {
-  const { role, box, turn, unseen, children } = node;
+function styleOf(node: AccessNode, { place, fonts, measure }: ElementContext): string {
+  const { role, box, turn, unseen, cuts, children } = node;
   if (role === 'text') return place ? lineStyle(node, place, fonts, measure) : '';
   const style = box ? [`position:absolute;left:${px(box.x)};top:${px(box.y)};width:${px(box.width)};height:${px(box.height)}`] : [];
   if (turn) style.push(`transform-origin:0 0;transform:matrix(${turn.map((value) => Math.round(value * 1e5) / 1e5).join()},0,0)`);
-  if (unseen || (inGrid && role === 'cell')) style.push('overflow:hidden');
+  if (unseen || cuts) style.push('overflow:hidden');
   if (!unseen && box && isLines(children)) {
     const [first] = leaves(children!); // above it may be lines with nothing but pictures
     style.push('white-space:pre;line-height:0', first!.box!.y > 0 ? `padding-top:${px(first!.box!.y)}` : '');
@@ -100,6 +100,7 @@ export interface InLine {
   readonly before: number;                 // the room from the piece before, or from the edge: at the left, or at the right in text that goes to the left
   readonly rtl?: true;
   readonly height: number;                 // down to the next line
+  readonly up?: number;                    // how far the text begins above its box: a cell that is lower than its letters
   readonly ends?: true;                    // the line ends after it, without a sign for that in the text
 }
 
@@ -125,6 +126,7 @@ export function linesIn(children: readonly AccessNode[], width: number, rtl?: bo
     if (lines.length && lines.at(-1)![0]!.box!.y === node.box!.y) lines.at(-1)!.push(node);
     else lines.push([node]);
   }
+  const up = Math.max(0, -(lines[0]?.[0]!.box!.y ?? 0));
   for (const [i, line] of lines.entries()) {
     const { y, height } = line[0]!.box!, next = lines[i + 1]?.[0]?.box!.y ?? 0, down = next > y ? Math.max(height, next - y) : height; // in the next column it goes up
     // The browser puts pieces that run different ways in the same order as we do. The room is between neighbors on the page.
@@ -137,7 +139,7 @@ export function linesIn(children: readonly AccessNode[], width: number, rtl?: bo
       end = rtl ? x : x + own;
     }
     for (const [at, node] of line.entries()) {
-      places.set(node, { before: before.get(node) ?? 0, ...(rtl && { rtl }), height: down, ...(at === line.length - 1 && i < lines.length - 1 && !node.text!.endsWith('\n') && { ends: true }) });
+      places.set(node, { before: before.get(node) ?? 0, ...(rtl && { rtl }), height: down, ...(up && { up }), ...(at === line.length - 1 && i < lines.length - 1 && !node.text!.endsWith('\n') && { ends: true }) });
     }
   }
   return places;
@@ -148,7 +150,7 @@ export const LINE_END = 'e';               // the class of what a line ends afte
 const NONE: readonly string[] = [];
 const FEATURES: Readonly<Record<string, string>> = { '-kern': 'font-kerning:none', '-liga': 'font-variant-ligatures:none', smcp: 'font-variant-caps:small-caps' };
 
-function lineStyle({ text = '', look, baseline = 0, box, rtl: isLeftward }: AccessNode, { before, height, rtl }: InLine, fonts?: FontNames, measure?: Measure): string {
+function lineStyle({ text = '', look, baseline = 0, box, rtl: isLeftward }: AccessNode, { before, height, up = 0, rtl }: InLine, fonts?: FontNames, measure?: Measure): string {
   // A tab, the end of a line: to be read, but the room it takes is the next one's.
   if (!look) return `font-size:0;line-height:${px(height)};vertical-align:top`;
   const { family, size, bold, italic, underline, strike, letterSpacing = 0, wordSpacing = 0, features = NONE } = look, lines = [underline && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
@@ -156,7 +158,7 @@ function lineStyle({ text = '', look, baseline = 0, box, rtl: isLeftward }: Acce
   // Office's widths and those of the font that stands in for its own are not the same. The canvas stretches the letters, here they
   // are put further apart, but not those that join.
   const missing = found && !isLeftward ? box!.width - found.width - letterSpacing * letters - wordSpacing * (text.split(' ').length - 1) : 0;
-  const apart = letterSpacing + (Math.abs(missing) >= 0.5 ? missing / letters : 0), low = found ? baseline - baselineIn(height, found) : 0;
+  const apart = letterSpacing + (Math.abs(missing) >= 0.5 ? missing / letters : 0), low = (found ? baseline - baselineIn(height, found) : 0) - up;
   return [
     `font:${font};line-height:${px(height)};vertical-align:top`,
     Math.abs(before) >= 0.01 && `margin-${rtl ? 'right' : 'left'}:${px(before)}`, Math.abs(low) >= 0.25 && `position:relative;top:${px(low)}`,

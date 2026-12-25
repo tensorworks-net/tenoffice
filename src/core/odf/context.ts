@@ -50,6 +50,7 @@ export interface OdfTarget {
   readonly lineHeight?: (shape: Shape) => ParagraphProps['lineHeight']; // of its text, if its style has to say it; else what its list style says
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
+  readonly holdsText?: (shape: Shape) => boolean; // there: its text is a text frame's, as Word's are, with styles, tables and pictures
 }
 
 // Such a function for the drawings of a document: only those that a connector is joined to need an id.

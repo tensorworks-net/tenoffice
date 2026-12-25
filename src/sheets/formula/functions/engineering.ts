@@ -127,7 +127,9 @@ const manyComplex = (work: (a: Complex, b: Complex) => Complex) => variadicAt([]
   return failure ?? (total ? writeComplex(total) : 0);
 });
 
-const bessel = (work: (x: number, order: number) => number, positive = false) => fn([number, integer], (x, order) => (order < 0 || (positive && x <= 0) ? NUM : work(x, order)));
+const HIGHEST = 10_000;                    // order of a Bessel function that is worth the time
+const bessel = (work: (x: number, order: number) => number, positive = false) =>
+  fn([number, integer], (x, order) => (order < 0 || order > HIGHEST || (positive && x <= 0) ? NUM : work(x, order)));
 
 export const functions: Functions = {
   BITAND: bits((a, b) => a & b),

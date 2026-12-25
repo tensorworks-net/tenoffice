@@ -33,6 +33,7 @@ const ACCEPTED: readonly (readonly [RegExp, string])[] = [
   [/^fonts\.[^.]+\.charset$/, 'a font that symbols are in is written as a symbol font'],
   [/\.drawing\.id$/, 'drawings are counted, and what is drawn in several ways is written in one'],
   [/^(lists|listDefinitions)\.(pn)?\d+$/, 'lists of old become new ones, which are counted from 1'], [/\.props\.list\.id$/, 'and paragraphs name them'],
+  [/\.content\.blocks\.\d+\.props\.width$/, 'a table in a cell does not say that its width is automatic'],
   [/\.color\.system$/, 'the colors of the window are what they are today'],
 ];
 

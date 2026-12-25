@@ -21,7 +21,8 @@ export const tableAt = (sheet: Pick<Sheet, 'tables'>, { row, column }: Place): T
 
 // ---- columns ----
 
-// Names of columns, of which no two are the same: 'Price', 'Price2', and 'Column1' for one that has none.
+// Names of columns, of which no two are the same: 'Price', 'Price2', and 'Column1' for one that has none. The lists that
+// PowerPoint makes for charts have a space above their first column.
 export class Names {
   readonly #taken: Set<string>;
   readonly #numbers = new Map<string, number>();
@@ -31,7 +32,7 @@ export class Names {
   }
 
   take(wanted: string): string {
-    const base = wanted.trim() === '' ? 'Column' : wanted;
+    const base = wanted === '' ? 'Column' : wanted;
     let number = this.#numbers.get(base) ?? 1, name = base === wanted ? wanted : `${base}${number}`;
     while (this.#taken.has(name.toLowerCase())) name = `${base}${++number}`;
     this.#numbers.set(base, number);
@@ -51,9 +52,10 @@ export function freeTableName(
   return name;
 }
 
-// No two the same, each as wanted if it can be: first those that columns have already, then other texts, then blank ones.
+// No two the same, each as wanted if it can be: first those that columns have already, then other texts, then for those
+// that have none.
 function distinct(wanted: readonly string[], isTaken: (item: number) => boolean = () => false): string[] {
-  const names = new Names(), given: string[] = [], turns = wanted.map((text, i) => (isTaken(i) ? 0 : text.trim() === '' ? 2 : 1));
+  const names = new Names(), given: string[] = [], turns = wanted.map((text, i) => (isTaken(i) ? 0 : text === '' ? 2 : 1));
   for (const turn of [0, 1, 2]) wanted.forEach((text, i) => { if (turns[i] === turn) given[i] = names.take(text); });
   return given;
 }
@@ -110,7 +112,8 @@ function followTotals(index: number, sheet: Sheet, here: TableHere): Op[] {
   const { table, range } = here, row = range.bottom;
   if (!table.totals) return [];
   return table.columns.flatMap((column, i) => {
-    const { formula, value } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
+    const { formula: own, value } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
+    const formula = own?.replace(/^(SUBTOTAL\(\d+,)\[/i, (_, start: string) => `${start}${table.name}[`); // the table need not be named
     if (formula === said.formula && (formula !== undefined || value === said.value)) return [];
     const known = formula === undefined ? undefined : (Object.keys(TOTALS) as TotalFunction[])
       .find((name) => sameText(formula, totalIn(table, { name: column.name, totalsFunction: name }).formula!));

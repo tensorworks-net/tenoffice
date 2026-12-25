@@ -43,7 +43,8 @@ export type Insertion = Extract<DeltaItem, { insert: unknown }>;
 export interface Change {
   readonly client: number;
   readonly seq: number;                    // 1, 2, 3… for each client
-  readonly after: Version;                 // how many of the others' its maker knew, for those of whom it is more than before
+  // How many changes of others its maker knew, if that is news. Those that the makers of these knew need not be named.
+  readonly after: Version;
   readonly ops: readonly ChangeOp[];
   // Most changes are one more letter behind the one before. Those that follow this one are only their letters here; each is
   // a change of its own all the same, and can be told apart, known and undone by itself (typing.ts).

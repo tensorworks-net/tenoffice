@@ -84,6 +84,35 @@ export function controlState(item: SheetDrawing, height: number, looks: Looks, c
   return { ...state, count, first, entries: rows.map((row) => textAt(context, list.sheet, list.top + row, list.left)) };
 }
 
+// What a control says or is set to.
+export interface ControlValue {
+  readonly kind: 'checkbox' | 'radio' | 'button' | 'choice' | 'field' | 'value' | 'text';
+  readonly checked?: boolean;
+  readonly value?: string;                 // that is chosen, or how far it is
+}
+
+const VALUES: Readonly<Record<string, (state: ControlState) => ControlValue>> = {
+  CheckBox: (state) => ({ kind: 'checkbox', checked: checkedIn(state) === 'Checked' }),
+  Radio: (state) => ({ kind: 'radio', checked: isChosen(state) }),
+  Drop: ({ entries: [value] }) => ({ kind: 'choice', ...(value && { value }) }),
+  List: (state) => ({ kind: 'choice', value: state.entries.filter((_, i) => selectedIn(state).has(state.first + i + 1)).join(', ') }),
+  Spin: (state) => ({ kind: 'value', value: String(numberIn(state)) }), Scroll: (state) => ({ kind: 'value', value: String(numberIn(state)) }),
+  Button: () => ({ kind: 'button' }), EditBox: () => ({ kind: 'field' }),
+};
+export const controlValue = (state: ControlState): ControlValue => entryOf(VALUES, state.settings['objectType'] ?? '')?.(state) ?? { kind: 'text' };
+
+function checkedIn({ settings, linked }: ControlState): string | undefined {
+  if (linked === undefined || linked === '') return settings['checked'];
+  return typeof linked === 'object' ? 'Mixed' : linked ? 'Checked' : undefined;
+}
+const isChosen = ({ settings, linked, number }: ControlState): boolean => (typeof linked === 'number' ? Math.trunc(linked) === number : settings['checked'] === 'Checked');
+const numberIn = ({ settings, linked }: ControlState): number => (typeof linked === 'number' ? linked : whole(settings['val']));
+// The entries of a list that are selected, from 1.
+const selectedIn = (state: ControlState): ReadonlySet<number> => {
+  const { settings: { seltype, multiSel = '' } } = state;
+  return new Set(seltype === 'multi' || seltype === 'extended' ? multiSel.split(',').map(Number) : [chosen(state)]);
+};
+
 // ---- parts ----
 
 interface Kit {
@@ -138,16 +167,13 @@ const markIn = ({ x, y, height }: Rect): Rect => ({ x: x + 2 * PIXEL, y: y + (he
 const withMark = (kit: Kit, mark: Item[]): Item[] => [...mark, ...caption(kit, inside(kit.box, MARK + 6 * PIXEL))];
 
 function checkBox(kit: Kit): Item[] {
-  const { state: { settings, linked } } = kit, box = markIn(kit.box);
-  const isEmpty = linked === undefined || linked === '';
-  const state = isEmpty ? settings['checked'] : typeof linked === 'object' ? 'Mixed' : linked ? 'Checked' : undefined;
+  const box = markIn(kit.box), state = checkedIn(kit.state);
   return withMark(kit, [framed(box, state === 'Mixed' ? EDGE : WHITE, SIGN, PIXEL), ...(state === 'Checked' ? [tick(box, SIGN)] : [])]);
 }
 
 function radio(kit: Kit): Item[] {
-  const { state: { settings, linked, number } } = kit, box = markIn(kit.box), x = box.x + MARK / 2, y = box.y + MARK / 2, around = circle(MARK / 2, x, y);
-  const isChosen = typeof linked === 'number' ? Math.trunc(linked) === number : settings['checked'] === 'Checked';
-  const dot = isChosen ? [filled(circle(MARK / 4, x, y), SIGN)] : [];
+  const box = markIn(kit.box), x = box.x + MARK / 2, y = box.y + MARK / 2, around = circle(MARK / 2, x, y);
+  const dot = isChosen(kit.state) ? [filled(circle(MARK / 4, x, y), SIGN)] : [];
   return withMark(kit, [filled(around, WHITE), outlined(around, SIGN, PIXEL), ...dot]);
 }
 
@@ -170,10 +196,9 @@ function dropDown({ box, state, looks }: Kit): Item[] {
 }
 
 function listBox({ box, state, looks }: Kit): Item[] {
-  const { settings, entries, first, count } = state, { height } = looks.of(ENTRY).line;
+  const { entries, first, count } = state, { height } = looks.of(ENTRY).line;
   const bar = Math.min(BUTTON, box.width), hidden = count - Math.floor(box.height / height);
-  const several = settings['seltype'] === 'multi' || settings['seltype'] === 'extended';
-  const selected = new Set(several ? (settings['multiSel'] ?? '').split(',').map(Number) : [chosen(state)]);
+  const selected = selectedIn(state);
   return [
     framed(box, WHITE, EDGE, PIXEL),
     ...entries.flatMap((text, i): Item[] => {
@@ -192,8 +217,8 @@ function spinner({ box, state }: Kit): Item[] {
     : [...arrowButton({ ...box, height: height / 2 }, 'up'), ...arrowButton({ ...box, y: y + height / 2, height: height / 2 }, 'down')];
 }
 
-function scroller({ box, state: { settings, linked } }: Kit): Item[] {
-  const low = whole(settings['min']), high = whole(settings['max'], 100), value = typeof linked === 'number' ? linked : whole(settings['val']);
+function scroller({ box, state }: Kit): Item[] {
+  const { settings } = state, low = whole(settings['min']), high = whole(settings['max'], 100), value = numberIn(state);
   return scrollBar(box, isOn(settings['horiz']), high > low ? (value - low) / (high - low) : 0);
 }
 

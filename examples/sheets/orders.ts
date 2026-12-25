@@ -1,9 +1,9 @@
 // A list of orders: a table with banded rows, conditional formats, choices to pick from, and only what is still open
 // shown. `node examples/sheets/orders.ts` writes orders.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { applyAll, filterColumn, select } from '../../src/sheets/edit/index.ts';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, solidFill, write } from '../../src/sheets/index.ts';
+import { applyAll, filterColumn, select } from '@tensorworks-net/tenoffice/sheets/edit';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, solidFill, write } from '@tensorworks-net/tenoffice/sheets';
 
 const orders = [
   ['2027-0131', '2027-02-02', 'Brook Interiors', 'Chairs', 4080, 'Delivered', 1],

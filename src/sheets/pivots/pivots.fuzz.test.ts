@@ -41,8 +41,9 @@ const valuesOf = (rows: readonly Row[], field: Field) =>
 const DATES = [undefined, 'years', ['years', 'months'], ['quarters', 'days'], { by: 'days', step: 30 }] as const;
 const STEPS = [undefined, { step: 10 }, { step: 1, start: 0, end: 50 }];
 
-function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number): PivotItemOf {
-  const group = field === 'Date' ? one(dice, DATES) : field === 'Size' ? one(dice, STEPS) : undefined;
+// The plain ones have only items of the data, so that their numbers can be counted.
+function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number, isPlain: boolean): PivotItemOf {
+  const group = isPlain ? undefined : field === 'Date' ? one(dice, DATES) : field === 'Size' ? one(dice, STEPS) : undefined;
   if (dice(100) < 30 && !group) return field;
   const values = valuesOf(rows, field), hidden = values.length && !group ? some(dice, [...new Set(values)], 2) : [];
   const level: PivotLevel = {
@@ -57,7 +58,7 @@ function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number): 
     ...(dice(100) < 20 && { repeat: true }),
     ...(dice(100) < 10 && field !== 'Date' && { showEmpty: true }), // all days in all quarters would be too many
     ...(dice(100) < 20 && values.length && !group && { collapsed: [values[0]!] }),
-    ...(dice(100) < 15 && sums && { filters: [{ type: 'count', values: [2], data: 0 }] }),
+    ...(dice(100) < 15 && sums && !isPlain && { filters: [{ type: 'count', values: [2], data: 0 }] }),
   };
   return level;
 }
@@ -66,13 +67,14 @@ const FUNCTIONS = ['sum', 'count', 'average', 'max', 'min', 'countNums', 'stdDev
 const SHARES = ['percentOfTotal', 'percentOfRow', 'percentOfCol', 'index', 'percentOfParentRow'] as const;
 
 function wantedOf(dice: Dice, rows: readonly Row[]): Omit<NewPivot, 'source'> {
-  const [down, across, pages] = [some(dice, FIELDS, 3), some(dice, FIELDS, 2), some(dice, FIELDS, 2)];
+  const isPlain = dice(2) === 0, all = isPlain ? FIELDS.filter((field) => field !== 'Date') : FIELDS;
+  const [down, across, pages] = [some(dice, all, 3), some(dice, all, 2), some(dice, all, 2)];
   const used = new Set<Field>(), free = (list: Field[]) => list.filter((name) => !used.has(name) && used.add(name));
   const values = some(dice, FUNCTIONS, 3).map((name): PivotMeasure => {
     const showAs = maybe(dice, 20, one(dice, SHARES));
     return { field: 'Price', function: name, ...(showAs && { showAs }) };
   });
-  const level = (field: Field): PivotItemOf => levelOf(dice, field, rows, values.length);
+  const level = (field: Field): PivotItemOf => levelOf(dice, field, rows, values.length, isPlain);
   const names = values.length > 1 && dice(100) < 40 ? [{ values: true } as const] : [], isDown = dice(100) < 50;
   return {
     values,
@@ -115,25 +117,32 @@ function checkNumbers({ sheets, pivotCaches = {} }: Workbook, rows: readonly Row
   const { grid, pivots } = sheets[0]!, pivot = pivots![0]!;
   const { rowFields = [], columnFields = [], dataFields = [], pageFields = [], body } = pivot;
   const { fields } = pivotCaches[pivot.cache!]!, { top, left } = parseRange(pivot.range)!;
-  let compared = 0;
-  if (!body) return 0;
-  const columnOf = (field: number): number => FIELDS.findIndex((name) => name === fields[field]?.name);
-  const isOf = (row: Row, axis: readonly number[], items: readonly PivotValue[] = []): boolean =>
-    items.every((item, level) => itemKey(item) === itemKey(row[columnOf(axis[level]!)] as Value));
-  const selected = pageFields.flatMap((field) => {
-    const item = pivot.fields?.[fields[field]!.name]?.selected;
-    return item === undefined ? [] : [{ field, item }];
-  });
-  const shown = rows.filter((row) => selected.every(({ field, item }) => isOf(row, [field], [item])));
   const [down, across] = [rowFields, columnFields].map((axis) => axis.filter((field) => field !== VALUES)) as [number[], number[]];
+  const used = [...down, ...across, ...pageFields], settings = (field: number) => pivot.fields?.[fields[field]!.name] ?? {};
+  // Dates and groups have items that are not in the data; filters have tests of their own.
+  const isPlain = (field: number): boolean =>
+    FIELDS.some((name) => name === fields[field]!.name && name !== 'Date') && !fields[field]!.group && !settings(field).filters?.length;
+  if (!body || !used.every(isPlain)) return 0;
+
+  const itemOf = (row: Row, field: number): string => itemKey(row[FIELDS.findIndex((name) => name === fields[field]!.name)] as Value);
+  const isOf = (row: Row, axis: readonly number[], items: readonly PivotValue[] = []): boolean =>
+    items.every((item, level) => itemKey(item) === itemOf(row, axis[level]!));
+  const shown = rows.filter((row) =>
+    used.every((field) => {
+      const { selected, hidden = [] } = settings(field), isPage = pageFields.includes(field);
+      if (isPage && selected !== undefined) return itemKey(selected) === itemOf(row, field);
+      return !hidden.some((item) => itemKey(item) === itemOf(row, field));
+    }),
+  );
+  let compared = 0;
   body.rows.forEach((row, i) => {
     const under = shown.filter((record) => isOf(record, down, row.items));
     body.columns.forEach((column, j) => {
-      const { value } = grid.cell(top + body.top + i, left + body.left + j) ?? {};
-      if (typeof value !== 'number') return;
+      const { value } = grid.cell(top + body.top + i, left + body.left + j) ?? {},
+        field = dataFields[row.data ?? column.data ?? 0];
+      if (typeof value !== 'number' || field?.showAs) return;
       const prices = under.filter((record) => isOf(record, across, column.items)).map((record) => record[5]);
-      const summary = row.function ?? column.function ?? dataFields[row.data ?? column.data ?? 0]?.function ?? 'sum';
-      const right = COUNTS[summary as PivotFunction]?.(prices);
+      const right = COUNTS[(row.function ?? column.function ?? field?.function ?? 'sum') as PivotFunction]?.(prices);
       if (right === undefined) return;
       expect(value, `${cellName(top + body.top + i, left + body.left + j)} of ${where}`).toBeCloseTo(right, 8);
       compared++;
@@ -168,9 +177,8 @@ async function check(book: Workbook, where: string): Promise<void> {
 test(`${RUNS} random pivot tables hold what the data says`, async () => {
   const at = select(0, 'C8');
   let compared = 0;
-  // Dates and steps have items that are not in the data; shares and filters are for the tests of each.
-  const checkAll = async (book: Workbook, rows: readonly Row[], wanted: Omit<NewPivot, 'source'>, where: string): Promise<void> => {
-    if (!/"(?:Date|group|hidden|filters|showAs)"/.test(JSON.stringify(wanted))) compared += checkNumbers(book, rows, where);
+  const checkAll = async (book: Workbook, rows: readonly Row[], where: string): Promise<void> => {
+    compared += checkNumbers(book, rows, where);
     await check(book, where);
   };
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
@@ -179,11 +187,12 @@ test(`${RUNS} random pivot tables hold what the data says`, async () => {
     const { ops, problem } = createPivot(book, at, { source: 'Sales', ...wanted });
     expect(problem, where).toBeUndefined();
     const made = applyAll(book, ops);
-    await checkAll(made, rows, wanted, where);
+    await checkAll(made, rows, where);
 
     const change = wantedOf(random(seed + 1_000_000), rows), other = changePivot(made, at, change);
+    if (other.problem === 'empty') continue; // it has no fields anymore, and nothing to show
     expect(other.problem, where).toBeUndefined();
-    await checkAll(applyAll(made, other.ops), rows, change, `${where}, then ${JSON.stringify(change)}`);
+    await checkAll(applyAll(made, other.ops), rows, `${where}, then ${JSON.stringify(change)}`);
   }
-  if (RUNS >= 20) expect(compared).toBeGreaterThan(RUNS); // it did count something
+  if (RUNS >= 20) expect(compared).toBeGreaterThan(20 * RUNS); // it did count something
 }, 10_000 + 5_000 * RUNS);

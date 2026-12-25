@@ -99,6 +99,65 @@ In each application:
   lead to: `r:id="tags|/ppt/tags/tag1.xml"` (`core/package/references.ts` has the notation, and turns it both ways).
 - The test of a format is the round trip: `read(write(read(file)))` equals `read(file)`.
 
+## Files from strangers
+
+An application opens what strangers send, in the browser of somebody who is signed in, and shares it with others. So
+whatever a file says, reading it gives a document or a `DocumentError`, soon and without taking much memory; with what was
+read everything else works; and nothing in it runs, or tells anybody that it was opened.
+
+**How much a file may make of itself.** Some limits are for the application to set, before it opens files and in every
+worker that does (`setLimits({ unpacked: 1e8 })` of `tenoffice`); what they are without that is in `LIMITS`:
+
+| | | beyond it |
+|---|---|---|
+| `unpacked` | 2 GB that all compressed parts of a file come to | refused |
+| `ratio` | 200 times the size of the file, once that is over 64 MB | refused |
+| `elements` | 5 million elements in a part of XML or HTML that is read as a whole (sheets are not) | refused |
+| `depth` | 1000 elements within elements; in HTML 512, as in browsers | refused; HTML goes on beside |
+| `repeated` | 1 million cells of an OpenDocument sheet that are there because the file says "so many times" | left out |
+| `pixels` | 134 million pixels of a picture (11,585 × 11,585) | the picture is not shown |
+
+The others are constants (`MOST…`, `DEEPEST`, `LONGEST`) beside the code that they protect. They are far beyond what
+documents have, and what is beyond them is left out, mostly with a warning: 100 groups in groups, 100 styles based on each
+other, 60 tables in tables in RTF, 200 elements of an equation in one another, 20 fields in fields, 20,000 repeated cells in
+the tables of an OpenDocument text, 1024 columns of such a table, 4 million cells filled by array formulas and spills, 8 million
+points of charts without a value, 1 million cells in a table of HTML. What is shown has its own: 32,767 letters of a cell, 2
+million of a paragraph, shadows of 400 points, 33 million pixels of a drawing within a PDF. Entities that XML declares
+itself are never expanded.
+
+Two things may still take their time, because an honest document can ask for them as well: calculating, which works in
+steps for the application to stop (`calculate(ms)`), and layout, which gives page after page.
+
+**Names.** A style, a font or a sheet can be called `constructor` or `__proto__`. Objects that are filled with names from
+files are read with `entryOf` and written with `setEntry` (`core/entries.ts`), or are a `Map`; `test/entries.test.ts` finds
+every place that does otherwise. **Patterns.** A regular expression may need no more than time in proportion to the text:
+`test/patterns.test.ts` tries all there are with texts made to be slow for them.
+
+**What we write for a page.** HTML and SVG hold no scripts, no handlers of events and no `javascript:`, whatever the texts
+and names of the document are; they are made as trees, and only the writer of the tree puts in quotation marks. Links go
+through `safeLink`, which leaves out all that would run or open something (`javascript:`, `data:`, `file:`). SVG pictures of a
+document are only ever shown as pictures, where browsers neither run nor fetch anything for them.
+
+**Nothing is fetched.** The model keeps the address of a picture that is not in the file, and nothing is shown in its place.
+In HTML the address is in `data-src`; with the option `linked` it is in `src`, and whoever shows the page fetches it, by which the
+one who sent the document learns who reads it and when. WEBSERVICE, RTD, DDE, IMAGE and the like give an error or
+the result that the file has. Macros, OLE objects and ActiveX controls are kept as bytes and shown as their picture.
+
+What is left for the application:
+
+- The documents themselves keep their links as they are. Before opening one on a click: `safeLink(url)` of `tenoffice`.
+- To take macros out rather than keep them, save as docx, xlsx or pptx; objects and controls stay.
+- CSV files whose cells came from others and that somebody will open in Excel: `write(workbook, 'csv', { guarded: true })`
+  puts an apostrophe in front of text that begins with `=`, `+`, `-` or `@`. It is not the default, because every other
+  program finds the apostrophe in the text.
+- The ids and class names in HTML that we write come from the document: show such a page in a frame of its own, or a
+  bookmark could have the name of something in yours.
+- Changes that come from other people are checked before they are applied (`core/edit/check.ts`).
+
+`./dev long node tools/fuzz.ts docx` damages documents of the corpus and sends them through everything, `… bombs` tries small
+files that ask for much, and `node test/harmless.browser.ts` shows in Chromium what we write of documents that have
+`"><script>` and its like for every text and name, and reports whatever runs or is fetched.
+
 ## Editing
 
 **A command is a function `(document, selection, …options) => Edit`**, and an `Edit` (`core/document/op.ts`) is
@@ -174,7 +233,7 @@ texts at `[...diagram, 'content', 'points', 3, 'text']`, the rest by `core/drawi
 `diagram.shapes` is only how it was drawn last: `drawnShapes(diagram)` gives them if they are still right, and otherwise layout and
 writers draw it anew. For that they need the layout engine, so `loadPainters(document)` is called again after an edit, as for
 the first chart. A click finds a shape that shows the diagram, `[...diagram, 'shapes', 2, 'text']`; `toPoint` and `toShape` of
-`slides/layout/diagram-text.ts` lead from there to the text of a point and back, and `inDiagrams(environment)` tells commands on
+`slides/layout/diagram` lead from there to the text of a point and back, and `inDiagrams(environment)` tells commands on
 formatting what the letters look like.
 
 **Tracked changes** (Word) are not the commands' concern. `tracked(document, selection, edit, revision)` turns what any

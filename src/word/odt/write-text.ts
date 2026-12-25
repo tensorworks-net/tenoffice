@@ -223,13 +223,16 @@ export class TextWriter {
     const { floating } = table.props, deleted = table.rows.length ? table.rows[0]!.props.deleted : undefined, write = (text: RichText, target: OdtTarget, place: Place): XmlElement[] => writeStory(text, { ...target, inCell: true }, place);
     const target = { ...this.#target, marks: { open: 0 } };
     if (floating) {
-      const { floating: _, ...props } = table.props, element = this.#target.changes.aside(() => writeTable({ ...table, props }, target, this.#place ?? NOWHERE, write));
-      if (element) this.#waiting.push(this.#box({ x: floating.x ?? { relativeTo: 'column', offset: 0 }, y: floating.y ?? { relativeTo: 'paragraph', offset: 0 } }, floating.margin, [element], { width: widthOf(table) }));
+      // A share of the page's width would be one of the box there.
+      const { floating: _, ...props } = table.props, width = typeof props.width === 'object' ? props.width.percent * target.room : props.width;
+      const written = this.#target.changes.aside(() => writeTable({ ...table, props: { ...props, ...(width !== undefined && { width }) } }, target, this.#place ?? NOWHERE, write));
+      if (written) this.#waiting.push(this.#box({ x: floating.x ?? { relativeTo: 'column', offset: 0 }, y: floating.y ?? { relativeTo: 'paragraph', offset: 0 } }, floating.margin, [written.element], { width: written.width }));
       return;
     }
     this.#between();
-    const element = this.#target.changes.aside(() => writeTable(table, target, this.#place ?? NOWHERE, write, this.#takeFirst()));
-    if (!element) return;
+    const written = this.#target.changes.aside(() => writeTable(table, target, this.#place ?? NOWHERE, write, this.#takeFirst()));
+    if (!written) return;
+    const { element } = written;
     this.#out.push(deleted && table.rows.every(({ props }) => sameRevision(props.deleted, deleted)) ? this.#target.changes.deletion(deleted, [element]) : element);
   }
 
@@ -285,7 +288,6 @@ interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParag
 
 const unmarked = <T extends Inline['props']>({ inserted: _, deleted: __, movedFrom: ___, movedTo: ____, formatChange: _____, ...props }: T): Inline['props'] => props;
 const isMark = ({ embed }: Inline): boolean => /^(bookmark|comment|permission)/.test(embed?.type ?? '');
-const widthOf = ({ columns }: Table): number | undefined => columns.reduce((sum, width) => sum + width, 0) || undefined;
 
 // Behind the inline here, or behind the end of the field that begins with it
 function endOf(content: readonly Inline[], at: number): number {

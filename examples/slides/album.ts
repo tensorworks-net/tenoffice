@@ -2,7 +2,7 @@
 // here.
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { createPresentation, paragraph, picture, pictureFrom, run, textBox, write, type NewSlide } from '../../src/slides/index.ts';
+import { createPresentation, paragraph, picture, pictureFrom, run, textBox, write, type NewSlide } from '@tensorworks-net/tenoffice/slides';
 
 const PHOTOS = [
   { file: 'harbor.jpg', caption: 'The evening we arrived' },

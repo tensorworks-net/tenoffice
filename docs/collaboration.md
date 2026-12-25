@@ -9,7 +9,7 @@ How several people edit one document, and how undo works. The code is `src/core/
 | `change.ts`, `translate.ts` | what is sent, and how it is made from operations |
 | `typing.ts` | changes that are one more letter behind the one before, kept and sent as a stretch |
 | `names.ts` | what the things in a document are called, and where they are now |
-| `history.ts`, `inbox.ts` | the changes that were taken in, and those that wait for others |
+| `history.ts`, `known.ts`, `inbox.ts` | the changes that were taken in, what their makers knew, and those that wait for others |
 | `check.ts` | which changes are refused |
 | `sequence.ts`, `elements.ts` | order, and what the elements of a sequence are in a value: characters, items, rows, columns |
 | `state.ts`, `grids.ts` | what is remembered of the values that changes have gone to, and what an application gives for a grid |
@@ -66,8 +66,9 @@ stretch has gone, also when two people have moved two that overlap. We know of n
 ## What a change says
 
 `client` and `seq` say whose it is and which. `after` says which changes of others its maker has come to know since their
-last one, and it waits until those have arrived; saying only what is new keeps a letter small however many people there
-are. (Only the first change of somebody names all whom they know of.) The rest follows from that:
+last one, and it waits until those have arrived. Whoever knows a change knows all that its maker knew, so that is not said:
+a document that a thousand people had open one after the other names a thousand times one, and not half a million times
+somebody. The rest follows from that:
 
 - What a change brings in is numbered, on from what its maker brought in before, and gets its id from there.
 - Of two changes to the same thing the later counts: the one whose maker knew of more changes, or the higher client.
@@ -98,7 +99,8 @@ is at `props` and `paragraph` of their text. The value is undefined where someth
 `['list', '*']`, when items are deleted or moved, for a list that must not lose any. Each application has its own
 (`fits.ts`). For Word and presentations that is a table of the whole model, put together from `src/core/edit/shapes`, where
 texts, drawings, charts and themes are described once for all. A property of the model that is missing there does not compile,
-and one that the table does not know is let through, for it may come from a later version. Beyond that, `validate` and
+and one that the table does not know is let through, for it may come from a later version. What something is (its `type`) cannot
+be set alone, so a command that makes one thing into another sets all of it. Beyond that, `validate` and
 `repair` say what is wrong with a document.
 
 If a change was only damaged on its way, those that follow it wait, and `incomplete` is true. Asking someone for
@@ -198,6 +200,7 @@ For two people who type into a document of 150,000 characters and hear of each o
 | a letter, for who types it and who hears of it together | 0.2 ms |
 | a letter sent by itself | 55 bytes |
 | a letter in a saved history | 3 bytes, or 1 while nobody else is writing |
+| each time somebody opens the document and writes something | 40 bytes more |
 | opening a history of 100,000 letters | 0.2 to 0.5 s, or 0.03 s if they were written apart |
 | memory for each letter in the history | 40 bytes, or 1 |
 

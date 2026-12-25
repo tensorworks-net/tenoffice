@@ -36,10 +36,10 @@ export interface Sizes {
   readonly secondary: number;
 }
 
-// The sizes that the text says itself: its margins go by these.
-export function saidSizes({ paragraphs }: BoxText): readonly (readonly [type: string, size: number])[] {
-  return ([['primFontSz', false], ['secFontSz', true]] as const).flatMap(([type, isBelow]) => {
-    const size = paragraphs.find(({ level, paragraph }) => level > 0 === isBelow && paragraph.content.length)?.paragraph.content[0]?.props?.size;
+// The sizes that the text says itself: its margins go by these. If all of it is below something, that is its primary size too.
+export function saidSizes(text: BoxText): readonly (readonly [type: string, size: number])[] {
+  return ([['primFontSz', isOnlyBelow(text)], ['secFontSz', true]] as const).flatMap(([type, isBelow]) => {
+    const size = text.paragraphs.find(({ level, paragraph }) => level > 0 === isBelow && paragraph.content.length)?.paragraph.content[0]?.props?.size;
     return size ? [[type, size] as const] : [];
   });
 }

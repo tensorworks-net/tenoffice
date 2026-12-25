@@ -71,8 +71,8 @@ export class Formatter {
   }
 
   format(text: RichText, index: number, around: Around): BlockFormat {
-    const { blocks } = text, block = blocks[index]!;
-    if (!isParagraph(block) && block.type !== 'table') return EMPTY;
+    const { blocks } = text, block = blocks[index];
+    if (!block || (!isParagraph(block) && block.type !== 'table')) return EMPTY;
     const group: Block[] = [block];
     if (isParagraph(block)) {
       if (index > 0 && this.#runsOn(blocks, index - 1)) return EMPTY;
@@ -156,7 +156,7 @@ export class Formatter {
     const frame = pageless && own && !own.dropCap && !followsText(own.y) ? undefined : own;
     const marksChanges = options.markup === 'all' || options.markup === 'simple';
     return {
-      kind: 'paragraph', props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,
+      kind: 'paragraph', block: group[0]!, props, text, dynamic: () => depends !== 'nothing', style: resolved.style ?? '', floats, notes, clears,
       before: spaceOf(props.spaceBefore, html, pitch), after: spaceOf(props.spaceAfter, html, pitch),
       ...(props.spaceBefore === 'auto' && { automaticBefore: true }), ...(props.spaceAfter === 'auto' && { automaticAfter: true }),
       ...(shading && { shading: solid(shading) }), ...(borders && { borders }), ...(frame && { frame }),

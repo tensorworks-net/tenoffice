@@ -54,7 +54,7 @@ export function ownerOf(document: unknown, path: Path): { readonly drawing: Draw
 // The formatting of a level in a text, before what its paragraphs and characters say themselves.
 function levelAt(presentation: Presentation, path: Path, props: ParagraphProps): { readonly paragraph: ParagraphProps; readonly character: CharacterProps } {
   const owner = ownerOf(presentation, path), sheet = owner && sheetAt(presentation, path);
-  // How a diagram shows its texts, the layout finds out: see `inDiagrams` of slides/layout/diagram-text.ts.
+  // How a diagram shows its texts, the layout finds out: see `inDiagrams` of slides/layout/diagram.
   if (!sheet || owner.drawing.type === 'diagram') return { paragraph: props, character: {} };
   if (owner.drawing.type === 'shape') {
     const { paragraph = props, character = {} } = paragraphOf(owner.drawing, props, sheet);

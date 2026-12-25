@@ -22,12 +22,20 @@ function firstKind(x: number, order: number): number[] {
 
 export function besselJ(x: number, order: number): number {
   if (x === 0) return order === 0 ? 1 : 0;
-  const value = firstKind(Math.abs(x), order)[order]!;
+  const size = Math.abs(x), value = size > FAR && order < size ? upTo(order, size, farWave(size, 0).j, farWave(size, 1).j) : firstKind(size, order)[order]!;
   return x < 0 && order % 2 ? -value : value;
 }
 
+// Both kinds follow from those of the two orders before.
+function upTo(order: number, x: number, low: number, high: number): number {
+  if (order === 0) return low;
+  for (let k = 1; k < order; k++) [low, high] = [high, ((2 * k) / x) * high - low];
+  return high;
+}
+
 // For large x: a wave whose size and phase are series in 1/x.
-function farWave(x: number, order: number): number {
+const FAR = 1000;
+function farWave(x: number, order: number): { readonly j: number; readonly y: number } {
   const mu = 4 * order * order;
   let p = 1, q = 0, term = 1;
   for (let k = 1; k < 60; k++) {
@@ -38,13 +46,13 @@ function farWave(x: number, order: number): number {
     if (k % 2) q += sign * term;
     else p -= (k % 4 === 0 ? -1 : 1) * term;
   }
-  const phase = x - (order / 2 + 0.25) * Math.PI;
-  return Math.sqrt(2 / (Math.PI * x)) * (p * Math.sin(phase) + q * Math.cos(phase));
+  const phase = x - (order / 2 + 0.25) * Math.PI, size = Math.sqrt(2 / (Math.PI * x)), sine = Math.sin(phase), cosine = Math.cos(phase);
+  return { j: size * (p * cosine - q * sine), y: size * (p * sine + q * cosine) };
 }
 
 export function besselY(x: number, order: number): number {
   let low: number, high: number;
-  if (x > 25) [low, high] = [farWave(x, 0), farWave(x, 1)];
+  if (x > 25) [low, high] = [farWave(x, 0).y, farWave(x, 1).y];
   else {
     const j = firstKind(x, 1), log = Math.log(x / 2) + EULER;
     low = log * j[0]!;
@@ -56,9 +64,7 @@ export function besselY(x: number, order: number): number {
     }
     [low, high] = [(2 / Math.PI) * low, (2 / Math.PI) * high];
   }
-  if (order === 0) return low;
-  for (let k = 1; k < order; k++) [low, high] = [high, ((2 * k) / x) * high - low];
-  return high;
+  return upTo(order, x, low, high);
 }
 
 export function besselI(x: number, order: number): number {

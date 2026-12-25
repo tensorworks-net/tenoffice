@@ -312,12 +312,13 @@ export class TextWriter {
     const { out, numbers } = this, resolved = resolveTable(this.document, table, place), inner = depth + 1, count = table.rows.length;
     const widths = table.columns.map((width) => twipsOf(width)), modern = Number(this.document.settings.compatibility['compatibilityMode'] ?? 0) >= 15;
     const define = ({ props: { indent = 0, cellMargins: { start: margin = 0, end: other = 0 } = {} }, rows }: ResolvedTable, r: number, change = ''): string => {
-      const { props, table: whole, cells } = rows[r]!;
+      const { props, table: { width: total, ...whole }, cells } = rows[r]!;
       // Since Word 2013 the edge of a table is where its text was before. No RTF says so.
       const edge = twipsOf(modern ? indent : indent - margin), gap = Math.round((twipsOf(margin) + twipsOf(other)) / 2);
       let at = props.columnsBefore ?? 0, right = edge + sum(widths, 0, at);
       return `\\trowd \\irow${r}\\irowband${r}${r === count - 1 ? '\\lastrow' : ''}\\trgaph${gap}\\trleft${right}`
-        + writeRowProps(props, { ...whole, indent: modern ? indent + margin : indent }, numbers) + change
+        // LibreOffice makes a table in a cell as wide as the cell if it says that its width is automatic. Not to say it means the same.
+        + writeRowProps(props, { ...whole, ...(total && (inner === 1 || total !== 'auto') && { width: total }), indent: modern ? indent + margin : indent }, numbers) + change
         + cells.map(({ props: cell }) => {
           const span = cell.span ?? 1, width = sum(widths, at, at + span) || (typeof cell.width === 'number' ? twipsOf(cell.width) : 0) || span * EMPTY_COLUMN;
           at += span;

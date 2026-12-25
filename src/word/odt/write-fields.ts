@@ -4,6 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import { writeDataStyle } from '../../core/odf/data-styles.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { integer } from '../../core/odf/values.ts';
+import type { DocumentProperties } from '../../core/document/document.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { FieldStart } from '../model.ts';
 import { parseInstruction, type Instruction } from '../fields/instruction.ts';
@@ -12,7 +13,7 @@ import type { OdtTarget } from './write-context.ts';
 
 type Attributes = Readonly<Record<string, string | number | undefined>>;
 type Written = readonly [name: string, attributes?: Attributes, empty?: true];
-type Writer = (instruction: Instruction, target: OdtTarget, field: FieldStart) => Written | undefined;
+type Writer = (instruction: Instruction, target: OdtTarget, field: FieldStart, shown: string) => Written | undefined;
 
 // ---- formats ----
 
@@ -32,23 +33,37 @@ const dataStyle = ({ switches }: Instruction, { book }: OdtTarget): string | und
 
 // ---- by name ----
 
-const plain = (name: string): Writer => () => [name];
+// LibreOffice shows what the properties of the document say now, and nothing if they say nothing. Word shows what the field
+// had last: where that is something else it stays, as a field that is not updated. Who made or changed the document LibreOffice
+// only shows if it knows when.
+const property = (name: string, valueOf: (properties: DocumentProperties) => string | number | boolean | undefined): Writer => (_, { shared: { document, fromOdf } }, { locked }, shown) =>
+  [name, { 'text:fixed': locked || (!fromOdf && String(valueOf(document.properties) ?? '') !== shown.trim()) ? 'true' : undefined }];
+const CUSTOM: Readonly<Record<string, 'company' | 'manager' | 'category' | 'status'>> = { Company: 'company', Manager: 'manager', category: 'category', contentStatus: 'status' };
+const custom = (name: string) => ({ custom: all, ...properties }: DocumentProperties): string | number | boolean | undefined => {
+  const known = entryOf(CUSTOM, name);
+  return known ? properties[known] : entryOf(all ?? {}, name);
+};
 const counting = (name: string): Writer => (instruction) => [name, { 'style:num-format': numberFormat(instruction) ?? '1' }];
-const moment = (name: string): Writer => (instruction, target, { locked }) => [name, { 'text:fixed': locked ? 'true' : undefined, 'style:data-style-name': dataStyle(instruction, target) }];
+const moment = (name: string, key?: 'created' | 'modified' | 'printed'): Writer => (instruction, target, { locked }) => {
+  const { document, fromOdf } = target.shared, isUnknown = key && !fromOdf && !document.properties[key];
+  return [name, { 'text:fixed': locked || isUnknown ? 'true' : undefined, 'style:data-style-name': dataStyle(instruction, target) }];
+};
 const REFERENCES = [['p', 'direction'], ['r', 'number'], ['n', 'number-no-superior'], ['w', 'number-all-superior']] as const;
 
+// The fields that DOCPROPERTY is another way to write.
 const PROPERTIES: Readonly<Record<string, string>> = {
-  title: 'text:title', subject: 'text:subject', keywords: 'text:keywords', comments: 'text:description', author: 'text:initial-creator', 'last author': 'text:creator', 'revision number': 'text:editing-cycles', pages: 'text:page-count', words: 'text:word-count',
-  characters: 'text:character-count', paragraphs: 'text:paragraph-count',
+  title: 'TITLE', subject: 'SUBJECT', keywords: 'KEYWORDS', comments: 'COMMENTS', author: 'AUTHOR', 'last author': 'LASTSAVEDBY', 'revision number': 'REVNUM', pages: 'NUMPAGES', words: 'NUMWORDS', characters: 'NUMCHARS',
 };
 
 const WRITERS: Readonly<Record<string, Writer>> = {
   PAGE: (instruction) => ['text:page-number', { 'style:num-format': numberFormat(instruction), 'text:select-page': 'current' }],
   NUMPAGES: counting('text:page-count'), NUMWORDS: counting('text:word-count'), NUMCHARS: counting('text:character-count'), SECTIONPAGES: counting('loext:page-count-range'),
-  DATE: moment('text:date'), TIME: moment('text:time'), CREATEDATE: moment('text:creation-date'), SAVEDATE: moment('text:modification-date'), PRINTDATE: moment('text:print-date'),
-  TITLE: plain('text:title'), SUBJECT: plain('text:subject'), KEYWORDS: plain('text:keywords'), COMMENTS: plain('text:description'), AUTHOR: plain('text:initial-creator'), LASTSAVEDBY: plain('text:creator'), REVNUM: plain('text:editing-cycles'),
-  EDITTIME: plain('text:editing-duration'), TEMPLATE: () => ['text:template-name', { 'text:display': 'name-and-extension' }],
-  USERNAME: (_, __, { locked }) => ['text:author-name', { 'text:fixed': locked ? 'true' : 'false' }], USERINITIALS: (_, __, { locked }) => ['text:author-initials', { 'text:fixed': locked ? 'true' : 'false' }],
+  DATE: moment('text:date'), TIME: moment('text:time'), CREATEDATE: moment('text:creation-date', 'created'), SAVEDATE: moment('text:modification-date', 'modified'), PRINTDATE: moment('text:print-date', 'printed'),
+  TITLE: property('text:title', ({ title }) => title), SUBJECT: property('text:subject', ({ subject }) => subject), KEYWORDS: property('text:keywords', ({ keywords }) => keywords), COMMENTS: property('text:description', ({ description }) => description),
+  AUTHOR: property('text:initial-creator', ({ author, created }) => created && author), LASTSAVEDBY: property('text:creator', ({ lastAuthor, modified }) => modified && lastAuthor), REVNUM: property('text:editing-cycles', ({ revision }) => revision),
+  EDITTIME: property('text:editing-duration', () => undefined), TEMPLATE: (_, { shared: { fromOdf } }) => (fromOdf ? ['text:template-name', { 'text:display': 'name-and-extension' }] : undefined),
+  // Without a word on whether it is updated LibreOffice leaves it as it is. Told that it is, it shows its own user at once.
+  USERNAME: (_, __, { locked }) => ['text:author-name', { 'text:fixed': locked ? 'true' : undefined }], USERINITIALS: (_, __, { locked }) => ['text:author-initials', { 'text:fixed': locked ? 'true' : undefined }],
   FILENAME: ({ switches }, _, { locked }) => ['text:file-name', { 'text:display': switches.has('p') ? 'full' : 'name-and-extension', 'text:fixed': locked ? 'true' : undefined }],
   STYLEREF: ({ arguments: [style = ''], switches }, { shared: { names, document } }) => {
     const level = integer(style) ?? integer(/^heading (\d)$/i.exec(style)?.[1]), number = switches.has('n') || switches.has('r') || switches.has('w');
@@ -56,7 +71,14 @@ const WRITERS: Readonly<Record<string, Writer>> = {
     const id = Object.keys(document.styles).find((one) => entryOf(document.styles, one)!.name.toLowerCase() === style.toLowerCase()), name = names.of('paragraph', id) ?? names.of('character', id);
     return name === undefined || number ? undefined : ['loext:style-ref', { 'loext:style-name': entryOf(document.styles, id!)!.name }];
   },
-  DOCPROPERTY: ({ arguments: [name = ''] }) => (entryOf(PROPERTIES, name.toLowerCase()) ? [entryOf(PROPERTIES, name.toLowerCase())!] : name ? ['text:user-defined', { 'text:name': name }] : undefined),
+  DOCPROPERTY: (instruction, ...rest) => {
+    const { arguments: [name = ''] } = instruction, same = entryOf(PROPERTIES, name.toLowerCase());
+    if (same) return WRITERS[same]!(instruction, ...rest);
+    if (name.toLowerCase() === 'paragraphs') return ['text:paragraph-count'];
+    if (!name) return undefined;
+    const [element, attributes] = property('text:user-defined', custom(name))(instruction, ...rest)!;
+    return [element, { 'text:name': name, ...attributes }];
+  },
   DOCVARIABLE: ({ arguments: [name = ''] }, { shared }) => {
     if (!name || !(Object.hasOwn((shared.document.settings.variables ?? {}), name))) return undefined;
     shared.variables.set(name, 'user');
@@ -94,7 +116,7 @@ export function writeField(field: FieldStart, shown: string, target: OdtTarget):
     return xml(kept.name, { ...attributes, 'style:data-style-name': dataStyle(instruction, target) }, EMPTY.test(kept.name) ? undefined : shown);
   }
   if (kept || field.form || field.code) return undefined;
-  const written = entryOf(WRITERS, instruction.name)?.(instruction, target, field);
+  const written = entryOf(WRITERS, instruction.name)?.(instruction, target, field, shown);
   return written && xml(written[0], written[1], written[2] ? undefined : shown);
 }
 const EMPTY = /(?<!bibliography-)mark(-start|-end)?$|^text:database-(next|row-select)$/;

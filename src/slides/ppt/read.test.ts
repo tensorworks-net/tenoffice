@@ -177,9 +177,11 @@ test('a bullet has a color of its own only if its flag says so, there or on the 
 });
 
 test('a mark for the date is that of today although the slides show none', () => {
-  const footers = (flags: number) => readFooters(records(writeContainer(T.HeadersFooters, [writeRecord(T.HeadersFootersAtom, bytes('u2', 4, flags)), writeRecord(T.String, bytes('u2', 0x31, 0x32))]))[0]);
-  expect(markText({ type: 'date' }, footers(2), 1)).toMatchObject({ type: 'field', field: 'datetime5' });
-  expect(markText({ type: 'date' }, footers(4), 1)).toBe('12');
+  const footers = (flags: number, ...own: Uint8Array[]) => readFooters(records(writeContainer(T.HeadersFooters, [writeRecord(T.HeadersFootersAtom, bytes('u2', 4, flags)), ...own]))[0]);
+  const typed = writeRecord(T.String, bytes('u2', 0x31, 0x32));
+  expect(markText({ type: 'date' }, footers(2, typed), 1)).toMatchObject({ type: 'field', field: 'datetime5' });
+  expect(markText({ type: 'date' }, footers(4, typed), 1)).toBe('12');
+  expect(markText({ type: 'date' }, footers(4), 1)).toBe('');  // of one's own, but none was typed
 });
 
 // Every layout that adds something to its master has a master of its own in the old records.

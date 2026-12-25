@@ -1,0 +1,180 @@
+// What people do to the element that shows a document, typing, pressing keys, clicking, dragging, copying and pasting, as
+// edits of an editor. What an application makes of each is in its `Commands`: word/input and slides/input have them. This
+// is the part with the browser in it, which is the same for all.
+//
+//   const input = wordInput({ editor, layout: () => layout, pointAt, changed });
+//   const stop = input.listen(element);     // which has the pages in it, and scrolls along with them
+//   input.run((document, selection) => toggleText(document, selection, 'bold'));      // a button
+//
+// The element is only needed for listening, so all else can be made where there is no browser.
+import type { Editor } from '../../../edit/editor.ts';
+import type { Edit } from '../../../document/op.ts';
+import { listenToClipboard, type Clipboard } from './clipboard.ts';
+import { pressOf, type Press } from './keys.ts';
+import type { Input } from './kinds.ts';
+import { TextField } from './text-field.ts';
+import type { Field, Typing } from './typing.ts';
+
+export type Command<D, S> = (document: D, selection: S) => Edit<S> | undefined; // undefined: it is not up to this
+
+export interface Pointer<S> {
+  readonly event: MouseEvent;
+  readonly phase: 'down' | 'drag' | 'up';
+  readonly clicks: number;                 // 2 for a double click, also while it is dragged on from there
+  readonly down: MouseEvent;               // where the button was pressed
+  readonly before: S | undefined;          // what was selected before that
+}
+
+// All but `field` and `type` may be left to nobody.
+export interface Commands<D, S> {
+  readonly field: (document: D, selection: S) => Field | undefined; // `fieldOf`. Undefined: no text is being written in
+  readonly type: (document: D, selection: S, typing: Typing) => Edit<S> | undefined;
+  readonly typed?: Command<D, S>;          // what follows by itself from a letter or Enter, as a step of its own: corrections, lists
+  readonly input?: (document: D, selection: S, input: Input) => Edit<S> | undefined;
+  readonly press?: (document: D, selection: S, press: Press) => Edit<S> | undefined;
+  readonly point?: (document: D, selection: S | undefined, pointer: Pointer<S>) => Edit<S> | undefined;
+  readonly copy?: (document: D, selection: S) => Clipboard | undefined;
+  readonly paste?: (clipboard: Clipboard, files: readonly File[]) => Promise<Command<D, S> | undefined>;
+}
+
+export interface EditorInputOptions<D, S> {
+  readonly editor: Editor<D, S>;
+  // The document is another, or what is selected, by whomever. Not told of what the browser does by itself.
+  readonly changed?: () => void;
+  // What every edit goes through before it is done: `tracked` in Word, `settled` on slides.
+  readonly through?: (document: D, selection: S, edit: Edit<S>) => Edit<S>;
+}
+
+export class EditorInput<D, S> {
+  readonly #options: EditorInputOptions<D, S>;
+  readonly #commands: Commands<D, S>;
+  #field: TextField | undefined;
+  #isOwn = false;                          // the last change came from here, so the caret is to be seen
+
+  constructor(options: EditorInputOptions<D, S>, commands: Commands<D, S>) {
+    this.#options = options;
+    this.#commands = commands;
+  }
+
+  // Does what a command says, for buttons and menus as well. `join`: one step for undo with the one before if that has the
+  // same. False if there was nothing to do.
+  run(command: Command<D, S>, join?: string): boolean {
+    const { editor, through, changed } = this.#options, { document, selection } = editor;
+    if (selection === undefined) return false;
+    let edit = command(document, selection);
+    if (!edit || (!edit.ops.length && edit.selection === selection)) return false;
+    if (through && edit.ops.length) edit = through(document, selection, edit);
+    this.#isOwn = true;
+    if (edit.ops.length) editor.apply(edit.ops, { selection: edit.selection, ...(join !== undefined && { join }) }); // which tells everybody
+    if (editor.document === document) {
+      editor.selection = edit.selection;
+      this.#field?.refresh();
+      changed?.();
+    }
+    return true;
+  }
+
+  undo(): void { this.#isOwn = this.#options.editor.canUndo; this.#options.editor.undo(); }
+  redo(): void { this.#isOwn = this.#options.editor.canRedo; this.#options.editor.redo(); }
+  focus(): void { this.#field?.focus(); }
+
+  // Selects something, a found word for instance, and shows it.
+  select(selection: S): void {
+    const { editor, changed } = this.#options;
+    this.#isOwn = true;
+    editor.selection = selection;
+    this.#field?.refresh();
+    changed?.();
+  }
+
+  // Where the caret is, in pixels from the corner of the element: windows of input methods open there, and if it was moved by
+  // the one who is writing the element is scrolled so far that it is seen. To be called when `changed` has been.
+  place(x: number, y: number, height: number): void {
+    this.#field?.place(x, y, height);
+    if (this.#isOwn) this.#field?.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.#isOwn = false;
+  }
+
+  // What to call for it to end is what comes back.
+  readonly listen = (element: HTMLElement): (() => void) => {
+    const { editor, changed } = this.#options, commands = this.#commands, ending = new AbortController(), { signal } = ending;
+    const field = this.#field = new TextField({
+      read: () => (editor.selection === undefined ? undefined : commands.field(editor.document, editor.selection)),
+      type: (typing, composing) => {
+        this.run((document, selection) => commands.type(document, selection, typing), 'typing');
+        if (!composing && typing.text.length === 1 && commands.typed) this.run(commands.typed);
+      },
+      input: (input) => {
+        this.#do(input);
+        if (input.does === 'enter' && commands.typed) this.run(commands.typed);
+      },
+    }, element.ownerDocument);
+    field.element.style.scrollMargin = '1.5em';
+    element.append(field.element);
+
+    field.element.addEventListener('keydown', (event) => {
+      const press = event.isComposing ? undefined : pressOf(event);
+      if (press && this.#press(press)) event.preventDefault();
+    }, { signal });
+    element.addEventListener('mousedown', (event) => { this.#point(event, element.ownerDocument, signal); }, { signal });
+    listenToClipboard(field.element, {
+      copy: () => (editor.selection === undefined ? undefined : commands.copy?.(editor.document, editor.selection)),
+      cut: () => { this.#do({ does: 'cut' }); },
+      paste: (clipboard, files) => void commands.paste?.(clipboard, files).then((command) => command && this.run(command)),
+    }, signal);
+    const stop = editor.on(() => { field.refresh(); changed?.(); });
+    return () => {
+      ending.abort();
+      stop();
+      field.close();
+      if (this.#field === field) this.#field = undefined;
+    };
+  };
+
+  #do(input: Input): boolean {
+    if (input.does === 'undo' || input.does === 'redo') this[input.does]();
+    else return this.run((document, selection) => this.#commands.input?.(document, selection, input));
+    return true;
+  }
+
+  // A key that does nothing here is still not the browser's, or it would leave the page with Tab at the end of a table. But
+  // what no command knows is, so that there is a way out.
+  #press(press: Press): boolean {
+    if (press.does === 'undo' || press.does === 'redo') {
+      this[press.does]();
+      return true;
+    }
+    let isKnown = false;
+    this.run((document, selection) => {
+      const edit = press.does === 'toggle' ? this.#commands.input?.(document, selection, press) : this.#commands.press?.(document, selection, press);
+      isKnown = edit !== undefined;
+      return edit;
+    });
+    return isKnown;
+  }
+
+  #point(down: MouseEvent, page: Document, signal: AbortSignal): void {
+    const { point } = this.#commands, { editor } = this.#options;
+    if (!point || down.button !== 0) return;
+    down.preventDefault();                 // or the browser takes the focus away, and selects something itself
+    const before = editor.selection, clicks = Math.max(1, down.detail);
+    const tell = (event: MouseEvent, phase: Pointer<S>['phase']): void => {
+      const edit = point(editor.document, editor.selection, { event, phase, clicks, down, before });
+      if (!edit) return;
+      if (edit.ops.length) this.run(() => edit);
+      else this.select(edit.selection);
+    };
+    tell(down, 'down');
+    this.focus();
+    const released = new AbortController(), options = { signal: AbortSignal.any([signal, released.signal]) };
+    page.addEventListener('mousemove', (event) => {
+      if (event.buttons & 1) tell(event, 'drag');
+      else released.abort();               // it was let go of outside of the window
+    }, options);
+    page.addEventListener('mouseup', (event) => {
+      if (event.button !== 0) return;
+      released.abort();
+      tell(event, 'up');
+    }, options);
+  }
+}

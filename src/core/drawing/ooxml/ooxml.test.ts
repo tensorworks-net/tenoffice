@@ -147,6 +147,12 @@ test('defaults for all levels mean nothing in a file, so ours are written into e
   expect(ours).toMatch(/<a:lvl9pPr>.*<\/a:lstStyle>$/);
 });
 
+test('what is kept may be nothing or several elements, for others may have written it', () => {
+  const { write } = contexts();
+  for (const [extra, written] of [[' ', ''], ['<a:defPPr/><a:b/>', '<a:defPPr/><a:b/>'], ['<a>', '']]) expect(serialize(writeListStyle({ levels: [], extra: extra! }, 'x', write))).toBe(written ? `<x>${written}</x>` : '<x/>');
+  expect(serialize(writeEffects({ extra: '<a:effectDag/><a:b/>' }, write))).toBe('<a:effectDag/>');
+});
+
 test('text that stays flat', () => {
   const xml = '<p:txBody><a:bodyPr><a:flatTx z="5"/></a:bodyPr><a:lstStyle/><a:p/></p:txBody>', { read, write } = contexts(), text = readText(element(xml), read);
   expect(text.body?.flat).toBe(true);

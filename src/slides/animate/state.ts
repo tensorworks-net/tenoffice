@@ -3,11 +3,12 @@
 import type { Color } from '../../core/color.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import type { PathData } from '../../core/paint/scene.ts';
-import type { Presentation, Slide, TimeNode, TimeTarget, TimeValue } from '../model.ts';
+import type { Presentation, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
+import { remember } from '../resolve/remember.ts';
 import { MASKS, wheel, without, type Mask } from './masks.ts';
 import { parseFormula } from './formula.ts';
 import { alongMotion } from './motion.ts';
-import { actsAt, behaviorsOf, type Act, type Moment, type Pieces } from './timeline.ts';
+import { actsAt, behaviorsOf, pieceOf, type Act, type Moment, type Pieces } from './timeline.ts';
 
 export interface Look {
   readonly visible: boolean;
@@ -70,7 +71,7 @@ export const isAtRest = ({ visible, opacity, x, y, scaleX, scaleY, rotation, mas
 
 type Draft = { -readonly [K in keyof Look]: Look[K] } & { path?: readonly [number, number]; center?: { x?: number; y?: number } };
 
-export function stateAt(presentation: Presentation, slide: Slide, moment: Moment, { boxOf, pieces }: StateOptions): SlideState {
+export function stateAt(presentation: Presentation, timing: Timing | undefined, moment: Moment, { boxOf, pieces }: StateOptions): SlideState {
   const drafts = new Map<string, { readonly target: TimeTarget; readonly look: Draft }>(), media: Record<string, MediaState> = {}, commands: Act[] = [];
   const draftOf = (target: TimeTarget): Draft => {
     const key = keyOf(target);
@@ -78,7 +79,7 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     if (!found) drafts.set(key, found = { target, look: { ...AT_REST } });
     return found.look;
   };
-  for (const target of enteringOf(slide)) for (const one of eachOf(target)) draftOf(one).visible = false;
+  for (const target of enteringOf(timing)) for (const one of eachOf(target)) draftOf(one).visible = false;
   // Where letters or words take their turns each has a look of its own, within that of the whole. Those that wait are there
   // or not as the whole was.
   const inTurns = new Map<Draft, { readonly among: readonly TimeTarget[]; readonly keys: ReadonlySet<string> }>();
@@ -87,14 +88,14 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
     for (const look of eachOf(whole).map(draftOf)) {
       const before = inTurns.get(look);
       if (before?.among === among) continue;
-      const wasThere = before ? isThere(before.keys) : look.visible, targets = among.map((piece) => ({ ...whole, ...piece })), keys = new Set(targets.map(keyOf));
+      const wasThere = before ? isThere(before.keys) : look.visible, { targets, keys } = turnsOf(among, whole);
       for (const key of before?.keys ?? []) if (!keys.has(key)) drafts.delete(key);
       for (const piece of targets) if (!drafts.has(keyOf(piece))) draftOf(piece).visible = wasThere;
       inTurns.set(look, { among, keys });
       look.visible = true;
     }
   };
-  for (const act of actsAt(slide.timing, moment, pieces)) {
+  for (const act of actsAt(timing, moment, pieces)) {
     const { target, node, among } = act;
     if (target?.shape === undefined) continue;
     if (among && node.target) takeTurns(node.target, among);
@@ -124,14 +125,20 @@ export function stateAt(presentation: Presentation, slide: Slide, moment: Moment
 
 export const partKey = ({ part }: TimeTarget): string | undefined =>
   (part && ('diagram' in part ? part.diagram : 'shape' in part ? part.shape : [part.series ?? '', part.category ?? ''].filter((of) => of !== '').join(',') || part.step || 'all'));
-const keyOf = (target: TimeTarget): string => [target.shape, target.background && 'background', target.paragraphs, target.characters?.join('–'), partKey(target)].join('|');
+const keyOf = remember((target: TimeTarget): string => [target.shape, target.background && 'background', target.paragraphs, target.characters?.join('–'), partKey(target)].join('|'));
 
 // Paragraphs are looked at one by one.
-function eachOf(target: TimeTarget): readonly TimeTarget[] {
+const eachOf = remember((target: TimeTarget): readonly TimeTarget[] => {
   if (!target.paragraphs || target.characters) return [target];
   const [first, last] = target.paragraphs, count = Math.min(1000, Math.max(0, last - first) + 1);
   return Array.from({ length: count }, (_, i) => ({ ...target, paragraphs: [first + i, first + i] as const }));
-}
+});
+
+// All letters or words of a target that take their turns.
+const turnsOf = remember((among: readonly TimeTarget[], whole: TimeTarget) => {
+  const targets = among.map((piece) => pieceOf(piece, whole));
+  return { targets, keys: new Set(targets.map((piece) => keyOf(piece))) };
+});
 
 function placed(state: ShapeState, target: TimeTarget, look: Look): ShapeState {
   const part = partKey(target);
@@ -142,21 +149,16 @@ function placed(state: ShapeState, target: TimeTarget, look: Look): ShapeState {
 }
 
 // What is not there until it is shown: whatever is made visible before anything hides it.
-const entering = new WeakMap<object, readonly TimeTarget[]>();
-function enteringOf({ timing }: Slide): readonly TimeTarget[] {
-  if (!timing) return [];
-  let known = entering.get(timing);
-  if (!known) {
-    const first = new Map<string, TimeTarget | undefined>();
-    for (const { type, attribute, target, to } of behaviorsOf(timing)) {
-      if (type !== 'set' || !target || !attribute?.includes('style.visibility')) continue;
-      const key = keyOf(target);
-      if (!first.has(key)) first.set(key, to === 'visible' ? target : undefined);
-    }
-    entering.set(timing, known = [...first.values()].filter((target) => target !== undefined));
+const enteringOf = (timing: Timing | undefined): readonly TimeTarget[] => (timing ? entering(timing) : []);
+const entering = remember((timing: Timing): readonly TimeTarget[] => {
+  const first = new Map<string, TimeTarget | undefined>();
+  for (const { type, attribute, target, to } of behaviorsOf(timing)) {
+    if (type !== 'set' || !target || !attribute?.includes('style.visibility')) continue;
+    const key = keyOf(target);
+    if (!first.has(key)) first.set(key, to === 'visible' ? target : undefined);
   }
-  return known;
-}
+  return [...first.values()].filter((target) => target !== undefined);
+});
 
 // ---- what behaviors do ----
 

@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest';
 import { embedded, paragraph, run, type Embed } from '../../../core/text/text.ts';
+import { applyAll } from '../../../core/document/op.ts';
+import { select } from '../../../core/text/edit/index.ts';
 import { validate } from '../check.ts';
 import { at, caretIn, document, done, table, tableIn } from '../testing.ts';
 import { tab } from '../keys.ts';
+import { insertFragment } from '../whole.ts';
 import { deleteTable, insertTable, splitTable, tableToText, textToTable } from './insert.ts';
 
 test('a new table is as wide as the text and has lines', () => {
@@ -65,8 +68,8 @@ test('Tab in text: a tab, more indent at its start, a level in a list', () => {
 });
 
 test('halves of controls do not come along into cells, bookmarks do', () => {
-  const marker = (type: string, id?: string) => embedded({ type, ...(id && { id }) } as Embed);
-  const start = document([paragraph([run('a'), marker('controlStart'), run('b')]), paragraph([run('c'), marker('controlEnd'), marker('bookmarkStart', '1'), run('d')]), paragraph([run('e'), marker('bookmarkEnd', '1')])]);
+  const marker = (type: string, more: object = {}) => embedded({ type, ...more } as Embed);
+  const start = document([paragraph([run('a'), marker('controlStart', { kind: 'text' }), run('b')]), paragraph([run('c'), marker('controlEnd'), marker('bookmarkStart', { id: '1', name: 'x' }), run('d')]), paragraph([run('e'), marker('bookmarkEnd', { id: '1' })])]);
   expect(done(start, textToTable(start, at(start, 'c|'))).text).toBe('ab\n[c<bookmarkStart>d]\ne<bookmarkEnd>');
 });
 
@@ -74,4 +77,12 @@ test('taking a table apart', () => {
   const start = document([table([['a'], ['b'], ['c']])]), after = done(start, splitTable(start, at(start, 'b|')));
   expect([after.text, after.selection.focus]).toEqual(['[a]\n\n[b / c]\n', { path: ['body'], offset: 1 }]);
   expect(splitTable(start, at(start, 'a|')).ops).toEqual([]);
+});
+
+test('there is no table within a line: the words of a phonetic guide take none, and of one that is pasted nothing', () => {
+  const words = { blocks: [{ ...paragraph('base'), open: true }] }, start = document([paragraph([embedded({ type: 'ruby', base: words, text: words } as Embed)])]), on = select(['body', 0, 'base'], 0, 4);
+  expect([insertTable(start, on, 1, 1).ops, textToTable(start, on).ops]).toEqual([[], []]);
+  const after = done(start, insertFragment(start, on, { blocks: [table([['a']]), paragraph('b')] })).document;
+  expect(validate(after)).toEqual([]);
+  expect(validate(applyAll(start, [{ path: ['body', 0, 'base'], set: { blocks: [table([['a']])] } }])).map(({ message }) => message)).toEqual(['A table within a line']);
 });

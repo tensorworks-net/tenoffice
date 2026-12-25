@@ -85,16 +85,25 @@ export function readCfb(data: Uint8Array): CfbStorage {
     return { table: numbers(table), bytes: join(chain(fat, entries.getUint32(116, true)), sector, 1 << shift) };
   };
 
+  // Streams have their sectors to themselves. If all say that they are at the same place, a small file stands for gigabytes.
+  const given = new Set<number>();
+  let room = 4 * data.length + 2 ** 26;
+  const counted = (at: number, bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+    if (!given.has(at)) { given.add(at); room -= bytes.length; }
+    if (room < 0) throw new CfbError('The streams of the compound file lie within one another');
+    return bytes;
+  };
+
   const streamAt = (at: number): CfbStream => {
     const start = entries.getUint32(at + 116, true), size = entries.getUint32(at + 120, true);
     return {
       size,
       read(most = size) {
         const length = Math.min(size, most);
-        if (size >= cutoff) return join(chain(fat, start, length >>> shift), sector, 1 << shift, length);
+        if (size >= cutoff) return counted(at, join(chain(fat, start, length >>> shift), sector, 1 << shift, length));
         const { table, bytes } = (mini ??= openMini());
         const piece = (index: number): Uint8Array => bytes.subarray(index << miniShift, (index + 1) << miniShift);
-        return join(chain(table, start, length >>> miniShift), piece, 1 << miniShift, length);
+        return counted(at, join(chain(table, start, length >>> miniShift), piece, 1 << miniShift, length));
       },
     };
   };

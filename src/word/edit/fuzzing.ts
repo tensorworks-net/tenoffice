@@ -2,8 +2,8 @@
 import { applyAll, get, samePath, type Op } from '../../core/document/op.ts';
 import { pick, type Dice } from '../../../test/dice.ts';
 import { caret, isCaret, mapSelection, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedded, paragraph, richText, run, textLength, type Block, type Embed } from '../../core/text/text.ts';
-import type { ControlStart, FieldStart, Note, WordDocument } from '../model.ts';
+import { embedded, paragraph, richText, run, textLength, type Block, type Embed, type RichText } from '../../core/text/text.ts';
+import type { ControlStart, FieldStart, Note, Ruby, WordDocument } from '../model.ts';
 import * as whole from './document/index.ts';
 import * as fields from './fields/index.ts';
 import * as writing from './index.ts';
@@ -19,6 +19,7 @@ type Command = (document: WordDocument, selection: TextSelection, roll: Dice) =>
 const png = { type: 'image/png', data: new Uint8Array([137, 80, 78, 71]) }, who = { author: 'Bee' };
 const marker = (type: string, more: object = {}, block = false): Embed => ({ type, ...more, ...(block && { block }) }) as Embed;
 const inline = (type: string, more: object = {}) => embedded(marker(type, more));
+const line = (text: string): RichText => ({ blocks: [{ ...paragraph(text), open: true }] });
 const block = (type: string, more: object = {}): Block => marker(type, more, true) as Block;
 
 export const STARTS: readonly (() => WordDocument)[] = [
@@ -35,6 +36,7 @@ export const STARTS: readonly (() => WordDocument)[] = [
     paragraph([run('note'), inline('footnote', { content: { blocks: [paragraph([inline('noteMark'), run(' at the foot')])] } } satisfies Partial<Note>), run(' after')], { list: { id: 'l', level: 0 } }),
     paragraph([run('link', { link: { url: 'http://a' } }), inline('controlStart', { kind: 'text', id: '6' }), run('to fill'), inline('controlEnd')], { list: { id: 'l', level: 1 } }), paragraph('end', { section: document('').section }), paragraph('last'),
   ], { lists: { l: { definition: 'd' } }, listDefinitions: { d: { levels: edit.numberLevels() } } }),
+  () => document([paragraph([run('so '), inline('ruby', { base: line('base'), text: line('over it') } satisfies Partial<Ruby>), inline('fieldStart', { instruction: 'TC x', code: line('TC x') } satisfies Partial<FieldStart>), inline('fieldEnd')]), paragraph('and')]),
 ];
 
 const still = (selection: TextSelection): TextEdit => ({ ops: [], selection });

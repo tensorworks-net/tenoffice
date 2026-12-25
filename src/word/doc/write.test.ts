@@ -285,6 +285,11 @@ it('keeps a picture in the line that is only a link', () => { // shp-inline-shap
   expect(inlines(trip([paragraph([embed({ type: 'drawing', drawing: linked })])]))).toMatchObject([{ embed: { drawing: { type: 'picture', frame: { width: 77, height: 110 }, image } } }]);
 });
 
+it('keeps the sides of a picture in the line that lies on its side: there is no anchor for the box it covers', () => { // tdf143475_rotatedWord2007imageInline.docx
+  const frame = { x: 0, y: 0, width: 170, height: 57, rotation: 75 }, [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing: { ...picture('1'), frame } })])], { media }));
+  expect(made).toMatchObject({ embed: { drawing: { frame } } });
+});
+
 it('writes pictures in the line and beside the text', () => {
   const document = trip([paragraph([
     embed({ type: 'drawing', drawing: picture('1') }), embed({ type: 'drawing', drawing: picture('2'), anchor: { x: { relativeTo: 'page', offset: 100 }, y: { relativeTo: 'paragraph', offset: 20 }, wrap: 'square' } }),
@@ -329,6 +334,12 @@ it('writes charts as shapes, with the chart beside them', () => {
   expect(inlines(read(data)).find(({ embed: own }) => own?.type === 'drawing')?.embed).toMatchObject({ drawing: { type: 'chart', frame: drawing.frame, chart: { series: [{}] } } });
   expect(Buffer.from(data).includes(Buffer.from('Sold', 'utf16le'))).toBe(true);
   expect(lost).toEqual([]);
+});
+it('gives a chart the theme of the document as its own, for the colors that it does not say', () => {
+  const drawing = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart: createChart('column', { series: [{ values: { values: [1] } }] }) }, { theme, settings } = createDocument();
+  const colors = { ...theme.colors, accent1: { rgb: '112233' } }, colorMap = { bg1: 'dk1', tx1: 'lt1' } as const;
+  const [made] = inlines(trip([paragraph([embed({ type: 'drawing', drawing })])], { theme: { ...theme, colors }, settings: { ...settings, colorMap } }));
+  expect(made!.embed).toMatchObject({ drawing: { chart: { theme: { colors: { accent1: { rgb: '112233' } }, minor: { latin: theme.minor.latin } }, colorMap } } });
 });
 it('writes a shape that is not seen for ink without a picture, with the ink beside it', () => {
   const lost: string[] = [], drawing = { type: 'ink', id: '1', frame: { x: 0, y: 0, width: 30, height: 20 }, data: 'ink' };

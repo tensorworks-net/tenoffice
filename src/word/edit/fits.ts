@@ -79,7 +79,7 @@ const NOTE = objectOf<Of<'footnote'>>({ content: CONTENT }, { mark: TEXT }), MOV
 const EMBEDS: Shape = byType<Exclude<WordEmbed, { type: 'math' }> | TextField | { type: 'math'; omml: string; display?: unknown }>({
   table: objectOf<Of<'table'>>({ props: TABLE_PROPS, columns: COLUMNS, rows: listOf(objectOf<TableRow>({ props: ROW, cells: listOf(objectOf<TableCell>({ props: CELL, content: CONTENT }, {})) }, {})) }, {}),
   drawing: objectOf<Of<'drawing'>>({ drawing: DRAWINGS }, {
-    anchor: objectOf<Anchor>({ x: PLACE, y: PLACE, wrap: TEXT }, { wrapSide: TEXT, wrapPolygon: listOf(tupleOf(NUMBER, NUMBER)), z: NUMBER, width: RELATIVE, height: RELATIVE }), margin: INSETS, overhang: INSETS,
+    anchor: objectOf<Anchor>({ x: PLACE, y: PLACE, wrap: only('none', 'square', 'tight', 'through', 'topAndBottom') }, { wrapSide: TEXT, wrapPolygon: listOf(tupleOf(NUMBER, NUMBER)), z: NUMBER, width: RELATIVE, height: RELATIVE }), margin: INSETS, overhang: INSETS,
     rule: objectOf<At<InlineDrawing, 'rule'>>({ align: TEXT }, { percent: NUMBER }), vml: SOURCE, canvas: SOURCE, alternative: SOURCE,
   }),
   fieldStart: objectOf<Of<'fieldStart'>>({ instruction: TEXT }, { code: CONTENT, form: FORM, data: TEXT, extra: XML }), fieldEnd: NOTHING,
@@ -106,7 +106,7 @@ const PERSON = objectOf<Person>({}, { last: TEXT, first: TEXT, middle: TEXT });
 const SETTINGS = objectOf<Settings>({ defaultTabSize: NUMBER, compatibility: recordOf(either(TEXT, only(true, false))) }, {
   zoom: NUMBER, hyphenation: objectOf<At<Settings, 'hyphenation'>>({}, { zone: NUMBER, consecutive: NUMBER }), footnotes: NOTES, endnotes: NOTES,
   protection: objectOf<At<Settings, 'protection'>>({ type: TEXT }, { extra: XML }), colorMap: COLOR_MAP, themeLanguages: objectOf<At<Settings, 'themeLanguages'>>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT }),
-  decimalSymbol: TEXT, listSeparator: TEXT, lineBreakRules: objectOf<At<Settings, 'lineBreakRules'>>({}, { language: TEXT, notAtStart: TEXT, notAtEnd: TEXT }), characterSpacing: TEXT, math: TEXT, variables: TEXTS,
+  decimalSymbol: TEXT, listSeparator: TEXT, lineBreakRules: objectOf<At<Settings, 'lineBreakRules'>>({}, { language: TEXT, notAtStart: TEXT, notAtEnd: TEXT }), characterSpacing: TEXT, math: XML, variables: TEXTS,
   latentStyles: XML, textRules: TEXT, olderSpacing: objectOf<OlderSpacing>({}, { belowCellText: TEXT }), extra: XML,
 });
 

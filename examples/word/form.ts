@@ -1,7 +1,7 @@
 // A form: places to fill in, and nothing else can be changed. `node examples/word/form.ts` writes form.docx here, and
 // form-filled.docx, as it might come back; from that it reads the answers.
 import { writeFile } from 'node:fs/promises';
-import { control, createDocument, fillForm, formValues, paragraph, read, table, write } from '../../src/word/index.ts';
+import { control, createDocument, fillForm, formValues, paragraph, read, table, write } from '@tensorworks-net/tenoffice/word';
 
 const choices = (...texts: string[]) => texts.map((text) => ({ text, value: text }));
 

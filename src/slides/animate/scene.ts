@@ -2,29 +2,27 @@
 // animation has touched are the very items that paintSlide gives.
 import { fromHsl, resolveColor, toHsl, type ColorContext, type Rgba } from '../../core/color.ts';
 import type { DiagramFrame, Drawing, Shape } from '../../core/drawing/model.ts';
-import { transformPath } from '../../core/drawing/geometry/path.ts';
 import { shapesIn } from '../../core/drawing/paint/drawing.ts';
-import { paintText, type TextLayout } from '../../core/drawing/paint/text.ts';
 import { entryOf } from '../../core/entries.ts';
-import { inflate, isNowhere, NOWHERE, sceneBounds, transformRect, union } from '../../core/paint/bounds.ts';
-import { multiply, rectPath, rotation, translation, type GroupItem, type Item, type Matrix, type Paint, type Rect, type Scene } from '../../core/paint/scene.ts';
-import { blockSelectionRects } from '../../core/text/layout.ts';
-import { blockLength, blockStarts, inlineLength, isParagraph, type Block, type Inline, type RichText } from '../../core/text/text.ts';
+import { isNowhere, NOWHERE } from '../../core/paint/bounds.ts';
+import type { Item, Paint, Scene } from '../../core/paint/scene.ts';
+import { blockLength, blockStarts, isParagraph, type Block } from '../../core/text/text.ts';
 import type { Presentation, Slide, TimeTarget } from '../model.ts';
 import { environmentFor, type SlideEnvironment } from '../layout/environment.ts';
-import { ownShapes, paintBackground, paintOn } from '../layout/paint.ts';
+import { ownShapes, paintBackground, paintOn, type DrawingSource } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import { behind, bodyOf, sheetOf, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
 import { chartPartBox, paintChartParts, paintPictureParts } from './chart.ts';
 import { diagramPoints, pointBox } from './diagram.ts';
+import { drawingNamed, nameOn, timingOf } from './inherited.ts';
 import { shown } from './shown.ts';
 import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type FontShift, type Look, type ShapeState, type SlideState } from './state.ts';
-import { lettersIn, paragraphIn } from './letters.ts';
+import { lettersBox, lettersScene, paragraphBox, paragraphScene, piecesIn } from './letters.ts';
 import { sequencesOf, type Moment, type Pieces, type Sequence } from './timeline.ts';
 
 // The steps of a slide's show: its own first, then those of shapes that play something when they are clicked.
-export const stepsOf = (slide: Slide): readonly Sequence[] => sequencesOf(slide.timing, piecesOf(slide));
+export const stepsOf = (presentation: Presentation, slide: Slide): readonly Sequence[] => sequencesOf(timingOf(slide, presentation), piecesOf(sheetOf(presentation, slide)));
 
 // What the animations have made of the slide so many seconds after the click that began a step. `environment` is needed for
 // paragraphs that move by their own size.
@@ -33,7 +31,7 @@ export function slideAt(presentation: Presentation, slide: Slide, step: number, 
 }
 export function stateOf(presentation: Presentation, slide: Slide, moment: Moment, environment?: SlideEnvironment): SlideState {
   const sheet = sheetOf(presentation, slide);
-  return stateAt(presentation, slide, moment, { boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(slide) });
+  return stateAt(presentation, timingOf(slide, presentation), moment, { boxOf: (target) => boxOf(target, sheet, environment), pieces: piecesOf(sheet) });
 }
 
 export function paintSlideAt(presentation: Presentation, slide: Slide, step: number, seconds: number, environment: SlideEnvironment, triggered?: Moment['triggered']): Scene {
@@ -42,23 +40,21 @@ export function paintSlideAt(presentation: Presentation, slide: Slide, step: num
 
 export function paintState(presentation: Presentation, slide: Slide, { shapes }: SlideState, environment: SlideEnvironment): Scene {
   const sheet = sheetOf(presentation, slide);
-  return [
-    ...paintBackground(sheet, environment),
-    ...behind(sheet).flatMap(({ of, shapes: standing }) => standing.flatMap((shape) => paintOn(sheet, of, shape, environment))),
-    ...ownShapes(sheet).flatMap((shape) => { const state = entryOf(shapes, shape.id); return state ? paintMoving(sheet, shape, state, environment) : paintOn(sheet, 'slide', shape, environment); }),
-  ];
+  const paint = (of: DrawingSource['of'], drawings: readonly Drawing[]): Scene => drawings.flatMap((drawing) => {
+    const state = entryOf(shapes, nameOn(of, drawing.id));
+    return state ? paintMoving(sheet, of, drawing, state, environment) : paintOn(sheet, of, drawing, environment);
+  });
+  return [...paintBackground(sheet, environment), ...behind(sheet).flatMap((below) => paint(below.of, below.shapes)), ...paint('slide', ownShapes(sheet))];
 }
 
 // ---- places ----
 
-const shapeOf = (sheet: Sheet, id: string | undefined): Drawing | undefined => sheet.slide?.shapes.find((shape) => shape.id === id);
-
 function boxOf(target: TimeTarget, sheet: Sheet, environment: SlideEnvironment | undefined): Box | undefined {
-  const drawing = shapeOf(sheet, target.shape), frame = drawing && placeOf({ drawing }, sheet), range = target.characters ?? target.paragraphs;
+  const drawing = drawingNamed(sheet, target.shape), frame = drawing && placeOf({ drawing }, sheet), range = target.characters ?? target.paragraphs;
   if (target.part && environment && drawing && frame) return partBox(target, drawing, frame, sheet, environment) ?? frame;
   if (!range || !environment || drawing?.type !== 'shape') return frame;
   const layout = textAt({ drawing }, sheet, environment);
-  const box = layout && (target.characters ? lettersIn(layout, ...target.characters, environment) : paragraphIn(layout, range[0], {}, environment)).box;
+  const box = layout && (target.characters ? lettersBox(layout, target.characters, environment) : paragraphBox(layout, range[0], environment));
   return box && !isNowhere(box) ? box : frame;
 }
 
@@ -72,65 +68,46 @@ function partBox(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: She
   return isNowhere(box) ? undefined : box;
 }
 
-// ---- words and letters ----
-
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-const pieceMemory = new WeakMap<RichText, Record<string, readonly TimeTarget[]>>();
-const textOf = (inlines: readonly Inline[]): string => inlines.map((inline) => inline.text ?? '\ufffc'.repeat(inlineLength(inline))).join('');
-
-const piecesOf = (slide: Slide): Pieces => {
-  let pieces = slicers.get(slide);
-  if (!pieces) slicers.set(slide, pieces = (target, by) => {
-    const shape = slide.shapes.find(({ id }) => id === target.shape), text = shape?.type === 'shape' ? shape.text : undefined;
-    if (!text || by === 'element') return [target];
-    const known = pieceMemory.get(text) ?? {}, key = `${by} ${target.shape} ${target.paragraphs}`;
-    if (!entryOf(known, key)) pieceMemory.set(text, { ...known, [key]: slice(text, target, by) });
-    return entryOf(pieceMemory.get(text)!, key)!;
-  });
-  return pieces;
-};
-const slicers = new WeakMap<Slide, Pieces>();
-
-// Spaces do not count as letters, and stay with the word before them.
-function slice(text: RichText, { shape, paragraphs: [first, last] = [0, Infinity] }: TimeTarget, by: 'word' | 'letter'): TimeTarget[] {
-  const starts = blockStarts(text);
-  return text.blocks.flatMap((block, index) => {
-    if (!isParagraph(block) || index < first || index > last) return [];
-    const words = textOf(block.content), start = starts[index]!;
-    const pieces = by === 'word' ? [...words.matchAll(/\S+\s*/g)].map((match) => ({ index: match.index, segment: match[0] })) : [...segmenter.segment(words)].filter(({ segment }) => segment.trim());
-    return pieces.map(({ index: at, segment }): TimeTarget => ({ ...(shape !== undefined && { shape }), characters: [start + at, start + at + segment.length] }));
-  });
-}
+// The words and letters of a shape's text, the same objects each time.
+const piecesOf = remember((sheet: Sheet): Pieces => {
+  const known = new Map<string, readonly TimeTarget[]>();
+  return (target, by) => {
+    const { shape: name, paragraphs = [] } = target, shape = drawingNamed(sheet, name), key = `${by} ${name} ${paragraphs}`;
+    if (by === 'element' || shape?.type !== 'shape' || !shape.text) return [target];
+    if (!known.has(key)) known.set(key, piecesIn(shape.text, by, ...paragraphs).map(({ from, to }) => ({ shape: name!, characters: [from, to] })));
+    return known.get(key)!;
+  };
+});
 
 // ---- shapes that move ----
 
-const withoutText = remember(({ text: _, ...shape }: Shape): Shape => shape);
+export const withoutText = remember(({ text: _, ...shape }: Shape): Shape => shape);
 
-function paintMoving(sheet: Sheet, drawing: Drawing, state: ShapeState, environment: SlideEnvironment): Scene {
-  const frame = placeOf({ drawing }, sheet);
+function paintMoving(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing, state: ShapeState, environment: SlideEnvironment): Scene {
+  const frame = placeOf({ drawing }, sheet), paint = (one: Drawing): Item[] => paintOn(sheet, of, one, environment);
   if (!frame || !state.visible) return [];
   const own = restyled(drawing, state), pieces = state.background ?? state.paragraphs ?? state.letters;
   const show: typeof shown = (scene, look, box, bounds) => shown(recolored(scene, look, contextOf(sheet)), look, box, bounds);
-  if (state.parts) return show(paintParts(sheet, own, state.parts, environment, show), state, frame);
+  if (state.parts) return show(paintParts(sheet, own, state.parts, environment, show, paint), state, frame);
   if (!pieces || own.type !== 'shape' || own.body?.warp) {
     const only = own.type === 'shape' && own.body?.warp ? Object.values(state.paragraphs ?? {})[0] ?? state.letters?.[0]?.look : undefined; // WordArt is one piece
-    return show(paintOn(sheet, 'slide', own, environment).flatMap((item) => (only ? show([item], only, frame) : [item])), state, frame);
+    return show(paint(own).flatMap((item) => (only ? show([item], only, frame) : [item])), state, frame);
   }
 
   const { background = AT_REST, paragraphs = {}, letters = [] } = state, layout = textAt({ drawing: own }, sheet, environment), body = bodyOf(own, sheet);
-  const starts = own.text ? blockStarts(own.text) : [], scene: Item[] = [...show(paintOn(sheet, 'slide', withoutText(own), environment), background, frame)];
+  const starts = own.text ? blockStarts(own.text) : [], scene: Item[] = [...show(paint(withoutText(own)), background, frame)];
   for (const [index, block] of (own.text?.blocks ?? []).entries()) {
     const look = paragraphs[index] ?? AT_REST, start = starts[index]!, end = start + blockLength(block);
     if (!layout || !look.visible) continue;
-    const { box, scene: whole } = paragraphIn(layout, index, body, environment);
+    const box = paragraphBox(layout, index, environment);
     const single = letters.filter(({ from }) => from >= start && from < end);
-    const text = !single.some((letter) => !isAtRest(letter.look)) ? whole : single.flatMap((letter, i) => {
-      const { box, scene, bullet } = lettersIn(layout, letter.from, letter.to, environment);
-      return show(i ? scene : [...bullet, ...scene], letter.look, box);
+    const text = !single.some((letter) => !isAtRest(letter.look)) ? paragraphScene(layout, index, body, environment) : single.flatMap(({ from, to, look }, i) => {
+      const { scene, bullet } = lettersScene(layout, [from, to], environment);
+      return show(i ? scene : [...bullet, ...scene], look, lettersBox(layout, [from, to], environment));
     });
     scene.push(...show(text, look, isNowhere(box) ? frame : box));
   }
-  return show([{ type: 'group', items: scene, source: { of: 'slide', shape: drawing.id } }], state, frame);
+  return show([{ type: 'group', items: scene, source: { of, shape: drawing.id } }], state, frame);
 }
 
 // A diagram of which there is only one shape, and what is behind them all.
@@ -138,19 +115,19 @@ const onlyWith = remember((shape: Drawing, { background: _, drawn: __, ...diagra
 const withoutShapes = remember(({ drawn: _, ...diagram }: DiagramFrame): DiagramFrame => ({ ...diagram, shapes: [] }));
 
 // Diagrams shape by shape, charts by their series and categories.
-function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment, show: typeof shown): Scene {
+function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment, show: typeof shown, paint: (drawing: Drawing) => Item[]): Scene {
   if (drawing.type === 'diagram') {
     const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation);
     const back = parts['bg'] ?? AT_REST, frame = placeOf({ drawing }, sheet)!;
     return [
-      ...(drawing.background ? show(paintOn(sheet, 'slide', withoutShapes(drawing), environment), back, frame) : []),
+      ...(drawing.background ? show(paint(withoutShapes(drawing)), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
         const point = points[index] ?? '', look = entryOf(parts, point) ?? AT_REST, inner = pointBox(shapes, points, point) ?? shape.frame ?? frame, box = { ...inner, x: frame.x + inner.x, y: frame.y + inner.y };
-        return show(paintOn(sheet, 'slide', onlyWith(shape, drawing), environment), look, box, inner === shape.frame ? undefined : box);
+        return show(paint(onlyWith(shape, drawing)), look, box, inner === shape.frame ? undefined : box);
       }),
     ];
   }
-  const scene = paintOn(sheet, 'slide', drawing, environment);
+  const scene = paint(drawing);
   return drawing.type === 'chart' ? paintChartParts(scene, parts, show) : paintPictureParts(scene, parts);
 }
 

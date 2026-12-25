@@ -19,6 +19,7 @@ test('what cannot be laid out does not fit', () => {
   for (const [place, value] of Object.entries({
     'slides/*/shapes': 5, 'slides/*/shapes/*/type': 'group', 'slides/*/shapes/*/frame/width': 'wide', 'slides/*/shapes/*/frame/x': 1e300, 'slides/*/shapes/*/fill': { type: 'solid' }, 'slides/*/shapes/*/text': 'letters',
     'slides/*/shapes/*/children/*': { type: 'group', id: '1' }, 'slides/*/shapes/*/table/rows/*/cells': [{}], 'slides/*/shapes/*/chart/series/*/values': [1, 2], 'slides/*/shapes/*/extra': '<a>', 'slides/*/shapes/*/text/props/size': '12',
-    'slides/*/background': {}, 'masters/m/colorMap': 'none', 'slides/*/timing/root/type': 'party', 'slides/*/timing/root/children/*/duration': 'long', 'slides/*/comments/*/text': null, 'media/x/data': 'bytes',
+    'slides/*/background': {}, 'masters/m/colorMap': 'none', 'slides/*/timing/root/type': 'party', 'slides/*/shapes/*/chart/plots/*/type': 'cake', 'slides/*/shapes/*/chart/series/*/trendlines': [{ type: 'guess' }],
+    'slides/*/shapes/*/text/paragraph/level': 5000, 'slides/*/timing/root/children/*/duration': 'long', 'slides/*/comments/*/text': null, 'media/x/data': 'bytes',
   })) expect(misfit(place, value), place).toBe(true);
 });

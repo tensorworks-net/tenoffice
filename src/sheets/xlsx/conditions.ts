@@ -228,7 +228,8 @@ export function writeConditions(
   };
   const hex = (number: number, digits: number): string => number.toString(16).toUpperCase().padStart(digits, '0'),
     places = new Map(conditions.map((condition, i) => [condition, i + 1]));
-  const idOf = (condition: ConditionalFormat): string => `{7E0FF1CE-0000-4000-8000-${hex(sheet, 4)}${hex(places.get(condition)!, 8)}}`;
+  const idOf = (condition: ConditionalFormat): string =>
+    `{7E0FF1CE-0000-4000-8000-${hex(sheet, 4)}${hex(places.get(condition)!, 8)}}`;
   const old = conditions.filter((one) => !isNew(one)),
     more = conditions.filter((one) => isNew(one) || needsMore(one.rule));
   return {

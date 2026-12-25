@@ -1,18 +1,19 @@
 // What the pointer is on in a show, and what a click there does.
-import { newNumber } from '../../core/drawing/edit/ids.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { invertMatrix, transformPoint } from '../../core/paint/scene.ts';
 import { blockSelectionRects } from '../../core/text/layout.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { blockStarts, inlineLength, isParagraph, type RichText } from '../../core/text/text.ts';
+import { nameOn } from '../animate/inherited.ts';
 import { stateOf, stepsOf } from '../animate/scene.ts';
 import type { ShapeState } from '../animate/state.ts';
 import type { SlideEnvironment } from '../layout/environment.ts';
 import { hitTest, type Hit } from '../layout/hit.ts';
+import type { DrawingSource } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import type { Presentation, Slide } from '../model.ts';
-import { behind, sheetOf, sheetOfLayout, sheetOfMaster, type Sheet } from '../resolve/index.ts';
+import { behind, sheetOf, type Sheet } from '../resolve/index.ts';
 import { isPlayer } from './media.ts';
 import { currentSlide, goTo, momentOf, next, resume, runCustomShow, type ShowPlace, type ShowState } from './state.ts';
 
@@ -26,25 +27,27 @@ export interface ShowSpot {
 export function pointAt(presentation: Presentation, state: ShowState, x: number, y: number, now: number, environment: SlideEnvironment): ShowSpot | undefined {
   const slide = currentSlide(presentation, state);
   if (!slide || state.screen) return undefined;
-  const there = asShown(presentation, slide, state, now, environment), sheet = sheetOf(presentation, there), hit = hitTest(sheet, x, y, environment);
-  if (hit) return spotOf(hit, slide, sheet, x, y, environment);
-  for (const { of } of behind(sheet).toReversed()) {
-    const below = of === 'layout' ? sheetOfLayout(presentation, slide.layout) : sheetOfMaster(presentation, entryOf(presentation.layouts, slide.layout)?.master ?? presentation.masterOrder[0] ?? '');
-    const found = hitTest(below, x, y, environment);
-    if (found && ![...found.groups ?? [], found.drawing].some(({ placeholder }) => placeholder)) return spotOf(found, undefined, below, x, y, environment);
+  const { shapes } = stateOf(presentation, slide, momentOf(presentation, state, now), environment), sheet = sheetOf(presentation, slide);
+  for (const on of sheetsOf(sheet, (of, drawings) => drawings.flatMap((drawing) => {
+    const look = entryOf(shapes, nameOn(of, drawing.id));
+    return !look ? [drawing] : look.visible && look.opacity > 0 ? [moved(drawing, look, sheet)] : [];
+  }))) {
+    const hit = hitTest(on, x, y, environment);
+    if (hit) return spotOf(hit, on, slide, x, y, environment);
   }
   return undefined;
 }
 
-// The slide with its shapes where they are now, and without those that are not there.
-function asShown(presentation: Presentation, slide: Slide, state: ShowState, now: number, environment: SlideEnvironment): Slide {
-  const { shapes } = stateOf(presentation, slide, momentOf(presentation, state, now), environment), sheet = sheetOf(presentation, slide);
-  if (!Object.keys(shapes).length) return slide;
-  return { ...slide, id: newNumber(), shapes: slide.shapes.flatMap((drawing) => {
-    const look = entryOf(shapes, drawing.id);
-    return !look ? [drawing] : look.visible && look.opacity > 0 ? [moved(drawing, look, sheet)] : [];
-  }) };
+// The slide and what is to be seen of its layout and master behind it, each as a sheet with the drawings that `shown` makes of its own.
+function* sheetsOf({ slide, ...below }: Sheet, shown: (of: DrawingSource['of'], drawings: readonly Drawing[]) => readonly Drawing[]): Generator<Sheet> {
+  const { layout, ...lowest } = below, { master } = below;
+  yield { ...below, slide: { ...slide!, shapes: shown('slide', slide!.shapes) } };
+  for (const { of, shapes } of behind({ ...below, slide: slide! }).toReversed()) {
+    if (of === 'layout') yield { ...below, layout: { ...layout!, shapes: shown(of, shapes) } };
+    else yield { ...lowest, master: { ...master!, shapes: shown(of, shapes) } };
+  }
 }
+
 function moved(drawing: Drawing, { x, y, scaleX, scaleY, rotation }: ShapeState, sheet: Sheet): Drawing {
   const frame = placeOf({ drawing }, sheet);
   if (!frame || (!x && !y && !rotation && scaleX === 1 && scaleY === 1)) return drawing;
@@ -52,11 +55,11 @@ function moved(drawing: Drawing, { x, y, scaleX, scaleY, rotation }: ShapeState,
   return { ...drawing, frame: { ...frame, x: frame.x + x + (frame.width - width) / 2, y: frame.y + y + (frame.height - height) / 2, width, height, rotation: (frame.rotation ?? 0) + rotation } };
 }
 
-function spotOf(hit: Hit, slide: Slide | undefined, sheet: Sheet, x: number, y: number, environment: SlideEnvironment): ShowSpot | undefined {
+function spotOf(hit: Hit, sheet: Sheet, slide: Slide, x: number, y: number, environment: SlideEnvironment): ShowSpot | undefined {
   const around = [hit.drawing, ...(hit.groups ?? []).toReversed()], find = (kind: 'link' | 'hoverLink'): Hyperlink | undefined => around.find((drawing) => leads(drawing[kind]))?.[kind];
-  const inText = linkInText(hit, sheet, x, y, environment), link = inText ?? find('link'), over = find('hoverLink');
-  const plays = inText || !slide ? undefined : around.find((drawing) => stepsOf(slide).some(({ trigger }) => trigger === drawing.id) || isPlayer(slide, drawing));
-  return link || over || plays ? { ...(link && { link }), ...(over && { over }), ...(plays && { shape: plays.id }) } : undefined;
+  const inText = linkInText(hit, sheet, x, y, environment), link = inText ?? find('link'), over = find('hoverLink'), triggers = new Set(stepsOf(sheet.presentation, slide).map(({ trigger }) => trigger));
+  const named = around.map(({ id }) => nameOn(sheet.slide ? 'slide' : sheet.layout ? 'layout' : 'master', id)), plays = inText ? undefined : named.find((name) => triggers.has(name) || isPlayer(slide, name));
+  return link || over || plays ? { ...(link && { link }), ...(over && { over }), ...(plays && { shape: plays }) } : undefined;
 }
 const leads = (link: Hyperlink | undefined): boolean => link !== undefined && (link.url !== undefined || link.anchor !== undefined || (link.action !== undefined && !/^ppaction:\/\/(media|noaction)/.test(link.action)));
 

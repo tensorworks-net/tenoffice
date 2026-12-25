@@ -113,6 +113,13 @@ export function rowOf(box: Box, within: Box): Box | undefined {
   return row === within ? undefined : row;
 }
 
+// Whether a box is a row that gives way when there is no room in one inside it: if there are only rows between the two.
+export function yields(box: Box, inner: Box): boolean {
+  let at: Box | undefined = inner;
+  while (at && at !== box && at.algorithm === 'lin') at = at.parent;
+  return box.algorithm === 'lin' && (!at || at === box);
+}
+
 function apply(box: Box, { type, of, from, relation, value, factor }: Constraint): void {
   const source = from && chosen(box, from)[0];
   // Margins go by the letters that are there, lengths by those the layout wants, even where the text has a size of its own.
@@ -121,12 +128,15 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
   // Where a row had to be made smaller, that is done to what is said of its boxes as a part of the row: the rest follows.
   const along = from && !ACROSS.has(type) && !DOWN.has(type) ? from.type : type, isAcross = ACROSS.has(along);
   const isPart = of.who !== 'self' && (!from || from.who === 'self') && (isAcross || DOWN.has(along)), smaller = !isPart ? 1 : isAcross ? box.scaleX : box.scaleY;
-  const owner = isPart ? box : from && source?.owners.get(from.type), full = base * (from ? (of.who === 'self' && box.raised.get(type)) || factor : 1) * unitOf(type, from?.type) * smaller;
+  const raised = from && of.who === 'self' ? box.raised.get(type) : undefined, unit = unitOf(type, from?.type) * smaller, said = base * (from ? factor : 1) * unit;
+  // A rule makes it larger only as far as there is room.
+  const outer = box.parent?.inner ?? box.parent, most = (type === 'w' ? outer?.width : outer?.height) || Infinity;
+  const owner = isPart ? box : from && source?.owners.get(from.type), full = raised ? Math.max(said, Math.min(base * raised * unit, most)) : said;
   const targets = chosen(box, of);
   if (!targets.length && of.name) box.absent.set(`${of.name} ${type}`, full);
   for (const target of targets) {
     // What a box says that is no row itself, of those in a row in it, becomes smaller with that row.
-    const row = rowOf(target, box), isInRow = row !== undefined && owner !== undefined && owner.algorithm !== 'lin' && (!source || rowOf(source, box) !== row);
+    const row = rowOf(target, box), isInRow = row !== undefined && owner !== undefined && !yields(owner, row) && (!source || rowOf(source, box) !== row);
     const inRow = !isInRow ? 1 : isAcross ? row.scaleX : DOWN.has(along) ? row.scaleY : 1;
     const result = full * inRow * (from && from.who !== 'self' && of.who !== 'self' && source && isApart(source, target) ? source.shrunk : 1);
     const has = target.values.get(type), length = type === 'w' || type === 'h' ? type : undefined;

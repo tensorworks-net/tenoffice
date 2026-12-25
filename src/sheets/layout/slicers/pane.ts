@@ -57,13 +57,19 @@ export interface Pane {
 
 // The face with the caption and the button that takes the filter away.
 export function paintPane({ caption }: Slicer, frame: Rect, looks: Looks, style: SlicerStyle, isFiltered: boolean): Pane {
-  const whole = inside(frame, PIXEL / 2), scene = box(whole, style.fill('wholeTable'), style.edge('wholeTable'));
-  if (caption === undefined) return { scene, room: inside(whole, EDGE) };
+  const whole = inside(frame, PIXEL / 2), scene = box(whole, style.fill('wholeTable'), style.edge('wholeTable')), room = roomIn(caption, frame, looks);
+  if (caption === undefined) return { scene, room };
   const header = { ...whole, height: looks.normal.height + 8 * PIXEL }, end = header.x + header.width - EDGE, low = header.y + header.height;
   scene.push(...box(header, style.fill('headerRow')));
   const line = style.edge('headerRow', 'bottom');
   if (line) scene.push(outlined([['M', header.x + EDGE, low], ['L', end, low]], line, PIXEL));
   const title = { ...header, x: header.x + EDGE, width: Math.max(1, header.width - 3 * EDGE - SIGN) };
   scene.push(...textIn(title, caption, style.text('headerRow'), looks), ...clearSign(end - SIGN, header.y + (header.height - 10 * PIXEL) / 2, isFiltered));
-  return { scene, room: inside({ ...whole, y: low, height: whole.y + whole.height - low }, EDGE) };
+  return { scene, room };
+}
+
+// What the caption leaves of a slicer.
+export function roomIn(caption: string | undefined, frame: Rect, looks: Looks): Rect {
+  const { x, y, width, height } = inside(frame, PIXEL / 2), above = caption === undefined ? 0 : looks.normal.height + 8 * PIXEL;
+  return inside({ x, y: y + above, width, height: height - above }, EDGE);
 }

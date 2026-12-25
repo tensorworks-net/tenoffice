@@ -29,10 +29,13 @@ function sortedRows(values: Matrix, keys: readonly { readonly at: (row: number) 
 
 const turned = (values: Matrix, turn: boolean): Matrix => (turn ? values.transposed() : values);
 
+// The numbers of rows or columns. Beyond what is stored one is enough to see that it is none.
+const indexesOf = (list: Matrix): readonly Value[] => (list.isFull ? list.values : [...list.values, list.rest]);
+
 function choice(values: Matrix, lists: readonly Matrix[]): Matrix | CellError {
   const rows: number[] = [];
   for (const list of lists) {
-    for (const value of list.toRows().flat()) {
+    for (const value of indexesOf(list)) {
       const index = Math.trunc(Number(value));
       if (!index || Math.abs(index) > values.rows) return VALUE;
       rows.push(index > 0 ? index - 1 : values.rows + index);
@@ -86,21 +89,21 @@ export const functions: Functions = {
   }),
   SORT: fn([matrix, omittable(matrix), omittable(matrix), omittable(logical)], (values, by = Matrix.row([1]), orders = Matrix.row([1]), byColumn = false) => {
     const source = turned(values.stored(), byColumn);
-    const [indexes, ways] = [by.toRows().flat(), orders.toRows().flat()];
+    const [indexes, ways] = [indexesOf(by), indexesOf(orders)];
     const keys = indexes.map((value, i) => ({ index: Math.trunc(Number(value)) - 1, order: Number(ways[Math.min(i, ways.length - 1)]) }));
     if (keys.some(({ index, order }) => !(index >= 0 && index < source.columns) || Math.abs(order) !== 1)) return VALUE;
     return turned(sortedRows(source, keys.map(({ index, order }) => ({ at: (row) => source.at(row, index), descending: order < 0 }))), byColumn);
   }),
   SORTBY: variadicAt([matrix, matrix], optional(raw), (at, values, first, ...rest) => {
     const byColumn = first.rows === 1 && first.columns > 1;
-    const source = turned(values, byColumn);
+    const source = turned(values.stored(), byColumn), count = byColumn ? values.columns : values.rows;
     const keys: { at: (row: number) => Value; descending: boolean }[] = [];
     const args = [first, ...rest];
     for (let i = 0; i < args.length; i += 2) {
       const line = toMatrix(args[i], at), order = toMatrix(args[i + 1] ?? 1, at);
       if (isError(line)) return line;
       if (isError(order)) return order;
-      if (line.size !== source.rows || (line.rows > 1 && line.columns > 1) || Math.abs(Number(order.at(0, 0))) !== 1) return VALUE;
+      if (line.size !== count || (line.rows > 1 && line.columns > 1) || Math.abs(Number(order.at(0, 0))) !== 1) return VALUE;
       keys.push({ at: (row) => (line.rows === 1 ? line.at(0, row) : line.at(row, 0)), descending: Number(order.at(0, 0)) < 0 });
     }
     return turned(sortedRows(source, keys), byColumn);

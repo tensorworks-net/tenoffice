@@ -36,9 +36,9 @@ export class Structure {
   // By their number in the tree: the elements of a page's marks, or that of an annotation.
   readonly #parents: (Element | readonly Element[])[] = [];
 
-  // The element of a tag: the one that began on an earlier page, if it has an id that was seen before.
+  // The element of a tag: the one that it goes on with, or a new one.
   element(tag: Tag, parent = this.#root): Element {
-    const known = tag.id === undefined ? undefined : this.#known.get(tag.id);
+    const known = tag.id === undefined || !tag.continued ? undefined : this.#known.get(tag.id);
     if (known) return known;
     const element: Element = { role: tag.role, tag, children: [] };
     parent.children.push(element);

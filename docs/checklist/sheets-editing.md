@@ -7,7 +7,7 @@ a table.
 
 `commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right (references
 that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the same, and whether
-undo gives back what was there. A second part has two people do them at once. `shared.fuzz.test.ts` does the same for several people
+undo gives back what was there. A second part has two people do them at once, and repairs what they came to. `shared.fuzz.test.ts` does the same for several people
 and single operations. `test/sheets-editing.corpus.ts` does all commands (`trying.ts`) to the workbooks of the corpus.
 
 ## Together (`shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
@@ -20,23 +20,26 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
 - [x] Pictures and notes: sized with their cells, only moved with them, or neither
 - [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
-- [x] What makes no sense in others' changes is refused, or is `#REF!`
+- [x] What makes no sense in others' changes is refused: anything that is not what the model says (`fits.ts`, held against the corpus by
+  `test/fits.corpus.ts`). References that mean nothing are `#REF!`
 - [x] Changes as bytes with pictures (`core/edit/binary`), a byte or two for a letter typed
 - [~] Moving rows between others is an insertion, a move of the cells and a deletion. What someone else writes in those rows at the same
   time is lost with the rows it was written in
 - [~] Moving and pasting cells carries over what is there. What someone else writes at the same time in the place they came from stays there
 - [~] Page breaks, frozen rows and columns and the columns of a filter are plain numbers. Who inserts a row sets them right, but two people who
   insert at once may leave them one off
-- [~] Two people who make a table or a name `Sales` at once have two of them, and merged cells, tables and arrays may overlap, for each was
-  right where it was made
-- [~] Two people who each delete one of the last two sheets have none left
+- [x] What was right where each made it and is not together (two tables or names `Sales`, merged cells, tables or arrays over each other, two
+  notes on a cell, an answer to a comment that is gone, no sheet left) is found by `validate` and put right by `repair` (`check.ts`):
+  the second gets another name or goes back to plain cells, notes are joined. An application calls `repair` when it likes, best before
+  it writes a file; what is opened is repaired by `editWorkbook`
+- [~] Two pivot tables over each other: said when they are refreshed, not repaired
 - [~] A relative formula given to a condition whose cells are all deleted is `#REF!` until they are back
 - [ ] Taking back what an editor has forgotten: the log grows until the document is written out and started over from
 
 ## Typing (`enter.ts`, `formulas.ts`)
 
 - [x] Numbers, percentages, currencies, fractions, dates, times, truth values, errors, text after `'`, each with the number format Excel gives it
-- [x] In the language of a country, formulas too: separators, names of months
+- [x] In the language of a country, formulas too: separators, names of months, and in German and French the names of functions
 - [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the mistake
 - [x] Into all selected cells, relative references moving along; array formulas; formulas that spill
 - [x] What a cell has to say when it is edited again
@@ -100,6 +103,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [x] Formulas are as if copied, links and comments go along
 - [~] Conditions and validations stay where they are when rows are sorted, as in Excel
 - [~] Cells that one formula fills (also by spilling), merged cells and pivot tables cannot be sorted
+- [x] Rows that a filter hides are seen again when it goes, with its table or its columns too, also where a sheet hides all empty rows
 - [x] Filters of a sheet and of tables: chosen values, dates by year to second, two comparisons with `*` and `?`, top and bottom, above and
   below average, periods (today, last quarter…), colors, icons; by the active cell; applied again, with rows added below
 - [x] What a filter's menu shows: values with counts, dates, blanks, colors, icons, what kind the column is
@@ -143,6 +147,9 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 opening a million cells costs nothing; a row inserted there 16 ms.
 
 - [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
+- [x] Filtering 100,000 rows: 0.05 s, in a shared workbook 4 s for whoever does it and the same for the others (40,000 rows: 2 s)
+- [x] Subtotals of 4,000 groups: 1 s, of 30,000 groups 10 s
+- [x] Finding out what to repair: below 0.1 s for each of some 700 workbooks of the corpus
 - [~] Deleting its 5,000 visible rows, all separate, takes 12 s in a shared workbook (1,000 of 2,000: 0.7 s), as each is a deletion of its own
 - [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of its own
 - [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were wanted.

@@ -1,8 +1,8 @@
 // An invoice: a table made from data, whose amounts and totals are formulas. `node examples/sheets/invoice.ts` writes
 // invoice.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, write } from '../../src/sheets/index.ts';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, write } from '@tensorworks-net/tenoffice/sheets';
 
 const items = [
   { name: 'Oak chair, woven seat', quantity: 12, price: 340 },

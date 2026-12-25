@@ -20,7 +20,7 @@ import { Grid, gridOf, MAX_COLUMNS, MAX_ROWS, WHOLE_SHEET, type GridData, type G
 import type { Cell, CellFormat, Sheet } from '../model.ts';
 import { cut, type Stretches } from '../stretches.ts';
 import { Axis, axisOf } from './axis.ts';
-import { isContent } from './fits.ts';
+import { fitsCell } from './fits.ts';
 import { LineEdits } from './lines.ts';
 import { PLAIN } from './selection.ts';
 
@@ -249,7 +249,7 @@ export const grids = (moved: (grid: ObjectId) => void) => (host: Host): Grids =>
       };
       const areThere = cells.every(([row, column]) => isThere(row, 'rows') && isThere(column, 'columns'));
       if (!areThere) return 'It is about cells that are not there';
-      const isWrong = cells.some(([, , { content = null }]) => content !== null && !isContent(content));
+      const isWrong = cells.some(([, , parts]) => Object.entries(parts).some(([part, value]) => value !== null && !fitsCell(part, value)));
       return isWrong ? 'It puts something into a cell that does not belong there' : undefined;
     },
 

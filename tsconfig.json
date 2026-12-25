@@ -22,5 +22,6 @@
     "tsBuildInfoFile": "node_modules/.cache/check.tsbuildinfo",
     "noEmit": true
   },
-  "include": ["src", "examples", "test", "tools", "vitest.config.ts"]
+  "include": ["src", "examples", "test", "tools", "vitest.config.ts"],
+  "exclude": ["node_modules", "test/svelte"] // applications with dependencies of their own, checked by test/svelte.browser.ts
 }

@@ -114,6 +114,7 @@ const binomial = (k: number, n: number, p: number, cumulative: boolean): Answer 
 };
 const binomialRange = (n: number, p: number, from: number, to = from): Answer => {
   if (n < 0 || !isShare(p) || from < 0 || from > n || to < from || to > n) return NUM;
+  if (to - from > 1000) return (binomial(to, n, p, true) as number) - (from ? (binomial(from - 1, n, p, true) as number) : 0);
   let sum = 0;
   for (let k = from; k <= to; k++) sum += binomialDensity(k, n, p);
   return sum;
@@ -141,8 +142,16 @@ function hypergeometric(k: number, drawn: number, marked: number, total: number,
   const p = drawn / total;
   const density = (i: number): number => (p === 1 ? (i === marked ? 1 : 0) : (binomialDensity(i, marked, p) * binomialDensity(drawn - i, total - marked, p)) / binomialDensity(drawn, total, p));
   if (!cumulative) return density(k);
+  // From where they are largest both ways, until they no longer matter.
+  const peak = Math.min(k, Math.max(least, Math.floor(((drawn + 1) * (marked + 1)) / (total + 2))));
   let sum = 0;
-  for (let i = least; i <= k; i++) sum += density(i);
+  for (const step of [-1, 1]) {
+    for (let i = step < 0 ? peak : peak + 1; i >= least && i <= k; i += step) {
+      const part = density(i);
+      sum += part;
+      if (part <= sum * 1e-17) break;
+    }
+  }
   return Math.min(1, sum);
 }
 

@@ -1,39 +1,80 @@
-// The morph transition: things that are on both slides go from where they were to where they are, all else fades.
+// The morph transition: things that are on both slides go from where they were to where they are, all else fades. By words
+// or by letters, those of a text that has changed go their own ways.
 import type { Drawing, Frame, Shape } from '../../core/drawing/model.ts';
 import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
+import { isNowhere } from '../../core/paint/bounds.ts';
 import { invertMatrix, multiply, type GroupItem, type Item, type Matrix, type Scene } from '../../core/paint/scene.ts';
+import { entryOf } from '../../core/entries.ts';
 import { plainText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import type { SlideEnvironment } from '../layout/environment.ts';
 import { ownShapes, paintBackground, paintOn } from '../layout/paint.ts';
-import { placeOf } from '../layout/text.ts';
+import { placeOf, textAt } from '../layout/text.ts';
 import { behind, sheetOf, type Sheet } from '../resolve/index.ts';
+import { lettersBox, lettersScene, piecesIn, type Piece } from './letters.ts';
+import { withoutText } from './scene.ts';
+
+const PIECES: Readonly<Record<string, 'word' | 'letter'>> = { byWord: 'word', byChar: 'letter' };
 
 export function paintMorph(presentation: Presentation, from: Slide, to: Slide, share: number, environment: SlideEnvironment): Scene {
-  const before = sheetOf(presentation, from), after = sheetOf(presentation, to), at = (1 - Math.cos(Math.PI * share)) / 2;
+  const before = sheetOf(presentation, from), after = sheetOf(presentation, to), at = (1 - Math.cos(Math.PI * share)) / 2, by = entryOf(PIECES, to.transition?.options?.['option'] ?? '');
   const pairs = matched(ownShapes(before), ownShapes(after)), staying = new Set(pairs.values());
   const standing = (sheet: Sheet): Scene => [...paintBackground(sheet, environment), ...behind(sheet).flatMap(({ of, shapes }) => shapes.flatMap((shape) => paintOn(sheet, of, shape, environment)))];
-  const faded = (items: Scene, opacity: number): Item[] => (items.length && opacity > 0 ? [{ type: 'group', items, ...(opacity < 1 && { opacity }) }] : []);
   return [
     ...standing(before),
     ...(before.layout === after.layout && from.background === to.background ? [] : faded(standing(after), at)),
     ...ownShapes(before).flatMap((shape) => (staying.has(shape) ? [] : faded(paintOn(before, 'slide', shape, environment), 1 - at))),
     ...ownShapes(after).flatMap((shape): Scene => {
-      const old = pairs.get(shape);
-      if (!old) return faded(paintOn(after, 'slide', shape, environment), at);
-      const start = placeOf({ drawing: old }, before), end = placeOf({ drawing: shape }, after);
-      const fresh = paintOn(after, 'slide', shape, environment);
-      if (!start || !end) return fresh;
-      const frame = between(start, end, at), stale = paintOn(before, 'slide', old, environment);
-      if (old === shape || sameLook(old, shape)) return carried(fresh, end, frame, 1);
-      return [...carried(stale, start, frame, 1), ...carried(fresh, end, frame, at)]; // one over the other, so that they are never both half seen
+      const old = pairs.get(shape), start = old && placeOf({ drawing: old }, before), end = placeOf({ drawing: shape }, after);
+      if (!old || !start || !end) return faded(paintOn(after, 'slide', shape, environment), old ? 1 : at);
+      const a = { drawing: old, sheet: before, frame: start }, b = { drawing: shape, sheet: after, frame: end };
+      return (by && old !== shape && textsOnTheirWay(a, b, by, at, environment)) || onTheirWay(a, b, at, environment);
     }),
   ];
+}
+
+interface Side { readonly drawing: Drawing; readonly sheet: Sheet; readonly frame: Frame }
+
+const faded = (items: Scene, opacity: number): Item[] => (items.length && opacity > 0 ? [{ type: 'group', items, ...(opacity < 1 && { opacity }) }] : []);
+
+// One over the other where they differ, so that they are never both half seen.
+function onTheirWay(a: Side, b: Side, at: number, environment: SlideEnvironment): Scene {
+  const frame = between(a.frame, b.frame, at), paint = ({ drawing, sheet }: Side): Scene => paintOn(sheet, 'slide', drawing, environment);
+  if (a.drawing === b.drawing || sameLook(a.drawing, b.drawing)) return carried(paint(b), b.frame, frame, 1);
+  return [...carried(paint(a), a.frame, frame, 1), ...carried(paint(b), b.frame, frame, at)];
+}
+
+// Two shapes without their texts, and over them each word or letter from where it was to where it is, as often as it is in both.
+function textsOnTheirWay(a: Side, b: Side, by: 'word' | 'letter', at: number, environment: SlideEnvironment): Scene | undefined {
+  const old = piecesOf(a, by, environment), now = piecesOf(b, by, environment);
+  if (!old || !now) return undefined;
+  const left = Map.groupBy(old.pieces, ({ text }) => text), pairs = now.pieces.map((piece) => [left.get(piece.text)?.shift(), piece] as const), same = sameLook(a.drawing, b.drawing);
+  return [
+    ...onTheirWay({ ...a, drawing: old.bare }, { ...b, drawing: now.bare }, at, environment),
+    ...[...left.values()].flat().flatMap((piece) => faded(old.paint(piece), 1 - at)),
+    ...pairs.flatMap(([was, piece]): Scene => {
+      const start = was && old.boxOf(was), end = now.boxOf(piece);
+      if (!start || isNowhere(start) || isNowhere(end)) return faded(now.paint(piece), at);
+      const box = between(start, end, at);
+      return [...(same ? [] : carried(old.paint(was), start, box, 1)), ...carried(now.paint(piece), end, box, same ? 1 : at)];
+    }),
+  ];
+}
+
+function piecesOf({ drawing, sheet }: Side, by: 'word' | 'letter', environment: SlideEnvironment) {
+  const layout = drawing.type === 'shape' && drawing.text && !drawing.body?.warp ? textAt({ drawing }, sheet, environment) : undefined;
+  if (!layout || drawing.type !== 'shape') return undefined;
+  const pieces = piecesIn(drawing.text!, by);
+  return {
+    pieces, bare: withoutText(drawing), boxOf: ({ from, to }: Piece): Frame => lettersBox(layout, [from, to], environment),
+    paint: (piece: Piece): Scene => { const { scene, bullet } = lettersScene(layout, [piece.from, piece.to], environment); return piece === pieces[0] ? [...bullet, ...scene] : scene; },
+  };
 }
 
 // ---- what is the same on both ----
 
 const textOf = (drawing: Drawing): string => (drawing.type === 'shape' && drawing.text ? plainText(drawing.text).trim() : '');
+const wordsOf = (drawing: Drawing): Set<string> => new Set(textOf(drawing).match(/[\p{L}\p{N}]+/gu));
 const pictureOf = (drawing: Drawing): string | undefined => (drawing.type === 'picture' ? drawing.image.media : undefined);
 const presetOf = (drawing: Drawing): unknown => (drawing.type === 'shape' && drawing.geometry && 'preset' in drawing.geometry ? drawing.geometry.preset : undefined);
 
@@ -44,6 +85,7 @@ const SIGNS: readonly ((a: Drawing, b: Drawing) => boolean)[] = [
   (a, b) => a.id === b.id && a.name === b.name && textOf(a) === textOf(b) && pictureOf(a) === pictureOf(b),
   (a, b) => (pictureOf(a) !== undefined && pictureOf(a) === pictureOf(b)) || (textOf(a) !== '' && textOf(a) === textOf(b)),
   (a, b) => a.type === 'shape' && textOf(a) === '' && textOf(b) === '' && a.name === b.name && presetOf(a) === presetOf(b),
+  (a, b) => a.id === b.id && a.name === b.name && wordsOf(a).intersection(wordsOf(b)).size > 0,
   (a, b) => a.placeholder?.type === 'title' && b.placeholder?.type === 'title',
 ];
 

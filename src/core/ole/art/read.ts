@@ -17,7 +17,13 @@ import { PRIMARY, readProperties, TERTIARY, type ArtProps } from './properties.t
 import { allShapes, CLIENT_TEXT, type ArtDrawing, type ArtRect, type ArtShape } from './shapes.ts';
 import { isWordArt, readBody, toWordArt } from './text.ts';
 
-export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly isOwn?: boolean;               // of the shape before it is turned, even if it lies on its side: in a line there is no anchor
+}
 
 export interface ArtHost extends LookContext {
   readonly pictures: ArtPictures;
@@ -33,6 +39,9 @@ export interface ArtHost extends LookContext {
   finish?(drawing: Drawing, shape: ArtShape, known?: Drawing): Drawing | undefined; // `known`: what its DrawingML says by itself
   id?(shape: ArtShape): string;                                // default: the shape's number
   readonly plain?: boolean;                                    // looks at the old properties only, not at the DrawingML beside them
+  // Whether text is turned over with a shape that is mirrored from top to bottom, as in PowerPoint and in DrawingML. In Word
+  // and Excel it stayed as it was.
+  readonly turnsText?: boolean;
 }
 
 // What the document says for all its shapes: the properties in the drawing group.
@@ -92,7 +101,7 @@ const allProperties = (shape: ArtShape, host: ArtHost): ArtProps => ({ ...host.d
 function toFrame(box: Box, shape: ArtShape, props: ArtProps): Frame {
   const mirrored = shape.flags.has('flipH') !== shape.flags.has('flipV'), degrees = Math.round((props.rotation ?? 0) * 1000) / 1000;
   const rotation = (((mirrored ? -degrees : degrees) % 360) + 360) % 360, { x, y, width, height } = box;
-  const own = isSideways(degrees) ? { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width } : { x, y, width, height };
+  const own = !box.isOwn && isSideways(degrees) ? { x: x + (width - height) / 2, y: y + (height - width) / 2, width: height, height: width } : { x, y, width, height };
   return { ...own, ...(rotation && { rotation }), ...(shape.flags.has('flipH') && { flipH: true }), ...(shape.flags.has('flipV') && { flipV: true }) };
 }
 
@@ -169,9 +178,10 @@ function readShape(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   const { upsideDown, ...looks } = look;
   const turned = upsideDown ? !frame?.flipV : frame?.flipV;
   const { flipV: _, ...unturned } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
-  // Mirrored from top to bottom, text used to stay as it was; in DrawingML it is turned over.
   const lettered = isWordArt(shape.type, props), written = !lettered && (props.lTxid !== undefined || shape.host.some(({ type }) => type === CLIENT_TEXT));
-  const body = { ...readBody(inherits ? shape.props : props), ...(turned && written && { rotation: 180 }) };
+  const isOver = written && (turned ?? false) !== (host.turnsText === true && shape.flags.has('flipV')); // it would be in DrawingML, but is not here
+  const { rotation: lies = 0, ...place } = readBody(inherits ? shape.props : props), rotation = isOver ? 180 - lies : lies;
+  const body = { ...place, ...(rotation && { rotation }) };
   const result: Shape = {
     type: 'shape', ...common, ...(frame && { frame: { ...unturned, ...(turned && { flipV: true }) } }), ...looks,
     ...((CONNECTORS.has(shape.type) || shape.flags.has('connector')) && { connector: reading.connector(shape) }),

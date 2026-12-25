@@ -1,7 +1,7 @@
 // A quarterly report from figures: charts, tables, and contents that lead to its parts. `node examples/slides/report.ts`
 // writes report.pptx here.
 import { writeFile } from 'node:fs/promises';
-import { bullets, chart, createPresentation, link, paragraph, run, table, textBox, write, type NewSlide } from '../../src/slides/index.ts';
+import { bullets, chart, createPresentation, link, paragraph, run, table, textBox, write, type NewSlide } from '@tensorworks-net/tenoffice/slides';
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 const REGIONS = [

@@ -308,6 +308,8 @@ export function writeBoxes(comments: readonly CellComment[], rest: XmlElement | 
     xml('v:stroke', { joinstyle: 'miter' }),
     xml('v:path', { 'gradientshapeok': 't', 'o:connecttype': 'rect' }),
   );
-  const layout = known ? undefined : xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block }));
+  const layout = known
+    ? undefined
+    : xml('o:shapelayout', { 'v:ext': 'edit' }, xml('o:idmap', { 'v:ext': 'edit', 'data': block }));
   return xml('xml', null, layout, others, shapes.length > 0 && !used.has(NOTES_SHAPE) && type, shapes);
 }

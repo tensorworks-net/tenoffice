@@ -1,7 +1,7 @@
 // A budget for the twelve months of a year, with a chart. `node examples/sheets/budget.ts` writes budget.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, write } from '../../src/sheets/index.ts';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, write } from '@tensorworks-net/tenoffice/sheets';
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const income = {

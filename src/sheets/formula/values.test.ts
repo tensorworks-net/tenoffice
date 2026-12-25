@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { compare, numberText, round15, toLogical, toNumber, toText } from './coerce.ts';
 import { fromSerial, timeOf, toSerial, weekday } from './dates.ts';
 import { relativeKey } from './key.ts';
-import { Matrix, zip } from './values.ts';
+import { Matrix, type Value, zip } from './values.ts';
 
 test('values are taken for others as in Excel', () => {
   expect([toNumber(null), toNumber(true), toNumber('12%'), toNumber(' 7 '), toNumber('')]).toEqual([0, 1, 0.12, 7, { error: '#VALUE!' }]);
@@ -47,4 +47,12 @@ test('a matrix keeps only what is filled, and is as large as it is', () => {
   const doubled = zip([whole, new Matrix(1, 1, [10])], ([a, b]) => Number(a) + Number(b));
   expect([doubled.rows, doubled.at(0, 0), doubled.at(99, 0)]).toEqual([1_048_576, 11, 10]);
   expect(zip([Matrix.row([1, 2]), Matrix.row([1, 2, 3])], ([a]) => a!).at(0, 2)).toEqual({ error: '#N/A' });
+});
+
+test('beyond what is stored, single rows and matrices that end earlier still have their say', () => {
+  const texts = (matrix: Matrix) => matrix.toRows().map((row) => row.map((value) => (typeof value === 'object' && value ? value.error : value ?? '')).join(' '));
+  const column = new Matrix(4, 1, ['a'], 1, 1), join = ([a, b]: Value[]) => (a === null ? `-${String(b)}` : typeof a === 'object' ? a : `${String(a)}${typeof b === 'object' && b ? '?' : String(b)}`);
+  expect(texts(zip([column, Matrix.row(['x', 'y'])], join))).toEqual(['ax ay', '-x -y', '-x -y', '-x -y']);
+  expect(texts(zip([column, Matrix.column(['x', 'y'])], join))).toEqual(['ax', '-y', '-[object Object]', '-[object Object]']);
+  expect(() => zip([new Matrix(1_048_576, 1, []), new Matrix(2, 16_384, [])], join)).toThrow(RangeError);
 });

@@ -193,3 +193,11 @@ test('what was deleted from one is not there without the marks', () => {
   };
   expect([width('all'), width('final')].map(Math.round)).toEqual([25, 5]);
 });
+
+test('what is still to be made counts with the pages of the version before, and is made in pauses', async () => {
+  const whole = lay(book(60)), next = whole.update(replaced(whole.document, (blocks) => { blocks[0] = paragraph('Paragraph 0 with other words in it'); })), count = whole.pages.length;
+  expect([next.pages.length, next.expected.length]).toEqual([0, count - 1]);
+  let told = 0;
+  await new Promise<void>((resolve) => { next.finishLater(() => { told++; if (next.complete) resolve(); }, 0); });
+  expect([next.pages.length, next.expected.length, told > 1]).toEqual([next.finish().pages.length, next.pages.length, true]);
+});

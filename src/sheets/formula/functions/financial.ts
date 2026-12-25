@@ -34,8 +34,9 @@ function principal(rate: number, period: number, periods: number, present: numbe
   const payment = paymentOf(rate, periods, present, future, early), part = interest(rate, period, periods, present, future, early);
   return typeof payment !== 'number' ? payment : typeof part !== 'number' ? part : payment - part;
 }
+const MOST_PERIODS = 1_000_000;
 const cumulated = (share: typeof interest) => fn([number, number, number, number, number, number], (rate, periods, present, from, to, early) => {
-  if (rate <= 0 || periods <= 0 || present <= 0 || from < 1 || to < from || to > periods || (early !== 0 && early !== 1)) return NUM;
+  if (rate <= 0 || periods <= 0 || present <= 0 || from < 1 || to < from || to > periods || to - from > MOST_PERIODS || (early !== 0 && early !== 1)) return NUM;
   let total = 0;
   for (let period = Math.ceil(from); period <= to; period++) total += share(rate, period, periods, present, 0, early) as number;
   return total;

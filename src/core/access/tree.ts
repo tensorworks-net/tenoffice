@@ -3,7 +3,7 @@
 //
 // Places and paths go from node to node: a box counts from the nearest box around it, a path from the nearest text around. So a
 // paragraph that has only been moved, by a line more above it, has the same children as before, and they need no second look.
-import type { Path, TextPosition } from '../document/op.ts';
+import type { Path } from '../document/op.ts';
 import type { Rect } from '../paint/scene.ts';
 
 export type AccessRole =
@@ -11,7 +11,7 @@ export type AccessRole =
   | 'header' | 'footer' | 'notes' | 'note' | 'comments' | 'comment'
   | 'heading' | 'paragraph' | 'list' | 'item'
   | 'table' | 'grid' | 'row' | 'cell' | 'columnHeader' | 'rowHeader'
-  | 'picture' | 'math'
+  | 'picture' | 'math' | 'button' | 'radio'
   // in a line of text
   | 'text' | 'link' | 'noteLink' | 'inserted' | 'deleted' | 'marked' | 'checkbox' | 'field' | 'choice';
 
@@ -28,6 +28,7 @@ export interface AccessNode {
   readonly baseline?: number;              // of a text, from the top of its box, which is as high as the line
   readonly turn?: Turn;                    // about its top left
   readonly unseen?: boolean;               // it is not drawn there: comments, the notes of a speaker
+  readonly cuts?: boolean;                 // what goes beyond its box is not to be seen
 
   // what it is in the document, see `positionOf`
   readonly start?: number;                 // where it starts: from the start of what is around it in the same text
@@ -43,9 +44,11 @@ export interface AccessNode {
   readonly columns?: number;
   readonly url?: string;                   // of a link, as the document has it,
   readonly anchor?: string;                // or a place in the document
+  readonly tag?: string;                   // the `id` of the tag that the group which shows it has in the scene of the page,
+  readonly continued?: boolean;            // and whether it goes on from an earlier one
   readonly id?: string;                    // what others call it by,
   readonly refers?: string;                // and what this one is about: the comment on a text, the note of a number
-  readonly checked?: boolean;
+  readonly checked?: boolean;              // of a box to tick, or a button that stays pressed
   readonly required?: boolean;
   readonly locked?: boolean;               // cannot be changed
   readonly selected?: boolean;
@@ -105,7 +108,8 @@ export function trailTo(root: AccessNode, { path, offset }: { readonly path: Pat
   return best;
 }
 
-export const samePosition = (a: TextPosition, b: TextPosition): boolean => a.offset === b.offset && a.path.length === b.path.length && a.path.every((step, i) => step === b.path[i]);
+type Position = ReturnType<typeof positionOf>;
+export const samePosition = (a: Position, b: Position): boolean => a.offset === b.offset && a.path.length === b.path.length && a.path.every((step, i) => step === b.path[i]);
 
 // All that a node says, as somebody hears it who only listens to the text.
 export function textIn({ text, name, role, children }: AccessNode): string {

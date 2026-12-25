@@ -1,6 +1,7 @@
 // Lays Word documents out into pages.
 import type { Pages } from '../../core/paint/pages.ts';
 import type { WordDocument } from '../model.ts';
+import type { accessPage } from './access/index.ts';
 import { layoutDocument } from './layout.ts';
 import { paintPage } from './paint.ts';
 
@@ -16,11 +17,14 @@ export { caret, enterShape, leaveShape, lineEdges, moveLine, movePage, placedPar
   type PlacedRects } from './positions.ts';
 export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, tablesOn, type CommentAnchor, type TableHit } from './hits.ts';
 
+const NO_COMMENTS = { comments: false };     // they are not painted either
+
 // Page by page, except that a page that says how many there are has to wait for the last.
-export const pages: Pages<WordDocument> = function* (document, environment) {
+export const pages: Pages<WordDocument, typeof accessPage> = function* (document, environment) {
   const layout = layoutDocument(document, environment);
   for (let i = 0; layout.pageAt(i); i++) {
     if (layout.pages[i]!.totals) layout.finish();
-    yield paintPage(layout.context, layout.pages[i]!);
+    const page = paintPage(layout.context, layout.pages[i]!), access = environment.access?.(layout, i, NO_COMMENTS);
+    yield access ? { ...page, access } : page;
   }
 };

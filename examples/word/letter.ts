@@ -1,6 +1,6 @@
 // A letter on A4 paper, with the sender at the top. `node examples/word/letter.ts` writes letter.docx here.
 import { writeFile } from 'node:fs/promises';
-import { A4, createDocument, paragraph, run, write } from '../../src/word/index.ts';
+import { A4, createDocument, paragraph, run, write } from '@tensorworks-net/tenoffice/word';
 
 export const letter = createDocument([
   paragraph('Ms. Helen Brook\nBrook Interiors\n48 Mill Lane\nBristol BS1 5TR', { spaceBefore: 36, spaceAfter: 36 }),

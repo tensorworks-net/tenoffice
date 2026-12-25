@@ -4,7 +4,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import {
   bullets, chart, createPresentation, createTheme, paragraph, picture, pictureFrom, run, shape, solidFill, table, write, type Design, type NewSlide,
-} from '../../src/slides/index.ts';
+} from '@tensorworks-net/tenoffice/slides';
 
 const file = async (name: string) => pictureFrom(await readFile(new URL(`pictures/${name}`, import.meta.url)));
 const [logo, white, woods] = await Promise.all(['logo.png', 'logo-white.png', 'woods.jpg'].map(file));

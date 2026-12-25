@@ -6,7 +6,7 @@ import { createChart, seriesColor } from '../create.ts';
 import type { Axis, Chart, LabelLook, Plot, PlotType, Series } from '../model.ts';
 import { colorOf, recolored } from './colors.ts';
 import { countOf } from '../filter.ts';
-import { nextIndex } from './context.ts';
+import { newIndices } from './context.ts';
 import { canStand, newId } from './kind.ts';
 
 const AXES: Readonly<Partial<Record<PlotType, number>>> = { pie: 0, doughnut: 0, ofPie: 0, treemap: 0, sunburst: 0, map: 0, funnel: 0, waterfall: 0, histogram: 0, boxWhisker: 0, paretoLine: 0 };
@@ -65,7 +65,7 @@ export function repairChart(draft: Draft<unknown>, at: Path): void {
 
 // Two series added at once took the same number, and with it the same color.
 function again(draft: Draft<unknown>, path: Path, all: readonly Series[]): void {
-  const series = draft.get<Series>(path)!, index = nextIndex(all), color = colorOf(series), { fill, line, marker } = series;
+  const series = draft.get<Series>(path)!, [index = 0] = newIndices(all), color = colorOf(series), { fill, line, marker } = series;
   draft.set([...path, 'index'], index);
   if (!color || !equal(color, seriesColor(series.index))) return;
   for (const [key, look] of Object.entries(recolored({ fill, line, marker }, color, seriesColor(index)))) draft.turn([...path, key], look);

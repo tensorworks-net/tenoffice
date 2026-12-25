@@ -3,6 +3,7 @@
 // what plays by itself, then one step for every click; and for some shapes steps of their own, when they are clicked.
 import { entryOf } from '../../core/entries.ts';
 import type { TimeNode, TimeTarget, Timing } from '../model.ts';
+import { remember } from '../resolve/remember.ts';
 
 // How far a sequence is: `seconds` after the click that began `step`. 0 is what plays before the first click.
 export interface Progress {
@@ -53,14 +54,14 @@ const whole: Pieces = (target) => [target];
 // ---- lengths ----
 
 // Seconds after the beginning of what it is in: Infinity for what waits for something else.
-function beginOf({ start }: TimeNode): number {
+const beginOf = remember(({ start }: TimeNode): number => {
   if (!start?.length) return 0;
   const delays = start.flatMap(({ delay = 0, event }) => (delay === 'indefinite' || event === 'onClick' || event === 'onNext' || event === 'onPrev' ? [] : [delay]));
   return delays.length ? Math.min(...delays) : Infinity;
-}
+});
 
 // Once through, at its own pace.
-function simpleLength(node: TimeNode, pieces: Pieces): number {
+const simpleLength = remember((node: TimeNode, pieces: Pieces): number => {
   if (typeof node.duration === 'number') return node.duration;
   if (!isContainer(node)) return Infinity;
   let end = 0;
@@ -71,23 +72,25 @@ function simpleLength(node: TimeNode, pieces: Pieces): number {
     end = node.type === 'sequence' ? end + begin + lengthOf(child, pieces) : Math.max(end, begin + lengthOf(child, pieces));
   }
   return end;
-}
+});
 
 const delayOf = ({ iterate }: TimeNode, simple: number): number => (!iterate ? 0 : typeof iterate.delay === 'number' ? iterate.delay : iterate.delay.share * simple);
-const piecesOf = (node: TimeNode, pieces: Pieces): readonly TimeTarget[] => {
+const piecesOf = remember((node: TimeNode, pieces: Pieces): readonly TimeTarget[] => {
   const target = node.iterate && targetsOf(node)[0], found = target ? pieces(target, node.iterate!.by) : [];
   return node.iterate?.backwards ? found.toReversed() : found;
-};
+});
 
-// With its repetitions, and all letters where it goes letter by letter.
-function lengthOf(node: TimeNode, pieces: Pieces): number {
+// With its repetitions, for one letter where it goes letter by letter.
+const lengthOfOne = remember((node: TimeNode, pieces: Pieces): number => {
   const simple = simpleLength(node, pieces), { repeat = 1, repeatDuration, autoReverse, speed = 1, end } = node;
   let length = simple ? simple * (autoReverse ? 2 : 1) * (repeat === 'indefinite' ? Infinity : repeat) : 0;
   if (repeatDuration !== undefined) length = repeatDuration === 'indefinite' ? Infinity : node.repeat === undefined ? repeatDuration : Math.min(length, repeatDuration);
   length /= Math.abs(speed) || 1;
   for (const { delay, event } of end ?? []) if (typeof delay === 'number' && !event) length = Math.min(length, delay);
-  return length + (node.iterate ? Math.max(0, piecesOf(node, pieces).length - 1) * delayOf(node, simple) : 0);
-}
+  return length;
+});
+const lengthOf = (node: TimeNode, pieces: Pieces): number =>
+  lengthOfOne(node, pieces) + (node.iterate ? Math.max(0, piecesOf(node, pieces).length - 1) * delayOf(node, simpleLength(node, pieces)) : 0);
 
 // What is set for good does not make a step last.
 const restOf = (node: TimeNode, pieces: Pieces): number => {
@@ -100,16 +103,8 @@ const restOf = (node: TimeNode, pieces: Pieces): number => {
 
 // ---- steps ----
 
-const plans = new WeakMap<Timing, readonly Plan[]>();
-
-function plansOf(timing: Timing | undefined): readonly Plan[] {
-  if (!timing?.root) return [];
-  let known = plans.get(timing);
-  if (!known) plans.set(timing, known = plan(timing.root));
-  return known;
-}
-
-function plan(root: TimeNode): readonly Plan[] {
+const plansOf = (timing: Timing | undefined): readonly Plan[] => (timing?.root ? plan(timing.root) : []);
+const plan = remember((root: TimeNode): readonly Plan[] => {
   const children = isContainer(root) && root.nodeType !== 'mainSeq' ? root.children ?? [] : [root], alone: Entry[] = [], result: Plan[] = [];
   let main: readonly (readonly Entry[])[] = [[]];
   for (const node of children) {
@@ -119,7 +114,7 @@ function plan(root: TimeNode): readonly Plan[] {
     else if (!isMedia(node)) alone.push({ node, begin: beginOf(node) });
   }
   return [{ steps: [[...alone.filter(({ begin }) => begin !== Infinity), ...main[0]!], ...main.slice(1)] }, ...result];
-}
+});
 
 // A child that waits for ever waits for a click, unless it begins with the sequence.
 function stepsIn(sequence: TimeNode, triggered: boolean): Entry[][] {
@@ -136,24 +131,17 @@ function stepsIn(sequence: TimeNode, triggered: boolean): Entry[][] {
   return steps;
 }
 
-const sequences = new WeakMap<Timing, readonly Sequence[]>();
-
 // The slide's own steps, then those of shapes that play something when clicked. `pieces` tells how long letters take one by one.
-export function sequencesOf(timing: Timing | undefined, pieces: Pieces = whole): readonly Sequence[] {
-  if (!timing) return [{ steps: [{ seconds: 0, shapes: [] }] }];
-  const known = pieces === whole ? sequences.get(timing) : undefined;
-  if (known) return known;
-  const result = plansOf(timing).map(({ trigger, steps }): Sequence => ({
-    ...(trigger !== undefined && { trigger }),
-    steps: steps.map((entries) => {
-      const ends = entries.map(({ node, begin }) => begin + restOf(node, pieces)), seconds = Math.max(0, ...ends.filter(Number.isFinite));
-      const shapes = [...new Set(entries.flatMap(({ node }) => targetsOf(node).flatMap(({ shape }) => shape ?? [])))];
-      return { seconds, shapes, ...(ends.some((end) => end === Infinity) && { endless: true }) };
-    }),
-  }));
-  if (pieces === whole) sequences.set(timing, result);
-  return result.length ? result : [{ steps: [{ seconds: 0, shapes: [] }] }];
-}
+const STILL: readonly Sequence[] = [{ steps: [{ seconds: 0, shapes: [] }] }];
+export const sequencesOf = (timing: Timing | undefined, pieces: Pieces = whole): readonly Sequence[] => (timing?.root ? sequences(timing.root, pieces) : STILL);
+const sequences = remember((root: TimeNode, pieces: Pieces): readonly Sequence[] => plan(root).map(({ trigger, steps }): Sequence => ({
+  ...(trigger !== undefined && { trigger }),
+  steps: steps.map((entries) => {
+    const ends = entries.map(({ node, begin }) => begin + restOf(node, pieces)), seconds = Math.max(0, ...ends.filter(Number.isFinite));
+    const shapes = [...new Set(entries.flatMap(({ node }) => targetsOf(node).flatMap(({ shape }) => shape ?? [])))];
+    return { seconds, shapes, ...(ends.some((end) => end === Infinity) && { endless: true }) };
+  }),
+})));
 
 // ---- playing ----
 
@@ -202,20 +190,23 @@ function* play(node: TimeNode, since: number, run: Run): Generator<Act> {
   for (const follower of node.followers ?? []) {
     const { follows, start } = follower, ending = follower.afterEffect || start?.some(({ event }) => event === 'end' || event === 'onEnd');
     const own = follows === 'nextClick' ? run.next : since - (ending ? length : 0);
-    if (own >= 0) yield* once({ ...follower, start: [] }, own, run);
+    if (own >= 0) yield* once(follower, own, run);
   }
 }
 
+// A letter or word of what a node is for.
+export const pieceOf = remember((piece: TimeTarget, whole: TimeTarget | undefined): TimeTarget => ({ ...whole, ...piece }));
+
 function* once(node: TimeNode, since: number, run: Run): Generator<Act> {
   if (since < 0) return;
-  const { iterate, ...alone } = node, stopped = run.next >= 0 && node.end?.some(({ event }) => event === 'onNext' || event === 'onClick');
-  const simple = simpleLength(node, run.pieces), active = lengthOf(iterate ? alone : node, run.pieces);
+  const stopped = run.next >= 0 && node.end?.some(({ event }) => event === 'onNext' || event === 'onClick');
+  const simple = simpleLength(node, run.pieces), active = lengthOfOne(node, run.pieces);
   const over = stopped || since >= active - 1e-6;
   // What has ended leaves its last state behind if it says so; containers do unless they say otherwise.
   if (over && (isContainer(node) ? node.fill === 'remove' : node.fill !== 'hold' && node.fill !== 'freeze')) return;
   const at = ownTime(node, over ? active : since, simple);
   if (!isContainer(node)) {
-    const target = run.target ? { ...node.target, ...run.target } : node.target;
+    const target = run.target ? pieceOf(run.target, node.target) : node.target;
     yield { node, share: simple && simple !== Infinity ? at / simple : 1, since: since + (run.over ?? 0), ...(target && { target }), ...(run.among && { among: run.among }) };
     return;
   }

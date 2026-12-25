@@ -7,7 +7,7 @@ import { blockStarts, embedAt, isParagraph, richText, type Paragraph, type RichT
 import type { SectionProps, Table, TableProps, WordDocument } from '../../model.ts';
 import { sectionOf } from '../../model.ts';
 import { cellsAround, selectedCells } from '../cells.ts';
-import { isNested } from '../check.ts';
+import { isInLine, isNested } from '../check.ts';
 import { builtInStyle } from '../context.ts';
 import { nothing } from '../text.ts';
 import { insertEmbed, whole } from '../whole.ts';
@@ -41,6 +41,7 @@ export function sectionAt(document: WordDocument, path: Path, offset: number): S
 
 export function insertTable(document: WordDocument, selection: TextSelection, rows: number, columns: number, props: TableProps = {}): TextEdit {
   const { path, from } = rangeOf(document, selection), width = roomAt(document, path, from) / columns;
+  if (isInLine(document, path)) return nothing(selection);
   const style = props.style === undefined ? builtInStyle(document, 'TableGrid') : { id: props.style, ops: [] };
   const table: Table = {
     type: 'table', block: true, props: { style: style.id, ...LOOK, ...props }, columns: Array<number>(columns).fill(width),
@@ -84,7 +85,7 @@ export interface FromText {
 export function textToTable(document: WordDocument, selection: TextSelection, { separator = '\t', columns }: FromText = {}): TextEdit {
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path);
   const paragraphs = [...paragraphsIn(text, from, to)], first = paragraphs[0], last = paragraphs.at(-1);
-  if (!first || !last || last.index - first.index !== paragraphs.length - 1) return nothing(selection);
+  if (!first || !last || last.index - first.index !== paragraphs.length - 1 || isInLine(document, path)) return nothing(selection);
   let rows = separator === '\n' ? inRows(paragraphs.map(({ start, end }) => tidy(sliceText(text, start, end))), columns ?? 1)
     : paragraphs.map(({ start, end, paragraph }) => divided(tidy(sliceText(text, start, end)), separator, paragraph));
   const count = columns ?? Math.max(...rows.map((row) => row.length)), width = roomAt(document, path, from) / count;

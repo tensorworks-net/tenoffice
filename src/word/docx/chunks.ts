@@ -18,25 +18,27 @@ import { characterDifference, completeResolved, completeRun, paragraphDifference
 import { isOn } from './codec.ts';
 import { NONE } from './flow.ts';
 
-// How deep a file lies within files, and how many more may be brought in: a file can hold itself.
+// How deep a file lies within files, and how many paragraphs more may be brought in again that have been before: ten files in
+// one another that each have the next one ten times would have billions.
 export interface Within { readonly depth: number; readonly left: { count: number } }
-const DEEPEST = 10, MOST = 10_000;
+const DEEPEST = 10, MOST = 100_000;
 
 // The document with the text of these files in its place. What cannot be read stays as it is.
 export async function withChunks(document: WordDocument, options: ReadOptions, within: Within = { depth: 0, left: { count: MOST } }): Promise<WordDocument> {
   const { body, headers, comments, kept } = document, texts = { body, headers, comments }, parts = kept?.parts ?? {};
-  const sources = new Map<string, Source | undefined>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>(), host = new Host(document);
+  const sources = new Map<string, Source | undefined>(), brought = new Set<Source>(), staying = new Set<string>(), found = new Map<Block, readonly Block[]>(), host = new Host(document);
   for (const { path, text } of textsIn(texts)) {
     for (const block of text.blocks) {
       if (!isChunk(block)) continue;
       const { name, keepLook } = anchorOf(block), part = entryOf(parts, name);
       if (part && !sources.has(name)) sources.set(name, await readSource(part, name, options, within));
       const source = sources.get(name);
-      if (!source || within.left.count <= 0) {
+      if (source && brought.has(source)) within.left.count -= source.size;
+      if (!source || within.left.count < 0) {
         staying.add(name);
         continue;
       }
-      within.left.count--;
+      brought.add(source);
       found.set(block, allowedAt(path, host.take(keepLook ? source.document : withLook(source, document), keepLook)).blocks);
     }
   }
@@ -62,7 +64,7 @@ interface Kind {
   readonly read: (data: Uint8Array, options: ReadOptions, within: Within) => Promise<WordDocument>;
   readonly look?: 'plain' | 'typewriter'; // what Word says of the text itself, because the styles here say something else
 }
-interface Source { readonly document: WordDocument; readonly look: Kind['look'] }
+interface Source { readonly document: WordDocument; readonly look: Kind['look']; readonly size: number } // in paragraphs and tables
 
 const WORD: Kind = { read: async (data, options, within) => (await import('./read.ts')).read(data, options, within) };
 const XML_2003: Kind = { read: async (data, options) => (await import('../wordml/read.ts')).read(data, options) };
@@ -84,7 +86,8 @@ async function readSource({ type, data }: { readonly type: string; readonly data
   try {
     if (!kind) throw new DocumentError('unsupported', `${type || 'its type'} is not known here`);
     if (depth >= DEEPEST) throw new DocumentError('damaged', 'files lie too deep within files');
-    return { look: kind.look, document: onlyNeeded(await kind.read(data, onWarning ? { onWarning } : {}, { depth: depth + 1, left })) };
+    const document = onlyNeeded(await kind.read(data, onWarning ? { onWarning } : {}, { depth: depth + 1, left }));
+    return { look: kind.look, document, size: [...textsIn(document.body)].reduce((sum, { text }) => sum + text.blocks.length, 1) };
   } catch (error) {
     if (!(error instanceof DocumentError)) throw error;
     onWarning?.({ message: `What is to be put into the text could not be read: ${error.message}`, where });

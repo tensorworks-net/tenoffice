@@ -95,7 +95,7 @@ for (const { path, format } of documents) {
     if (slide.transition) painted(`${what} ${slide.transition.type}`, 500, () => paintPassage(all, all.slides[index - 1], slide, 0.3, environment));
     if (!slide.timing?.root) continue;
     counts.shown++;
-    for (const { trigger, steps } of attempt(`${what} steps`, 100, () => stepsOf(slide)) ?? []) {
+    for (const { trigger, steps } of attempt(`${what} steps`, 100, () => stepsOf(all, slide)) ?? []) {
       for (const [step, { seconds }] of steps.entries()) {
         counts.steps++;
         for (const at of [0, seconds * 0.3, seconds * 0.8, seconds]) {

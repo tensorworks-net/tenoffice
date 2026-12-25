@@ -60,6 +60,9 @@ export class WordLayout {
   get pages(): readonly LaidPage[] { return this.#pages; }
   // Whether all are there.
   get complete(): boolean { return this.#pages.length > 0 && !this.#pages.at(-1)!.next; }
+  // With those that an earlier version had after them, which mostly come back: for a scroll bar that does not jump while someone
+  // writes.
+  get expected(): readonly LaidPage[] { return this.complete ? this.#pages : [...this.#pages, ...this.#ahead]; }
 
   // A page, once all before it are there; undefined if there are not so many.
   pageAt(index: number): LaidPage | undefined {
@@ -77,6 +80,17 @@ export class WordLayout {
   finish(): this {
     while (this.#step());
     return this;
+  }
+
+  // The same in the pauses, telling each time that there is more to see. What comes back stops it.
+  finishLater(told: () => void, milliseconds = 8): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const goOn = (): void => {
+      timer = this.advance(milliseconds) ? setTimeout(goOn) : undefined;
+      told();
+    };
+    timer = setTimeout(goOn);
+    return () => { clearTimeout(timer); };
   }
 
   // Makes one more page, or takes it over, or corrects one that says how many there are. False when nothing is left.

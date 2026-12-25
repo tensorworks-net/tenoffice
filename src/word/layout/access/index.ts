@@ -14,15 +14,16 @@ import { entryOf } from '../../../core/entries.ts';
 import { equal } from '../../../core/equal.ts';
 import type { MathWords } from '../../../core/math/speech/index.ts';
 import { IDENTITY, multiply, transformPoint, translation, type Matrix, type Rect } from '../../../core/paint/scene.ts';
+import { cellTag, drawingTag, noteTag, paragraphTag, rowTag, tableTag } from '../../../core/paint/tags.ts';
 import type { Fragment, ParagraphLayout } from '../../../core/text/layout.ts';
 import { lettersOf } from '../../../core/text/edit/letters.ts';
 import type { Pair } from '../../../core/text/edit/markers.ts';
-import { blockStarts, isParagraph, plainText } from '../../../core/text/text.ts';
+import { blockStarts, plainText } from '../../../core/text/text.ts';
 import type { Ruby, WordEmbed } from '../../model.ts';
 import { cellsOf, drawingsOf, frameArea, rootsOf, shapeArea, type DrawingArea, type TextArea } from '../areas.ts';
 import { headsOf } from '../heads.ts';
 import type { WordLayout } from '../layout.ts';
-import type { LaidPage, ParagraphFragment, TableFragment } from '../types.ts';
+import { isBegun, isRowBegun, isTableBegun, type LaidPage, type ParagraphFragment, type TableFragment } from '../types.ts';
 import { commentId, marksOf, pairsOf } from './marks.ts';
 
 export interface AccessPageOptions {
@@ -32,16 +33,17 @@ export interface AccessPageOptions {
 }
 
 const PLAIN: AccessPageOptions = {};
-const known = new WeakMap<LaidPage, { readonly options: AccessPageOptions; readonly comments: object; readonly node: AccessNode }>();
+const known = new WeakMap<LaidPage, { readonly options: AccessPageOptions; readonly comments: object; readonly begins: number | undefined; readonly node: AccessNode }>();
 
 // A page of a layout, the same tree again as long as it is the same page. Undefined: there is none.
 export function accessPage(layout: WordLayout, index: number, options: AccessPageOptions = PLAIN): AccessNode | undefined {
   const page = layout.pageAt(index);
   if (!page) return undefined;
-  const { comments } = layout.document, found = known.get(page);
-  if (found?.options === options && found.comments === comments) return found.node;
+  // A page that is kept after an edit before it says the same, but begins at another place in the text.
+  const { comments, body } = layout.document, begins = blockStarts(body)[page.start.at.block], found = known.get(page);
+  if (found?.options === options && found.comments === comments && found.begins === begins) return found.node;
   const node = new Reader(layout, page, options).page();
-  known.set(page, { options, comments, node });
+  known.set(page, { options, comments, begins, node });
   return node;
 }
 
@@ -74,7 +76,7 @@ class Reader {
     for (const area of ofKind('body')) children.push(this.#area('group', area, IDENTITY));
     for (const [i, area] of ofKind('note').entries()) {
       const { note } = notes[i]!, said = page.facts.noteNumber(note);
-      children.push(this.#area('note', area, IDENTITY, { name: words[note.type](said), id: noteId(area.path) }));
+      children.push(this.#area('note', area, IDENTITY, { name: words[note.type](said), id: noteId(area.path), tag: noteTag(note), ...(isBegun(notes[i]!.content.from) && { continued: true }) }));
     }
     for (const area of ofKind('footer')) children.push(this.#area('footer', area, IDENTITY, { name: words.footer }));
     const comments = this.#options.comments === false ? [] : this.#comments();
@@ -101,28 +103,28 @@ class Reader {
 
     for (const [i, block] of blocks.entries()) {
       const at = from.block + i, start = starts[at]!, end = starts[at + 1]!;
-      if (block.type === 'paragraph') nodes.push(this.#paragraph(block, { area, start, drawings }, at, pairs));
+      if (block.type === 'paragraph') nodes.push(this.#paragraph(block, { area, start, drawings }, pairs));
       else if (block.type === 'table') nodes.push({ node: this.#table(block, area, start) });
       for (const [offset, things] of beside) if (offset >= start && offset < Math.max(end, start + 1)) nodes.push(...things.map((node) => ({ node })));
     }
     return withLists(nodes);
   }
 
-  #paragraph(fragment: ParagraphFragment, within: Within, index: number, pairs: readonly Pair[]): ListedNode {
+  #paragraph(fragment: ParagraphFragment, within: Within, pairs: readonly Pair[]): ListedNode {
     const { area, start } = within;
     const { x, y, width, textTop, format: { props }, layout, first, last } = fragment, lines = layout.lines.slice(first, last), top = lines[0]!, bottom = lines.at(-1)!;
-    const box: Rect = { x, y: y + textTop, width, height: bottom.top + bottom.height - top.top }, block = area.fragment.text.blocks[index];
-    const language = languageOf(layout), marks = isParagraph(block) ? marksOf(block, start, pairs, { document: this.#layout.document, words: this.#words }) : [];
+    const box: Rect = { x, y: y + textTop, width, height: bottom.top + bottom.height - top.top }, { block } = fragment.format;
+    const language = languageOf(layout), marks = marksOf(block, start, pairs, { document: this.#layout.document, words: this.#words });
     this.#language ??= language;
     const own = language === this.#language ? undefined : language;
     const children = this.#inline(fragment, marks, language, within, box);
     for (const { from, to, node: { role, refers } } of marks) {
       if (role !== 'marked' || !refers || this.#commented.has(refers)) continue;
       const line = lines.find((one) => one.end > from) ?? top, [left, down] = transformPoint(area.matrix, x + width, box.y + line.top - top.top);
-      this.#commented.set(refers, { box: { x: left, y: down, width: 1, height: line.height }, about: isParagraph(block) ? lettersOf(block).slice(from, to).replace(/[\u2060\ufffc]/g, '') : '' });
+      this.#commented.set(refers, { box: { x: left, y: down, width: 1, height: line.height }, about: lettersOf(block).slice(from, to).replace(/[\u2060\ufffc]/g, '') });
     }
     const { outlineLevel: level = 9, rtl, list } = props, isHeading = level < 9 && children.length > 0, label = layout.paragraph.label?.text;
-    const node: AccessNode = { role: isHeading ? 'heading' : 'paragraph', start: start + top.start, box, children, ...(isHeading && { level: level + 1 }), ...(rtl && { rtl }), ...(own && { language: own }) };
+    const node: AccessNode = { role: isHeading ? 'heading' : 'paragraph', start: start + top.start, box, tag: paragraphTag(block), ...(first > 0 && { continued: true }), children, ...(isHeading && { level: level + 1 }), ...(rtl && { rtl }), ...(own && { language: own }) };
     const place: ListPlace | undefined = !isHeading && list && label !== undefined ? { list: list.id, level: list.level, ordered: isNumber(label) } : undefined;
     return { node, ...(place && { place }) };
   }
@@ -163,12 +165,12 @@ class Reader {
     let at = 0;
     const name = title?.trim() || description?.trim();
     return {
-      role: 'table', start, box: { x, y, width, height }, rows: format.rows.length, columns: edges.length - 1, ...(name && { name }), ...(title && description && { description }),
-      children: rows.map(({ row, cells: own }): AccessNode => ({ role: 'row', row, children: own.map((cell): AccessNode => {
+      role: 'table', start, tag: tableTag(format.table), ...(isTableBegun(table) && { continued: true }), box: { x, y, width, height }, rows: format.rows.length, columns: edges.length - 1, ...(name && { name }), ...(title && description && { description }),
+      children: rows.map((line): AccessNode => ({ role: 'row', row: line.row, tag: rowTag(format.table, line.row), ...(isRowBegun(line) && { continued: true }), children: line.cells.map((cell): AccessNode => {
         const inner = all[at++]!, { column, span = 1, rows: down = 1 } = cells[cell.row]![cell.cell]!, children = this.#text(inner);
         // An empty one, in the corner say, is the head of nothing.
         const role = !children.some(saysAnything) ? 'cell' : heads.rows.has(cell.row) ? 'columnHeader' : heads.column && column === 0 ? 'rowHeader' : 'cell';
-        return { role, row: cell.row, column, ...(span > 1 && { columns: span }), ...(down > 1 && { rows: down }), path: inner.path, ...placed(inner.matrix, cell.content, matrix), children };
+        return { role, row: cell.row, column, tag: cellTag(format.table, cell.row, cell.cell), ...(isBegun(cell.content.from) && { continued: true }), ...(span > 1 && { columns: span }), ...(down > 1 && { rows: down }), path: inner.path, ...placed(inner.matrix, cell.content, matrix), children };
       }) })),
     };
   }
@@ -177,7 +179,7 @@ class Reader {
 
   #drawing(place: DrawingArea, all: readonly DrawingArea[], around: Matrix, start?: number): AccessNode | undefined {
     const { drawing, path, frame, matrix } = place, words = this.#words; // the last steps: ['drawing'], or ['children', 2] in a group
-    const at = { path: path.slice(start === undefined ? -2 : -1), ...(start !== undefined && { start }), ...placed(matrix, frame, around) };
+    const at = { path: path.slice(start === undefined ? -2 : -1), ...(start !== undefined && { start }), ...placed(matrix, frame, around), tag: drawingTag(drawing) };
     if (drawing.hidden) return undefined;
     const inside = shapeArea(this.#layout.context, this.#page, place), text = inside && this.#area('group', inside, matrix, {}, ['text']);
     if (text && saysAnything(text)) return linked(drawing, { role: 'group', name: authored(drawing) || words.things[thingOf(drawing)], ...at, children: [text] });

@@ -7,7 +7,7 @@ import {
 } from '../signature.ts';
 import { orNothing, toNumber } from '../coerce.ts';
 import { areaSize, DIV0, isError, Matrix, NA, NUM, Reference, type Result, VALUE, type Value } from '../values.ts';
-import { eliminate, identity, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
+import { eliminate, inverse, matrixOf, multiply, numbersOf } from './linear.ts';
 import * as series from './series.ts';
 import { pairsOf } from './statistics.ts';
 
@@ -336,7 +336,7 @@ export const functions: Functions = {
     const result = isError(grid) ? grid : inverse(grid);
     return isError(result) ? result : matrixOf(result);
   }),
-  MUNIT: fn([integer], (size) => (size < 1 ? VALUE : matrixOf(identity(size)))),
+  MUNIT: fn([integer], (size) => (size < 1 ? VALUE : Matrix.build(size, size, (row, column) => (row === column ? 1 : 0)))),
 
   SEQUENCE: fn([omittable(integer), omittable(integer), omittable(number), omittable(number)], (rows = 1, columns = 1, start = 1, step = 1) => {
     if (rows < 0 || columns < 0) return VALUE;

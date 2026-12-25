@@ -206,15 +206,31 @@ export interface Single extends Change { readonly start: number; readonly time: 
 export function singles(changes: Iterable<Change>): Single[] {
   const people = new Map<number, Change[]>();
   for (const change of changes) people.set(change.client, [...(people.get(change.client) ?? []), change]);
-  return [...people].flatMap(([client, all]) => {
-    let start = 1, knows: Record<number, number> = {};
-    return all.sort((a, b) => a.seq - b.seq).flatMap((change) => Array.from({ length: countOf(change) }, (_, i): Single => {
+  let left = [...people.values()].flatMap((own) => {
+    let start = 1;
+    return own.sort((a, b) => a.seq - b.seq).flatMap((change) => Array.from({ length: countOf(change) }, (_, i) => {
       const one = partOf(change, start, i, i + 1), first = i ? start + lengthOf(change.ops) + i - 1 : start;
-      knows = { ...knows, ...one.after, [client]: one.seq };
       if (i === countOf(change) - 1) start += lengthOf(change.ops) + i;
-      return { ...one, start: first, knows, time: Object.values(knows).reduce((sum, count) => sum + count, 0) };
+      return { ...one, start: first };
     }));
-  }).sort((a, b) => a.time - b.time || a.client - b.client);
+  });
+  // Whoever knows a change knows what its maker knew. All are gone through again and again, until nothing is missing.
+  const known = new Map<string, Version>(), result: Single[] = [];
+  while (left.length) {
+    const { length } = result;
+    left = left.filter((one) => {
+      const before = [[one.client, one.seq - 1], ...Object.entries(one.after)].filter(([, count]) => count).map(([other, count]) => known.get(`${other}.${count}`));
+      if (before.includes(undefined)) return true;
+      const knows: Record<number, number> = {};
+      for (const version of before) for (const [other, count] of Object.entries(version!)) knows[Number(other)] = Math.max(knows[Number(other)] ?? 0, count);
+      knows[one.client] = one.seq;
+      known.set(`${one.client}.${one.seq}`, knows);
+      result.push({ ...one, knows, time: Object.values(knows).reduce((sum, count) => sum + count, 0) });
+      return false;
+    });
+    if (result.length === length) throw new Error('Some of them build on others that are not there');
+  }
+  return result.sort((a, b) => a.time - b.time || a.client - b.client);
 }
 
 interface Deed {

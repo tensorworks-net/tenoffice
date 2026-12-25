@@ -66,3 +66,9 @@ test('handles that turn about a point: their angles are degrees', () => {
   expect([handle!.x, handle!.y].map(Math.round)).toEqual([100, 75]); // below the middle
   expect(handle!.handle).toMatchObject({ type: 'polar', radius: { adjust: 'adj2', max: 10800 }, angle: { adjust: 'adj1', min: 0, max: 360 } });
 });
+
+test('a command of a path that nobody knows is left out', () => {
+  const geometry = (commands: unknown[]) => ({ type: 'custom', paths: [{ width: 9, height: 9, commands }] }) as unknown as Geometry;
+  const known = [['moveTo', 0, 0], ['lineTo', 9, 9]];
+  expect(writeEnhanced(geometry([...known, ['jumpTo', 1, 1], ['__proto__']]), size, {})).toEqual(writeEnhanced(geometry(known), size, {}));
+});

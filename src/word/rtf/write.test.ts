@@ -80,6 +80,13 @@ test('lists that leave their levels to a list style count on together', () => {
   for (const one of [document, found]) expect([...labelsOf(one, one.body).paragraphs.values()].map(({ text }) => text)).toEqual(['1)', '2)', '3)']);
 });
 
+test('a table in a cell does not say that its width is automatic, or LibreOffice makes it as wide as the cell', () => {
+  const inner = table({ width: 'auto' }, [30, 30], [cell('x'), cell('y')]), outer = table({ width: 'auto' }, [200], [{ props: {}, content: text(inner, paragraph('a')) }]);
+  const words = textIn(write(createDocument([outer, paragraph('b')])));
+  expect(words.match(/\\trftsWidth\d/g)).toEqual(['\\trftsWidth1']);
+  expect(/nesttableprops[^}]*/.exec(words)?.[0]).not.toContain('trftsWidth');
+});
+
 test('tables with joined cells, borders and tables in them', () => {
   const line = { style: 'single', width: 0.5, color: { rgb: 'FF0000' } }, inner = table({}, [30, 30], [cell('x'), cell('y')]);
   const made = table({ borders: { top: line, insideVertical: line }, align: 'center' }, [100, 80, 60], [cell('a', { merge: 'start' }), cell('b', { span: 2, shading: { fill: { rgb: 'EEEEEE' } }, verticalAlign: 'center' })], [cell('', { merge: 'continue' }), cell('c', { borders: { bottom: line }, direction: 'down' }), cell({ blocks: [paragraph('in'), inner as unknown as Paragraph, paragraph('')] })]);
@@ -158,6 +165,11 @@ test('shapes with text, where they stand', () => {
 test('a picture in the line that is only a link stays there', () => { // shp-inline-shape-access.docx
   const image = { type: 'image', url: 'file:///truth.png' }, linked = of({ type: 'drawing', drawing: { type: 'picture', id: '1', frame: { x: 0, y: 0, width: 77, height: 110 }, image } });
   expect(contentAgain(linked)).toMatchObject([{ embed: { drawing: { type: 'picture', frame: { width: 77, height: 110 }, image } } }]);
+});
+
+test('a picture in the line that lies on its side keeps its sides: there is no anchor for the box it covers', () => { // tdf143475_rotatedWord2007imageInline.docx
+  const frame = { x: 0, y: 0, width: 170, height: 57, rotation: 75 }, image = { type: 'image', url: 'file:///truth.png' };
+  expect(contentAgain(of({ type: 'drawing', drawing: { type: 'picture', id: '1', frame, image } }))).toMatchObject([{ embed: { drawing: { frame } } }]);
 });
 
 test('a line across the column', () => {

@@ -63,6 +63,7 @@ export class StyleWriter {
     const around = inShape ? this.#inShape(resolved) : place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && isMarker(embed.type) && isEmpty(own) ? [] : [own]))]);
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
+    Object.assign(all, this.#together(all, resolved));
     const stops = inShape ? this.#tabsOf(id) : [];
     if (tabs ?? own ?? stops.length) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []);
     const common = around ? { ...around.character, ...shared } : shared;
@@ -88,6 +89,13 @@ export class StyleWriter {
       styles.set(style, (found = { paragraph: differing(place.paragraph, here.props, else_.props), character: differing(place.character, here.text.props, else_.text.props) }));
     }
     return found;
+  }
+
+  // Some things are one to LibreOffice: a style that says one of them takes the others back if it does not say them too.
+  #together(own: ParagraphProps, { props }: ResolvedParagraph): ParagraphProps {
+    if (this.#shared.fromOdf) return {};
+    return Object.assign({}, ...TOGETHER.filter((keys) => keys.some((key) => own[key] !== undefined))
+      .map((keys) => Object.fromEntries(keys.filter((key) => own[key] === undefined && props[key]).map((key) => [key, props[key]]))));
   }
 
   // In a list that its style is in already a paragraph has the indents of the style there, but in Word those of the list.
@@ -166,7 +174,7 @@ export class StyleWriter {
         'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'style:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
         'style:default-outline-level': outline === undefined ? undefined : outline < 9 ? outline + 1 : '', ...numbered, 'loext:hidden': style.hidden ? 'true' : undefined,
       },
-      type === 'paragraph' && writeParagraph({ ...props, ...(tabs && { tabs: this.#tabsOf(id) }) }, this.#writer), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
+      type === 'paragraph' && writeParagraph({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...(tabs && { tabs: this.#tabsOf(id) }) }, this.#writer), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
     }
     return result;
   }
@@ -179,6 +187,7 @@ const headingOf = (name: string): number | undefined => {
   return level === undefined ? undefined : Number(level) - 1;
 };
 
+const TOGETHER = [['spaceBefore', 'spaceAfter', 'contextualSpacing'], ['indentStart', 'indentEnd', 'indentFirst']] as const;
 const isMarker = (type: string): boolean => /(Start|End)$/.test(type);
 
 function withMore(element: XmlElement | undefined, more: Attributes, child?: XmlElement): XmlElement | undefined {

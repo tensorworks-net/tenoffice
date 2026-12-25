@@ -32,8 +32,13 @@ function placesOf(box: Box): readonly [End, End] | undefined {
 const hasCenter = (box: Box | undefined): boolean => box?.algorithm === 'cycle' && box.parameters['ctrShpMap'] === 'fNode';
 
 export function connect(box: Box): Connection | undefined {
-  const { dim = '2D', begSty = 'noArr', endSty = 'arr', connRout = 'stra', bendPt = 'def' } = box.parameters, places = placesOf(box);
+  const { dim = '2D', begSty = 'noArr', endSty = 'arr', connRout = 'stra', bendPt = 'def', begPts, endPts } = box.parameters, places = placesOf(box);
   if (!places) return undefined;
+  if (isRound(connRout) && box.parent) {
+    // The circle on which the boxes stand is known only now, and what goes by it.
+    constrain(box.parent, ({ type, of, from }) => (type === 'diam' || from?.type === 'diam') && of.who !== 'self');
+    constrain(box, ({ type, from }) => type === 'diam' || (from !== undefined && from.type.startsWith('user')));
+  }
   // Those that are to be alike are as long as the shortest, in the middle of the way.
   const [start, end] = places, whole = Math.hypot(end.at[0] - start.at[0], end.at[1] - start.at[1]), apart = Math.min(whole, box.limits.get('connDist') ?? Infinity);
   box.values.set('connDist', apart);
@@ -49,10 +54,10 @@ export function connect(box: Box): Connection | undefined {
   const height = valueOf(box, isColumn ? 'w' : 'h') ?? long, stem = box.values.get('stemThick') ?? 0.6 * height, head = box.values.get('wArH') ?? 0.5 * height;
   const isLine = dim === '1D' || (begSty !== 'arr' && endSty !== 'arr'), lineEnds = { ...(begSty === 'arr' && ARROW.head), ...(endSty === 'arr' && ARROW.tail) };
 
-  if (/curve$/i.test(connRout)) {
-    if (box.parent) constrain(box.parent, ({ type, of }) => type === 'diam' && of.who !== 'self');
-    const arc = arcBetween(start.at, end.at, box.values.get('diam') ?? 0, before, after, connRout === 'longCurve');
-    if (arc) return isLine ? { ...curvedLine(arc), ends: lineEnds } : curvedArrow(arc, stem, head, height);
+  if (isRound(connRout)) {
+    const diameter = box.values.get('diam') ?? 0, isLong = connRout === 'longCurve', isRadial = begPts === 'radial' && endPts === 'radial';
+    const arc = isRadial ? arcAround(endsOf(box)!, diameter, before, after, isLong) : arcBetween(start.at, end.at, diameter, before, after, isLong);
+    if (arc) return isLine ? { ...curvedLine(arc), ends: lineEnds } : curvedArrow(arc, stem, head, box.values.get('hArH') ?? height);
   }
   if (dim !== '1D') {
     const [x, y] = at(before + long / 2), angle = (Math.atan2(along[1], along[0]) * 180) / Math.PI;
@@ -68,6 +73,7 @@ export function connect(box: Box): Connection | undefined {
   return { frame, geometry: { paths: [{ fill: 'none', commands }] }, ends: lineEnds };
 }
 
+const isRound = (route = ''): boolean => /curve$/i.test(route);
 const ARROW = { head: { head: { type: 'arrow' } }, tail: { tail: { type: 'arrow' } } } as const;
 const EMU = 12700;
 const PADDING = [0.25, 0.22] as const;     // of the way between the boxes, at either end, unless the definition says
@@ -77,7 +83,7 @@ const PADDING = [0.25, 0.22] as const;     // of the way between the boxes, at e
 const rootOf = (box: Box): Box => (box.algorithm === 'hierRoot' ? box.children.find((one) => !isTree(one) && one.algorithm !== 'conn') ?? box : box);
 
 function endsOf(box: Box): readonly [Box, Box] | undefined {
-  const { parent, parameters: { srcNode, dstNode } } = box;
+  const { parent, parameters: { srcNode, dstNode, begPts, endPts, connRout } } = box;
   if (!parent) return undefined;
   const { children } = parent, here = children.indexOf(box), next = children.slice(here + 1).find(isNode) ?? children.find(isNode);
   const inside = (one: Box | undefined, name: string | undefined): Box | undefined =>
@@ -87,7 +93,8 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   const above = parent.algorithm === 'hierChild' && parent.parent ? rootOf(parent.parent) : undefined;
   const before = hasCenter(parent) && box.parameters['dim'] === '1D' ? children.find(isNode) : children.slice(0, here).findLast(isNode) ?? children.findLast(isNode);
   const from = above ? inside(above, srcNode) ?? above : inside(before, srcNode) ?? (srcNode ? named(parent, srcNode) : undefined) ?? before;
-  return from && to && from !== to ? [from, to] : undefined;
+  // An arc may go around from one side of a box to its other side.
+  return from && to && (from !== to || (isRound(connRout) && begPts !== endPts)) ? [from, to] : undefined;
 }
 
 // The nearest box of this name, looking further and further around.
@@ -145,16 +152,40 @@ function bent({ at: [x1, y1], away: [, down] }: End, { at: [x2, y2], away: [acro
   return upright ? [[x1, y1], [x1, turn], [x2, turn], [x2, y2]] : [[x1, y1], [turn, y1], [turn, y2], [x2, y2]];
 }
 
-// Along a circle of this diameter, clockwise, or the other way round if it is negative. In degrees from the right.
+// Along a circle of this diameter. Its middle is on the right of the way from one point to the other, or on the left if it is
+// negative: the short way around it is clockwise then, and the long one the other way round. In degrees from the right.
 interface Arc { readonly x: number; readonly y: number; readonly radius: number; readonly start: number; readonly swing: number }
 
 function arcBetween([x1, y1]: Point, [x2, y2]: Point, diameter: number, before: number, after: number, isLong: boolean): Arc | undefined {
-  const apart = Math.hypot(x2 - x1, y2 - y1), radius = Math.max(Math.abs(diameter), apart) / 2, way = Math.sign(diameter);
-  if (!way) return undefined;
-  const aside = (way * (isLong ? -1 : 1) * Math.sqrt(radius ** 2 - (apart / 2) ** 2)) / apart;
+  const apart = Math.hypot(x2 - x1, y2 - y1), radius = Math.max(Math.abs(diameter), apart) / 2, side = Math.sign(diameter), way = isLong ? -side : side;
+  if (!side) return undefined;
+  const aside = (side * Math.sqrt(radius ** 2 - (apart / 2) ** 2)) / apart;
   const x = (x1 + x2) / 2 - (y2 - y1) * aside, y = (y1 + y2) / 2 + (x2 - x1) * aside;
   const short = 2 * Math.asin(Math.min(1, apart / 2 / radius)), swing = (isLong ? 2 * Math.PI - short : short) - (before + after) / radius;
   return { x, y, radius, start: degrees(Math.atan2(y1 - y, x1 - x) + (way * before) / radius), swing: way * degrees(Math.max(0, swing)) };
+}
+
+// The same on the circle through the middles of two boxes, from where it leaves the one to where it comes to the other.
+function arcAround([from, to]: readonly [Box, Box], diameter: number, before: number, after: number, isLong: boolean): Arc | undefined {
+  const [first, last] = [middleOf(from), middleOf(to)], whole = arcBetween(first, last, diameter, 0, 0, isLong);
+  if (!whole) return undefined;
+  const { x, y, radius } = whole, start = (whole.start * Math.PI) / 180, swing = (whole.swing * Math.PI) / 180;
+  const leaves = (box: Box, angle: number, onward: number): number => {
+    let [low, high] = [0, onward / 2];
+    for (let i = 0; i < 20; i++) {
+      const by = (low + high) / 2;
+      if (isInside(box, [x + radius * Math.cos(angle + by), y + radius * Math.sin(angle + by)])) low = by; else high = by;
+    }
+    return Math.abs(low) * radius;
+  };
+  return arcBetween(first, last, diameter, before + leaves(from, start, swing), after + leaves(to, start + swing, -swing), isLong);
+}
+
+const middleOf = ({ x, y, width, height }: Box): Point => [x + width / 2, y + height / 2];
+
+function isInside(box: Box, [x, y]: Point): boolean {
+  const [left, top] = middleOf(box), across = (2 * Math.abs(x - left)) / box.width, down = (2 * Math.abs(y - top)) / box.height;
+  return (box.shape?.attributes['type'] === 'ellipse' ? Math.hypot(across, down) : Math.max(across, down)) < 1;
 }
 
 const degrees = (angle: number): number => (angle * 180) / Math.PI;
@@ -172,7 +203,7 @@ function curvedArrow({ x, y, radius, start, swing }: Arc, stem: number, head: nu
   // A little wider than its width says, as PowerPoint draws them.
   const half = radius + 0.65 * height, tip = Math.sign(swing) * Math.min(Math.abs(swing), degrees(head / radius));
   const angle = (value: number): number => (((value % 360) + 360) % 360) * 60000, share = (length: number): number => (length / (2 * half)) * 100000;
-  const adjust = { adj1: share(stem), adj2: Math.abs(tip) * 60000, adj3: angle(start + swing - tip), adj4: angle(start), adj5: share(0.7 * height) };
+  const adjust = { adj1: share(stem), adj2: Math.abs(tip) * 60000, adj3: angle(start + swing - tip), adj4: angle(start), adj5: share(height - stem / 2) };
   return {
     frame: { x: x - half, y: y - half, width: 2 * half, height: 2 * half },
     arrow: { preset: swing < 0 ? 'leftCircularArrow' : 'circularArrow', adjust },

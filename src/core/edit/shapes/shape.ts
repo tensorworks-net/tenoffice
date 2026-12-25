@@ -22,8 +22,9 @@ export const fitsIn = (root: Shape) => (place: Place, value: unknown): boolean =
 
 const shape = <T>(is: (value: unknown) => boolean, at?: Shape['at']): Shape<T> => ({ is, ...(at && { at }) });
 
-export const TEXT = shape<string>((value) => typeof value === 'string');
-export const WORD = shape<string>((value) => typeof value === 'string' && /^\w+$/.test(value)); // that something is called in a file
+export const TEXT: Shape<string> & Written = { is: (value) => typeof value === 'string', isWritten: true };
+// One of the words that programs have tables for. It may be a new one, but none that is in every object, such as `constructor`.
+export const WORD = shape<string>((value) => typeof value === 'string' && /^\w+$/.test(value) && !(value in {}));
 export const BYTES = shape<Uint8Array>((value) => value instanceof Uint8Array);
 export const NEVER = shape<never>(() => false); // it cannot be set by itself
 export const between = (low: number, high: number): Shape<number> => shape((value) => typeof value === 'number' && value >= low && value <= high);
@@ -63,7 +64,10 @@ export const recordOf = <T>(item: Shape<T>): Shape<{ readonly [key: string]: T |
 };
 
 type Optional<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
-type Shapes<T> = { readonly [K in keyof T as Exclude<T[K], undefined> extends boolean ? never : K]-?: unknown extends T[K] ? Shape : Shape<Exclude<T[K], undefined>> };
+type Shapes<T> = { readonly [K in keyof T as Exclude<T[K], undefined> extends boolean ? never : K]-?: unknown extends T[K] ? Shape : ShapeOf<Exclude<T[K], undefined>> };
+// What people write can be anything. Where the model has a few words, TEXT does not compile, but WORD does, or `only` of them.
+interface Written { readonly isWritten: true }
+type ShapeOf<T> = Shape<T> & (string extends T ? unknown : { readonly isWritten?: never });
 
 // The properties that have to be there, and those that may.
 export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes<Pick<T, Optional<T>>>): Shape<T> {

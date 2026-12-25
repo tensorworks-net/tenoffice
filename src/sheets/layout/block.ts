@@ -10,7 +10,13 @@ import { soundsOf } from './phonetics.ts';
 export interface TextBlock {
   readonly width: number;                  // of the widest line
   readonly height: number;
-  readonly lines: readonly { readonly top: number; readonly height: number; readonly scene: Scene }[]; // from the block's top left
+  readonly lines: readonly BlockLine[];
+}
+export interface BlockLine {
+  readonly top: number;                    // from the block's top left
+  readonly height: number;
+  readonly scene: Scene;
+  readonly line?: Line;                    // as it has been laid out. Absent: how the line below it is pronounced
 }
 
 export interface BlockOptions {
@@ -27,7 +33,7 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
   const base = paint ? { ...look.text, fill: paint } : look.text;
   const rtl = look.rtl ?? readsRightToLeft(typeof text === 'string' ? text : plainText(text));
   const stretches = align === 'justify' || align === 'distributed';
-  const room = width ?? 0, lines: { top: number; height: number; scene: Scene }[] = [];
+  const room = width ?? 0, lines: BlockLine[] = [];
   const sounds = options.sounds === undefined ? undefined : soundsOf(options.sounds, look, looks);
   let top = 0, widest = 0, start = 0;
   for (const inlines of paragraphsOf(text, base, looks)) {
@@ -44,9 +50,9 @@ export function textBlock(text: string | RichText, look: Look, looks: Looks, opt
         lines.push({ top, height: sounds.height, scene: above[i] });
         top += sounds.height;
       }
-      const placed = asInCells(line, top, look, looks);
       const middle = align === 'distributed' && line.width < room - 0.1 ? (room - line.width) / 2 - line.x : 0; // a single word has nothing to be spread
-      lines.push({ top, height: placed.height, scene: paintLines({ lines: [placed] }, middle, 0) });
+      const placed = asInCells(line, top, middle, look, looks);
+      lines.push({ top, height: placed.height, scene: paintLines({ lines: [placed] }, 0, 0), line: placed });
       top += placed.height;
     }
   }
@@ -59,8 +65,8 @@ function paragraphsOf(text: string | RichText, base: Look['text'], looks: Looks)
     .map(({ content }) => content.flatMap(({ text, props }) => (text ? [{ text, style: looks.style(props, base) }] : [])));
 }
 
-// A line with the height Excel gives it, by the largest font in it.
-function asInCells(line: Line, top: number, look: Look, looks: Looks): Line {
+// A line with the height Excel gives it, by the largest font in it, and moved to the right.
+function asInCells(line: Line, top: number, right: number, look: Look, looks: Looks): Line {
   let above = 0, below = 0;
   for (const { font, style, kind } of line.fragments) {
     if (kind !== 'text' || !font) continue;
@@ -71,7 +77,7 @@ function asInCells(line: Line, top: number, look: Look, looks: Looks): Line {
   if (!above) [above, below] = [look.line.ascent, look.line.height - look.line.ascent];
   const moved = above - line.baseline;
   return {
-    ...line, top, height: above + below, baseline: above,
-    fragments: line.fragments.map((fragment) => ({ ...fragment, y: fragment.y + moved, baseline: fragment.baseline + moved })),
+    ...line, x: line.x + right, top, height: above + below, baseline: above,
+    fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + right, y: fragment.y + moved, baseline: fragment.baseline + moved })),
   };
 }

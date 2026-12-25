@@ -17,7 +17,8 @@ const texts = ({ comments = [] }: Sheet) => comments.map(({ id, parent, text }) 
 test('a workbook in which nothing is wrong stays as it is', () => {
   const book = one({ ...LIST, D1: { formula: 'A2*2', array: 'D1:D2' }, D2: 4 }, {
     tables: [table('T', 'A1:B2', ['a', 'b'], { filter: { range: 'A1:B2' } })], merges: ['F1:G1', 'F2:F3'],
-    validations: ['A1:A5 C1', 'B1:B5'].map((ranges) => ({ ranges, type: 'whole', formulas: ['1'] })), links: [{ range: 'A1', url: 'x' }],
+    validations: ['A1:A5 C1', 'B1:B5'].map((ranges) => ({ ranges, type: 'whole', formulas: ['1'] })),
+    links: [{ range: 'A1', link: { url: 'x' } }],
     comments: [note('1', 'x', { threaded: true }), note('2', 'y', { threaded: true, parent: '1' }), note('3', 'z', { cell: 'B1' })],
   }, { names: [{ name: 'N', formula: '1' }, { name: 'N', formula: '2', sheet: 'S' }] });
   expect([...validate(book)]).toEqual([]);
@@ -62,8 +63,9 @@ describe('put right:', () => {
       { ranges: 'A2', type: 'date', formulas: ['1'] },
     ] }), ({ sheets: [s] }) => s!.validations,
     [{ ranges: 'A1:A3 A4', type: 'whole', formulas: ['1'] }, { ranges: 'A5:A6', type: 'custom', formulas: ['A5>1'] }]],
-    ['links', one({}, { links: [{ range: 'A1:A3', url: 'x' }, { range: 'A2', url: 'y' }] }), ({ sheets: [s] }) => s!.links,
-      [{ range: 'A1', url: 'x' }, { range: 'A3', url: 'x' }, { range: 'A2', url: 'y' }]],
+    ['links', one({}, { links: [{ range: 'A1:A3', link: { url: 'x' } }, { range: 'A2', link: { url: 'y' } }] }),
+      ({ sheets: [s] }) => s!.links,
+      [{ range: 'A1', link: { url: 'x' } }, { range: 'A3', link: { url: 'x' } }, { range: 'A2', link: { url: 'y' } }]],
     ['two notes', one({}, { comments: [note('1', 'one'), note('2', 'two'), note('3', 'three')] }), ({ sheets: [s] }) => texts(s!),
       [['1', undefined, 'one\ntwo\nthree']]],
     ['two threads and a note', one({}, { comments: [

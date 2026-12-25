@@ -7,7 +7,7 @@ import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxm
 import { writeTheme } from '../../core/drawing/ooxml/theme.ts';
 import { entryOf } from '../../core/entries.ts';
 import { Package } from '../../core/package/opc.ts';
-import { restoreElement } from '../../core/package/references.ts';
+import { parseReference, restoreElement } from '../../core/package/references.ts';
 import {
   child, isElement, parseXml, serialize, serializeWithin, writeXml, xml, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
@@ -124,6 +124,10 @@ export function writePackage(
   const isLost = (element: XmlElement): boolean =>
     (/^x\d*:/.test(element.name) && element.attributes['r:id'] === '') ||
     element.children.some((node) => isElement(node) && isLost(node));
+  const leadsNowhere = (reference: string | undefined): boolean => {
+    const { target, external } = (reference && parseReference(reference)) || {};
+    return reference === '' || (target !== undefined && !external && place(target) === undefined);
+  };
   const restore = (extra: string | undefined, source: string, only?: string): XmlElement | undefined => {
     const visit = (element: XmlElement, depth: number): XmlElement | undefined => {
       if (depth) {
@@ -134,6 +138,10 @@ export function writePackage(
         return children.length || !element.children.length
           ? restoreFonts({ ...element, children }, (font) => styles.font(font))
           : undefined;
+      }
+      if (element.name === 'x:pageSetup' && leadsNowhere(element.attributes['r:id'])) {
+        const { 'r:id': _, ...attributes } = element.attributes; // the settings of a printer, which the others do not need
+        element = { ...element, attributes };
       }
       let isWhole = !isLost(element);
       if (!isWhole)
@@ -171,10 +179,6 @@ export function writePackage(
     const name = richPart(kind);
     return name === undefined ? undefined : file.xml(name);
   };
-  const partOfMedium = (id: string): string | undefined => {
-    const { name } = media.get(id) ?? {};
-    return name !== undefined && Object.hasOwn(kept, name) ? name : media.add(id);
-  };
   let rich: RichValues | undefined;
   const richValues = (): RichValues =>
     (rich ??= new RichValues(
@@ -182,7 +186,7 @@ export function writePackage(
       picturesInCells(file, workbookPart, (_, part) => (part === undefined ? undefined : file.xml(part)), {
         add: (part) => part,
       }),
-      partOfMedium,
+      (id) => media.add(id),
     ));
   const cells: Omit<CellSource, 'grid' | 'tableAt'> = {
     valueIndex: (value, mark, hasFormula) => richValues().index(value, mark, hasFormula),

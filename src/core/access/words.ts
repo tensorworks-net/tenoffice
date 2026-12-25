@@ -26,6 +26,7 @@ export interface AccessWords {
   readonly choice: string;
   readonly chart: ChartWords;
   readonly context: ContextWords;
+  readonly grid: GridWords;
 }
 
 export type Thing = 'picture' | 'video' | 'audio' | 'shape' | 'line' | 'chart' | 'diagram' | 'object' | 'ink' | 'group' | 'art' | 'control' | 'textBox' | 'equation';
@@ -58,6 +59,21 @@ export interface ContextWords {
   readonly checked: string;
   readonly unchecked: string;
   readonly blank: string;
+}
+
+// For the cells of a sheet.
+export interface GridWords {
+  readonly used: (first: string, last: string) => string; // the first and the last cell with something in it
+  readonly column: (letters: string, title: string) => string; // of a table whose own headings are out of sight
+  readonly formula: (formula: string) => string;
+  readonly commented: string;
+  readonly choice: string;                 // it has a list to choose from
+  readonly filter: string;                 // it has a button to filter by,
+  readonly filtered: string;               // and that has been done
+  readonly ascending: string;
+  readonly descending: string;
+  readonly sparkline: (cells: string) => string;
+  readonly none: string;                   // a button of a slicer that nothing is left of
 }
 
 const of = (what: string) => (author: string): string => (author ? `${what} by ${author}` : what);
@@ -111,5 +127,14 @@ export const ENGLISH: AccessWords = {
     size: (width, height) => `${Math.round(width)} by ${Math.round(height)} points`,
     checked: 'checked', unchecked: 'not checked',
     blank: 'blank',
+  },
+  grid: {
+    used: (first, last) => (first === last ? `Only ${first} is used` : `Used from ${first} to ${last}`),
+    column: (letters, title) => `${letters}, ${title}`,
+    formula: (formula) => `Formula: ${formula}`,
+    commented: 'Has a comment', choice: 'Has a list to choose from',
+    filter: 'Can be filtered', filtered: 'Is filtered', ascending: 'Sorted ascending', descending: 'Sorted descending',
+    sparkline: (cells) => `Small chart of ${cells}`,
+    none: 'no data',
   },
 };

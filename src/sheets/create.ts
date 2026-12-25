@@ -23,6 +23,7 @@ import { SheetComposer, type CellContent, type NewColumn, type NewTable, type Ro
 import { quoted } from './csv/fields.ts';
 import { internFormat, NORMAL } from './format.ts';
 import { EMPTY_GRID, type CellRange, type Grid } from './grid.ts';
+import { RangeIndex } from './layout/ranges.ts';
 import type {
   ConditionalFormat, ConditionalRule, DefinedName, NamedStyle, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable,
   Validation, Workbook,
@@ -30,7 +31,7 @@ import type {
 import { nameProblem } from './names.ts';
 import { makePivot, type NewPivot } from './pivots/create.ts';
 import { type PivotData, readSource, sourcePlace } from './pivots/source.ts';
-import { areaName, areaOf, cellName, parseArea, parseCell, rangeOf, rangesName, sameName } from './refs.ts';
+import { areaName, areaOf, cellName, parseArea, parseCell, parseRange, rangeOf, rangesName, sameName } from './refs.ts';
 import { tablesOf } from './tables.ts';
 
 export { NORMAL_STYLE };
@@ -117,6 +118,7 @@ export function createWorkbook({
       return { ...sheet, id: idOf(sheet.id), ...(tables.length && { tables }) };
     }),
   };
+  checkTableNames(workbook);
   // From here on places can be found.
   const whole = withPivots(
     { ...workbook, sheets: workbook.sheets.map((sheet, i) => withBelongings(workbook, sheet, i, given[i]!)) },
@@ -127,6 +129,15 @@ export function createWorkbook({
     composed.map(({ cells }) => cells?.names ?? []),
     names,
   );
+}
+
+// Excel repairs a file with two of the same name.
+function checkTableNames({ sheets }: Workbook): void {
+  const seen = new Set<string>();
+  for (const { name } of sheets.flatMap(({ tables = [] }) => tables)) {
+    if (seen.has(name.toLowerCase())) throw new RangeError(`There are two tables '${name}'`);
+    seen.add(name.toLowerCase());
+  }
 }
 
 function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { conditions, validations, charts }: NewSheet): Sheet {
@@ -203,18 +214,32 @@ function compose(
     else if (isTable(content)) cells.table(content, row, column);
     else cells.cell(content, row, column);
   }
-  const { merges, links, comments } = cells;
+  const { links, comments: notes, tables } = cells, { comments = [] } = sheet;
+  const merges = [...(sheet.merges ?? []), ...cells.merges],
+    noteId = freeIds(comments.map(({ id: own }) => own));
+  checkApart(sheet.name, [...merges, ...[...(sheet.tables ?? []), ...tables].map(({ range }) => range)]);
   return {
     cells,
     sheet: {
       ...plain,
       grid: cells.grid.build(),
-      ...(merges.length && { merges: [...(sheet.merges ?? []), ...merges] }),
+      ...(merges.length && { merges }),
       ...(links.length && { links: [...(sheet.links ?? []), ...links] }),
-      ...(comments.length && { comments: [...(sheet.comments ?? []), ...comments] }),
+      ...(notes.length && { comments: [...comments, ...notes.map((note) => ({ ...note, id: noteId(undefined) }))] }),
     },
   };
 }
+
+// Merged cells and tables have to lie beside each other: Excel repairs a file where they do not.
+function checkApart(sheet: string, names: readonly string[]): void {
+  const ranges = names.map((name) => parseRange(name) ?? noPlace(name)),
+    index = new RangeIndex(ranges.map((range, value) => ({ range, value })));
+  ranges.forEach((range, i) => {
+    const other = index.in(range).find(({ value }) => value !== i);
+    if (other) throw new RangeError(`On sheet '${sheet}' ${names[i]} and ${names[other.value]} lie over each other`);
+  });
+}
+
 const isRows = (content: CellContent | NewTable | readonly RowContent[]): content is readonly RowContent[] =>
   Array.isArray(content);
 const isTable = (content: CellContent | NewTable): content is NewTable =>

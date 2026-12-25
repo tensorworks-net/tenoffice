@@ -220,3 +220,13 @@ test('the page of a linked box is drawn again when the text in the first changes
   const same = next.update({ ...document, body: { blocks: [first!, blocks[1]!, paragraph('end')] } });
   expect(same.pages[0]).toBe(next.pages[0]);
 });
+
+test('after an edit before them, the positions on pages that it has not changed are those in the new text', () => {
+  const layout = lay(wordDocument(Array.from({ length: 30 }, (_, i) => paragraph(`p${i}`)))).finish(), { blocks } = layout.document.body;
+  for (const change of [[paragraph('p0 and more')], [paragraph('new'), blocks[0]!]]) {
+    const edited = layout.update({ ...layout.document, body: { blocks: [...change, ...blocks.slice(1)] } }).finish(), afresh = lay(edited.document).finish();
+    const placesIn = (one: typeof edited): unknown[] => one.pages.map((_, i) => positionAt(one, i, 25, 25));
+    expect(edited.pages.length).toBeGreaterThan(2);
+    expect(placesIn(edited)).toEqual(placesIn(afresh));
+  }
+});

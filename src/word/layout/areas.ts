@@ -53,15 +53,18 @@ function* inside(context: Context, page: LaidPage, area: TextArea): Generator<Te
 
 // Those that are in no other.
 export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> {
-  const { header, footer, body, bands, notes, turn = IDENTITY } = page, own = ({ width, height }: Size): Rect =>
+  const { header, footer, body, bands, notes, turn = IDENTITY } = page, whole = ({ width, height }: Size): Rect =>
     ({ x: 0, y: 0, width, height });
   for (const [kind, part] of [['header', header], ['footer', footer]] as const) {
     if (part) yield { kind, path: ['headers', part.id], fragment: part.content,
-      matrix: translation(part.content.x, part.content.y), box: own(part.content) };
+      matrix: translation(part.content.x, part.content.y), box: whole(part.content) };
   }
   for (const [i, { columns }] of bands.entries()) {
-    const last = i === bands.length - 1;
-    for (const column of columns) {
+    const last = i === bands.length - 1, { body: text } = context.document;
+    for (const own of columns) {
+      // A page that an edit elsewhere has not changed is kept as it was, with the text as it was then: only the number of its first
+      // block is right. Offsets in what is before it are those in the text of today.
+      const column = own.text === text ? own : { ...own, text };
       const height = last ? Math.max(body.y + body.height - column.y, column.height) : column.height;
       yield { kind: 'body', path: ['body'], fragment: column, matrix: multiply(turn, translation(column.x, column.y)),
         box: { x: 0, y: 0, width: column.width, height } };
@@ -70,7 +73,7 @@ export function* rootsOf(context: Context, page: LaidPage): Generator<TextArea> 
   const starts = notes.length ? blockStarts(context.document.body) : undefined;
   for (const { place: { block, path }, content } of notes) {
     yield { kind: 'note', path: ['body', ...inBlock(starts![block]!, path), 'content'], fragment: content,
-      matrix: multiply(turn, translation(content.x, content.y)), box: own(content) };
+      matrix: multiply(turn, translation(content.x, content.y)), box: whole(content) };
   }
 }
 

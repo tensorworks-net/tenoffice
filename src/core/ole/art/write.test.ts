@@ -36,7 +36,7 @@ function again(drawings: readonly Drawing[], options: Partial<ArtWriteHost> & { 
   const { container } = writeDrawings(drawings, host), group = writeGroupContainer(host, { ...(options.separate && { picturesAt: 100 }) });
   const pictures = new ArtPictures(recordAt(group.container, 0), options.separate ? concat([new Uint8Array(100), group.pictures]) : undefined);
   const reader: ArtHost = {
-    pictures, scheme: (index) => ({ theme: THEME[index]! }), plain: options.plain ?? true,
+    pictures, scheme: (index) => ({ theme: THEME[index]! }), plain: options.plain ?? true, turnsText: options.turnsText ?? false,
     box: ({ host: [anchor] }) => {
       const view = anchor && new DataView(anchor.data.buffer, anchor.data.byteOffset), [x, y, width, height] = [0, 4, 8, 12].map((at) => (view?.getInt32(at, true) ?? 0) / 12700) as [number, number, number, number];
       return { x, y, width, height };
@@ -89,10 +89,11 @@ test('WordArt stands as it did when it is mirrored or turned', () => {
   expect([seen({}), seen({ rotation: 30, flipH: true, flipV: true }), seen({ rotation: 30, flipV: true }), seen({ rotation: 30, flipH: true }), seen({ rotation: 30 }, 180)]).toEqual([0, 210, 210, 30, 210]);
 });
 
+const typed = (_: Drawing, { x, y, width, height }: Frame): Uint8Array[] => [writeRecord(0xf010, bytes('i4', ...[x, y, width, height].map(fromEmu))), writeRecord(0xf00d, new Uint8Array())];
+
 test('text stands as it did in shapes that are mirrored or turned', () => {
   const seen = (frame: Partial<typeof FRAME & { rotation: number; flipV: boolean; flipH: boolean }>, rotation?: number) => {
-    const [found] = again([{ type: 'shape', id: '1', geometry: { preset: 'homePlate' }, frame: { ...FRAME, ...frame }, body: { ...(rotation && { rotation }) }, text: richText('a') }],
-      { records: (_, { x, y, width, height }) => [writeRecord(0xf010, bytes('i4', ...[x, y, width, height].map(fromEmu))), writeRecord(0xf00d, new Uint8Array())] }).drawings;
+    const [found] = again([{ type: 'shape', id: '1', geometry: { preset: 'homePlate' }, frame: { ...FRAME, ...frame }, body: { ...(rotation && { rotation }) }, text: richText('a') }], { records: typed }).drawings;
     const { rotation: turn = 0, flipH = false, flipV = false } = found!.frame!, body = found!.type === 'shape' ? found!.body?.rotation ?? 0 : 0;
     return { shape: [flipV ? (turn + 180) % 360 : turn, flipH !== flipV], text: (turn + (flipV ? 180 : 0) + body) % 360 }; // mirrored upside down is mirrored sideways and turned
   };
@@ -101,6 +102,17 @@ test('text stands as it did in shapes that are mirrored or turned', () => {
   expect(seen({ flipV: true })).toEqual({ shape: [180, true], text: 180 });
   expect(seen({ flipV: true }, 180)).toEqual({ shape: [180, true], text: 0 });
   expect(seen({ rotation: 30, flipH: true })).toEqual({ shape: [30, true], text: 30 });
+});
+
+test('in PowerPoint text that is turned over is written as that', () => {
+  for (const preset of ['homePlate', 'trapezoid']) for (const flipV of [false, true]) for (const rotation of [0, 180]) {
+    const shape: Drawing = { type: 'shape', id: '1', geometry: { preset }, frame: { ...FRAME, ...(flipV && { flipV }) }, body: { ...(rotation && { rotation }) }, text: richText('a') };
+    const [found] = again([shape], { records: typed, turnsText: true }).drawings;
+    expect([found?.frame, found?.type === 'shape' && (found.body?.rotation ?? 0)]).toEqual([shape.frame, rotation]);
+  }
+  const upright: Drawing = { type: 'shape', id: '1', frame: { ...FRAME }, body: { rotation: 180, direction: 'rotated90' }, text: richText('a') };
+  const [found] = again([upright], { records: typed, turnsText: true }).drawings;
+  expect(found).toMatchObject({ frame: { rotation: 180, flipH: true, flipV: true }, body: { direction: 'rotated90' } }); // which is the same
 });
 
 test('the coordinates of a group are what the boxes of its children cover', () => {
@@ -258,4 +270,12 @@ test('a drawing for a file without themes has their colors, but a diagram stays 
   const diagram = { type: 'diagram', id: '2', parts: {}, content: { points: [{ id: 'a', level: 0, look: { fill: { type: 'solid', color } } }] } } as unknown as Drawing;
   const group = { type: 'group', id: '1', children: [{ type: 'shape', id: '3', fill: { type: 'solid', color } }, diagram] } as unknown as Drawing;
   expect(withoutTheme(group, theme, colors)).toMatchObject({ children: [{ fill: { color: { rgb: '112233' } } }, diagram] });
+});
+
+test('a picture is found by its number, also by one whose upper half is full of ones', () => {
+  const host: ArtWriteHost = { pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: {}, records: () => [] };
+  writeDrawings([{ type: 'picture', id: '1', frame: FRAME, image: { media: 'image1.png' } }], host);
+  const pictures = new ArtPictures(recordAt(writeGroupContainer(host, {}).container, 0));
+  expect([pictures.id(1), pictures.id(0xffff0001)]).toEqual([expect.any(String), pictures.id(1)]);
+  expect([pictures.id(2), pictures.id(0xffff0002)]).toEqual([undefined, undefined]);
 });

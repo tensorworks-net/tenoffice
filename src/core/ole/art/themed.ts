@@ -23,10 +23,12 @@ export const withColor = <T>(value: T, color: Color | undefined): T => (!color ?
   return own.theme !== OPEN ? own : { ...color, ...(changes.length && { changes }) };
 }));
 
-// With all in it that the theme says, for a file that has none. The style stays for those who change the shape.
+// With all in it that the theme says, for a file that has none. The style stays for those who change the shape. Charts take
+// colors and fonts from the theme that they do not mention, so they get it as their own.
 export function withoutTheme(drawing: Drawing, theme: Theme, colors: ColorContext): Drawing {
   const plain = (one: Drawing): Drawing => {
     if (one.type === 'group') return { ...one, children: one.children.map(plain) };
+    if (one.type === 'chart') return { ...one, chart: { ...one.chart, theme: { ...theme, ...one.chart.theme }, ...((one.chart.colorMap ?? colors.map) && { colorMap: one.chart.colorMap ?? colors.map }) } };
     return one.type === 'shape' || one.type === 'picture' ? { ...withoutStyle(one, theme), ...(one.style && { style: one.style }) } : one;
   };
   return replaced(plain(drawing), (own) => {

@@ -289,6 +289,21 @@ export function layPivot(
 const asInData = (value: PivotValue, items: readonly PivotValue[] = []): PivotValue =>
   items.find((item) => itemKey(item) === itemKey(value)) ?? value;
 
+// The same words, each as `change` has it. Names are as in 'subtotals.sum'.
+const mapWords = (words: PivotWords, change: (name: string, word: string) => string): PivotWords => ({
+  rows: change('rows', words.rows),
+  columns: change('columns', words.columns),
+  data: change('data', words.data),
+  total: change('total', words.total),
+  grandTotal: change('grandTotal', words.grandTotal),
+  blank: change('blank', words.blank),
+  all: change('all', words.all),
+  several: change('several', words.several),
+  subtotals: Object.fromEntries(
+    Object.entries(words.subtotals).map(([name, word]) => [name, change(`subtotals.${name}`, word)]),
+  ) as PivotWords['subtotals'],
+});
+
 // The words in a table as it is now, whatever the language: it is laid out with marks for them, to see what stands there.
 export function wordsOf(
   pivot: PivotTable, fields: readonly PivotCacheField[],
@@ -298,16 +313,11 @@ export function wordsOf(
 ): PivotWords {
   const { body } = pivot;
   if (!body) return usual;
-  const mark = (path: string): string => `\uE000${path}\uE001`,
-    marked = {
-      ...Object.fromEntries(Object.keys(usual).map((name) => [name, mark(name)])),
-      subtotals: Object.fromEntries(Object.keys(usual.subtotals).map((name) => [name, mark(`subtotals.${name}`)])),
-    } as unknown as PivotWords;
   const lines = (list: readonly PivotLine[]): Line[] => list.map((line) => ({ line, node: 0 }));
   const { shape, cells } = layPivot(
     pivot, fields,
     { rows: lines(body.rows), columns: lines(body.columns), value: () => undefined },
-    marked, context,
+    mapWords(usual, (name) => `\uE000${name}\uE001`), context,
   );
   if (shape.top !== body.top || shape.left !== body.left) return usual;
   const found = new Map<string, string>();
@@ -318,18 +328,5 @@ export function wordsOf(
     if (name && text && text.length > before.length + after.length && text.startsWith(before) && text.endsWith(after))
       found.set(name, text.slice(before.length, text.length - after.length));
   }
-  const word = (name: string, other: string): string => found.get(name) ?? other;
-  return {
-    rows: word('rows', usual.rows),
-    columns: word('columns', usual.columns),
-    data: word('data', usual.data),
-    total: word('total', usual.total),
-    grandTotal: word('grandTotal', usual.grandTotal),
-    blank: word('blank', usual.blank),
-    all: word('all', usual.all),
-    several: word('several', usual.several),
-    subtotals: Object.fromEntries(
-      Object.entries(usual.subtotals).map(([name, other]) => [name, word(`subtotals.${name}`, other)]),
-    ) as PivotWords['subtotals'],
-  };
+  return mapWords(usual, (name, word) => found.get(name) ?? word);
 }

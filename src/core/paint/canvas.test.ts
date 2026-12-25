@@ -219,3 +219,49 @@ test('a canvas that cannot space letters gets them one by one, from the right in
 test('text out of sight is not drawn', () => {
   expect(writes({ y: -100 }).calls).toEqual([]);
 });
+
+// ---- things that move ----
+
+// Frame after frame on one canvas, as an animation has them: how many canvases the last one made, and what it looks like.
+function frames(scenes: readonly Scene[], options: PaintOptions = {}) {
+  const context = createCanvas(40, 40).getContext('2d') as unknown as Context;
+  let made = 0;
+  for (const scene of scenes) {
+    made = 0;
+    context.clearRect(0, 0, 40, 40);
+    paintScene(context, scene, { moving: true, ...options, createCanvas: (width, height) => { made++; return newCanvas(width, height); } });
+  }
+  return { made, at: (x: number, y: number): number[] => [...context.getImageData(x, y, 1, 1).data] };
+}
+const moved = (thing: Item, x: number, opacity = 1): Scene => [{ type: 'group', transform: translation(x, 0), opacity, items: [thing] }];
+
+test('a thing that moves is painted once, and from then on drawn where it is', () => {
+  const thing: Item = { type: 'group', items: [box(0, 0, 10, 10), box(5, 0, 10, 10, solid(GREEN))], effects: [{ type: 'softEdge', radius: 1 }] };
+  expect(frames([moved(thing, 0), moved(thing, 3)]).made).toBeGreaterThan(0);
+  const { made, at } = frames([moved(thing, 0), moved(thing, 3), moved(thing, 20.5)]);
+  expect(made).toBe(0);
+  expect(at(24, 5)).toEqual([255, 0, 0, 255]);
+  expect(at(31, 5)).toEqual([0, 128, 0, 255]);
+  expect(at(5, 5)[3]).toBe(0);
+});
+
+test('what fades while it moves shows nothing of itself through', () => {
+  const thing: Item = { type: 'group', items: [box(0, 0, 10, 10), box(0, 0, 10, 10, solid(GREEN))] };
+  const { made, at } = frames([moved(thing, 0, 0.2), moved(thing, 1, 0.4), moved(thing, 2, 0.5)]);
+  expect(made).toBe(0);
+  expect(at(6, 5)).toEqual([0, 128, 0, 128]);
+});
+
+test('a film is another picture in every frame', () => {
+  const film = (color: string): LoadedImage => {
+    const canvas = createCanvas(10, 10), context = canvas.getContext('2d');
+    context.fillStyle = color;
+    context.fillRect(0, 0, 10, 10);
+    return { source: canvas as unknown as ImageBitmap, width: 10, height: 10, isFilm: true, media: { type: 'video/mp4', data: new Uint8Array() } };
+  };
+  const thing: Item = { type: 'group', items: [{ type: 'image', image: 'film', bounds: { x: 0, y: 0, width: 10, height: 10 } }] }, images = new Map([['film', film('red')]]);
+  const context = createCanvas(40, 40).getContext('2d') as unknown as Context, options = { moving: true, createCanvas: newCanvas };
+  for (const x of [0, 1, 2]) paintScene(context, moved(thing, x), { ...options, images });
+  paintScene(context, moved(thing, 3), { ...options, images: new Map([['film', film('blue')]]) });
+  expect([...context.getImageData(8, 5, 1, 1).data]).toEqual([0, 0, 255, 255]);
+});

@@ -21,7 +21,7 @@ import { MIME, type OdfFile } from './package.ts';
 import { keepElement } from './kept.ts';
 import { linkTo } from './links.ts';
 import { geometryOf, parsePath, parsePoints } from './paths.ts';
-import type { OdfStyle } from './styles.ts';
+import type { OdfStyle, OdfStyles } from './styles.ts';
 import { readDrawingTable } from './tables.ts';
 import { hasText } from './text.ts';
 import { angle, color, defined, integer, length, percent, round, withOpacity, type Attributes, type Mutable } from './values.ts';
@@ -203,6 +203,10 @@ function textOf(shape: XmlElement, element: XmlElement, style: OdfStyle | undefi
   return { ...shown, listStyle: { ...rest, base: saying(base), levels: levels.map((level) => (level?.paragraph?.lineHeight ? saying(level) : level)) } };
 }
 
+// Whether a shape of a text document has a text frame in it, in which styles hold.
+export const holdsText = ({ name }: XmlElement, style: OdfStyle | undefined, styles: OdfStyles): boolean =>
+  name === 'draw:custom-shape' && styles.chain(style).some((one) => !one.automatic && one.name === 'Frame');
+
 function readShape(element: XmlElement, { geometry, frame, connector: ends, body: more, wordArt, isLine }: Outline, input: OdfInput): Shape {
   const style = styleOf(element, input), graphic = graphicOf(style, input);
   const shown = hasText(element) || more ? textOf(element, element, style, input, frame.width) : undefined;
@@ -210,7 +214,7 @@ function readShape(element: XmlElement, { geometry, frame, connector: ends, body
     fill: isLine ? undefined : fillOf(graphic, input, 'solid'), line: lineOf(graphic, input, 'solid'), effects: readEffects(graphic),
   });
   const shape: Mutable<Shape> = {
-    type: 'shape', ...baseOf(element, input), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
+    type: 'shape', ...baseOf(element, input), ...(shown && holdsText(element, style, input.styles) && { textBox: true }), frame, geometry, ...look, ...(ends && { connector: ends }), ...(graphic.attributes['loext:fill-use-slide-background'] === 'true' && { backgroundFill: true }),
     ...(shown && { text: shown.text, body: bodyIn(element, { ...shown.body, ...more }, style, input), ...(shown.listStyle && { listStyle: shown.listStyle }) }),
   };
   if (!wordArt) return shape;

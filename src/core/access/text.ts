@@ -39,7 +39,7 @@ export function textNodes(lines: readonly Line[], options: TextOptions = {}): re
 
 function piecesOf(line: Line, y: number, { object, language }: TextOptions): Piece[] {
   const pieces: Piece[] = [], ordered = line.fragments.some(({ rtl }) => rtl) ? line.fragments.toSorted((a, b) => rank(a) - rank(b) || a.start - b.start) : line.fragments;
-  for (const fragment of ordered) {
+  for (const [i, fragment] of ordered.entries()) {
     const { kind, start, end, x, width, style, embed } = fragment, box: Rect = { x, y, width, height: line.height };
     const text = textOf(fragment), other = style.language && style.language !== language ? style.language : undefined, link = style.link && { link: style.link };
     const look = kind === 'tab' || text === '\n' || !fragment.text ? undefined : lookOf(fragment);
@@ -56,6 +56,8 @@ function piecesOf(line: Line, y: number, { object, language }: TextOptions): Pie
       continue;
     }
     pieces.push({ from: start, to: end, node, ...link });
+    // Between a label and the text is a room, or nothing that says so.
+    if (kind === 'label' && fragment.text && ordered[i + 1]?.kind !== 'label') pieces.push({ from: start, to: end, node: { role: 'text', text: ' ', start, box: { ...box, x: x + width, width: 0 } } });
   }
   return pieces;
 }

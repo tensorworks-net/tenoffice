@@ -1,7 +1,7 @@
 // Letters to the members of a club, one for each row, all in one document to be printed. `node examples/word/mail-merge.ts`
 // writes letters.docx here; a document from Word with merge fields in it, opened with `read`, does as well for a template.
 import { writeFile } from 'node:fs/promises';
-import { A4, createDocument, joinDocuments, mailMerge, mergeField, numbers, paragraph, run, write } from '../../src/word/index.ts';
+import { A4, createDocument, joinDocuments, mailMerge, mergeField, numbers, paragraph, run, write } from '@tensorworks-net/tenoffice/word';
 
 const members = [
   { Name: 'Ingrid Dahl', Company: 'Dahl Marine', Street: 'Strandgata 5', City: '5004 Bergen', Boat: 'Havfrue', Fee: 1240, Due: new Date(2027, 2, 15) },

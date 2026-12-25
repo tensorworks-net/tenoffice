@@ -3,7 +3,8 @@
 import { read } from '@tensorworks-net/tenoffice';
 import { AccessLayer, nodesIn, positionOf, trailTo, type AccessNode } from '@tensorworks-net/tenoffice/core/access';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
-import { imagesIn, loadImages, paintScene, type Scene } from '@tensorworks-net/tenoffice/core/paint';
+import { imagesIn, loadImages, paintScene, rectPath, translation, type Item, type Scene } from '@tensorworks-net/tenoffice/core/paint';
+import type { Workbook } from '@tensorworks-net/tenoffice/sheets';
 import type { Presentation } from '@tensorworks-net/tenoffice/slides';
 import type { WordDocument } from '@tensorworks-net/tenoffice/word';
 
@@ -36,6 +37,28 @@ async function slides(document: Presentation, most: number): Promise<Sheetful[]>
   });
 }
 
+// The upper left of each sheet, as in the window of an application.
+async function sheets(document: Workbook, most: number): Promise<Sheetful[]> {
+  const [layouts, { accessSheet, accessChartSheet }] = await Promise.all([import('@tensorworks-net/tenoffice/sheets/layout'), import('@tensorworks-net/tenoffice/sheets/layout/access')]);
+  const environment = await layouts.prepare(document, { fonts, ...await layouts.loadPainters(document) }), size = { width: 750, height: 500 }, start = { row: 0, column: 0 };
+  return document.sheets.flatMap((sheet, i): Sheetful[] => {
+    if (i >= most) return [];
+    if (layouts.isChartSheet(sheet)) {
+      const window = layouts.chartWindowOf(sheet, size), { rect: { x, y }, zoom } = window, items = layouts.paintChartSheet(document, i, window, environment);
+      const [node, treeTime] = timed(() => accessChartSheet(document, i, window, environment));
+      return [{ node, scene: [{ type: 'group', items, transform: [zoom, 0, 0, zoom, x, y] }], ...size, treeTime }];
+    }
+    const window = layouts.windowOf(document, i, start, size, environment), { geometry, panes, cells: room } = window;
+    const scene = panes.map(({ rect, scroll, cells }): Item => {
+      const area = { ...scroll, width: rect.width, height: rect.height }, drawings = layouts.drawingsIn(sheet, geometry, area);
+      return { type: 'group', clip: rectPath(rect), items: [{ type: 'group', transform: translation(rect.x - scroll.x, rect.y - scroll.y),
+        items: [...layouts.paintCells(document, i, cells, environment, {}, geometry), ...layouts.paintDrawings(document, i, drawings, geometry, environment)] }] };
+    });
+    const [node, treeTime] = timed(() => accessSheet(document, i, window, environment));
+    return [{ node, scene, width: room.x + room.width, height: room.y + room.height, treeTime }];
+  });
+}
+
 // Opens a file and says what it took, in milliseconds, page by page: for the tree, for its elements, and to paint it.
 async function open(url: string, most: number): Promise<object> {
   for (const { layer } of shown) layer.close();
@@ -44,8 +67,8 @@ async function open(url: string, most: number): Promise<object> {
   document.title = 'A document';
   document.documentElement.lang = 'en';
   const opened = await read(new Uint8Array(await (await fetch(url)).arrayBuffer()), { name: url });
-  if (opened.kind === 'sheets') return { skipped: opened.kind };
-  const main = document.body.appendChild(document.createElement('main')), pages = opened.kind === 'word' ? await word(opened, most) : await slides(opened, most), times: object[] = [];
+  const main = document.body.appendChild(document.createElement('main')), times: object[] = [];
+  const pages = opened.kind === 'word' ? await word(opened, most) : opened.kind === 'slides' ? await slides(opened, most) : await sheets(opened, most);
   for (const { node, scene, width, height, treeTime } of pages) {
     const frame = main.appendChild(document.createElement('div')), canvas = frame.appendChild(document.createElement('canvas')), layer = new AccessLayer({ fonts });
     frame.style.cssText = `position:relative;margin:10px;width:${width * SCALE}px;height:${height * SCALE}px`;
@@ -65,6 +88,7 @@ async function open(url: string, most: number): Promise<object> {
 }
 
 const pen = new OffscreenCanvas(1, 1).getContext('2d')!;
+pen.textRendering = 'geometricPrecision'; // as the elements have it: other letters are a pixel higher or lower
 function ascentOf(element: Element): number {
   const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element); // `font` is empty where there is more to say than it can
   pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;

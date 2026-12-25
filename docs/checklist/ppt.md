@@ -17,8 +17,9 @@ that it made of the first slide: `tools/drawing/thumbnails.ts --app ppt` puts ou
   PowerPoint's: `msoffcrypto-tool` was the judge of ours, and `test/ppt-write.corpus.ts` opens them again
 - [x] Properties of the file, built-in and custom
 - [x] Macros are kept, also from .ppt to .pptm and back: both have the same compound file. They are encrypted with the rest
-- [~] PowerPoint 95: text with its formatting, masters, schemes, notes, shapes, pictures, tables as shapes `[r]`. Patterns are guessed, and animations, transitions,
-  sounds and the data of embedded documents are not read, for nobody has described them
+- [~] PowerPoint 95: text with its formatting, masters, schemes, notes, footers, shapes, pictures, tables as shapes `[r]`. What the records of a look mean (patterns,
+  shades, shadows, arrowheads) was found from PowerPoint's own pictures, from files that hold both versions and from LibreOffice. Not known: the preset shades other than
+  Mahogany, drawn with their two colors, and the steps between of shades with one color. Animations, transitions, sounds and the data of embedded documents are not read
 - [-] PowerPoint 4 and older: another format altogether. They are refused by name
 - [-] The password that protects against changes, the state of toolbars, mail headers, settings of saving as a web page, broadcasts, lists for merging reviews,
   slide libraries, tags of add-ins (8 of 263 files): neither read nor kept

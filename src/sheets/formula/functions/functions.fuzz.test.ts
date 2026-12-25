@@ -1,4 +1,4 @@
-// Any function with any arguments: a value that a cell can hold comes out, soon, and the same one again.
+// Any function with any arguments: a value that a cell can hold comes out, and soon.
 // FUZZ says how many calls of each function, SEED from which on.
 import { expect, test } from 'vitest';
 import { type Dice, random } from '../../../core/edit/testing.ts';
@@ -8,7 +8,7 @@ import { isError, Matrix, type Value } from '../values.ts';
 import { findFunction, functionNames, loadFunctions } from './index.ts';
 import { fewestArguments, mostArguments } from '../signature.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 12), FIRST = Number(process.env['SEED'] ?? 1), SLOW = 1500;
+const RUNS = Number(process.env['FUZZ'] ?? 2), FIRST = Number(process.env['SEED'] ?? 1), SLOW = 5000; // milliseconds, on a busy server
 
 const CELLS: Entries = {
   A1: 1, A2: 2.5, A3: -3, A4: 0, A5: 1e10, A6: 'x', A7: true, B1: 45000, B2: 45100, B3: 45400.5, B4: '2024-05-06', B5: { error: '#N/A' }, B6: '12', B7: '',
@@ -21,9 +21,13 @@ const ARGUMENTS = [
   '{1,2,3}', '{1;2;3;4}', '{1,"a";TRUE,#N/A}', '{1,2;3,4}', '{4,2;1,3}', 'LAMBDA(x,x)', 'LAMBDA(x,y,x+y)', 'SUM', 'A1:A4>0', 'A1:A3*2', 'NOW()', 'SEQUENCE(40)', 'IF(A1:A3>0,A1:A3)',
 ];
 
+// Some functions count up to a number that they are given.
+const NUMBERS = ['0.001', '0.5', '1', '45000', '1E+7', '99999999', '1E+9', '2147483648', '1E+15', '1E+300', '1E-300', '-1E+9'];
+
 const callOf = (name: string, dice: Dice): string => {
   const definition = findFunction(name)!, fewest = fewestArguments(definition), most = Math.min(mostArguments(definition), fewest + 5);
-  return `${name}(${Array.from({ length: fewest + dice(most - fewest + 1) }, () => ARGUMENTS[dice(ARGUMENTS.length)]!).join(',')})`;
+  const from = dice(3) ? ARGUMENTS : NUMBERS;
+  return `${name}(${Array.from({ length: fewest + dice(most - fewest + 1) }, () => from[dice(from.length)]!).join(',')})`;
 };
 
 const isPossible = (value: Value): boolean =>

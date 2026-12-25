@@ -1,8 +1,12 @@
 import { expect, test } from 'vitest';
 import { nodesIn, textIn, trailTo, type AccessNode, type AccessRole } from '../../../core/access/index.ts';
+import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
+import type { Scene, Tag } from '../../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block, type RichText } from '../../../core/text/text.ts';
 import type { Table, WordDocument } from '../../model.ts';
+import { paintPage } from '../paint.ts';
 import { lay, wordDocument, type Parts } from '../testing.ts';
+import { pages } from '../index.ts';
 import { accessPage } from './index.ts';
 
 const read = (body: string | readonly Block[], parts: Parts = {}, page = 0): AccessNode => accessPage(lay(wordDocument(body, parts)), page)!;
@@ -140,4 +144,27 @@ test('what has not changed is the same object after an edit, so that nobody has 
   expect(after.map(({ start }) => start)).toEqual([0, 4, 17]);
   expect(after.map(({ children }, i) => children === before[i]!.children)).toEqual([true, false, true]);
   expect(accessPage(edited, 0)).toBe(accessPage(edited, 0));
+});
+
+test('a page that an edit before it has not changed knows where it begins now', () => {
+  const layout = lay(wordDocument(Array.from({ length: 30 }, (_, i) => paragraph(`p${i}`)))).finish(), { blocks } = layout.document.body, starts = (node: AccessNode) => all(node, 'paragraph').map(({ start }) => start);
+  const before = accessPage(layout, 1)!, edited = layout.update({ ...layout.document, body: { blocks: [paragraph('p0 and more'), ...blocks.slice(1)] } }).finish(), after = accessPage(edited, 1)!;
+  expect(starts(after)).toEqual(starts(before).map((start) => start! + 9));
+  expect(all(after, 'paragraph').map(({ children }) => children)).toEqual(all(before, 'paragraph').map(({ children }) => children));
+});
+
+test('what the tree says of a page has the tag of the group that shows it, which a PDF goes by', () => {
+  const note = marker('footnote', { content: richText('note') }), figure = marker('drawing', { drawing: { type: 'shape', id: '1', description: 'A cat', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, frame: { x: 0, y: 0, width: 30, height: 20 } } });
+  const layout = lay(wordDocument([paragraph('head', { outlineLevel: 0 }), paragraph([run('a'), note]), table([40], [['x']]), paragraph([figure])]));
+  const inScene = (items: Scene): Tag[] => items.flatMap((item) => (item.type === 'group' ? [...(item.tag?.id ? [item.tag] : []), ...inScene(item.items)] : []));
+  const roles = new Map(inScene(paintPage(layout.context, layout.pages[0]!).scene).map(({ id, role }) => [id, role]));
+  const found = [...nodesIn(accessPage(layout, 0)!)].flatMap(({ role, tag }) => (tag ? [`${role} ${roles.get(tag) ?? 'nowhere'}`] : []));
+  expect(found).toEqual(['heading H1', 'paragraph P', 'table Table', 'row TR', 'cell TD', 'paragraph P', 'paragraph P', 'picture Figure', 'note Note', 'paragraph P']);
+  expect(roles.size).toBe(found.length);
+});
+
+test('pages say what is on them if they are given what reads them', () => {
+  const document = wordDocument('one'), environment = { fonts: fixedFonts() };
+  expect([...pages(document, environment)][0]).not.toHaveProperty('access');
+  expect(textIn([...pages(document, { ...environment, access: accessPage })][0]!.access!)).toBe('one');
 });

@@ -42,7 +42,7 @@ export function markText(mark: Mark, footers: Footers | undefined, page: number 
     case 'slideNumber': return numberField(page);
     case 'dateTime': return dateField(mark.format);
     case 'dateFormat': return field('datetime', '');
-    case 'date': return !footers || footers.isToday || footers.texts.date === undefined ? dateField(footers?.format ?? 0) : footers.texts.date;
+    case 'date': return !footers || footers.isToday ? dateField(footers?.format ?? 0) : footers.texts.date ?? ''; // of one's own, but none was typed: nothing
     case 'header': return footers?.texts.header ?? '';
     case 'footer': return footers?.texts.footer ?? '';
   }

@@ -1,11 +1,12 @@
 // The text of an OpenDocument file: paragraphs, headings, lists around them, tables, sections and indexes (§5).
 import { entryOf } from '../../core/entries.ts';
-import { framePadding, DRAWINGS } from '../../core/odf/shapes.ts';
+import { DRAWINGS, framePadding, holdsText } from '../../core/odf/shapes.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
 import { InlineReader } from '../../core/odf/inline.ts';
 import { keepElement } from '../../core/odf/kept.ts';
 import { graphicOf, readBody } from '../../core/odf/look.ts';
 import type { OdfStyle } from '../../core/odf/styles.ts';
+import { renameTables } from '../../core/odf/tables.ts';
 import { characterReader } from '../../core/odf/text.ts';
 import { boolean, defined, integer, length, round, type Mutable } from '../../core/odf/values.ts';
 import { readCharacter } from '../../core/odf/character.ts';
@@ -88,6 +89,7 @@ export class TextReader {
     if (name === 'text:p' || name === 'text:h') this.#paragraph(element, list);
     else if (name === 'text:list') this.#list(element, list);
     else if (name === 'table:table') this.#table(element);
+    else if (name === 'loext:table') this.#table(renameTables(element, 'table'));
     else if (name === 'text:section') this.#section(element, list);
     else if (Object.hasOwn(INDEXES, name)) this.#index(element);
     else if (name === 'text:index-title') this.#blocks(element, list);
@@ -294,9 +296,9 @@ export class TextReader {
   shapeText = (element: XmlElement, style: OdfStyle | undefined, input: OdfInput, width = 0): ShapeText => {
     const graphic = graphicOf(style, input), isBox = element.name === 'draw:text-box', columns = input.styles.properties(style, 'style:graphic-properties').flatMap((layer) => [...elements(layer, 'style:columns')]).at(-1);
     const { extra: _, ...own } = isBox ? {} as CharacterProps : readCharacter(input.styles.merged(style, 'style:text-properties'), characterReader(input, undefined, false));
-    const base = isBox || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
+    const base = isBox || holdsText(element, style, input.styles) || isEmpty(own) ? undefined : own, body = readBody(graphic, input.styles.attributes(style, 'style:paragraph-properties'), columns);
     const inset = isBox && framePadding(graphic) === undefined ? { insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0 } : {};
-    const chain = input.styles.chain(style), inFrame = isBox && (!chain.length || chain.some(({ automatic }) => !automatic));
+    const chain = input.styles.chain(style), inFrame = isBox ? !chain.length || chain.some(({ automatic }) => !automatic) : holdsText(element, style, input.styles);
     const said = { ...inset, ...body }, room = width - (said.insetLeft ?? 0) - (said.insetRight ?? 0);
     return { text: new TextReader(this.input, { base, inShape: !inFrame, ...(room > 0 && { room }) }).read(element), body: said };
   };

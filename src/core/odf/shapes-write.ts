@@ -29,7 +29,7 @@ import { MIME } from './package.ts';
 import { writeParagraph } from './paragraph.ts';
 import { formatPath } from './paths.ts';
 import { plainLook, type PlainLook } from './resolve.ts';
-import { writeDrawingTable } from './tables.ts';
+import { renameTables, writeDrawingTable } from './tables.ts';
 import { round, toLength, toPercent } from './values.ts';
 
 type Attributes = Readonly<Record<string, string | undefined>>;
@@ -144,8 +144,9 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, ...theme, line: { fill: NOTHING, width: DEFAULT_LINE_WIDTH, ...theme.line } };
   const body = bodyOf(shape), styled: Styled = { look, body, lineHeight: lineHeightOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
-  const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
-    xml(name, { ...styleOf(shape, target, place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target), paragraphs(), last);
+  const around = (name: string, more: Attributes, last?: XmlElement, holds = false): XmlElement =>
+    xml(name, { ...styleOf(shape, target, holds ? { ...place, parent: frameStyle('Frame', target.out) } : place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target),
+      holds ? paragraphs(true).map((element) => renameTables(element, 'loext')) : paragraphs(), last);
 
   if (connector || preset === 'line' || preset === 'straightConnector1' || /^(bent|curved)Connector\d$/.test(preset ?? '')) {
     if (preset && !shown(text)) return around(connector ? 'draw:connector' : 'draw:line', lineOf(shape, frame, preset, target));
@@ -155,13 +156,15 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
     if (warped) return wordArt(shape, warped, target, place, defaults);
   }
   const boxy = preset === undefined ? !geometry : preset === 'rect' || preset === 'roundRect';
-  // Only text boxes may hold tables.
-  const isBox = shape.textBox || placeholder || (target.inText && text?.blocks.some((block) => !isParagraph(block)));
-  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect'))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
+  // In text documents, a shape that is based on the style of frames has one for its text, in which styles hold and tables can be.
+  // That one does not turn with the shape.
+  const hasBlocks = Boolean(text?.blocks.some((block) => !isParagraph(block))), holds = Boolean(target.inText && shown(text) && (hasBlocks || (!frame.rotation && body?.fit?.type !== 'text' && target.holdsText?.(shape))));
+  const isBox = shape.textBox || placeholder || (target.inText && hasBlocks);
+  if (isBox && boxy && !(target.inText && (frame.rotation || preset === 'roundRect' || (holds && !place.inFlow)))) return textBox(shape, frame, styled, paragraphs(place.inFlow), target, place);
   const outline = geometry && 'custom' in geometry ? plainPath(geometry.custom) : undefined;
-  if (outline && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
+  if (outline && !holds && !frame.flipH && !frame.flipV) return around('draw:path', { ...writeFrame(frame), ...outline });
   const { flipH, flipV } = frame;
-  return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }));
+  return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }), holds);
 }
 
 const lineHeightOf = (shape: Shape, { lineHeight, inText }: OdfTarget): ParagraphProps['lineHeight'] =>

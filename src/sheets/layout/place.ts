@@ -16,12 +16,14 @@ export interface PlacedText extends Rect {  // what the text covers, before it i
   readonly transform?: Matrix;             // of turned text: the box is around it as it is seen
   readonly scene: Scene;
   readonly overflows: boolean;             // may go on over empty neighbors
+  readonly content: Content;               // the text itself, whose lines count from x and y, or before `transform`
+  readonly spread: number;                 // the room between its lines
 }
 
 type Side = 'left' | 'center' | 'right';
 
 // The text of a cell without a place: a line, or a block of them.
-type Content =
+export type Content =
   | { readonly line: TextLine; readonly look: Look; readonly width: number; readonly height: number }
   | { readonly block: TextBlock; readonly look: Look; readonly width: number; readonly height: number };
 
@@ -112,9 +114,9 @@ const smaller = (look: Look, looks: Looks, scale: number): Look => {
   return looks.of(internFormat({ ...look.format, font: { ...look.format.font, size } }));
 };
 
-function draw(content: Content, looks: Looks, x: number, y: number, room: number): Scene {
+function draw(content: Content, looks: Looks, x: number, y: number, room: number, spread = 0): Scene {
   if ('block' in content) {
-    return content.block.lines.flatMap(({ scene }): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y) }] : []));
+    return content.block.lines.flatMap(({ scene }, i): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y + i * spread) }] : []));
   }
   const { line, look } = content;
   const spans = look.format.font?.accounting && look.text.underline ? [x, x + Math.max(room, line.width)] as const : undefined;
@@ -146,9 +148,9 @@ export function placeText(cell: CellView, box: Rect, looks: Looks, options: Line
   const over = Math.max(0, width - room);
   const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : left + (room - width) / 2);
   const isText = isWord(value), y = box.y + topOf(look, box.height, height);
-  const spread = isSpread(look.vertical) ? spreadLines(content, box.height, x, box.y) : undefined;
+  const spread = isSpread(look.vertical) ? roomBetween(content, box.height) : 0, top = spread ? box.y : y;
   return {
-    x, y: spread ? box.y : y, width, height: spread ? box.height : height, scene: spread ?? draw(content, looks, x, y, room),
+    x, y: top, width, height: spread ? box.height : height, scene: draw(content, looks, x, top, room, spread), content, spread,
     overflows: over > 0 && isText && !look.wrap && !look.shrink,
   };
 }
@@ -161,29 +163,26 @@ function topOf({ vertical, room: { above } }: Look, whole: number, height: numbe
   return above;
 }
 
-// Several lines with room between them, so that they fill a height.
-function spreadLines(content: Content, height: number, x: number, y: number): Scene | undefined {
-  if (!('block' in content) || content.block.lines.length < 2 || height <= content.height) return undefined;
-  const { lines } = content.block, each = (height - content.height) / (lines.length - 1);
-  return lines.flatMap(({ scene }, i): Item[] => (scene.length ? [{ type: 'group', items: scene, transform: translation(x, y + i * each) }] : []));
-}
+// The room between several lines, so that they fill a height.
+const roomBetween = (content: Content, height: number): number =>
+  ('block' in content && content.block.lines.length > 1 && height > content.height ? (height - content.height) / (content.block.lines.length - 1) : 0);
 
 // As many times as it fits.
 function placeRepeated(content: Content & { readonly line: TextLine }, look: Look, looks: Looks, box: Rect, left: number, room: number): PlacedText {
   const { width, height } = content, count = Math.max(1, Math.floor(room / width + 1e-6)), x = box.x + left;
   const y = box.y + topOf(look, box.height, height);
   const scene = Array.from({ length: count }, (_, i) => draw(content, looks, x + i * width, y, width)).flat();
-  return { x, y, width: count * width, height, scene, overflows: false };
+  return { x, y, width: count * width, height, scene, content, spread: 0, overflows: false };
 }
 
 function placeStacked(cell: CellView, box: Rect, looks: Looks, side: Side, left: number, right: number, options: LineOptions): PlacedText | undefined {
   const { value, look } = cell;
   if (value === undefined || value === '') return undefined;
-  const text = stackedText(lineOf(value, look, looks, options).shown.text, look, looks, box.height);
+  const line = lineOf(value, look, looks, options), text = stackedText(line.shown.text, look, looks, box.height);
   const width = isSpread(look.horizontal) && text.columns.length > 1 ? Math.max(text.width, box.width - left - right) : text.width;
   const x = box.x + (side === 'left' ? left : side === 'right' ? box.width - right - width : (box.width - width) / 2);
   const height = isSpread(look.vertical) ? Math.max(text.height, box.height) : text.height, y = box.y + Math.max(0, topOf(look, box.height, height));
-  return { x, y, width, height, scene: paintStacked(text, look, looks, x, y, width, height), overflows: false };
+  return { x, y, width, height, scene: paintStacked(text, look, looks, x, y, width, height), content: { line, look, width, height }, spread: 0, overflows: false };
 }
 
 // ---- turned text ----
@@ -206,7 +205,7 @@ function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, s
   const content = contentOf(cell, look, looks, alongText(look, up), Math.max(1, box.height - 2 * margin) / sin, Infinity, options);
   if (!content) return undefined;
   const edge = PIXEL + (cos ? 0 : look.indent), across = box.width - 2 * edge;
-  const spread = !cos && isSpread(look.horizontal) ? spreadLines(content, across, 0, 0) : undefined;
+  const spread = !cos && isSpread(look.horizontal) ? roomBetween(content, across) : 0;
   const { width } = content, height = spread ? across : content.height, slants = isSlanted(look);
   const strip = slants ? height / sin : width * cos + height * sin;
   const start = box.x + (side === 'left' ? edge : side === 'right' ? box.width - edge - strip : (box.width - strip) / 2);
@@ -222,8 +221,8 @@ function placeTurned(cell: CellView, degrees: number, box: Rect, looks: Looks, s
   const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([a, b]) => [x + a! * cos - b! * s, y + a! * s + b! * cos] as const);
   const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys);
   return {
-    x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top, transform, overflows: cos > 0,
-    scene: [{ type: 'group', items: spread ?? draw(content, looks, 0, 0, width), transform }],
+    x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top, transform, content, spread, overflows: cos > 0,
+    scene: [{ type: 'group', items: draw(content, looks, 0, 0, width, spread), transform }],
   };
 }
 

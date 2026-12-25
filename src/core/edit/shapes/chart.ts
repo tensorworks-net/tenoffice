@@ -17,6 +17,10 @@ const DATA = objectOf<ChartData>({ values: VALUES }, { formula: TEXT, levels: li
 const LAYOUT = objectOf<ManualLayout>({}, { x: NUMBER, y: NUMBER, width: NUMBER, height: NUMBER });
 const PICTURE = objectOf<PictureOptions>({}, { format: TEXT, unit: NUMBER });
 const WALL = objectOf<Wall>({}, { ...PLAIN, thickness: NUMBER, picture: PICTURE });
+const PLOTS = only(
+  'bar', 'line', 'area', 'pie', 'doughnut', 'ofPie', 'scatter', 'bubble', 'radar', 'stock', 'surface', 'waterfall', 'treemap', 'sunburst', 'histogram', 'paretoLine', 'boxWhisker', 'funnel', 'map',
+);
+const TRENDS = only('linear', 'exponential', 'logarithmic', 'polynomial', 'power', 'movingAverage');
 const MARKER = objectOf<Marker>({}, { ...PLAIN, symbol: TEXT, size: NUMBER });
 const POINT = { ...PLAIN, marker: MARKER, explosion: NUMBER, invertedColor: COLOR, picture: PICTURE };
 
@@ -25,14 +29,14 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
   const title = objectOf<ChartTitle>({}, { ...labelled, text, source: DATA, layout: LAYOUT, format: TEXT, side: TEXT, align: TEXT });
   const label = { ...labelled, separator: TEXT, format: TEXT, position: TEXT };
   const labels = objectOf<DataLabels>({}, { ...label, points: byNumber(objectOf<DataLabel>({}, { ...label, layout: LAYOUT, text, source: DATA })), leaderLines: either(SURFACE, only(false)), range: DATA });
-  const plot = objectOf<Plot>({ id: TEXT, type: TEXT }, {
+  const plot = objectOf<Plot>({ id: TEXT, type: PLOTS }, {
     axes: NAMES, grouping: TEXT, labels, gapWidth: NUMBER, overlap: NUMBER, gapDepth: NUMBER, shape: TEXT, seriesLines: SURFACE, dropLines: SURFACE, highLowLines: SURFACE,
     upDownBars: objectOf<UpDownBars>({}, { gapWidth: NUMBER, up: SURFACE, down: SURFACE }), scatterStyle: TEXT, radarStyle: TEXT, firstAngle: NUMBER, holeSize: NUMBER, second: TEXT, secondSize: NUMBER,
     splitBy: TEXT, splitAt: NUMBER, splitPoints: NUMBERS, bubbleScale: NUMBER, sizeRepresents: TEXT, bands: byNumber(SURFACE), extra: EXTRA,
   });
   const series = objectOf<Series>({ plot: TEXT, index: COUNT }, {
     ...POINT, name: DATA, categories: DATA, values: DATA, sizes: DATA, points: byNumber(objectOf<DataPoint>({}, POINT)), labels,
-    trendlines: listOf(objectOf<Trendline>({ type: TEXT }, { ...PLAIN, name: TEXT, order: COUNT, period: COUNT, forward: NUMBER, backward: NUMBER, intercept: NUMBER, label: title })),
+    trendlines: listOf(objectOf<Trendline>({ type: TRENDS }, { ...PLAIN, name: TEXT, order: COUNT, period: COUNT, forward: NUMBER, backward: NUMBER, intercept: NUMBER, label: title })),
     errorBars: listOf(objectOf<ErrorBars>({ type: TEXT, amount: TEXT }, { ...PLAIN, direction: TEXT, value: NUMBER, plus: DATA, minus: DATA })),
     shape: TEXT, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: TEXT, subtotals: NUMBERS, quartiles: TEXT, bins: objectOf<Bins>({}, { size: NUMBER, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: TEXT }),
     regions: objectOf<Regions>({}, {

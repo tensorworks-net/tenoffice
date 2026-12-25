@@ -360,7 +360,11 @@ describe('changes of strangers', () => {
   test.each<[string, object]>([
     ['something else instead of all sheets', { object: '', key: 'sheets', set: 5 }],
     ['a sheet without a grid', { object: '/sheets', after: null, before: [0, 0], insert: [{ id: 'x', name: 'X' }] }],
-    ['a sheet with cells outside of it', { object: '/sheets', after: null, before: [0, 0], insert: [{ id: 'x', name: 'X', grid: { cells: [[-1, 0, {}]] } }] }],
+    ['a sheet with cells outside of it', {
+      object: '/sheets', after: null, before: [0, 0], insert: [{ id: 'x', name: 'X', grid: { cells: [[-1, 0, {}]] } }],
+    }],
+    ['a format that is none', cell({ font: 5 })],
+    ['a height that is none', { object: '/sheets#0/grid/rows', format: [[0, 0], [0, 0]], props: { height: 'x' } }],
     ['a grid that is none', { object: '/sheets#0', key: 'grid', set: {} }],
     ['the inside of a grid', { object: '/sheets#0/grid/used', key: 'top', set: 1 }],
     ['a name that is none', { object: '/sheets#0', key: 'name', set: 5 }],

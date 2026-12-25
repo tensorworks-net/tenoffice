@@ -7,7 +7,7 @@ import type {
 import { isParagraph, isRichText, type Embed, type Inline, type RichText } from '../../text/text.ts';
 import { between, either, later, listOf, objectOf, oneOf, only, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
 
-export const NUMBER = between(-1e10, 1e10), COUNT = between(0, 1e4);
+export const NUMBER = between(-1e10, 1e10), COUNT = between(0, 1e4), LEVEL = between(0, 100); // lists in lists are written one inside the other
 
 export const COLOR = oneOf<Color>(
   { rgb: TEXT, theme: TEXT, system: TEXT, preset: TEXT, indexed: NUMBER, auto: only(true) },
@@ -15,7 +15,7 @@ export const COLOR = oneOf<Color>(
 );
 export const FONT_LOOK = objectOf<FontLook>({ name: TEXT }, { panose: TEXT, pitchFamily: NUMBER, charset: NUMBER });
 export const FONT_LOOKS = objectOf<FontLooks>({}, { latin: FONT_LOOK, eastAsian: FONT_LOOK, complex: FONT_LOOK, symbol: FONT_LOOK });
-const FONT = objectOf<FontNames>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT, symbol: TEXT, other: TEXT, hint: TEXT, looks: FONT_LOOKS });
+export const FONT = objectOf<FontNames>({}, { latin: TEXT, eastAsian: TEXT, complex: TEXT, symbol: TEXT, other: TEXT, hint: TEXT, looks: FONT_LOOKS });
 export const BORDER = objectOf<BorderLine>({ style: TEXT, width: NUMBER }, { color: COLOR, space: NUMBER });
 export const SHADING = objectOf<Shading>({}, { fill: COLOR, pattern: TEXT, color: COLOR });
 export const LINK = objectOf<Hyperlink>({}, { url: TEXT, anchor: TEXT, tooltip: TEXT, action: TEXT, target: TEXT, color: TEXT });
@@ -47,7 +47,7 @@ export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps
     style: TEXT, align: TEXT, indentStart: NUMBER, indentEnd: NUMBER, indentFirst: NUMBER, indentStartChars: NUMBER, indentEndChars: NUMBER, indentFirstChars: NUMBER, spaceBefore: SPACING, spaceAfter: SPACING,
     lineSpacing: oneOf<LineSpacing>({ multiple: NUMBER, atLeast: NUMBER, exactly: NUMBER }, {}), lineHeight: TEXT, tabs: listOf(objectOf<TabStop>({ at: NUMBER }, { align: TEXT, leader: TEXT })),
     borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, shading: SHADING,
-    list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: COUNT }, {}), only(null)), bullet: BULLET, level: COUNT, outlineLevel: COUNT, verticalAlign: TEXT, defaultTabSize: NUMBER,
+    list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: LEVEL }, {}), only(null)), bullet: BULLET, level: LEVEL, outlineLevel: LEVEL, verticalAlign: TEXT, defaultTabSize: NUMBER,
     frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: XML,
   });
   return paragraphs;

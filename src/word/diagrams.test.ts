@@ -22,9 +22,9 @@ test('a diagram that was edited is written with a drawing of what it says now', 
   expect(texts(get(await docx.read!(await docx.write!(less)), path) as DiagramFrame)).toEqual(['One', 'Three']);
 });
 
-test('OpenDocument has no diagrams: they become groups of what they are drawn as', async () => {
+test('OpenDocument has no diagrams: they become groups of what they are drawn as, with a shape for the room around it', async () => {
   const points = ['One', 'Two'].map((text) => ({ id: `{${text}}`, level: 0, text: richText(text) })), list = { ...createDocument(), drawings: [] };
   const { drawings: [drawing], media } = applyAll(list, insertDiagram(list, ['drawings'], { x: 0, y: 0, width: 300, height: 200 }, { layout: 'process1' }, points).ops);
   const back = await odt.read!(await odt.write!({ ...createDocument(richText([paragraph([embedded({ type: 'drawing', drawing: drawing! } as InlineDrawing)])])), media }));
-  expect(get(back, ['body', 'blocks', 0, 'content', 0, 'embed', 'drawing'])).toMatchObject({ type: 'group', children: [{}, {}, {}] });
+  expect(get(back, ['body', 'blocks', 0, 'content', 0, 'embed', 'drawing'])).toMatchObject({ type: 'group', children: [{ fill: { type: 'none' } }, {}, {}, {}] });
 });

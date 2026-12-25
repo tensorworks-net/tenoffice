@@ -11,7 +11,7 @@ what Excel shows that Apache POI and SheetJS have collected.
 - [x] Text in quotes, behind `\`, and the signs that need neither
 - [x] `_x` and `*x`: given as places in the text (`pads`, `fill`), for only who draws the cell knows widths
 - [x] `[$€-407]`: a currency sign, and the language, calendar and digits that the number behind it says
-- [x] Codes that make no sense show something. What Excel would refuse to take is not refused here
+- [x] Codes that make no sense show something. What Excel refuses to take (an `n` without quotes, a `t` before a point) is shown all the same, and marked as `refused`: `TEXT` gives `#VALUE!` for it
 
 ## Numbers (`format.ts`, `decimal.ts`)
 

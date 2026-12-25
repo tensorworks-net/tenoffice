@@ -11,5 +11,7 @@ export interface PageEnvironment extends Painters {
   readonly fileName?: string;
 }
 
-// The pages in order. May be a generator, so that whoever wants the first page does not wait for the last.
-export type Pages<D> = (document: D, environment: PageEnvironment) => Iterable<Page>;
+// The pages in order. May be a generator, so that whoever wants the first page does not wait for the last. `access` is what reads
+// them for those who do not see them, `accessPage` of word/layout/access say: with it pages say what is on them, and a PDF of them
+// is tagged by that. It is for the caller to bring along, for whoever does not need it need not load it.
+export type Pages<D, Access = never> = (document: D, environment: PageEnvironment & { readonly access?: Access }) => Iterable<Page>;

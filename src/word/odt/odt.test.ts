@@ -239,3 +239,9 @@ test('a document whose settings are broken is read all the same', async () => {
   expect(plainText((await odt.read!(broken, { onWarning: (warning) => warnings.push(warning) })).body)).toBe('Here');
   expect(warnings).toHaveLength(1);
 });
+
+test('a section whose header is not in the document has none', async () => { // what a stranger may do to a shared document
+  const document = { ...createDocument('x'), headers: { a: richText([paragraph('first')]) } };
+  const back = await odt.read!(await odt.write!({ ...document, section: { ...document.section, headers: { default: 'a', even: 'gone' } } }));
+  expect(Object.values(back.headers ?? {}).map((text) => plainText(text)).join('')).toBe('first');
+});

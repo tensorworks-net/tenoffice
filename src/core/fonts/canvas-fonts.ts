@@ -40,8 +40,8 @@ const NO_LIGATURES = '0.0001px';
 // families for whom nothing else says so
 const EAST_ASIAN = /CJK|hiragino|pingfang|songti|heiti|kaiti|source han|\b(SC|TC|JP|KR|HK)$|[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]/i;
 
-// The context is for this alone: one of a canvas that nobody draws on.
-export function canvasFonts(context: Context, options: CanvasFontsOptions = {}): Fonts {
+// The context is for this alone: one of a canvas that nobody draws on. A browser has one without being given it.
+export function canvasFonts(context: Context = new OffscreenCanvas(1, 1).getContext('2d')!, options: CanvasFontsOptions = {}): Fonts {
   const files = new Map<string, FontFile[]>();
   for (const file of options.files ?? []) for (const name of new Set([...file.families, file.names.typographicFamily]))
     files.set(name.toLowerCase(), [...(files.get(name.toLowerCase()) ?? []), file]);

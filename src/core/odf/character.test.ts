@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { xml } from '../package/xml.ts';
+import type { CharacterProps } from '../text/properties.ts';
 import { readCharacter, writeCharacter, type CharacterReader, type CharacterWriter } from './character.ts';
 
 const reader: CharacterReader = { font: (name) => name }, writer: CharacterWriter = { font: (family) => family, rgb: (color) => ('rgb' in color ? `#${color.rgb}` : '#000000') };
@@ -21,4 +22,8 @@ test('lines by style, type and width', () => {
 test('of small capitals and capitals the last holds, and so it is written', () => {
   expect(read({ 'fo:font-variant': 'small-caps', 'fo:text-transform': 'uppercase' })).toMatchObject({ caps: 'all' });
   expect(read(writeCharacter({ caps: 'small' }, writer)!.attributes as Record<string, string>)).toMatchObject({ caps: 'small' });
+});
+
+test('an underline that nobody knows is a plain one', () => {
+  for (const underline of ['wiggly', '__proto__']) expect(writeCharacter({ underline } as unknown as CharacterProps, writer)).toMatchObject({ attributes: { 'style:text-underline-style': 'solid' } });
 });

@@ -80,19 +80,28 @@ const report = (): void => {
 };
 process.once('SIGTERM', () => { report(); process.exit(1); });
 
-// Pivot tables that were worked out in reading have the XML of before, until they are written.
+// Pivot tables that were worked out in reading have the XML of before, until they are written: then its attributes are in
+// another order, and if the range is another the rest is as well.
 function refreshed({ sheets }: Workbook): ReadonlySet<string> {
-  const all = sheets.flatMap(({ pivots = [] }, i) => pivots.map(({ range, xml }, j) => ({ key: `${i} ${j}`, range, xml })));
-  return new Set(all.filter(({ range, xml = '' }) => !xml.includes(` ref="${range}"`)).map(({ key }) => key));
+  const keys = sheets.flatMap(({ pivots = [] }, i) =>
+    pivots.map(({ range, body, xml = '' }, j) =>
+      !xml.includes(` ref="${range}"`) || (body && !/rowItems|colItems/.test(xml)) ? `${i} ${j}` : undefined,
+    ),
+  );
+  return new Set(keys.filter((key) => key !== undefined));
 }
-const withoutXml = (book: Workbook, keys: ReadonlySet<string>): Workbook => ({
+const sorted = (xml: string): string =>
+  xml.replace(/(<[\w:]+)((?: [\w:]+="[^"]*")+)/g, (_, tag: string, rest: string) => tag + [...rest.match(/ [\w:]+="[^"]*"/g)!].sort().join(''));
+const comparable = (book: Workbook, keys: ReadonlySet<string>): Workbook => ({
   ...book,
-  pivotCaches: {},
-  sheets: book.sheets.map((sheet, i) =>
-    sheet.pivots
-      ? { ...sheet, pivots: sheet.pivots.map(({ xml, ...pivot }, j) => (keys.has(`${i} ${j}`) ? pivot : { ...pivot, ...(xml !== undefined && { xml }) })) }
-      : sheet,
-  ),
+  ...(keys.size && { pivotCaches: {} }),
+  sheets: book.sheets.map((sheet, i) => {
+    const pivots = sheet.pivots?.map(({ xml, ...pivot }, j) => ({
+      ...pivot,
+      ...(xml !== undefined && !keys.has(`${i} ${j}`) && { xml: sorted(xml) }),
+    }));
+    return { ...sheet, ...(pivots && { pivots }) };
+  }),
 });
 
 for (const { path, format, sha256, password, flags } of documents) {
@@ -126,7 +135,7 @@ for (const { path, format, sha256, password, flags } of documents) {
       const second = await file.read!(written, {
         onWarning: ({ message, where }) => note(`written: ${message.replace(/\d+/g, '#')}`, `${path} ${where ?? ''}`),
       });
-      const [before, after] = refreshed(first).size ? [withoutXml(first, refreshed(first)), withoutXml(second, refreshed(first))] : [first, second];
+      const keys = refreshed(first), [before, after] = [comparable(first, keys), comparable(second, keys)];
       if (equal(before, after)) counts.same++;
       else {
         counts.different++;

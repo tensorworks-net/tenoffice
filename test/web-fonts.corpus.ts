@@ -59,6 +59,9 @@ const kept = (before: readonly string[], after: readonly string[]): readonly [so
 
 interface Result { readonly kilobytes: number; readonly files: number; readonly rounds: number; readonly stayed: boolean; readonly same: boolean; readonly kept: ReturnType<typeof kept> }
 const results = new Map<string, Result[]>(), popular = new Map<string, number>();
+const middle = (values: readonly number[], at = 0.5): number => values.toSorted((a, b) => a - b)[Math.floor(at * values.length)] ?? 0;
+const percent = (some: number, all: number): string => `${Math.round((100 * some) / all)}%`;
+process.once('SIGTERM', () => { summary(); process.exit(1); });     // the queue ends what takes too long
 for (const { path, format } of varied((await corpus()).filter(({ path, format, password }) => path.includes(part) && FORMATS.includes(format) && !password)).slice(0, Number(sample))) {
   if (Date.now() > until) break;
   try {
@@ -75,11 +78,12 @@ for (const { path, format } of varied((await corpus()).filter(({ path, format, p
     if (!(error instanceof NotThere) && show) console.log(`${path}: ${String(error).slice(0, 120)}`);
   }
 }
-const middle = (values: readonly number[], at = 0.5): number => values.toSorted((a, b) => a - b)[Math.floor(at * values.length)] ?? 0;
-const percent = (some: number, all: number): string => `${Math.round((100 * some) / all)}%`;
-for (const [format, all] of results) {
-  const sizes = all.map(({ kilobytes }) => kilobytes);
-  console.log(`${format.padEnd(5)} ${String(all.length).padStart(4)} documents: median ${middle(sizes).toFixed(0)} KB in ${middle(all.map(({ files }) => files))} files, one in ten more than ${middle(sizes, 0.9).toFixed(0)} KB; `
-    + `all stays in place when the fonts come ${percent(all.filter(({ stayed }) => stayed).length, all.length)}, of the lines on the first pages ${percent(all.reduce((sum, { kept: [some] }) => sum + some, 0), all.reduce((sum, { kept: [, every] }) => sum + every, 0))}, as with the whole fonts ${percent(all.filter(({ same }) => same).length, all.length)}`);
+function summary(): void {
+  for (const [format, all] of results) {
+    const sizes = all.map(({ kilobytes }) => kilobytes);
+    console.log(`${format.padEnd(5)} ${String(all.length).padStart(4)} documents: median ${middle(sizes).toFixed(0)} KB in ${middle(all.map(({ files }) => files))} files, one in ten more than ${middle(sizes, 0.9).toFixed(0)} KB; `
+      + `all stays in place when the fonts come ${percent(all.filter(({ stayed }) => stayed).length, all.length)}, of the lines on the first pages ${percent(all.reduce((sum, { kept: [some] }) => sum + some, 0), all.reduce((sum, { kept: [, every] }) => sum + every, 0))}, as with the whole fonts ${percent(all.filter(({ same }) => same).length, all.length)}`);
+  }
+  console.log([...popular].sort(([, a], [, b]) => b - a).slice(0, 25).map(([file, count]) => `${count} ${file.split('/').slice(1).join('/')}`).join(', '));
 }
-console.log([...popular].sort(([, a], [, b]) => b - a).slice(0, 25).map(([file, count]) => `${count} ${file.split('/').slice(1).join('/')}`).join(', '));
+summary();

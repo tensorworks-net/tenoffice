@@ -147,7 +147,7 @@ test('text by letters takes as long as they do, and what comes after waits for t
   const text = richText('two words'), document = add(add(deck(shape('a', { text }), shape('b')), 0, { effect: EFFECTS.entrance.fade, letters: { by: 'letter', delay: { share: 0.5 } } }), 1, { trigger: 'after' });
   expect(animationsOf(document, sheet)[0]!.node.iterate).toEqual({ by: 'letter', delay: { share: 0.5 } });
   expect(delays(document)).toEqual([[0, 0.5 + 7 * 0.25]]);
-  const { seconds } = stepsOf(document.slides[0]!)[0]!.steps[1]!;
+  const { seconds } = stepsOf(document, document.slides[0]!)[0]!.steps[1]!;
   expect(seconds).toBeCloseTo(0.5 + 7 * 0.25 + 0.5);
   expect(delays(after(document, setAnimations(document, nth(document, 0), { letters: { by: 'word', delay: 0.1 } })))).toEqual([[0, 0.6]]);
   expect(animationsOf(after(document, setAnimations(document, nth(document, 0), { letters: null })), sheet)[0]!.node).not.toHaveProperty('iterate');

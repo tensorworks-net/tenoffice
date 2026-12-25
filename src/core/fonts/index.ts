@@ -1,6 +1,6 @@
 // The fonts a layout measures with: those of the browser, through a canvas.
 //
-//   const fonts = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d')!);
+//   const fonts = canvasFonts();
 //
 // What a document says about its own is in `fontsFor(document, fonts)`, and `addDocumentFonts(document)` gives those that are in
 // its file to the browser. The same fonts for everybody, from a server, are core/fonts/web. Font files, for a PDF or where there is no canvas,

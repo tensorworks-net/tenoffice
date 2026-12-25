@@ -109,4 +109,6 @@ test('Bessel functions', async () => {
     'BESSELK(14.9,20)': 0.014365917515571609,
   };
   expect(await results(cases)).toEqual(cases);
+  const { besselJ } = await import('./bessel.ts');
+  for (const [order, x, value] of [[0, 1001, 0.00941928415127047], [7, 5000, 0.009149215703538405], [3, 100_000, -0.001846688793365949], [900, 1500, 0.022457724273130617]] as const) expect(besselJ(x, order)).toBeCloseTo(value, 12);
 });

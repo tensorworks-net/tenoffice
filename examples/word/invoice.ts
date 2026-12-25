@@ -1,6 +1,6 @@
 // An invoice: a table made from data, with totals below it. `node examples/word/invoice.ts` writes invoice.docx here.
 import { writeFile } from 'node:fs/promises';
-import { cell, createDocument, paragraph, run, table, write } from '../../src/word/index.ts';
+import { cell, createDocument, paragraph, run, table, write } from '@tensorworks-net/tenoffice/word';
 
 const items = [
   { name: 'Oak chair, woven seat', quantity: 12, price: 340 },

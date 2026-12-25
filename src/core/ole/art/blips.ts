@@ -42,6 +42,8 @@ const isZero = (data: Uint8Array, length: number): boolean => data.length > leng
 
 // ---- reading ----
 
+const SIGNED = 0xffff0000;                 // some numbers have the upper half full of ones; PowerPoint goes by the lower
+
 // Collects the pictures that something refers to. What nothing shows is not kept, as in OOXML.
 export class ArtPictures {
   readonly media: Record<string, Media>;                       // the outer document's, if there is one
@@ -71,7 +73,7 @@ export class ArtPictures {
       return record && this.add(record);
     }
     if (!this.#ids.has(picture)) {
-      const entry = this.#store[picture - 1], blip = entry && blipOf(entry, this.#elsewhere), id = blip && this.add(blip);
+      const entry = this.#store[(picture >= SIGNED ? picture - SIGNED : picture) - 1], blip = entry && blipOf(entry, this.#elsewhere), id = blip && this.add(blip);
       if (id === undefined && entry) this.#warn?.({ message: `Picture ${picture} could not be read` });
       this.#ids.set(picture, id);
     }

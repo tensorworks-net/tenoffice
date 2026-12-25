@@ -30,7 +30,7 @@ import { Programs } from './programs.ts';
 import { Schedule } from './schedule.ts';
 import { roundAsShown } from './shown.ts';
 import type { At, Book, Definition } from './signature.ts';
-import { type Area, areaSize, CALC, contains, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, SPILL, VALUE, type Value } from './values.ts';
+import { type Area, areaSize, CALC, contains, isCell, isTooMuch, Lambda, Matrix, NUM, Reference, type Result, roomFor, SPILL, VALUE, type Value } from './values.ts';
 import { supposing, tableProgram, type WhatIfHost } from './whatif.ts';
 
 export type { CellAddress } from './moves.ts';
@@ -151,12 +151,12 @@ export class Calculation implements Book, Context, WhatIfHost {
       if (!(result instanceof Reference)) return result instanceof Lambda || (result instanceof Matrix && !result.size) ? CALC : result ?? null;
       const [area] = result.areas;
       return !area || result.areas.length > 1 ? VALUE : isCell(area) ? this.read(area.sheet, area.top, area.left) : this.matrix(area);
-    });
+    }, NUM);
   }
 
   // Where that is what a formula calls 'A1:B2', 'Sheet1!A1', 'Total' or 'Table1[Price]'. Nowhere if it is not a place.
   areasOf(text: string, at: CellAddress): readonly Area[] {
-    return this.#peek(text, at, at, (result) => (result instanceof Reference ? result.areas : []));
+    return this.#peek(text, at, at, (result) => (result instanceof Reference ? result.areas : []), []);
   }
 
   // What a part of the formula in this cell comes to: a place if `asPlace`, else its values. `array`: it computes with all
@@ -167,18 +167,21 @@ export class Calculation implements Book, Context, WhatIfHost {
       const result = compile(part, at, at.sheet, array, this).run(where);
       if (!(result instanceof Reference)) return result instanceof Lambda ? CALC : result ?? null;
       return asPlace ? result : array ? this.#matrixOf(result) : crossing(result, where);
-    });
+    }, NUM);
   }
 
-  #peek<T>(text: string, at: CellAddress, base: CellAddress, look: (result: Result) => T): T {
-    return this.#peeked(() => look(this.#evaluateText(text, { book: this, ...at, array: true }, base)));
+  #peek<T>(text: string, at: CellAddress, base: CellAddress, look: (result: Result) => T, tooMuch: T): T {
+    return this.#peeked(() => look(this.#evaluateText(text, { book: this, ...at, array: true }, base)), tooMuch);
   }
   // Values that are still to be calculated are what they were before.
-  #peeked<T>(look: () => T): T {
+  #peeked<T>(look: () => T, tooMuch: T): T {
     if (!this.#built) this.calculate();
     this.#peeking = true;
     try {
       return look();
+    } catch (problem) {
+      if (isTooMuch(problem)) return tooMuch;
+      throw problem;
     } finally {
       this.#peeking = false;
     }
@@ -237,7 +240,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     const rows = area.bottom - area.top + 1, columns = area.right - area.left + 1;
     const height = Math.min(rows, Math.max(0, (values?.rows ?? 0) - area.top)), width = Math.min(columns, Math.max(0, (values?.columns ?? 0) - area.left));
     if (!height || !width) return new Matrix(rows, columns, [], 0, 0);
-    const list = new Array<Value>(height * width).fill(null);
+    const list = roomFor(height, width, true).fill(null);
     this.each(area, (value, row, column) => void (list[(row - area.top) * width + column - area.left] = value));
     return new Matrix(rows, columns, list, height, width);
   }

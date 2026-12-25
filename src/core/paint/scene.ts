@@ -1,6 +1,7 @@
 // What a page, a slide or a stretch of a sheet looks like: a list of things to draw, in order, in points from the top
 // left. Layout makes scenes; the backends (canvas, SVG, PDF) draw them and know nothing of documents. A scene is plain
 // data, so tests can look at it, and it can be made in a worker and drawn elsewhere.
+import type { AccessNode } from '../access/tree.ts';
 import type { Rgba } from '../color.ts';
 
 export type Scene = readonly Item[];
@@ -148,7 +149,8 @@ export interface Tag {
   readonly columns?: number;   // that a TH or TD spans, if more than one
   readonly rows?: number;
   readonly scope?: 'Column' | 'Row' | 'Both'; // what a TH is the head of; absent: its column
-  readonly id?: string;        // a group with the same one on another page goes on with the same element
+  readonly id?: string;        // what it shows, see tags.ts. The same thing may be shown more than once, each time as an element of its own,
+  readonly continued?: boolean; // unless this goes on with the last one of that name: a paragraph on the next page, a table in the next column
 }
 
 // Lengths are the group's own. `blur` is a radius as CSS has it, twice the standard deviation. A glow and a soft edge
@@ -168,6 +170,7 @@ export interface Page {
   readonly height: number;
   readonly scene: Scene;
   readonly anchors?: Readonly<Record<string, readonly [x: number, y: number]>>; // what the `anchor` of links leads to: bookmarks, headings, slides
+  readonly access?: AccessNode;            // what is on it, for those who do not see it. Its nodes call the groups of the scene by their tags' ids
 }
 
 export const solid = (color: Rgba): Paint => ({ type: 'solid', color });

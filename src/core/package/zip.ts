@@ -34,12 +34,13 @@ interface Archive {
   readonly data: Uint8Array;
   readonly view: DataView;
   room: number;                            // what its entries may still come to, each counted once: they may lie over each other
+  stored: number;                          // and those that are not compressed, which cannot be more than the archive if each has its own place
 }
 
 
 // The entries by name, in the order of the archive's directory. A later entry replaces an earlier one of its name.
 export function readZip(data: Uint8Array): Map<string, ZipEntry> {
-  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length) };
+  const archive: Archive = { data, view: new DataView(data.buffer, data.byteOffset, data.byteLength), room: mostFrom(data.length), stored: 4 * data.length };
   const entries = readDirectory(archive) ?? readLocalHeaders(archive);
   if (!entries) throw new ZipError('Not a zip archive, or one that is damaged');
   return entries;
@@ -111,18 +112,25 @@ interface Header {
 }
 
 function reading(archive: Archive, header: Header): Pick<Required<ZipEntry>, 'read' | 'pieces'> {
-  let counted = 0;
+  let counted = 0, stored = header.method === STORED ? header.packed : 0;
+  const place = (): void => {
+    archive.stored -= stored;
+    if (archive.stored < 0) throw unreadable(header, new ExcessError('In the place of others'));
+    stored = 0;
+  };
   const count = (length: number): void => {
     archive.room -= Math.max(0, length - counted);
     counted = Math.max(length, counted);
   };
   return {
     read() {
+      place();
       const result = readEntry(archive, header, archive.room + counted);
       count(result.length);
       return result;
     },
     *pieces() {
+      place();
       let given = 0;
       for (const piece of readPieces(archive, header, archive.room + counted)) {
         count(given += piece.length);

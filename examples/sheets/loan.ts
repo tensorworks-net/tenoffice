@@ -1,8 +1,8 @@
 // A loan and how it is paid back: names in formulas, and input cells that take only what makes sense. `node
 // examples/sheets/loan.ts` writes loan.xlsx here. Change one of the orange cells in Excel, and all the rest follows.
 import { writeFile } from 'node:fs/promises';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, write, type NewCell } from '../../src/sheets/index.ts';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, write, type NewCell } from '@tensorworks-net/tenoffice/sheets';
 
 const MONEY = '#,##0.00', DATE = 'mmm yyyy', LONGEST = 10; // years
 const first = 13, last = first + LONGEST * 12 - 1;

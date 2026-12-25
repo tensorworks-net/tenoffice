@@ -162,10 +162,10 @@ test('cells are a table that goes on from page to page', () => {
   const printed = print({ cells: { A1: 'name', B1: 'sum', ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`B${i + 2}`, i])), A2: 'both' }, merges: ['A2:A3'] }, { names });
   const tags = (scene: Scene): unknown[] => scene.flatMap((item) => (item.type !== 'group' ? [] : !item.tag ? tags(item.items) : [[item.tag, item.tag.role === 'TR' || item.tag.role === 'Table' ? tags(item.items) : []]]));
   const [first, second] = printed.map(({ scene }) => tags(scene));
-  expect(first).toEqual([[{ role: 'Table', id: 'sheet sheet1' }, expect.arrayContaining([
-    [{ role: 'TR', id: 'sheet sheet1 row 1' }, [[{ role: 'TH' }, []], [{ role: 'TH' }, []]]],
-    [{ role: 'TR', id: 'sheet sheet1 row 2' }, [[{ role: 'TH', scope: 'Row', rows: 2 }, []], [{ role: 'TD' }, []]]],
-    [{ role: 'TR', id: 'sheet sheet1 row 3' }, [[{ role: 'TD' }, []]]],
+  expect(first).toEqual([[{ role: 'Table', id: 'sheet sheet1', continued: true }, expect.arrayContaining([
+    [{ role: 'TR', id: 'sheet sheet1 row 1', continued: true }, [[{ role: 'TH' }, []], [{ role: 'TH' }, []]]],
+    [{ role: 'TR', id: 'sheet sheet1 row 2', continued: true }, [[{ role: 'TH', scope: 'Row', rows: 2 }, []], [{ role: 'TD' }, []]]],
+    [{ role: 'TR', id: 'sheet sheet1 row 3', continued: true }, [[{ role: 'TD' }, []]]],
   ]) as unknown]]);
   expect(second!.map((entry) => (entry as [Tag])[0].role)).toEqual(['Artifact', 'Table']);
 });

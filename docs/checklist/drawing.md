@@ -164,5 +164,5 @@ Compared by the first pages of 134 Word files with drawings, written in each for
 - [x] In .odt the glow or shadow of a group is that of its shapes, but for those that lie on others
 - [~] The room that a shadow, a glow or the line of a shape takes from the text (`wp:effectExtent`): in .odt it is part of the distance. .doc and .rtf do not say it, and it is
   not worked out from the shape, so text comes closer there than in Word
-- [~] A turned picture in the line has the room of the box around it. In .doc and .rtf one that lies on its side is not settled, see office-art.md
+- [~] A turned picture in the line has the room of the box around it. In .doc and .rtf it has its own box there, and not the one it covers as a shape with an anchor does (as LibreOffice reads .rtf; no file of Word's shows it)
 - [-] Bevels and depth in .odt, which has no words for them on shapes

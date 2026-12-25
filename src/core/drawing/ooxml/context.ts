@@ -2,6 +2,7 @@
 // meant, and the document's media. One context serves one part; `forPart` makes that of another part of the same file.
 import type { FontInfo, Media, Warning } from '../../document/document.ts';
 import { entryOf, setEntry } from '../../entries.ts';
+import { equal } from '../../equal.ts';
 import { DamagedError } from '../../error.ts';
 import type { Package } from '../../package/opc.ts';
 import { keepReferences, restoreReferences } from '../../package/references.ts';
@@ -127,8 +128,19 @@ export class MediaWriter {
 
   // The part that holds a medium.
   add(id: string): string | undefined {
-    const known = this.#parts.get(id);
-    if (known !== undefined) return known;
+    const known = this.#parts.get(id) ?? this.#keptAs(id);
+    return known ?? this.#write(id);
+  }
+
+  // Parts that are kept may have brought it along already.
+  #keptAs(id: string): string | undefined {
+    const { name, type, data } = entryOf(this.#media, id) ?? {};
+    if (!name || !this.#package.has(name) || this.#package.type(name) !== type || !equal(this.#package.data(name), data)) return undefined;
+    this.#parts.set(id, name);
+    return name;
+  }
+
+  #write(id: string): string | undefined {
     const medium = entryOf(this.#media, id);
     if (!medium) return undefined;
     const { name: was = '' } = medium; // in a file of the same application it goes where it was
@@ -151,8 +163,7 @@ export class MediaWriter {
 
   // A part for whoever asks now, and for nobody who asked before.
   own(id: string): string | undefined {
-    this.#parts.delete(id);
-    return this.add(id);
+    return this.#write(id);
   }
 
   // Where a part is now that was read under this name.

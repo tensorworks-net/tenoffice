@@ -21,7 +21,7 @@ export function paintShow(presentation: Presentation, state: ShowState, now: num
 }
 
 const paintNow = (presentation: Presentation, slide: Slide, state: ShowState, now: number, environment: SlideEnvironment): Scene =>
-  (presentation.show?.animation === false || !slide.timing?.root ? paintSlide(presentation, slide, environment) : paintState(presentation, slide, stateOf(presentation, slide, momentOf(presentation, state, now), environment), environment));
+  (presentation.show?.animation === false ? paintSlide(presentation, slide, environment) : paintState(presentation, slide, stateOf(presentation, slide, momentOf(presentation, state, now), environment), environment));
 
 // What the next click brings, when all of it has come to rest: the present slide with one more animation, or the next one
 // as it begins. Nothing at the end.

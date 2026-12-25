@@ -13,6 +13,7 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import type { Media } from '../../src/core/document/document.ts';
+import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import { isCfb, readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { textContent } from '../../src/core/package/xml.ts';
@@ -78,7 +79,7 @@ async function firstPage(data: Uint8Array, name: string): Promise<Drawable | und
   return page && painted(page, opened.document.media, SHARP * width, own);
 }
 
-async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number, own = fonts): Promise<Drawable> {
+async function painted({ width, height, scene }: Page, media: Readonly<Record<string, Media>>, across: number, own: Fonts = fonts): Promise<Drawable> {
   const images = await loadImages(media, new Set(imagesIn(scene)), { decode: decodeImage, fonts: own });
   const scale = across / width, { canvas: sheet, context } = canvas(across, Math.round(scale * height));
   context.scale(scale, scale);

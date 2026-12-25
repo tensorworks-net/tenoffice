@@ -137,9 +137,10 @@ test('tagged groups make the structure tree, and what has no tag is passed over'
     { type: 'group', tag: { role: 'H1' }, items: [text] },
     { type: 'group', tag: { role: 'P', id: 'p' }, items: [text, { type: 'group', tag: { role: 'Figure', alt: 'A box' }, items: [{ type: 'path', path: box, fill: solid(RED) }] }, text] },
   ];
-  const all = read([page(scene), page([{ type: 'group', tag: { role: 'P', id: 'p' }, items: [text] }])]);
+  const all = read([page(scene), page([{ type: 'group', tag: { role: 'P', id: 'p', continued: true }, items: [text] }])]);
   expect([...drawn(scene).join('\n').matchAll(/(\/\w+)[^\n]*(BMC|BDC)/g)].map(([, role]) => role)).toEqual(['/Artifact', '/H1', '/P', '/Figure', '/P']);
   expect(all.match(/\/S \/P\/P/g)).toHaveLength(1);      // it goes on, on the second page
+  expect(read([page(scene), page(scene)]).match(/\/S \/P\/P/g)).toHaveLength(2); // the same is there twice
   expect(all).toContain('/Alt (A box)');
   expect(drawn([text]).join()).not.toContain('Artifact');
 });

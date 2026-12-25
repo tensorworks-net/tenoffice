@@ -3,7 +3,7 @@
 import type { Paint } from '../../core/paint/scene.ts';
 import type { LayoutOptions, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { BorderLine, ParagraphProps } from '../../core/text/properties.ts';
-import type { RichText } from '../../core/text/text.ts';
+import type { Paragraph, RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, CellProps, FrameProps, InlineDrawing, Note, RowProps, Table, TableProps, WordEmbed } from '../model.ts';
 
 // A text with the formats of its blocks, which are made when they are asked for.
@@ -20,6 +20,7 @@ export interface EmptyFormat { readonly kind: 'empty' }
 
 export interface ParagraphFormat {
   readonly kind: 'paragraph';
+  readonly block: Paragraph;               // or the first of several whose text runs on
   readonly props: ParagraphProps;
   text(facts: PageFacts, width: number): LayoutParagraph; // the same object as long as nothing in it depends on them
   readonly dynamic: () => boolean;         // something does

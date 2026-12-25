@@ -15,7 +15,7 @@ test('runs that look the same are one piece, others are not', () => {
 });
 
 test('letters of private use are bullets, and what divides a word is not said', () => {
-  expect(read([{ text: 'x', style: style() }], {}, 1000, { label: { text: '\uf0b7', style: style() }, indentStart: 20, indentFirst: -20 }).map(({ text }) => text)).toEqual(['• ', 'x']);
+  expect(read([{ text: 'x', style: style() }], {}, 1000, { label: { text: '\uf0b7', style: style() }, indentStart: 20, indentFirst: -20 }).map(({ text }) => text)).toEqual(['•', ' ', 'x']);
   expect(read([{ text: 'divi\u00added', style: style() }]).map(({ text }) => text).join('')).toBe('divided');
 });
 

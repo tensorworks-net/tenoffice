@@ -79,7 +79,7 @@ export function readPageShapes(list: readonly OleRecord[], page: Page, deck: Dec
     return client;
   };
   const host: ArtHost = {
-    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, turnsText: true, box: readAnchor, ...(page.id && { id: page.id }),
     master: ({ props: { hspMaster } }) => (hspMaster ? page.master?.(hspMaster) : undefined),
     inherits: (shape) => page.kind !== 'master' && page.kind !== 'notesMaster' && page.kind !== 'handoutMaster' && clientOf(shape).placeholder !== undefined,
     finish: (drawn, shape, known) => {
@@ -161,7 +161,7 @@ function tableOf(drawn: Drawing, shape: ArtShape, page: Page, deck: Deck): Drawi
 function cellsOf(shape: ArtShape, page: Page, deck: Deck): Group | undefined {
   const { metroBlob: _, ...props } = shape.props, texts = new Map<string, Body>();
   const [group] = readDrawings({ shapes: [{ ...shape, props }], connections: [] }, {
-    pictures: deck.pictures, scheme: schemeColor, box: readAnchor, ...(page.id && { id: page.id }),
+    pictures: deck.pictures, scheme: schemeColor, turnsText: true, box: readAnchor, ...(page.id && { id: page.id }),
     finish: (cell, { host, props: { tableProperties } }) => (cell.type === 'shape' && !tableProperties ? readText(cell, readClient({ ...shape, host }), undefined, page, deck, texts) : cell),
   });
   return group?.type === 'group' ? group : undefined;

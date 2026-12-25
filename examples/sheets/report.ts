@@ -1,8 +1,8 @@
 // Sales by region, product and quarter: pivot tables of a list on another sheet, which Excel can rearrange and refresh.
 // `node examples/sheets/report.ts` writes report.xlsx here.
 import { writeFile } from 'node:fs/promises';
-import { calculate } from '../../src/sheets/formula/index.ts';
-import { createWorkbook, write } from '../../src/sheets/index.ts';
+import { calculate } from '@tensorworks-net/tenoffice/sheets/formula';
+import { createWorkbook, write } from '@tensorworks-net/tenoffice/sheets';
 import { sheetOfSales } from './export.ts';
 
 const MONEY = '#,##0';

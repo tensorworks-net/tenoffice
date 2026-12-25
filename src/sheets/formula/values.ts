@@ -22,6 +22,13 @@ export const isError = (value: unknown): value is CellError => typeof value === 
 
 const MOST_STORED = 200_000;
 
+// Room for the values of an array.
+const MOST_COMPUTED = 2 ** 23, MOST_READ = 2 ** 25;
+export function roomFor<T = Value>(rows: number, columns: number, areRead = false): T[] {
+  if (rows * columns > (areRead ? MOST_READ : MOST_COMPUTED)) throw new RangeError('This array is too large.');
+  return new Array<T>(rows * columns);
+}
+
 // Too deep a recursion, or too large an array. Firefox has an error of its own for the first.
 export const isTooMuch = (problem: unknown): boolean => problem instanceof RangeError || (problem instanceof Error && problem.name === 'InternalError');
 
@@ -52,8 +59,8 @@ export class Matrix {
     });
   }
   static build(rows: number, columns: number, value: (row: number, column: number) => Value): Matrix {
-    const values = new Array<Value>(rows * columns);
-    for (let row = 0, i = 0; row < rows; row++) for (let column = 0; column < columns; column++) values[i++] = value(row, column);
+    const values = roomFor(rows, columns);
+    for (let row = 0, i = 0; i < values.length; row++) for (let column = 0; column < columns; column++) values[i++] = value(row, column);
     return new Matrix(rows, columns, values);
   }
   static column(values: readonly Value[]): Matrix {
@@ -115,8 +122,9 @@ export class Matrix {
   }
 }
 
-// Combines matrices value by value. Single rows, columns and values repeat; where a matrix has no more, there is #N/A.
-export function zip(matrices: readonly Matrix[], combine: (values: Value[]) => Value): Matrix {
+// Lays matrices over each other and computes something for each place. Single rows, columns and values repeat; where a matrix
+// has no more, there is #N/A. All places beyond `height` and `width` have `rest`.
+export function overlay<T>(matrices: readonly Matrix[], compute: (row: number, column: number) => T): Pick<Matrix, 'rows' | 'columns' | 'height' | 'width'> & { readonly items: readonly T[]; readonly rest: T | undefined } {
   let rows = 1, columns = 1, height = 1, width = 1;
   for (const matrix of matrices) {
     rows = Math.max(rows, matrix.rows);
@@ -124,20 +132,28 @@ export function zip(matrices: readonly Matrix[], combine: (values: Value[]) => V
     height = Math.max(height, matrix.height);
     width = Math.max(width, matrix.width);
   }
-  // Beyond what is stored everything is the same only if the matrices agree on their size.
-  if (matrices.some((matrix) => (matrix.rows !== rows && matrix.rows !== 1) || (matrix.height === 1 && matrix.rows > 1 && rows > 1))) height = rows;
-  if (matrices.some((matrix) => (matrix.columns !== columns && matrix.columns !== 1) || (matrix.width === 1 && matrix.columns > 1 && columns > 1))) width = columns;
-  const values = new Array<Value>(height * width);
-  const operands = new Array<Value>(matrices.length);
+  // Beyond what is stored not all is the same if one of them ends earlier, or if a single row or column repeats there. The
+  // latter is common with headings and whole columns, `(A:A="x")*(B1:D1="y")`, and nobody wants that million.
+  const endsEarlier = (matrix: Matrix): boolean => (matrix.rows !== 1 && matrix.rows !== rows) || (matrix.columns !== 1 && matrix.columns !== columns);
+  const repeats = (matrix: Matrix): boolean => (matrix.rows === 1 && matrix.columns > 1 && rows > 1) || (matrix.columns === 1 && matrix.rows > 1 && columns > 1);
+  if (matrices.some(endsEarlier) || (rows * columns <= MOST_STORED && matrices.some(repeats))) [height, width] = [rows, columns];
+  const items = roomFor<T>(height, width);
   for (let row = 0, i = 0; row < height; row++) {
-    for (let column = 0; column < width; column++) {
-      for (let m = 0; m < matrices.length; m++) operands[m] = matrices[m]!.spread(row, column);
-      values[i++] = combine(operands);
-    }
+    // A row where no matrix has anything of its own, and none ends, is as the one before.
+    const isSame = row > 0 && matrices.every((matrix) => matrix.rows === 1 || (row > matrix.height && row !== matrix.rows));
+    for (let column = 0; column < width; column++, i++) items[i] = isSame ? items[i - width]! : compute(row, column);
   }
-  if (height === rows && width === columns) return new Matrix(rows, columns, values);
-  for (let m = 0; m < matrices.length; m++) operands[m] = matrices[m]!.spread(rows - 1, columns - 1);
-  return new Matrix(rows, columns, values, height, width, combine(operands));
+  return { rows, columns, height, width, items, rest: height === rows && width === columns ? undefined : compute(rows - 1, columns - 1) };
+}
+
+// Combines matrices value by value.
+export function zip(matrices: readonly Matrix[], combine: (values: Value[]) => Value): Matrix {
+  const operands = new Array<Value>(matrices.length);
+  const { rows, columns, height, width, items, rest = null } = overlay(matrices, (row, column) => {
+    for (let m = 0; m < matrices.length; m++) operands[m] = matrices[m]!.spread(row, column);
+    return combine(operands);
+  });
+  return new Matrix(rows, columns, items, height, width, rest);
 }
 
 // Visits what stands at the same place in two matrices, as far as there is something in either. If they have the same size

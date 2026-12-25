@@ -69,19 +69,19 @@ export class SlideShow {
   paint(): void {
     const start = performance.now(), after = show.tick(this.#deck, this.state, now());
     if (after !== this.state) return this.go(after);
-    this.draw(this.#screen, show.paintShow(this.#deck, this.state, now(), this.#environment));
-    this.frames.push(performance.now() - start);
     const rest = this.#players.isMoving ? 0 : show.restsFor(this.#deck, this.state, now());
+    this.draw(this.#screen, show.paintShow(this.#deck, this.state, now(), this.#environment), !rest);
+    this.frames.push(performance.now() - start);
     if (!rest) this.#next();
     else if (rest < Infinity) this.#timer = window.setTimeout(() => this.#next(), rest * 1000);
     else this.#players.follow(this.#deck, show.playing(this.#deck, this.state, now()));
   }
 
-  draw(canvas: HTMLCanvasElement, scene: Scene): void {
+  draw(canvas: HTMLCanvasElement, scene: Scene, moving = false): void {
     const context = canvas.getContext('2d')!, zoom = canvas.width / this.#deck.width;
     context.reset();
     context.setTransform(zoom, 0, 0, zoom, 0, 0);
-    paintScene(context, scene, { fonts, images: this.#players.with(this.#images) });
+    paintScene(context, scene, { fonts, images: this.#players.with(this.#images), moving });
   }
 
   #place({ offsetX, offsetY }: MouseEvent): [number, number] {

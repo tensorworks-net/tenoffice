@@ -18,7 +18,7 @@ import { environmentOf, placeOf, tableLayout, tableMatrix, textAt, type TextPlac
 export interface Hit extends TextPlace {
   readonly path: Path;                     // of the drawing, for a DrawingSelection: ['slides', 0, 'shapes', 2, 'children', 0]
   readonly part: 'inside' | 'outline' | 'text';
-  readonly text?: PlacedPosition;          // 'text': the nearest place in it, for a TextSelection. In a diagram see diagram-text.ts
+  readonly text?: PlacedPosition;          // 'text': the nearest place in it, for a TextSelection. In a diagram see slides/layout/diagram
 }
 
 export interface HitOptions {

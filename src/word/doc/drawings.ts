@@ -100,7 +100,7 @@ export class Drawings {
     const numbers = [...new Set([pib, fillBlip, lineFillBlip].filter((blip) => typeof blip === 'number'))], isCounted = numbers.every((number) => number <= blips.length);
     const own = (blip: number | Uint8Array | undefined): number | Uint8Array | undefined => (typeof blip === 'number' ? blips[isCounted ? blip - 1 : numbers.indexOf(blip)] ?? blip : blip);
     const props = { ...shape.props, ...(pib !== undefined && { pib: own(pib) }), ...(fillBlip !== undefined && { fillBlip: own(fillBlip) }), ...(lineFillBlip !== undefined && { lineFillBlip: own(lineFillBlip) }) };
-    return readSingle({ ...shape, props: props as ArtProps }, this.#host(false, () => box));
+    return readSingle({ ...shape, props: props as ArtProps }, this.#host(false, () => ({ ...box, isOwn: true })));
   }
 
   // Before Word 97: a metafile, or the bytes of another picture file.

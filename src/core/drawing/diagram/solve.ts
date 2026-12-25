@@ -3,9 +3,9 @@
 import type { Shape, ShapeStyle } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
 import { asLaidOut, changed, type Box, type Constraint } from './boxes.ts';
-import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within } from './constraints.ts';
+import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within, yields } from './constraints.ts';
 import { lengthBetween } from './lines.ts';
-import { extentOf, isDown, isSpace, place, rowSize, shapeLevels } from './place.ts';
+import { extentOf, isDown, isSpace, movedAround, place, rowSize, shapeLevels } from './place.ts';
 import { geometryOf, join, roomOf } from './room.ts';
 import { heightOf, layOutText, longestWords, sizesOf, widthOf, type BoxText, type Sizes, type Word } from './text.ts';
 import { isTree, placeTree, treeSize } from './tree.ts';
@@ -24,12 +24,14 @@ const MANY = 400;                          // boxes: with more, letters are trie
 
 export function solve(root: Box, texts: Texts, width: number, height: number, environment: DrawingEnvironment, styleOf: (box: Box) => ShapeStyle): void {
   const all = [root, ...within(root)], { grows, shrinking, containers } = rulesOf(all, texts), groups = groupsOf(all, shrinking);
+  const fixed = [...texts.keys()].filter(({ said, rules }) => said.has('primFontSz') && rules.length);
   const sizer = new Sizer({ root, all, texts, grows, width, height, environment, styleOf });
 
   sizer.run();
   for (let round = 0; round < ROUNDS; round++) {
     let isChanged = false;
     for (const { box, targets } of all.length > MANY ? [] : containers) if (sizer.short.has(box) && shrinkIn(sizer, box, targets)) isChanged = true;
+    for (const box of fixed) if (!sizer.fits(box, sizer.sizesOf(box)) && box.rules.some((rule) => raise([box], rule))) isChanged = true;
     for (const group of groups) if (shrinkTogether(sizer, group, all.length <= MANY)) isChanged = true;
     if (!isChanged) return;
     sizer.run();
@@ -103,6 +105,14 @@ function shrinkIn(sizer: Sizer, box: Box, targets: readonly Box[]): boolean {
   return true;
 }
 
+// Where a rule says so, a length of the boxes becomes a larger part of another one than their constraint says. Whether it was
+// not that already.
+function raise(boxes: readonly Box[], { type = '', for: who = 'self', fact }: Box['rules'][number]): boolean {
+  if (who !== 'self' || (type !== 'w' && type !== 'h') || !(Number(fact) > 0) || boxes.every(({ raised }) => raised.has(type))) return false;
+  for (const { raised } of boxes) raised.set(type, Number(fact));
+  return true;
+}
+
 // Letters of one size become as small as the fullest of their boxes needs.
 function shrinkTogether(sizer: Sizer, group: readonly Box[], mayRun: boolean): boolean {
   let start = Math.min(...group.map((box) => sizer.sizesOf(box).primary));
@@ -120,15 +130,13 @@ function shrinkTogether(sizer: Sizer, group: readonly Box[], mayRun: boolean): b
   };
   if (start <= LEAST || holds(start)) return false;
   // The rules are asked in their order: each goes as far as it may, or until there is room.
-  for (const { type = '', for: who = 'self', val, fact } of group[0]!.rules) {
-    if (who !== 'self') continue;
-    const least = Math.max(LEAST, Number(val) || LEAST), most = Number(fact);
-    if (isFont(type) && least < start) {
+  for (const rule of group[0]!.rules) {
+    const { type = '', for: who = 'self', val } = rule, least = Math.max(LEAST, Number(val) || LEAST);
+    if (who === 'self' && isFont(type) && least < start) {
       if (least === LEAST || does(least)) break;
       limit(start = least);
       sizer.run();
-    } else if ((type === 'w' || type === 'h') && most > 0 && group.some(({ raised }) => !raised.has(type))) {
-      for (const { raised } of group) raised.set(type, most);
+    } else if (raise(group, rule)) {
       sizer.run();
       if (holds(start)) return true;
     }
@@ -371,7 +379,7 @@ function ownersIn(box: Box, way: Way, row = box): ReadonlySet<Box> {
   const found = new Set<Box>();
   for (const one of box.children) {
     const owner = one.owners.get(way);
-    const rows = owner ? [owner.algorithm === 'lin' ? owner : row] : ownersIn(one, way, one.algorithm === 'lin' ? one : row);
+    const rows = owner ? [yields(owner, row) ? owner : row] : ownersIn(one, way, one.algorithm === 'lin' ? one : row);
     for (const inner of rows) found.add(inner);
   }
   return found;
@@ -485,13 +493,14 @@ function toWhole(box: Box, x: number, y: number, whole: Box): void {
   for (const one of box.children) toWhole(one, box.x, box.y, whole);
 }
 
-// How far somebody moved it: by parts of its own size, and by parts of that of the box next to it. Both are those that
-// they had before somebody made them larger or smaller.
+// How far somebody moved it: by parts of its own size, or along a row by parts of that of the box next to it, which is the
+// one before for the last. All are those that they had before somebody made them larger or smaller.
 function movedBy(box: Box): { readonly x: number; readonly y: number } {
-  const { children = [] } = box.parent ?? {}, next = children[children.indexOf(box) + 1], own = asLaidOut(box), beside = next ? asLaidOut(next) : own;
-  const by = (name: string): number => changed(box, name) ?? 0;
+  const { parent } = box, own = asLaidOut(box), inRow = parent?.algorithm === 'lin' ? parent.children : [], at = inRow.indexOf(box);
+  const next = asLaidOut(inRow[at + 1] ?? inRow[at - 1] ?? box), isColumn = parent !== undefined && isDown(parent);
+  const by = (name: string): number => changed(box, name) ?? 0, [x, y] = movedAround(box);
   return {
-    x: by('custLinFactX') * own.width + by('custLinFactNeighborX') * (beside.width || own.width),
-    y: by('custLinFactY') * own.height + by('custLinFactNeighborY') * (beside.height || own.height),
+    x: x + by('custLinFactX') * own.width + by('custLinFactNeighborX') * ((!isColumn && next.width) || own.width),
+    y: y + by('custLinFactY') * own.height + by('custLinFactNeighborY') * ((isColumn && next.height) || own.height),
   };
 }

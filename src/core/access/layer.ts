@@ -11,7 +11,7 @@ import { entryOf } from '../entries.ts';
 import type { FontNames } from '../fonts/css.ts';
 import { CLASS, elementFor, isLines, LINE_END, linesIn, RULES, type ElementLook, type InLine, type Measure } from './elements.ts';
 import { pairs } from './pairs.ts';
-import { positionOf, trailTo, type AccessNode, type Trail } from './tree.ts';
+import { positionOf, samePosition, trailTo, type AccessNode, type Trail } from './tree.ts';
 import { ENGLISH, type AccessWords } from './words.ts';
 
 export interface AccessLayerOptions {
@@ -86,9 +86,13 @@ export class AccessLayer {
   // The element at a position in the document: of the innermost node there.
   elementAt(position: ReturnType<typeof positionOf>): HTMLElement | undefined {
     const trail = this.#root && trailTo(this.#root.node, position);
+    return trail && this.#mountedOf(trail)?.element;
+  }
+
+  #mountedOf(trail: Trail): Mounted | undefined {
     let mounted = this.#root;
-    for (const node of trail?.slice(1) ?? []) mounted = mounted?.children.find((child) => child.node === node);
-    return trail && mounted?.element;
+    for (const node of trail.slice(1)) mounted = mounted?.children.find((child) => child.node === node);
+    return mounted;
   }
 
   // The node that an element, or one in it, stands for, with those around it.
@@ -101,10 +105,11 @@ export class AccessLayer {
   }
 
   // Lets the field that has the focus speak for an element here: the active cell of a sheet, a drawing that is selected. Then a
-  // screen reader says that one when it changes. Nothing: the field speaks for itself, as it does with text.
-  follow(field: HTMLElement, wanted: ((node: AccessNode) => boolean) | undefined): void {
+  // screen reader says that one when it changes. With no position, or one that is not to be seen, the field speaks for itself, as it
+  // does with text.
+  follow(field: HTMLElement, position: ReturnType<typeof positionOf> | undefined): void {
     this.#following = field;
-    const found = wanted && this.#root && this.#find(this.#root, wanted);
+    const trail = position && this.#root && trailTo(this.#root.node, position), found = trail && samePosition(positionOf(trail), position) ? this.#mountedOf(trail) : undefined;
     if (!found) {
       for (const name of ['aria-activedescendant', 'aria-controls']) field.removeAttribute(name);
       return;
@@ -119,15 +124,6 @@ export class AccessLayer {
     if (this.#following) this.follow(this.#following, undefined);
     this.element.remove();
     this.#root = undefined;
-  }
-
-  #find(mounted: Mounted, wanted: (node: AccessNode) => boolean): Mounted | undefined {
-    if (wanted(mounted.node)) return mounted;
-    for (const child of mounted.children) {
-      const found = this.#find(child, wanted);
-      if (found) return found;
-    }
-    return undefined;
   }
 
   // Screen readers click without having pressed anything. What a pointer does comes to the application anyway.

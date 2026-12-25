@@ -4,8 +4,9 @@ import { applyAll, type Op } from '../../core/document/op.ts';
 import * as core from '../../core/text/edit/index.ts';
 import { mapSelection, piecesIn, select, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
-import { embeds, type Embed, type RichText } from '../../core/text/text.ts';
+import { embeds, isParagraph, type Embed, type RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
+import { isInLine } from './check.ts';
 import { markerKey, removeMarkers } from './marks.ts';
 import { headersKept } from './sections.ts';
 
@@ -58,4 +59,8 @@ function* markersOf(value: unknown): Generator<string> {
 
 // Core's commands that may take the place of a selection.
 export const insertEmbed = (document: WordDocument, selection: TextSelection, embed: Embed, props?: CharacterProps): TextEdit => whole(document, core.insertEmbed(document, selection, embed, props));
-export const insertFragment = (document: WordDocument, selection: TextSelection, fragment: RichText): TextEdit => whole(document, core.insertFragment(document, selection, fragment));
+// Between paragraphs there is nothing in a text that is a part of a line.
+export function insertFragment(document: WordDocument, selection: TextSelection, fragment: RichText): TextEdit {
+  const inserted = isInLine(document, selection.focus.path) ? { blocks: fragment.blocks.filter(isParagraph) } : fragment;
+  return whole(document, core.insertFragment(document, selection, inserted));
+}

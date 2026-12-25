@@ -12,10 +12,11 @@ import { pptx } from '../src/slides/pptx/index.ts';
 
 export const FORMATS = { pptx, ppt, odp };
 
-// What went wrong, by what was being done; nothing if all went well. `most` is how many milliseconds one thing may take.
+// What went wrong, by what was being done; nothing if all went well. `most` is how many milliseconds of the
+// processor one thing may take.
 export async function troubleWith(document: Presentation, fonts: DrawingEnvironment['fonts'], mostSlides = 6, most = 20_000, formats: readonly (keyof typeof FORMATS)[] = ['pptx']): Promise<string | undefined> {
   let doing = '', since = 0, slow: string | undefined;
-  const now = (name: string): void => { const time = performance.now(); if (since && time - since > most) slow ??= `${doing} took ${Math.round(time - since)} ms`; doing = name; since = time; };
+  const now = (name: string): void => { const time = process.cpuUsage().user / 1000; if (since && time - since > most) slow ??= `${doing} took ${Math.round(time - since)} ms`; doing = name; since = time; };
   const look = async (presentation: Presentation, which: string): Promise<void> => {
     now(`${which}: loading what paints`);
     const environment = { ...await loadPainters(presentation), fonts };
@@ -24,7 +25,7 @@ export async function troubleWith(document: Presentation, fonts: DrawingEnvironm
       paintSlide(presentation, slide, environment);
       if (slide.notes) { now(`${which}: painting notes`); paintNotes(presentation, slide, environment); }
       now(`${which}: playing`);
-      for (const [step] of stepsOf(slide).slice(0, 3).entries()) for (const seconds of [0, 0.3, 5]) { slideAt(presentation, slide, step, seconds, environment); paintSlideAt(presentation, slide, step, seconds, environment); }
+      for (const [step] of stepsOf(presentation, slide).slice(0, 3).entries()) for (const seconds of [0, 0.3, 5]) { slideAt(presentation, slide, step, seconds, environment); paintSlideAt(presentation, slide, step, seconds, environment); }
     }
     for (const id of Object.keys(presentation.layouts).slice(0, mostSlides)) { now(`${which}: painting a layout`); paintLayout(presentation, id, environment); }
     for (const id of Object.keys(presentation.masters).slice(0, mostSlides)) { now(`${which}: painting a master`); paintMaster(presentation, id, environment); }

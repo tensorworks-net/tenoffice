@@ -4,6 +4,7 @@ import { resolveColor, type Rgba } from '../../color.ts';
 import { equal } from '../../equal.ts';
 import { sceneBounds, transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
+import { drawingTag } from '../../paint/tags.ts';
 import { plainText } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
@@ -46,7 +47,7 @@ export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, 
   return [{
     type: 'group', items, source: drawing,
     ...((link?.url ?? link?.anchor) !== undefined && { link: { ...(link!.url && { url: link!.url }), ...(link!.anchor && { anchor: link!.anchor }), bounds } }),
-    ...(decorative || (drawing.type === 'shape' && BESIDE.has(drawing.placeholder?.type)) ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', ...(description && { alt: description }) } }),
+    ...(decorative || (drawing.type === 'shape' && BESIDE.has(drawing.placeholder?.type)) ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', id: drawingTag(drawing), ...(description && { alt: description }) } }),
   } satisfies GroupItem];
 }
 

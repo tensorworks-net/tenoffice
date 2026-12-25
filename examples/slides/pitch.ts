@@ -1,8 +1,8 @@
 // A pitch: ten slides in Office's own design, from a title to a closing one. `node examples/slides/pitch.ts` writes pitch.pptx
 // here.
 import { readFile, writeFile } from 'node:fs/promises';
-import { EFFECTS } from '../../src/slides/edit/effects/index.ts';
-import { animate, bullets, cell, chart, createPresentation, line, link, paragraph, picture, pictureFrom, run, shape, solidFill, table, textBox, write } from '../../src/slides/index.ts';
+import { EFFECTS } from '@tensorworks-net/tenoffice/slides/edit/effects';
+import { animate, bullets, cell, chart, createPresentation, line, link, paragraph, picture, pictureFrom, run, shape, solidFill, table, textBox, write } from '@tensorworks-net/tenoffice/slides';
 
 const photo = pictureFrom(await readFile(new URL('pictures/harbor.jpg', import.meta.url)));
 

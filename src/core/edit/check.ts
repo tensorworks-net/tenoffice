@@ -147,14 +147,14 @@ function isHeard(heard: unknown, letters: number, { client: own, after }: Change
   })(heard);
 }
 
-// Nobody forgets what they knew. Within a stretch that has been seen to; this is about what its maker knew before that
-// part of it which begins with a letter (0 is the change itself).
+// What someone says they know is always more than they have said before. Within a stretch that has been seen to; this is
+// about what its maker said before that part of it which begins with a letter (0 is the change itself).
 export function forgets({ client, after, heard = [] }: Change, from: number, history: History): string | undefined {
   const looked = new Set<number>(), old = (other: number, count: number): boolean =>
-    !looked.has(other) && (looked.add(other), count <= history.knownTo(client, other));
+    !looked.has(other) && (looked.add(other), count <= history.toldBy(client, other));
   const isOld = (!from && Object.entries(after).some(([other, count]) => old(Number(other), count))) ||
     heard.some(([letter, other, count]) => letter >= from - 1 && old(other, count));
-  return isOld ? 'Whoever made it knew more before' : undefined;
+  return isOld ? 'Whoever made it said before that they know as much' : undefined;
 }
 
 function isVersion(after: Version, own: number): boolean {

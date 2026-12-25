@@ -34,6 +34,7 @@ const main = (...children: TimeNode[]): Timing => ({
   root: { type: 'parallel', id: '1', duration: 'indefinite', restart: 'never', nodeType: 'tmRoot', children: [{ type: 'sequence', id: '2', concurrent: true, duration: 'indefinite', nodeType: 'mainSeq', children }] },
 });
 const single = (...children: TimeNode[]): Timing => main(click([0, effect('clickEffect', children)]));
+const stepsIn = (all: Presentation) => stepsOf(all, all.slides[0]!);
 const look = (timing: Timing, step: number, seconds: number, ...shapes: Drawing[]) => { const all = withTiming(timing, ...shapes); return slideAt(all, all.slides[0]!, step, seconds, environment).shapes['2']; };
 
 const flyIn = [
@@ -86,10 +87,10 @@ test('steps are clicks; what follows by itself belongs to the click before', () 
     click([0, effect('clickEffect', [appear(), fade])], [0.5, effect('afterEffect', [appear(), { ...fade, duration: 2 }], { start: [{ delay: 1 }] })]),
     click([0, effect('clickEffect', [{ type: 'rotate', by: 360, duration: 2, target }], { repeat: 'indefinite' })]),
   );
-  expect(stepsOf(withTiming(timing).slides[0]!)).toEqual([{ steps: [{ seconds: 0, shapes: [] }, { seconds: 3.5, shapes: ['2'] }, { seconds: 0, shapes: ['2'], endless: true }] }]);
+  expect(stepsIn(withTiming(timing))).toEqual([{ steps: [{ seconds: 0, shapes: [] }, { seconds: 3.5, shapes: ['2'] }, { seconds: 0, shapes: ['2'], endless: true }] }]);
   const itself = main({ ...click([0, effect('afterEffect', [appear(), fade])]), start: [{ delay: 'indefinite' }, { event: 'onBegin', delay: 0, node: '2' }] });
-  expect(stepsOf(withTiming(itself).slides[0]!)[0]!.steps).toEqual([{ seconds: 0.5, shapes: ['2'] }]);
-  expect(stepsOf(blank.slides[0]!)).toEqual([{ steps: [{ seconds: 0, shapes: [] }] }]);
+  expect(stepsIn(withTiming(itself))[0]!.steps).toEqual([{ seconds: 0.5, shapes: ['2'] }]);
+  expect(stepsIn(blank)).toEqual([{ steps: [{ seconds: 0, shapes: [] }] }]);
 });
 
 test('fly in: hidden, on its way from below, there', () => {
@@ -158,7 +159,7 @@ test('text letter by letter', () => {
   const timing = main(click([0, effect('clickEffect', [appear()], { iterate: { by: 'letter', delay: 0.1 } })]));
   const letters = (seconds: number) => look(timing, 1, seconds, word)!.letters!.map(({ from, look: { visible } }) => [from, visible]);
   expect(letters(0.15)).toEqual([[0, true], [1, true], [3, false]]);
-  expect(stepsOf(withTiming(timing, word).slides[0]!)[0]!.steps[1]!.seconds).toBeCloseTo(0.201);
+  expect(stepsIn(withTiming(timing, word))[0]!.steps[1]!.seconds).toBeCloseTo(0.201);
 });
 
 test('letters that wait are not there yet, or still there, and in the end the text is as it was', () => {
@@ -183,15 +184,15 @@ test('a shape that plays something when it is clicked', () => {
     children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 0 }], children: [effect('clickEffect', flyIn)] }],
   };
   const all = withTiming({ root: { type: 'parallel', nodeType: 'tmRoot', children: [sequence] } }, box, { ...box, id: '3' }), slide = all.slides[0]!;
-  expect(stepsOf(slide)).toMatchObject([{ steps: [{ seconds: 0 }] }, { trigger: '3', steps: [{ seconds: 0 }, { seconds: 0.5, shapes: ['2'] }] }]);
+  expect(stepsOf(all, slide)).toMatchObject([{ steps: [{ seconds: 0 }] }, { trigger: '3', steps: [{ seconds: 0 }, { seconds: 0.5, shapes: ['2'] }] }]);
   expect(slideAt(all, slide, 0, 9).shapes['2']).toMatchObject({ visible: false });
   expect(slideAt(all, slide, 0, 9, undefined, { 3: { step: 1, seconds: 1 } }).shapes['2']).toMatchObject({ visible: true, y: 0 });
 });
 
 test('films play by command', () => {
-  const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 10, fill: 'hold', target }]);
+  const play = (text: string): TimeNode => effect('clickEffect', [{ type: 'command', command: { type: 'call', text }, duration: 0.001, fill: 'hold', target }]);
   const all = withTiming(main(click([0, play('playFrom(2.0)')]), click([0, play('togglePause')]))), slide = all.slides[0]!;
-  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5, length: 10 } });
+  expect(slideAt(all, slide, 1, 3).media).toEqual({ 2: { playing: true, at: 5 } });
   expect(slideAt(all, slide, 2, 3).media['2']).toMatchObject({ playing: false });
 });
 

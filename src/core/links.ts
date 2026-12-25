@@ -6,9 +6,11 @@
 // on a page it is of no use, and from a PDF it can start programs and tell a server on the other end who is there.
 const SCHEMES = new Set(['http', 'https', 'mailto', 'tel', 'sms', 'callto', 'sip', 'sips', 'xmpp', 'ftp', 'ftps', 'news', 'webcal', 'geo']);
 
-// The address if it may be followed, or undefined. One without a scheme leads to somewhere beside the page.
+// The address if it may be followed, or undefined. One without a scheme leads to somewhere beside the page; but `\\server` is a computer
+// to Windows, which tells it who is there.
 export function safeLink(url: string): string | undefined {
-  const scheme = /^([^/?#]*?):/.exec(url.replace(/[\0-\x20\x7f-\xa0\u2028\u2029\ufeff]/g, ''))?.[1]; // browsers do not see these
+  const seen = url.replace(/[\0-\x20\x7f-\xa0\u2028\u2029\ufeff]/g, ''), scheme = /^([^/?#]*?):/.exec(seen)?.[1]; // browsers do not see these
+  if (/^(?:\\[\\/]|\/\\)/.test(seen)) return undefined;
   return scheme === undefined || SCHEMES.has(scheme.toLowerCase()) ? url : undefined;
 }
 

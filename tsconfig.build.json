@@ -1,4 +1,6 @@
 {
+  // What the package holds: the entry points and whatever they lead to, so neither tests nor what only they need. No source
+  // maps, for what comes out is the source but for its types.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "types": [],
@@ -6,9 +8,9 @@
     "outDir": "dist",
     "noEmit": false,
     "declaration": true,
-    "sourceMap": true,
-    "tsBuildInfoFile": "node_modules/.cache/build.tsbuildinfo"
+    // What it remembers would keep it from writing again what has been removed since.
+    "incremental": false,
+    "tsBuildInfoFile": null
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src/index.ts", "src/**/index.ts"]
 }

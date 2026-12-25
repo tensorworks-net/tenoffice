@@ -40,8 +40,9 @@ export function readFill(props: ArtProps, context: LookContext): Fill {
 type Color = ReturnType<typeof colorOf>;
 
 export function patternFill(media: string, foreground: Color, background: Color, { pictures }: LookContext): Fill {
-  const preset = presetOfPattern(patternBits(entryOf(pictures.media, media)) ?? '');
-  return preset ? { type: 'pattern', preset, foreground, background } : { type: 'image', media, tile: {} };
+  const bits = patternBits(entryOf(pictures.media, media)), preset = bits && presetOfPattern(bits);
+  if (preset) return { type: 'pattern', preset, foreground, background };
+  return { type: 'image', media, tile: {}, ...(bits && { changes: [{ type: 'duotone', colors: [background, foreground] }] }) }; // one of somebody's own
 }
 
 function readTile(props: ArtProps, media: string, { pictures }: LookContext): NonNullable<ImageFill['tile']> {

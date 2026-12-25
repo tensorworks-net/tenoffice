@@ -2,7 +2,8 @@
 // have the same local names in slides, sheets and charts, under other prefixes; Word leaves out the one around them.
 import { entryOf } from '../../entries.ts';
 import type { Drawing, MediaPlayback, Placeholder } from '../model.ts';
-import { attribute, child, elements, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { readKept } from '../../package/kept.ts';
+import { attribute, child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { keepXml, readTarget, relateMedia, relateUrl, restoreXml, type ReadContext, type WriteContext } from './context.ts';
 import { extension, writeExtension } from './extra.ts';
 import { readLink, writeLink } from './link.ts';
@@ -136,7 +137,7 @@ function writePlayback({ kind, media, url, start, end, fadeIn, fadeOut, bookmark
       trim && xml('p14:trim', { st: milliseconds(start), end: milliseconds(end) }),
       fade && xml('p14:fade', { in: milliseconds(fadeIn), out: milliseconds(fadeOut) }),
       bookmarks && xml('p14:bmkLst', null, bookmarks.map(({ name, at }) => xml('p14:bmk', { name, time: milliseconds(at) }))),
-      extra && parseXml(restoreXml(extra, context)))))] : []),
+      extra && readKept(restoreXml(extra, context)))))] : []),
   ];
 }
 

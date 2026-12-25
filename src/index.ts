@@ -9,6 +9,9 @@ import type { Workbook, WorkbookFormat } from './sheets/index.ts';
 import type { Presentation, PresentationFormat } from './slides/index.ts';
 import type { WordDocument, WordFormat } from './word/index.ts';
 
+// For files from strangers: see docs/architecture.md
+export { LIMITS, setLimits, type Limits } from './core/limits.ts';
+export { safeLink } from './core/links.ts';
 export { DocumentError, sniff };
 export type { OpenOptions, Presentation, PresentationFormat, WordDocument, WordFormat, Workbook, WorkbookFormat, WriteOptions };
 

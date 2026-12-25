@@ -91,7 +91,7 @@ const pictureOf = ({ id, frame }: Drawing, image: ImageFill): Drawing => ({ type
 type FormatNumber = (value: number, code: string, date1904?: boolean) => string;
 const formatters = new Map<string | undefined, FormatNumber>();
 
-function formatterFor(locale: string | undefined): FormatNumber {
+export function formatterFor(locale: string | undefined): FormatNumber {
   let format = formatters.get(locale);
   if (!format) formatters.set(locale, format = (value, code, date1904) => formatValue(value, code, { ...(locale && { locale }), ...(date1904 && { date1904 }) }).text);
   return format;

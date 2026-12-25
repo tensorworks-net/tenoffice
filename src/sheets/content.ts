@@ -83,6 +83,9 @@ export function dateNumber(date: string | Date, date1904 = false): number {
   if ((!days && !times) || (day && !days) || (clock !== undefined && !times))
     throw new RangeError(`'${date}' is no date like '2027-02-26' or '2027-02-26T09:30'`);
   const [, year, month, number] = days ?? [], [, hours, minutes, seconds = 0] = times ?? [];
+  const isDay = !days || new Date(Date.UTC(Number(year), Number(month) - 1, Number(number))).getUTCDate() === Number(number);
+  if (!isDay || Number(month ?? 1) > 12 || Number(minutes ?? 0) > 59 || Number(seconds) >= 60 || (days && Number(hours ?? 0) > 23))
+    throw new RangeError(`There is no '${date}'`);
   return (days ? toSerial(Number(year), Number(month), Number(number), date1904) : 0)
     + (times ? (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86_400 : 0);
 }
@@ -119,6 +122,7 @@ export class SheetComposer {
     let at = 0;
     for (const column of columns) {
       const { count = 1, ...info }: NewColumn = typeof column === 'number' ? { width: column } : (column ?? {});
+      checkRoom(0, at + count - 1);
       const format = info.format && this.#over(undefined, info.format);
       if (column !== null)
         this.grid.columns(at, count, { ...(info.width !== undefined && { custom: true }), ...info, ...(format && { format }) });
@@ -129,7 +133,7 @@ export class SheetComposer {
   // Gives the row after them.
   rows(rows: Iterable<RowContent>, row = 0, column = 0): number {
     for (const content of rows) {
-      if (row >= MAX_ROWS) throw new RangeError(`A sheet has no more than ${MAX_ROWS} rows`);
+      checkRoom(row, column);
       if (isList(content)) this.#cells(content, row++, column);
       else if ('table' in content) row = this.table(content, row, column);
       else {
@@ -150,9 +154,7 @@ export class SheetComposer {
     { table: name, columns: given, rows, style = 'TableStyleMedium2', filter = true }: NewTable,
     top: number, left: number,
   ): number {
-    const problem = nameProblem({ names: [], sheets: [{ tables: this.tables }] }, name);
-    if (problem)
-      throw new RangeError(problem === 'taken' ? `There are two tables '${name}'` : `A table cannot be called '${name}'`);
+    if (nameProblem({ names: [], sheets: [] }, name)) throw new RangeError(`A table cannot be called '${name}'`);
     const list = given.map((column): NewTableColumn => (typeof column === 'string' ? { name: column } : column));
     const names = new Set(list.map((column) => column.name.toLowerCase()));
     if (!list.length || names.size < list.length || names.has(''))
@@ -184,6 +186,7 @@ export class SheetComposer {
       row++;
     }
     if (row === top + 1) row++; // there is always one
+    checkRoom(row - 1, left);
     const columns = list.map(({ name: column, total }, i): SheetTable['columns'][number] => ({
       name: column,
       ...(formulas[i] !== undefined && { formula: formulas[i] }),
@@ -215,7 +218,7 @@ export class SheetComposer {
   // Gives how many columns it takes.
   cell(content: CellContent, row: number, column: number, format?: CellFormat): number {
     if (content === undefined || content === null) return 1;
-    if (column >= MAX_COLUMNS) throw new RangeError(`A sheet has no more than ${MAX_COLUMNS} columns`);
+    checkRoom(row, column);
     const outer = this.#over(this.#columns[column], format);
     if (!isNewCell(content)) {
       const { value, number } = this.#value(content);
@@ -258,6 +261,7 @@ export class SheetComposer {
     if (note !== undefined)
       this.comments.push({ id: `${this.comments.length + 1}`, cell: at, text: typeof note === 'string' ? richText(note) : note });
     if (span > 1 || rowSpan > 1) {
+      checkRoom(row + rowSpan - 1, column + span - 1);
       this.merges.push(rangeName({ top: row, left: column, bottom: row + rowSpan - 1, right: column + span - 1 }));
       // Their borders are those of the cells at the edges.
       if (look)
@@ -292,6 +296,11 @@ export class SheetComposer {
     }
     return result;
   }
+}
+
+function checkRoom(row: number, column: number): void {
+  if (row >= MAX_ROWS) throw new RangeError(`A sheet has no more than ${MAX_ROWS} rows`);
+  if (column >= MAX_COLUMNS) throw new RangeError(`A sheet has no more than ${MAX_COLUMNS} columns`);
 }
 
 const HYPERLINK = internFormat({ style: 'Hyperlink' });

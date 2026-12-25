@@ -347,6 +347,17 @@ describe('labels', () => {
     };
     expect([lines({ position: 'center' }), lines({ position: 'center', points: { 0: { layout: { x: 0.3, y: 0.2 } } } })]).toEqual([0, 1]);
   });
+  test('that were moved take no room from a pie whose others are inside, and were outside before', () => {
+    const pie = (labels: DataLabels): ChartLayout => painted(chart({ type: 'pie' }, [series(0, 'Ann', NAMES, data(1, 1, 1), { labels: { showValue: true, ...labels } })], { axes: [] }));
+    const sizeOf = (labels: DataLabels): number => boundsOf(pie(labels), { element: 'series', series: 0, point: 0 }).width, moved = { position: 'bestFit' as const, layout: { x: 0, y: 0 } };
+    const inside = sizeOf({ position: 'center' });
+    expect(sizeOf({ position: 'center', points: { 0: moved } })).toBeCloseTo(inside);
+    expect(sizeOf({ position: 'center', points: { 0: { position: 'bestFit' } } })).toBeLessThan(inside);
+    expect(sizeOf({ position: 'outsideEnd', points: { 0: moved, 1: moved, 2: moved } })).toBeLessThan(inside);
+
+    const placeOf = (labels: DataLabels): number => boundsOf(pie(labels), { element: 'label', series: 0, point: 0 }).x;
+    expect(placeOf({ position: 'center', points: { 0: moved } })).toBeGreaterThan(placeOf({ position: 'bestFit' }) + 20);
+  });
   test('say what is asked for', () => {
     expect(textsIn(labelled({ showValue: true, showCategory: true, separator: ' / ' }))).toContain('South / 20');
     expect(textsIn(labelled({ showPercent: true, showCategory: true, separator: ': ' }, { type: 'pie', axes: [] }))).toContain('East: 50%');

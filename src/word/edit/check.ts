@@ -6,8 +6,9 @@
 //   - a comment whose text has been deleted is still among `comments`, for undo brings the text back
 //
 // The rest is checked here. That a paragraph's list is not null is so that a change of it can be undone: null in a change
-// takes a property away, so what readers have as null has to be NO_LIST. A repair takes away rather than adds, and sets things to what they would be for everybody: when
-// two people repair the same document at the same time, it comes to the same as if one had.
+// takes a property away, so what readers have as null has to be NO_LIST. A repair takes away rather than adds, and sets
+// things to what they would be for everybody: when two people repair the same document at the same time, it comes to the
+// same as if one had.
 import { applyAll, get, type Op, type Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import { isMarker, Splices, textProblems, textsIn, type Splice } from '../../core/text/edit/index.ts';
@@ -48,19 +49,22 @@ const unset = (path: Path): Op => ({ path, set: undefined });
 
 // What has texts that are a part of the line it is in, and need not end with a paragraph: the code of a field, a phonetic guide.
 const IN_LINE: ReadonlySet<string> = new Set(['fieldStart', 'ruby']);
+export const isInLine = (document: WordDocument, path: Path): boolean => IN_LINE.has((get(document, path.slice(0, -1)) as Partial<Embed> | undefined)?.type ?? '');
 
 function* problemsIn(document: WordDocument): Generator<Problem> {
   const texts = [...textsIn(document)], halves = new Set<string>();
   for (const { text } of texts) for (const { embed } of embeds(text)) if (isMarker(embed)) halves.add(halfOf(embed));
 
   for (const { path, text } of texts) {
+    const isPart = isInLine(document, path);
     for (const { message, offset, fix } of textProblems(text)) {
-      if (offset === textLength(text) && IN_LINE.has((get(document, path.slice(0, -1)) as Embed).type)) continue;
+      if (offset === textLength(text) && isPart) continue;
       const embed = message.endsWith('other half') ? embedAt(text, offset) : undefined;
       if (embed && isWhole(embed, halves)) continue;
       yield { message, path, fix: { splices: fix } };
     }
     for (const [index, block] of text.blocks.entries()) {
+      if (isPart && !isParagraph(block) && !isMarker(block)) yield { message: `A ${block.type} within a line`, path, fix: { splices: [{ at: blockStarts(text)[index]!, delete: 1 }] } };
       if (isParagraph(block) && block.props.list === null && !block.open) yield { message: 'A list of null', path, fix: { splices: [{ at: blockStarts(text)[index + 1]! - 1, retain: 1, paragraph: { list: NO_LIST } }] } };
     }
     for (const { offset, embed } of embeds(text)) {

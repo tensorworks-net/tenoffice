@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { richText } from '../core/text/text.ts';
 import { createWorkbook, sheetName, type NewSheet } from './create.ts';
 
 const sheetOf = (sheet: Omit<NewSheet, 'name'>) => createWorkbook({ sheets: [{ name: 'My data', ...sheet }] }).sheets[0]!;
@@ -112,4 +113,22 @@ test('sheets and tables of other workbooks get ids of their own', () => {
     sheets: [{ name: 'New', rows: [{ table: 'N', columns: ['x'], rows: [[1]] }] }, one(), { ...one(), name: 'B' }],
   });
   expect(sheets.map(({ id, tables }) => [id, tables![0]!.id])).toEqual([['2', '2'], ['1', '1'], ['3', '3']]);
+});
+
+test('what Excel would have to repair is refused', () => {
+  const table = (name: string) => ({ table: name, columns: ['a', 'b'], rows: [[1, 2]] });
+  const twice = [{ name: 'A', rows: [table('T')] }, { name: 'B', rows: [table('t')] }];
+  expect(() => createWorkbook({ sheets: twice })).toThrow("There are two tables 't'");
+  const refused = (cells: NewSheet['cells']) => expect(() => createWorkbook({ sheets: [{ name: 'A', cells: cells! }] }));
+  refused({ A1: table('T'), B1: table('U') }).toThrow("On sheet 'A' A1:B2 and B1:C2 lie over each other");
+  refused({ A1: { value: 1, span: 3, rowSpan: 2 }, B2: { value: 2, span: 2 } }).toThrow('A1:C2 and B2:C2');
+  refused({ A1: table('T'), A2: { value: 1, span: 2 } }).toThrow('lie over each other');
+  refused({ XFD1: { value: 1, span: 2 } }).toThrow('no more than 16384 columns');
+  refused({ A1048576: table('T') }).toThrow('no more than 1048576 rows');
+});
+
+test('notes that are given keep their ids, new ones get others', () => {
+  const comments = [{ id: '1', cell: 'B1', text: richText('old') }];
+  const { sheets } = createWorkbook({ sheets: [{ name: 'A', rows: [[{ value: 1, note: 'new' }]], comments }] });
+  expect(sheets[0]!.comments!.map(({ id, cell }) => [id, cell])).toEqual([['1', 'B1'], ['2', 'A1']]);
 });

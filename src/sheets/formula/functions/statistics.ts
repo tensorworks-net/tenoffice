@@ -263,7 +263,7 @@ export const functions: Functions = {
   PERMUT: fn([integer, integer], (n, k) => {
     if (n < 0 || k < 0 || k > n) return NUM;
     let result = 1;
-    for (let i = 0; i < k; i++) result *= n - i;
+    for (let i = 0; i < k && Number.isFinite(result); i++) result *= n - i;
     return result;
   }),
   PERMUTATIONA: fn([integer, integer], (n, k) => (n < 0 || k < 0 ? NUM : n ** k)),

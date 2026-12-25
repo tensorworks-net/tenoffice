@@ -37,19 +37,23 @@ calculating from scratch.
 - [~] Dates in text are read in the American order, whatever language the workbook has
 - [-] "Transition formula evaluation" of Lotus 1-2-3 (text counts as 0, a blank is equal to a space). Files that ask for it get Excel's usual results
 
-## Compiling (`compile.ts`, `operators.ts`, `call.ts`, `signature.ts`, `key.ts`)
+## Compiling (`compile.ts`, `programs.ts`, `operators.ts`, `call.ts`, `signature.ts`, `key.ts`)
 
 - [x] Functions declare what they take. That decides about conversion, single values and arrays, counts of arguments and what is calculated only if it is needed
 - [x] Implicit intersection in formulas of before arrays spilled, array formulas, formulas that spill
-- [x] Formulas filled down share one program
+- [x] Formulas filled down share one program, and so do cells that all have the same text
+- [x] In formulas that are neither for arrays nor spill, one value counts of what FREQUENCY, TRANSPOSE, MMULT, LINEST and their like give (`SUM(IF(FREQUENCY(…),1))`), and VLOOKUP looks up
+  once (`SUM(VLOOKUP(…,{2,3}))`), as in Excel's files
+- [x] Whole columns and rows compute with what is in use. An array may have 8 million computed values and 33 million read ones, more is `#NUM!`
 - [x] Names: of the workbook and of a sheet, relative ones, names for constants and for lambdas
 - [x] Recursion with LAMBDA; too deep gives `#NUM!`
-- [x] Other workbooks: the values that the file has of them
+- [x] Other workbooks: the values that the file has of them. In a sheet that was not found the last time (`refreshError`) the others are `#REF!`
+- [~] SUMIF, COUNTIF and OFFSET over a closed workbook are `#VALUE!` in Excel. Here they calculate with the values that the file has
 - [x] What cannot be calculated here (functions in VBA and add-ins, databases, other workbooks that the file has no values of, formulas that cannot be read) keeps the result in the file,
   also if everything is calculated, until something it uses changes
 - [-] Functions written in VBA, add-ins, macro sheets: `#NAME?` when they do have to be calculated
 
-## Calculating (`calculation.ts`, `formulas.ts`, `graph.ts`, `schedule.ts`)
+## Calculating (`calculation.ts`, `formulas.ts`, `graph.ts`, `schedule.ts`, `circles.ts`)
 
 - [x] What the file has is shown until something changes that a formula depends on, also when functions are loaded. `fullOnLoad` calculates everything
 - [x] An edit calculates what it reaches, in order. A range is one node of the graph, however many cells it has
@@ -59,7 +63,7 @@ calculating from scratch.
 - [~] If two formulas want the same cells, the one calculated first has them. Excel's order can be another
 - [x] Circles: 0, and known in `circular`; or calculated again and again if the workbook says so (`maxIterations`, `maxChange`)
 - [~] Circles that do not settle depend on the order in a round, which is by rows here. Excel's may give another number
-- [x] What-if tables with one and two inputs, MULTIPLE.OPERATIONS
+- [x] What-if tables with one and two inputs, MULTIPLE.OPERATIONS. A table whose input cell was deleted is `#REF!`
 - [x] Volatile functions with every edit; those that count hidden rows when rows are hidden or shown
 - [x] Precision as displayed, also with formats from named styles
 - [x] Work in slices of some 10 milliseconds, values from before meanwhile. No DOM, and results by value: it runs in a worker as it is
@@ -72,6 +76,7 @@ calculating from scratch.
 
 578 of them, besides LET and LAMBDA: all that Excel has, and 53 of LibreOffice's. They are loaded by category when a workbook uses them.
 
+- [x] Any function with any arguments gives a value that a cell can hold, and soon (`functions.fuzz.test.ts`)
 - [x] Logic, information, math, trigonometry, text, dates and times, databases, lookup, engineering
 - [x] Conditions of databases that are formulas, also with headings used like names (`=Age>14`)
 - [x] Arrays: FILTER, SORT, SORTBY, UNIQUE, TAKE, DROP, HSTACK, VSTACK, WRAPROWS, TOCOL, EXPAND, TRIMRANGE, SEQUENCE, RANDARRAY, GROUPBY, PIVOTBY

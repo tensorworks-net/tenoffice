@@ -8,14 +8,15 @@ import { read, write, type WordFormat } from '../src/word/index.ts';
 import { layoutDocument, loadPainters, paintPage } from '../src/word/layout/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 
-const MOST = 5000; // milliseconds for one thing
+const MOST = 5000; // milliseconds for one thing, of the processor's time: others may be at work as well
+const working = (): number => process.cpuUsage().user / 1000;
 const FORMATS: readonly WordFormat[] = ['docx', 'odt', 'rtf', 'doc', 'html', 'md', 'txt'];
 
 // What went wrong, by what was being done; nothing if all went well.
 export async function troubleWith(document: WordDocument, fonts: Fonts, formats: readonly WordFormat[] = FORMATS): Promise<string | undefined> {
-  let doing = '', since = performance.now(), slow: string | undefined;
+  let doing = '', since = working(), slow: string | undefined;
   const now = (name: string): void => {
-    const time = performance.now();
+    const time = working();
     if (time - since > MOST) slow ??= `${doing} took ${Math.round(time - since)} ms`;
     doing = name;
     since = time;

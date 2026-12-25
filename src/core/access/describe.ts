@@ -54,7 +54,7 @@ export const outlineOf = ({ content }: DiagramFrame): AccessNode[] =>
     ? [{ node: { role: 'group', path: ['content', 'points', i, 'text'], children: plainParagraphs(text) }, place: { list: '', level } }] : [])));
 
 // A drawing that is there to be read, as a picture or with what it says in it. One that leads somewhere is a link as a whole.
-export function thingNode(drawing: Drawing, place: Pick<AccessNode, 'box' | 'turn' | 'start' | 'path'>, words: AccessWords, format?: FormatNumber): AccessNode | undefined {
+export function thingNode(drawing: Drawing, place: Pick<AccessNode, 'box' | 'turn' | 'start' | 'path' | 'tag'>, words: AccessWords, format?: FormatNumber): AccessNode | undefined {
   if (drawing.hidden || drawing.decorative) return undefined;
   const points = drawing.type === 'diagram' ? outlineOf(drawing) : [];
   return linked(drawing, { role: points.length ? 'group' : 'picture', ...describeDrawing(drawing, words, format), ...place, ...(points.length && { children: points }) });

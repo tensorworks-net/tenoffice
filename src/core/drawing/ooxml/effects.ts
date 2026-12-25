@@ -3,7 +3,8 @@
 import { BLACK, toHex } from '../../color.ts';
 import { entryOf } from '../../entries.ts';
 import type { Effects, Reflection, Shadow } from '../model.ts';
-import { attribute, child, parseXml, xml, type XmlElement } from '../../package/xml.ts';
+import { readKept } from '../../package/kept.ts';
+import { attribute, child, xml, type XmlElement } from '../../package/xml.ts';
 import type { Blend } from '../../paint/scene.ts';
 import { readColor, writeColor } from './color.ts';
 import { keepXml, restoreXml, type ReadContext, type WriteContext } from './context.ts';
@@ -65,7 +66,8 @@ const readReflection = (element: XmlElement): Reflection => defined<Reflection>(
 });
 
 export function writeEffects(effects: Effects, context: WriteContext): XmlElement {
-  if (effects.extra?.startsWith('<a:effectDag')) return parseXml(restoreXml(effects.extra, context));
+  const graph = effects.extra?.startsWith('<a:effectDag') && readKept(restoreXml(effects.extra, context))?.[0];
+  if (graph) return graph;
   const { blur, glow, innerShadow, outerShadow, overlay, reflection, softEdge } = effects;
   return withExtra(xml('a:effectLst', null,
     blur && xml('a:blur', { rad: toLength(blur.radius), grow: blur.grow }),

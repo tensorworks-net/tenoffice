@@ -65,7 +65,8 @@ const LARGE = 64;                          // cells from which on that is worth 
 
 // ---- the kinds of arguments ----
 
-const single = (result: Result): Value => (result instanceof Matrix ? result.at(0, 0) : (result as Value | undefined) ?? null);
+const single = (result: Result): Value =>
+  (result instanceof Matrix ? result.at(0, 0) : result instanceof Lambda || result instanceof Reference ? VALUE : result ?? null);
 
 export const number: Param<number> = { takes: 'value', convert: (result, at) => toNumber(single(result), at.book.date1904) };
 export const integer: Param<number> = {
@@ -262,7 +263,8 @@ export const variadic = <const P extends AnyParams, T>(params: P, rest: Param<T>
 export const variadicAt = <const P extends AnyParams, T>(params: P, rest: Param<T> | readonly Param<T>[], run: (at: At, ...args: [...Values<P>, ...T[]]) => Result, options?: Options): Definition =>
   ({ params, rest: [rest].flat() as Param<T>[], run: run as unknown as Definition['run'], wantsAt: true, ...options });
 
-export const fewestArguments = ({ params, rest = [] }: Definition): number => [...params, ...rest].filter((param) => !param.optional).length;
+// Up to the last that has to be there: the first of REDUCE can only be left empty.
+export const fewestArguments = ({ params, rest = [] }: Definition): number => [...params, ...rest].findLastIndex((param) => !param.optional) + 1;
 export const mostArguments = (definition: Definition): number => (definition.rest ? 255 : definition.params.length);
 
 // Numbers that are none, or too large, are an error.

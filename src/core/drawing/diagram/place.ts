@@ -1,7 +1,7 @@
 // Where the boxes in a box go: one function for each algorithm of ECMA-376 part 1, 21.4.7.1. Each finds how far its
 // boxes have to be made smaller to have room, does that, and places them in the coordinates of the box around them.
 import { entryOf } from '../../entries.ts';
-import { asLaidOut, type Box } from './boxes.ts';
+import { asLaidOut, changed, type Box } from './boxes.ts';
 import { lengthOf, scaleValues, valueOf, within } from './constraints.ts';
 
 // How far the boxes went over what there is, if they did: 0.5 for twice too large.
@@ -99,11 +99,11 @@ function along(box: Box, start: string, end: string, middle: string, length: str
 
 export const isDown = ({ parameters: { linDir } }: Box): boolean => linDir === 'fromT' || linDir === 'fromB';
 
-// What the boxes of a row take, along it and across.
+// What the boxes of a row take, along it and across. One that somebody made larger may stand out across it.
 export function rowSize(box: Box): { readonly width: number; readonly height: number } {
   let long = 0, wide = 0;
   for (const one of box.children) {
-    const [along, across] = isDown(box) ? [one.height, one.width] : [one.width, one.height];
+    const { width, height } = asLaidOut(one), [along, across] = isDown(box) ? [one.height, Math.min(one.width, width)] : [one.width, Math.min(one.height, height)];
     long += along;
     if (!isSpace(one)) wide = Math.max(wide, across);
   }
@@ -167,28 +167,53 @@ function snake(box: Box): Overflow {
 
 // ---- around a middle ----
 
-function cycle(box: Box): Overflow {
-  const { children, width, height, parameters: { ctrShpMap, rotPath } } = box;
-  const start = number(box.parameters['stAng'], 0), span = number(box.parameters['spanAng'], 360);
-  const nodes = children.filter(isNode), middle = ctrShpMap === 'fNode' ? nodes.shift() : undefined;
-  if (!nodes.length) { if (middle) align(box, [middle]); return 1; }
-  const whole = Math.abs(span) >= 360, step = span / Math.max(1, whole ? nodes.length : nodes.length - 1), turn = (Math.abs(step) * Math.PI) / 180;
+// The boxes on a circle, clockwise from the angle at which the first is, and the one in the middle.
+function ringOf({ children, parameters: { ctrShpMap, stAng, spanAng } }: Box) {
+  // Spaces have a place on it too, if somebody said how large they are.
+  const nodes = children.filter((one) => isNode(one) || (isSpace(one) && one.width > 0 && one.height > 0)), middle = ctrShpMap === 'fNode' ? nodes.shift() : undefined;
+  const start = number(stAng, 0), span = number(spanAng, 360), whole = Math.abs(span) >= 360;
+  return { nodes, middle, start, whole, step: span / Math.max(1, whole ? nodes.length : nodes.length - 1), way: Math.sign(span) || 1 };
+}
 
-  // Neighbors keep their distance, and so do they from the one in the middle.
-  const sizeOf = (one: Box): number => (one.shape?.attributes['type'] === 'ellipse' ? Math.max(one.width, one.height) : Math.hypot(one.width, one.height));
-  const size = Math.max(...nodes.map(sizeOf)), apart = box.values.get('sibSp') ?? 0;
-  const between = nodes.length > 1 ? (size + apart) / (2 * Math.sin(Math.min(Math.PI, turn) / 2)) : 0;
-  const outside = middle ? (Math.max(middle.width, middle.height) + size) / 2 + (box.values.get('sp') ?? 0) : 0;
+const pointAt = (degrees: number, radius: number): readonly [x: number, y: number] =>
+  [radius * Math.sin((degrees * Math.PI) / 180), -radius * Math.cos((degrees * Math.PI) / 180)];
+
+// How far somebody moved a box on a circle: by a share of the way from the middle, and of half the way to the next one.
+export function movedAround(box: Box): readonly [x: number, y: number] {
+  const further = changed(box, 'custRadScaleRad') ?? 1, onward = changed(box, 'custRadScaleInc') ?? 0;
+  if (box.parent?.algorithm !== 'cycle' || (further === 1 && !onward)) return [0, 0];
+  const { nodes, start, step } = ringOf(box.parent), angle = start + nodes.indexOf(box) * step, radius = Math.abs(get(box.parent, 'diam')) / 2;
+  const [fromX, fromY] = pointAt(angle, radius), [toX, toY] = pointAt(angle + (onward * step) / 2, radius * further);
+  return [toX - fromX, toY - fromY];
+}
+
+function cycle(box: Box): Overflow {
+  const { children, width, height, parameters: { rotPath } } = box, { nodes, middle, start, whole, step, way } = ringOf(box);
+  if (!nodes.length) { if (middle) align(box, [middle]); return 1; }
+  const turn = (Math.abs(step) * Math.PI) / 180;
+
+  // Neighbors keep their distance from outline to outline, on the line between their middles. So do they from the one in the middle.
+  const angleOf = (i: number): number => ((start + i * step) * Math.PI) / 180, pairs = whole && nodes.length > 1 ? nodes.length : nodes.length - 1;
+  const between = Math.max(0, ...nodes.slice(0, pairs).map((one, i) => {
+    const along = (angleOf(i) + angleOf(i + 1)) / 2, taken = reach(one, along) + reach(nodes[(i + 1) % nodes.length]!, along);
+    return (taken + (box.values.get('sibSp') ?? 0)) / (2 * Math.sin(Math.min(Math.PI, turn) / 2));
+  }));
+  const outside = !middle ? 0 : Math.max(...nodes.map((one, i) => reach(middle, angleOf(i) - Math.PI / 2) + reach(one, angleOf(i) - Math.PI / 2))) + (box.values.get('sp') ?? 0);
   let radius = Math.max(between, outside, box.values.has('diam') ? Math.abs(get(box, 'diam')) / 2 : 0);
   const put = (): void => nodes.forEach((one, i) => {
-    const angle = ((start + i * step) * Math.PI) / 180;
-    one.x = radius * Math.sin(angle) - one.width / 2;
-    one.y = -radius * Math.cos(angle) - one.height / 2;
+    const [x, y] = pointAt(start + i * step, radius);
+    one.x = x - one.width / 2;
+    one.y = y - one.height / 2;
     if (rotPath === 'alongPath') one.values.set('turn', start + i * step);
   });
   put();
   if (middle) { middle.x = -middle.width / 2; middle.y = -middle.height / 2; }
-  const all = middle ? [middle, ...nodes] : nodes, { left, top, right, bottom } = bounds(all), fits = Math.min(1, width / (right - left), height / (bottom - top));
+  // What somebody made larger by hand may stand out.
+  const all = middle ? [middle, ...nodes] : nodes, edges = (): Edges[] => all.map((one) => {
+    const { width: wide, height: high } = asLaidOut(one);
+    return { x: one.x + (one.width - wide) / 2, y: one.y + (one.height - high) / 2, width: wide, height: high };
+  });
+  const { left, top, right, bottom } = bounds(edges()), fits = Math.min(1, width / (right - left), height / (bottom - top));
   if (fits < 1) {
     for (const one of children) shrink(one, fits);
     for (const type of ['sp', 'sibSp']) if (box.values.has(type)) box.values.set(type, get(box, type) * fits);
@@ -196,9 +221,16 @@ function cycle(box: Box): Overflow {
     put();
     if (middle) { middle.x = -middle.width / 2; middle.y = -middle.height / 2; }
   }
-  align(box, all);
-  box.values.set('diam', 2 * radius * (Math.sign(span) || 1));
+  align(box, all, edges());
+  box.values.set('diam', 2 * radius * way);
   return fits;
+}
+
+// How far a box reaches from its middle in a direction, before somebody made it larger or smaller.
+function reach(box: Box, angle: number): number {
+  const { width, height } = asLaidOut(box), [across, along] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  if (box.shape?.attributes['type'] === 'ellipse') return 0.5 / (Math.hypot(across / width, along / height) || Infinity);
+  return Math.min(width / 2 / (across || 1e-9), height / 2 / (along || 1e-9));
 }
 
 // ---- one above the other, wider and wider ----

@@ -126,7 +126,7 @@ function drawingOf(media: string | undefined, { width, height }: Size, info: Pic
   if (!Object.keys(props).length || !(media || isShape)) return { type: 'picture', id, frame, image: { type: 'image', ...(media !== undefined && { media }), ...cropped } };
   const { type, flags, art } = propertiesOf(props), isPicture = !isShape || type === 75, opens = linkOn(props), link = opens && { link: opens };
   const shape: ArtShape = { id: 0, type: isPicture ? 75 : type, flags, props: !isPicture || media === undefined ? art : { ...art, pib: reader.pictures.number(media) }, host: [], at: 0 };
-  const drawing = readSingle(shape, { ...hostOf(reader), box: () => frame });
+  const drawing = readSingle(shape, { ...hostOf(reader), box: () => ({ ...frame, isOwn: true }) });
   if (drawing?.type !== 'picture') return drawing && { ...drawing, id, ...link } as Drawing;
   // Nothing behind it and no line around it is what a picture has anyway.
   const { fill, line, ...rest } = drawing;

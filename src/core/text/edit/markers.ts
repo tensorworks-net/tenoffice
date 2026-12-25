@@ -37,7 +37,32 @@ function markersOf(block: Block): readonly Found[] {
   return found;
 }
 
-const known = new WeakMap<RichText['blocks'], Markers>();
+// The blocks that have any, by their index. An edit changes a few of the many thousand paragraphs that a long text has, so what was
+// found in the text before it still holds for all others.
+type Blocks = RichText['blocks'];
+const LONG = 1000;
+const marked = new WeakMap<Blocks, readonly number[]>();
+let last: WeakRef<Blocks> | undefined;     // the long text that was looked at last
+
+function markedIn(blocks: Blocks): readonly number[] {
+  if (blocks.length < LONG) return scan(blocks, 0, blocks.length);
+  const old = last?.deref() ?? [], before = marked.get(old) ?? [], least = Math.min(old.length, blocks.length), moved = blocks.length - old.length;
+  let from = 0, same = 0;                  // blocks at the start and at the end
+  while (from < least && old[from] === blocks[from]) from++;
+  while (same < least - from && old[old.length - 1 - same] === blocks[blocks.length - 1 - same]) same++;
+  const found = [...before.filter((i) => i < from), ...scan(blocks, from, blocks.length - same), ...before.filter((i) => i >= old.length - same).map((i) => i + moved)];
+  marked.set(blocks, found);
+  last = new WeakRef(blocks);
+  return found;
+}
+
+function scan(blocks: Blocks, from: number, to: number): number[] {
+  const found: number[] = [];
+  for (let i = from; i < to; i++) if (markersOf(blocks[i]!).length) found.push(i);
+  return found;
+}
+
+const known = new WeakMap<Blocks, Markers>();
 
 export function markersIn(text: RichText): Markers {
   let result = known.get(text.blocks);
@@ -49,8 +74,8 @@ function findMarkers(text: RichText): Markers {
   const starts = blockStarts(text);
   const pairs: Pair[] = [], loose: Found[] = [];
   const open = new Map<string, Found[]>(); // by kind, and by kind and id
-  for (const [index, block] of text.blocks.entries()) {
-    for (const { offset, embed } of markersOf(block)) {
+  for (const index of markedIn(text.blocks)) {
+    for (const { offset, embed } of markersOf(text.blocks[index]!)) {
       const here: Found = { offset: starts[index]! + offset, embed };
       const { id } = embed as Embed & { readonly id?: string };
       if (embed.type.endsWith('Start')) {

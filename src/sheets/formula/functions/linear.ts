@@ -60,7 +60,7 @@ export function solve(left: Grid, right: Grid): Grid | undefined {
   return b;
 }
 
-export const identity = (size: number): Grid => Array.from({ length: size }, (_, row) => Array.from({ length: size }, (__, column) => (row === column ? 1 : 0)));
+const identity = (size: number): Grid => Array.from({ length: size }, (_, row) => Array.from({ length: size }, (__, column) => (row === column ? 1 : 0)));
 
 export function inverse(grid: Grid): Grid | CellError {
   return grid.length !== grid[0]!.length ? VALUE : solve(grid, identity(grid.length)) ?? NUM;

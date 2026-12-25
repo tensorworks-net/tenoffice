@@ -26,7 +26,7 @@ type Position = TextPosition & { readonly side?: -1 | 1 };
 export const textPath = (drawing: Path, cell: TextPlace['cell']): Path => [...drawing, ...(cell ? ['table', 'rows', cell.row, 'cells', cell.column] : []), 'text'];
 
 // The drawing of the sheet that a path leads to or into, with the groups around it, and in which cell of it. The shapes that
-// a diagram is shown as have paths too, [...diagram, 'shapes', 3, 'text'], and diagram-text.ts says whose texts they show.
+// a diagram is shown as have paths too, [...diagram, 'shapes', 3, 'text'], and diagram/index.ts says whose texts they show.
 function placeAt(sheet: Sheet, path: Path, environment?: SlideEnvironment): TextPlace | undefined {
   const start = [...sheet.path, 'shapes'], groups: Drawing[] = [];
   if (!samePath(path.slice(0, start.length), start)) return undefined;

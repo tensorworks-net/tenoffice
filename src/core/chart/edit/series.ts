@@ -7,7 +7,7 @@ import { seriesColor } from '../create.ts';
 import type { Chart, Series } from '../model.ts';
 import { colorOf, recolored } from './colors.ts';
 import { entriesOf } from './elements.ts';
-import { chosen, isFromCells, nextIndex, onChart, orNothing, renumbered, touched, type Change, type ChartSelection } from './context.ts';
+import { chosen, isFromCells, newIndices, onChart, orNothing, renumbered, touched, type Change, type ChartSelection } from './context.ts';
 
 const LOOKS = ['fill', 'line', 'effects', 'marker', 'smooth', 'shape', 'invertIfNegative', 'invertedColor', 'explosion', 'bubble3D'] as const;
 const NEWER = ['parentLabels', 'connectorLines', 'aggregate', 'bins', 'quartiles', 'meanLine', 'meanMarker', 'innerPoints', 'outliers', 'axes'] as const;
@@ -24,8 +24,8 @@ const isMain = ({ owner }: Series): boolean => owner === undefined; // not the l
 export function insertSeries(draft: Draft<unknown>, at: Path, position: number, sources: readonly SourceSeries[]): void {
   const { series, plots } = draft.get<Chart>(at)!, beside = series.slice(0, position).findLast(isMain) ?? series.find(isMain), plot = beside?.plot ?? plots[0]?.id;
   if (plot === undefined || !sources.length) return;
-  const first = nextIndex(series), made = sources.map(({ name, values, categories = beside?.categories, sizes }, i): Series => ({
-    plot, index: first + i, ...(name && { name }), ...(categories && { categories }), values, ...(sizes && { sizes }), ...(beside && lookLike(beside, first + i)),
+  const indices = newIndices(series, sources.length), made = sources.map(({ name, values, categories = beside?.categories, sizes }, i): Series => ({
+    plot, index: indices[i]!, ...(name && { name }), ...(categories && { categories }), values, ...(sizes && { sizes }), ...(beside && lookLike(beside, indices[i]!)),
   }));
   draft.insert([...at, 'series'], position, made);
   follow(draft, at, (index) => (index < position ? index : index + made.length));

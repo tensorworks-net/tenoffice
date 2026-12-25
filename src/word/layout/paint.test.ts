@@ -53,17 +53,40 @@ test('headers are passed over by those who have the page read to them, headings 
   expect(scene!.map((item) => item.type === 'group' && item.tag?.role)).toEqual(['Artifact', 'H2', 'P']);
 });
 
+const tags = (scene: Scene): Tag[] => scene.flatMap((item) => (item.type === 'group' ? [...(item.tag ? [item.tag] : []), ...tags(item.items)] : []));
+
 test('what goes on on the next page is the same piece there, and cells say what they span', () => {
-  const tags = (scene: Scene): Tag[] => scene.flatMap((item) => (item.type === 'group' ? [...(item.tag ? [item.tag] : []), ...tags(item.items)] : []));
-  const [first, second] = scenes([paragraph('one two '.repeat(40)), paragraph('end')]).map(tags);
-  expect([first!.at(-1), second![0]]).toEqual([{ role: 'P', id: expect.any(String) as string }, first!.at(-1)]);
-  expect(second!.at(-1)).toEqual({ role: 'P' });
+  const [first, second] = scenes([paragraph('one two '.repeat(40)), paragraph('end')]).map(tags), id = first!.at(-1)!.id;
+  expect(first!.at(-1)).toEqual({ role: 'P', id: expect.any(String) as string });
+  expect(second!.map((tag) => [tag.id === id, tag.continued])).toEqual([[true, true], [false, undefined]]);
   const cell = { props: {}, content: richText('x') }, table = { type: 'table', block: true, columns: [40, 60], props: {}, rows: [
     { props: { header: true }, cells: [{ ...cell, props: { span: 2 } }] },
     { props: {}, cells: [{ ...cell, props: { merge: 'start' } }, cell] }, { props: {}, cells: [{ ...cell, props: { merge: 'continue' } }, cell] },
   ] } as unknown as Block;
   expect(tags(scenes([table, paragraph('')])[0]!).filter(({ role }) => /^T[HD]$/.test(role)).map(({ role, columns, rows }) => [role, columns, rows]))
     .toEqual([['TH', 2, undefined], ['TD', undefined, 2], ['TD', undefined, undefined], ['TD', undefined, undefined]]);
+});
+
+test('a paragraph over two pages is still one after an edit on the second, which leaves the first page as it was', () => {
+  const layout = lay(wordDocument([paragraph('one two '.repeat(40)), paragraph('between'), paragraph('end')])).finish(), { blocks } = layout.document.body;
+  const edited = layout.update({ ...layout.document, body: { blocks: [...blocks.slice(0, 2), paragraph('another end')] } }).finish();
+  expect(edited.pages[0]).toBe(layout.pages[0]);
+  const [first, second] = edited.pages.map((page) => tags(paintPage(edited.context, page).scene));
+  expect(second![0]).toEqual({ ...first!.at(-1), continued: true });
+});
+
+test('a paragraph that is in a text twice begins twice, though it is the same object', () => {
+  const same = paragraph('one two '.repeat(40)), pages = scenes([same, same]).map(tags).flat();
+  expect(new Set(pages.map(({ id }) => id)).size).toBe(1);
+  expect(pages.filter(({ continued }) => !continued)).toHaveLength(2);
+});
+
+test('a table goes on on the next page, and the row and the cell that are cut there', () => {
+  const cell = (text: string) => ({ props: {}, content: richText(text) }), table = { type: 'table', block: true, columns: [60, 60], props: {}, rows: [
+    { props: { header: true }, cells: [cell('a'), cell('b')] }, { props: {}, cells: [cell('one two three four five '.repeat(12)), cell('short')] }, { props: {}, cells: [cell('c'), cell('d')] },
+  ] } as unknown as Block;
+  const [, second] = scenes([table, paragraph('')]).map(tags);
+  expect(second!.filter(({ role }) => ['Table', 'TR', 'TD'].includes(role)).map(({ role, continued = false }) => [role, continued]).slice(0, 3)).toEqual([['Table', true], ['TR', true], ['TD', true]]);
 });
 
 test('tracked changes as marked, as accepted and as they were', () => {

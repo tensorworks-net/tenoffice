@@ -228,7 +228,7 @@ class MasterWriter {
       const look = child(kept.find((element) => element.name === `style:${kind}-style`), AREA), room = round(Math.abs(margin) - distance), toText = kind === 'header' ? 'fo:margin-bottom' : 'fo:margin-top';
       // As it was in the file that this is from, if that still comes to the same.
       const isSame = look !== undefined && [usual, stories].some((of) => {
-        const texts = Object.values(of[kind]).flatMap((id) => (id === undefined ? [] : [entryOf(this.#document.headers, id)!]));
+        const texts = Object.values(of[kind]).flatMap((id) => entryOf(this.#document.headers, id ?? '') ?? []);
         return texts.length > 0 && sameRoom(roomFor(kind, look.attributes, texts, this.#document), room);
       });
       if (isSame && Object.keys(stories[kind]).length) return xml(`style:${kind}-style`, null, look);

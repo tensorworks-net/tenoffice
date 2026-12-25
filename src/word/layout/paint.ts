@@ -5,6 +5,7 @@ import { fillItem } from '../../core/drawing/paint/fill.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { IDENTITY, multiply, rectPath, solid, transformPoint, translation, type GroupItem, type Item, type Page, type Rect,
   type Scene, type Tag } from '../../core/paint/scene.ts';
+import { cellTag, noteTag, paragraphTag, rowTag, tableTag } from '../../core/paint/tags.ts';
 import { paintLines } from '../../core/text/layout.ts';
 import type { BorderLine } from '../../core/text/properties.ts';
 import type { SectionProps, WordEmbed } from '../model.ts';
@@ -15,7 +16,7 @@ import { paintBorders, paintShading } from './paint-table.ts';
 import { drawnStyle, isVisible, strokeSide, thicknessOf } from './strokes.ts';
 import { cellMatrix } from './tables.ts';
 import { turnedRect } from './turn.ts';
-import type { CellFragment, FloatFragment, LaidPage, ParagraphFragment, StoryFragment, TableFragment } from './types.ts';
+import { isBegun, isRowBegun, isTableBegun, type CellFragment, type FloatFragment, type LaidPage, type ParagraphFragment, type StoryFragment, type TableFragment } from './types.ts';
 
 const painted = new WeakMap<LaidPage, Page>();
 
@@ -61,7 +62,7 @@ class Painter implements DrawingPainter {
     for (const { section: { props }, columns: own, y } of bands) if (props.columns?.separator) scene.push(...aside(columnLines(own, y)));
     for (const column of columns) scene.push(...this.#text(column, true));
     for (const separator of above) scene.push(...aside(this.story(separator)));
-    for (const { content } of notes) scene.push({ type: 'group', items: this.story(content), tag: { role: 'Note' } });
+    for (const { note, content } of notes) scene.push({ type: 'group', items: this.story(content), tag: { role: 'Note', id: noteTag(note), ...goesOn(isBegun(content.from)) } });
     scene.push(...aside([...this.#lineNumbers(lineNumbers), ...columns.flatMap(changeBars)]));
     for (const column of columns) scene.push(...this.#floats(column, false));
     return scene;
@@ -87,13 +88,15 @@ class Painter implements DrawingPainter {
     return blocks.flatMap((block, i) => {
       if (block.type === 'empty') return [];
       if (block.type === 'table') return this.#table(block, x, y);
-      return this.#paragraph(block, blocks[i + 1]?.type === 'paragraph' ? (blocks[i + 1] as ParagraphFragment) : undefined, x, y, body);
+      const next = blocks[i + 1], below = block.joinsBelow && next?.type === 'paragraph' ? next.gapAbove ?? 0 : 0;
+      const under = this.#box(block, below, x + block.x, y + block.y), items = this.#paragraph(block, x, y, body);
+      return [...under, ...(items.length ? [{ type: 'group', items, tag: paragraphTagOf(block) } as const] : [])];
     });
   }
 
   // ---- paragraphs ----
 
-  #paragraph(paragraph: ParagraphFragment, following: ParagraphFragment | undefined, storyX: number, storyY: number, body: boolean): Scene {
+  #paragraph(paragraph: ParagraphFragment, storyX: number, storyY: number, body: boolean): Scene {
     const { layout, first, last, textTop } = paragraph, lines = layout.lines.slice(first, last);
     const x = storyX + paragraph.x, y = storyY + paragraph.y, top = y + textTop - lines[0]!.top;
     const items: Item[] = [...paintLines(layout, x, top, lines)];
@@ -106,8 +109,7 @@ class Painter implements DrawingPainter {
           ?? '') ?? transformPoint(this.#page.turn ?? IDENTITY, x + left, top + line.top));
       }
     }
-    const box = this.#box(paragraph, paragraph.joinsBelow && following ? following.gapAbove ?? 0 : 0, x, y);
-    return [...box, ...(items.length ? [{ type: 'group', items, tag: tagOf(paragraph) } as const] : [])];
+    return items;
   }
 
   // The shading and borders of a paragraph, down to the next one if they share a box.
@@ -137,10 +139,10 @@ class Painter implements DrawingPainter {
     const artifact = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
     const rows = table.rows.map((row): GroupItem => ({
       type: 'group', items: row.cells.flatMap((cell) => this.#cell(cell, table)),
-      tag: row.repeated ? { role: 'Artifact' } : { role: 'TR', id: `${idOf(table.format)} ${row.row}` },
+      tag: row.repeated ? { role: 'Artifact' } : { role: 'TR', id: rowTag(table.format.table, row.row), ...goesOn(isRowBegun(row)) },
     }));
     const items = [...artifact(paintShading(table)), ...rows, ...artifact(paintBorders(table, this.#colors))];
-    return [{ type: 'group', items, transform: translation(x + table.x, y + table.y), tag: { role: 'Table', id: idOf(table.format) } }];
+    return [{ type: 'group', items, transform: translation(x + table.x, y + table.y), tag: { role: 'Table', id: tableTag(table.format.table), ...goesOn(isTableBegun(table)) } }];
   }
 
   #cell(cell: CellFragment, { format, grid }: TableFragment): Scene {
@@ -152,7 +154,7 @@ class Painter implements DrawingPainter {
     const text: GroupItem = {
       type: 'group', items, transform: matrix === IDENTITY ? translation(x, y) : multiply(translation(x, y), matrix),
       tag: {
-        role: rows[cell.row]!.props.header ? 'TH' : 'TD', id: `${idOf(format)} ${cell.row} ${cell.cell}`,
+        role: rows[cell.row]!.props.header ? 'TH' : 'TD', id: cellTag(format.table, cell.row, cell.cell), ...goesOn(isBegun(content.from)),
         ...(columns > 1 && { columns }), ...(down > 1 && { rows: down }),
       },
     };
@@ -206,18 +208,10 @@ class Painter implements DrawingPainter {
 // What is no part of the text for those who have it read to them.
 const aside = (items: Scene): Scene => (items.length ? [{ type: 'group', items, tag: { role: 'Artifact' } }] : []);
 
-// What goes on on the next page is still one paragraph, one table, one cell.
-const tagOf = ({ format: { props: { outlineLevel } }, layout, first, last }: ParagraphFragment): Tag => ({
-  role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P',
-  ...((first > 0 || last < layout.lines.length) && { id: idOf(layout) }),
+const paragraphTagOf = ({ first, format: { block, props: { outlineLevel } } }: ParagraphFragment): Tag => ({
+  role: outlineLevel !== undefined && outlineLevel < 6 ? (`H${outlineLevel + 1}` as Tag['role']) : 'P', id: paragraphTag(block), ...goesOn(first > 0),
 });
-const ids = new WeakMap<object, string>();
-let identified = 0;
-function idOf(whole: object): string {
-  let id = ids.get(whole);
-  if (!id) ids.set(whole, (id = String(++identified)));
-  return id;
-}
+const goesOn = (is: boolean): Pick<Tag, 'continued'> => (is ? { continued: true } : {});
 
 function columnLines(columns: readonly StoryFragment[], y: number): Scene {
   const height = Math.max(...columns.map((column) => column.height));

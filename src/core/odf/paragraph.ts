@@ -109,12 +109,12 @@ export function readTabs(element: XmlElement | undefined): readonly TabStop[] | 
 }
 
 export const writeTabs = (tabs: readonly TabStop[]): XmlElement =>
-  xml('style:tab-stops', null, tabs.filter(({ align }) => align !== 'clear' && align !== 'bar').map(({ at, align, leader = 'none' }) => xml('style:tab-stop', {
+  xml('style:tab-stops', null, tabs.filter(({ align }) => align !== 'clear' && align !== 'bar').map(({ at, align, leader }) => [at, align, leader && leader !== 'none' ? entryOf(LEADERS, leader) : undefined] as const).map(([at, align, leader]) => xml('style:tab-stop', {
     'style:position': toLength(at),
     'style:type': align && align !== 'start' ? TAB_TYPES.write(align) : undefined,
     'style:char': align === 'decimal' ? '.' : undefined,
-    'style:leader-style': leader === 'none' ? undefined : LEADERS[leader][0],
-    'style:leader-text': leader === 'none' ? undefined : LEADERS[leader][1],
+    'style:leader-style': leader?.[0],
+    'style:leader-text': leader?.[1],
   })));
 
 const tabs: ParagraphCodec = {

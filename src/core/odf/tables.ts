@@ -4,7 +4,7 @@ import type { DrawingTable, DrawingTableCell, DrawingTableRow, Frame, TableFrame
 import { cellText } from '../drawing/paint/table.ts';
 import { entryOf } from '../entries.ts';
 import { equal } from '../equal.ts';
-import { elements, xml, type XmlElement } from '../package/xml.ts';
+import { elements, isElement, xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import { isParagraph, type RichText } from '../text/text.ts';
 import { writeBorders } from './borders.ts';
@@ -150,3 +150,12 @@ export function writeDrawingTable(frame: TableFrame, target: OdfTarget): XmlElem
   }, columns, rows);
 }
 const USES = { firstRow: 'first-row', lastRow: 'last-row', firstColumn: 'first-column', lastColumn: 'last-column', bandedRows: 'banding-rows', bandedColumns: 'banding-columns' } as const;
+
+// ---- tables in shapes ----
+
+// In the shapes of a text document, which should have none, tables go by other names.
+export function renameTables(element: XmlElement, prefix: 'table' | 'loext'): XmlElement {
+  if (element.name === 'draw:text-box') return element;
+  const name = element.name.replace(/^(table|loext):(?=(covered-)?table(-|$))/, `${prefix}:`);
+  return { ...element, name, children: element.children.map((node) => (isElement(node) ? renameTables(node, prefix) : node)) };
+}

@@ -173,11 +173,23 @@ test('a box for text that does not say whose has that of its own point, one that
   expect(layOut(definition, 'A B').map(words)).toEqual(['A', '', 'B', '']);
 });
 
-test('letters of a size that the text says itself stay, and heights go by them', () => {
-  const definition = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="primFontSz" for="ch" forName="one" val="20"', 'type="h" for="ch" forName="one" refType="primFontSz" refFor="ch" refForName="one"'), each('ch', 'node', text('one', SHRINKS)));
-  const shapes = layOut(definition, 'A', 400, 200, { A: ' sz="1000"' });
-  isNear(shapes[0]!.frame!.height, 10 * 72 / 25.4); // so many millimeters as the letters have points
-  isNear(layOut(definition, 'A')[0]!.frame!.height, 20 * 72 / 25.4);
+test('letters of a size that the text says itself stay, and margins go by them, but not heights', () => { // 0001-pptx.pptx, vList2
+  const margin = constraints('type="tMarg" refType="primFontSz" fact="0.3"');
+  const definition = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="primFontSz" for="ch" forName="one" val="20"', 'type="h" for="ch" forName="one" refType="primFontSz" refFor="ch" refForName="one"'), each('ch', 'node', text('one', margin, SHRINKS)));
+  for (const [own, size] of [[' sz="1000"', 10], ['', 20]] as const) {
+    const [{ frame, body } = {} as Shape] = layOut(definition, 'A', 400, 200, { A: own });
+    isNear(frame!.height, 20 * 72 / 25.4); // so many millimeters as the layout's letters have points
+    isNear(body!.insetTop, 0.3 * size);
+  }
+});
+
+test('a box whose text has no room becomes the larger part of its width that a rule allows, but not larger than its row', () => { // 0001-pptx.pptx, process1
+  const height = constraints('type="h" refType="w" fact="0.3"'), rule = rules('type="h" fact="0.9"'), long = 'M'.repeat(40);
+  const heightIn = (high: number, words: string, sized = ' sz="2000"'): number =>
+    layOut(box('row', algorithm('lin'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="primFontSz" for="ch" forName="one" val="20"'), each('ch', 'node', text('one', height, rule))), words, 200, high, { [words]: sized })[0]!.frame!.height;
+  isNear(heightIn(400, 'A'), 60);
+  isNear(heightIn(400, long), 180);
+  isNear(heightIn(100, long), 100);
 });
 
 test('what is below the point of a box has bullets and smaller letters', () => {
@@ -207,6 +219,33 @@ test('a box that somebody moved goes by parts of the size that it had before som
   isNear(changed.y - plain.y, 20 + 20); // it becomes smaller about its middle
 });
 
+test('along a row a box is moved by parts of the next one, the last by those of the one before, and elsewhere of itself', () => { // 60810.pptx, 0015-pptx.pptx
+  const sizes = constraints('type="w" for="ch" forName="one" refType="w" fact="0.4"', 'type="w" for="ch" forName="space" refType="w" fact="0.1"', 'type="h" for="ch" forName="one" refType="h" fact="0.5"');
+  const row = (kind: string): string => box('row', algorithm(kind), sizes, each('ch', 'node', text('one'), next(box('space', algorithm('sp')))));
+  const moved = (definition: string, settings: string): number[] => {
+    const [before, after] = [undefined, [`presAssocID="A" presName="one" ${settings}`]].map((hand) => layOut(definition, 'A', 400, 200, {}, {}, hand)[0]!.frame!);
+    return [after!.x - before!.x, after!.y - before!.y].map(Math.round);
+  };
+  const hand = 'custLinFactNeighborX="50000" custLinFactNeighborY="10000"';
+  expect(moved(row('lin'), hand)).toEqual([20, 10]); // the space after it is 40 wide, and it is 100 high itself
+  expect(moved(row('composite'), hand)).toEqual([80, 10]);
+});
+
+test('a box that somebody made wider than its column stands out of it, and the column stays as it is', () => { // 60810.pptx, lProcess2
+  const column = box('column', algorithm('lin', { linDir: 'fromT' }), constraints('type="w" for="ch" forName="one" refType="w" fact="0.5"', 'type="h" for="ch" forName="one" refType="h" fact="0.3"'), each('ch', 'node', text('one')));
+  const definition = box('all', algorithm('composite'), constraints('type="w" for="ch" forName="column" refType="w" fact="0.4"', 'type="l" for="ch" forName="column" refType="w" fact="0.3"'), column);
+  const [first, second] = frames(layOut(definition, 'A B', 400, 200, {}, {}, ['presAssocID="A" presName="one" custScaleX="250000"']));
+  expect(first).toEqual([100, 40, 200, 60]);
+  expect(second).toEqual([160, 100, 80, 60]);
+});
+
+test('a column in a box of a row gives way by itself, whoever has said how large the spaces in it are', () => { // 60810.pptx, lProcess2
+  const inner = box('inner', algorithm('lin', { linDir: 'fromT' }), each('ch', 'node', text('two'), next(box('space', algorithm('sp')))));
+  const group = box('group', algorithm('composite'), constraints('type="h" for="des" forName="two" refType="h"'), box('back', algorithm('sp'), RECT), inner);
+  const definition = box('row', algorithm('lin'), constraints('type="h" for="ch" forName="group" refType="h"', 'type="h" for="des" forName="space" refType="h" fact="0.5"'), each('ch', 'node', group));
+  expect(frames(layOut(definition, 'A(B C)')).map(([, y, , height]) => [y, height])).toEqual([[0, 200], [0, 67], [100, 67]]);
+});
+
 test('a point with a formula is there twice, and counts once', () => { // tdf131553.pptx
   const definition = box('row', algorithm('lin'), each('ch', 'node', text('one'))), context = { package: parts, source: 'data', media: new MediaReader(parts) };
   const twice = data('A B').replace(/<dgm:pt modelId="A">.*?<\/dgm:pt>/, (one) => `<mc:AlternateContent><mc:Choice Requires="a14">${one}</mc:Choice><mc:Fallback>${one}</mc:Fallback></mc:AlternateContent>`);
@@ -232,6 +271,58 @@ test('boxes around a middle are joined by the circle on which they stand', () =>
   isNear(2 * radius * Math.sin(Math.PI / 4), 30 * 72 / 25.4); // from one to the next: its size and the space
   expect(arcs.length).toBeGreaterThanOrEqual(3);
   isNear(arcs[0]!.frame!.width, 2 * radius);
+});
+
+const SQUARES = constraints('type="w" for="ch" forName="one" val="10"', 'type="h" for="ch" forName="one" val="10"', 'type="sibSp" val="20"');
+const MM = 72 / 25.4;
+
+test('a space that has a size has its place on the circle as well', () => { // 0064-pptx.pptx, cycle1
+  const space = box('space', algorithm('sp')), sized = constraints(...['one', 'space'].flatMap((name) => ['w', 'h'].map((type) => `type="${type}" for="ch" forName="${name}" val="10"`)));
+  const angles = (...said: readonly string[]): number[] => {
+    const shapes = layOut(box('circle', algorithm('cycle'), ...said, each('ch', 'node', space, text('one'))), 'A B C D', 400, 400).map(({ frame }) => frame!);
+    const middle = (shapes[0]!.x + shapes[2]!.x) / 2, upright = (shapes[0]!.y + shapes[2]!.y) / 2;
+    return shapes.map(({ x, y }) => Math.round((Math.atan2(x - middle, upright - y) * 180) / Math.PI));
+  };
+  expect(angles(sized)).toEqual([45, 135, -135, -45]);
+  expect(angles(SQUARES)).toEqual([0, 90, 180, -90]);
+});
+
+test('boxes on a circle stand apart from outline to outline', () => { // 0004-pptx.pptx, cycle3
+  const shapes = layOut(box('circle', algorithm('cycle'), SQUARES, each('ch', 'node', text('one'))), 'A B C D', 400, 400).map(({ frame }) => frame!);
+  isNear(Math.hypot(shapes[1]!.x - shapes[0]!.x, shapes[1]!.y - shapes[0]!.y), (10 * Math.SQRT2 + 20) * MM); // corner to corner
+});
+
+test('a box on a circle that somebody moved is further out and further along, by half the way to the next', () => { // 0025-pptx.pptx, radial1
+  const definition = box('circle', algorithm('cycle'), SQUARES, each('ch', 'node', text('one')));
+  const middles = (...hand: readonly string[]): number[][] => layOut(definition, 'A B C D', 600, 600, {}, {}, hand).map(({ frame }) => [frame!.x + frame!.width / 2 - 300, frame!.y + frame!.height / 2 - 300]);
+  const [[, top = 0] = []] = middles(), [moved, next] = middles('presAssocID="A" presName="one" custRadScaleRad="150000" custRadScaleInc="100000"');
+  isNear(moved![0], -1.5 * top * Math.SQRT1_2); isNear(moved![1], 1.5 * top * Math.SQRT1_2); // at 45 degrees
+  isNear(next![0], -top); isNear(next![1], 0);
+});
+
+test('an arrow along the circle goes from outline to outline, a long one around from one side of a box to the other', () => { // 0064-pptx.pptx, 0004-pptx.pptx
+  const arrow = (settings: Readonly<Record<string, string>>, ...said: readonly string[]): string =>
+    box('line', algorithm('conn', settings), '<dgm:shape type="conn"/>', constraints('type="begPad"', 'type="endPad"', 'type="stemThick" val="1"', 'type="wArH" val="1"', 'type="hArH" val="2"', ...said));
+  const circle = (content: string, ...said: readonly string[]): readonly Shape[] => layOut(
+    box('circle', algorithm('cycle'), SQUARES, constraints(...said), content), 'A B C D', 400, 400).filter((shape) => shape.geometry && 'preset' in shape.geometry && /ircularArrow$/.test(shape.geometry.preset));
+  const radius = ((10 * Math.SQRT2 + 20) / Math.SQRT2) * MM, half = 5 * MM, edge = (Math.asin(half / radius) * 180) / Math.PI;
+  const adjusted = ({ geometry }: Shape): Readonly<Record<string, number>> => (geometry && 'preset' in geometry ? geometry.adjust ?? {} : {});
+
+  const [short] = circle(each('ch', 'node', text('one'), next(arrow({ connRout: 'curve', begPts: 'radial', endPts: 'radial' }))), 'type="diam" for="ch" forName="line" refType="diam"');
+  isNear(short!.frame!.x + short!.frame!.width / 2, 200); isNear(short!.frame!.y + short!.frame!.height / 2, 200);
+  isNear(adjusted(short!)['adj4']! / 60000, 270 + edge);
+
+  // Its circle goes by the one on which the boxes stand by way of a number of its own.
+  const long = arrow({ connRout: 'longCurve', begPts: 'midR', endPts: 'midL', dstNode: 'first' }, 'type="userA"', 'type="diam" refType="userA" fact="1.5"');
+  const nodes = `<dgm:forEach axis="ch" ptType="node" cnt="1">${text('first')}${next(long)}</dgm:forEach><dgm:forEach axis="ch" ptType="node" st="2">${text('one')}</dgm:forEach>`;
+  const alike = ['w', 'h'].map((type) => `type="${type}" for="ch" forName="first" val="10"`);
+  const [around] = circle(nodes, 'type="userA" for="ch" forName="line" refType="diam" fact="-1"', ...alike), { x, y, width, height } = around!.frame!;
+  isNear(width, 3 * radius + 2 * 0.65 * 2 * MM);
+  expect(y + height / 2).toBeGreaterThan(200 - radius); // below the first box
+  isNear(x + width / 2, 200);
+  expect(around!.geometry).toMatchObject({ preset: 'circularArrow' });
+  const straight = arrow({ begPts: 'midR', endPts: 'midL' });
+  expect(layOut(box('row', algorithm('lin'), each('ch', 'node', text('one'), next(straight))), 'A')).toHaveLength(1); // to itself
 });
 
 const TREE = (() => {
