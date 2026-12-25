@@ -3,9 +3,9 @@
 #
 #   ./dev check [path...]               type-check everything, or show only the errors in these paths
 #   ./dev test [vitest arguments]       run the tests, e.g. ./dev test src/word
-#   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts: as a long job)
+#   ./dev node tools/x.ts [arguments]   run a script (test/*.corpus.ts, and what has a --sample: as a long job)
 #   ./dev long <command>                run it as a long job: with low priority, when one of the few places for them is free
-#   ./dev light <command>               run it at once on server2: for what needs no documents of the corpus and writes less than 1 GB
+#   ./dev light <command>               run it on server2: for what needs no documents of the corpus and writes less than 1 GB
 #   ./dev queue                         what is running and waiting
 #   ./dev install                       after a change to package.json; brings the lockfile back
 #   ./dev pull <remote path> [local]    copy a file (a rendering, say) here; keep them small, the local disk is full
@@ -13,7 +13,7 @@
 #
 # Everything is ended after 20 minutes, or TENOFFICE_MINUTES, and may take 4 GB, or TENOFFICE_MEMORY=6G.
 # TENOFFICE_HOST picks the server (server1 or server2), TENOFFICE_TREE another copy of the tree there (default repo).
-# Without it, tests and checks run on server2, which has more processors. A server that is needed for something else is closed
+# Without it, tests, checks and light work run on server2, which has more processors; on server1 a few of them run at a time. A server that is needed for something else is closed
 # by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test light: …).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -61,6 +61,13 @@ reach() { # for commands that may simply be run again if the server could not be
   return 255
 }
 
+# Tests and other short work take turns on server1, which has too little memory for many at once.
+short() {
+  [ "$host" = server1 ] || { reach "$@"; return; }
+  local limits=''
+  reach env TENOFFICE_QUEUE=short VITEST_MAX_WORKERS=3 TENOFFICE_MINUTES="${TENOFFICE_MINUTES:-20}" TENOFFICE_MEMORY="${TENOFFICE_MEMORY:-4G}" tools/queue.sh "$@"
+}
+
 closed=~/.cache/tenoffice/closed-$host
 case ${1:-help} in
   help|pull|queue) ;;
@@ -84,14 +91,14 @@ case ${1:-help} in
     pattern=$(printf '|%s' "$@")
     if grep -E -A4 "^(${pattern:1})" <<<"$output"; then exit 1; fi
     echo "no type errors in $*" ;;
-  test) shift; sync; reach vitest run "$@" ;;
+  test) shift; sync; short vitest run "$@" ;;
   install) # node_modules is beside the trees, which share it by a link
     sync; remote bash -c 'cp package.json package-lock.json ~/tenoffice/ && npm install --prefix ~/tenoffice --no-audit --no-fund && cp ~/tenoffice/package-lock.json .'; retry rsync -az -e "ssh ${ssh_options[*]}" "$host:tenoffice/$tree/package-lock.json" ./ ;;
   pull) retry rsync -az -e "ssh ${ssh_options[*]}" "$host:$2" "${3:-.}" ;;
   help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
   long) shift; sync; queued "$@" ;;
-  light) shift; sync; remote "$@" ;;
+  light) shift; sync; short "$@" ;;
   queue) sync; remote tools/queue.sh ;;
-  node) sync; case ${*:2} in *.corpus.ts*) queued "$@" ;; *) remote "$@" ;; esac ;;
-  *) sync; remote "$@" ;;
+  node) sync; case ${*:2} in *.corpus.ts*|*--sample*) queued "$@" ;; *) remote "$@" ;; esac ;;
+  *) sync; case $* in *vitest*) short "$@" ;; *) remote "$@" ;; esac ;;
 esac

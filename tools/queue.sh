@@ -7,9 +7,12 @@
 #                                            TENOFFICE_MEMORY: how much it may take (4G)
 #   tools/queue.sh                           what is running and waiting
 #
-# How many run at once is in ~/tenoffice/places (or 4).
+# How many run at once is in ~/tenoffice/places (or 4). With TENOFFICE_QUEUE=short there is a second queue, for tests and
+# whatever else somebody sits waiting for: it has places of its own (~/tenoffice/places-short, or 4) and normal priority.
 set -euo pipefail
-places=$HOME/tenoffice/tmp/places
+queue=${TENOFFICE_QUEUE:-long}
+if [ "$queue" = short ]; then suffix=-short priority=(); else suffix='' priority=(nice -n 15 ionice -c 2 -n 7); fi
+places=$HOME/tenoffice/tmp/places$suffix
 tickets=$places/tickets
 mkdir -p "$tickets"
 
@@ -18,7 +21,9 @@ waits() { ! flock -n "$1" true 2>/dev/null; }
 
 if [ $# = 0 ]; then
   systemctl --user list-units 'tenoffice-job-*' --state=running --no-legend --plain | sed 's/^\S* *\S* *\S* *\S* */running  /; s/\[systemd-run\] //'
-  for ticket in "$tickets"/*; do if [ -e "$ticket" ] && waits "$ticket"; then echo "waiting  $(cat "$ticket")"; fi; done
+  for ticket in ~/tenoffice/tmp/places{,-short}/tickets/*; do
+    if [ -e "$ticket" ] && waits "$ticket"; then echo "waiting  $(cat "$ticket")"; fi
+  done
   exit
 fi
 
@@ -35,13 +40,13 @@ while :; do
     if waits "$other"; then first=; break; fi
     rm -f "$other"
   done
-  for place in ${first:+$(seq "$(cat ~/tenoffice/places 2>/dev/null || echo 4)")}; do
+  for place in ${first:+$(seq "$(cat ~/tenoffice/places$suffix 2>/dev/null || echo 4)")}; do
     exec 9>>"$places/$place"  # whoever has the lock has the place, until the last process of the job has ended
     if flock -n 9; then
       [ -z "$waiting" ] || echo "started after $((SECONDS - waiting)) s" >&2
       rm -f "$ticket"
       exec 8>&-
-      exec nice -n 15 ionice -c 2 -n 7 systemd-run --user --scope --collect --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
+      exec "${priority[@]}" systemd-run --user --scope --collect --quiet --slice=tenoffice --unit="tenoffice-job-$$-$RANDOM" \
         -p "MemoryMax=${TENOFFICE_MEMORY:-4G}" -p "RuntimeMaxSec=${TENOFFICE_MINUTES:-20}m" "$@"
     fi
     exec 9>&-
@@ -49,7 +54,7 @@ while :; do
   if [ -z "$waiting" ]; then
     waiting=$SECONDS; before=0
     for other in "$tickets"/*; do [ "$other" = "$ticket" ] && break; before=$((before + 1)); done
-    echo "all places for long jobs are taken here, and $before jobs are waiting before this one. The other server may have room (TENOFFICE_HOST=server1 or server2, ./dev queue), and what needs no documents of the corpus need not wait: ./dev light <command>" >&2
+    echo "all places for $queue jobs are taken here, and $before jobs are waiting before this one (./dev queue)" >&2
   fi
   sleep 1
 done
