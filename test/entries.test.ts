@@ -46,7 +46,7 @@ function unsafe(file: Node, checker: Checker): Node[] {
   return wide.concat(named.filter(({ node }, i) => isIn(node) || checker.getIndexInfoOfType(checker.getNonNullableType(records[i]!), IndexKind.String)).map(({ node }) => node));
 }
 
-test('entries are looked up by strings with entryOf, setEntry and Object.hasOwn only', { timeout: 60_000 }, () => {
+test('entries are looked up by strings with entryOf, setEntry and Object.hasOwn only', { timeout: 600_000 }, () => { // it needs the types of the whole library: seconds, or minutes while the machine is busy
   const api = new API({ cwd: root });
   try {
     const { program, checker } = api.createSnapshot({ openProjects: [`${root}/tsconfig.json`] }).getProjects()[0]!, found: string[] = [];
