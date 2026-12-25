@@ -1,0 +1,140 @@
+// The drawings of one page, whichever it is: a slide, the notes for it, or a master page. A placeholder is written with all
+// that it takes from the layout and the master, but for what the common style says that it is based on.
+import type { DiagramFrame, Drawing, Shape, TextBody } from '../../core/drawing/model.ts';
+import { equal } from '../../core/equal.ts';
+import type { OdfTarget, TextOwner } from '../../core/odf/context.ts';
+import type { LookOf } from '../../core/odf/look.ts';
+import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
+import { plainLook } from '../../core/odf/resolve.ts';
+import { writeDrawing, type Place } from '../../core/odf/shapes-write.ts';
+import { writeShapeText } from '../../core/odf/text-write.ts';
+import { themeFonts } from '../../core/odf/theme.ts';
+import type { XmlElement } from '../../core/package/xml.ts';
+import type { RichText } from '../../core/text/text.ts';
+import type { Presentation } from '../model.ts';
+import { resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
+import { isEdge } from './arrangements.ts';
+import { isBlank } from './texts.ts';
+import { sharedLook, type NamedStyle, type TextWriter } from './write-texts.ts';
+
+// What all pages share.
+export interface Shared {
+  readonly presentation: Presentation;
+  readonly out: OdfOutput;
+  readonly texts: TextWriter;
+  readonly standard: NamedStyle;           // of shapes that are no placeholders
+  readonly tableStyles: Set<string>;       // that are used
+  readonly nameOf: (slide: string) => string;
+  readonly newId: () => string;
+  readonly common: XmlElement[];           // styles for all of the file
+}
+
+// The common styles that go with a master page.
+export interface PageStyles {
+  readonly title: NamedStyle;
+  readonly outline: NamedStyle;
+  readonly subtitle: NamedStyle | undefined;
+  readonly notes: NamedStyle | undefined;
+  readonly edge: NamedStyle;                // headers, footers, dates and numbers
+}
+
+export const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
+export const BODY = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', wrap: true, fit: NONE } as const satisfies TextBody;
+
+// How a shape looks, with what holds where nothing is said.
+export function wholeLook(shape: Shape | undefined, { theme }: Sheet): Required<Omit<LookOf, 'effects'>> & LookOf {
+  const { fill, line, effects } = shape ? plainLook(shape, theme) : {};
+  return { fill: fill ?? NONE, line: line?.fill ? line : NO_LINE, ...(effects && { effects }), body: { ...BODY, ...shape?.body } };
+}
+
+export const isEmptyShape = ({ text }: Shape): boolean => !text || isBlank(text);
+
+export interface PageOptions {
+  readonly book: StyleBook;
+  readonly styles: PageStyles;
+  readonly ids?: ReadonlyMap<string, string>; // of drawings, 'shape', and of paragraphs in them, 'shape/2', that others refer to
+  readonly layer?: string;
+  readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined;
+}
+
+export class PageWriter {
+  readonly target: OdfTarget;
+  readonly #shared: Shared;
+  readonly #sheet: Sheet;
+  readonly #options: PageOptions;
+  readonly #looks = new Map<string, ReturnType<typeof sharedLook>>();
+  readonly #parents = new Map<string, NamedStyle>();
+  readonly #drawings: ReadonlyMap<string, Drawing>;
+
+  constructor(shared: Shared, sheet: Sheet, drawings: readonly Drawing[], options: PageOptions) {
+    const { out, presentation, nameOf } = shared, { ids, book, diagram } = options, { theme } = sheet;
+    this.#shared = shared;
+    this.#sheet = sheet;
+    this.#options = options;
+    this.#drawings = new Map(allOf(drawings).map((drawing) => [drawing.id, drawing]));
+    useColors(out, sheet);
+    this.target = {
+      out, book, theme, idOf: (id) => ids?.get(id), drawing: (id) => this.#drawings.get(id), anchorOf: nameOf, tableStyle: (id) => presentation.tableStyles[id], text: (text, _target, owner) => this.#text(text, owner),
+      textStyle: (shape) => this.#look(shape).level, ...(diagram && { diagram }),
+    };
+  }
+
+  write(drawing: Drawing): XmlElement | undefined {
+    const { layer = 'layout' } = this.#options, { placeholder } = drawing, at = { 'draw:layer': layer }, sheet = this.#sheet;
+    if (drawing.type === 'table' && drawing.table.style) this.#shared.tableStyles.add(drawing.table.style);
+    if (!placeholder) return writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: at });
+    return drawing.type === 'shape' ? this.#placeholder(drawing, at) : writeDrawing(resolveDrawing(drawing, sheet), this.target, { parent: this.#shared.standard.name, attributes: { ...at, 'presentation:class': OBJECTS[drawing.type] ?? 'object', 'presentation:user-transformed': 'true' } });
+  }
+
+  // One that the page only shows by a master's words becomes a box of its own if it says something else.
+  #placeholder(drawing: Shape, at: Place['attributes']): XmlElement | undefined {
+    const sheet = this.#sheet, { styles } = this.#options, { type, vertical } = drawing.placeholder!, onSlide = sheet.slide !== undefined && !sheet.notesMaster, isPlain = isEdge(type) && sheet.slide !== undefined;
+    const resolved = resolveDrawing(drawing, sheet), parent = isPlain ? this.#shared.standard : this.#styleFor(drawing), isEmpty = isEmptyShape(drawing);
+    this.#parents.set(drawing.id, parent);
+    const { fill, line, effects, body } = wholeLook(resolved, sheet), there = parent.look, own = <T>(here: T, behind: T | undefined): T | undefined => (behind !== undefined && equal(here, behind) ? undefined : here);
+    const room = Object.fromEntries(Object.entries(body).filter(([key, value]) => !equal(value, (there.body as Record<string, unknown> | undefined)?.[key]))) as TextBody;
+    const { style, fill: _, line: __, effects: ___, body: ____, ...rest } = resolved, [fillHere, lineHere] = [own(fill, there.fill), own(line, there.line)];
+    const shape: Shape = { ...rest, ...(style?.font && { style: { font: style.font } }), ...(fillHere && { fill: fillHere }), ...(lineHere && { line: lineHere }), ...(effects && !equal(effects, there.effects) && { effects }), body: room };
+    const className = CLASSES[type] ?? 'outline', shown = isEmpty || className === 'title' || type === 'body' ? className : 'outline';
+    return writeDrawing(shape, this.target, {
+      family: isPlain ? 'graphic' : 'presentation', parent: parent.name, ...(!effects && there.effects && { style: { 'draw:shadow': 'hidden' } }),
+      attributes: { ...at, ...(!isPlain && { 'presentation:class': sheet.notesMaster && type === 'body' ? 'notes' : vertical ? `vertical-${shown}` : shown, 'presentation:placeholder': isEmpty && !isEdge(type) && type !== 'slideImage' ? 'true' : undefined, ...(onSlide && { 'presentation:user-transformed': 'true' }) }) },
+    });
+  }
+
+  #styleFor({ placeholder }: Shape): NamedStyle {
+    const { styles } = this.#options, { type } = placeholder!;
+    if (isEdge(type)) return styles.edge;
+    if (this.#sheet.notesMaster) return styles.notes ?? this.#shared.standard;
+    return type === 'title' || type === 'centeredTitle' ? styles.title : type === 'subtitle' ? styles.subtitle ?? styles.outline : styles.outline;
+  }
+
+  // ---- text ----
+
+  #look(drawing: Shape): ReturnType<typeof sharedLook> {
+    let look = this.#looks.get(drawing.id);
+    if (!look) this.#looks.set(drawing.id, (look = sharedLook(drawing, this.#sheet, plainLook(drawing, this.#sheet.theme).text, this.#parents.get(drawing.id) ?? this.#shared.standard, this.#shared.texts)));
+    return look;
+  }
+
+  #text(text: RichText, { drawing, defaults }: TextOwner): readonly XmlElement[] {
+    const { texts } = this.#shared, { ids } = this.#options;
+    if (drawing.type === 'table') return writeShapeText(text, this.target, { styles: [texts.base, ...stylesOf(drawing, this.#sheet, defaults)], finish: texts.finish });
+    const { styles, said } = this.#look(drawing);
+    return writeShapeText(text, this.target, { styles, given: said, finish: texts.finish, ...(ids?.size && { ids: (paragraph) => ids.get(`${drawing.id}/${paragraph}`) }) });
+  }
+}
+
+// Of the page that is written next.
+export function useColors(out: OdfOutput, { theme, colorMap }: Sheet): void {
+  out.colors = { theme: theme.colors, map: colorMap };
+  out.themeFonts = themeFonts(theme);
+}
+
+const CLASSES: Readonly<Partial<Record<NonNullable<Drawing['placeholder']>['type'], string>>> = {
+  title: 'title', centeredTitle: 'title', subtitle: 'subtitle', body: 'outline', object: 'outline', picture: 'graphic', clipArt: 'graphic', chart: 'chart', table: 'table', diagram: 'object', media: 'object', slideImage: 'page',
+  header: 'header', footer: 'footer', date: 'date-time', slideNumber: 'page-number',
+};
+const OBJECTS: Readonly<Partial<Record<Drawing['type'], string>>> = { picture: 'graphic', table: 'table', chart: 'chart', object: 'object' };
+
+export const allOf = (drawings: readonly Drawing[]): readonly Drawing[] => drawings.flatMap((drawing) => (drawing.type === 'group' ? [drawing, ...allOf(drawing.children)] : [drawing]));

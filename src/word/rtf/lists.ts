@@ -44,7 +44,9 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
       return true;
     },
     close(group) {
-      const { style, ...paragraph } = paragraphOf(group.paragraph, reader), character = characterOf(group.character, reader);
+      const { style, ...paragraph } = paragraphOf(group.paragraph, reader), { shading, ...said } = characterOf(group.character, reader);
+      // Word 2000 says of every level that it is black on black (\chshdng0\chcfpat1\chcbpat1), and shows nothing of it.
+      const character = { ...said, ...(shading && !equal(shading.fill, shading.color) && { shading }) };
       const font = group.character.fonts?.latin;
       if (level.format === 'bullet') level.text = level.text.replace(/%[1-9]/g, ''); // some have a place for a number that there is not
       if (level.format === 'bullet' && font !== undefined && reader.symbolFontOf(font) !== undefined) level.text = toSymbols(level.text);

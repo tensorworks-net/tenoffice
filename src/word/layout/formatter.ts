@@ -15,6 +15,7 @@ import {
 import type { BlockFormat, CellFormat, PageFacts, ParagraphFormat, Story, TableFormat } from './format.ts';
 import { givenOf, gridInCells, inGrid, type Given, type Grid } from './given.ts';
 import { buildInlines, contentsOf, isChanged, isShown, markedStyle, type Dependence, type InlineContext, type Markup } from './inlines.ts';
+import { notesIn, type NoteNumbers } from './note-numbers.ts';
 import { baseOf, bordersOf, narrowed, spaceOf } from './paragraph.ts';
 import { roomOf, type Pageless } from './stretch.ts';
 import { verticalOf } from './turn.ts';
@@ -33,6 +34,7 @@ export interface Around {
   readonly place?: Place | undefined;      // the cell it is in
   readonly given: (index: number) => Given;
   readonly ownNumber?: string;             // of the note it is
+  readonly notes?: NoteNumbers;            // of the notes in it
 }
 
 interface Remembered {
@@ -58,7 +60,7 @@ export class Formatter {
   }
 
   story(text: RichText, around: Around): Story {
-    const stamps = text.blocks.map((block, i) => stampOf(block, i, around.labels));
+    const stamps = text.blocks.map((block, i) => stampOf(block, i, around.labels) + notesStamp(block, around.notes));
     const stamp = [around.ownNumber, around.given(0).key, ...stamps].join('\n');
     const known = this.#stories.get(text);
     if (known && known.place === around.place && known.stamp === stamp) return known.story;
@@ -76,9 +78,9 @@ export class Formatter {
       for (let last = index; this.#runsOn(blocks, last); last++) group.push(blocks[last + 1]!);
       if (group.length === 1 && blocks.length > 1 && !this.#markShown(block) && !this.#hasVisible(block)) return EMPTY;
     }
-    const given = around.given(index), { place, labels } = around;
+    const given = around.given(index), { place, labels, notes } = around;
     const links = plainLinksOf(this.sheet.document, text);
-    const stamps = group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i));
+    const stamps = group.map((one, i) => stampOf(one, index + i, labels) + linksStamp(links, index + i) + notesStamp(one, notes));
     const stamp = [around.ownNumber, given.key, ...stamps].join('\n');
     let known = this.#formats.get(block);
     if (!known) this.#formats.set(block, (known = []));
@@ -87,7 +89,7 @@ export class Formatter {
     if (found) return found.format;
     const format = isParagraph(block)
       ? this.#paragraph(group as Paragraph[], index, around, given.grid, links)
-      : this.#table(block as Table, labels?.tables.get(index), place, given);
+      : this.#table(block as Table, labels?.tables.get(index), around, given);
     if (known.length >= REMEMBERED) known.shift();
     known.push({ place, stamp, group, format });
     return format;
@@ -132,7 +134,8 @@ export class Formatter {
         equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
     const mark = resolveRun(document, last.mark ?? NONE, resolved).style;
-    const base = baseOf(props, document, mark, label && this.#label(last, label, resolved), grid, options.hyphenate);
+    const usual = baseOf(props, document, mark, label && this.#label(last, label, resolved), grid, options.hyphenate),
+      base = pageless ? { ...usual, compatibility: { ...usual.compatibility, tabsPastMargin: false } } : usual;
     let depends: Dependence = 'nothing';
     const made: { key: string; text: LayoutParagraph }[] = [];
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
@@ -172,7 +175,7 @@ export class Formatter {
     };
   }
 
-  #table(table: Table, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined, around: Place | undefined,
+  #table(table: Table, labels: readonly (readonly (TextLabels | undefined)[])[] | undefined, { place: around, notes }: Around,
     { grid, upright }: Given): TableFormat {
     const resolved = resolveTable(this.sheet.document, table, around), rtl = resolved.props.rtl === true, { markup } = this.options;
     return {
@@ -187,7 +190,7 @@ export class Formatter {
           const given = givenOf(gridInCells(grid), vertical !== undefined);
           return {
             props: cell.props, ...(vertical && { vertical }), story: this.story(table.rows[r]!.cells[c]!.content,
-              { place: cell.place, labels: labels?.[r]?.[c], given: () => given }),
+              { place: cell.place, labels: labels?.[r]?.[c], given: () => given, ...(notes && { notes }) }),
             ...(shading && { shading: solid(shading) }),
             margins: { top: margins.top ?? 0, bottom: margins.bottom ?? 0, left: (rtl ? margins.end : margins.start) ?? 0,
               right: (rtl ? margins.start : margins.end) ?? 0 },
@@ -204,6 +207,8 @@ const TAKES_ROOM: ReadonlySet<string> = new Set(['drawing', 'math', 'ruby', 'foo
   'clearingBreak', 'separator']);
 
 export const linksStamp = (links: PlainLinks, index: number): string => (links.has(index) ? `\f${[...links.get(index)!].join()}` : '');
+export const notesStamp = (block: Block, notes: NoteNumbers | undefined): string =>
+  (notes ? notesIn(block).map(({ embed }) => notes.numberOf(embed)).join() : '');
 export const stampOf = (block: Block, index: number, labels: TextLabels | undefined): string => {
   if (!labels) return '';
   const own = labels.paragraphs.get(index)?.text ?? '', fields = labels.fields.get(index);

@@ -18,6 +18,8 @@ import { controlState, paintControl } from './controls.ts';
 import { cellsOf, type SheetEnvironment } from './environment.ts';
 import { geometryOf, type SheetGeometry } from './geometry.ts';
 import { looksOf } from './look.ts';
+import { buttonsOf } from './slicers/buttons.ts';
+import { paintSlicer } from './slicers/paint.ts';
 import { memoize } from './memo.ts';
 
 export interface PlacedDrawing {
@@ -122,8 +124,14 @@ export function paintDrawings(
   return drawings.flatMap(({ item, frame }) => {
     const { drawing } = item, charts = chartsIn(drawing).map((chart) => withCells(chart, context)), texts: string[] = [];
     const now = withCellTexts(drawing, context, texts), control = item.control === undefined ? undefined : controlState(item, frame.height, looks, context);
-    const state = JSON.stringify([texts, control]), known = painted.get(drawing);
+    const buttons = item.slicer && buttonsOf(item.slicer, context);
+    const state = JSON.stringify([texts, control, buttons]), known = painted.get(drawing);
     if (known && known.by === by && known.state === state && sameFrame(known.frame, frame) && charts.every((chart, i) => chart === known.charts[i])) return known.scene;
+    if (item.slicer && buttons) {
+      const scene = paintSlicer(item.slicer, buttons, frame, looks, workbook.tableStyles);
+      painted.set(drawing, { by, charts, state, frame, scene });
+      return scene;
+    }
     const chart: DrawingEnvironment['chart'] = (value, width, height, given) => environment.charts?.(withCells(value, context), width, height, { ...given, formatNumber }) ?? [];
     const over = control && paintControl(now, control, frame, looks), { hidden: _, ...shown } = now;
     const under = over && shown.type === 'shape' ? { ...shown, text: { blocks: [] } } : item.image ? pictureOf(now, item.image) : control ? shown : now;

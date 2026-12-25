@@ -1,6 +1,6 @@
 // Text as outlines, for what cannot be done with letters: bending them. Needs fonts that come from files.
 import type { Fonts } from '../../fonts/fonts.ts';
-import { multiply, type Matrix, type PathCommand, type PathData, type Scene, type TextItem } from '../../paint/scene.ts';
+import { multiply, type Matrix, type PathCommand, type PathData, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { transformPath } from '../geometry/path.ts';
 
 const SLANT = 0.25;                        // of a made-up italic
@@ -29,10 +29,17 @@ export function textOutline({ text, font, x, y, width, rtl, features, language, 
 }
 
 // The outlines of all letters in what is painted, each run's by itself: nothing for fonts that do not come from files.
-export function textOutlines(scene: Scene, fonts: Fonts, matrix?: Matrix): PathData[] {
+export const textOutlines = (scene: Scene, fonts: Fonts): PathData[] => outlinesOf(scene, (item) => (item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined));
+
+// The same with whatever else is filled, as the marks of a list and the lines under words.
+export const filledOutlines = (scene: Scene, fonts: Fonts): PathData[] =>
+  outlinesOf(scene, (item) => (!item.fill ? undefined : item.type === 'text' ? textOutline(item, fonts) : item.path));
+
+function outlinesOf(scene: Scene, outlineOf: (item: TextItem | PathItem) => PathData | undefined, matrix?: Matrix): PathData[] {
   return scene.flatMap((item): PathData[] => {
-    if (item.type === 'group') return textOutlines(item.items, fonts, item.transform ? (matrix ? multiply(matrix, item.transform) : item.transform) : matrix);
-    const outline = item.type === 'text' && item.fill ? textOutline(item, fonts) : undefined;
+    if (item.type === 'image') return [];
+    if (item.type === 'group') return outlinesOf(item.items, outlineOf, item.transform ? (matrix ? multiply(matrix, item.transform) : item.transform) : matrix);
+    const outline = outlineOf(item);
     return outline?.length ? [matrix ? transformPath(outline, matrix) : outline] : [];
   });
 }

@@ -28,10 +28,11 @@ export interface Bevel {
   readonly height: number;
 }
 
-const known = new Map<string, Depth | undefined>();
+const known = new Map<string, Depth | undefined>(), MOST = 500; // what a file has of them is few, over and over
 
 export function depthOf(scene3d: string | undefined): Depth | undefined {
   if (!scene3d) return undefined;
+  if (known.size > MOST) known.clear();
   if (!known.has(scene3d)) known.set(scene3d, read(scene3d));
   return known.get(scene3d);
 }

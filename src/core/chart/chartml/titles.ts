@@ -2,7 +2,7 @@
 import { attribute, child, xml } from '../../package/xml.ts';
 import type { ChartTitle, DataLabel, DataLabels, DataTable, LabelLook, Legend, LegendEntry, ManualLayout } from '../model.ts';
 import {
-  byIndex, choice, content, extensions, fieldsOf, flag, isOn, isYes, number, readFields, struct, switchOf, writeFields, type Codec, type Field,
+  byIndex, choice, content, extensions, fieldsOf, flag, isOn, isYes, kept, number, readFields, struct, switchOf, writeFields, type Codec, type Field,
 } from './codec.ts';
 import { data, pointsOfLabels, writeData } from './data.ts';
 import { look, looked, readRich, textLook, writeRich } from './looks.ts';
@@ -162,7 +162,7 @@ const point = struct<DataLabel>(
   words(),
   ...LABEL.map((field): Field<DataLabel> => (field.name === 'c:txPr' ? lookOfWords() : field)),
   extensions({
-    [LABEL_EXTENSION]: [labelShape(), labelSize, ofPoint('c15:showDataLabelsRange', 'showRange', flag)],
+    [LABEL_EXTENSION]: [labelShape(), labelSize, kept('c15:dlblFieldTable'), ofPoint('c15:showDataLabelsRange', 'showRange', flag)],
   }),
 );
 
@@ -187,6 +187,7 @@ export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
   extensions({
     [LABEL_EXTENSION]: [
       labelShape(),
+      kept('c15:dlblFieldTable'),
       ofLabels('c15:showDataLabelsRange', 'showRange', flag),
       { ...leaderLines('c15:showLeaderLines', 'c15:leaderLines'), write: (from, context) => (pies ? [] : leaderLines('c15:showLeaderLines', 'c15:leaderLines').write(from, context)) },
     ],

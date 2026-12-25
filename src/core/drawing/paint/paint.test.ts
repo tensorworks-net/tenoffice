@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { resolveColor } from '../../color.ts';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { pathBounds } from '../../paint/bounds.ts';
-import { IDENTITY, solid, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
+import { IDENTITY, multiply, solid, transformPoint, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { setEquations } from '../../math/in-text.ts';
 import { embedded, paragraph, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
@@ -91,6 +91,20 @@ test('arrowheads take the place of the end of the line', () => {
 test('a double line is two thin ones', () => {
   const two = paths(lineItems([[['M', 0, 0], ['L', 100, 0]]], { fill: red, width: 6, compound: 'double' }, environment, { x: 0, y: 0, width: 100, height: 0 }));
   expect(two.map(({ path, stroke }) => [path[0]![2], stroke!.width])).toEqual([[-2, 2], [2, 2]]);
+});
+
+test('a double line with an arrowhead ends as two where the head begins', () => {
+  const [one, other, head] = paths(lineItems([[['M', 0, 0], ['L', 100, 0]]], { fill: red, width: 6, compound: 'double', tail: { type: 'triangle' } }, environment, { x: 0, y: 0, width: 100, height: 0 }));
+  expect([one, other].map((item) => item!.path.at(-1)!.slice(1).map((value) => Math.round(Number(value))))).toEqual([[84, -2], [84, 2]]);
+  expect(head!.path[0]).toEqual(['M', 100, 0]);
+});
+
+test('a gradient in a part of the shape is repeated, there and back if it says so', () => {
+  const gradient = { type: 'gradient', stops: [{ at: 0, color: { rgb: 'FF0000' } }, { at: 1, color: { rgb: '0000FF' } }], tile: { left: 0, top: 0, right: 0.75, bottom: 0 } } as const;
+  const fill = (props: object): unknown => paths(paint(shape({ fill: { ...gradient, ...props } })))[0]!.fill;
+  expect(fill({})).toMatchObject({ type: 'pattern', width: 25, height: 50, tile: [{ fill: { type: 'linear', from: [0, 25], to: [25, 25] } }] });
+  expect(fill({ flip: 'x' })).toMatchObject({ type: 'pattern', width: 50, tile: [{}, { transform: [-1, 0, 0, 1, 50, 0] }] });
+  expect(fill({ tile: { left: -1, top: 0, right: 0, bottom: 0 } })).toMatchObject({ type: 'linear', from: [-100, 25], to: [100, 25] });
 });
 
 // ---- tables ----
@@ -245,9 +259,10 @@ test('text that is cut off begins at the top, and vertical text at its side', ()
 
 test('a text with a camera of its own turns about its middle', () => { // measured in PowerPoint's picture of tdf128213
   const body: TextBody = { wrap: false, scene3d: '<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="5400000"/></a:camera></a:scene3d>' };
-  const group = paint(shape({ text: richText('abcd'), body }, { x: 0, y: 0, width: 50, height: 80 })).find((item): item is GroupItem => item.type === 'group' && item.transform !== undefined);
+  const [outer] = paint(shape({ text: richText('abcd'), body }, { x: 0, y: 0, width: 50, height: 80 })).filter((item): item is GroupItem => item.type === 'group' && item.transform !== undefined);
+  const inner = outer!.items[0] as GroupItem;
   // 20 wide and 12 high from 7.2, 3.6: its beginning is now below the middle
-  expect(transformPoint(group!.transform!, 0, 6).map((value) => Math.round(value * 10) / 10)).toEqual([17.2, 19.6]);
+  expect(transformPoint(multiply(outer!.transform!, inner.transform!), 0, 6).map((value) => Math.round(value * 10) / 10)).toEqual([17.2, 19.6]);
 });
 
 test('insets wider than the shape leave the place midway between them', () => {
@@ -364,7 +379,7 @@ test('a camera turns and slants a flat shape, counterclockwise and with its text
   expect(at('prst="isometricRightUp">', 20, 10)).toEqual([17.07, 5.92]); // up to the right, as in PowerPoint's own picture of it
   expect(at('prst="isometricTopUp">', 20, 10)).toEqual([17.07, 5.92]);
   expect(at('prst="isometricTopUp">', 10, 0)).toEqual([2.93, 5.92]);
-  expect(at('prst="perspectiveLeft">', 20, 10)).toEqual([19.4, 10]);
+  expect(at('prst="perspectiveLeft">', 20, 10)).toEqual([19.69, 10]);
   expect(at('prst="obliqueTopLeft">', 20, 10)).toEqual([20, 10]);
 });
 
@@ -386,14 +401,15 @@ test('a translucent body with beveled edges is shaded as an opaque one', () => {
   const effects = { innerShadow: { color: { rgb: '000000' }, blur: 5, distance: 4, direction: 225 } } as const, fill = { type: 'solid', color: { rgb: 'FF0000', changes: [['alpha', 0.4]] } } as const;
   const items = paint(shape({ fill, effects, scene3d: '<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>' }));
   const [body] = items.flatMap((item) => (item.type === 'group' ? item.items : [])).flatMap((item) => (item.type === 'group' ? item.items : []));
-  expect(body).toMatchObject({ opacity: 0.4, items: [{ fill: { color: [255, 0, 0, 1] } }], effects: [{ blur: 2 }, { blur: 2 }, { type: 'innerShadow', blur: 5 }] });
+  expect(body).toMatchObject({ opacity: 0.4, effects: [{ type: 'innerShadow', blur: 5 }] });
+  expect(paths(body?.type === 'group' ? body.items : []).every(({ fill }) => fill?.type !== 'solid' || fill.color[3] === 1)).toBe(true);
 });
 
 test('beveled edges are not soft', () => {
   const kinds = (scene3d?: string): string[] =>
     paint(shape({ fill: red, effects: { softEdge: { radius: 5 } }, ...(scene3d && { scene3d }) })).flatMap((item) => (item.type === 'group' ? item.effects ?? [] : [])).map(({ type }) => type);
   expect(kinds()).toEqual(['softEdge']);
-  expect(kinds('<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>')).toEqual(['innerShadow', 'innerShadow']);
+  expect(kinds('<a:sp3d xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:bevelT w="25400"/></a:sp3d>')).toEqual([]);
 });
 
 // ---- equations in text ----

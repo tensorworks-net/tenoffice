@@ -5,14 +5,18 @@ import { join } from 'node:path';
 import { type Result, type Verdict, verdictOf } from './measure.ts';
 import { quantile } from './words.ts';
 
+// How the words are measured. A run that did it in another way is not compared with, for the same pages have other scores.
+const MEASURED = 'by the lines they stand on';
+
 export interface Run {
   readonly name: string;                   // when it was
+  readonly measured?: string;              // before it was kept: by boxes, as high as the PDF says that the font is
   readonly results: readonly Result[];
 }
 
 export async function keep(directory: string, name: string, results: readonly Result[]): Promise<void> {
   await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, results } satisfies Run));
+  await writeFile(join(directory, `${name}.json`), JSON.stringify({ name, measured: MEASURED, results } satisfies Run));
 }
 
 // The last run with at least half of these documents in it, for others run it too, and with other formats; or the one
@@ -101,6 +105,7 @@ function troubles({ status, error, pages, expectedPages, size, text, looks = [] 
 }
 
 function changes(results: readonly Result[], before: Run): string[] {
+  if (before.measured !== MEASURED) return [`Not compared with ${before.name}: since then words are measured ${MEASURED}, which alone changes the scores`];
   const both = inBoth(results, before).map(({ now, then }) => ({ now, then, by: now.score - then.score }));
   const remade = before.results.filter(({ sha256 }) => results.some((now) => now.sha256 === sha256)).length - both.length;
   const moved = both.filter(({ by }) => Math.abs(by) >= 1).sort((a, b) => a.by - b.by);

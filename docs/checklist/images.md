@@ -107,8 +107,8 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] PCX: 1 to 8 bits, planes, palettes of 16 and 256 colors. TGA: palette, gray, 15 to 32 bits, runs, any corner first
 - [x] EPS: the TIFF or WMF preview of a DOS EPS, the bitmap of an EPSI
 - [-] EPS without a preview: that would take a PostScript interpreter
-- [-] JPEG XR: nothing is shown. All 17 in the corpus (`hdphoto1.wdp`) are the originals of pictures with an artistic effect, which stand
-  beside them as PNG or JPEG
+- [-] JPEG XR: nothing is shown. All 40 in the corpus (22 documents, `hdphoto1.wdp`) are the originals of pictures with an artistic effect,
+  which stand beside them as PNG or JPEG. None is a picture of its own
 - [-] HEIF and AVIF are passed on: some browsers show them
 
 ## StarView metafiles (`.svm`)
@@ -142,7 +142,9 @@ The previews of objects and charts in old OpenDocument files: 2800 in the corpus
 - [x] PNG: an encoder that takes the smallest layout; chunks, palette, transparency, 16 bits, interlaced; a decoder
 - [x] JPEG: size, depth, components, Adobe's transform, whether CMYK is inverted, dpi, orientation
 
-- [x] CMYK JPEG that stands in a document: Adobe's (inverted, YCCK) come out right in canvases, in browsers and in our PDF
+- [x] CMYK JPEG that stands in a document: all 44 in the corpus have Adobe's marker, 35 are YCCK and 9 plain. They come out right in canvases,
+  in browsers and in our PDF
+- [x] JPEGs that say both JFIF and "RGB": programs go by the first, readers of PDF by the second, so our PDF leaves the second out
 
 ## Speed
 

@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import type { Color } from '../../core/color.ts';
 import { writeSfnt } from '../../core/fonts/sfnt.ts';
+import type { Shape } from '../../core/drawing/model.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { isParagraph, type Embed, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { createDocument } from '../create.ts';
-import type { SectionProps, Table, WordDocument } from '../model.ts';
+import type { InlineDrawing, SectionProps, Table, WordDocument } from '../model.ts';
 import { labelsOf } from '../resolve/index.ts';
 import { read, readFragment } from './read.ts';
 import { write, writeFragment } from './write.ts';
@@ -268,4 +269,14 @@ test('fonts that are in the file', () => {
   const { embedded, ...rest } = result.fonts!['Own Font']!;
   expect([rest, Object.keys(embedded!), result.media[embedded!.regular!]?.data]).toEqual([{ family: 'swiss' }, ['regular'], data]);
   expect(textIn(writeFragment(document, document.body))).not.toContain('fontemb');
+});
+
+test('WordArt, such as a watermark, keeps its letters and their looks', () => {
+  const property = (name: string, value: string | number): string => `{\\sp{\\sn ${name}}{\\sv ${value}}}`;
+  const document = read(new TextEncoder().encode(`{\\rtf1{\\shp{\\*\\shpinst\\shpright2000\\shpbottom400${property('shapeType', 136)}${property('gtextUNICODE', 'Draft')}${property('gtextFont', 'Verdana')}${property('fGtext', 1)}${property('fillColor', 0xc0c0c0)}}}\\par}`));
+  for (const each of [document, again(document)]) {
+    const { drawing } = each.body.blocks.filter(isParagraph)[0]!.content.find(({ embed }) => embed?.type === 'drawing')!.embed as InlineDrawing;
+    const [run] = (drawing as Shape).text!.blocks.filter(isParagraph)[0]!.content;
+    expect(run).toMatchObject({ text: 'Draft', props: { font: { latin: 'Verdana' }, color: { rgb: 'C0C0C0' } } });
+  }
 });

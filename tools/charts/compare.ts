@@ -20,7 +20,7 @@ import { renderAll } from '../reference/render.ts';
 import { type App, APPS, corpus, readDocument } from '../documents.ts';
 import { canvas, newCanvas } from '../environment.ts';
 
-const PAGES = 6, MOST_CHARTS = 3, STEP = 8;
+const PAGES = 6, MOST_CHARTS = 3, STEP = 8, MISSING = 0.9;
 const fileOf = ({ sha256, path, password }: CorpusDocument) => ({ sha256, password, path: join(LAB, 'corpus', path) });
 
 interface Compared {
@@ -84,17 +84,19 @@ function smaller({ width, height, data }: Pixels, times: number): Gray {
 }
 interface Gray { readonly width: number; readonly height: number; readonly data: Float32Array }
 
-// How different the picture is from the page there, or more than `most`.
-function difference(picture: Gray, page: Gray, left: number, top: number, step: number, most: number): number {
-  let sum = 0;
-  for (let y = 0; y < picture.height && sum <= most; y += step) {
+// How different the picture is from the page there, as a part of all that is on either: 0 is the same and 1 nothing in
+// common. So paper without anything on it is no better a place than one with something else.
+function difference(picture: Gray, page: Gray, left: number, top: number, step: number): number {
+  let sum = 0, all = 1;
+  for (let y = 0; y < picture.height; y += step) {
     for (let x = 0; x < picture.width; x += step) {
-      const px = left + x, py = top + y;
-      const there = px >= 0 && py >= 0 && px < page.width && py < page.height ? page.data[py * page.width + px]! : 255;
-      sum += Math.abs(picture.data[y * picture.width + x]! - there);
+      const px = left + x, py = top + y, here = 255 - picture.data[y * picture.width + x]!;
+      const there = px >= 0 && py >= 0 && px < page.width && py < page.height ? 255 - page.data[py * page.width + px]! : 0;
+      sum += Math.abs(here - there);
+      all += here + there;
     }
   }
-  return sum;
+  return sum / all;
 }
 
 // Where on the page the picture is most likely to be: looked for in small ones of both, and then closer around the best
@@ -102,22 +104,22 @@ function difference(picture: Gray, page: Gray, left: number, top: number, step: 
 function find(picture: Pixels, page: Pixels, x: number, y: number): readonly [number, number, number] {
   const small = smaller(picture, STEP), all = smaller(page, STEP), expected = [Math.round(x / STEP), Math.round(y / STEP)] as const;
   // Where it should be, unless another place is clearly better.
-  let best: [number, number, number] = [...expected, difference(small, all, ...expected, 1, Infinity) * 0.8];
+  let best: [number, number, number] = [...expected, difference(small, all, ...expected, 1) * 0.8];
   for (let top = -2; top + small.height <= all.height + 2; top++) {
     for (let left = -2; left + small.width <= all.width + 2; left++) {
-      const found = difference(small, all, left, top, 1, best[2]);
+      const found = difference(small, all, left, top, 1);
       if (found < best[2]) best = [left, top, found];
     }
   }
-  const [aroundX, aroundY, off] = best, fine = smaller(picture, 1), around = smaller(page, 1);
+  const [aroundX, aroundY] = best, fine = smaller(picture, 1), around = smaller(page, 1);
   best = [aroundX * STEP, aroundY * STEP, Infinity];
   for (let top = aroundY * STEP - STEP; top <= aroundY * STEP + STEP; top++) {
     for (let left = aroundX * STEP - STEP; left <= aroundX * STEP + STEP; left++) {
-      const found = difference(fine, around, left, top, 3, best[2]);
+      const found = difference(fine, around, left, top, 3);
       if (found < best[2]) best = [left, top, found];
     }
   }
-  return [best[0], best[1], off];
+  return best;
 }
 
 const kindsOf = (chart: Chart): string => [...new Set(chart.plots.map(({ type }) => (chart.view ? `${type} 3-D` : type)))].join(', ');
@@ -137,13 +139,16 @@ async function compared(document: CorpusDocument): Promise<Compared[]> {
       const ours = cut(picture, x, y, width, height);
       let best: { left: number; top: number; off: number; page: Pixels } | undefined;
       // In text it is where the lines before it leave it, on a sheet the rows, and there is something to look for.
-      for (const other of document.app === 'word' ? [number, number - 1, number + 1] : [number]) {
+      for (const other of document.app === 'slides' ? [number] : [number, number - 1, number + 1]) {
         const theirs = other >= 0 ? await referencePicture(document.sha256, other) : undefined;
         if (!theirs || Math.abs(theirs.width / theirs.height - page.width / page.height) > 0.05) continue; // LibreOffice prints sheets that are charts upright
         const [left, top, off] = document.app !== 'slides' ? find(ours, theirs, x, y) : [x, y, 0];
         if (!best || off < best.off * 0.7) best = { left, top, off, page: theirs };
       }
-      if (!best) continue;
+      if (!best || best.off > MISSING) {
+        console.log(`${document.sha256.slice(0, 12)} p${number + 1} ${kindsOf(chart)}: not found in LibreOffice's (${best?.off.toFixed(2) ?? 'no such page'})`);
+        continue;
+      }
       const theirs = cut(best.page, best.left, best.top, width, height);
       result.push({ document, page: number, kinds: kindsOf(chart), strange: strangeness(ours, theirs), theirs, ours });
     }

@@ -333,7 +333,7 @@ class Analyzer {
   }
 
   private readonly emptyIn = ({ item, start, end }: Piece): ReturnType<Analysis['emptyIn']> => {
-    const half = item.eastAsian && item.kind === 'text' && !item.style.fullPunctuation ? HALF * item.font.size : 0;
+    const half = item.eastAsian && item.kind === 'text' ? HALF * item.font.size : 0;
     return { before: half && OPENS.test(this.text[start]!) ? half : 0, after: half && CLOSES.test(this.text[end - 1]!) ? half : 0 };
   };
 

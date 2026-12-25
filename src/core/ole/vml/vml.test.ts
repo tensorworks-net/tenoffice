@@ -28,6 +28,15 @@ test('a shape is what its type is, with its own adjustments', () => {
   expect(shape).toMatchObject({ id: '_x0000_s1026', name: 'Right Arrow 1', geometry: { preset: 'rightArrow', adjust: { adj1: 50000, adj2: 100000 } }, frame: { x: 0, y: 0, width: 100, height: 50 } });
 });
 
+test('handles go sideways, or about a point', () => {
+  const handles = (attributes: string): unknown => {
+    const { geometry } = one(`<v:shape style="width:100pt;height:100pt" coordsize="21600,21600" adj="5898240,5400" path="m@0,@1l21600,21600e"><v:formulas><v:f eqn="val #0"/><v:f eqn="val #1"/></v:formulas><v:handles><v:h ${attributes}/></v:handles></v:shape>`);
+    return geometry && 'custom' in geometry ? geometry.custom.handles : undefined;
+  };
+  expect(handles('position="topLeft,#1" yrange="0,10800"')).toMatchObject([{ type: 'xy', vertical: { adjust: 'adj2', min: 0, max: 10800 } }]);
+  expect(handles('position="#1,#0" polar="10800,10800" radiusrange="0,10800"')).toMatchObject([{ type: 'polar', radius: { adjust: 'adj2', max: 10800 }, angle: { adjust: 'adj1' } }]);
+});
+
 test('fills and lines, from the shape and from the elements in it', () => {
   const shape = one('<v:rect style="width:10pt;height:10pt" fillcolor="#4f81bd [3204]" strokecolor="red" strokeweight="2pt"><v:fill opacity="32768f"/><v:stroke dashstyle="dash" endarrow="block" endarrowwidth="wide"/></v:rect>');
   expect(shape.fill).toEqual({ type: 'solid', color: { rgb: '4F81BD', changes: [['alpha', 0.5]] } });

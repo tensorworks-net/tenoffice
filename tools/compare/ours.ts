@@ -11,10 +11,7 @@ import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
-import { parseBoxes } from '../reference/render.ts';
 import type { Pixels } from './pictures.ts';
-import { wordsIn } from './reference.ts';
-import type { Word } from './words.ts';
 
 // A page is painted with the fonts it was laid out with, which know what its document says about them.
 const ofPages = new WeakMap<Page, Fonts>();
@@ -44,9 +41,6 @@ export function painted(page: Page, images: Images, dpi: number): Pixels {
 export const pdfOf = (pages: readonly Page[], images: Images, more?: Parameters<typeof toPdf>[1]): Uint8Array => toPdf(pages, { createCanvas: newCanvas, ...more, images, fonts: fontsOfPage(pages[0]) });
 
 export const rasterized = async (pdf: Uint8Array, dpi: number): Promise<Pixels[]> => pictures(await poppler('pdftoppm', ['-r', String(dpi), '-'], pdf));
-
-export const wordsOfPdf = async (pdf: Uint8Array): Promise<Word[]> =>
-  wordsIn(parseBoxes((await poppler('pdftotext', ['-bbox-layout', '-', '-'], pdf)).toString()).pages);
 
 function poppler(program: string, options: readonly string[], pdf: Uint8Array): Promise<Buffer> {
   const { stdin, stdout } = spawn(program, options, { stdio: ['pipe', 'pipe', 'ignore'] });

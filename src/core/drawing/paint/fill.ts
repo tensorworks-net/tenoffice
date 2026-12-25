@@ -45,12 +45,17 @@ export const inset = ({ x, y, width, height }: Rect, by: Insets | undefined): Re
 // ---- gradients ----
 
 const RADIANS = Math.PI / 180;
+const LEAST_TILE = 0.75;                   // points: nobody sees what is in smaller ones
 
 function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironment, turned: number): Paint | undefined {
+  const all = inset(box, fill.tile);
+  if (all.width >= LEAST_TILE && all.height >= LEAST_TILE && !covers(all, box)) {
+    const cell = { x: 0, y: 0, width: all.width, height: all.height }, { tile: _, ...whole } = fill, paint = gradientPaint(whole, cell, environment, turned);
+    return paint && repeated({ type: 'path', path: rectPath(cell), fill: paint }, cell, fill.flip, all.x, all.y);
+  }
   const own = fill.stops.map(({ at, color }) => ({ at, color: resolveColor(color, environment.colors) })).sort((a, b) => a.at - b.at);
   if (own.length < 2) return own[0] && solid(own[0].color);
   const stops = isOfTwoColors(own) ? own.flatMap((stop, i) => (i ? inLight(own[i - 1]!, stop) : stop)) : own;
-  const all = inset(box, fill.tile);
   if (!fill.path) return { type: 'linear', ...linearEnds(all, (fill.angle ?? 0) - turned, fill.scaled), stops };
   const focus = inset(box, fill.focus ?? MIDDLE);
   if (fill.path !== 'circle') return { type: 'box', bounds: all, focus, stops };
@@ -62,6 +67,7 @@ function gradientPaint(fill: GradientFill, box: Rect, environment: PaintEnvironm
   return { type: 'radial', center, radius, ...(away > radius * 1e-4 && { focus: [center[0] + dx * within, center[1] + dy * within] as const }), stops };
 }
 
+const covers = (one: Rect, other: Rect): boolean => one.x <= other.x && one.y <= other.y && one.x + one.width >= other.x + other.width && one.y + one.height >= other.y + other.height;
 const middle = ({ x, y, width, height }: Rect): readonly [number, number] => [x + width / 2, y + height / 2];
 const between = (from: number, to: number, part: number): number => from + (to - from) * part;
 const isOpaque = (stops: readonly GradientStop[]): boolean => stops.every(({ color }) => color[3] === 1);
@@ -180,22 +186,26 @@ function imagePaint(fill: ImageFill, box: Rect, environment: PaintEnvironment): 
   }
   const size = environment.images?.(fill.media ?? fill.svg ?? '') ?? { width: 72, height: 72 };
   const crop = fill.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
-  const width = Math.max(0.75, size.width * (tile.scaleX ?? 1) * (1 - crop.left - crop.right));
-  const height = Math.max(0.75, size.height * (tile.scaleY ?? 1) * (1 - crop.top - crop.bottom));
+  const width = Math.max(LEAST_TILE, size.width * (tile.scaleX ?? 1) * (1 - crop.left - crop.right));
+  const height = Math.max(LEAST_TILE, size.height * (tile.scaleY ?? 1) * (1 - crop.top - crop.bottom));
   const cell = { x: 0, y: 0, width, height };
   const image = imageItem(fill, cell, environment, cell);
   if (!image) return undefined;
 
-  // Where tiles are mirrored, two or four make up one that repeats.
-  const flipX = tile.flip === 'x' || tile.flip === 'xy', flipY = tile.flip === 'y' || tile.flip === 'xy';
-  const mirrored = (transform: Matrix): Item => ({ type: 'group', transform, items: [image] });
-  const items: Item[] = [image];
-  if (flipX) items.push(mirrored([-1, 0, 0, 1, 2 * width, 0]));
-  if (flipY) items.push(mirrored([1, 0, 0, -1, 0, 2 * height]));
-  if (flipX && flipY) items.push(mirrored([-1, 0, 0, -1, 2 * width, 2 * height]));
   const [across, down] = ALIGN[tile.align ?? 'tl'] ?? [0, 0];
   const x = box.x + (box.width - width) * across + (tile.x ?? 0), y = box.y + (box.height - height) * down + (tile.y ?? 0);
-  return { type: 'pattern', tile: items, width: flipX ? width * 2 : width, height: flipY ? height * 2 : height, transform: [1, 0, 0, 1, x, y] };
+  return repeated(image, cell, tile.flip, x, y);
+}
+
+// One thing over and over, once at x and y. Where it is mirrored every other time, two or four make up a tile.
+function repeated(item: Item, { width, height }: Pick<Rect, 'width' | 'height'>, flip: GradientFill['flip'], x: number, y: number): PatternPaint {
+  const flipX = flip === 'x' || flip === 'xy', flipY = flip === 'y' || flip === 'xy';
+  const mirrored = (transform: Matrix): Item => ({ type: 'group', transform, items: [item] });
+  const tile: Item[] = [item];
+  if (flipX) tile.push(mirrored([-1, 0, 0, 1, 2 * width, 0]));
+  if (flipY) tile.push(mirrored([1, 0, 0, -1, 0, 2 * height]));
+  if (flipX && flipY) tile.push(mirrored([-1, 0, 0, -1, 2 * width, 2 * height]));
+  return { type: 'pattern', tile, width: flipX ? width * 2 : width, height: flipY ? height * 2 : height, transform: translation(x, y) };
 }
 
 // One color to stand for a paint where only one can be used.

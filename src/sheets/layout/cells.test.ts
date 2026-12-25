@@ -2,12 +2,11 @@ import { expect, test } from 'vitest';
 import type { CellFormat } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { paintCells, type PaintOptions } from './cells.ts';
-import { environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
+import { COLUMN, environment, fillsIn, leaves, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
 
 const PAPER: PaintOptions = { pixel: 0, gridLines: false };
 const paint = (sheet: SheetInput, area = 'A1:D4', options = PAPER) => paintCells(workbookOf(sheet), 0, parseRange(area)!, environment, options);
 const solid = (rgb: string): CellFormat => ({ fill: { type: 'pattern', pattern: 'solid', color: { rgb } } });
-const COLUMN = 64 * (5.5 / 7);                       // points
 
 test('text begins on the left, numbers end on the right, truth values are in the middle', () => {
   const [text, number, truth] = textsIn(paint({ cells: { A1: 'ab', B1: 12, C1: true } }));

@@ -1,15 +1,15 @@
 // What stands in a paragraph → text, spans and the elements among them.
-import { toMathML } from '../../core/math/mathml.ts';
+import { writeFormula } from '../../core/odf/formulas.ts';
 import { lastCharacter, writeText } from '../../core/odf/inline.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { frameStyle, writeDrawing } from '../../core/odf/shapes-write.ts';
 import { defined } from '../../core/odf/values.ts';
-import { parseXml, writeXml, xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
-import { formatNumber } from '../resolve/index.ts';
+import { formatNumber, resolveRun } from '../resolve/index.ts';
 import { linkOf } from '../fields/instruction.ts';
 import { writeAnchor } from './anchors.ts';
 import { toOdfDate } from './changes.ts';
@@ -111,13 +111,20 @@ export class InlineWriter {
       }
       case 'footnote': case 'endnote': nodes.push(...this.#note(embed as Note, props)); return next;
       case 'drawing': nodes.push(...this.#styled(this.#drawing(embed as InlineDrawing, props.raise), without(props, 'raise'))); return next;
-      case 'math': nodes.push(...this.#styled([formula((embed as MathEmbed).omml, this.#target)], props)); return next;
+      case 'math': nodes.push(...this.#styled([this.#formula(embed as MathEmbed, props)], props)); return next;
       case 'ruby': nodes.push(...this.#styled([this.#ruby(embed as Ruby)], props)); return next;
       case 'positionedTab': nodes.push(...this.#styled([xml('text:tab')], props)); return next;
       case 'clearingBreak': nodes.push(...this.#styled([xml('text:line-break', { 'loext:clear': (embed as ClearingBreak).side })], props)); return next;
       case 'raw': nodes.push(...parseKept((embed as RawEmbed).xml).filter(({ name }) => /^(text|office|field|loext):/.test(name))); return next;
       default: return next;
     }
+  }
+
+  // LibreOffice works out how large it is.
+  #formula({ omml, display }: MathEmbed, props: CharacterProps): XmlElement {
+    const { out, book, shared } = this.#target, { size = 12 } = resolveRun(shared.document, props, this.#look.resolved).style;
+    const style = book.style('graphic', [xml('style:graphic-properties', { 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })], { parent: frameStyle('Formula', out) });
+    return xml('draw:frame', { 'draw:style-name': style, 'text:anchor-type': 'as-char' }, writeFormula({ omml, size, isDisplay: display !== undefined }, out));
   }
 
   // ---- fields ----
@@ -254,12 +261,4 @@ function withoutMark({ blocks }: RichText, label: string | undefined): RichText 
   if (!isParagraph(first)) return { blocks };
   const at = first.content.findIndex(({ embed, text }) => embed?.type === 'noteMark' || (label && text === label));
   return at < 0 || first.content.slice(0, at).some(({ text }) => text?.trim()) ? { blocks } : { blocks: [{ ...first, content: first.content.toSpliced(at, 1) }, ...others] };
-}
-
-// A formula is an object of its own: LibreOffice works out how large it is.
-function formula(omml: string, target: OdtTarget): XmlElement {
-  const mathml = toMathML(parseXml(omml)), type = 'application/vnd.oasis.opendocument.formula';
-  const object = target.out.flat ? xml('draw:object', null, mathml) : target.out.objectOf(type, new Map([['content.xml', new TextEncoder().encode(writeXml(mathml))]]));
-  const style = target.book.style('graphic', [xml('style:graphic-properties', { 'style:vertical-pos': 'middle', 'style:vertical-rel': 'text' })], { parent: frameStyle('Formula', target.out) });
-  return xml('draw:frame', { 'draw:style-name': style, 'text:anchor-type': 'as-char' }, object);
 }

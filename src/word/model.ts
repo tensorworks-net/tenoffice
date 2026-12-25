@@ -23,6 +23,7 @@ export interface WordDocument extends OfficeDocument {
   readonly background?: Color;
   readonly backgroundFill?: Fill;          // when it is more than a color
   readonly noteSeparators?: NoteSeparators;
+  readonly bibliography?: Bibliography;
 }
 
 // What stands between the text and the notes, where it is not the usual line. In it are `separator` embeds.
@@ -35,6 +36,27 @@ export interface NoteSeparator {
   readonly continued?: RichText;           // above those that go on from the page before
   readonly notice?: RichText;              // below those that go on on the next page
 }
+
+// What the fields CITATION and BIBLIOGRAPHY speak of (§22.6).
+export interface Bibliography {
+  // By its name, or whatever else Word has a style sheet for. word/fields knows how to write the ones with a name here.
+  readonly style: 'APA' | 'MLA' | 'Chicago' | 'IEEE' | { readonly name: string; readonly file: string; readonly version?: string };
+  readonly sources: readonly Source[];
+}
+export interface Source extends Readonly<Partial<Record<SourceText, string>>> {
+  readonly tag: string;                    // what a CITATION field calls it
+  readonly type: SourceType;
+  readonly people?: Readonly<Partial<Record<Role, readonly Person[] | string>>>; // a string: an organization
+  readonly extra?: string;
+}
+export interface Person { readonly last?: string; readonly first?: string; readonly middle?: string }
+export type SourceType = 'Book' | 'BookSection' | 'JournalArticle' | 'ArticleInAPeriodical' | 'ConferenceProceedings' | 'Report' | 'InternetSite' | 'DocumentFromInternetSite' | 'ElectronicSource'
+  | 'Art' | 'SoundRecording' | 'Performance' | 'Film' | 'Interview' | 'Patent' | 'Case' | 'Misc';
+export type Role = 'author' | 'bookAuthor' | 'editor' | 'translator' | 'compiler' | 'artist' | 'composer' | 'conductor' | 'performer' | 'writer' | 'director' | 'producer' | 'interviewee' | 'interviewer' | 'inventor' | 'counsel';
+export type SourceText = 'title' | 'shortTitle' | 'year' | 'month' | 'day' | 'city' | 'stateProvince' | 'countryRegion' | 'publisher' | 'edition' | 'volume' | 'numberVolumes' | 'issue' | 'pages' | 'chapterNumber'
+  | 'bookTitle' | 'journalName' | 'periodicalTitle' | 'publicationTitle' | 'conferenceName' | 'internetSiteTitle' | 'url' | 'yearAccessed' | 'monthAccessed' | 'dayAccessed' | 'doi' | 'standardNumber'
+  | 'institution' | 'department' | 'thesisType' | 'medium' | 'version' | 'comments' | 'albumTitle' | 'recordingNumber' | 'productionCompany' | 'distributor' | 'broadcaster' | 'broadcastTitle' | 'station'
+  | 'theater' | 'court' | 'reporter' | 'caseNumber' | 'abbreviatedCaseNumber' | 'patentNumber' | 'kind' | 'language' | 'guid' | 'refOrder';
 
 // ---- what stands in the text ----
 

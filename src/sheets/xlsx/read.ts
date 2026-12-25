@@ -20,6 +20,7 @@ import { flag, integer, isYes, number, readFields, text, unescape, unless, words
 import { readFormula } from './formula.ts';
 import { readErrors, readMetadata, readPictures, type PictureLists } from './metadata.ts';
 import { cachePart, SHEETS, sheetPart, WORKBOOK } from './names.ts';
+import { readSlicerCaches } from './slicers.ts';
 import { keepCodes } from './codes.ts';
 import { readPivotCache } from './pivots.ts';
 import { readSheet, type SheetContext } from './sheet-read.ts';
@@ -118,10 +119,11 @@ export function readPackage(file: Package, options: ReadOptions = {}, source: Pa
     if (root) pivotCaches[cache.id] = readPivotCache(root, (element) => keeper.keep(keepCodes(element, styles.code), cache.part), recordsText || undefined);
   }
 
+  const slicerCaches = readSlicerCaches(file, part, load, Object.values(pivotCaches));
   const context: SheetContext = {
     source, drawing, keeper, attempt, load, differentials: styles.differentials,
     sink: { strings, phonetics, formats: styles.formats, dynamic: metadata.dynamic, keepsMetadata: metadata.hasMore, ...richValues, date1904 },
-    code: styles.code, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(),
+    code: styles.code, cacheOf: (name) => caches.find((one) => one.part.toLowerCase() === name.toLowerCase())?.id, tableId: claimer(), slicerCaches,
   };
   const activeSheet = Number(attribute(child(workbook, 'x:bookViews', 'x:workbookView'), 'activeTab') ?? 0);
   const read = sheets.map((one, i): Sheet => {

@@ -61,13 +61,13 @@ Cambria Math itself was not at hand: the measures of Word's PDFs were taken over
 - [x] LaTeX, read and written (`latex/`): what amsmath, amssymb and mathtools have for all of the above; environments; `\left … \right`; some 500 names
 - [~] 134 of them are read otherwise from their LaTeX. In those looked at: a hyphen comes back as a minus sign, spaces, functions with bold names
 - [ ] Macros (`\newcommand`), other packages, text in tables
-- [x] MathML, read and written (`mathml.ts`): presentation elements, as ODF and HTML have them
+- [x] MathML, read and written (`mathml`): presentation elements, as ODF and HTML have them
 - [ ] Content MathML
 - [x] Objects of the Equation Editor and MathType (`mtef/`; versions 2, 3 and 5 of their format) are read as equations with `readEquationObject`: all 1587 of the corpus
   that hold something. Checked beside the pictures of some 60 of them, one document of which has nearly every template there is
 - [~] Of those objects: sizes, colors, places moved by hand, stops for tabs and the lines in matrices are lost. Written they are not; documents keep the objects
   until somebody replaces them
-- [x] Spoken (`speech.ts`), in English, with a table of words for other languages
+- [x] Spoken (`speech`), in English, with a table of words for other languages
 - [x] In scenes, and so in PDF and SVG, an equation is a formula with its text in UnicodeMath, or what one says instead
 
 ## In documents

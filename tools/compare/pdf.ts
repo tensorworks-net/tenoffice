@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 import { NotThere, readDocument } from '../documents.ts';
 import { canvas } from '../environment.ts';
 import { describe } from './measure.ts';
-import { fontsOfPage, layOut, painted, pdfOf, picturesOf, rasterized, wordsOfPdf } from './ours.ts';
+import { fontsOfPage, layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
+import { wordsInFile } from './pdf-words.ts';
 import { strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
 import { wordsOf } from './scene-words.ts';
@@ -39,7 +40,7 @@ export async function checkPdf({ file, path, output }: Task & { type: 'pdf' }): 
     await writeFile(output, data);
 
     const unsound = await run('qpdf', ['--check', output], { timeout: 60_000, maxBuffer: 1 << 26 }).then(() => undefined, ({ stdout, stderr }) => `${stdout}${stderr}`.split('\n').find((line) => /WARNING|ERROR|error/i.test(line)) ?? 'qpdf fails');
-    const found = compareWords(await wordsOfPdf(data), wordsOf(pages, { fonts: fontsOfPage(pages[0]), context: canvas(1, 1).context }));
+    const found = compareWords(await wordsInFile(output, MOST_PAGES), wordsOf(pages, { fonts: fontsOfPage(pages[0]), context: canvas(1, 1).context }));
     const drawn = await rasterized(data, DPI);
     const strange = Math.max(...pages.map((page, i) => (drawn[i] ? strangeness(drawn[i], painted(page, images, DPI)) : 1)));
     return {

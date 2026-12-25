@@ -7,6 +7,7 @@ import { LAB } from '../corpus/source.ts';
 import { canvas } from '../environment.ts';
 import type { ReferenceMeta, ReferenceText } from '../reference/render.ts';
 import type { Pixels } from './pictures.ts';
+import { wordsInFile } from './pdf-words.ts';
 import type { Word } from './words.ts';
 
 export const MOST_PAGES = 200;             // it has the text of no more
@@ -15,7 +16,6 @@ export const referenceOf = (sha256: string): string => join(LAB, 'reference', sh
 export interface Reference {
   readonly meta: ReferenceMeta;
   readonly pages: ReferenceText['pages'];
-  readonly words: readonly Word[];
 }
 
 // Whether there is one, and not only the trace of a failure.
@@ -24,10 +24,9 @@ export const hasReference = (sha256: string): boolean => existsSync(join(referen
 export async function readReference(sha256: string): Promise<Reference> {
   const read = async (name: string) => JSON.parse(await readFile(join(referenceOf(sha256), name), 'utf8'));
   const [meta, { pages }]: [ReferenceMeta, ReferenceText] = await Promise.all([read('meta.json'), read('text.json')]);
-  return { meta, pages, words: wordsIn(pages) };
+  return { meta, pages };
 }
-export const wordsIn = (pages: ReferenceText['pages']): Word[] =>
-  pages.flatMap(({ words }, page) => words.map(([text, x, y, right, bottom]) => ({ text, page, x, y, right, bottom })));
+export const referenceWords = (sha256: string): Promise<Word[]> => wordsInFile(join(referenceOf(sha256), 'doc.pdf'), MOST_PAGES);
 
 export async function referencePicture(sha256: string, page: number): Promise<Pixels | undefined> {
   const file = join(referenceOf(sha256), `page-${String(page + 1).padStart(3, '0')}.png`);

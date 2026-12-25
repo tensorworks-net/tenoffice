@@ -1,15 +1,18 @@
 // What Office expects of a diagram beside what it says: which boxes the layout made of its points, and the drawing of them,
 // which is what older versions and other programs show. Made anew whenever the diagram was edited.
+import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
 import { child, elements, xml, type XmlElement } from '../../package/xml.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import type { DiagramFrame, Frame, Shape } from '../model.ts';
 import type { WriteContext } from '../ooxml/context.ts';
-import { idFor, withSettings } from '../ooxml/diagram-data.ts';
+import { idFor } from '../diagram-outline.ts';
+import { withSettings } from '../ooxml/diagram-data.ts';
 import { writeFrame } from '../ooxml/geometry.ts';
 import { writeLook, writeStyle } from '../ooxml/look.ts';
 import { writeText } from '../ooxml/text.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
+import { themeFill } from '../paint/look.ts';
 import type { Box } from './boxes.ts';
 import { within } from './constraints.ts';
 import { DEFAULTS } from './data.ts';
@@ -18,6 +21,7 @@ import { placeBoxes } from './layout.ts';
 import { idOf, isSeen, labelOf, shapesOf } from './shapes.ts';
 
 export interface DrawnDiagram {
+  readonly shapes: readonly Shape[];
   withBoxes(data: XmlElement, drawing: string): XmlElement; // the data with the boxes in place of those that it had. `drawing` is the relationship to that
   drawing(context: WriteContext): XmlElement;
 }
@@ -26,15 +30,27 @@ export interface DrawnDiagram {
 export function drawDiagram(diagram: DiagramFrame, media: Readonly<Record<string, Media>>, environment: DrawingEnvironment): DrawnDiagram | undefined {
   const source = diagramSource(diagram, media), { frame } = diagram, placed = source && frame && placeBoxes(source, frame.width, frame.height, environment);
   if (!placed) return undefined;
-  const { root } = placed, ids = new Map([root, ...within(root)].map((box) => [box, box.written?.id ?? idFor(idOf(box, ''))])), byName = new Map([...ids].map(([box, id]) => [idOf(box, ''), id]));
+  const { root } = placed, shapes = shapesOf(placed, source, environment, ''), ids = idsOf([root, ...within(root)]), byName = new Map([...ids].map(([box, id]) => [idOf(box, ''), id]));
   const layout = source.layout.attributes['uniqueId'] ?? '', isReversed = diagram.content?.reversed === true;
   return {
+    shapes,
     withBoxes: (data, drawing) => withBoxes(data, drawing, root, ids, layout, isReversed),
-    drawing: (context) => writeDrawing(shapesOf(placed, source, environment, ''), (id) => byName.get(id) ?? id, environment, context),
+    drawing: (context) => writeDrawing(shapes, (id) => byName.get(id) ?? id, environment, context),
   };
 }
 
 // ---- the boxes ----
+
+// A layout may make two boxes of the same name of a point.
+function idsOf(boxes: readonly Box[]): Map<Box, string> {
+  const used = new Set<string>(boxes.flatMap(({ written }) => written?.id ?? [])), kept = new Set<string>();
+  return new Map(boxes.map((box) => {
+    let id = box.written?.id ?? idFor(idOf(box, ''));
+    for (let i = 2; kept.has(id) || (box.written?.id !== id && used.has(id)); i++) id = idFor(`${idOf(box, '')} ${i}`);
+    kept.add(id);
+    return [box, id];
+  }));
+}
 
 function withBoxes(data: XmlElement, drawing: string, root: Box, ids: ReadonlyMap<Box, string>, presId: string, isReversed: boolean): XmlElement {
   const boxes = [root, ...within(root)], counts = Map.groupBy(boxes.filter(isSeen), labelOf), used = new Map<string, number>(), shown = new Map<string, number>();
@@ -75,11 +91,26 @@ function writeDrawing(shapes: readonly Shape[], modelId: (id: string) => string,
     const text = shape.text && textFrameOf(shape, environment);
     return xml('dsp:sp', { modelId: modelId(shape.id) },
       xml('dsp:nvSpPr', null, nameless, xml('dsp:cNvSpPr')),
-      writeLook(shape, 'dsp:spPr', context, shape.frame),
+      writeLook(withLooks(shape, environment), 'dsp:spPr', context, shape.frame),
       writeStyle(shape.style ?? {}, 'dsp:style'),
       shape.text && writeText(shape, 'dsp:txBody', context),
       text && writeFrame(text, 'dsp:txXfrm'));
   })));
+}
+
+// A shape there says itself what it takes from the theme: programs that show it do not all look that up.
+function withLooks(shape: Shape, environment: DrawingEnvironment): Shape {
+  const { fill, line, style } = shape, { theme } = environment;
+  const own = fill ?? (style?.fill && colored(themeFill(style.fill, environment), style.fill.color)), themeLine = style?.line && colored(theme?.lines[style.line.index - 1], style.line.color);
+  return { ...shape, ...(own && { fill: own }), ...((themeLine || line) && { line: { ...themeLine, ...line } }) };
+}
+
+// The look with a color in place of 'phClr', wherever in it that is.
+function colored<T>(value: T, color: Color | undefined): T {
+  if (typeof value !== 'object' || value === null || !color) return value;
+  if (Array.isArray(value)) return value.map((one) => colored(one, color)) as T;
+  if ('theme' in value && value.theme === 'phClr') { const changes = [...color.changes ?? [], ...(value as Color).changes ?? []]; return { ...color, ...(changes.length && { changes }) } as T; }
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, colored(inner, color)])) as T;
 }
 
 // Where its text is: every shape of a drawing says it.

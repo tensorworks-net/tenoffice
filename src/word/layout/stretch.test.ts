@@ -78,13 +78,22 @@ test('nothing is wider than the window: pictures, tables, indents', () => {
   expect(paintPage(layout.context, layout.pages[0]!)).toMatchObject({ width: 100, height: layout.pages[0]!.height });
 });
 
-test('what the window moves covers no text: it is below its line, and what follows goes around it', () => {
+test('nothing covers text: what is before it goes below its line, and what follows goes around it', () => {
   const box = (width: number, x: number, more: object = {}) => picture(width, 20, { x: { relativeTo: 'column', offset: x }, wrap: 'none', ...more });
   const lines = (anchored: ReturnType<typeof picture>) => linesIn(layWide([paragraph([anchored, run('name')]), paragraph('b')]));
   expect(lines(box(90, 50))).toEqual(['0,0 name', '0,30 b']);
-  expect(lines(box(90, 10))).toEqual(['0,0 name', '0,10 b']); // not moved: as in the document
+  expect(linesIn(layWide([paragraph([box(90, 10)]), paragraph(''), paragraph('b')]))).toEqual(['0,0 ', '0,10 ', '0,20 b'].map((line) => line.trimEnd()));
   expect(lines(box(90, 50, { behind: true }))).toEqual(['0,0 name', '0,10 b']);
   expect(lines(box(30, 90))).toEqual(['0,0 name', '0,10 b']); // enough room beside it
+});
+
+test('what one paragraph places on its page keeps its distances', () => {
+  const at = (y: object, behind = true) => picture(20, 10, { x: { relativeTo: 'page', offset: 5 }, y, wrap: 'none', behind });
+  const placesOf = (...anchored: readonly ReturnType<typeof picture>[]) =>
+    layWide([paragraph('a'), paragraph([...anchored, run('b')])]).pages[0]!.bands[0]!.columns[0]!.floats.map(({ y }) => y);
+  expect(placesOf(at({ relativeTo: 'page', offset: 150 }), at({ relativeTo: 'page', offset: 100 }))).toEqual([60, 10]);
+  expect(placesOf(at({ relativeTo: 'page', offset: 150 }))).toEqual([10]);
+  expect(placesOf(at({ relativeTo: 'page', offset: 150 }), at({ relativeTo: 'paragraph', offset: 3 }))).toEqual([10, 13]);
 });
 
 test('a table gives up room where its words do not need it', () => {

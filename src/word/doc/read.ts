@@ -12,7 +12,7 @@ import { AutoNumbers } from './auto-numbers.ts';
 import { Characters, WORD_97, type Dialect } from './characters.ts';
 import type { ReadContext } from './context.ts';
 import { Drawings } from './drawings.ts';
-import { ASSOCIATED, MACROS, NOBODY, VBA, VERSION_2000 } from './fib.ts';
+import { ASSOCIATED, MACROS, NOBODY, VBA, VERSION_2000, VERSION_2002 } from './fib.ts';
 import { fontDecoder, readFonts } from './fonts.ts';
 import { binaryData, readForm } from './forms.ts';
 import { listIds, readLists } from './lists.ts';
@@ -47,7 +47,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const heads = fib.isWord2 ? readStyles2(part('styles'), codepage ?? 1252) : readStyleHeads(part('styles'), codepage), overrides = part('listOverrides');
   const context: ReadContext = {
     fonts: fonts.map(({ name }) => name), authors: readStrings(part('authors'), codepage, codepage === undefined).texts.map((name, i) => (i || name !== NOBODY ? name : undefined)),
-    styles: styleIds(heads), lists: listIds(overrides), isBefore2000: fib.version < VERSION_2000, warn,
+    styles: styleIds(heads), lists: listIds(overrides), isBefore2000: fib.version < VERSION_2000, isBefore2002: fib.version < VERSION_2002, warn,
   };
   const sheet = readStyles(heads, context, dialect);
   const known = readLists(part('lists'), overrides, readStrings(part('listNames')).texts, context), numbers = fib.isWord97 ? undefined : new AutoNumbers(fonts, paragraphPrls(heads, dialect.prls));

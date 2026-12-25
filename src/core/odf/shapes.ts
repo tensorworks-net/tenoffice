@@ -11,6 +11,7 @@ import type { OdfInput } from './context.ts';
 import { readEnhanced } from './enhanced.ts';
 import { pictureSize } from './fills.ts';
 import { parseTransform, readFrame, transformed, unionOf } from './frames.ts';
+import { readFormulaBox } from './formulas.ts';
 import { fillOf, graphicOf, lineOf, readEffects, type Graphic } from './look.ts';
 import { writeZip } from '../package/zip.ts';
 import { pack } from './output.ts';
@@ -245,7 +246,8 @@ function readFrameContent(element: XmlElement, input: OdfInput): Drawing | undef
     };
   }
   const images = contents.filter(({ name }) => name === 'draw:image'), object = contents.find(({ name }) => name === 'draw:object' || name === 'draw:object-ole'), plugin = contents.find(({ name }) => name === 'draw:plugin');
-  if (object) return readObject(object, base, look, () => readImage(images, frame, graphic, input), input) ?? undefined;
+  // The fill and the outline of shapes are not painted for objects, only the borders of frames in text.
+  if (object) return readObject(object, base, Object.keys(readBorders(graphic.attributes)).length ? look : NO_LOOK, () => readImage(images, frame, graphic, input), input) ?? undefined;
   const image = readImage(images, frame, graphic, input);
   if (plugin) {
     const playback = readPlayback(plugin, input);
@@ -273,7 +275,7 @@ function frameLook(graphic: Graphic, input: OdfInput): Pick<Shape, 'fill' | 'lin
   const fill = attributes['draw:fill'] !== undefined ? fillOf(graphic, input) : behind && clear < 1 ? { type: 'solid', color: withOpacity(behind, round(1 - clear, 4)) } as const : NONE;
   return defined<Pick<Shape, 'fill' | 'line' | 'effects'>>({ fill, line, effects: readEffects(graphic) });
 }
-const NONE_LINE = { fill: NONE } as const;
+const NONE_LINE = { fill: NONE } as const, NO_LOOK = { fill: NONE, line: NONE_LINE } as const;
 
 export const framePadding = ({ attributes }: Graphic): number | undefined => readPadding(attributes, 'left');
 
@@ -325,8 +327,8 @@ type Base = ReturnType<typeof baseOf> & { readonly frame: Frame };
 // The picture of an object is only for those who cannot draw it.
 function readObject(element: XmlElement, base: Base, look: Pick<Shape, 'fill' | 'line' | 'effects'>, imageOf: () => ImageFill | undefined, input: OdfInput): Drawing | undefined {
   const href = element.attributes['xlink:href'], file = element.name === 'draw:object' ? input.file.object(href, element) : undefined;
-  const own = element.name === 'draw:object' ? input.embedded?.(element, input) : undefined;
-  if (own) return { ...own, ...base };
+  const formula = element.name === 'draw:object' ? readFormulaBox(element, input) : undefined;
+  if (formula) return { ...formula, ...base };
   if (file) {
     if (file.kind.startsWith('chart') || file.section('content.xml', 'office:body')?.children.some((node) => typeof node === 'object' && 'name' in node && node.name === 'office:chart')) {
       return { type: 'chart', ...base, chart: readChart(file, input) };

@@ -4,7 +4,7 @@
 import type { Rgba } from '../../color.ts';
 import { effectBounds, transformRect } from '../bounds.ts';
 import { type Effect, IDENTITY, invertMatrix, type Matrix, multiply, type Rect, translation } from '../scene.ts';
-import { contextOf, type Layer, newLayer } from './layer.ts';
+import { contextOf, type Layer, newLayer, scaled } from './layer.ts';
 import { type Context, matrixOf, type Painter, scaleOf } from './painter.ts';
 import { cssColor } from './style.ts';
 
@@ -164,7 +164,7 @@ function drawBlurred({ createCanvas }: Painter, context: Context, { canvas, x, y
   context.save();
   if (radius >= 1 && 'filter' in context) context.filter = `blur(${(radius / 2) * (scaleOf(matrixOf(context)) || 1)}px)`;
   else if (radius >= 1) {
-    source = createCanvas(Math.ceil(width / radius), Math.ceil(height / radius));
+    source = createCanvas(scaled(width, 1 / radius), scaled(height, 1 / radius));
     contextOf(source).drawImage(canvas, 0, 0, source.width, source.height);
     context.imageSmoothingQuality = 'high';
   }

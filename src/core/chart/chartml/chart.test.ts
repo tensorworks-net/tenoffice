@@ -112,6 +112,12 @@ describe('written the same', () => {
     expect(xml).toContain('uri="{X}"');
   });
 
+  test('the table of fields of a label stays before what is modeled, as Office writes it', () => {
+    const extension = '<c15:dlblFieldTable/><c15:showDataLabelsRange val="0"/>';
+    const labels = `<c:dLbls><c:showVal val="1"/><c:extLst><c:ext uri="{CE6537A1-D6FC-4f65-9D91-7224C49458BB}">${extension}</c:ext></c:extLst></c:dLbls>`;
+    expect(both(`<c:chartSpace><c:chart>${bars(labels)}</c:chart></c:chartSpace>`).xml).toContain(extension);
+  });
+
   test('a series that was filtered out', () => {
     const hidden = `<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:filteredBarSeries><c15:ser>${SERIES.slice(7, -8).replace('<c:idx val="3"/><c:order val="0"/>', '<c:idx val="4"/><c:order val="1"/>')}</c15:ser></c15:filteredBarSeries></c:ext></c:extLst>`;
     const { chart } = both(`<c:chartSpace><c:chart>${bars().replace('</c:barChart>', `${hidden}</c:barChart>`)}</c:chart></c:chartSpace>`);

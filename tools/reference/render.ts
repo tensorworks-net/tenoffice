@@ -152,7 +152,7 @@ export function schedule(documents: CorpusDocument[]): CorpusDocument[] {
   return [...varied(byHash.filter((document) => !last(document))), ...varied(byHash.filter(last))];
 }
 
-const unescapeXml = (text: string) =>
+export const unescapeXml = (text: string) =>
   text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, decimal, hex, name) =>
     decimal
       ? String.fromCodePoint(Number(decimal))

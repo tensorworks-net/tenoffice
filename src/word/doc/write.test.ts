@@ -12,8 +12,10 @@ import { createDocument } from '../create.ts';
 import type { InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
 import { doc } from './index.ts';
+import { open } from './open.ts';
 import { LONGEST_PARAGRAPH } from './pages.ts';
 import { read } from './read.ts';
+import { readSettings, writeSettings } from './settings.ts';
 import { write } from './write.ts';
 
 const run = (text: string, props: CharacterProps = {}): Inline => ({ text, props }), embed = (made: object, props: CharacterProps = {}): Inline => ({ embed: made as never, props });
@@ -143,7 +145,21 @@ it('switches automatic space off before a plain number and on after it, if a sty
 it('writes the tab of a level as that of a list, and the mark before a table apart from its text', () => {
   const levels = [{ start: 1, format: 'bullet', text: '-', paragraph: { tabs: [{ at: 18 }] } }] as const;
   const data = Buffer.from(write(createDocument(text(paragraph('ab', { tabs: [{ at: 20 }] }), table([[cell('c')]])), { listDefinitions: { a: { type: 'single', levels } }, lists: { 1: { definition: 'a' } } })));
-  for (const bytes of [[0x0d, 0xc6, 5, 0, 1, 0x68, 1, 6], [0x0d, 0xc6, 5, 0, 1, 0x90, 1, 0], [0, 6, 0, 0, 4, 6, 0, 0, 6, 6, 0, 0]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+  for (const bytes of [[0x15, 0xc6, 5, 0, 1, 0x68, 1, 6], [0x0d, 0xc6, 5, 0, 1, 0x90, 1, 0], [0, 6, 0, 0, 4, 6, 0, 0]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+});
+it('gives columns without a width what a cell asks for, or what is left', () => {
+  const rows = [[cell('a'), cell('b', { width: 100 }), cell('c')]], written = (columns: readonly number[]) => (read(write(createDocument(text(table(rows, { columns }), paragraph(''))))).body.blocks[0] as Table).columns;
+  expect(written([0, 0, 0])).toEqual([184, 100, 184]);
+  expect(written([])).toEqual([184, 100, 184]);
+  expect(written([50, 60, 70])).toEqual([50, 60, 70]);
+});
+it('keeps the room for a shape in a line with a picture, and the room around the children of a group with a shape', () => {
+  const shape = { type: 'shape', id: 's', frame: { x: 10, y: 10, width: 20, height: 20 }, geometry: { preset: 'rect' } }, group = { type: 'group', id: 'g', frame: { x: 0, y: 0, width: 60, height: 40 }, inner: { x: 0, y: 0, width: 60, height: 40 }, children: [shape] };
+  const file = write(createDocument(text(paragraph([embed({ type: 'drawing', drawing: group })])))), [found] = read(file).body.blocks as Paragraph[], { streams: { main } } = open(file, {});
+  expect(Buffer.from(main).includes(Buffer.from('\x14\x08\x01\x15', 'utf16le'))).toBe(true);
+  expect(found!.content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
+  // Three shapes in the drawing, and the picture.
+  expect(Buffer.from(file).toString('latin1').split('\x04\xf0').length - 1).toBe(4);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
@@ -449,6 +465,12 @@ it('says what it cannot write, each thing once', () => {
   const math = embed({ type: 'math', omml: '<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>' });
   write(createDocument(text(paragraph([note, math, math]))), false, { onWarning: ({ message }) => told.push(message) });
   expect(told).toEqual(['Notes on anything but the main text cannot be written in this format', 'What equations look like, which are written in one line, cannot be written in this format']);
+});
+it('switches on in older documents what Word does, and writes what the document says', () => {
+  const on = (size: number): readonly string[] => Object.keys(readSettings(new Uint8Array(size), 0).compatibility), [oldest, older, newer] = [500, 616, 674].map(on) as [string[], string[], string[]];
+  expect([oldest, older, newer].map((names) => ['layoutRawTableWidth', 'splitPgBreakAndParaMark'].map((name) => names.includes(name)))).toEqual([[true, true], [false, true], [false, false]]);
+  const { settings } = createDocument(), dates = { created: 0, modified: 0, printed: 0 }, bit = (compatibility: object): number => writeSettings({ settings: { ...settings, compatibility: { ...compatibility } }, dates })[515]! & 8;
+  expect([bit({}), bit({ splitPgBreakAndParaMark: true })]).toEqual([0, 8]);
 });
 it('says that tracked changes are shown, unless they are not', () => {
   const extra = '<w:revisionView w:markup="0"/>';

@@ -51,10 +51,11 @@ export interface Patterns {
 
 // The shapes for a page that shows them, with the text of the master's and what the page says in it.
 export function* readFooters(page: XmlElement, look: Attributes, declarations: Declarations, { shapes, text }: Patterns, newId: () => string, indexed = true): Generator<Shape> {
-  for (const [edge, { drawing }] of shapes) {
+  for (const [edge, { element, drawing }] of shapes) {
     const [attribute, usual] = SHOWN[edge], isShown = look[attribute] === undefined ? usual : look[attribute] === 'true';
     const said = USE[edge] && page.attributes[USE[edge]] !== undefined ? declarations.get(`${edge} ${page.attributes[USE[edge]]}`) : undefined;
-    if (!isShown || (edge !== 'slideNumber' && !said)) continue;
+    // A master may say all of it itself, and leave nothing to the pages.
+    if (!isShown || (edge !== 'slideNumber' && !said && (edgeIn(element) === edge || !textContent(element).trim()))) continue;
     yield {
       type: 'shape', id: newId(), ...(drawing.name && { name: drawing.name }), placeholder: { type: edge, ...(indexed && { index: EDGES[edge] }) },
       text: text(edge, ({ name }) => (STANDS[name] === edge ? said : STANDS[name] ? '' : undefined)), body: {},

@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { sheetHit } from './hit.ts';
 import { scrollBy, scrollTo, visibleParts, windowOf } from './panes.ts';
-import { environment, type SheetInput, workbookOf } from './testing.ts';
+import { COLUMN, environment, type SheetInput, workbookOf } from './testing.ts';
 
-const COLUMN = 64 * (5.5 / 7), ROW = 12.75;
+const ROW = 12.75;
 const open = (sheet: SheetInput, scroll = { row: 0, column: 0 }, zoom = 1) => {
   const workbook = workbookOf(sheet), window = windowOf(workbook, 0, scroll, { width: 400, height: 200, zoom }, environment);
   return { workbook, window, hit: (x: number, y: number, options = {}) => sheetHit(workbook, 0, window, x, y, environment, options) };

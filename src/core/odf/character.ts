@@ -2,6 +2,7 @@
 // times, for Western, East Asian and complex text; the model has the last apart, and what East Asian text has of its own is
 // given to the text itself where there is some (scripts.ts).
 import type { Color } from '../color.ts';
+import type { ColorMap } from '../drawing/theme.ts';
 import type { CharacterProps, EastAsianLayout, FontNames, UnderlineStyle } from '../text/properties.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import { readBorders, writeBorders } from './borders.ts';
@@ -17,6 +18,7 @@ export interface CharacterReader {
 export interface CharacterWriter {
   font(family: string): string;            // the name of the font face for a family, or a role in the theme
   rgb(color: Color): string;
+  readonly map?: ColorMap | undefined;    // of the slide's master
   readonly size?: number;
 }
 type TextCodec = Codec<CharacterProps, CharacterReader, CharacterWriter>;
@@ -48,7 +50,8 @@ const fonts: TextCodec = {
   write({ font }, out, context) {
     for (const [slot, name] of FONT_SLOTS) {
       const family = font?.[slot] ?? (slot === 'latin' ? font?.other ?? font?.symbol : undefined);
-      if (family) out[name] = context.font(family);
+      const face = family && context.font(family);
+      if (face) out[name] = face;
     }
   },
 };
@@ -169,7 +172,7 @@ const textColor: TextCodec = {
     out['fo:color'] = `#${context.rgb(value)}`;
     const alpha = value.changes?.findLast(([name]) => name === 'alpha')?.[1];
     if (alpha !== undefined && alpha < 1) out['loext:opacity'] = toPercent(alpha);
-    const themed = writeComplexColor(value, 'loext:char-complex-color');
+    const themed = writeComplexColor(value, 'loext:char-complex-color', context.map);
     if (themed) children.push(themed);
   },
 };
@@ -335,7 +338,7 @@ const NOISE: Noise = {
 export const readCharacter = (element: XmlElement | undefined, context: CharacterReader): CharacterProps => readProps(element, CODECS, context, NOISE);
 
 export const writeCharacter = (props: CharacterProps | undefined, context: CharacterWriter): XmlElement | undefined =>
-  writeProps('style:text-properties', props, CODECS, props?.size === undefined ? context : { ...context, font: (family) => context.font(family), rgb: (value) => context.rgb(value), size: props.size });
+  writeProps('style:text-properties', props, CODECS, props?.size === undefined ? context : { ...context, font: (family) => context.font(family), rgb: (value) => context.rgb(value), map: context.map, size: props.size });
 
 // A font face for a family, as office:font-face-decls lists them.
 export const writeFontFace = (name: string, family: string, more: Readonly<Record<string, string>> = {}, children: readonly XmlElement[] = []): XmlElement =>

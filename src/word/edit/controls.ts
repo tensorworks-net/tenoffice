@@ -7,7 +7,8 @@ import {
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
-import type { ControlEnd, ControlStart, ControlSymbol, FieldStart, FormField, WordDocument } from '../model.ts';
+import { CHECKED, promptOf, symbolProps, UNCHECKED } from '../content.ts';
+import type { ControlEnd, ControlStart, FieldStart, FormField, WordDocument } from '../model.ts';
 import { selectedCells } from './cells.ts';
 import { isNested } from './check.ts';
 import { builtInStyle } from './context.ts';
@@ -28,13 +29,8 @@ export function controlsAt(document: WordDocument, selection: TextSelection): Co
     .map(({ start, end, embed }) => ({ path: [...path, start], control: embed as ControlStart, from: start + 1, to: end }));
 }
 
-const CHECKED: ControlSymbol = { text: '\u2612', font: 'MS Gothic' }, UNCHECKED: ControlSymbol = { text: '\u2610', font: 'MS Gothic' };
-const PROMPTS: Readonly<Partial<Record<ControlStart['kind'], string>>> = {
-  dropdown: 'Choose an item.', comboBox: 'Choose an item.', date: 'Click or tap to enter a date.',
-};
-
 // Around the selection, or with a prompt in it that goes when something is written there. Whole paragraphs are surrounded as such.
-export function insertControl(document: WordDocument, selection: TextSelection, props: Partial<ControlStart> & Pick<ControlStart, 'kind'>, prompt = PROMPTS[props.kind] ?? 'Click or tap here to enter text.'): TextEdit {
+export function insertControl(document: WordDocument, selection: TextSelection, props: Partial<ControlStart> & Pick<ControlStart, 'kind'>, prompt = promptOf(props.kind)): TextEdit {
   if (selectedCells(document, selection)?.several) return { ops: [], selection }; // its two ends would be in different texts
   const end: ControlEnd = { type: 'controlEnd' }, id = props.id ?? String(crypto.getRandomValues(new Int32Array(1))[0]);
   if (props.kind === 'checkbox') {
@@ -62,8 +58,8 @@ const cuts = (text: RichText, from: number, to: number): boolean =>
   markersIn(text).pairs.some(({ start, end, embed }) => isNested(embed) && (start >= from && start < to) !== (end >= from && end < to));
 
 const symbolText = ({ checked, unchecked }: NonNullable<ControlStart['symbols']>, on: boolean): { readonly insert: string; readonly props: CharacterProps } => {
-  const { text, font } = on ? checked : unchecked;
-  return { insert: text, props: font ? { font: { latin: font, other: font, eastAsian: font, hint: 'eastAsian' } } : {} };
+  const symbol = on ? checked : unchecked;
+  return { insert: symbol.text, props: symbolProps(symbol) };
 };
 
 function put(document: WordDocument, selection: TextSelection, start: ControlStart, content: { readonly insert: string; readonly props: CharacterProps }, ops: readonly Op[] = []): TextEdit {

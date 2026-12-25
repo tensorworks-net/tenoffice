@@ -1,6 +1,7 @@
 // Drawings that say themselves what they look like, instead of leaving it to the theme, the master and the table styles
 // of the presentation they are in: so they still look the same in another one.
 import type { Color, ThemeColorName } from '../../core/color.ts';
+import { drawnFrom, drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { Drawing, DrawingTableStyle, ShapeLook, StyleReference, TableFrame } from '../../core/drawing/model.ts';
 import { cascadeCharacter } from '../../core/drawing/paint/paragraphs.ts';
 import { cellText } from '../../core/drawing/paint/table.ts';
@@ -43,13 +44,16 @@ function look<L extends ShapeLook>(drawing: L, sheet: Sheet): L {
   return { ...own, ...(fill && { fill }), ...((line || own.line) && { line: { ...line, ...own.line } }), ...(own.effects ?? Object.keys(effects).length ? { effects: own.effects ?? effects } : {}), ...(scene3d && { scene3d }) } as unknown as L;
 }
 
-// The drawing as it looks on this sheet, whatever theme, master and defaults there are where it goes. Of SmartArt only
-// the picture of it is, for its own files go by the theme. `below` is what its text will stand on, if that is known.
+// The drawing as it looks on this sheet, whatever theme, master and defaults there are where it goes. SmartArt does until
+// it is edited there, for the colors that its points have come from its files, which go by the theme. `below` is what its text will stand on, if that is known.
 export function explicit(drawing: Drawing, sheet: Sheet, below?: Styles): Drawing {
   const { theme, colorMap } = sheet;
   switch (drawing.type) {
     case 'group': return { ...named({ ...drawing, children: [] }, sheet), children: drawing.children.map((child) => explicit(child, sheet, below)) };
-    case 'diagram': return { ...named({ ...drawing, shapes: [] }, sheet), ...(drawing.shapes ? { shapes: drawing.shapes.map((shape) => explicit(shape, sheet, below)) } : {}) };
+    case 'diagram': {
+      const { shapes: _, drawn, ...rest } = drawing, shapes = drawnShapes(drawing), own = named(rest, sheet);
+      return shapes ? { ...own, shapes: shapes.map((shape) => explicit(shape, sheet, below)), ...(drawn && { drawn: { ...drawn, ...drawnFrom(own) } }) } : { ...own, ...(drawn && { drawn }) };
+    }
     case 'chart': {
       const { name: _, extra: __, ...rest } = theme, { chart } = drawing;
       return { ...drawing, chart: { ...chart, theme: { ...rest, ...chart.theme }, colorMap: chart.colorMap ?? colorMap } };

@@ -39,7 +39,7 @@ test('the parts and ids that PowerPoint expects', async () => {
 test('what is said about fonts, and those that come with it', async () => {
   const media = { 'font1.fntdata': { type: 'application/x-fontdata', data: Uint8Array.of(1, 2, 3, 4) }, 'a.ttf': { type: 'font/ttf', data: tinyFont({ family: 'Handwritten' }) }, 'b.ttf': { type: 'font/ttf', data: Uint8Array.of(5) } };
   const fonts = { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { regular: 'a.ttf', bold: 'font1.fntdata', italic: 'b.ttf' } }, 'Meta Pro': { panose: '020B0504030101020102', charset: 'CC', family: 'swiss', pitch: 'variable' } } as const;
-  const text = richText([paragraph([{ text: 'Text', props: { font: { latin: 'Meta Pro' } } }])]), warnings: string[] = [];
+  const text = richText([paragraph([{ text: 'Text', props: { font: { latin: 'Meta Pro', looks: { latin: { name: 'Meta Pro', panose: '020B0504030101020102', pitchFamily: 34, charset: -52 } } } } }])]), warnings: string[] = [];
   const file = await pptx.write!(withSlide({ shapes: [{ ...box('7'), text }] }, { media, fonts }), { onWarning: ({ message }) => warnings.push(message) });
   const found = await pptx.read!(file), { embedded, ...look } = found.fonts!['Handwritten']!;
   expect(look).toEqual({ charset: '00', family: 'script', pitch: 'variable' });

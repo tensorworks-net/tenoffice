@@ -59,7 +59,7 @@ export function readContext(file: Package, source: string, read: ReadonlySet<str
 }
 
 // `kept`: the parts that are put back as they were.
-export function writeContext(file: Package, source: string, document: WordDocument, kept: ReadonlySet<string>): WriteContext {
+export function writeContext(file: Package, source: string, document: WordDocument, kept: ReadonlySet<string>, diagram?: DrawingWriter['diagram']): WriteContext {
   const media = new MediaWriter(file, document.media, '/word');
   const colors = { theme: document.theme.colors, ...(document.settings.colorMap && { map: document.settings.colorMap }) };
   const { type, linePitch } = document.section.grid ?? {};
@@ -69,6 +69,7 @@ export function writeContext(file: Package, source: string, document: WordDocume
     package: file,
     source,
     media,
+    ...(diagram && { diagram }),
     place: (part) => (part === source || kept.has(part) ? part : media.place(part)),
     rgb: (color) => toHex(resolveColor(color, colors)),
     nextId: () => ++id,

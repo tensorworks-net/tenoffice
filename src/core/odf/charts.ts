@@ -18,7 +18,8 @@ import { characterReader, ShapeTextReader } from './text.ts';
 import { angle, boolean, defined, integer, length, number, percent, round, type Attributes, type Mutable } from './values.ts';
 
 const PROPERTIES = 'style:chart-properties';
-const NO_LINE = { fill: { type: 'none' } } as const satisfies Line, LINES: ChartLook = { line: { fill: { type: 'solid', color: { rgb: 'B3B3B3' } }, width: 0 } }, AREA: ChartLook = { fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: NO_LINE };
+const hairline = (rgb: string): Line => ({ fill: { type: 'solid', color: { rgb } }, width: 0 });
+const NO_LINE = { fill: { type: 'none' } } as const satisfies Line, LINES: ChartLook = { line: hairline('B3B3B3') }, OUTLINED: ChartLook = { line: hairline('000000') }, AREA: ChartLook = { fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: NO_LINE };
 const LABEL: CharacterProps = { size: 10, color: { theme: 'dk1' } }, TITLE: CharacterProps = { ...LABEL, size: 13, bold: false }, AXIS_TITLE: CharacterProps = { ...TITLE, size: 9 };
 
 export function readChart(file: OdfFile, input: OdfInput): Chart {
@@ -84,7 +85,11 @@ class ChartReader {
     const style = this.#style(element);
     if (!style) return usual.look ?? {};
     const graphic = graphicOf(style, this.#input);
-    return defined<ChartLook>({ ...usual.look, ...defined({ fill: fillOf(graphic, this.#input, usual.fill ?? (graphic.attributes['draw:fill-color'] ? 'solid' : undefined)), line: lineOf(graphic, this.#input, usual.line) }) });
+    const { 'draw:fill-color': filled, 'svg:stroke-color': color, 'svg:stroke-width': width } = graphic.attributes, line = lineOf(graphic, this.#input, usual.line);
+    return defined<ChartLook>({ ...usual.look, ...defined({
+      fill: fillOf(graphic, this.#input, usual.fill ?? (filled ? 'solid' : undefined)),
+      line: line && usual.line && !color && line.fill?.type !== 'none' ? { ...line, fill: (usual.look ?? OUTLINED).line?.fill } : line ?? (color && width ? lineOf(graphic, this.#input, 'solid') : undefined),
+    }) });
   }
 
   #text(element: XmlElement | undefined, usual: CharacterProps = LABEL): TextLook {
@@ -181,7 +186,7 @@ class ChartReader {
     const { 'chart:legend-position': position = 'end', 'chart:legend-align': align } = element.attributes, end = position.split('-')[0];
     return defined<Legend>({
       position: position === 'top-end' ? 'topRight' : ({ start: 'left', end: 'right', top: 'top', bottom: 'bottom' } as const)[end ?? 'end'], align: ({ start: 'start', end: 'end', center: 'center' } as const)[align ?? ''],
-      layout: this.#layout(element), overlay: element.attributes['loext:overlay'] === 'true' ? true : undefined, ...this.#look(element), ...this.#text(element),
+      layout: this.#layout(element), overlay: element.attributes['loext:overlay'] === 'true' ? true : undefined, ...this.#look(element, { line: 'solid', look: this.#sources ? OUTLINED : LINES }), ...this.#text(element),
     });
   }
 
@@ -206,7 +211,7 @@ class ChartReader {
       shape: kind === 'bar' && threeD ? SHAPES.read(properties['chart:solid-type']) : undefined,
       markers: kind === 'line' ? true : undefined, scatterStyle: kind === 'scatter' ? 'lineMarker' : undefined,
       radarStyle: kind === 'radar' ? (type === 'chart:filled-radar' ? 'filled' : 'marker') : undefined,
-      firstAngle: pie ? round((90 + (offset ?? 270)) % 360, 2) : undefined, counterclockwise: pie && this.#properties(this.#axisElement('primary-x'))['chart:reverse-direction'] === 'true' ? true : undefined,
+      firstAngle: pie ? round((90 + (offset ?? 270)) % 360, 2) : undefined, counterclockwise: pie && (this.#properties(this.#axisElement('primary-x'))['chart:reverse-direction'] ?? String(this.#sources !== undefined)) === 'true' ? true : undefined,
       holeSize: kind === 'doughnut' ? Math.round((percent(properties['chart:hole-size']) ?? 0.5) * 100) : undefined,
       sizeRepresents: undefined,
     });
@@ -284,7 +289,7 @@ class ChartReader {
 
   #series(element: XmlElement, index: number, plot: Plot, categories: ChartData | undefined): Series {
     const { type } = plot, xy = type === 'scatter' || type === 'bubble', implied = this.#sources?.series(xy ? index + 1 : index), attributes = implied ? { ...element.attributes, 'chart:label-cell-address': implied.name, 'chart:values-cell-range-address': implied.values } : element.attributes, properties = { ...this.#properties(this.#area), ...this.#properties(element) }, isLine = type === 'line' || type === 'scatter' || (type === 'radar' && plot.radarStyle !== 'filled');
-    const domains = [...elements(element, 'chart:domain')].map((domain) => this.#data(domain.attributes['table:cell-range-address'])), look = this.#look(element, isLine ? { line: 'solid' } : { fill: 'solid', look: { line: NO_LINE } });
+    const domains = [...elements(element, 'chart:domain')].map((domain) => this.#data(domain.attributes['table:cell-range-address'])), look = this.#look(element, { line: 'solid', look: OUTLINED, ...(!isLine && { fill: 'solid' }) });
     // The first series may have the x values that all share.
     const shared = [...elements(this.#area, 'chart:series')].map((one) => child(one, 'chart:domain')?.attributes['table:cell-range-address']).find((address) => address !== undefined);
     const x = type === 'bubble' ? domains[1] ?? undefined : domains[0] ?? this.#data(shared ?? this.#sources?.series(0).values);

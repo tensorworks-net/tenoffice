@@ -20,8 +20,10 @@ const SCRIPTS = ['roman', 'script', 'fraktur', 'double-struck', 'sans-serif', 'm
 type Node = XmlElement & { readonly children: XmlElement['children'][number][] };
 const node = (name: string): Node => ({ name: `m:${name}`, attributes: {}, children: [] });
 
+const DEEPEST = 200; // elements within each other, of which a fraction has two; what is deeper is only in damaged files
+
 // The words of a group's own look, which only matter for the bytes of its text.
-function element(reader: Reader, target: Node, property: Lookup, around: RawCharacter): Destination {
+function element(reader: Reader, target: Node, property: Lookup, around: RawCharacter, depth = 0): Destination {
   const short = target.name.slice(2);
   return {
     word(word, value) {
@@ -29,9 +31,9 @@ function element(reader: Reader, target: Node, property: Lookup, around: RawChar
       const name = word.slice(1);
       if (name === 'r') reader.enter(mathRun(reader, target, property, around));
       else if (CONTAINERS.has(name)) {
-        const inner = node(name);
-        target.children.push(inner);
-        reader.enter(element(reader, inner, property, around));
+        const inner = depth < DEEPEST ? node(name) : target;
+        if (inner !== target) target.children.push(inner);
+        reader.enter(element(reader, inner, property, around, depth + 1));
       } else if (VALUES.has(name)) {
         const inner = xml(`m:${name}`);
         target.children.push(inner);

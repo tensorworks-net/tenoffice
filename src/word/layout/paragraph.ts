@@ -9,7 +9,7 @@ const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNu
 const ZONE = 18;                           // so much may stay empty at the end of a line before a word is divided
 
 export function baseOf(
-  props: ParagraphProps, { settings }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
+  props: ParagraphProps, { settings, defaults }: WordDocument, mark: TextStyle, label: LayoutLabel | undefined,
   { pitch = 0, unit }: Grid = {}, hyphenate: LayoutParagraph['hyphenate'],
 ): Omit<LayoutParagraph, 'inlines'> {
   const { compatibility, hyphenation } = settings, modern = Number(compatibility.compatibilityMode ?? 12) >= 15;
@@ -19,7 +19,9 @@ export function baseOf(
     ...pick(props, ['align', 'rtl', 'indentStart', 'indentEnd', 'indentFirst', 'lineSpacing', 'tabs', 'wordWrap',
       'eastAsianLineBreak', 'verticalAlign']),
     ...EAST_ASIAN, ...pick(props, ['hangingPunctuation', 'autoSpaceLatin', 'autoSpaceNumbers']),
-    ...((settings.characterSpacing ?? 'none') !== 'none' && { compressPunctuation: true }),
+    // Going by one file, Word does not do it in a document whose own language is another.
+    ...((settings.characterSpacing ?? 'none') !== 'none' && /^(zh|ja|ko)/i.test(defaults.character.languageEastAsian ?? 'zh')
+      && { compressPunctuation: true }),
     ...(label && { label }),
     ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {

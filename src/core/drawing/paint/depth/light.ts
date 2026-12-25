@@ -14,14 +14,14 @@ export interface Lit {
 
 interface Rig {
   readonly ambient: number;
-  readonly lights: readonly (readonly [toward: Vector, strength: number])[]; // toward the light, y downwards
+  readonly lights: readonly (readonly [toward: Vector, strength: number, gloss?: number])[]; // y downwards; `gloss`: the share that shines, usually all
 }
 
 // As they stand with light "from the top". What the others look like is not known: they count as the three points.
 const RIGS: Readonly<Record<string, Rig>> = {
-  threePt: { ambient: 0.05, lights: [[[-0.35, -0.68, 0.64], 1.02], [[0.19, 0.73, 0.66], 0.5], [[-0.19, 0.53, -0.83], 1.19]] },
-  twoPt: { ambient: 0.22, lights: [[[-0.42, 0.55, 0.72], 0.85], [[0.14, -0.97, 0.22], 0.67]] },
-  harsh: { ambient: 0.45, lights: [[[-0.86, -0.33, 0.38], 1.02], [[-0.46, 0.84, -0.29], 0.5]] },
+  threePt: { ambient: 0, lights: [[[-0.32, -0.76, 0.56], 0.97], [[0.23, 0.66, 0.72], 0.71, 0.34], [[-0.27, 0.52, -0.81], 1.17]] },
+  twoPt: { ambient: 0.21, lights: [[[-0.43, 0.58, 0.69], 0.89], [[0.15, -0.96, 0.24], 0.68]] },
+  harsh: { ambient: 0.44, lights: [[[-0.86, -0.33, 0.38], 1.01], [[-0.5, 0.81, -0.3], 0.52]] },
   flat: { ambient: 1, lights: [] },
 };
 
@@ -32,12 +32,12 @@ interface Material {
   readonly power: number;                  // how small the shine is
 }
 
-const WARM: Material = { ambient: 1, diffuse: 1, shine: 0.42, power: 26 }, MATTE: Material = { ambient: 1.15, diffuse: 0.9, shine: 0, power: 1 };
-const PLASTIC: Material = { ambient: 1.1, diffuse: 0.97, shine: 0.57, power: 24 }, METAL: Material = { ambient: 1.2, diffuse: 0.92, shine: 0.7, power: 20 };
+const WARM: Material = { ambient: 1, diffuse: 1, shine: 0.29, power: 24 }, MATTE: Material = { ambient: 1.15, diffuse: 0.87, shine: 0, power: 1 };
+const PLASTIC: Material = { ambient: 1.09, diffuse: 0.93, shine: 0.55, power: 26 }, METAL: Material = { ambient: 1.2, diffuse: 0.89, shine: 0.66, power: 20 };
 const MATERIALS: Readonly<Record<string, Material>> = {
   warmMatte: WARM, matte: MATTE, legacyMatte: MATTE, powder: MATTE, translucentPowder: MATTE,
   plastic: PLASTIC, legacyPlastic: PLASTIC, softEdge: PLASTIC, clear: PLASTIC,
-  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.69, diffuse: 0.68, shine: 0.75, power: 29 }, dkEdge: { ambient: 1.03, diffuse: 0.78, shine: 0.87, power: 54 },
+  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.68, diffuse: 0.64, shine: 0.71, power: 30 }, dkEdge: { ambient: 1.02, diffuse: 0.74, shine: 0.84, power: 55 },
 };
 
 const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b: 180, bl: 225, l: 270, tl: 315 };
@@ -53,11 +53,11 @@ export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, vie
   return (normal, toward) => {
     const facing = placed(normal), seen = placed(unit(toward));
     let share = own.ambient * ambient, shine = 0;
-    for (const [direction, strength] of lights) {
+    for (const [direction, strength, gloss = 1] of lights) {
       const falls = dot(facing, direction);
       if (falls <= 0) continue;
       share += own.diffuse * strength * falls;
-      shine += own.shine * strength * Math.max(0, dot(facing, unit([direction[0] + seen[0], direction[1] + seen[1], direction[2] + seen[2]]))) ** own.power;
+      shine += own.shine * strength * gloss * Math.max(0, dot(facing, unit([direction[0] + seen[0], direction[1] + seen[1], direction[2] + seen[2]]))) ** own.power;
     }
     return { share, shine: Math.min(1, shine) };
   };

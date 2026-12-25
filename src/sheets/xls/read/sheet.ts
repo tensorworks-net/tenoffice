@@ -49,7 +49,7 @@ export function readSheet(
   records: Records, kind: number, index: number, { id, name, state }: Pick<Sheet, 'id' | 'name' | 'state'>, shared: Shared,
 ): Sheet {
   const { context, formats, strings, styles, phonetics, differentials } = shared;
-  const sheet: SheetDraft = { view: {}, page: {} }, grid = new GridBuilder(), linkReader = shared.links.ofSheet();
+  const sheet: SheetDraft = { view: {}, page: {} }, grid = new GridBuilder(), linkReader = shared.links.ofSheet(index);
   const links = linkReader.links(index);
   if (kind === CHART) sheet.type = 'chartsheet';
   if (kind === MACRO_SHEET) sheet.type = 'macro';

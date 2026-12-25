@@ -2,7 +2,7 @@
 // the fonts and definitions that styles name, pictures and other documents inside this one. In the end all of it becomes a
 // package, or one flat XML file.
 import { resolveColor, toHex, type Color, type ColorContext } from '../color.ts';
-import type { KeptPart, Media } from '../document/document.ts';
+import type { KeptPart, Media, WriteOptions } from '../document/document.ts';
 import { serialize, writeXml, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
 import { lockOdf } from '../package/unlock.ts';
 import { writeZip, type ZipFile } from '../package/zip.ts';
@@ -69,6 +69,7 @@ export interface OutputOptions {
   readonly colors?: ColorContext;
   readonly themeFonts?: Readonly<Record<string, string>>; // '+mn-lt': 'Calibri'
   readonly flat?: boolean;
+  readonly onWarning?: WriteOptions['onWarning'];
 }
 
 interface Font { readonly name: string; attributes: Readonly<Record<string, string>>; children: readonly XmlElement[] }
@@ -81,27 +82,36 @@ export class OdfOutput {
   readonly master = new StyleBook('M');
   readonly media: OdfMediaWriter;
   readonly flat: boolean;
-  readonly colors: ColorContext;
-  readonly themeFonts: Readonly<Record<string, string>>;
+  colors: ColorContext;                     // these two of the page that is being written: slides have them from their master
+  themeFonts: Readonly<Record<string, string>>;
+  readonly #lost = new Set<string>();
+  readonly #warn: WriteOptions['onWarning'];
   readonly #fonts = new Map<string, Font>();
   readonly #definitions = new Map<string, XmlElement>();
   readonly #keys = new Map<string, string>();
   readonly #objects: { readonly path: string; readonly type: string; readonly files: ReadonlyMap<string, KeptPart> }[] = [];
 
-  constructor({ media, colors = {}, themeFonts = {}, flat = false }: OutputOptions) {
+  constructor({ media, colors = {}, themeFonts = {}, flat = false, onWarning }: OutputOptions) {
+    this.#warn = onWarning;
     this.media = new OdfMediaWriter(media, flat);
     this.flat = flat;
     this.colors = colors;
     this.themeFonts = themeFonts;
   }
 
+  // Tells what the format has no way to say, once.
+  warn(message: string): void {
+    if (!this.#lost.has(message)) this.#warn?.({ message });
+    this.#lost.add(message);
+  }
+
   rgb(color: Color): string {
     return toHex(resolveColor(color, this.colors));
   }
 
-  // The name of a font face for a family.
+  // The name of a font face for a family; '' for a role that the theme has no font for.
   font(family: string): string {
-    const name = this.themeFonts[family] ?? family;
+    const name = this.themeFonts[family] ?? (family.startsWith('+') ? '' : family);
     if (name && !this.#fonts.has(name)) this.#fonts.set(name, { name, attributes: {}, children: [] });
     return name;
   }

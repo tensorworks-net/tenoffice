@@ -164,7 +164,7 @@ export function viewHandlers(sheet: SheetDraft, context: Context): Handlers & { 
         const { x, y, top, left } = pane;
         if (isFrozen) Object.assign(view, x && { frozenColumns: x }, y && { frozenRows: y });
         else if (x || y) view.split = { ...(x && { x: x / 20 }), ...(y && { y: y / 20 }) };
-        view.paneTopLeft = cellName(top, left);
+        view.paneTopLeft = cellName(top, left < 256 ? left : isFrozen ? x : 0); // some files say 0x4000
       }
       const selection = selections.get(activePane) ?? selections.get(3);
       if (selection) {

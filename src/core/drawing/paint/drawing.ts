@@ -7,7 +7,7 @@ import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
-import { inSpace, lighten, litFace, spaceOf } from './depth/space.ts';
+import { inSpace, litFace, litLine, spaceOf } from './depth/space.ts';
 import { innerEffects, outerEffects } from './effects.ts';
 import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
@@ -123,14 +123,14 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
   const edges = geometry.paths.filter((path) => path.fill !== 'none').map(({ path }) => path);
   let items = present([...fillItems(look, geometry, resolved, frame, box, environment), ...(image ? [pictureItem(image, look, geometry, box, environment)] : [])]);
   if (effects?.value.overlay && items.length) items = [{ type: 'group', items: [...items, ...overlaid(effects.value.overlay, geometry, frame, box, effects.environment)] }];
-  const outlined = items.length ? edges : [];
+  const outlined = items.length ? edges : [], drawn = outlines(line, geometry, box, frame);
   let inner = effects ? innerEffects(effects.value, box, effects.environment) : [];
   if (space?.depth.bevel && items.length) {
-    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix))];
-    inner = inner.filter(({ type }) => type !== 'innerShadow' && type !== 'softEdge'); // PowerPoint has no soft edges on beveled ones
+    items = [solidBody(items, inner.filter(({ type }) => type === 'innerShadow'), (opaque) => litFace(space, opaque, edges, matrix, drawn.length ? line?.value.width : 0))];
+    inner = inner.filter(({ type }) => type !== 'innerShadow');
   } else if (space) items = litFace(space, items, edges, matrix);
-  const drawn = outlines(line, geometry, box, frame);
-  items.push(...(space ? lighten(space, drawn) : drawn));
+  if (space?.depth.bevel) inner = inner.filter(({ type }) => type !== 'softEdge'); // PowerPoint has none on beveled ones
+  items.push(...(space ? litLine(space, drawn, matrix) : drawn));
   if (inner.length && items.length) items = [{ type: 'group', items, effects: inner }];
   let all: Scene = [...(items.length ? [{ type: 'group', items, transform: matrix } as const] : []), ...written];
   if (!all.length) return all;

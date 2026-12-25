@@ -193,6 +193,7 @@ function isTga(data: Uint8Array): boolean {
   if (ascii(data, data.length - 18, 16) === 'TRUEVISION-XFILE') return true;
   const [, colorMap, kind] = data as unknown as [number, number, number], depth = data[16]!, mapDepth = data[7]!;
   const indexed = kind === 1 || kind === 9;
-  return colorMap <= 1 && [1, 2, 3, 9, 10, 11].includes(kind) && (indexed ? colorMap === 1 && depth === 8 && [15, 16, 24, 32].includes(mapDepth) : kind === 3 || kind === 11 ? depth === 8 : [15, 16, 24, 32].includes(depth))
+  const isColor = (bits: number): boolean => [15, 16, 24, 32].includes(bits), gray = kind === 3 || kind === 11;
+  return colorMap <= 1 && [1, 2, 3, 9, 10, 11].includes(kind) && (indexed ? colorMap === 1 && depth === 8 && isColor(mapDepth) : gray ? depth === 8 : isColor(depth))
     && (data[12]! | data[13]!) > 0 && (data[14]! | data[15]!) > 0;
 }

@@ -9,7 +9,9 @@ export interface Directory {
 
 const BIG = 43;
 const BYTE = 1, SHORT = 3, LONG = 4, RATIONAL = 5, SIGNED_RATIONAL = 10, FLOAT = 11, DOUBLE = 12;
-const SIZE: Readonly<Record<number, number>> = { [BYTE]: 1, 2: 1, [SHORT]: 2, [LONG]: 4, [RATIONAL]: 8, 6: 1, 7: 1, 8: 2, 9: 4, [SIGNED_RATIONAL]: 8, [FLOAT]: 4, [DOUBLE]: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
+const SIZE: Readonly<Record<number, number>> = {
+  [BYTE]: 1, 2: 1, [SHORT]: 2, [LONG]: 4, [RATIONAL]: 8, 6: 1, 7: 1, 8: 2, 9: 4, [SIGNED_RATIONAL]: 8, [FLOAT]: 4, [DOUBLE]: 8, 13: 4, 16: 8, 17: 8, 18: 8,
+};
 
 const READ: Readonly<Record<number, (reader: Reader) => number>> = {
   2: (reader) => reader.u8(), [BYTE]: (reader) => reader.u8(), 7: (reader) => reader.u8(), 6: (reader) => reader.i8(),

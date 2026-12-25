@@ -101,7 +101,8 @@ export class WordLayout {
   #lay(start: PageStart, index: number): LaidPage {
     const { context } = this, { sections } = context.source;
     if (context.pageless) {
-      const known = this.#ahead.filter(({ start: { at } }) => at.block > start.at.block && !at.row && !at.offset).map((page) => page.start.at.block);
+      const known = this.#ahead.map((page) => page.start.at).filter((at) => at.block > start.at.block && !at.row && !at.offset)
+        .map(({ block }) => block);
       return layStretch(context, sections.list[0]!, start, index, new Set(known));
     }
     return ended(layPage(context, sections, start, index, this.#totals));
@@ -169,6 +170,7 @@ export class WordLayout {
     const kept = this.#pages.findIndex((page) => !unchanged(page)), pages = kept < 0 ? [...this.#pages] : this.#pages.slice(0, kept);
     const ahead: LaidPage[] = [], rest = from.length - tail, shift = to.length - from.length;
     for (const page of [...this.#pages.slice(pages.length), ...this.#ahead]) {
+      if (showsEndnotes(page) && !source.hasNotesOf(old)) continue;
       if (unchanged(page)) ahead.push(page);
       else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
     }
@@ -190,6 +192,10 @@ const MOST_RECOUNTS = 3;
 const SHARED = ['headers', 'section', 'settings', 'media', 'noteSeparators'] as const; // beside the styles, which the formatter goes by
 
 // ---- pages of an earlier version ----
+
+// Notes that do not stand below their references: any of them may be another than before.
+const showsEndnotes = ({ start, facts, notes }: LaidPage): boolean => start.endnotes !== undefined
+  || notes.some(({ note }) => note.type === 'endnote' || facts.endless);
 
 const shiftedCursor = (cursor: Cursor, by: number): Cursor => ({ ...cursor, block: cursor.block + by });
 const shiftedPlace = (place: NotePlace, by: number): NotePlace => ({ ...place, block: place.block + by });

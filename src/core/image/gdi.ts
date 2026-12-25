@@ -70,6 +70,7 @@ export interface Target {
   readonly width: number;                  // of the picture, in points
   readonly height: number;
   readonly depth: number;                  // how many pictures this one is inside of
+  readonly thinnest?: number;              // of the lines with a width of their own, in points: a pixel, unless this says otherwise
 }
 
 export interface GdiText {
@@ -391,8 +392,8 @@ export class Gdi {
     const paint = pen.brush && this.fill(pen.brush);
     if (!paint) return undefined;
     // What is thinner than a pixel is one wide, whatever the size it is shown at.
-    const [across, , , down] = this.target.device, thin = pen.width * scale < 0.99 * Math.sqrt(Math.abs(across * down));
-    const width = thin ? 0 : pen.width * scale, unit = width || PIXEL;
+    const { device: [across, , , down], thinnest = 0.99 * Math.sqrt(Math.abs(across * down)) } = this.target;
+    const width = pen.width * scale < thinnest ? 0 : pen.width * scale, unit = width || PIXEL;
     const look = { stroke: { paint, width, cap: pen.cap, join: pen.join, miterLimit, ...(pen.dash && { dash: pen.dash.map((length) => length * unit) }) } };
     this.#look = { pen, scale, miterLimit, look };
     return look;

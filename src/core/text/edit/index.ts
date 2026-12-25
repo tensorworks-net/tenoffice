@@ -4,7 +4,8 @@ export { align, pairAlike, withoutChance } from './align.ts';
 export { changeCase, type LetterCase } from './case.ts';
 export { textProblems, type TextProblem } from './check.ts';
 export { PLAIN, type TextContext } from './context.ts';
-export { deleteBackward, deleteForward, deleteSelection, deletion, difference, lookOf } from './delete.ts';
+export { countText, type TextCount } from './count.ts';
+export { deleteBackward, deleteForward, deleteSelection, deletion, difference, lastMark, lookOf } from './delete.ts';
 export { find, findNext, replace, type Match, type Query, type Replacement } from './find.ts';
 export {
   clearFormatting, formatParagraphRanges, formatParagraphs, formatRanges, formatText, formattingOf, plainCharacter, plainParagraph, removeAll, toggleText,
@@ -13,9 +14,11 @@ export {
 export { anythingBefore, lettersOf, MARKER, OBJECT } from './letters.ts';
 export { isMarker, markersIn, pairAround, type Markers, type Pair } from './markers.ts';
 export { move, moveOffset, selectAll, selectParagraphs, selectWord, stepFrom, type Direction, type Unit } from './move.ts';
+export { applyLook, copyLook, similarText, type TextLook } from './painter.ts';
 export {
   deltaOf, edited, insertedLength, insertion, newMark, newParagraph, newText, omit, paragraphsIn, piecesIn, type Insertion, type ParagraphAt, type Piece, type Splice, Splices,
 } from './pieces.ts';
 export { caret, isCaret, mapSelection, paragraphEnd, rangeOf, select, selectOf, settle, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+export { moveStretch, type Moved } from './stretch.ts';
 export { insertEmbed, insertFragment, propsAt, splitParagraph, typeText } from './type.ts';
 export { textsIn, type TextAt } from './walk.ts';

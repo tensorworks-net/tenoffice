@@ -4,6 +4,8 @@ import type { Dice } from '../../../test/dice.ts';
 import { pick } from '../../../test/dice.ts';
 import { randomChart, randomChartEdit } from '../../core/chart/edit/testing.ts';
 import * as drawing from '../../core/drawing/edit/index.ts';
+import { DIAGRAM_LAYOUTS, insertDiagram } from '../../core/drawing/edit/diagram/index.ts';
+import { randomDiagramEdit } from '../../core/drawing/edit/diagram/testing.ts';
 import { mergeShapes } from '../../core/drawing/edit/merge/index.ts';
 import type { DrawingSelection, Handle, Place } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Fill, Picture, Shape, TableFrame } from '../../core/drawing/model.ts';
@@ -189,6 +191,13 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   editChart: (document, roll) => {
     const charts = document.slides.flatMap((_, i) => placesIn(document, ['slides', i, 'shapes'])).filter((place) => place.drawing.type === 'chart');
     return charts.length ? randomChartEdit(document, pick(roll, charts).path, roll)?.edit : undefined;
+  },
+
+  // Diagrams
+  insertDiagram: (document, roll) => insertDiagram(document, listFor(document, roll), { x: roll(100), y: roll(100), width: 100 + roll(400), height: 100 + roll(300) }, { layout: pick(roll, DIAGRAM_LAYOUTS).id }),
+  editDiagram: (document, roll) => {
+    const diagrams = document.slides.flatMap((_, i) => placesIn(document, ['slides', i, 'shapes'])).filter((place) => place.drawing.type === 'diagram');
+    return diagrams.length ? randomDiagramEdit(document, pick(roll, diagrams).path, roll)?.edit : undefined;
   },
 
   // Tables

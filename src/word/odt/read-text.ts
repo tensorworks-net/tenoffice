@@ -15,7 +15,7 @@ import type { ControlStart, FieldStart } from '../model.ts';
 import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
-import { readInline } from './read-inline.ts';
+import { placeEquations, readInline } from './read-inline.ts';
 import type { OdtInput } from './context.ts';
 import { readColumns, type PageFlow } from './pages.ts';
 import { OUTLINE, type ListRun } from './lists.ts';
@@ -110,7 +110,7 @@ export class TextReader {
     this.#prefix = [];
     this.#inline.take();
     this.#inline.read(element, character);
-    let content = this.#inline.take();
+    let content = placeEquations(this.#inline.take(), look.paragraph['fo:text-align']);
     if (this.closing.length) content.push(...this.closing.splice(0));
     if (before === 'column') content.unshift({ text: COLUMN_BREAK, props: {} });
     if (prefix.length) content = [...prefix, ...content];

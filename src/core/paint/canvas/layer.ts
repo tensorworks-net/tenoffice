@@ -15,7 +15,13 @@ export interface Layer {
   readonly scale: number;      // its pixels to one of the other's: less than 1 when it would be too large
 }
 
-const MOST_PIXELS = 1 << 24;
+// The largest canvas there is on an iPhone; one that is larger stays empty without a word. Safari has a limit for its sides.
+const MOST_PIXELS = 1 << 24, LONGEST = 1 << 14;
+
+// How much smaller a canvas has to be than what it shows, at most 1; and how large it is then.
+export const scaleWithin = ({ width, height }: { readonly width: number; readonly height: number }, mostPixels = MOST_PIXELS): number =>
+  Math.min(1, Math.sqrt(mostPixels / (width * height)), LONGEST / width, LONGEST / height);
+export const scaled = (length: number, scale: number): number => Math.max(1, Math.floor(length * scale));
 
 // All canvases that are kept for the next time: layers, tiles, recolored pictures. 128 MB of them.
 export const remembered = memory<Canvas>(1 << 25);
@@ -40,15 +46,13 @@ export function createLayer({ context, createCanvas }: Painter, area: Rect, marg
 export function newLayer(createCanvas: NewCanvas, area: Rect, prepare?: (context: Context) => void): Layer | undefined {
   const pixels = pixelsAround(area);
   if (!pixels) return undefined;
-  const { x, y, width, height } = pixels, scale = scaleFor(pixels);
-  const canvas = createCanvas(Math.ceil(width * scale), Math.ceil(height * scale));
+  const { x, y, width, height } = pixels, scale = scaleWithin(pixels);
+  const canvas = createCanvas(scaled(width, scale), scaled(height, scale));
   const context = contextOf(canvas);
   context.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
   prepare?.(context);
   return { canvas, context, x, y, scale };
 }
-
-const scaleFor = ({ width, height }: Rect): number => Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)));
 
 // The smallest rectangle of whole pixels, if there is one.
 function pixelsAround(area: Rect): Rect | undefined {
@@ -80,7 +84,7 @@ export function layerOf(painter: Painter, { of, as = '', shown, area }: Subject,
     draw({ ...painter, context, visible });
     return canvas;
   });
-  return { canvas, context: contextOf(canvas), x, y, scale: scaleFor(pixels) };
+  return { canvas, context: contextOf(canvas), x, y, scale: scaleWithin(pixels) };
 }
 
 export function composite(context: Context, { canvas, x, y, scale }: Layer): void {

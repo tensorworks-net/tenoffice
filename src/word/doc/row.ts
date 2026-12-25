@@ -246,6 +246,8 @@ const styleBorder = (side: keyof TableBorders): Codec<CellProps> => ({
   write({ borders: lines }, context) { return lines?.[side] && writeBorder(lines[side], context); },
 });
 
+const CANT_SPLIT = flag<RowProps>('cantSplit');
+
 export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0x563a, part('table', property('style', (value, context) => context.styles[value.u16()], (id, context) => {
     const istd = context.style(id);
@@ -255,8 +257,9 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0x548a, alignment(true)],
   [0x9601, twips('left')],
   [0x9602, twips('gap')],
-  [0x3403, part('row', flag('cantSplit'))],
-  [0x3466, part('row', flag('cantSplit'))],
+  // Newer versions say this one of all rows with merged cells, and do not heed it.
+  [0x3403, part('row', { ...CANT_SPLIT, read: (value, row, context) => { if (context.isBefore2002) CANT_SPLIT.read(value, row, context); } })],
+  [0x3466, part('row', CANT_SPLIT)],
   [0x3404, part('row', flag('header'))],
   [0x9407, part('row', property('height', (value) => {
     const height = value.i16() / 20;
@@ -307,7 +310,11 @@ export const ROW: Codecs<RawRow> = codecs<RawRow>(
   }],
   [0xd620, borders(readBorder80, 1)],
   [0xd62f, borders(readBorder, 5)],
-  [0x7629, stretch((cell, value) => { const direction = TEXT_FLOWS.read(value.u16()); if (direction) cell.direction = direction; })],
+  [0x7629, stretch((cell, value) => {
+    const direction = TEXT_FLOWS.read(value.u16());
+    if (direction && direction !== 'horizontal') cell.direction = direction;
+    else delete cell.direction;
+  })],
   [0xd62b, {
     read(value, { cells }) {
       const cell = cells[value.u8()], merge = MERGES[value.u8() & 3];

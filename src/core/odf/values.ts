@@ -1,5 +1,6 @@
 // The kinds of value OpenDocument's attributes hold: lengths with their unit, percentages, booleans, colors.
 import type { Color, ColorChange, ThemeColorName } from '../color.ts';
+import type { ColorMap } from '../drawing/theme.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import { parseLength } from '../units.ts';
 
@@ -109,10 +110,10 @@ export function complexColor(parent: XmlElement | undefined, name: string): Colo
   return changes.length ? { theme, changes } : { theme };
 }
 
-// Nothing for colors that are not the theme's, or changed in ways that cannot be said.
-export function writeComplexColor(color: Color | undefined, name: string): XmlElement | undefined {
+// Nothing for colors that are not the theme's, or changed in ways that cannot be said. `map`: that of the slide's master.
+export function writeComplexColor(color: Color | undefined, name: string, map?: ColorMap): XmlElement | undefined {
   if (!color || !('theme' in color)) return undefined;
-  const theme = THEME_COLORS.write(ALIASES[color.theme] ?? color.theme);
+  const theme = THEME_COLORS.write(map?.[color.theme] ?? ALIASES[color.theme] ?? color.theme);
   const changes = (color.changes ?? []).filter(([change]) => !change.startsWith('alpha')).map(sayable); // how opaque it is is said elsewhere
   if (!theme || changes.includes(undefined)) return undefined;
   return xml(name, { 'loext:theme-type': theme, 'loext:color-type': 'theme' }, changes.map((change) => change && xml('loext:transformation', { 'loext:type': change[0], 'loext:value': Math.round(change[1] * WHOLE) })));

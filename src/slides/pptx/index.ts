@@ -10,8 +10,8 @@ const kind = (id: string, type: string, main: string, macros: boolean): Format<P
   type,
   read: async (data, options) => (await import('./read.ts')).read(await unlockOoxml(data, options?.password), options),
   write: async (presentation, options) => {
-    const { loadDiagrams, write } = await import('./write.ts');
-    return lockOoxml(write(presentation, { type: main, macros, onWarning: options?.onWarning, diagrams: await loadDiagrams(presentation) }), options?.password);
+    const [{ write }, { findDiagrams }] = await Promise.all([import('./write.ts'), import('./diagrams.ts')]);
+    return lockOoxml(write(presentation, { type: main, macros, onWarning: options?.onWarning, diagrams: await findDiagrams(presentation) }), options?.password);
   },
   encrypts: true,
 });

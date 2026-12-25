@@ -6,18 +6,21 @@ import { expect, test } from 'vitest';
 import { likeness, type Pixels, strangeness } from '../tools/compare/pictures.ts';
 import type { CorpusDocument } from '../tools/corpus/index.ts';
 import { type Result, scoreOf, verdictOf } from '../tools/compare/measure.ts';
-import { keep, previous } from '../tools/compare/report.ts';
+import { wordsOfPdf } from '../tools/compare/pdf-words.ts';
+import { keep, previous, summary } from '../tools/compare/report.ts';
 import { varied } from '../tools/compare/sample.ts';
 import { wordsOf } from '../tools/compare/scene-words.ts';
 import { compareWords, matchWords, type Word } from '../tools/compare/words.ts';
+import { toPdf } from '../src/core/paint/pdf.ts';
+import type { Page } from '../src/core/paint/scene.ts';
 import { canvas, fonts } from '../tools/environment.ts';
 
 // Words of 30 points, ten to a line of 12 points, fifty lines to a page, in no order that repeats itself.
 const PROSE = 'the quick brown fox jumps over the lazy dog and the cat sat on the mat while the rain in Spain fell mainly on the plain'.split(' ');
 const words = (count: number, perLine = 10, move = 0): Word[] => Array.from({ length: count }, (_, i) => {
   const line = Math.floor(i / perLine), page = Math.floor(line / 50);
-  const x = 72 + (i % perLine) * 35 + move, y = 72 + (line % 50) * 12;
-  return { text: PROSE[Math.floor(Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 24)]!, page, x, y, right: x + 30, bottom: y + 11 };
+  const x = 72 + (i % perLine) * 35 + move, y = 83 + (line % 50) * 12;
+  return { text: PROSE[Math.floor(Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 24)]!, page, x, right: x + 30, y, size: 10 };
 });
 
 test('the same words in the same places are all right', () => {
@@ -62,7 +65,7 @@ test('lines that break elsewhere show in the line starts', () => {
 });
 
 test('ligatures and invisible characters are the same word', () => {
-  const at = { page: 0, x: 0, y: 0, right: 10, bottom: 10 };
+  const at = { page: 0, x: 0, right: 10, y: 10, size: 10 };
   expect(matchWords([{ text: 'office', ...at }, { text: 'a\u00adb', ...at }], [{ text: 'oﬃce', ...at }, { text: 'ab', ...at }])).toEqual([[0, 0], [1, 1]]);
 });
 
@@ -75,6 +78,17 @@ test('a word that reaches over the edge of the page is not looked for', () => {
   const at = (x: number, text: string) => ({ type: 'text', x, y: 50, text, width: 40, font: { family: 'Liberation Sans', size: 10 }, fill: { type: 'solid', color: [0, 0, 0, 1] } }) as const;
   const found = wordsOf([{ width: 200, height: 100, scene: [at(20, 'inside'), at(180, 'across'), at(300, 'outside')] }], { fonts, context: canvas(1, 1).context });
   expect(found.map(({ text }) => text)).toEqual(['inside']);
+});
+
+test('words in a PDF are where they were drawn, on the lines they stand on', async () => {
+  const at = (x: number, y: number, text: string, family = 'Carlito') => ({ type: 'text', x, y, text, width: 40, font: { family, size: 10 }, fill: { type: 'solid', color: [0, 0, 0, 1] } }) as const;
+  const page: Page = { width: 200, height: 100, scene: [at(20, 30, 'two words'), at(100, 30, 'R&D', 'Liberation Sans'), { type: 'group', transform: [0, -1, 1, 0, 0, 100], items: [at(20, 30, 'upward')] }] };
+  const found = await wordsOfPdf(toPdf([page], { fonts }), 1), expected = wordsOf([page], { fonts, context: canvas(1, 1).context });
+  expect(found.map(({ text }) => text)).toEqual(['two', 'words', 'R&D', 'upward']);
+  for (const [i, { x, y }] of expected.entries()) {
+    expect(found[i]!.x).toBeCloseTo(x, 0);
+    expect(found[i]!.y).toBeCloseTo(y, 1);
+  }
 });
 
 test('matching takes no more than a moment for a long document of the same few words', () => {
@@ -165,6 +179,11 @@ test('a run is compared with the last one of the same documents', async () => {
   } finally {
     await rm(directory, { recursive: true });
   }
+});
+
+test('a run that measured in another way is named, but not compared with', () => {
+  const then = { name: '2026-01-01', results: [result({ score: 40 })] };
+  expect(summary([result({ time: { open: 1, layout: 1, paint: 1 } })], then)).toContain('Not compared with 2026-01-01');
 });
 
 test('a sample is the same each time, and has rare formats and small sources in it', () => {

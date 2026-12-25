@@ -16,7 +16,7 @@ import { type Area, fittingScale, type PageCells, pagesOfArea, type PageStretch,
 import { commentPages } from './comments.ts';
 import { SheetContents } from './contents.ts';
 import { type HeaderFacts, type HeaderParts, layoutHeader, parseHeader } from './header-footer.ts';
-import { type PageSize, pageSize, printAreas, printTitles } from './setup.ts';
+import { isEndless, type PageSize, pageSize, printAreas, printTitles, withEnd } from './setup.ts';
 
 type Margins = PageSize['margins'];
 
@@ -105,8 +105,8 @@ function planSheet(workbook: Workbook, index: number, environment: SheetEnvironm
   const { used } = sheet.grid;
   const [from, to] = chosen.length ? [Math.min(...chosen.map(({ top }) => top)), Math.max(...chosen.map(({ bottom }) => bottom))] : [0, used?.bottom ?? 0];
   if (used) measureRows(workbook, index, geometry, from, to, environment);
-  const contents = chosen.length ? undefined : new SheetContents(workbook, index, geometry, environment);
-  const ranges = chosen.length ? chosen : contents?.range ? [contents.range] : [];
+  const contents = chosen.length && !chosen.some(isEndless) ? undefined : new SheetContents(workbook, index, geometry, environment);
+  const ranges = chosen.length ? chosen.flatMap((area) => withEnd(area, contents?.range)) : contents?.range ? [contents.range] : [];
   const titles = printTitles(workbook, sheet), breaks = { rows: page.rowBreaks ?? [], columns: page.columnBreaks ?? [] };
   const areas = ranges.map((range): Area => ({ rows: geometry.rows, columns: geometry.columns, range, titles, breaks }));
 
@@ -122,7 +122,7 @@ function planSheet(workbook: Workbook, index: number, environment: SheetEnvironm
   const scale = isFitted ? fittingScale(areas, roomAt, page) : Math.min(4, Math.max(0.1, page.scale || 1)); // files say 0 for nothing
   const margins = marginsAt(scale), size = { ...paper, margins };
 
-  const all = areas.flatMap((area) => pagesOfArea(area, roomAt(scale), scale, isFitted, page.order, contents));
+  const all = areas.flatMap((area) => pagesOfArea(area, roomAt(scale), scale, isFitted, page.order, chosen.length ? undefined : contents));
   const plans = all.map((cells, i): Plan => ({
     sheet, size, scale, first: i === 0, paint: () => paintPage(workbook, index, cells, size, scale, geometry, environment, heads),
   }));

@@ -39,6 +39,12 @@ test('removing what was never there leaves the slots as they are', () => {
   expect(item!.stroke).toBeUndefined();
 });
 
+test('lines are as wide as they are, but too thin ones a pixel', () => {
+  const pen = (width: number): Records => [[0x2fa, u16(0, width, 0), u32(RED)], [0x12d, u16(0)], [0x214, u16(0, 0)], [0x213, u16(9, 9)]];
+  const width = (units: number) => (flat(playWmf(wmf([0x20c, u16(1000, 1000)], ...pen(units)), fixedFonts()).scene) as PathItem[])[0]!.stroke!.width;
+  expect([20, 5, 3].map(width)).toEqual([2, 0.5, 0]);
+});
+
 test('text is in the character set of its font, with places for every byte', () => {
   const [plain] = items(...font(204), [0x521, u16(3), u8(0xcc, 0xe8, 0xf0, 0), u16(20, 10)]) as TextItem[];
   expect(plain).toMatchObject({ text: 'Мир', x: 10, y: 20 });
@@ -51,6 +57,8 @@ test('the signs of old formulas are letters in fonts of their own', () => {
   const shown = (family: string, letter: string, charset = 0) => flat(playWmf(wmf(...font(charset, family), [0x521, u16(1), letter + '\0', u16(50, 5)]), others).scene);
   expect(shown('Fences', 'a')).toMatchObject([{ text: '(', font: { family: 'Times New Roman', size: 5 } }]);
   expect(shown('MT Extra', '%', 2)).toMatchObject([{ text: '˜', font: { family: 'MT Extra', size: 10 } }]);
+  expect(shown('MT Extra', 'r', 2)).toMatchObject([{ text: '→', y: 52 }]); // lower than the 50 of others
+  expect(shown('Symbol', '\xbe', 2)).toMatchObject([{ text: '—', y: 50.7 }]); // the shaft of an arrow
   expect(shown('MT Extra', '!', 2)).toEqual([]);       // one that is not known leaves a gap
   expect(shown('Typographic Ext', '#', 2)).toMatchObject([{ text: '#' }]);
 });

@@ -7,7 +7,8 @@ import type { Bullet, CharacterProps, FontNames, ParagraphProps, Spacing } from 
 import { isParagraph, type Embed } from '../../core/text/text.ts';
 import { SCHEME, UNITS } from './names.ts';
 import { LEVELS } from './styles.ts';
-import { ALIGNMENTS, FONT_ALIGNS, NUMBERINGS, TAB_ALIGNS, TEXT_SHADOW } from './text-style.ts';
+import { isTextShadow } from './text-shadow.ts';
+import { ALIGNMENTS, FONT_ALIGNS, NUMBERINGS, TAB_ALIGNS } from './text-style.ts';
 
 type Checks<T> = { readonly [K in keyof T]?: (value: NonNullable<T[K]>) => boolean };
 
@@ -28,7 +29,7 @@ const isSpacing = (value: Spacing): boolean => (typeof value === 'number' ? valu
 const CHARACTER: Checks<CharacterProps> = {
   bold: always, italic: always, emboss: always, link: always, underline: isOneOf(['none', 'single']), size: isWhole, color: isColor, baseline: isShare,
   font: (font) => passes<FontNames>(font, { latin: isFont, eastAsian: isFont, symbol: isFont }), language: isLanguage, languageEastAsian: isLanguage,
-  effects: (effects) => !Object.keys(effects).length || JSON.stringify(effects) === JSON.stringify(TEXT_SHADOW),
+  effects: (effects) => !Object.keys(effects).length || isTextShadow(effects),
 };
 const BULLET: Checks<Bullet> = {
   type: always, text: (text) => text.length === 1, picture: always, scheme: isOneOf(NUMBERINGS), start: isWhole, font: (font) => font === '' || isFont(font),

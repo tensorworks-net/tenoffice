@@ -7,7 +7,7 @@ import { isCfb, readCfb, writeCfb, type CfbSource } from '../../core/package/cfb
 import { writeOldWarp } from '../../core/drawing/geometry/old-shapes.ts';
 import { sizeOf } from '../../core/drawing/edit/media.ts';
 import { isSideways } from '../../core/drawing/geometry/transform.ts';
-import type { Drawing, Fill, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Fill, Frame, Shape } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, fillOf, writeDrawings, writeGroupContainer, writeSingle, writtenFonts, type ArtProps, type ArtWriteHost, type WrittenDrawing } from '../../core/ole/art/index.ts';
 import { bytes, writeRecord } from '../../core/ole/records.ts';
@@ -20,7 +20,7 @@ import { writePlc } from './plc.ts';
 import { asOlder, besideShape, withStyleColor } from './write-newer.ts';
 import type { DrawingsWriter, Place, TextWriter } from './write-text.ts';
 
-const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff;
+const HEADER = 68, DRAWN = 0x64, WHOLE = 1000, TWIPS = 20, EMU = 12700, LARGEST = 0x7fff, NONE = 0xffffffff, AT_CHARACTER = 3;
 
 interface Placed {
   readonly at: number;
@@ -74,11 +74,20 @@ export class DrawingWriter implements DrawingsWriter {
 
   // Where in the Data stream a picture is. Other drawings are not possible in a line.
   inline({ drawing }: InlineDrawing): number | undefined {
-    const picture = asPicture(drawing), { frame } = drawing;
-    if (picture.type !== 'picture' || !picture.image.media || !frame) return undefined;
-    const { media, theme } = this.#document, beside = besideShape(drawing, media, () => undefined);
+    const picture = asPicture(drawing);
+    if (picture.type !== 'picture' || !picture.image.media || !picture.frame) return undefined;
+    const beside = besideShape(drawing, this.#document.media, () => undefined);
+    return this.#picture(picture, picture.frame, beside && { metroBlob: beside });
+  }
+
+  // What keeps the room for a shape that floats where it stands in the line: a picture without anything in it.
+  room({ drawing: { id, frame } }: InlineDrawing): number | undefined {
+    return frame && this.#picture({ type: 'picture', id, frame, image: { type: 'image' } }, frame, { cropFromTop: -1, cropFromBottom: 1, fPseudoInline: true });
+  }
+
+  #picture(picture: Drawing, frame: Frame, props: ArtProps | undefined): number {
     const host: ArtWriteHost = {
-      pictures: this.#store(), numbers: new ArtNumbers(), colors: this.#colors, theme, props: () => beside && { metroBlob: beside }, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))],
+      pictures: this.#store(), numbers: new ArtNumbers(), colors: this.#colors, theme: this.#document.theme, props: () => props, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))],
     };
     const shape = writeSingle(picture, host, 1025 + this.#inline++), to = this.writer!.data, at = to.length;
     const size = [frame.width, frame.height].map((length) => Math.min(LARGEST, Math.round(length * TWIPS))) as [number, number];
@@ -240,7 +249,7 @@ function putObject(to: Bytes, file: Uint8Array): number {
 }
 
 function anchorProps({ anchor, margin }: InlineDrawing): ArtProps {
-  if (!anchor) return { fPseudoInline: true, fAllowOverlap: true };
+  if (!anchor) return { posh: 0, posrelh: AT_CHARACTER, posv: 0, posrelv: AT_CHARACTER, fPseudoInline: true, fAllowOverlap: true };
   const { x, y, wrapPolygon, overlap, inCell, behind, width, height } = anchor;
   const sides = margin && { dxWrapDistLeft: margin.left, dyWrapDistTop: margin.top, dxWrapDistRight: margin.right, dyWrapDistBottom: margin.bottom };
   return {

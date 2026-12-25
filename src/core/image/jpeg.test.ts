@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { readJpeg, segments } from './jpeg.ts';
+import { readJpeg, segments, withoutContradiction } from './jpeg.ts';
 import { big, u16, u8, type Part } from './testing.ts';
 
 const segment = (marker: number, ...parts: Part[]): Uint8Array => {
@@ -18,6 +18,13 @@ test('inks are upside down if Adobe wrote them', () => {
   const adobe = segment(0xee, 'Adobe', u16(100, 0, 0), u8(2));
   expect(readJpeg(jpeg(adobe, frame(0xc0, 4)))).toMatchObject({ transform: 2, inverted: true });
   expect(readJpeg(jpeg(frame(0xc0, 4)))).toMatchObject({ transform: undefined, inverted: false });
+});
+
+test('what is JFIF is not RGB, whatever Adobe says', () => {
+  const adobe = segment(0xee, 'Adobe', u16(100, 0, 0), u8(0)), jfif = segment(0xe0, 'JFIF\0', u8(1, 1, 0), u16(1, 1), u8(0, 0));
+  const plain = jpeg(jfif, frame(0xc0, 3)), rgb = jpeg(adobe, frame(0xc0, 3)), inks = jpeg(jfif, adobe, frame(0xc0, 4));
+  expect(withoutContradiction(jpeg(jfif, adobe, frame(0xc0, 3)))).toEqual(plain);
+  for (const file of [plain, rgb, inks]) expect(withoutContradiction(file)).toBe(file);
 });
 
 test('the resolution, in inches or centimeters', () => {

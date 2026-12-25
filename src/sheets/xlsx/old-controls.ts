@@ -7,7 +7,7 @@ import { type Color, type ColorContext, resolveColor, toHex } from '../../core/c
 import {
   attribute, child, elements, isElement, parseXml, serialize, textContent, xml, XmlError, type XmlElement, type XmlNode,
 } from '../../core/package/xml.ts';
-import { readHtml, VmlReader, type VmlDrawing } from '../../core/ole/vml/index.ts';
+import { length, readHtml, readStyle, VmlReader, type VmlDrawing, type VmlStyle } from '../../core/ole/vml/index.ts';
 import { fromPixels } from '../../core/units.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
@@ -16,7 +16,7 @@ import { readAnchor, withoutNotes, writeAnchor } from './comments.ts';
 import { writePoint } from './drawings.ts';
 import { escape } from './fields.ts';
 
-const CLIENT = 'xvml:ClientData', SHAPE = '_x0000_t201', NUMBERED = /^_x0000_s\d+$/;
+const CLIENT = 'xvml:ClientData', SHAPE = '_x0000_t201', GROUP = 'v:group', NUMBERED = /^_x0000_s\d+$/;
 // What DrawingML has of the shape in VML it goes with: controls and objects, and pictures of cells.
 const COMPATIBLE = /<a14:(?:compatExt|cameraTool)\b[^<>]*? spid="(_x0000_s\d+)"/;
 
@@ -96,12 +96,11 @@ export function withOldControls(
   }));
   const known = drawings.map((item) => {
     const id = compatibleId(item.drawing), one = id === undefined ? undefined : old.get(id);
-    for (const drawn of compatibleIds(item.drawing)) old.delete(drawn);
     return one?.drawing.type === 'picture' && item.drawing.type !== 'picture' ? { ...item, image: one.drawing.image } : item;
   });
-  return [
-    ...known, ...[...old].flatMap(([id, one]) => (isShown(one.element) ? [toDrawing(id, one, controls.get(numberOf(id)))] : [])),
-  ];
+  const drawn = new Set(drawings.flatMap(({ drawing }) => compatibleIds(drawing)));
+  const others = [...old].filter(([, { element }]) => isShown(element) && !idsIn(element).some((id) => drawn.has(id)));
+  return [...known, ...others.map(([id, one]) => toDrawing(id, one, controls.get(numberOf(id))))];
 }
 
 const idOf = (shape: XmlElement): string | undefined =>
@@ -114,29 +113,43 @@ const compatibleId = ({ extra }: Drawing): string | undefined => COMPATIBLE.exec
 const compatibleIds = (drawing: Drawing): string[] =>
   [compatibleId(drawing) ?? [], drawing.type === 'group' ? drawing.children.flatMap(compatibleIds) : []].flat();
 
+// The number of a shape in the VML and those of the shapes in it.
+const idsIn = (shape: XmlElement): string[] => [idOf(shape) ?? [], shape.name === GROUP ? [...elements(shape)].flatMap(idsIn) : []].flat();
+
 const numberOf = (id: string): string => /\d+$/.exec(id)![0];
 
-// Controls and pictures. Not those that are hidden, or in no place.
-const isShown = (shape: XmlElement): boolean =>
-  (KINDS[attribute(child(shape, CLIENT), 'ObjectType') ?? ''] !== undefined || child(shape, 'v:imagedata') !== undefined)
-  && !/visibility\s*:\s*hidden/i.test(attribute(shape, 'style') ?? '') && readAnchor(anchorOf(shape)) !== undefined;
+// Controls and pictures, and groups of them. Not those that are hidden, or in no place.
+const isShown = (shape: XmlElement): boolean => isSeen(shape) && anchorIn(shape) !== undefined;
+const isSeen = (shape: XmlElement): boolean =>
+  (shape.name === GROUP ? [...elements(shape)].some(isSeen)
+    : KINDS[attribute(child(shape, CLIENT), 'ObjectType') ?? ''] !== undefined || child(shape, 'v:imagedata') !== undefined)
+  && !/visibility\s*:\s*hidden/i.test(attribute(shape, 'style') ?? '');
+
+// Of a group only the style says where it is.
+const anchorIn = (shape: XmlElement): SheetAnchor | undefined =>
+  readAnchor(anchorOf(shape)) ?? (shape.name === GROUP ? placeIn(readStyle(attribute(shape, 'style'))) : undefined);
+function placeIn(style: VmlStyle) {
+  const at = (name: string): number => length(style.get(name), 'px') ?? 0;
+  return { x: at('left') + at('margin-left'), y: at('top') + at('margin-top'), width: at('width'), height: at('height') };
+}
 
 function toDrawing(id: string, { drawing, element }: VmlDrawing, settings: string | undefined): SheetDrawing {
-  const data = child(element, CLIENT)!;
+  const data = child(element, CLIENT);
   const has = (name: string): boolean => {
     const found = child(data, `xvml:${name}`);
     return found !== undefined && !isNo(textContent(found).trim());
   };
-  const kind = KINDS[attribute(data, 'ObjectType') ?? ''], control = settings ?? (kind && readSettings(kind, data));
+  const kind = KINDS[attribute(data, 'ObjectType') ?? ''], control = settings ?? (kind && data && readSettings(kind, data));
   const macro = textContent(child(data, 'xvml:FmlaMacro')).trim();
   const { width = 0, height = 0 } = drawing.frame ?? {};
   const image: ImageFill | undefined = drawing.type === 'picture' ? drawing.image : undefined;
-  const shape: Shape = {
+  const frame = { x: 0, y: 0, width, height };
+  const shape: Drawing = drawing.type === 'group' ? { ...drawing, id, frame } : {
     ...(drawing.type === 'shape' ? drawing : { type: 'shape', ...(drawing.name && { name: drawing.name }) }), id,
-    frame: { x: 0, y: 0, width, height }, hidden: true, geometry: { preset: 'rect' },
+    frame, hidden: true, geometry: { preset: 'rect' },
   };
   return {
-    anchor: readAnchor(anchorOf(element))!, drawing: shape,
+    anchor: anchorIn(element)!, drawing: shape,
     // These say that it does not do so
     ...(has('SizeWithCells') && { move: has('MoveWithCells') ? 'absolute' : 'oneCell' }),
     ...(child(data, 'xvml:PrintObject') && !has('PrintObject') && { printed: false }), ...(macro && { macro }),
@@ -165,7 +178,7 @@ export function splitDrawings(
   const added: XmlElement[] = [], drawn: SheetDrawing[] = [];
   let next = sheet * 1024;
   for (const item of drawings) {
-    const { drawing, control, image } = item, isOld = drawing.type === 'shape' && old.has(drawing.id);
+    const { drawing, control, image } = item, isOld = (drawing.type === 'shape' || drawing.type === 'group') && old.has(drawing.id);
     const id = isOld ? drawing.id : compatibleId(drawing);
     for (const drawnToo of compatibleIds(drawing)) kept.add(drawnToo);
     const shape = id === undefined ? undefined : old.get(id);
@@ -181,7 +194,8 @@ export function splitDrawings(
       added.push(writeControl(item, `_x0000_s${next}`, settings, colors));
     } else if (!isOld) drawn.push(image && !shape ? { ...item, drawing: withImage(item, image) } : item);
   }
-  const gone = new Set([...old].flatMap(([id, shape]) => (kept.has(id) || !isShown(shape) ? [] : [id])));
+  const lost = [...old.values()].filter((shape) => isShown(shape) && !idsIn(shape).some((id) => kept.has(id)));
+  const gone = new Set(lost.flatMap(idsIn));
   if (!added.length && !gone.size && !changed.size) return { drawn, vml, gone, moved };
   const others = [...elements(vml)].filter((shape) => !gone.has(idOf(shape) ?? '')).map((shape) => changed.get(shape) ?? shape);
   const type = added.length > 0 && !others.some((shape) => attribute(shape, 'id') === SHAPE) && TYPE;
@@ -238,12 +252,26 @@ const replaced = (element: XmlElement, name: string, by: readonly XmlNode[]): Xm
 
 function withPlace(shape: XmlElement, anchor: SheetAnchor): XmlElement {
   const text = writeAnchor(anchor, 0, 0), data = child(shape, CLIENT);
+  if (shape.name === GROUP && !data) return withGroupPlace(shape, anchor);
   if (!data || !('to' in anchor) || text.replaceAll(' ', '') === anchorOf(shape)) return shape;
   return replaced(shape, CLIENT, [replaced(data, 'xvml:Anchor', [xml('xvml:Anchor', null, text)])]);
 }
 
+function withGroupPlace(group: XmlElement, anchor: SheetAnchor): XmlElement {
+  if ('from' in anchor) {
+    const data = xml(CLIENT, { ObjectType: 'Group' }, xml('xvml:Anchor', null, writeAnchor(anchor, 0, 0)));
+    return { ...group, children: [...group.children, data] };
+  }
+  const known = readStyle(attribute(group, 'style')), now = placeIn(known), { left: _, top: __, ...style } = Object.fromEntries(known);
+  if (now.x === anchor.x && now.y === anchor.y && now.width === anchor.width && now.height === anchor.height) return group;
+  const place = { 'margin-left': anchor.x, 'margin-top': anchor.y, width: anchor.width, height: anchor.height };
+  const all = { ...style, ...Object.fromEntries(Object.entries(place).map(([name, value]) => [name, `${round(value)}pt`])) };
+  return { ...group, attributes: { ...group.attributes, style: Object.entries(all).map(([name, value]) => `${name}:${value}`).join(';') } };
+}
+
 // With the text and the settings of now, if others are there.
 function withContents(shape: XmlElement, { drawing, control }: SheetDrawing, colors: ColorContext): XmlElement {
+  if (shape.name === GROUP) return shape;
   const box = child(shape, 'v:textbox'), text = drawing.type === 'shape' ? drawing.text : undefined, data = child(shape, CLIENT)!;
   const kind = KINDS[attribute(data, 'ObjectType') ?? ''];
   const written = JSON.stringify(box && readHtml(box)) === JSON.stringify(text) ? shape

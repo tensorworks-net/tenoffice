@@ -4,6 +4,8 @@ import type { ListStyle, TextLevel } from '../../core/drawing/model.ts';
 import { findRecord, type OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { T, TEXT } from './names.ts';
+import type { Scheme } from './scheme.ts';
+import { shadowOn, TEXT_SHADOW } from './text-shadow.ts';
 import {
   NO_LEVEL, overPptLevel, readCharacter, readCharacter10, readCharacter9, readParagraph, readParagraph9, readSpecialInfo, settle, type PptLevel, type StyleContext,
 } from './text-style.ts';
@@ -82,11 +84,13 @@ export function levelsOf(kind: number, own: Styles, all: Styles, defaults: PptLe
   return Array.from({ length: LEVELS }, (_, level) => chain.reduce((under, style) => overPptLevel(under, style?.[level]), defaults));
 }
 
-export const asListStyle = (levels: readonly PptLevel[]): ListStyle => ({
-  levels: levels.map(({ paragraph, character: { emboss, ...character } }) => ({ paragraph: settle(paragraph), character: { ...character, ...(emboss && { emboss }) } })),
+export const asListStyle = (levels: readonly PptLevel[], scheme: Scheme): ListStyle => ({
+  levels: levels.map(({ paragraph, character: { emboss, ...character } }) => ({
+    paragraph: settle(paragraph), character: { ...character, ...(emboss && { emboss }), ...(character.effects === TEXT_SHADOW && { effects: shadowOn(scheme, character.color) }) },
+  })),
 });
 
-export const wholeStyle = (kind: number, own: Styles, all: Styles, defaults: PptLevel): ListStyle => asListStyle(levelsOf(kind, own, all, defaults));
+export const wholeStyle = (kind: number, own: Styles, all: Styles, defaults: PptLevel, scheme: Scheme): ListStyle => asListStyle(levelsOf(kind, own, all, defaults), scheme);
 
 // What one style says otherwise than another, level by level; undefined if nothing.
 export function difference(style: ListStyle, from: ListStyle): ListStyle | undefined {

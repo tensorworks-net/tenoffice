@@ -8,7 +8,9 @@ import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/
 import { embedded, paragraph, richText, run, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { decodeText } from '../../core/package/codepage.ts';
 import { points, T } from './names.ts';
+import { DEFAULT_SCHEME, type Scheme } from './scheme.ts';
 import { guarded, LEVELS } from './styles.ts';
+import { shadowed } from './text-shadow.ts';
 import {
   overCharacter, overPpt, readCharacter, readCharacter10, readCharacter9, readParagraph, readParagraph9, readSpecialInfo, readTabs, settle,
   type CharacterStyle, type PptLevel, type PptParagraph, type StyleContext,
@@ -24,6 +26,7 @@ export interface TextContext extends StyleContext {
   level(kind: number, level: number): PptLevel;                // what the text looks like that says nothing itself
   link(interactive: OleRecord): Hyperlink | undefined;
   mark(mark: Mark): string | TextField;    // what is there instead: text, or a field
+  readonly scheme?: Scheme;                // absent: black on white
   // Which formatting comes from the extensions of PowerPoint 2000 and 2002 (StyleTextProp9Atom, StyleTextProp10Atom).
   readonly nine?: OleRecord | undefined;
   readonly ten?: OleRecord | undefined;
@@ -72,7 +75,8 @@ export function readBody(list: readonly OleRecord[], context: TextContext): Body
   const places = [...cuts].filter((at) => at >= 0 && at <= characters.length + 1).sort((a, b) => a - b);
 
   const [styleAt, languageAt, moreAt, paragraphAt, nineAt] = [follow(runs), follow(languages), follow(ten), follow(paragraphs), follow(nine)];
-  const propsAt = (at: number): CharacterProps => overCharacter(overCharacter(styleAt(at)?.props ?? {}, moreAt(at) ?? {}), languageAt(at) ?? {});
+  const under = (): CharacterProps => context.level(kind, paragraphAt(from)?.level ?? 0).character;
+  const propsAt = (at: number): CharacterProps => shadowed(overCharacter(overCharacter(styleAt(at)?.props ?? {}, moreAt(at) ?? {}), languageAt(at) ?? {}), under(), context.scheme ?? DEFAULT_SCHEME);
   const blocks: Paragraph[] = [], ends: number[] = [];
   let content: Inline[] = [], from = 0;
   const ruler = readRuler(list);

@@ -12,6 +12,7 @@ import { writeTheme } from '../../core/odf/theme.ts';
 import { toLength } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isEmpty, isParagraph, type RichText } from '../../core/text/text.ts';
+import { findDiagrams } from '../diagrams.ts';
 import type { BookmarkEnd, BookmarkStart, InlineDrawing, Note, SectionProps, WordDocument } from '../model.ts';
 import { themeFont, type Place } from '../resolve/index.ts';
 import { describeFonts } from '../../core/odf/fonts.ts';
@@ -25,23 +26,23 @@ import { writeStory } from './write-text.ts';
 
 export interface OdtKind { readonly kind: string; readonly flat: boolean } // 'text', 'text-template', 'text-master'
 
-export async function write(document: WordDocument, { kind, flat }: OdtKind, { password }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
+export async function write(document: WordDocument, { kind, flat }: OdtKind, { password, onWarning }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { theme, settings, media } = document, fromOdf = document.kept?.format === 'odf', map = settings.colorMap;
   const fonts = Object.fromEntries(['+mj-lt', '+mj-ea', '+mj-cs', '+mn-lt', '+mn-ea', '+mn-cs'].flatMap((role) => {
     const name = themeFont(role, document);
     return name ? [[role, name]] : [];
   }));
-  const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(map && { map }) }, themeFonts: fonts, flat });
+  const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(map && { map }) }, themeFonts: fonts, flat, onWarning });
   describeFonts(document.fonts, out);
 
-  const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document));
+  const shared = share(document, fromOdf), idOf = joinedIds(drawingsOf(document)), diagram = await findDiagrams(document);
   const target = (book: StyleBook, inText: boolean): OdtTarget => {
     const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
       return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, marks: { open: 0 }, room: drawing.frame?.width ?? inner.room }, place));
     };
     return {
-      out, book, text, theme, inText: true, idOf, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
+      out, book, text, theme, inText: true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
       numbering: new Numbering(shared.lists, inText), marks: { open: 0 }, room: 0,
     };
   };

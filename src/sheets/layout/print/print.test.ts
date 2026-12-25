@@ -136,3 +136,12 @@ test('merged whole columns do not make a million rows of pages', () => {
   expect(merged('top').map(({ scene }) => wordsIn(scene))).toEqual([['word']]);
   expect(merged().map(({ scene }) => wordsIn(scene))).toEqual([['word']]); // at the bottom, as text is unless one says otherwise
 });
+
+test('a print area of whole columns ends where the cells do', () => {
+  const pagesOf = (formula: string) =>
+    print({ cells: rowsOf(30) }, { names: [{ name: '_xlnm.Print_Area', formula, sheet: 'sheet1' }] }).map(({ scene }) => wordsIn(scene));
+  expect(pagesOf('Sheet1!$A$1:$A$8').flat().at(-1)).toBe('8');
+  expect(pagesOf('Sheet1!$A:$A')).toEqual(pagesOf('Sheet1!$A$1:$A$30'));
+  expect(pagesOf('Sheet1!$2:$30')).toEqual(pagesOf('Sheet1!$A$2:$A$30'));
+  expect(pagesOf('Sheet1!$C:$D').flat()).toEqual([]);
+});

@@ -36,5 +36,5 @@ test('as Word writes one', () => {
   const file = fileOf('<w:p/>'), root = file.xml('/word/document.xml')!;
   const vml = fileOf('<v:background id="_x0000_s1025" o:bwmode="white" fillcolor="red"><v:fill color2="blue" angle="-90" focus="100%" type="gradient"/></v:background>').xml('/word/document.xml');
   file.set('/word/document.xml', file.type('/word/document.xml'), { ...root, children: [{ name: 'w:background', attributes: { 'w:color': 'FF0000' }, children: child(vml, 'w:body')!.children }, ...root.children] });
-  expect(readPackage(file)).toMatchObject({ background: RED, backgroundFill: { type: 'gradient', angle: 180, stops: [{ at: 0, color: RED }, { at: 1, color: BLUE }] } });
+  expect(readPackage(file)).toMatchObject({ background: RED, backgroundFill: { type: 'gradient', angle: 0, stops: [{ at: 0, color: RED }, { at: 1, color: BLUE }] } });
 });

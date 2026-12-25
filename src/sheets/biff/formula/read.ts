@@ -16,9 +16,15 @@ export interface Links {
   sheet(tokens: Reader): string;           // reads which sheets a 3D reference is to: 'Data!', or '#REF!' if they are gone
   name(tokens: Reader): string;
   externalName(tokens: Reader): string;
+  other?(sheet: number): OtherSheet;       // before Excel 5: the one that tokens refer to until it is said that they no longer do
   text(tokens: Reader): string;            // a text in quotes, without them
   table?(tokens: Reader, extra: Reader): string;
   field?(index: number): string;           // in formulas of pivot tables
+}
+
+export interface OtherSheet {
+  readonly prefix: string;                 // as `Links.sheet` gives it
+  name(tokens: Reader): string;
 }
 
 export interface Cell {
@@ -40,6 +46,7 @@ export function readFormula(
   const { biff } = links;
   const stack: string[] = [];
   let before = '', open = '', close = '';  // spaces for the token to come
+  let other: OtherSheet | undefined;
   const pop = (): string => {
     const text = stack.pop();
     if (text === undefined) throw new RangeError('A formula has more operators than operands');
@@ -49,6 +56,7 @@ export function readFormula(
     stack.push(before ? before + text : text);
     before = '';
   };
+  const pushPlace = (place: string): void => push(!other ? place : other.prefix === LOST ? LOST : other.prefix + place);
   const call = (name: string, count: number): void => {
     if (count > stack.length) throw new RangeError('A formula has too few arguments');
     push(callText(name, count ? stack.splice(-count) : [], close));
@@ -112,8 +120,13 @@ export function readFormula(
         }
         break;
       }
-      case 0x1a: tokens.skip(biff === 2 ? 7 : 10); break; // the references that follow are to another sheet
-      case 0x1b: tokens.skip(biff === 2 ? 3 : 4); break;
+      case 0x1a: {
+        const sheet = tokens.skip(biff === 2 ? 4 : 6).u16();
+        tokens.skip(biff === 2 ? 1 : 2);
+        other = links.other?.(sheet);
+        break;
+      }
+      case 0x1b: other = undefined; tokens.skip(biff === 2 ? 3 : 4); break;
       case 0x1c: push(errorName(tokens.u8())); break;
       case 0x1d: push(tokens.u8() ? 'TRUE' : 'FALSE'); break;
       case 0x1e: push(String(tokens.u16())); break;
@@ -130,17 +143,17 @@ export function readFormula(
         callNumber(COMMAND | (biff < 4 ? tokens.u8() : tokens.u16()), count);
         break;
       }
-      case 0x23: push(links.name(tokens)); break;
-      case 0x24: push(cellText(tokens, biff)); break;
-      case 0x25: push(areaText(tokens, biff)); break;
+      case 0x23: push((other ?? links).name(tokens)); break;
+      case 0x24: pushPlace(cellText(tokens, biff)); break;
+      case 0x25: pushPlace(areaText(tokens, biff)); break;
       // what the expression that follows gave when last calculated
       case 0x26: tokens.skip(biff === 2 ? 4 : 6); skipAreas(extra, biff); break;
       case 0x27: case 0x28: tokens.skip(biff === 2 ? 4 : 6); break;
       case 0x29: tokens.skip(biff === 2 ? 1 : 2); break;
-      case 0x2a: tokens.skip(cellSize(biff)); push(LOST); break;
-      case 0x2b: tokens.skip(cellSize(biff) * 2); push(LOST); break;
-      case 0x2c: push(cellText(tokens, biff, cell, wraps)); break;
-      case 0x2d: push(areaText(tokens, biff, cell, wraps)); break;
+      case 0x2a: tokens.skip(cellSize(biff)); pushPlace(LOST); break;
+      case 0x2b: tokens.skip(cellSize(biff) * 2); pushPlace(LOST); break;
+      case 0x2c: pushPlace(cellText(tokens, biff, cell, wraps)); break;
+      case 0x2d: pushPlace(areaText(tokens, biff, cell, wraps)); break;
       case 0x2e: case 0x2f: tokens.skip(biff === 2 ? 1 : 2); break;
       case 0x39: push(links.externalName(tokens)); break;
       case 0x3a: { const sheet = links.sheet(tokens); push(sheet + cellText(tokens, biff)); break; }

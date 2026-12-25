@@ -4,14 +4,15 @@ HTML is read for two reasons: pages that someone opens, and what other programs 
 for all applications. Markdown and the notes, lists and tables of plain text go by the same code. `[r]`: only read, `[w]`: only written.
 
 How it is tested: `test/html.corpus.ts` writes Word documents of the corpus as HTML (or with `--markdown`) and reads them again, letter by letter with their looks;
-`--theirs` reads the HTML that LibreOffice makes of them. `test/markdown.cases.ts` runs the examples of the CommonMark and GitHub specifications.
+`--theirs` reads the HTML that LibreOffice makes of them. `test/markdown.cases.ts` runs the examples of the CommonMark and GitHub specifications,
+and `test/word-texts.fuzz.ts --format html|markdown|text` damages files at random.
 
 ## The page (`src/core/html/`)
 
 - [x] Tokens and tree after the HTML standard (13.2): tags that are left out, overlapping formatting, what does not belong in a table, entities, comments, scripts, SVG and MathML
 - [-] Frames, templates, and what the standard does with forms in forms: nothing to a document
 - [x] Encoding by BOM, `meta`, and else worked out. MHT archives with their pictures. The head that the Windows clipboard puts first
-- [x] Very deep, very long and damaged pages take no more than their time
+- [x] Very deep, very long and damaged pages take no more than their time, also where a selector looks at thousands of elements beside each other
 - [x] Style sheets: cascade with specificity and `!important`, inheritance, `style`, the attributes of old HTML, variables, short forms, `@media` for screens, `@page`
 - [x] Selectors: elements, classes, ids, attributes, all combinators, `:not`, `:is`, `:nth-…`, `:first-…`, `:root`, `:empty`, `:link`
 - [-] `calc()` and its like, `:has`, `::before` and `::after`, style sheets elsewhere (`@import`, `<link>`): nothing is fetched

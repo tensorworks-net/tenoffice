@@ -23,6 +23,10 @@ export function readTheme(element: XmlElement | undefined, fallback: Theme = OFF
   return { ...fallback, ...(name && { name }), ...(colorsName && { colorsName }), colors: { ...fallback.colors, ...found } };
 }
 
+// The fonts that the roles in the theme stand for: '+mn-lt', the Latin one of text.
+export const themeFonts = ({ major, minor }: Theme): Record<string, string> => Object.fromEntries(([['mj', major], ['mn', minor]] as const).flatMap(([which, { latin, eastAsian, complex }]) =>
+  ([['lt', latin], ['ea', eastAsian], ['cs', complex]] as const).flatMap(([script, name]) => (name ? [[`+${which}-${script}`, name]] : []))));
+
 export const writeTheme = ({ name, colorsName, colors }: Theme, rgb: (color: Color) => string): XmlElement =>
   xml('loext:theme', { 'loext:name': name }, xml('loext:theme-colors', { 'loext:name': colorsName ?? name },
     (Object.keys(colors) as ThemeSlot[]).flatMap((slot) => {

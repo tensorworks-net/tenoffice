@@ -86,8 +86,7 @@ export interface Where {
   readonly layouts?: boolean;              // default false: also in what layouts and masters show
 }
 
-// What is found on the slides, one after another, each with its notes. Not in SmartArt, whose text is for its own files to
-// say, nor in charts.
+// What is found on the slides, one after another, each with its notes. Not in charts.
 export function find(document: Presentation, query: common.Query, { notes = true, layouts: standing = false }: Where = {}): common.Match[] {
   const { slides, layouts, masters } = document;
   const places: Path[] = slides.flatMap((slide, i): Path[] => [['slides', i, 'shapes'], ...(notes && slide.notes ? [['slides', i, 'notes', 'shapes']] : [])]);

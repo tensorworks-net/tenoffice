@@ -15,24 +15,27 @@ import { writeNumbering } from './numbering.ts';
 import { addPart, MAIN, PARTS, setPart, STORY_TYPES, type PartKind } from './parts.ts';
 import { writeSection } from './section.ts';
 import { writeSettings } from './settings.ts';
+import { writeSources } from './sources.ts';
 import { writeStyles } from './styles.ts';
 import { TextWriter } from './write-text.ts';
 
 export interface Target {
   readonly type: string;                   // of the main part
   readonly macros: boolean;
+  readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
 }
 
 export const write = (document: WordDocument, target: Target): Uint8Array<ArrayBuffer> => writePackage(document, target).write();
 
 const MACROS = /vbaProject|vbaData|\.macroEnabled|keyMapCustomizations|attachedToolbars/i;
 
-export function writePackage(document: WordDocument, { type, macros }: Target): Package {
+export function writePackage(document: WordDocument, { type, macros, diagram }: Target): Package {
   const file = new Package();
   const parts = document.kept?.format === 'docx' ? Object.fromEntries(Object.entries(document.kept.parts).filter(([, part]) => macros || !MACROS.test(part.type))) : {};
-  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)));
+  const context = writeContext(file, MAIN, document, new Set(Object.keys(parts)), diagram);
   file.relate('', 'officeDocument', MAIN);
   writeKeptParts(parts, file, context.place);
+  if (document.bibliography) writeSources(document.bibliography, file);
 
   // The text first, for that is what the other parts are about. Notes are taken in as they are met.
   const notes: Record<Note['type'], Note[]> = { footnote: [], endnote: [] }, comments = commentNumbers(document), bookmarks = new Set<string>(), { noteSeparators } = document;

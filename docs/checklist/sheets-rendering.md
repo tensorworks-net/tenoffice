@@ -111,7 +111,7 @@ footer shrink with it. Row heights are those in the file here too.
 
 ## On paper (`print/`)
 
-- [x] Paper by number or size, orientation, margins, scale, fit to pages, breaks, print areas, repeated rows and columns, order, centering
+- [x] Paper by number or size, orientation, margins, scale, fit to pages, breaks, print areas (of whole columns or rows as far as there are cells), repeated rows and columns, order, centering
 - [x] Headings, grid lines, black and white, draft, errors as something else, first page number
 - [x] Headers and footers: all codes, fonts, colors, first and even pages, scaled or not, aligned with the margins or not
 - [x] Pictures in them (`&G`)

@@ -15,7 +15,7 @@ import { writeDataStyle } from './data-styles.ts';
 import { writeGraphicStyle } from './look.ts';
 import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
-import { writeShapeText } from './text.ts';
+import { writeShapeText } from './text-write.ts';
 import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
 
 type Attributes = Record<string, string | undefined>;
@@ -55,7 +55,8 @@ class ChartWriter {
   #style(properties: Attributes, automaticLook: ShapeLook | undefined, look: ChartLook | undefined, text?: { readonly look: TextLook | undefined; readonly base: CharacterProps }, more: { readonly format?: string | undefined; readonly children?: readonly XmlElement[] } = {}): string | undefined {
     const base = automaticLook ? plainLook(automaticLook, this.#target.theme ?? OFFICE_THEME) : undefined, { extra: _, ...own } = look ?? {};
     const line = own.line ? defined<Line>({ fill: base?.line?.fill, width: base?.line?.width, ...own.line }) : base?.line;
-    const shown = automaticLook || look ? defined<ShapeLook>({ fill: own.fill ?? base?.fill, line, effects: own.effects }) : {};
+    // What is said nowhere is not painted, but LibreOffice has outlines of its own for that.
+    const shown = automaticLook || look ? defined<ShapeLook>({ fill: own.fill ?? base?.fill, line: line ?? (automaticLook && NO_LINE), effects: own.effects }) : {};
     const { graphic } = writeGraphicStyle(shown, this.#out), rotation = text?.look?.body?.rotation;
     if (rotation !== undefined && rotation !== -1000) properties['style:rotation-angle'] = String(round((360 - rotation) % 360, 2));
     const font = text && { ...this.#chart.font, ...text.base, ...text.look?.font, color: text.look?.font?.color ?? this.#chart.font?.color ?? this.#auto.text };

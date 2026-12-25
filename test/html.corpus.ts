@@ -133,7 +133,7 @@ function throughLibreOffice(path: string): Uint8Array {
   try {
     const file = join(directory, `in.${path.split('.').at(-1)}`);
     writeFileSync(file, readFileSync(join(LAB, 'corpus', path)));
-    execFileSync('/opt/libreoffice26.8/program/soffice', [`-env:UserInstallation=file://${directory}/profile`, '--headless', '--norestore', '--convert-to', 'html:HTML (StarWriter):EmbedImages', '--outdir', directory, file], { env: { ...process.env, TMPDIR: directory, HOME: directory, SAL_USE_VCLPLUGIN: 'svp' }, timeout: 200_000, stdio: 'pipe' });
+    execFileSync('soffice', [`-env:UserInstallation=file://${directory}/profile`, '--headless', '--norestore', '--convert-to', 'html:HTML (StarWriter):EmbedImages', '--outdir', directory, file], { env: { ...process.env, TMPDIR: directory, HOME: directory, SAL_USE_VCLPLUGIN: 'svp' }, timeout: 200_000, stdio: 'pipe' });
     return readFileSync(join(directory, 'in.html'));
   } finally {
     rmSync(directory, { recursive: true, force: true });

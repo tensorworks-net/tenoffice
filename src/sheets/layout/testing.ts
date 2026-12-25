@@ -1,5 +1,5 @@
 // For tests: workbooks made of cells by their names, and what is in the scenes painted of them. A character is half as
-// wide as its font is large, so in Calibri 11 one takes 5.5 points and a column of the usual width 50.29.
+// wide as its font is large, so in Calibri 11 one takes 5.5 points.
 import { toHex } from '../../core/color.ts';
 import { type GroupItem, IDENTITY, type Item, type Matrix, multiply, type PathData, type Rect, type Scene, transformPoint } from '../../core/paint/scene.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
@@ -11,6 +11,8 @@ import { columnIndex, parseCell } from '../refs.ts';
 import type { SheetEnvironment } from './environment.ts';
 
 type CellInput = CellValue | (Omit<Cell, 'format'> & { readonly format?: CellFormat });
+
+export const COLUMN = 64 * (5.52 / 7);     // points that a column of the usual width has: 64 pixels, and a digit of 46 dots has 7
 
 export interface SheetInput extends Partial<Omit<Sheet, 'grid'>> {
   readonly cells?: Readonly<Record<string, CellInput>>;

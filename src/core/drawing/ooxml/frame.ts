@@ -6,7 +6,7 @@ import { attribute, child, elements, isElement, parseXml, xml, type XmlElement }
 import { parseLength } from '../../units.ts';
 import { forPart, readTarget, relateMedia, relateUrl, type ReadContext, type WriteContext } from './context.ts';
 import { isControl } from './controls.ts';
-import { drawnFrom, drawnShapes, isEdited } from '../diagram-shapes.ts';
+import { drawnFrom, isEdited } from '../diagram-shapes.ts';
 import type { DrawnDiagram } from '../diagram/write.ts';
 import { dataOf, openDiagram, readContent } from './diagram-data.ts';
 import { withTextColors } from './diagram-text.ts';
@@ -152,12 +152,12 @@ function tryXml(part: string, context: ReadContext): XmlElement | undefined {
 }
 
 function writeDiagram(diagram: DiagramFrame, context: WriteContext): XmlElement {
-  const { parts } = diagram;
+  // Without a drawing that is right Office lays it out by itself.
+  const isRight = !isEdited(diagram), made = isRight ? undefined : context.diagram?.(diagram), { drawing: old, ...others } = diagram.parts, parts = isRight ? diagram.parts : others;
   // Copies of a diagram are written with files of their own, as Office does: what the data names is on one slide only.
   for (const media of new Set(Object.values(parts))) context.media.own(media);
-  const data = parts.data === undefined ? undefined : context.media.add(parts.data), made = isEdited(diagram) ? context.diagram?.(diagram) : undefined;
-  // Without a drawing that is right Office lays it out by itself.
-  const drawing = made ? writeDiagramDrawing(made, data!, context) : !diagram.drawn || drawnShapes(diagram) ? relateMedia(parts.drawing, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
+  const data = parts.data === undefined ? undefined : context.media.add(parts.data);
+  const drawing = made ? writeDiagramDrawing(made, data!, context) : isRight ? relateMedia(old, context, 'diagramDrawing', DIAGRAM_DRAWING) : undefined;
   if (data !== undefined) writeDiagramData(diagram, data, drawing, context, made);
   return xml('dgm:relIds', Object.fromEntries(DIAGRAM_PARTS.map(([key, name, type]) => [name, relateMedia(parts[key], context, type)])));
 }

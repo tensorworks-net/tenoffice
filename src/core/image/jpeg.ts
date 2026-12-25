@@ -1,4 +1,5 @@
 // What a JPEG file says about itself, without decoding it.
+import { concat } from '../package/bytes.ts';
 import { Reader } from './reader.ts';
 import { readDirectory, resolutionOf } from './tiff-directory.ts';
 
@@ -60,6 +61,19 @@ export function* segments(data: Uint8Array): Generator<Segment> {
     if (marker === SCAN) return;
     at += 2 + Math.max(2, length);
   }
+}
+
+// Some files say both that they are JFIF, whose colors are always YCbCr, and in Adobe's marker that they are RGB. All that
+// show pictures go by JFIF, but readers of PDF by the marker. Without it these are right as well.
+export function withoutContradiction(data: Uint8Array): Uint8Array {
+  let isJfif = false, components = 0, adobe: Segment | undefined;
+  for (const segment of segments(data)) {
+    const { marker, body } = segment;
+    if (marker === APP0 && ascii(body, 0, 5) === 'JFIF\0') isJfif = true;
+    else if (marker === APP14 && ascii(body, 0, 5) === 'Adobe' && body[11] === 0) adobe = segment;
+    else if (marker >= 0xc0 && marker <= 0xcf && !NOT_FRAMES.includes(marker)) components = body[5] ?? 0;
+  }
+  return isJfif && adobe && components === 3 ? concat([data.subarray(0, adobe.start), data.subarray(adobe.start + 4 + adobe.body.length)]) : data;
 }
 
 // EXIF is a TIFF file of nothing but tags. Its first directory has what concerns us.

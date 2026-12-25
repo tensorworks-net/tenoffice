@@ -44,7 +44,7 @@ const ALIGN: Readonly<Record<string, NonNullable<CellFormat['align']>['horizonta
 
 export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
   const text = typeof data === 'string' ? data : decodeFile(data).text;
-  if (!/^\s*ID\b/.test(text)) return readCsv(text, options, '\t'); // as Excel does with text that only has the name of one
+  if (!/^\s*ID\b/.test(text)) return readCsv(text, { ...options, delimiter: '\t' }); // as Excel does with text that only has the name of one
   const cells = new Map<number, Mutable<Cell>>(), codes: string[] = [], fonts: CellFormat[] = [], names: DefinedName[] = [], grid = new GridBuilder();
   const ofRows = new Map<number, CellFormat>(), ofColumns = new Map<number, CellFormat>(); // for cells that say nothing of their own
   const widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [], defaults: Mutable<NonNullable<Sheet['defaults']>> = {};

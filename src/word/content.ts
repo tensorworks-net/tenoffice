@@ -9,6 +9,7 @@
 // Content goes into paragraphs, and blocks into whatever holds paragraphs: a document, a cell, a note, a header. Styles are
 // named by the ids they have in Word's own files, and need not be given: see BUILT_IN_STYLES.
 import type { Media } from '../core/document/document.ts';
+import { equal } from '../core/equal.ts';
 import type { Picture } from '../core/drawing/model.ts';
 import { newNumber } from '../core/drawing/edit/ids.ts';
 import { sizeOf } from '../core/drawing/edit/media.ts';
@@ -25,7 +26,7 @@ export type Blocks = string | Block | RichText | readonly Blocks[];
 
 // ---- paragraphs ----
 
-export const paragraph = (content: Content = '', props: ParagraphProps = {}): Paragraph => plainParagraph(inlinesOf(content), props);
+export const paragraph = (content: Content = '', props: ParagraphProps = {}): Paragraph => plainParagraph(joined(inlinesOf(content)), props);
 export const heading = (level: number, content: Content, props: ParagraphProps = {}): Paragraph => paragraph(content, { style: `Heading${level}`, ...props });
 
 // Every list of numbers counts from its beginning, unless one before it had the same name.
@@ -38,6 +39,17 @@ const listed = (item: Content, id: string, level: number): Paragraph => paragrap
 export function section(content: Blocks, props: SectionProps): Block[] {
   const blocks = textOf(content).blocks, last = blocks.at(-1);
   return isParagraph(last) ? [...blocks.slice(0, -1), { ...last, props: { ...last.props, section: props } }] : [...blocks, paragraph('', { section: props })];
+}
+
+// Text that looks the same is one run, as everywhere.
+function joined(inlines: readonly Inline[]): Inline[] {
+  const result: Inline[] = [];
+  for (const inline of inlines) {
+    const last = result.at(-1);
+    if (last?.text !== undefined && inline.text !== undefined && equal(last.props, inline.props)) result[result.length - 1] = { ...last, text: last.text + inline.text };
+    else result.push(inline);
+  }
+  return result;
 }
 
 export function inlinesOf(content: Content): Inline[] {
@@ -94,7 +106,7 @@ const NOTE_STYLES = { footnote: ['FootnoteText', 'FootnoteReference'], endnote: 
 function note(type: Note['type'], content: Blocks): Inline {
   const [style, reference] = NOTE_STYLES[type], [first, ...others] = textOf(content).blocks.map((block) => (isParagraph(block) ? { ...block, props: { style, ...block.props } } : block));
   const number = object({ type: 'noteMark' }, { style: reference });
-  const blocks = isParagraph(first) ? [{ ...first, content: [number, ...inlinesOf(' '), ...first.content] }, ...others] : [paragraph(number, { style }), first!, ...others];
+  const blocks = isParagraph(first) ? [paragraph([number, ' ', ...first.content], first.props), ...others] : [paragraph(number, { style }), first!, ...others];
   return object({ type, content: { blocks } }, { style: reference });
 }
 

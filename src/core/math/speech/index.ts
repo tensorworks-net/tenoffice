@@ -1,8 +1,8 @@
 // An equation in words, for those who listen to it: "x squared over the end of a plus b". The words are a table, so that an
 // application can bring those of another language.
-import { classOf, markOf, plainLetter } from './characters.ts';
-import { nameOf } from './linear/symbols.ts';
-import { isHiddenPart, isStructure, nodesIn, type Equation, type MathNode, type MathRun, type Row, type Structure } from './model.ts';
+import { classOf, markOf, plainLetter } from '../characters.ts';
+import { nameOf } from '../linear/symbols.ts';
+import { isHiddenPart, isStructure, nodesIn, type Equation, type MathNode, type MathRun, type Row, type Structure } from '../model.ts';
 
 export interface MathWords {
   readonly characters: Readonly<Record<string, string>>;

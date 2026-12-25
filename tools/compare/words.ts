@@ -2,10 +2,10 @@
 export interface Word {
   readonly text: string;
   readonly page: number;                   // from 0
-  readonly x: number;                      // the box: from its left top
-  readonly y: number;
+  readonly x: number;                      // its left end
   readonly right: number;
-  readonly bottom: number;                 // the baseline is above it by the font's descent
+  readonly y: number;                      // the line it stands on, from the top of the page
+  readonly size: number;                   // of its font
 }
 
 // ---- which is which ----
@@ -23,7 +23,7 @@ export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair
     for (i += step, j += step; left[i] !== undefined && left[i] === right[j] && pairOf[i]! < 0 && !taken[j]; i += step, j += step) pair(i, j);
   };
 
-  const place = (word: Word, text: string) => `${word.page} ${Math.round(word.x)} ${Math.round(word.bottom)} ${text}`;
+  const place = (word: Word, text: string) => `${word.page} ${Math.round(word.x)} ${Math.round(word.y)} ${text}`;
   const places = new Map(theirs.map((word, j) => [place(word, right[j]!), j]));
   for (const [i, word] of ours.entries()) {
     const j = places.get(place(word, left[i]!));
@@ -62,7 +62,7 @@ export function matchWords(ours: readonly Word[], theirs: readonly Word[]): Pair
 }
 
 const inPlaceOrder = (places: number[], words: readonly Word[]): void => {
-  places.sort((i, j) => words[i]!.page - words[j]!.page || Math.round(words[i]!.bottom) - Math.round(words[j]!.bottom) || words[i]!.x - words[j]!.x);
+  places.sort((i, j) => words[i]!.page - words[j]!.page || Math.round(words[i]!.y) - Math.round(words[j]!.y) || words[i]!.x - words[j]!.x);
 };
 
 function groups(words: readonly string[], free: (i: number) => boolean, key: (words: readonly string[], i: number) => string): Map<string, number[]> {
@@ -83,7 +83,7 @@ function normal(text: string): string {
   return /[\u0590-\u08ff]/.test(plain) ? [...plain].sort().join('') : plain;
 }
 
-const distance = (a: Word, b: Word): number => Math.hypot(a.x - b.x, a.bottom - b.bottom);
+const distance = (a: Word, b: Word): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---- how far apart ----
 
@@ -119,17 +119,17 @@ export function compareWords(ours: readonly Word[], theirs: readonly Word[]): Te
   for (const [j, their] of theirs.entries()) {
     const our = oursOf.get(j);
     const samePage = our?.page === their.page;
-    const sameLine = samePage && Math.abs(our.bottom - their.bottom) < (their.bottom - their.y) / 2;
+    const sameLine = samePage && Math.abs(our.y - their.y) < their.size / 2;
     if (samePage) {
       const away = distance(our, their);
       page++;
       if (away <= 1) close++;
       apart.push(away);
       across.push(our.x - their.x);
-      down.push(our.bottom - their.bottom);
+      down.push(our.y - their.y);
     }
     if (sameLine) line++;
-    else first ??= { text: their.text, page: their.page + 1, at: [their.x, their.bottom], ours: our && [our.page + 1, our.x, our.bottom] };
+    else first ??= { text: their.text, page: their.page + 1, at: [their.x, their.y], ours: our && [our.page + 1, our.x, our.y] };
     if (begins.has(their)) {
       starts++;
       if (our && beginsHere.has(our)) kept++;
@@ -154,12 +154,12 @@ function lineStarts(words: readonly Word[]): Set<Word> {
   const starts = new Set<Word>();
   const pages = Map.groupBy(words, ({ page }) => page);
   for (const page of pages.values()) {
-    const rows = [...page].sort((a, b) => a.bottom - b.bottom);
+    const rows = [...page].sort((a, b) => a.y - b.y);
     for (let from = 0, to = 0; from < rows.length; from = to) {
-      const { y, bottom } = rows[from]!, tolerance = Math.max(1, (bottom - y) * 0.4);
-      do to++; while (to < rows.length && rows[to]!.bottom - bottom < tolerance);
+      const { y, size } = rows[from]!, tolerance = Math.max(1, size * 0.4);
+      do to++; while (to < rows.length && rows[to]!.y - y < tolerance);
       const row = rows.slice(from, to).sort((a, b) => a.x - b.x);
-      for (const [i, word] of row.entries()) if (!i || word.x - row[i - 1]!.right > (word.bottom - word.y) * 2) starts.add(word);
+      for (const [i, word] of row.entries()) if (!i || word.x - row[i - 1]!.right > word.size * 2) starts.add(word);
     }
   }
   return starts;

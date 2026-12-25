@@ -35,6 +35,6 @@ export class NoteNumbers {
     this.#endnotes[0]!.unshift(...footnotes);
   }
 
-  numberOf(note: Note): string { return this.#numbers.get(note) ?? note.mark ?? ''; }
+  numberOf(note: Note): string { return note.mark ?? this.#numbers.get(note) ?? ''; }
   endnotesAfter(section: number): readonly NoteReference[] { return this.#endnotes[section] ?? []; }
 }

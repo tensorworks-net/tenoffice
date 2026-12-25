@@ -44,7 +44,8 @@ export function paintPlaced(painter: DrawingPainter, drawing: Drawing, { x, y, w
     && one.texts.every(({ look, saw }) => equal(look(context, facts), saw)));
   if (!painted) {
     const texts: TextUse[] = painter.texts = [];
-    painted = { environment, width, height, texts, items: paintDrawing(drawing, withText(painter, texts), framed(drawing, { x: 0, y: 0, width, height })) };
+    const items = paintDrawing(drawing, withText(painter, texts), framed(drawing, { x: 0, y: 0, width, height }));
+    painted = { environment, width, height, texts, items };
     painter.texts = around;
     known.set(drawing, [...all.slice(1 - REMEMBERED), painted]);
   }

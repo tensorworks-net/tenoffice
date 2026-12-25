@@ -90,13 +90,18 @@ function pagesDiffer(layout: WordLayout, anew: WordLayout): string | undefined {
 
 // Stretches need not end at the same places, but what is in them has to be at the same heights.
 function stripsDiffer(layout: WordLayout, anew: WordLayout): string | undefined {
-  const lines = stripOf(layout), wanted = stripOf(anew), at = wanted.findIndex((line, i) => line !== lines[i]);
-  return at < 0 && lines.length === wanted.length ? undefined : `"${lines[at]}", anew "${wanted[at]}"`;
+  const lines = stripOf(layout), wanted = stripOf(anew);
+  const named = (line: Placed | undefined): string => (line ? `"${line.what}" at ${line.y.toFixed(1)}` : 'nothing');
+  const at = Array.from({ length: Math.max(lines.length, wanted.length) }).findIndex((_, i) =>
+    lines[i]?.what !== wanted[i]?.what || Math.abs(lines[i]!.y - wanted[i]!.y) > 0.1);
+  return at < 0 ? undefined : `${named(lines[at])}, anew ${named(wanted[at])}`;
 }
 
-function stripOf({ pages }: WordLayout): readonly string[] {
-  const found: { readonly y: number; readonly what: string }[] = [];
-  const add = (y: number, what: string): void => { found.push({ y: Math.round(y), what }); };
+interface Placed { readonly y: number; readonly what: string }
+
+function stripOf({ pages }: WordLayout): readonly Placed[] {
+  const found: Placed[] = [];
+  const add = (y: number, what: string): void => { found.push({ y, what }); };
   let top = 0;
   for (const { bands, notes, height } of pages) {
     for (const { blocks, floats, y } of [...bands.flatMap(({ columns }) => columns), ...notes.map(({ content }) => content)]) {
@@ -112,5 +117,5 @@ function stripOf({ pages }: WordLayout): readonly string[] {
     }
     top += height;
   }
-  return found.toSorted((a, b) => a.y - b.y || (a.what < b.what ? -1 : 1)).map(({ y, what }) => `${y} ${what}`);
+  return found.toSorted((a, b) => (a.what === b.what ? a.y - b.y : a.what < b.what ? -1 : 1));
 }

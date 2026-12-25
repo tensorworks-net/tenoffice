@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { fromLinear } from './linear/read.ts';
-import { toSpeech } from './speech.ts';
+import { fromLinear } from '../linear/read.ts';
+import { toSpeech } from './index.ts';
 
 test.each([
   ['x^2+y^3', 'x squared plus y cubed'], ['1/2', '1 over 2'], ['(a+b)/c', 'the fraction a plus b over c, end fraction'], ['√x', 'the square root of x'], ['√(n&x)', 'the nth root of x'],

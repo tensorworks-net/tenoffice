@@ -62,9 +62,9 @@ export const styleFor = ({ type }: Placeholder, { titleStyle, bodyStyle, otherSt
 export const combined = (under: ListStyle | undefined, over: ListStyle | undefined): ListStyle | undefined => (under && over
   ? { levels: Array.from({ length: Math.max(under.levels.length, over.levels.length) }, (_, level) => overLevel(under.levels[level], over.levels[level])) } : under ?? over);
 
-const textStylesOf = (styles: Styles, deck: Deck): Required<Pick<Master, 'titleStyle' | 'bodyStyle' | 'otherStyle'>> => ({
-  titleStyle: wholeStyle(TEXT.title, styles, deck.environment, deck.text), bodyStyle: wholeStyle(TEXT.body, styles, deck.environment, deck.text),
-  otherStyle: wholeStyle(TEXT.other, styles, deck.environment, deck.text),
+const textStylesOf = (styles: Styles, deck: Deck, scheme: Scheme): Required<Pick<Master, 'titleStyle' | 'bodyStyle' | 'otherStyle'>> => ({
+  titleStyle: wholeStyle(TEXT.title, styles, deck.environment, deck.text, scheme), bodyStyle: wholeStyle(TEXT.body, styles, deck.environment, deck.text, scheme),
+  otherStyle: wholeStyle(TEXT.other, styles, deck.environment, deck.text, scheme),
 });
 
 export function readMasters(document: readonly OleRecord[], file: PptFile, deck: Deck, size: Size, footers: Footers | undefined): Masters {
@@ -107,7 +107,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
 
   for (const [i, { id: number, list }] of kept.entries()) {
     const id = ids[i]!, styles = readMasterStyles(list, deck), scheme = readScheme(list) ?? DEFAULT_SCHEME;
-    const text = readRoundTripStyles(list, deck.pictures) ?? textStylesOf(styles, deck);
+    const text = readRoundTripStyles(list, deck.pictures) ?? textStylesOf(styles, deck, scheme);
     const theme = readRoundTripTheme(list, deck.pictures) ?? themeOf(scheme, stringAt(list, 2) || 'Default Design', latin(text.titleStyle), latin(text.bodyStyle));
     const themeId = `theme${order.length + 1}`;
     themes[themeId] = theme;
@@ -175,7 +175,7 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
 
   const arranged = (master: ReadMaster, geometry: number, kinds: readonly number[]): string => {
     const key = `${geometry} ${kinds.slice(0, arrangementOf(geometry).text.length).join(' ')}`;
-    return master.layouts.get(key) ?? addLayout(master, key, arrange(geometry, kinds, masters[master.id]!, master.styles, deck, size));
+    return master.layouts.get(key) ?? addLayout(master, key, arrange(geometry, kinds, masters[master.id]!, master, deck, size));
   };
   for (const master of new Set(byNumber.values())) {
     if (master.fixed) continue;
@@ -246,7 +246,7 @@ const area = (frame: Frame, { x, y, width, height }: Place): Frame => ({
 });
 const round = (value: number): number => Math.round(value * 8) / 8;
 
-function arrange(geometry: number, kinds: readonly number[], master: Master, styles: Styles, deck: Deck, { width, height }: Size): Omit<Layout, 'master'> {
+function arrange(geometry: number, kinds: readonly number[], master: Master, { styles, scheme }: ReadMaster, deck: Deck, { width, height }: Size): Omit<Layout, 'master'> {
   const { name, places, text } = arrangementOf(geometry), page: Frame = { x: 0, y: 0, width, height };
   const frameOf = (type: 'title' | 'body', otherwise: Place): Frame => masterShape({ type }, master.shapes)?.frame ?? area(page, otherwise);
   const title = frameOf('title', { in: 'page', x: 0.05, y: 0.04, width: 0.9, height: 0.1667 }), body = frameOf('body', { in: 'page', x: 0.05, y: 0.2333, width: 0.9, height: 0.66 });
@@ -259,7 +259,7 @@ function arrange(geometry: number, kinds: readonly number[], master: Master, sty
   for (const [position, style] of text.entries()) {
     const kind = PLACEHOLDERS[kinds[position] ?? 0] ?? { type: position || text.length === 1 ? 'body' : 'title' } as const, place = places[position];
     const placeholder: Placeholder = { ...kind, ...indexOf(kind.type, position), ...(style === TEXT.halfBody && { size: SIZES[1] }), ...(style === TEXT.quarterBody && { size: SIZES[2] }) };
-    const from = styleFor(placeholder, master), listStyle = from && difference(wholeStyle(style, styles, deck.environment, deck.text), from);
+    const from = styleFor(placeholder, master), listStyle = from && difference(wholeStyle(style, styles, deck.environment, deck.text, scheme), from);
     const there = masterShape(placeholder, master.shapes)?.frame;
     types.push(kind.type);
     add(placeholder, {

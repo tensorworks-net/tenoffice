@@ -16,9 +16,11 @@ export type OldFormula = readonly [operation: string, a: OldValue, b: OldValue, 
 // And OpenDocument's: go, an arc from where the path is, by its radii, start and sweep, clockwise; shade, how light or dark the fill is.
 export type OldCommand = readonly [command: string, ...operands: OldValue[]];
 
+// With a `center`, `x` is the distance from there and `y` the angle, clockwise from the right in the units of formulas.
 export interface OldHandle {
   readonly x: OldValue;
   readonly y: OldValue;
+  readonly center?: readonly [x: OldValue, y: OldValue];
   readonly xRange?: readonly [OldValue, OldValue];
   readonly yRange?: readonly [OldValue, OldValue];
 }
@@ -168,6 +170,14 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   const onShape = (at: Coordinate, along: 'w' | 'h', length: number): Coordinate =>
     (at === 0 ? 0 : at === length ? (along === 'w' ? 'r' : 'b') : calculate('*/', at, along, length));
   const position = (x: OldValue, y: OldValue) => ({ x: onShape(xOf(x), 'w', width), y: onShape(yOf(y), 'h', height) });
+  const handleAt = ({ x, y, center }: OldHandle) => {
+    if (!center) return position(x, y);
+    const radius = value(x), angle = toAngle(calculate, value(y));
+    return {
+      x: onShape(calculate('+-', xOf(center[0]), calculate('cos', radius, angle)), 'w', width),
+      y: onShape(calculate('+-', yOf(center[1]), calculate('sin', radius, angle)), 'h', height),
+    };
+  };
 
   const paths = readPaths(outline.path, { calculate, value, x: xOf, y: yOf }).map(({ commands, ...path }): GeometryPath => ({
     width: Math.round(Math.abs(width) * zoom), height: Math.round(Math.abs(height) * zoom), ...path, commands: commands.map((command) => zoomed(command, zoom, calculate)),
@@ -175,7 +185,7 @@ export function customGeometry(outline: OldOutline): CustomGeometry {
   const { textRect } = outline;
   const corners = textRect && [position(textRect[0], textRect[1]), position(textRect[2], textRect[3])] as const;
   const sites = outline.sites?.map(({ x, y, angle = 0 }) => ({ angle: Math.round(angle * DEGREE), ...position(x, y) }));
-  const dragged = usable.map((handle) => toHandle(handle, position(handle.x, handle.y), value));
+  const dragged = usable.map((handle) => toHandle(handle, handleAt(handle), value, box));
   return {
     ...(usable.length && adjust.length && { adjust: Object.fromEntries(adjust.map((of, i) => [`adj${i + 1}`, of ?? 0])) }),
     ...(guides.list.length && { guides: guides.list }),
@@ -196,10 +206,17 @@ function limousine({ limo, size }: OldOutline, box: { readonly width: number; re
   return { x: size.width / scale - box.width, y: size.height / scale - box.height };
 }
 
-function toHandle({ x, y, xRange, yRange }: OldHandle, at: { readonly x: Coordinate; readonly y: Coordinate }, value: (of: OldValue) => Coordinate): AdjustHandle {
-  const range = (of: OldValue, limits?: readonly [OldValue, OldValue]): AdjustRange | undefined => (isAdjustment(of)
-    ? { adjust: `adj${Number(of.slice(1)) + 1}`, ...(limits && { min: whole(value(limits[0])), max: whole(value(limits[1])) }) } : undefined);
-  const horizontal = range(x, xRange), vertical = range(y, yRange);
+// One without limits goes everywhere: in DrawingML it could not be moved at all.
+function toHandle(
+  { x, y, center, xRange, yRange }: OldHandle, at: { readonly x: Coordinate; readonly y: Coordinate }, value: (of: OldValue) => Coordinate, box: NonNullable<OldOutline['box']>,
+): AdjustHandle {
+  const range = (of: OldValue, [min, max]: readonly [OldValue, OldValue]): AdjustRange | undefined =>
+    (isAdjustment(of) ? { adjust: `adj${Number(of.slice(1)) + 1}`, min: whole(value(min)), max: whole(value(max)) } : undefined);
+  if (center) {
+    const radius = range(x, xRange ?? [0, Math.max(box.width, box.height)]), angle = range(y, yRange ?? [0, 360 * OLD_DEGREE]);
+    return { ...at, type: 'polar', ...(radius && { radius }), ...(angle && { angle }) };
+  }
+  const horizontal = range(x, xRange ?? [box.x - box.width, box.x + 2 * box.width]), vertical = range(y, yRange ?? [box.y - box.height, box.y + 2 * box.height]);
   return { ...at, type: 'xy', ...(horizontal && { horizontal }), ...(vertical && { vertical }) };
 }
 

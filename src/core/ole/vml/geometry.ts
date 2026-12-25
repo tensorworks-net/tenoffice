@@ -64,9 +64,9 @@ function readHandle(element: XmlElement): OldHandle[] {
     const [least, most] = list(attribute(element, name));
     return least === undefined || most === undefined ? undefined : [operand(least), operand(most)];
   };
-  if (position.length !== 2 || attribute(element, 'polar') !== undefined) return [];
-  const xRange = range('xrange'), yRange = range('yrange');
-  return [{ x: operand(position[0]), y: operand(position[1]), ...(xRange && { xRange }), ...(yRange && { yRange }) }];
+  if (position.length !== 2) return [];
+  const center = list(attribute(element, 'polar')), isPolar = center.length === 2, xRange = range(isPolar ? 'radiusrange' : 'xrange'), yRange = isPolar ? undefined : range('yrange');
+  return [{ x: operand(position[0]), y: operand(position[1]), ...(isPolar && { center: [operand(center[0]), operand(center[1])] as const }), ...(xRange && { xRange }), ...(yRange && { yRange }) }];
 }
 
 // Part of the ellipse in the box, from one angle to another, clockwise from the top. The pie under it is filled.

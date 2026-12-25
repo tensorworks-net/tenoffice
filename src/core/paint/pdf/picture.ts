@@ -1,6 +1,6 @@
 // What PDF cannot draw, drawn on a canvas and put in as a picture: blurs and all that is made with them.
 import { paintBehind, paintScene } from '../canvas.ts';
-import { contextOf } from '../canvas/layer.ts';
+import { contextOf, scaled, scaleWithin } from '../canvas/layer.ts';
 import type { Effect, GroupItem, Rect, Scene } from '../scene.ts';
 import type { Shared } from './content.ts';
 import type { Ref } from './file.ts';
@@ -21,8 +21,8 @@ function finenessOf(items: Scene, onlyBehind: boolean): number {
 
 export function pictureOf({ file, images, fonts, createCanvas }: Shared, items: Scene, bounds: Rect, onlyBehind: boolean): Ref | undefined {
   if (!createCanvas) return undefined;
-  const scale = Math.min(finenessOf(items, onlyBehind), Math.sqrt(MOST_PIXELS / (bounds.width * bounds.height)));
-  const canvas = createCanvas(Math.ceil(bounds.width * scale), Math.ceil(bounds.height * scale)), context = contextOf(canvas);
+  const fineness = finenessOf(items, onlyBehind), scale = fineness * scaleWithin({ width: bounds.width * fineness, height: bounds.height * fineness }, MOST_PIXELS);
+  const canvas = createCanvas(scaled(bounds.width, scale), scaled(bounds.height, scale)), context = contextOf(canvas);
   context.scale(canvas.width / bounds.width, canvas.height / bounds.height);
   context.translate(-bounds.x, -bounds.y);
   const options = { images, fonts: fonts.source, createCanvas };

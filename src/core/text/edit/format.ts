@@ -74,7 +74,8 @@ export function formatText<D>(document: D, selection: TextSelection, context: Te
   return formatEach(document, selection, context, () => change);
 }
 
-function formatEach<D>(document: D, selection: TextSelection, context: TextContext<D>, changeOf: (piece: Piece, range: TextRange) => Patch<CharacterProps>): TextEdit {
+// The same with a change that depends on what is there.
+export function formatEach<D>(document: D, selection: TextSelection, context: TextContext<D>, changeOf: (piece: Piece, range: TextRange) => Patch<CharacterProps>): TextEdit {
   if (!isCaret(selection)) return { ops: formatRanges(document, context.ranges(document, selection), changeOf), selection };
   const { path, offset } = selection.focus, text = textOf(document, path), word = selectWord(document, selection);
   if (word.anchor.offset < offset && offset < word.focus.offset && isWord(text, word)) {
@@ -114,7 +115,7 @@ export function formatRanges(document: unknown, ranges: readonly TextRange[], ch
 }
 
 // What takes away formatting that a style brings.
-const OFF: { readonly [K in keyof CharacterProps]?: CharacterProps[K] } = { underline: 'none', strike: 'none', caps: 'none', script: 'normal' };
+export const OFF: { readonly [K in keyof CharacterProps]?: CharacterProps[K] } = { underline: 'none', strike: 'none', caps: 'none', script: 'normal' };
 
 // Switches formatting such as `{ bold: true }` on, or off if all of the selected text has it. Off means off even where the
 // style would have it on.
@@ -159,7 +160,7 @@ export function formatParagraphRanges(document: unknown, ranges: readonly TextRa
 // ---- taking it away ----
 
 // What is not formatting, though it is among the properties.
-const CONTENT: readonly (keyof CharacterProps)[] = ['link', 'inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange', 'language', 'languageEastAsian', 'languageComplex', 'rtl', 'extra'];
+export const CONTENT: readonly (keyof CharacterProps)[] = ['link', 'inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange', 'language', 'languageEastAsian', 'languageComplex', 'rtl', 'extra'];
 const STRUCTURE: readonly (keyof ParagraphProps)[] = ['section', 'formatChange', 'rtl', 'extra'];
 
 export const removeAll = <P extends object>(props: P, keep: readonly (keyof P)[]): Patch<P> =>

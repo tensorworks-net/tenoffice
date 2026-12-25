@@ -10,6 +10,11 @@ export function breaksBefore(format: BlockFormat): boolean {
   return first !== undefined && breaksBefore(first);
 }
 
+// Whether something in a block may be above it, beside the text of the blocks before.
+export const reachesUp = (format: BlockFormat): boolean => (format.kind === 'paragraph'
+  ? (format.frame?.y?.offset ?? 0) < 0 || format.floats.some(({ drawing }) => (drawing.anchor?.y?.offset ?? 0) < 0)
+  : format.kind === 'table' && (format.props.floating?.y?.offset ?? 0) < 0);
+
 export function keepsWithNext(format: BlockFormat): boolean {
   if (format.kind === 'paragraph') return format.props.keepWithNext === true || format.frame !== undefined;
   return format.kind === 'table' && format.props.floating !== undefined;

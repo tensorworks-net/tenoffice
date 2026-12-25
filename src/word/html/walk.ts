@@ -3,7 +3,7 @@
 import type { HtmlPage } from '../../core/html/page.ts';
 import { Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
-import { fromMathML } from '../../core/math/mathml.ts';
+import { fromMathML } from '../../core/math/mathml/index.ts';
 import { child, elements, textContent, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';

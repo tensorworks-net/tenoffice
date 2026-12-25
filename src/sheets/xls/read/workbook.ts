@@ -223,7 +223,7 @@ class WorkbookReader {
     this.#sheetNames.push(name);
     all.move();
     while (all.move() && all.type !== RECORD.EOF && !isBof(all.number)) {
-      for (const handlers of [this.#handlers, this.#styles.handlers, this.#links.handlers]) handle(all, handlers, this.#context);
+      for (const handlers of [this.#handlers, this.#styles.handlers]) handle(all, handlers, this.#context);
     }
     return readSheet(records, kind, this.#sheetNames.length - 1, { id: String(this.#sheetNames.length), name }, this.#shared());
   }

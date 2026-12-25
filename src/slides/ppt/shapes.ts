@@ -180,13 +180,13 @@ function readText(drawn: Shape, client: Client, placeholder: Placeholder | undef
   const from = outline?.records.length ? [...client.text.filter(({ type }) => type === T.TextRuler), ...outline.records] : client.text;
   const body = readBody(from, {
     ...deck.style, nine, ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
-    link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number),
+    link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number), scheme: page.scheme,
   });
   if (!body) return withoutText(drawn, client, placeholder);
   texts.set(drawn.id, body);
   const merged = drawn.text && mergeText(drawn.text, body.text);
   if (merged) return { ...drawn, text: merged };
-  const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
+  const listStyle = drawn.listStyle ?? styleOf(stylesOf(body.kind), page.scheme, body.ruler, placeholder ? page.inherited?.(placeholder) : deck.defaultText);
   const read: Shape = { ...drawn, text: body.text, ...(listStyle && { listStyle }) };
   return placeholder && isPattern(placeholder, page) && !drawn.listStyle ? asPattern(read) : read;
 }
@@ -217,8 +217,8 @@ function asPattern(shape: Shape): Shape {
 }
 
 // What the text looks like by its kind, with the indents of its ruler, where it would not look so by itself.
-function styleOf(levels: readonly PptLevel[], ruler: Ruler | undefined, inherited: ListStyle | undefined): ListStyle | undefined {
-  if (inherited) return difference(asListStyle(ruler ? levels.map((level, i) => ({ ...level, paragraph: overPpt(level.paragraph, ruler[i] ?? { props: {} }) })) : levels), inherited);
+function styleOf(levels: readonly PptLevel[], scheme: Scheme, ruler: Ruler | undefined, inherited: ListStyle | undefined): ListStyle | undefined {
+  if (inherited) return difference(asListStyle(ruler ? levels.map((level, i) => ({ ...level, paragraph: overPpt(level.paragraph, ruler[i] ?? { props: {} }) })) : levels, scheme), inherited);
   return ruler && { levels: ruler.map((paragraph, i) => ({ paragraph: settle(paragraph, levels[i]?.paragraph) })) };
 }
 

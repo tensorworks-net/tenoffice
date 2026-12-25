@@ -8,7 +8,7 @@ import { elements, escapeText, parseXml } from '../src/core/package/xml.ts';
 import { writeZip } from '../src/core/package/zip.ts';
 
 const LAB = join(homedir(), 'tenoffice');
-const SOFFICE = '/opt/libreoffice26.8/program/soffice';
+const SOFFICE = 'soffice';
 
 export interface Letter {
   readonly text: string;

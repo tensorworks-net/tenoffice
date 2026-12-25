@@ -3,7 +3,7 @@ import type { ImageFilter, ImageItem } from '../scene.ts';
 import type { LoadedImage } from '../images.ts';
 import { filterPixels } from '../filters.ts';
 import { paint } from '../canvas.ts';
-import { type Canvas, contextOf, remembered } from './layer.ts';
+import { type Canvas, contextOf, remembered, scaled, scaleWithin } from './layer.ts';
 import type { Painter } from './painter.ts';
 
 type Source = CanvasImageSource & { readonly width: number; readonly height: number };
@@ -20,10 +20,11 @@ export function filteredImage(painter: Painter, image: LoadedImage, { filters = 
 }
 
 function apply(painter: Painter, { source, scene = [], width, height }: LoadedImage, filters: readonly ImageFilter[], grow: number): Canvas {
-  const canvas = painter.createCanvas(width * grow, height * grow), context = contextOf(canvas);
+  const scale = grow * scaleWithin({ width: width * grow, height: height * grow });
+  const canvas = painter.createCanvas(scaled(width, scale), scaled(height, scale)), context = contextOf(canvas);
   if (source) context.drawImage(source, 0, 0, canvas.width, canvas.height);
   else {
-    context.scale(grow, grow);
+    context.scale(scale, scale);
     paint({ ...painter, context, visible: { x: 0, y: 0, width, height } }, scene);
   }
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);

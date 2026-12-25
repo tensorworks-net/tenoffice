@@ -9,10 +9,10 @@ import { mistakeAt } from './mistakes.ts';
 import { noteRect, paintNotes } from './notes.ts';
 import { paintActive, paintBackground } from './overlay.ts';
 import { windowOf } from './panes.ts';
-import { environment, leaves, type SheetInput, wordsIn, workbookOf } from './testing.ts';
+import { COLUMN, environment, leaves, type SheetInput, wordsIn, workbookOf } from './testing.ts';
 import { sizeText, tooltipOf } from './tooltips.ts';
 
-const COLUMN = 50.29, ROW = 12.75;
+const ROW = 12.75;
 
 // Places are in points from the corner of the first cell.
 const over = (input: SheetInput, selection?: string) => {

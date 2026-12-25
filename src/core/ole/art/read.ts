@@ -1,5 +1,6 @@
 // From the records of a drawing to our model. The application gives what only it knows, its colors, where shapes are and
 // what their text is, and may change what comes out.
+import { equal } from '../../equal.ts';
 import { CONNECTORS } from '../../drawing/geometry/old-shapes.ts';
 import { isSideways } from '../../drawing/geometry/transform.ts';
 import type { Connector, Drawing, Frame, Group, Picture, Shape, ShapeLook } from '../../drawing/model.ts';
@@ -138,14 +139,17 @@ function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, r
   // Without inner coordinates those of the children are taken to be the page's.
   const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
-  const same = known?.children.length === shape.children!.length ? known.children : [];
+  // The first may only be there to keep the room around the others (`fillGroup`).
+  const all = shape.children!, shown = known?.children.length === all.length - 1 && isRoom(all[0]!, inner) ? all.slice(1) : all, same = known?.children.length === shown.length ? known.children : [];
   // Some writers give children the anchor that shapes on the page have, and that is where they are.
-  const children = shape.children!.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer) ?? reading.host.box(child), reading, same[i]) ?? []);
+  const children = shown.flatMap((child, i) => readOne(child, childBox(child, coordinates, outer) ?? reading.host.box(child), reading, same[i]) ?? []);
   return {
     type: 'group', ...describe(shape, props, reading), ...(frame && { frame }), inner: outer,
     ...(known?.fill && { fill: known.fill }), ...(known?.effects && { effects: known.effects }), children,
   };
 }
+
+const isRoom = ({ props, childAnchor, children }: ArtShape, inner: ArtRect | undefined): boolean => !children && props.fFilled === false && props.fLine === false && props.lTxid === undefined && equal(childAnchor, inner);
 
 const PICTURE = 75, LINE = 20, TEXT_BOX = 202;
 

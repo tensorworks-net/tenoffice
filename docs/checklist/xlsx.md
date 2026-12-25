@@ -58,7 +58,8 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [ ] Filters by icons of 2010 and `x14:customFilters`: kept as XML, not applied
 - [x] Tables: columns with formulas and totals, styles, filters; query tables kept
 - [x] Notes with author, rich text, box and visibility; threaded comments with replies, people, dates and whether they are resolved. The note that older versions show is written along
-- [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML; OLE objects kept
+- [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML, whose places are brought in line with the DrawingML (files saved on a screen of another resolution have others there)
+- [x] Controls and pictures of objects that are only in the VML, as Excel 2007 wrote them, also in groups (`old-controls.ts`): they are drawings with their settings, and go back into the VML; OLE objects kept
 - [x] Sparklines
 - [x] Protection of the sheet and of ranges, with the passwords' hashes (kept); ignored errors; scenarios, custom views, smart tags and web publishing (kept)
 - [x] Pages: paper, scale, fitting, margins, order, breaks, what is printed; headers and footers, with their pictures and how these are cropped or paled

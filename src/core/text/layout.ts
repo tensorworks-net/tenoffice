@@ -43,7 +43,6 @@ export interface TextStyle {
   readonly complex?: boolean;
   readonly language?: string;
   readonly offGrid?: boolean;              // not in the units of the paragraph's grid
-  readonly fullPunctuation?: boolean;      // full-width punctuation gives up nothing, whatever the paragraph says
   readonly emphasis?: string;
   readonly effects?: readonly Effect[] | ((place: Rect) => readonly Effect[]); // a function where they depend on where the text is
   readonly link?: { readonly url?: string; readonly anchor?: string };

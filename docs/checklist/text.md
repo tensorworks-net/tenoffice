@@ -3,7 +3,8 @@
 Checked by unit tests beside the code, and on the lab machine by
 
 - `test/unicode.corpus.ts`: all of Unicode's own tests
-- `test/fonts.corpus.ts`: every font of the lab against HarfBuzz and fontTools; `test/subsets.corpus.ts`: parts of them
+- `test/fonts.corpus.ts`: every font of the lab against HarfBuzz and fontTools; `test/subsets.corpus.ts`: parts of them;
+  `test/subsets-drawn.corpus.ts`: PostScript fonts, whole and in part, as Poppler and MuPDF draw them
 - `test/fonts-agree.corpus.ts`, `test/canvas-fonts.browser.ts`: a canvas in Node and in Chromium against our own reader
 - `test/embedded-fonts.corpus.ts`: every font that comes with a document
 - `test/text.corpus.ts`: paragraphs that each show one thing (`test/text.cases.ts`) against LibreOffice, word by word
@@ -27,12 +28,14 @@ Checked by unit tests beside the code, and on the lab machine by
 - [x] `GSUB`: all types of lookup, with context; features on and off, forms for languages
 - [x] Shaping: Latin, Greek, Cyrillic, Hebrew, Arabic (joining, order of marks), Thai, Lao, the scripts of India, Sinhala, Khmer, Burmese; Chinese, Japanese, Korean
 - [ ] Tibetan, Javanese and other scripts with rules of their own: letters are set one after the other
-- [x] Outlines as paths; smaller files with some of the glyphs, for PDF
+- [x] Outlines as paths; smaller files with some of the glyphs, for PDF. Of PostScript fonts only the subroutines that these call: a page of Japanese takes some 20 KB
 - [x] Instructions for hinting are left alone: text is placed as if there were none
 - [x] What stands in for missing fonts: same widths, then alike, then the kind by name; also for names as programs write them (`Arial Bold`, `OpenSans-Regular`, `Foo;Arial`)
 - [x] What a document says about its fonts (`fontsFor(document, fonts)`): alternatives, and what stands in for those; PANOSE, family, pitch, characters. From docx, doc, rtf, odt, ods, odp, pptx, ppt, xlsx, xlsb, xls and SpreadsheetML
 - [x] A missing font for Chinese, Japanese or Korean becomes what Windows takes for its characters (SimSun, MS Mincho…), also for Latin letters. LibreOffice takes a Latin font for those
 - [x] Fonts that come with a document, from docx, odt, ods, odp, rtf, pptx and ppt: used where the font is missing, read when they are needed. Those that may only be looked at do not go into a PDF
+- [x] Written again: to docx, ODF, ppt and pptx (there as Embedded OpenType, which PowerPoint wants). [-] Those that PowerPoint packed do not go into ODF
+- [x] The look of a font in DrawingML (`panose`, `pitchFamily`, `charset`) stays with the place that said it, in its own numbers; where nothing was said, nothing is written
 - [x] Heights of lines of 91 fonts of Office, and widths of those that nothing replaces exactly, so that pages end where they do in Word
 - [~] Fonts that were not at hand to measure (SimHei, KaiTi, FangSong, Batang, Gulim…) are taken to be on the same square as SimSun; none for Meiryo, Yu Mincho, MingLiU, and those for Arabic, Hebrew, Thai: the substitute's heights
 - [x] Characters a font lacks come from one for their script, as the fonts beside it have serifs or not

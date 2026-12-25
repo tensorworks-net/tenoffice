@@ -5,6 +5,7 @@ export interface Instruction {
   readonly name: string;                   // in capitals: 'DATE'. '=' for a formula, and '' if there is nothing
   readonly arguments: readonly string[];
   readonly switches: ReadonlyMap<string, string>; // 'o' → '1-3', and '' for those without an argument. \* may be there twice, and is in `formats`
+  readonly inOrder: readonly (readonly [letter: string, argument: string])[]; // the same, for fields that may have one several times
   readonly formats: readonly string[];     // the arguments of \*
   readonly comparison?: Comparison;        // of IF and its like, which have it before their arguments
   readonly formula?: string;               // what is between = and the switches
@@ -15,7 +16,7 @@ export interface Operand { readonly text: string; readonly quoted: boolean; read
 // The switches of a field that have an argument behind them, besides those all fields have: \* \# \@
 const TAKING: Readonly<Record<string, string>> = {
   ASK: 'd', FILLIN: 'd', HYPERLINK: 'lot', INCLUDEPICTURE: 'c', INCLUDETEXT: 'cntx', INDEX: 'bcdefghklopsz', MERGEFIELD: 'bf', REF: 'd', SEQ: 'rs', SYMBOL: 'fs', LISTNUM: 'ls', AUTONUM: 's', AUTONUMLGL: 's',
-  ADDRESSBLOCK: 'cefl', GREETINGLINE: 'efl', TA: 'clrs', TC: 'fl', TOA: 'bcdegls', TOC: 'abcdflnopst', XE: 'frty', ADVANCE: 'dulrxy',
+  ADDRESSBLOCK: 'cefl', BIBLIOGRAPHY: 'flm', CITATION: 'fklmpsv', GREETINGLINE: 'efl', TA: 'clrs', TC: 'fl', TOA: 'bcdegls', TOC: 'abcdflnopst', XE: 'frty', ADVANCE: 'dulrxy',
 };
 const COMPARING: ReadonlySet<string> = new Set(['IF', 'COMPARE', 'NEXTIF', 'SKIPIF']);
 const OPERATOR = /^(<>|<=|>=|=|<|>)/;
@@ -42,8 +43,8 @@ export function parseInstruction(text: string, nested: Nested = (_, result) => r
 // The names, in capitals, of a field and of those within its code.
 export const namesIn = (instruction: string): string[] => [...instruction.matchAll(/(?:^|\x13)\s*(=|[^\s\\"\x13-\x15]+)/g)].map(([, name = '']) => name.toUpperCase());
 
-function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'formats'> {
-  const own: string[] = [], switches = new Map<string, string>(), formats: string[] = [];
+function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments' | 'switches' | 'inOrder' | 'formats'> {
+  const own: string[] = [], switches = new Map<string, string>(), inOrder: [string, string][] = [], formats: string[] = [];
   for (let i = 0; i < all.length; i++) {
     const { text, switch: isSwitch } = all[i]!, letter = text.toLowerCase();
     if (!isSwitch) {
@@ -53,9 +54,12 @@ function sort(name: string, all: readonly Token[]): Pick<Instruction, 'arguments
     const takes = '*#@'.includes(letter) || TAKING[name]?.includes(letter), next = all[i + 1];
     const argument = takes && next && !next.switch ? all[++i]!.text : '';
     if (letter === '*') formats.push(argument);
-    else if (!switches.has(letter)) switches.set(letter, argument);
+    else {
+      inOrder.push([letter, argument]);
+      if (!switches.has(letter)) switches.set(letter, argument); // the first of each counts
+    }
   }
-  return { arguments: own, switches, formats };
+  return { arguments: own, switches, inOrder, formats };
 }
 
 function tokens(text: string, nested: Nested, comparing: boolean): Token[] {

@@ -106,7 +106,7 @@ export function fitEverything<S>(document: Presentation, selection: S, fitting: 
 function followParagraphs(draft: Draft<Presentation>, { path, delta }: TextOp, before: RichText): void {
   if (path[2] !== 'shapes') return; // notes are not animated
   const owner = ownerOf(draft.document, path), sheet = path.slice(0, 2), timing = draft.get<Timing>([...sheet, 'timing']);
-  if (!timing?.root || !owner || !targets(timing.root, owner.drawing.id)) return;
+  if (!timing?.root || !owner || owner.drawing.type === 'diagram' || !targets(timing.root, owner.drawing.id)) return;
   const starts = blockStarts(before), after = draft.get<RichText>(path)!;
   const now = (index: number, end: boolean): number => {
     const at = Math.min(index, before.blocks.length - 1), offset = end ? starts[at + 1]! - 1 : starts[at]!;

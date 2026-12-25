@@ -8,12 +8,13 @@ import { describeFonts } from '../../core/odf/fonts.ts';
 import { parseKept } from '../../core/odf/kept.ts';
 import { OdfOutput } from '../../core/odf/output.ts';
 import { keptPart, keptParts, writeSettings } from '../../core/odf/settings.ts';
-import { writeShapeText } from '../../core/odf/text.ts';
-import { writeTheme } from '../../core/odf/theme.ts';
+import { writeShapeText } from '../../core/odf/text-write.ts';
+import { themeFonts, writeTheme } from '../../core/odf/theme.ts';
 import { encodeName } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
+import { findDiagrams } from '../diagrams.ts';
 import type { ExternalBook, PageSetup, Workbook } from '../model.ts';
 import { styleFormat } from '../format.ts';
 import { gridOf } from '../grid.ts';
@@ -35,13 +36,13 @@ const SHAPE_TEXT: CharacterProps = { size: 18 }; // what text of shapes is like 
 
 export async function write(workbook: Workbook, { kind, flat }: OdsKind, { password, onWarning = () => {} }: WriteOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   const { sheets, names, theme, palette, media, externals = [], protection } = workbook, fromOdf = workbook.kept?.format === 'odf';
-  const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(palette && { palette }) }, themeFonts: themeFonts(workbook), flat }), rgb = out.rgb.bind(out), formats = new FormatWriter(workbook, out);
+  const out = new OdfOutput({ media, colors: { theme: theme.colors, ...(palette && { palette }) }, themeFonts: themeFonts(theme), flat, onWarning }), rgb = out.rgb.bind(out), formats = new FormatWriter(workbook, out);
   describeFonts(workbook.fonts, out);
   const text = (content: RichText, target: OdfTarget, { drawing, defaults }: TextOwner): XmlElement[] => {
     const own = 'listStyle' in drawing ? drawing.listStyle : undefined;
-    return writeShapeText(content, target, { styles: [{ base: { character: { ...SHAPE_TEXT, ...defaults } }, levels: [] }, own], given: own?.base && { base: own.base, levels: [] } });
+    return writeShapeText(content, target, { styles: [{ base: { character: { ...SHAPE_TEXT, ...defaults } }, levels: [] }, own], given: () => own?.base ?? {} });
   };
-  const drawing: OdfTarget = { out, book: out.content, text, theme, inSheets: true, idOf: joinedIds(sheets.flatMap(({ drawings = [] }) => drawings.map((one) => one.drawing))) };
+  const drawing: OdfTarget = { out, book: out.content, text, theme, inSheets: true, diagram: await findDiagrams(workbook), idOf: joinedIds(sheets.flatMap(({ drawings = [] }) => drawings.map((one) => one.drawing))) };
 
   const checks: XmlElement[] = [], masters: XmlElement[] = [], tables = sheets.map((sheet, index) => {
     const validations = (sheet.validations ?? []).flatMap((validation) => {
@@ -78,9 +79,6 @@ const scriptsOf = (workbook: Workbook): { readonly scripts?: XmlElement } => {
 };
 
 const saysMoreThanBreaks = (page: PageSetup | undefined): boolean => page !== undefined && Object.keys(page).some((key) => key !== 'rowBreaks' && key !== 'columnBreaks');
-
-const themeFonts = ({ theme }: Workbook): Record<string, string> => Object.fromEntries(([['mj', theme.major], ['mn', theme.minor]] as const).flatMap(([which, { latin, eastAsian, complex }]) =>
-  ([['lt', latin], ['ea', eastAsian], ['cs', complex]] as const).flatMap(([script, name]) => (name ? [[`+${which}-${script}`, name]] : []))));
 
 // How the workbook calculates, and how its functions search. Excel's know wildcards and no regular expressions.
 function calculation({ calculation: { date1904, iterate, maxIterations, maxChange, precisionAsDisplayed }, kept }: Workbook, own: XmlElement | undefined): XmlElement | undefined {

@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import { scoreOf } from '../tools/compare/measure.ts';
 import { likeness, type Pixels } from '../tools/compare/pictures.ts';
-import { wordsIn } from '../tools/compare/reference.ts';
+import { wordsInFile } from '../tools/compare/pdf-words.ts';
 import { compareWords } from '../tools/compare/words.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus } from '../tools/documents.ts';
@@ -18,11 +18,11 @@ import { parseBoxes } from '../tools/reference/render.ts';
 
 const { values: { show = '30' }, positionals: [ours = '', theirs = ''] } = parseArgs({ allowPositionals: true, options: { show: { type: 'string' } } });
 const paths = new Map((await corpus()).map(({ sha256, path }) => [sha256.slice(0, 12), path])), results: { name: string; score: number; about: string }[] = [];
-const work = mkdtempSync(join(LAB, 'tmp/written-')), PAGES = 3;
+const work = mkdtempSync(join(LAB, 'tmp/written-')), PAGES = 3, PAGES_OF_WORDS = 200;
 
 const pagesOf = (pdf: string): ReturnType<typeof parseBoxes>['pages'] => {
   const html = join(work, 'words.html');
-  execFileSync('pdftotext', ['-bbox-layout', '-l', '200', pdf, html], { stdio: 'ignore' });
+  execFileSync('pdftotext', ['-bbox-layout', '-l', String(PAGES_OF_WORDS), pdf, html], { stdio: 'ignore' });
   return parseBoxes(readFileSync(html, 'utf8')).pages;
 };
 async function picturesOf(pdf: string): Promise<Pixels[]> {
@@ -40,7 +40,7 @@ async function picturesOf(pdf: string): Promise<Pixels[]> {
 let missing = 0;
 for (const file of readdirSync(ours).filter((name) => name.endsWith('.pdf'))) {
   if (!existsSync(join(theirs, file))) { missing++; continue; }
-  const pages = pagesOf(join(ours, file)), expected = pagesOf(join(theirs, file)), text = compareWords(wordsIn(pages), wordsIn(expected));
+  const pages = pagesOf(join(ours, file)), expected = pagesOf(join(theirs, file)), text = compareWords(await wordsInFile(join(ours, file), PAGES_OF_WORDS), await wordsInFile(join(theirs, file), PAGES_OF_WORDS));
   const pictures = await picturesOf(join(ours, file)), looks = (await picturesOf(join(theirs, file))).map((picture, i) => (pictures[i] ? Math.round(likeness(pictures[i], picture) * 1000) / 1000 : 0));
   const score = scoreOf({ pages: pages.length, expectedPages: expected.length, text, looks }), share = (part: number): string => `${Math.round(part * 1000) / 10} %`;
   results.push({ name: file, score, about: `pages ${pages.length}/${expected.length}, missing ${share(text.missing)}, extra ${share(text.extra)}, on their line ${share(text.line)}, looks ${looks.join(' ')}${text.first ? `, first "${text.first.text}" on ${text.first.page}` : ''}` });

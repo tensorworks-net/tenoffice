@@ -31,10 +31,11 @@ export function writeLook(look: ShapeLook, name: string, context: WriteContext, 
     writeScene(look.scene3d));
 }
 
-// The camera and lights (a:scene3d) and the depth of the shape (a:sp3d) are kept as XML, one after the other.
+// The camera and lights (a:scene3d) and the depth of the shape (a:sp3d) are kept as XML, one after the other. The styles
+// of diagrams have the same in a namespace of their own.
 export function readScene(parent: XmlElement | undefined): string | undefined {
-  const found = [...elements(parent)].filter((element) => element.name === 'a:scene3d' || element.name === 'a:sp3d');
-  return found.length ? found.map(serialize).join('') : undefined;
+  const found = [...elements(parent)].filter(({ name }) => /^(a|dgm):(scene3d|sp3d)$/.test(name));
+  return found.length ? found.map((element) => serialize({ ...element, name: `a:${localName(element)}` })).join('') : undefined;
 }
 export const writeScene = (scene: string | undefined): XmlRaw | undefined => (scene ? { raw: scene } : undefined);
 

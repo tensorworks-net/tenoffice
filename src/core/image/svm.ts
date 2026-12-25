@@ -132,7 +132,8 @@ function pixel({ recorder, state }: Player, [x, y]: readonly [number, number], c
 // ---- pictures ----
 
 function image({ recorder, state: { matrix, clip, operation } }: Player, reader: Reader, read: typeof readBitmap, size: 'own' | 'given' | 'part'): void {
-  const raster = read(reader, (pixels) => recorder.spend(pixels)), [x, y] = point(reader), [width, height] = size === 'own' ? [(raster.width * PIXEL) / matrix[0], (raster.height * PIXEL) / matrix[3]] : point(reader);
+  const raster = read(reader, (pixels) => recorder.spend(pixels)), [x, y] = point(reader);
+  const [width, height] = size === 'own' ? [(raster.width * PIXEL) / matrix[0], (raster.height * PIXEL) / matrix[3]] : point(reader);
   const part = size === 'part' ? rect(reader) : undefined;
   const crop = part && { x: part.x / raster.width, y: part.y / raster.height, width: part.width / raster.width, height: part.height / raster.height };
   const place = multiply(matrix, [width, 0, 0, height, x, y]);

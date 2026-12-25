@@ -2,7 +2,7 @@
 // own; a row ends in a paragraph with nothing in it that says how the row and all its cells look ([MS-DOC] 2.4.3).
 import { equal } from '../../core/equal.ts';
 import type { BorderLine, Shading } from '../../core/text/properties.ts';
-import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow } from '../model.ts';
+import type { CellMargins, CellProps, RowProps, Table, TableProps, TableRow, TableWidth } from '../model.ts';
 import { resolveTable, type Place as Around, type ResolvedTable } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
@@ -16,7 +16,8 @@ import type { TextWriter } from './write-text.ts';
 
 // In a cell zeros say nothing, so this is how there is no line.
 const NO_LINE = Array<number>(8).fill(255);
-const MOST_CELLS = 63, TWIPS = 20;
+const MOST_CELLS = 63, MOST_COLUMNS = 1000, TWIPS = 20, LEAST_WIDTH = 10;
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 const SIDES = [['top', 1], ['start', 2], ['bottom', 4], ['end', 8], ['diagonalDown', 16], ['diagonalUp', 32]] as const;
 const MERGES = { continue: 1, start: 3 } as const, ALIGNS = { top: 0, center: 1, bottom: 2, justify: 0 } as const;
 const FIT_TEXT = 0x1000, NO_WRAP = 0x2000, HIDE_MARK = 0x4000;
@@ -31,13 +32,18 @@ export function writeTable(writer: TextWriter, name: StoryName, source: Table, d
   const indent = (resolved.props.indent ?? 0) + (isByEdge ? inset : 0);
   // Word has margins of its own for documents that know no style for tables.
   const cellMargins = Object.values(document.styles).some(({ type }) => type === 'table') ? undefined : resolved.props.cellMargins;
-  const table: Table = { ...source, props: { ...(cellMargins && { cellMargins }), ...source.props, ...(indent && { indent }) } };
+  const { room } = writer, columns = widthsOf(source, room);
+  const table: Table = { ...source, columns, props: { ...(cellMargins && { cellMargins }), ...source.props, ...(indent && { indent }) } };
   table.rows.forEach((row, r) => {
     const cells = row.cells.slice(0, MOST_CELLS), story = writer.stories[name];
     if (!cells.length) return;
     if (cells.length < row.cells.length) writer.context.lost(`Cells after the ${MOST_CELLS}rd of a row`);
-    cells.forEach(({ content }, c) => writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }),
-      resolved.rows[r]!.cells[c]!.place));
+    let column = row.props.columnsBefore ?? 0;
+    cells.forEach(({ props: { span = 1 }, content }, c) => {
+      writer.room = sum(columns.slice(column, column += span));
+      writer.write(name, content, depth, () => (isInner ? { mark: '\r', more: { isInnerCell: true } } : { mark: '\x07', more: {} }), resolved.rows[r]!.cells[c]!.place);
+    });
+    writer.room = room;
     const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r, indent - inset);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
     writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, prls.plain, prls.styled);
@@ -121,17 +127,27 @@ function rawRow(table: TableProps, row: RowProps): RawRow {
   };
 }
 
+// How wide the columns are. Those that the document does not tell have the width that a cell asks for, or share what is left.
+function widthsOf({ columns, rows, props }: Table, room: number): readonly number[] {
+  const asked: (number | undefined)[] = [], points = (width: TableWidth | undefined, whole: number): number | undefined => (typeof width === 'object' ? width.percent * whole : width === 'auto' ? undefined : width);
+  const whole = points(props.width, room) || room;
+  for (const { props: { columnsBefore = 0 }, cells } of rows) {
+    let column = columnsBefore;
+    for (const { props: { span = 1, width } } of cells) {
+      if (span === 1) asked[column] = Math.max(asked[column] ?? 0, points(width, whole) ?? 0);
+      column += span;
+    }
+    asked.length = Math.max(asked.length, column);
+  }
+  const known = Array.from({ length: Math.min(MOST_COLUMNS, Math.max(columns.length, asked.length)) }, (_, i) => columns[i] || asked[i] || 0), open = known.filter((width) => !width).length;
+  return open ? known.map((width) => width || Math.max(LEAST_WIDTH, (whole - sum(known)) / open)) : known;
+}
+
 // Where the cells begin, and the last one ends, from where text begins that is in no table. `left`: the first column.
 function edgesOf(columns: readonly number[], { columnsBefore = 0 }: RowProps, cells: readonly CellProps[], left: number): number[] {
-  const grid = [0];
-  for (const width of columns) grid.push(grid.at(-1)! + width);
-  let column = columnsBefore, at = grid[Math.min(column, columns.length)]!;
-  const edges = [at], isWhole = columnsBefore + cells.reduce((sum, { span = 1 }) => sum + span, 0) <= columns.length;
-  for (const { span = 1, width } of cells) {
-    column += span;
-    at = isWhole ? grid[column]! : at + (typeof width === 'number' ? width : 72 * span);
-    edges.push(at);
-  }
+  let column = columnsBefore;
+  const edges = [sum(columns.slice(0, column))];
+  for (const { span = 1 } of cells) edges.push(edges.at(-1)! + sum(columns.slice(column, column += span)));
   return edges.map((edge) => Math.max(-0x8000, Math.min(0x7fff, Math.round((edge + left) * TWIPS))));
 }
 
@@ -161,7 +177,7 @@ function writeCell(to: Bytes, { merge, verticalAlign, direction, width, fitText,
   const put = (code: number, ...value: readonly number[]): void => writePrl(to, code, [i, i + 1, ...value]);
   if (width !== undefined) put(0xd635, ...writeWidth(width));
   if (merge) writePrl(to, 0xd62b, [i, MERGES[merge]]);
-  if (direction) put(0x7629, ...u16(TEXT_FLOWS.write(direction) ?? 0));
+  if (direction && direction !== 'horizontal') put(0x7629, ...u16(TEXT_FLOWS.write(direction) ?? 0));
   if (verticalAlign) put(0xd62c, ALIGNS[verticalAlign]);
   if (fitText !== undefined) put(0xf636, fitText ? 1 : 0);
   if (noWrap !== undefined) put(0xd639, noWrap ? 1 : 0);

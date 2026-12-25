@@ -1,10 +1,11 @@
 // One document of the corpus: opened, laid out and painted with tenoffice, and measured against LibreOffice's
 // rendering of it.
 import { NotThere, readDocument } from '../documents.ts';
-import { layOut, painted, pdfOf, picturesOf, rasterized, wordsOfPdf } from './ours.ts';
+import { layOut, painted, pdfOf, picturesOf, rasterized } from './ours.ts';
+import { wordsOfPdf } from './pdf-words.ts';
 import { likeness, strangeness } from './pictures.ts';
 import type { Task } from './pool.ts';
-import { MOST_PAGES, readReference, referencePicture } from './reference.ts';
+import { MOST_PAGES, readReference, referencePicture, referenceWords } from './reference.ts';
 import { compareWords, type TextResult } from './words.ts';
 
 export interface Result {
@@ -35,7 +36,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
   const { sha256 } = file;
   const about: { sha256: string; path: string; format: string; reference?: string } = { sha256, path, format };
   try {
-    const { meta, pages: expected, words } = await readReference(sha256);
+    const { meta, pages: expected } = await readReference(sha256), words = await referenceWords(sha256);
     about.reference = meta.rendered;
     const times = [computed()];
     const opened = await readDocument(file);
@@ -46,7 +47,7 @@ export async function measure({ file, path, format, pictures }: Task & { type: '
     for (const page of compared) painted(page, images, 96);
     const painting = computed() - start;
     // Shadows and the like take long to put in a PDF and have no words, so that of all pages goes without.
-    const found = pages.length ? await wordsOfPdf(pdfOf(pages, images, { createCanvas: undefined })) : [];
+    const found = pages.length ? await wordsOfPdf(pdfOf(pages, images, { createCanvas: undefined }), MOST_PAGES) : [];
     const ours = compared.length ? await rasterized(pdfOf(compared, images), meta.dpi ?? 96) : [];
     const looks: number[] = [], strange: number[] = [], amiss: number[] = [];
     for (let i = 0; i < Math.min(pictures, expected.length); i++) {

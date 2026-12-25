@@ -90,11 +90,11 @@ function round(document: WordDocument, path: string): boolean {
 const wordsIn = (data: Uint8Array): Word[] => letters(data, 'rtf').flatMap(({ page, letters: line }) => {
   const words: Word[] = [];
   let isOpen = false;
-  for (const { text, x, y, right } of line) {
+  for (const { text, x, y, right, size } of line) {
     if (!text.trim()) { isOpen = false; continue; }
     const last = words.at(-1);
     if (isOpen && last) words[words.length - 1] = { ...last, text: last.text + text, right };
-    else words.push({ text, page, x, y, right, bottom: y });
+    else words.push({ text, page, x, right, y, size });
     isOpen = true;
   }
   return words;

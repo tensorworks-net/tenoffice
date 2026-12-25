@@ -1,12 +1,12 @@
-// Compares every Word document in the corpus with itself after some random edits, and now and then with the next one: `./dev node
-// test/word-compare.corpus.ts [part of a path] [--every <n>] [--steps <n>] [--seed <n>]`. Rejecting everything has to give the
-// first, and accepting it the second.
+// Compares every Word document in the corpus with itself after some random edits, now and then with the next one, and those with
+// tracked changes as they were with as they are: `./dev node test/word-compare.corpus.ts [part of a path] [--every <n>] [--steps
+// <n>] [--seed <n>]`. Rejecting everything has to give the first, and accepting it the second.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyAll } from '../src/core/document/op.ts';
 import { equal } from '../src/core/equal.ts';
-import { select } from '../src/core/text/edit/index.ts';
+import { select, textsIn } from '../src/core/text/edit/index.ts';
 import { essence } from '../src/word/edit/compare/testing.ts';
 import { COMMANDS } from '../src/word/edit/fuzzing.ts';
 import { acceptRevisions, compareDocuments, rejectRevisions, repair, revisionsIn, validate } from '../src/word/edit/index.ts';
@@ -31,15 +31,22 @@ const plain = (document: WordDocument): WordDocument => {
   const sound = applyAll(document, repair(document));
   return applyAll(sound, acceptRevisions(sound, HOME).ops);
 };
+// Two tables with nothing between them, as files may have it, get a paragraph there once another one between them goes.
+const inARow = (document: WordDocument): boolean => [...textsIn(document)].some(({ text: { blocks } }) => blocks.some((block, i) => block.type === 'table' && blocks[i + 1]?.type === 'table'));
 process.on('SIGTERM', () => { report(); process.exit(1); });
 
 let last: { readonly path: string; readonly document: WordDocument } | undefined;
 for (const [index, { path }] of documents.entries()) {
   counts.files++;
-  let document: WordDocument;
-  try { document = plain(await docx.read!(readFileSync(join(LAB, 'corpus', path)))); } catch { counts.refused++; continue; }
+  let document: WordDocument, old: WordDocument | undefined;
+  try {
+    const read = await docx.read!(readFileSync(join(LAB, 'corpus', path))), sound = applyAll(read, repair(read));
+    document = plain(sound);
+    if (revisionsIn(sound).length) old = applyAll(sound, rejectRevisions(sound, HOME).ops);
+  } catch { counts.refused++; continue; }
   const roll = dice(Number(seed) * 100_003 + index);
   compare(document, document, `${path} and itself`, 0);
+  if (old) compare(old, document, `${path}, as it was and as it is`);
   compare(document, edited(document, roll), `${path}, edited`);
   if (last && roll(3) === 0) compare(last.document, document, `${last.path} and ${path}`);
   last = { path, document };
@@ -65,6 +72,7 @@ function compare(first: WordDocument, second: WordDocument, what: string, most =
     slowest.sort((a, b) => b.time - a.time).splice(12);
     for (const { message } of validate(document)) note(message, what);
     if (revisionsIn(document).length > most) note('changes, but there are none', what);
+    if (inARow(first) || inARow(second)) return;
     if (!equal(essence(plain(document)), essence(second))) note('accepted, it is not the second', what);
     if (!equal(essence(applyAll(document, rejectRevisions(document, HOME).ops)), essence(first))) note('rejected, it is not the first', what);
   } catch (error) {

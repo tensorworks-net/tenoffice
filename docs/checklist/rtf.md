@@ -8,11 +8,11 @@ RTF is absolute: what a paragraph does not say is not what its style says, but w
 or by looks of its own for headings.
 
 `readFragment` and `writeFragment` are for the clipboard. How it is tested: `test/rtf.corpus.ts` reads all RTF files of the corpus, writes them again and compares
-(`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`).
+(`--round`), does the same with DOCX files (`--from docx`), and compares the pages that LibreOffice makes of both files (`--look`). `test/word-texts.fuzz.ts` damages real files at random.
 
 ## Tokens and characters
 
-- [x] Control words, symbols, groups, `\bin`, hexadecimal data, `\*` destinations that are not known; groups in groups without end; files that are cut off; what comes
+- [x] Control words, symbols, groups, `\bin`, hexadecimal data, `\*` destinations that are not known; groups, notes, shapes and formulas in each other without end; files that are cut off or damaged; what comes
   after the end of the outermost group is not read
 - [x] Character sets: `\ansi`, `\mac`, `\pc`, `\pca`, `\ansicpg`, `\fcharset`, `\cpg`, `\cchs`, also those with two bytes a character, whose second byte may be a brace
 - [x] Unicode: `\u` with `\uc`, `\upr`, and letters beyond the first 65536

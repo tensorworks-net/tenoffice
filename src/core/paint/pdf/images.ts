@@ -1,5 +1,5 @@
 // Pictures in PDF: JPEG as it is, PNG as it is where PDF can read it, anything else as pixels.
-import { readJpeg } from '../../image/jpeg.ts';
+import { readJpeg, withoutContradiction } from '../../image/jpeg.ts';
 import { decodePng, encodePng, isPng, readPng } from '../../image/png.ts';
 import type { Raster } from '../../image/raster.ts';
 import { filterPixels } from '../filters.ts';
@@ -40,7 +40,7 @@ function jpeg(data: Uint8Array): Ready | undefined {
   const { width, height, components, inverted } = about;
   const space = components === 1 ? GRAY : components === 4 ? CMYK : RGB;
   return {
-    data,
+    data: withoutContradiction(data),
     dictionary: { ...IMAGE, Width: width, Height: height, BitsPerComponent: 8, ColorSpace: space, Filter: name('DCTDecode'), Decode: inverted ? [1, 0, 1, 0, 1, 0, 1, 0] : undefined },
   };
 }

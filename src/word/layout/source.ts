@@ -10,7 +10,7 @@ import {
   formatNumber, labelsOf, plainLinksOf, resolveParagraph, resolveRun, styleSheet, type TextLabels,
 } from '../resolve/index.ts';
 import type { PageNumber, Story } from './format.ts';
-import { Formatter, linksStamp, stampOf, TextStory, type SourceOptions } from './formatter.ts';
+import { Formatter, linksStamp, notesStamp, stampOf, TextStory, type SourceOptions } from './formatter.ts';
 import { givenOf, givesNothing, gridOf, NOTHING_GIVEN, type Given } from './given.ts';
 import { linkedBoxes, type LinkedBox, type LinkedBoxes } from './linked.ts';
 import { NoteNumbers, notesIn } from './note-numbers.ts';
@@ -42,13 +42,13 @@ export class Source {
     const sections = sectionsOf(document), { list, starts } = sections;
     this.sections = pageless ? { list: [onlySection(pageless)], starts: [0, document.body.blocks.length] } : sections;
     this.freshPages = list.flatMap((section, i) => (i && !continues(section, list[i - 1]!) ? [starts[i]!] : []));
-    // Typing changes no numbers, so they are not counted again after every key.
+    // Typing changes no numbers of notes, so they are not counted again after every key. `labelsOf` sees to its own.
     const alike = previous && this.formatter === previous.formatter && previous.document.settings === document.settings
       && previous.document.section === document.section
-      && countsAlike(previous.document.body.blocks, document.body.blocks);
+      && notesAlike(previous.document.body.blocks, document.body.blocks);
     this.#notes = alike ? previous.#notes : new NoteNumbers(document, this.sections, pageless !== undefined);
-    this.#labels = alike ? previous.#labels : labelsOf(document, document.body);
-    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt() });
+    this.#labels = labelsOf(document, document.body);
+    this.body = new TextStory(this.formatter, document.body, { labels: this.#labels, given: this.#givenAt(), notes: this.#notes });
   }
 
   #givenAt(): (index: number) => Given {
@@ -84,13 +84,14 @@ export class Source {
   }
 
   // Whether all numbers in the text are those of an earlier version.
-  countsAs(previous: Source): boolean { return this.#labels === previous.#labels && this.#notes === previous.#notes; }
+  countsAs(previous: Source): boolean { return this.#labels === previous.#labels && this.hasNotesOf(previous); }
+  hasNotesOf(previous: Source): boolean { return this.#notes === previous.#notes; }
 
   // What a block shows that is decided elsewhere: the numbers in it.
   stamp(index: number): string {
-    const block = this.document.body.blocks[index]!, notes = notesIn(block);
+    const block = this.document.body.blocks[index]!;
     return stampOf(block, index, this.#labels) + linksStamp(plainLinksOf(this.document, this.document.body), index)
-      + (notes.length ? notes.map(({ embed }) => this.numberOf(embed)).join() : '');
+      + notesStamp(block, this.#notes);
   }
 
   // The paragraphs of a style, by its name or, for headings, its level; by index.
@@ -114,7 +115,7 @@ export class Source {
     return (this.#lineNumberStyle ??= resolveRun(document, style === undefined ? NONE : { style }, resolveParagraph(document, NONE)).style);
   }
 
-  numberOf(note: Note): string { return note.mark ?? this.#notes.numberOf(note); }
+  numberOf(note: Note): string { return this.#notes.numberOf(note); }
 
   // Those that come after the last section, or after a section that has its own at its end.
   endnotes(section: number): readonly NoteReference[] { return this.#notes.endnotesAfter(section); }
@@ -135,8 +136,8 @@ export class Source {
 const NONE = Object.freeze({});
 const CHAPTER_SEPARATORS: Readonly<Record<string, string>> = { hyphen: '-', period: '.', colon: ':', emDash: '\u2014', enDash: '\u2013' };
 
-// Whether two versions of a text differ in nothing that numbers of lists and notes go by.
-const countsAlike = (before: readonly Block[], after: readonly Block[]): boolean =>
+// Whether two versions of a text differ in nothing that the numbers of notes go by.
+const notesAlike = (before: readonly Block[], after: readonly Block[]): boolean =>
   before.length === after.length && before.every((block, i) => {
     const now = after[i]!;
     return block === now || (isParagraph(block) && isParagraph(now) && block.props === now.props && !notesIn(block).length

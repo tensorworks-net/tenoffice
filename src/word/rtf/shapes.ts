@@ -119,6 +119,7 @@ export interface RawShape {
   readonly props: ShapeProperties;
   readonly rect: Record<'left' | 'top' | 'right' | 'bottom', number>; // in twips
   readonly children?: RawShape[];
+  readonly depth: number;                  // how many groups it is in
   id: number;
   z?: number;
   across: number;                          // from what it is measured
@@ -131,13 +132,15 @@ export interface RawShape {
   locked: boolean;
   text?: RichText;
 }
-const newShape = (isGroup: boolean): RawShape => ({
-  props: {}, rect: { left: 0, top: 0, right: 0, bottom: 0 }, ...(isGroup && { children: [] }), id: 0, across: 2, down: 2, ignoresAcross: false, ignoresDown: false, wrap: 3, side: 0, behind: false,
+const DEEPEST = 60;                        // groups within groups, beyond which a file is not meant to be read
+const newShape = (isGroup: boolean, depth: number): RawShape => ({
+  props: {}, depth, rect: { left: 0, top: 0, right: 0, bottom: 0 }, ...(isGroup && { children: [] }), id: 0, across: 2, down: 2, ignoresAcross: false, ignoresDown: false, wrap: 3, side: 0, behind: false,
   locked: false,
 });
 
 export function shapeGroup(reader: Reader, isGroup: boolean): Destination {
-  const shape = newShape(isGroup), outer = reader.shape, { story } = reader.group, at = reader.look;
+  const outer = reader.shape, shape = newShape(isGroup, outer ? outer.depth + 1 : 0), { story } = reader.group, at = reader.look;
+  if (shape.depth > DEEPEST) { reader.scanner.skipGroup(); return {}; }
   reader.shape = shape;
   return {
     word(name, value = 0) {
@@ -198,8 +201,8 @@ function drawingsOf(raw: RawShape, reader: Reader): { readonly drawing: Drawing 
       const { text, props, id } = known.get(shape)!, link = linkOn(props), next = Number(props['hspNext'] ?? 0);
       if (id && (text || next)) reader.chains.push({ drawing: made.id, id, next });
       if (made.type !== 'shape') return { ...made, ...(link && { link }) };
-      const { textFlow: _, text: __, ...own } = made; // from the DrawingML beside it, which only says that there is a text
-      return { ...own, ...(text && { text }), ...(link && { link }) };
+      const { textFlow: _, text: said, ...own } = made, inside = text ?? (own.body?.fromWordArt ? said : undefined); // else it is from the DrawingML beside it, which only says that there is a text
+      return { ...own, ...(inside && { text: inside }), ...(link && { link }) };
     },
   });
   return { drawing, art };
@@ -229,7 +232,7 @@ export function textFlows(chains: readonly { readonly drawing: string; readonly 
 // ---- the page's background ----
 
 export function background(reader: Reader): Destination {
-  const outer = reader.shape, holder = newShape(true);
+  const outer = reader.shape, holder = newShape(true, outer ? outer.depth + 1 : 0);
   reader.shape = holder;
   return {
     word: () => false,
@@ -280,7 +283,7 @@ export function drawingObject(reader: Reader): Destination {
   const begin = (type: number, isGroup: boolean): void => {
     now = { ...newPrimitive(type), ...(isGroup && { children: [] }) };
     (open.at(-1)?.children ?? top).push(now);
-    if (isGroup) open.push(now);
+    if (isGroup && open.length < DEEPEST) open.push(now);
   };
   const channel = (color: [number, number, number], letter: string, value: number): void => { color['rgb'.indexOf(letter)] = value & 255; };
   const gray = (color: [number, number, number], value: number): void => { color.fill(Math.round(255 * (1 - Math.min(200, value) / 200))); };

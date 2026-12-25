@@ -176,8 +176,11 @@ export function closeComments(text: RichText): RichText {
 // ---- drawings ----
 
 function readDrawings(element: XmlElement, props: CharacterProps, reader: InlineReader, text: TextReader): void {
-  const { input } = text, object = child(element, 'draw:object'), formula = object && readFormula(object, input.file), math: MathEmbed | undefined = formula && { type: 'math', omml: formula.omml };
-  if (math) return reader.embed(math, props);
+  const { input } = text, object = child(element, 'draw:object'), formula = object && readFormula(object, input.file);
+  if (formula) {
+    const { omml, size, isDisplay } = formula, math: MathEmbed = { type: 'math', omml, ...(isDisplay && { display: 'center' }) };
+    return reader.embed(math, { ...props, size });
+  }
   const drawing = readDrawing(element, { ...input, text: text.shapeText });
   if (!drawing) return;
   const holder = element.name === 'draw:a' ? [...elements(element)].find(({ name }) => DRAWINGS.has(name)) ?? element : element, isShape = holder.name !== 'draw:frame';
@@ -189,3 +192,14 @@ function readDrawings(element: XmlElement, props: CharacterProps, reader: Inline
     reader.embed(embed, raise ? { ...others, raise } : others);
   }
 }
+
+// A formula is set as by itself only where it is: in a paragraph with nothing else, on the side where that has its text.
+export function placeEquations(content: Inline[], align: string | undefined): Inline[] {
+  const isAlone = content.length === 1;
+  return content.map((inline) => {
+    if (inline.embed?.type !== 'math') return inline;
+    const { display, ...math } = inline.embed as MathEmbed;
+    return { ...inline, embed: display && isAlone ? { ...math, display: SIDES[align ?? ''] ?? 'left' } as MathEmbed : math };
+  });
+}
+const SIDES: Readonly<Record<string, NonNullable<MathEmbed['display']>>> = { center: 'center', end: 'right', right: 'right' };

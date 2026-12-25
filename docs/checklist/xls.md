@@ -53,6 +53,7 @@ record.
 - [x] Shared formulas `[r]` (each cell gets its own), array formulas, what-if tables with one and two inputs, also with inputs that were deleted
 - [x] Labels in formulas ("natural language", PtgElf…) become the places that they stand for `[r]`
 - [x] Other workbooks: their paths in Excel's own notation, sheets, names, last values; add-ins; DDE and OLE links
+- [x] The same in BIFF2 to 4, where tokens between two marks are of another sheet, and hidden names stand for the cells of a link `[r]`
 - [~] References to tables: as the ranges they are, which is what Excel writes too
 - [x] A formula that cannot be written leaves its value, and a warning: with rows beyond the end, more than 30 arguments, functions as values
 - [-] MDX metadata (2.2.4)

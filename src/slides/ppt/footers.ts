@@ -13,6 +13,7 @@ export interface Footers {
   readonly footer?: string;
   readonly texts: { readonly date?: string; readonly header?: string; readonly footer?: string }; // also those that are not shown
   readonly format: number;
+  readonly isToday: boolean;               // a date is the present one, whether the slides show any or not
 }
 
 const HAS = { date: 1, today: 2, user: 4, number: 8, header: 16, footer: 32 } as const;
@@ -22,7 +23,7 @@ export function readFooters(container: OleRecord | undefined): Footers | undefin
   if (!atom || atom.data.length < 4) return undefined;
   const format = atom.data[0]! | (atom.data[1]! << 8), flags = atom.data[2]!, date = stringAt(parts, 0), header = stringAt(parts, 1), footer = stringAt(parts, 2);
   return {
-    number: (flags & HAS.number) !== 0, format,
+    number: (flags & HAS.number) !== 0, format, isToday: (flags & HAS.today) !== 0,
     ...(flags & HAS.date && { date: flags & HAS.today ? { format } : { text: date ?? '' } }),
     ...(flags & HAS.header && { header: header ?? '' }), ...(flags & HAS.footer && { footer: footer ?? '' }),
     texts: { ...(date !== undefined && { date }), ...(header !== undefined && { header }), ...(footer !== undefined && { footer }) },
@@ -41,7 +42,7 @@ export function markText(mark: Mark, footers: Footers | undefined, page: number 
     case 'slideNumber': return numberField(page);
     case 'dateTime': return dateField(mark.format);
     case 'dateFormat': return field('datetime', '');
-    case 'date': return !footers || (footers.date && 'format' in footers.date) || footers.texts.date === undefined ? dateField(footers?.format ?? 0) : footers.texts.date;
+    case 'date': return !footers || footers.isToday || footers.texts.date === undefined ? dateField(footers?.format ?? 0) : footers.texts.date;
     case 'header': return footers?.texts.header ?? '';
     case 'footer': return footers?.texts.footer ?? '';
   }

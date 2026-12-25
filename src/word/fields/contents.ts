@@ -51,14 +51,14 @@ export function contentsOf(field: Instruction, here: Here): string | Insertion[]
 
   return chosen.flatMap((entry): Insertion[] => {
     const { level, number } = entry, style = caption ? styleFor(here, 'table of figures', 'TableofFigures') : styleFor(here, `toc ${level}`, `TOC${level}`);
-    const paged = !entry.pageless && !(silent && within(level, silent)), mark = paged || switches.has('h') ? markOf(entry) : '';
+    const paged = !!pagination && !entry.pageless && !(silent && within(level, silent)), mark = paged || switches.has('h') ? markOf(entry) : '';
     const look: CharacterProps = switches.has('h') ? { link: { anchor: mark } } : {};
     const line = [
       ...(number ? [insertion(`${number}\t`, look)] : []),
       ...entry.text.map(({ insert, props }) => insertion(typeof insert === 'string' ? tidy(insert, switches) : insert, { ...pick(props), ...look })),
       ...(paged ? [
         insertion(separator + chapter(entry, switches, here), look), insertion({ type: 'fieldStart', instruction: `PAGEREF ${mark} \\h` } as FieldStart, look),
-        insertion(pageNumber(field, pagination?.pageOf(entry.at.path, entry.offset), here) ?? '', look), insertion({ type: 'fieldEnd' } as FieldEnd, look),
+        insertion(pageNumber(field, pagination.pageOf(entry.at.path, entry.offset), here) ?? '', look), insertion({ type: 'fieldEnd' } as FieldEnd, look),
       ] : []),
     ].filter(({ insert }) => insert !== '');
     return [...line, { insert: '\n', paragraph: { style, ...tabs(document, style, width, !!number, level, paged && separator === '\t') } }];

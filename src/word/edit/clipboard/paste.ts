@@ -9,6 +9,7 @@ import { isEmpty, isParagraph, textLength, type Block, type Inline, type Paragra
 import type { Table, TableCell, WordDocument } from '../../model.ts';
 import { contentPath, isBlank, selectCells, selectedCells, type SelectedCells } from '../cells.ts';
 import { mayHoldNotes, noteAround } from '../notes.ts';
+import { takeRows } from '../tables/join.ts';
 import { insertColumns, insertRows } from '../tables/rows.ts';
 import { nothing, paragraphAt, takePlaceholder, typeText } from '../text.ts';
 import { insertFragment, whole } from '../whole.ts';
@@ -124,6 +125,18 @@ function intoCells(document: WordDocument, selection: TextSelection, { several, 
       return whole(document, { ops, selection });
     },
     (document) => ({ ops: [], selection: selectCells(document, path, { top: rect.top, bottom: rect.top + height, left: rect.left, right: rect.left + width }) ?? selection }));
+}
+
+// The rows of a table that has been copied as new rows of the one with the selection.
+export function pasteRows(document: WordDocument, selection: TextSelection, fragment: WordDocument, where: 'above' | 'below' = 'above', mode: Exclude<PasteMode, 'merge' | 'text'> = 'useStyles'): TextEdit {
+  const cells = selectedCells(document, selection), { body, ops } = adapt(document, fragment, mode === 'keepLook'), table = body.blocks.find((block) => block.type === 'table');
+  if (!cells || !table) return nothing(selection);
+  const { path, rect } = cells, at = where === 'above' ? rect.top : rect.bottom, [fitting] = allowedAt(contentPath({ table: path, row: 0, cell: 0 }), { blocks: [table] }).blocks;
+  // Not into the middle of a merged cell.
+  if (cells.grid[at]?.some(({ rows }) => rows === 0)) return nothing(selection);
+  return chain(document, selection,
+    () => ({ ops, selection }),
+    (document) => whole(document, { ops: takeRows(document, path, cells.table, at, fitting as Table), selection: caret(contentPath({ table: path, row: at, cell: 0 }), 0) }));
 }
 
 const ended = (items: Insertion[]): Insertion[] => (items.at(-1)?.insert === '\n' ? items : [...items, { insert: '\n' }]);

@@ -42,6 +42,8 @@ export interface WrittenNote {
 export interface DrawingsWriter {
   // Where in the Data stream a picture in the line is, or undefined if it can only be drawn at a place of its own.
   inline(drawing: InlineDrawing): number | undefined;
+  // Where a picture is that keeps the room for another drawing in the line.
+  room(drawing: InlineDrawing): number | undefined;
   // An embedded document is kept under a number.
   object(drawing: Drawing): { readonly number: number; readonly program: string } | undefined;
   // Only the main text and headers can have drawings that are not in a line.
@@ -73,6 +75,7 @@ export class TextWriter {
   readonly commentStarts = new Map<string, Place>();
   readonly notes: Readonly<Record<Note['type'], WrittenNote[]>> = { footnote: [], endnote: [] };
   readonly drawings: DrawingsWriter;
+  room: number;                            // how wide text is here
   readonly #written: WordDocument;
   readonly #looks = new WeakMap<CharacterProps, Uint8Array>();
   readonly #same = new Map<string, Uint8Array>();
@@ -84,6 +87,8 @@ export class TextWriter {
     this.data = data;
     this.stories = stories;
     this.drawings = drawings;
+    const { width, marginLeft, marginRight, columns: { count = 1, gap = 0 } = {} } = document.section;
+    this.room = (width - marginLeft - marginRight - gap * (count - 1)) / Math.max(1, count);
   }
 
   // ---- what characters and paragraphs look like ----
@@ -111,7 +116,7 @@ export class TextWriter {
   #float(name: StoryName, drawing: InlineDrawing, props: CharacterProps): void {
     const story = this.stories[name];
     this.drawings.floating(drawing, { story: name, at: story.length });
-    story.put('\x08', this.#special(props));
+    story.put('\x08', this.#special(props), true);
   }
 
   // The style's number and the modifications; `prls` come after those of the paragraph, for rows of tables. Those who know
@@ -287,6 +292,8 @@ export class TextWriter {
           this.#field(name, 'SHAPE  \\* MERGEFORMAT', {}, props);
           story.separateField(this.#special(props));
           this.#float(name, drawing, props);
+          const room = this.drawings.room(drawing);
+          if (room !== undefined) story.put('\x01', this.#special(props, { data: room }));
           story.endField(this.#special(props));
         }
         return;

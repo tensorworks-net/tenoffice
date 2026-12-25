@@ -1,6 +1,6 @@
 // Where something that floats goes: from what its anchor says to a place on the page.
 import type { Rect } from '../../core/paint/scene.ts';
-import type { Anchor, AnchorPosition } from '../model.ts';
+import type { Anchor, AnchorPosition, SectionProps } from '../model.ts';
 
 // What positions can be relative to, all in the same coordinates. In a table's cell, page and margin are the cell's.
 export interface Surroundings {
@@ -12,6 +12,7 @@ export interface Surroundings {
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
   readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
+  readonly paper?: Pick<SectionProps, 'height' | 'marginTop' | 'marginBottom'>; // the page there would be then
 }
 
 type Stretch = readonly [start: number, length: number];
@@ -64,7 +65,8 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
   if (at.endless) return {
     x: left >= at.page.x && left + size.width <= right(at.page) ? left
       : Math.max(at.column.x, Math.min(left, right(at.column) - size.width)),
-    y: Math.max(at.page.y, followsText(y) ? along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height) : at.paragraph.y), ...size,
+    y: Math.max(at.column.y, followsText(y) || at.page.height ? along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height)
+      : at.paragraph.y), ...size,
   };
   let top = along(y, VERTICAL[y?.relativeTo ?? 'paragraph'](at), size.height);
   // What goes with the text is pushed up rather than off the paper. How high a cell will be is not known.
@@ -72,10 +74,18 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
   return { x: left, y: top, width: size.width, height: size.height };
 }
 
-// Whether something is beside other text than its document meant it to be, as there are no pages, or as the window is narrower:
-// then only what is counted from the left is where it was.
-export const isDisplaced = ({ x, y }: Positions, box: Rect, at: Surroundings): boolean => at.endless === true && (!followsText(y)
-  || (x?.align ?? 'left') !== 'left' || x?.percent !== undefined || Math.abs(along(x, HORIZONTAL[x?.relativeTo ?? 'column'](at), 0) - box.x) > 1);
+// Where there are no pages: a page around a paragraph that several things are anchored in by their places on it, as on a cover.
+// The topmost is where the paragraph begins, and the others are as far below that as they would be.
+export function pageAround(floats: readonly { readonly y: AnchorPosition; readonly height: number }[], at: Surroundings): Surroundings {
+  const placed = floats.filter(({ y }) => !followsText(y));
+  if (floats.length > 1) throw new Error(JSON.stringify({ floats, paper: at.paper?.height ?? null, page: at.page, paragraph: at.paragraph, endless: at.endless }));
+  if (!at.paper || placed.length < 2) return at;
+  const { height, marginTop, marginBottom } = at.paper, above = Math.abs(marginTop), below = Math.abs(marginBottom);
+  const page = (top: number): Surroundings => ({ ...at, page: { ...at.page, y: top, height },
+    margin: { ...at.margin, y: top + above, height: height - above - below } });
+  const tops = placed.map(({ y, height: own }) => along(y, VERTICAL[y.relativeTo](page(0)), own));
+  return page(at.paragraph.y - Math.min(...tops));
+}
 
 const followsText = (y: AnchorPosition | undefined): boolean =>
   y === undefined || y.relativeTo === 'paragraph' || y.relativeTo === 'line' || y.relativeTo === 'character';

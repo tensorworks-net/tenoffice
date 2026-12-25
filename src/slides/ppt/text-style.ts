@@ -2,13 +2,14 @@
 // follow, and then those. PowerPoint 2000 and 2002 added theirs in records of their own, the extensions 9 and 10.
 import { resolveColor, type Color, type ColorContext } from '../../core/color.ts';
 import type { FontInfo, Media } from '../../core/document/document.ts';
-import type { Effects, TextLevel } from '../../core/drawing/model.ts';
+import type { TextLevel } from '../../core/drawing/model.ts';
 import { noteFont, readLook } from '../../core/fonts/look.ts';
 import { Reader } from '../../core/image/reader.ts';
 import { readUtf16, type OleRecord } from '../../core/ole/records.ts';
 import type { Alignment, Bullet, CharacterProps, FontNames, LineSpacing, ParagraphProps, Spacing, TabStop } from '../../core/text/properties.ts';
 import { languageTag } from '../../core/text/languages.ts';
 import { points, SCHEME, T, UNITS } from './names.ts';
+import { TEXT_SHADOW } from './text-shadow.ts';
 
 // What the numbers in formatting refer to.
 export interface StyleContext {
@@ -93,9 +94,6 @@ export interface CharacterStyle {
   readonly run9: number;                   // which of the extension's runs this one belongs to
 }
 
-// The shadow and the relief that text could have before it had effects.
-export const TEXT_SHADOW: Effects = { outerShadow: { color: { rgb: '000000', changes: [['alpha', 0.43]] }, blur: 3, distance: 3, direction: 45, align: 'tl' } };
-
 export function readCharacter(reader: Reader, { fonts }: StyleContext): CharacterStyle {
   const mask = reader.u32(), style = mask & CF.style ? reader.u16() : 0;
   const has = (bit: number): boolean => (mask & bit) !== 0;
@@ -133,7 +131,8 @@ export function readCharacter10(reader: Reader, { fonts, newerFonts }: StyleCont
 
 // What a record says about paragraphs, as it says it: where the first line begins and where the others do are both
 // counted from the edge of the text, and that there is a bullet, that it is a picture and that it is a number are three
-// things, each of which can come from another style. `settle` makes our properties of it.
+// things, each of which can come from another style. So can the font, color and size of a bullet and that it has these
+// of its own, without which they are the text's. `settle` makes our properties of it.
 export interface PptParagraph {
   readonly props: ParagraphProps;
   readonly margin?: number;
@@ -143,7 +142,10 @@ export interface PptParagraph {
   readonly numbered?: boolean;
   readonly scheme?: string;
   readonly start?: number;
+  readonly own?: Partial<Record<keyof BulletLook, boolean>>;
+  readonly look?: BulletLook;
 }
+type BulletLook = Pick<Bullet, 'font' | 'color' | 'size'>;
 export interface PptLevel { readonly paragraph: PptParagraph; readonly character: CharacterProps }
 
 export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
@@ -151,7 +153,7 @@ export const NO_LEVEL: PptLevel = { paragraph: { props: {} }, character: {} };
 export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragraph): ParagraphProps {
   const { props, margin, first, marked, picture, numbered, scheme, start } = own, all = { ...under, ...own };
   const type = !all.marked ? 'none' : all.numbered ? 'number' : all.picture ? 'picture' : 'character';
-  const { text, ...look } = props.bullet ?? {}, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
+  const { text } = props.bullet ?? {}, look = { ...lookOf(own, under, 'font'), ...lookOf(own, under, 'color'), ...lookOf(own, under, 'size') }, says = [marked, picture, numbered, scheme, start].some((value) => value !== undefined) || (text !== undefined && all.marked === true);
   const typed = says && (all.marked !== undefined || picture !== undefined || numbered !== undefined), character = typed && type === 'character' ? text ?? under.props.bullet?.text : undefined;
   const bullet: Bullet = {
     ...look, ...(character !== undefined && { text: character }), ...(typed && { type }), ...(typed && type === 'picture' && { picture: all.picture! }),
@@ -162,6 +164,15 @@ export function settle(own: PptParagraph, under: PptParagraph = NO_LEVEL.paragra
     ...((margin !== undefined || first !== undefined) && { indentFirst: points((all.first ?? 0) - (all.margin ?? 0)) }),
     ...(Object.keys(bullet).length > 0 && { bullet }),
   };
+}
+
+const TEXTS_OWN: Required<BulletLook> = { font: '', color: 'text', size: { relative: 1 } };
+
+function lookOf<K extends keyof BulletLook>({ own = {}, look = {} }: PptParagraph, under: PptParagraph, name: K): Pick<Bullet, K> | undefined {
+  if (own[name] === undefined && look[name] === undefined) return undefined;
+  if (own[name] === false) return { [name]: TEXTS_OWN[name] } as Pick<Bullet, K>;
+  const value = look[name] ?? under.look?.[name]; // which no flag at all lets count as well
+  return value === undefined || (own[name] ?? under.own?.[name]) === false ? undefined : { [name]: value } as Pick<Bullet, K>;
 }
 
 export function readParagraph(reader: Reader, { fonts }: StyleContext): PptParagraph {
@@ -175,32 +186,23 @@ export function readParagraph(reader: Reader, { fonts }: StyleContext): PptParag
   const defaultTabSize = has(PF.defaultTabSize) ? reader.i16() : undefined, tabs = has(PF.tabStops) ? readTabs(reader) : undefined;
   const fontAlign = has(PF.fontAlign) ? FONT_ALIGNS[reader.u16()] : undefined, wrap = has(PF.wrapFlags) ? reader.u16() : 0;
   const direction = has(PF.direction) ? reader.u16() : undefined;
-  const bullet: Bullet = {
-    ...(character !== undefined && character > 0 && { text: String.fromCharCode(character) }),
-    ...part('font', has(PF.bulletHasFont) ? (flags & PF.bulletHasFont) !== 0 : undefined, font, ''),
-    ...part('color', has(PF.bulletHasColor) ? (flags & PF.bulletHasColor) !== 0 : undefined, color, 'text'),
-    ...part('size', has(PF.bulletHasSize) ? (flags & PF.bulletHasSize) !== 0 : undefined, size === undefined ? undefined : bulletSize(size), { relative: 1 }),
-  };
+  const look: BulletLook = { ...(font !== undefined && { font }), ...(color && { color }), ...(size !== undefined && { size: bulletSize(size) }) };
+  const own = Object.fromEntries(OWN.flatMap(([name, bit]) => (has(bit) ? [[name, (flags & bit) !== 0]] : [])));
   return {
     ...(margin !== undefined && { margin }), ...(first !== undefined && { first }), ...(has(PF.hasBullet) && { marked: (flags & PF.hasBullet) !== 0 }),
+    ...(Object.keys(own).length > 0 && { own }), ...(Object.keys(look).length > 0 && { look }),
     props: {
       ...(align && { align }), ...(line !== undefined && { lineSpacing: lineSpacing(line) }),
       ...(before !== undefined && { spaceBefore: spacing(before) }), ...(after !== undefined && { spaceAfter: spacing(after) }),
       ...(defaultTabSize !== undefined && defaultTabSize > 0 && { defaultTabSize: points(defaultTabSize) }), ...(tabs && { tabs }),
       ...(fontAlign && { verticalAlign: fontAlign }), ...(has(PF.charWrap) && { eastAsianLineBreak: (wrap & 1) !== 0 }), ...(has(PF.wordWrap) && { wordWrap: (wrap & 2) !== 0 }),
       ...(has(PF.overflow) && { hangingPunctuation: (wrap & 4) !== 0 }), ...(direction !== undefined && { rtl: direction === 1 }),
-      ...(Object.keys(bullet).length > 0 && { bullet }),
+      ...(character !== undefined && character > 0 && { bullet: { text: String.fromCharCode(character) } }),
     },
   };
 }
 
-// A bullet's font, color and size count if a flag says so. If it says no, they are the text's; without the flag, they
-// are only what would count.
-function part<K extends 'font' | 'color' | 'size'>(name: K, on: boolean | undefined, value: Bullet[K], text: Bullet[K]): Bullet {
-  if (on === false) return { [name]: text };
-  return value === undefined ? {} : { [name]: value };
-}
-
+const OWN = [['font', PF.bulletHasFont], ['color', PF.bulletHasColor], ['size', PF.bulletHasSize]] as const;
 const bulletSize = (size: number): Bullet['size'] => (size < 0 ? { points: -size } : { relative: size / 100 });
 const lineSpacing = (value: number): LineSpacing => (value < 0 ? { exactly: points(-value) } : { multiple: value / 100 });
 const spacing = (value: number): Spacing => (value <= 0 ? points(-value) || 0 : { lines: value / 100 });
@@ -251,6 +253,9 @@ export function overLevel(under: TextLevel | undefined, over: TextLevel | undefi
   return { ...(Object.keys(paragraph).length > 0 && { paragraph }), ...(Object.keys(character).length > 0 && { character }) };
 }
 
-export const overPpt = (under: PptParagraph, over: PptParagraph): PptParagraph => ({ ...under, ...over, props: overParagraph(under.props, over.props) });
+export const overPpt = (under: PptParagraph, over: PptParagraph): PptParagraph => ({
+  ...under, ...over, ...(under.own && over.own && { own: { ...under.own, ...over.own } }), ...(under.look && over.look && { look: { ...under.look, ...over.look } }),
+  props: overParagraph(under.props, over.props),
+});
 export const overPptLevel = (under: PptLevel, over: PptLevel | undefined): PptLevel =>
   (over ? { paragraph: overPpt(under.paragraph, over.paragraph), character: overCharacter(under.character, over.character) } : under);

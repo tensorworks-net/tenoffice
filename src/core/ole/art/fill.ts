@@ -117,15 +117,16 @@ export function readImage(props: ArtProps, { pictures, scheme }: LookContext): I
 function readChanges(props: ArtProps, scheme: SchemeColor): ImageChange[] {
   const { pictureContrast = 1, pictureBrightness = 0, pictureTransparent, fPictureGray, fPictureBiLevel } = props;
   const changes: ImageChange[] = [];
+  // First, for it is a color of the picture as it is in the file
+  if (pictureTransparent !== undefined && pictureTransparent >>> 24 !== 255) {
+    const from = colorOf('pictureTransparent', props, scheme);
+    changes.push({ type: 'recolor', from, to: withOpacity(from, 0) });
+  }
   if (fPictureBiLevel) changes.push({ type: 'threshold', at: 0.5 });
   else if (fPictureGray) changes.push({ type: 'grayscale' });
   // The contrast is a factor: 1 as it is, 0 all gray, 32767 the most. The brightness goes from -0.5 to 0.5.
   const contrast = pictureContrast > 1 ? 1 - 1 / pictureContrast : pictureContrast - 1;
   if (contrast || pictureBrightness) changes.push({ type: 'luminance', brightness: round(Math.max(-1, Math.min(1, pictureBrightness * 2))), contrast: round(contrast) });
-  if (pictureTransparent !== undefined && pictureTransparent >>> 24 !== 255) {
-    const from = colorOf('pictureTransparent', props, scheme);
-    changes.push({ type: 'recolor', from, to: withOpacity(from, 0) });
-  }
   if (props.pictureRecolor !== undefined && props.pictureRecolor >>> 24 !== 255 && !fPictureBiLevel) {
     changes.push({ type: 'duotone', colors: [{ rgb: '000000' }, colorOf('pictureRecolor', props, scheme)] });
   }

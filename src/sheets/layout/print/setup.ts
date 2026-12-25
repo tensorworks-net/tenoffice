@@ -1,7 +1,7 @@
 // What a sheet's page setup comes to: the size of the paper, the room inside of the margins, what is printed, and which
 // rows and columns are repeated on every page.
 import { POINTS_PER_INCH } from '../../../core/units.ts';
-import type { CellRange } from '../../grid.ts';
+import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../../grid.ts';
 import type { PageSetup, Sheet, Workbook } from '../../model.ts';
 import { parseArea, rangeOf, sameName } from '../../refs.ts';
 
@@ -57,6 +57,16 @@ function areasOf(workbook: Workbook, sheet: Sheet, name: string) {
 const splitAreas = (formula: string): string[] => (formula.replace(/^\((.*)\)$/s, '$1').match(/(?:'(?:[^']|'')*'|[^',])+/g) ?? []).map((part) => part.trim());
 
 export const printAreas = (workbook: Workbook, sheet: Sheet): CellRange[] => areasOf(workbook, sheet, 'Print_Area').map(rangeOf);
+
+// Whole columns or rows, of which no more is printed than has something in it.
+export const isEndless = ({ bottom, right }: CellRange): boolean => bottom === MAX_ROWS - 1 || right === MAX_COLUMNS - 1;
+export function withEnd(area: CellRange, contents: CellRange | undefined): CellRange[] {
+  if (!isEndless(area)) return [area];
+  if (!contents || area.top > contents.bottom || area.left > contents.right) return [];
+  return [{
+    ...area, ...(area.bottom === MAX_ROWS - 1 && { bottom: contents.bottom }), ...(area.right === MAX_COLUMNS - 1 && { right: contents.right }),
+  }];
+}
 
 export function printTitles(workbook: Workbook, sheet: Sheet): Titles {
   const areas = areasOf(workbook, sheet, 'Print_Titles');

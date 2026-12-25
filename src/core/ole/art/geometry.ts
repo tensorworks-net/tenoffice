@@ -154,15 +154,16 @@ function readFormulas(array: ArtArray | undefined): OldFormula[] {
 
 const PLACES = ['topLeft', 'bottomRight', 'center'] as const;
 const place = (value: number): OldValue => PLACES[value] ?? (value >= 0x100 && value < 0x108 ? `#${value - 0x100}` : value < 0x83 ? `@${value - 3}` : 0);
-const POLAR = 0x08, PINNED = 0x20;
+const POLAR = 0x08, PINNED = 0x20, PINNED_RADIUS = 0x2000, FORMULA = 0x80; // the last for the first limit, then for the other three and the center
 
 function readHandles(array: ArtArray | undefined): OldHandle[] {
   if (!array || array.size !== 36) return [];
   const view = new DataView(array.data.buffer, array.data.byteOffset, array.data.length);
   return Array.from({ length: array.count }, (_, i) => {
-    const [flags, x, y, , , ...limits] = Array.from({ length: 9 }, (_, k) => view.getInt32(i * 36 + k * 4, true)) as [number, number, number, number, number, ...number[]];
-    const [left, right, top, bottom] = limits.map((value, k): OldValue => (flags & (0x80 << k) ? place(value) : value)) as [OldValue, OldValue, OldValue, OldValue];
-    return { x: place(x), y: place(y), ...(flags & PINNED && !(flags & POLAR) ? { xRange: [left, right] as const, yRange: [top, bottom] as const } : {}) };
+    const [flags, x, y, ...rest] = Array.from({ length: 9 }, (_, k) => view.getInt32(i * 36 + k * 4, true)) as [number, number, number, ...number[]];
+    const [left, right, top, bottom, centerX, centerY] = [...rest.slice(2), ...rest.slice(0, 2)].map((value, k): OldValue => (flags & (FORMULA << k) ? place(value) : value)) as [OldValue, OldValue, OldValue, OldValue, OldValue, OldValue];
+    if (flags & POLAR) return { x: place(x), y: place(y), center: [centerX, centerY] as const, ...(flags & PINNED_RADIUS && { xRange: [left, right] as const }) };
+    return { x: place(x), y: place(y), ...(flags & PINNED && { xRange: [left, right] as const, yRange: [top, bottom] as const }) };
   });
 }
 

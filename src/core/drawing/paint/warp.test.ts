@@ -40,7 +40,7 @@ test('text between two lines fills the form', () => {
 test('a bent text is seen through its own camera too', () => {
   const scene3d = '<a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="3600000" rev="0"/></a:camera></a:scene3d>';
   const turned = wordArt(['ab'], { warp: { preset: 'textPlain' }, scene3d }).flatMap((item) => (item.type === 'group' && item.transform ? [item.transform] : []));
-  expect(turned.map((matrix) => matrix.map((value) => Math.round(value * 10) / 10 + 0))).toEqual([[0.5, 0, 0, 1, 50, 0]]); // from 60 degrees aside
+  expect(turned.map((matrix) => matrix.map((value) => Math.round(value * 10) / 10 + 0))).toEqual([[0.5, 0, 0, 1, 50, 0], [1, 0, 0, 1, 0, 0]]); // from 60 degrees aside
 });
 
 test('of two lines with a form each, the shorter stays shorter', () => { // as PowerPoint draws "Happy Birthday" in tdf139618

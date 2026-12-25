@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { parseXml, serialize } from '../package/xml.ts';
-import { fromMathML, toMathML } from './mathml.ts';
+import { parseXml, serialize } from '../../package/xml.ts';
+import { fromMathML, toMathML } from './index.ts';
 
 const read = (body: string): string => serialize(fromMathML(parseXml(`<math xmlns="http://www.w3.org/1998/Math/MathML">${body}</math>`))).replace(/ xmlns:\w+="[^"]*"/g, '');
 const again = (body: string): string => {

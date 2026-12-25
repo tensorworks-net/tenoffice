@@ -122,7 +122,7 @@ export function writeLine(line: Line | undefined, out: Record<string, string | u
   if (shown) {
     out['svg:stroke-color'] = `#${output.rgb(shown).toLowerCase()}`;
     if (opacityOf(shown) < 1) out['svg:stroke-opacity'] = toPercent(opacityOf(shown));
-    const themed = writeComplexColor(shown, 'loext:stroke-complex-color');
+    const themed = writeComplexColor(shown, 'loext:stroke-complex-color', output.colors.map);
     if (themed) children.push(themed);
   }
   if (join) out['draw:stroke-linejoin'] = JOIN.write(join);

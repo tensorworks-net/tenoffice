@@ -18,6 +18,10 @@ describe('a block', () => {
     expect(tops(result)).toEqual([0, 20]);
     expect(result).toMatchObject({ height: 30, width: 15 });
   });
+  test('has the space before the first and after the last paragraph if that is asked for, in points or lines', () => {
+    const result = block([para('one', { before: { lines: 0.5 }, after: 4 }), para('two', { after: 6 })], { spaceAround: true });
+    expect([tops(result), result.height]).toEqual([[5, 19], 35]);
+  });
   test('space in lines is of the paragraph\'s own font',
     () => expect(tops(block([para('one', { after: { lines: 0.5 } }), para('two')]))).toEqual([0, 15]));
   test('aligns in the height', () => {

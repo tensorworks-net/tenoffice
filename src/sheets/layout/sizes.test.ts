@@ -26,9 +26,9 @@ test('rows are as high as Excel makes them for Calibri', () => {
   expect(heights).toEqual([12.75, 15, 15.75, 18.75, 21, 23.25, 26.25, 28.5, 31.5, 33.75, 36]);
 });
 
-test('on paper that column is 0.71 inches wide, as Excel says in its page layout view', () => {
+test('on paper a digit takes whole dots of a printer, and columns are wider in proportion', () => {
   const digit = digitOf(calibri, { family: 'Calibri', size: 11 });
-  expect((widthToPoints(9.140625, digit) / 72).toFixed(2)).toBe('0.71');
+  expect(widthToPoints(9.140625, digit)).toBeCloseTo((64 / 7) * 47 * (72 / 600));
   expect(pointsToWidth(widthToPoints(9.140625, digit), digit)).toBe(9.140625);
 });
 

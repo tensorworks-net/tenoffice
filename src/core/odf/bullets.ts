@@ -3,7 +3,7 @@ import type { Bullet, ParagraphProps } from '../text/properties.ts';
 import { child, elements, xml, type XmlElement } from '../package/xml.ts';
 import type { OdfTarget, OdfInput } from './context.ts';
 import { familyOf } from './character.ts';
-import { color, defined, integer, length, percent, toLength, toPercent } from './values.ts';
+import { color, defined, integer, length, percent, round, toLength, toPercent } from './values.ts';
 
 const NUMBERS: Readonly<Record<string, string>> = { '1': 'arabic', a: 'alphaLc', A: 'alphaUc', i: 'romanLc', I: 'romanUc' };
 const FRAMES: Readonly<Record<string, readonly [string, string]>> = { Plain: ['', ''], Period: ['', '.'], ParenR: ['', ')'], ParenBoth: ['(', ')'] };
@@ -49,16 +49,24 @@ export function readBullet(level: XmlElement | undefined, input: Pick<OdfInput, 
   return { bullet, space, width };
 }
 
-// A list style with these levels; those that have nothing are left out.
-export function writeBullets(levels: readonly (Bullet | undefined)[], target: OdfTarget): string {
-  return target.book.add('L', (name) => xml('text:list-style', { 'style:name': name }, levels.map((bullet, i) => bullet && writeBullet(bullet, i, target))));
+export interface LevelLook { readonly bullet: Bullet | undefined; readonly space: number; readonly width: number }
+
+// The room that a paragraph with a bullet has for it: how far that is from the edge, and the text's lines from there.
+export function roomOf({ indentStart = 0, indentFirst = 0 }: ParagraphProps = {}): { readonly space: number; readonly width: number } {
+  const width = Math.max(0, -indentFirst);
+  return { space: round(indentStart - width), width: round(width) };
 }
 
-function writeBullet(bullet: Bullet, level: number, { out }: OdfTarget): XmlElement {
+// A list style with these levels.
+export const writeBullets = (levels: readonly LevelLook[], target: OdfTarget): string => target.book.add('L', (name) => writeLevels(name, levels, target));
+export const writeLevels = (name: string | undefined, levels: readonly LevelLook[], target: OdfTarget): XmlElement =>
+  xml('text:list-style', { 'style:name': name }, levels.map((look, i) => writeBullet(look, i, target)));
+
+function writeBullet({ bullet = { type: 'none' }, space, width }: LevelLook, level: number, { out }: OdfTarget): XmlElement {
   const { size, font, color: tint } = bullet, common = { 'text:level': level + 1 };
-  const place = xml('style:list-level-properties', { 'text:space-before': '0pt', 'text:min-label-width': '0pt' });
+  const place = xml('style:list-level-properties', { 'text:space-before': toLength(space), 'text:min-label-width': toLength(width) });
   const look = xml('style:text-properties', {
-    'fo:font-family': font || undefined, 'fo:color': tint && tint !== 'text' && !('auto' in tint) ? `#${out.rgb(tint).toLowerCase()}` : undefined, 'style:use-window-font-color': tint === 'text' ? 'true' : undefined,
+    'fo:font-family': (font && out.font(font)) || undefined, 'fo:color': tint && tint !== 'text' && !('auto' in tint) ? `#${out.rgb(tint).toLowerCase()}` : undefined, 'style:use-window-font-color': tint === 'text' ? 'true' : undefined,
     'fo:font-size': size && ('relative' in size ? toPercent(size.relative) : toLength(size.points)),
   });
   const link = bullet.type === 'picture' ? out.media.link(bullet.picture) : undefined;

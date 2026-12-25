@@ -17,7 +17,7 @@ const LASTING = new Set(['bookmarkStart', 'controlStart']);
 // What has to be done to take out the text between two offsets. If something else is put there, `filled`, it needs a
 // paragraph to stand in. A field or comment around it goes too when nothing is left in it, unless it is `strict`.
 export function deletion(text: RichText, from: number, to: number, filled = false, strict = false): Splice[] {
-  to = Math.min(to, endOf(text));
+  to = Math.min(to, lastMark(text));
   if (to <= from) return [];
   const { kept, emptied } = halves(text, from, to, filled, strict);
   const starts = blockStarts(text), { index } = locate(text, from), first = text.blocks[index]!;
@@ -65,8 +65,8 @@ export function deletion(text: RichText, from: number, to: number, filled = fals
   return splices;
 }
 
-// The last mark of a text is not deleted.
-function endOf(text: RichText): number {
+// Where the last mark of a text is, which is not deleted.
+export function lastMark(text: RichText): number {
   const last = text.blocks.findLastIndex(isParagraph);
   return last < 0 ? Infinity : paragraphEnd(text, last);
 }

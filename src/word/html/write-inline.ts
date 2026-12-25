@@ -2,7 +2,7 @@
 // stand in one element together, the one that goes on for longest outside.
 import { html } from '../../core/html/write.ts';
 import { symbolText } from '../../core/fonts/symbols.ts';
-import { toMathML } from '../../core/math/mathml.ts';
+import { toMathML } from '../../core/math/mathml/index.ts';
 import { isElement, parseXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, Revision } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';

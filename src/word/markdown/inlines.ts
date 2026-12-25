@@ -72,7 +72,9 @@ class InlineParser {
     while (this.#at < text.length) {
       SPECIAL.lastIndex = this.#at;
       const next = SPECIAL.exec(text)?.index ?? text.length;
-      if (next > this.#at) this.#add(text.slice(this.#at, next));
+      let end = next;
+      if (text[next] === '\n') while (end > this.#at && text[end - 1] === ' ') end--;
+      if (end > this.#at) this.#add(text.slice(this.#at, end));
       this.#at = next;
       if (next < text.length && !this.#special(text[next]!)) { this.#add(text[next]!); this.#at++; }
     }
@@ -123,9 +125,7 @@ class InlineParser {
 
   // Two spaces before it make a line break of it.
   #lineEnd(): boolean {
-    const last = this.#parts.at(-1), spaces = last?.html === undefined && last ? /[ ]*$/.exec(last.text)![0].length : 0;
-    if (spaces) last!.text = last!.text.slice(0, -spaces);
-    if (spaces >= 2) this.#html('<br />\n', '\n');
+    if (this.#at >= 2 && this.#text.startsWith('  ', this.#at - 2)) this.#html('<br />\n', '\n');
     else this.#add('\n');
     this.#at++;
     this.#skipSpaces();

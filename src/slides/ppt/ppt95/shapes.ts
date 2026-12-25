@@ -96,7 +96,7 @@ const ROUND_RECT = -2, TYPES: Readonly<Record<number, number>> = { [-3]: 1, [ROU
 const ADJUSTABLE: ReadonlySet<number> = new Set([2, 5, 7, 8, 9, 10, 11]);
 
 const PLACES: Readonly<Record<number, number>> = {
-  1: MASTER.title, 2: MASTER.body, 3: MASTER.centeredTitle, 4: MASTER.subtitle, 5: MASTER.notes, 6: MASTER.date, 7: MASTER.slideNumber, 8: MASTER.footer, 9: MASTER.header, 10: MASTER.slideImage,
+  1: MASTER.title, 2: MASTER.body, 3: MASTER.centeredTitle, 4: MASTER.slideImage, 5: MASTER.notes, 6: MASTER.date, 7: MASTER.slideNumber, 8: MASTER.footer, 9: MASTER.header, 10: MASTER.subtitle,
   12: ON_SLIDE.title, 13: ON_SLIDE.body, 14: ON_SLIDE.notes, 15: ON_SLIDE.centeredTitle, 16: ON_SLIDE.subtitle, 19: ON_SLIDE.slideImage,
   20: ON_SLIDE.chart, 21: ON_SLIDE.table, 22: ON_SLIDE.object, 23: ON_SLIDE.clipArt, 24: ON_SLIDE.diagram, 25: ON_SLIDE.media,
 };

@@ -106,8 +106,10 @@ export function writeLists(numbers: Numbers, all: boolean): { readonly tables: s
 
 // The definition with the levels, for one that leaves them to a list style.
 function definedBy(document: WordDocument, id: string): string | undefined {
-  const { numberingStyle, levels } = document.listDefinitions[id] ?? {}, list = Object.keys(document.lists).find((key) => document.lists[key]!.definition === id);
-  if (numberingStyle === undefined || levels?.length || list === undefined) return undefined;
+  const { numberingStyle, levels } = document.listDefinitions[id] ?? {};
+  if (numberingStyle === undefined || levels?.length) return undefined;
+  const list = Object.keys(document.lists).find((key) => document.lists[key]!.definition === id);
+  if (list === undefined) return undefined;
   const found = definitionOf(document, list), other = found && Object.keys(document.listDefinitions).find((key) => document.listDefinitions[key] === found);
   return other === id ? undefined : other;
 }

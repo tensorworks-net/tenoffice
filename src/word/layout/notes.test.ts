@@ -120,3 +120,21 @@ test('and below endnotes', () => {
   expect(pagesOf(long)).toEqual(['10,100 turn over', expect.not.stringContaining('turn')]);
   expect(pagesOf('short')).toEqual([expect.not.stringContaining('turn')]);
 });
+
+test('when a note goes, those after it get other numbers, in tables too', () => {
+  const cell = { props: {}, content: { blocks: [withNote('cell', note('third'))] } };
+  const table = { type: 'table', block: true, columns: [60], props: { layout: 'fixed', cellMargins: { start: 0, end: 0 } }, rows: [{ props: {}, cells: [cell] }] };
+  const blocks = [withNote('a', note('first')), withNote('b', note('second')), table as unknown as Block, paragraph('')];
+  const layout = lay(wordDocument(blocks)), after = layout.update({ ...layout.document, body: { blocks: blocks.slice(1) } }).finish();
+  const texts = ({ pages: [page] }: typeof layout) => [...page!.bands[0]!.columns.flatMap((column) => linesOf(column)),
+    ...page!.notes.flatMap(({ content }) => linesOf(content))].map((line) => line.replace(/^\S+ ?/, ''));
+  expect(texts(layout)).toEqual(['a1', 'b2', 'cell3', '', '1 first', '2 second', '3 third']);
+  expect(texts(after)).toEqual(['b1', 'cell2', '', '1 second', '2 third']);
+});
+
+test('and it is gone from the notes at the end, also when those have a stretch of their own', () => {
+  const blocks = Array.from({ length: 102 }, (_, i) => withNote(`p${i}`, note(`n${i}`, 'endnote')));
+  const layout = lay(wordDocument(blocks), { pageless: { width: 100 } }), after = layout.update({ ...layout.document, body: { blocks: blocks.slice(1) } }).finish();
+  const first = ({ pages }: typeof layout) => pages.map(({ notes: [own] }) => (own ? linesOf(own.content)[0]!.replace(/^\S+ /, '') : ''));
+  expect([first(layout), first(after)].map((stretches) => stretches.slice(0, 2))).toEqual([['', 'i n0'], ['', 'i n1']]);
+});

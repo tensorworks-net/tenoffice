@@ -186,7 +186,7 @@ const NEWER: ReadonlySet<string> = new Set<keyof ArtProps>([
   'fillColorExt', 'fillColorExtMod', 'fillBackColorExt', 'fillBackColorExtMod', 'lineColorExt', 'lineColorExtMod', 'lineBackColorExt', 'lineBackColorExtMod',
   'shadowColorExt', 'shadowColorExtMod', 'shadowHighlightExt', 'shadowHighlightExtMod', 'shadowSoftness', 'metroBlob', 'tableProperties', 'tableRowProperties',
   'pctHoriz', 'pctVert', 'pctHorizPos', 'pctVertPos', 'sizerelh', 'sizerelv', 'posh', 'posrelh', 'posv', 'posrelv',
-  'fScriptAnchor', 'fReallyHidden', 'fAllowOverlap', 'fUserDrawn', 'fHorizRule', 'fNoshadeHR', 'fStandardHR', 'fIsBullet', 'fLayoutInCell',
+  'fScriptAnchor', 'fReallyHidden', 'fAllowOverlap', 'fUserDrawn', 'fHorizRule', 'fNoshadeHR', 'fStandardHR', 'fIsBullet', 'fLayoutInCell', 'fPseudoInline',
 ]);
 
 function writeTables(props: ArtProps): Uint8Array[] {

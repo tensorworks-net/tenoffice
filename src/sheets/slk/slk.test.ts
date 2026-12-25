@@ -31,6 +31,7 @@ test('what is written is read again', () => {
 
 test('a file without the ID of SYLK is read as text, as Excel does', () => {
   expect(readSlk('P;Pone\ttwo').sheets[0]!.grid.cell(0, 1)?.value).toBe('two');
+  expect([...readSlk('P;P 1\tb').sheets[0]!.grid.cells()].map(([, column, { value }]) => [column, value])).toEqual([[0, 'P;P 1'], [1, 'b']]); // only tabs divide
 });
 
 test('fonts, borders and the formats of columns come back', () => {

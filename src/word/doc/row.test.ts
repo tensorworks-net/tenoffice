@@ -39,3 +39,8 @@ it('leaves the shading of cells of which nothing is said to the style', () => {
   const { cells } = row(0x21, 0x76, 0, 3, 0x68, 1, 0x70, 0xd6, 30, ...grey, ...nothing, ...grey);
   expect(cells.map(({ shading }) => shading?.fill)).toEqual([{ rgb: 'F3F3F3' }, undefined, { rgb: 'F3F3F3' }]);
 });
+it('heeds the older modification for rows that may not break in older files only', () => {
+  const older = readPrls(Uint8Array.of(0x03, 0x34, 1));
+  expect([false, true].map((isBefore2002) => readRow(older, { ...CONTEXT, isBefore2002 }).row.cantSplit)).toEqual([undefined, true]);
+  expect(row(0x66, 0x34, 1).row.cantSplit).toBe(true);
+});

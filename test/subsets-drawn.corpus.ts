@@ -14,8 +14,8 @@ import { solid, type TextItem } from '../src/core/paint/scene.ts';
 import { index, root } from '../tools/lab-fonts.ts';
 
 const COUNT = 240, ACROSS = 20, SIZE = 24, READERS: Readonly<Record<string, (pdf: string, picture: string) => void>> = {
-  pdftoppm: (pdf, picture) => void execFileSync('pdftoppm', ['-r', '100', '-singlefile', pdf, picture.slice(0, -4)], { stdio: ['ignore', 'ignore', 'pipe'] }),
-  mutool: (pdf, picture) => void execFileSync('mutool', ['draw', '-q', '-r', '100', '-o', picture, pdf], { stdio: ['ignore', 'ignore', 'pipe'] }),
+  pdftoppm: (pdf, picture) => void execFileSync('pdftoppm', ['-r', '200', '-singlefile', pdf, picture.slice(0, -4)], { stdio: ['ignore', 'ignore', 'pipe'] }),
+  mutool: (pdf, picture) => void execFileSync('mutool', ['draw', '-q', '-r', '200', '-o', picture, pdf], { stdio: ['ignore', 'ignore', 'pipe'] }),
 };
 const [only = ''] = process.argv.slice(2), directory = join(homedir(), 'tenoffice/tmp/text/drawn');
 

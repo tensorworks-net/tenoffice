@@ -7,6 +7,7 @@ export interface ReadContext {
   readonly styles: readonly (string | undefined)[];  // ids by istd
   readonly lists: readonly (string | undefined)[];   // ids by ilfo, which counts from 1
   readonly isBefore2000?: boolean;                   // when all cells of a row had the margins that its place is reckoned with
+  readonly isBefore2002?: boolean;                   // when whether a row may break was said with another modification
   readonly warn: (message: string) => void;
 }
 

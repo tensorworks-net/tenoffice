@@ -2,9 +2,9 @@ import { expect, test } from 'vitest';
 import { transformPoint } from '../../core/paint/scene.ts';
 import type { CellAlign, CellFormat, CellValue, Workbook } from '../model.ts';
 import { paintCells } from './cells.ts';
-import { environment, leaves, round, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
+import { COLUMN, environment, leaves, round, type SheetInput, textsIn, wordsIn, workbookOf } from './testing.ts';
 
-const COLUMN = 50.29, LETTER = 5.5;
+const LETTER = 5.5;
 
 const paint = (value: CellValue, format: CellFormat, input: SheetInput = {}) =>
   paintCells(workbookOf({ ...input, cells: { ...input.cells, A1: { value, format } } }), 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false });

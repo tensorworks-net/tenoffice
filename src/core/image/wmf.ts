@@ -27,10 +27,11 @@ export function* wmfSteps(data: Uint8Array, fonts: Fonts, depth = 0): Steps<RawP
   const inner = embedded(data);
   if (inner) return yield* emfSteps(inner, fonts, depth);
 
-  // The device is the scene itself, and the picture is as large as it says.
+  // The device is the scene itself, and the picture is as large as it says. It has no pixels, so lines are as wide as they
+  // are; only those that would be too faint on a screen are not.
   const header = readWmfHeader(data), { width = 0, height = 0 } = header ?? {};
   const recorder = new Recorder(data.length);
-  const gdi = new Gdi({ recorder, fonts, device: [1, 0, 0, 1, 0, 0], perMillimeter: [72 / 25.4, 72 / 25.4], screen: [width, height], width, height, depth });
+  const gdi = new Gdi({ recorder, fonts, device: [1, 0, 0, 1, 0, 0], perMillimeter: [72 / 25.4, 72 / 25.4], screen: [width, height], width, height, depth, thinnest: PIXEL / 2 });
   stretch(gdi);
   if (header) {
     gdi.state.windowOrigin = header.origin;

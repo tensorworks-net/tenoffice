@@ -10,6 +10,7 @@ export interface Obstacle {
   readonly box: Rect;                      // with the margins kept free around it
   readonly wrap: 'square' | 'tight' | 'through' | 'topAndBottom';
   readonly side?: Anchor['wrapSide'];
+  readonly overEmpty?: boolean;            // paragraphs with nothing in them may be under it
   // instead of the box what is inside of this is kept free, or with 'tight' from its left to its right
   readonly outline?: readonly (readonly [x: number, y: number])[];
 }
@@ -77,7 +78,8 @@ export class Obstacles {
   reachBelow(y: number): boolean { return this.#inForce.some(({ box }) => bottomOf(box) > y + TOLERANCE); }
 
   free(x: number, width: number, top: number, height: number, empty = false): ReturnType<typeof freeSpans> {
-    return freeSpans(this.#inForce, x, width, top, height, empty ? NARROWEST_EMPTY : NARROWEST);
+    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height, NARROWEST_EMPTY)
+      : freeSpans(this.#inForce, x, width, top, height, NARROWEST);
   }
 
   // Where a line has to begin that is to have nothing beside it on one side or both.

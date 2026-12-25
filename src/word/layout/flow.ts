@@ -8,8 +8,8 @@ import type { Rect } from '../../core/paint/scene.ts';
 import { equal } from '../../core/equal.ts';
 import type { Line, ParagraphLayout } from '../../core/text/layout.ts';
 import type { FrameProps } from '../model.ts';
-import { anchoredSize, isDisplaced, needsLine, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
-import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, restIsEmpty, TOLERANCE } from './breaks.ts';
+import { anchoredSize, needsLine, pageAround, placeAnchored, type Positions, type Surroundings } from './anchors.ts';
+import { breakableAt, breaksBefore, breaksHere, firstLine, keepsWithNext, onlyMark, reachesUp, restIsEmpty, TOLERANCE } from './breaks.ts';
 import type { Context, Vertical } from './context.ts';
 import type { BlockFormat, PageFacts, ParagraphBorders, ParagraphFormat, Story, TableFormat } from './format.ts';
 import type { NoteArea, NoteReference } from './notes.ts';
@@ -164,7 +164,8 @@ class Flow {
 
   #isEnough(index: number): boolean {
     const { enough } = this.#room;
-    return enough !== undefined && this.#y >= (enough.known.has(index) ? enough.least : enough.height) && this.#nothingBelow(this.#y);
+    return enough !== undefined && this.#y >= (enough.known.has(index) ? enough.least : enough.height) && this.#nothingBelow(this.#y)
+      && !reachesUp(this.#story.format(index));
   }
   #nothingBelow(y: number): boolean {
     return !this.#room.obstacles.reachBelow(y) && this.#floats.every((float) => float.y + float.height <= y + TOLERANCE);
@@ -373,16 +374,17 @@ class Flow {
   // Finds places for the drawings anchored in a paragraph. True if its lines have to go around one.
   #floating(index: number, floats: ParagraphFormat['floats'], lines: Lines, paragraph: Rect, textTop: number): boolean | 'again' {
     const { context, facts, obstacles } = this.#room;
+    const sized = floats.map((float) => ({ ...float, own: context.drawingSize(float.drawing, facts, this.#room.width) }));
+    const page = pageAround(sized.map(({ drawing, own }) => ({ y: drawing.anchor!.y, height: own.height })), this.#surroundings(paragraph));
     let around = false;
-    for (const { offset: at, drawing } of floats) {
-      const anchor = drawing.anchor!, surroundings = this.#surroundings(paragraph, needsLine(anchor)
-        ? this.#lineAt(lines, at, textTop) : {});
-      const own = context.drawingSize(drawing, facts, this.#room.width), size = anchoredSize(anchor, own, surroundings);
+    for (const { offset: at, drawing, own } of sized) {
+      const anchor = drawing.anchor!, surroundings = needsLine(anchor) ? { ...page, ...this.#lineAt(lines, at, textTop) } : page;
+      const size = anchoredSize(anchor, own, surroundings);
       let box = placeAnchored(anchor, size, surroundings);
-      // What is not where it was meant to be would cover text it was not meant to cover. Text goes around it then.
-      const wrap = anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing) && isDisplaced(anchor, box, surroundings)
-        ? 'square' : anchor.wrap;
-      if (wrap !== anchor.wrap) box = this.#clearOfLine(box, lines, at, textTop);
+      // Without pages there is other text beside it than its document was made for, which it would cover.
+      const covers = facts.endless === true && anchor.wrap === 'none' && !anchor.behind && !isHollow(drawing.drawing),
+        wrap = covers ? 'square' : anchor.wrap;
+      if (covers) box = this.#clearOfLine(box, lines, at, textTop);
       if (anchor.overlap === false) box = obstacles.clearOf(box, drawing);
       this.#float({ ...box, block: index - this.#from.block, offset: at, z: anchor.z ?? 0, drawing,
         ...(anchor.behind && { behind: true }) });
@@ -390,7 +392,7 @@ class Flow {
       const margin = drawing.margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
       const outline = wrap === 'square' || wrap === 'topAndBottom' ? undefined : anchor.wrapPolygon;
       const added = this.#avoid({
-        owner: drawing, wrap,
+        owner: drawing, wrap, ...(covers && { overEmpty: true }),
         box: grown(turnedBox(box, drawing.drawing.frame?.rotation ?? 0), margin),
         ...(anchor.wrapSide && { side: anchor.wrapSide }),
         ...(outline && { outline: outline.map(([x, y]) => [box.x + x * box.width, box.y + y * box.height] as const) }),
@@ -404,7 +406,8 @@ class Flow {
   // Below the line it is anchored in, if it would be over its text.
   #clearOfLine(box: Rect, { layout, origin }: Lines, offset: number, textTop: number): Rect {
     const line = lineOf(layout, offset), top = this.#room.y + textTop + line.top - origin;
-    return overlaps(box, { x: this.#room.x + line.x, y: top, width: line.width, height: line.height }) ? { ...box, y: top + line.height } : box;
+    const text = { x: this.#room.x + line.x, y: top, width: line.width, height: line.height };
+    return overlaps(box, text) ? { ...box, y: top + line.height } : box;
   }
 
   // Keeps text away from something. The text above it on the page may have to move too: then all begins again, with
@@ -425,10 +428,10 @@ class Flow {
     this.#room.obstacles.back(mark.obstacles);
   }
 
-  #surroundings(paragraph: Rect, line: Pick<Surroundings, 'line' | 'character'> = {}): Surroundings {
-    const { x, y, width, height, surroundings } = this.#room;
+  #surroundings(paragraph: Rect): Surroundings {
+    const { x, y, width, height, surroundings, facts } = this.#room;
     const own = { x, y, width, height: Number.isFinite(height) ? height : 0 };
-    return { page: own, margin: own, column: own, ...surroundings, ...line, paragraph };
+    return { page: own, margin: own, column: own, ...surroundings, paragraph, ...(facts.endless && { endless: true }) };
   }
 
   #lineAt({ layout, origin }: Lines, offset: number, textTop: number): Pick<Surroundings, 'line' | 'character'> {

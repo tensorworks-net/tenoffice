@@ -30,10 +30,10 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
-- [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless its language is not one of East Asia. No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
+- [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless the document's own East Asian language is not one (seen in one file). No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
 - [x] Heights of plain lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
-- [~] Heights of lines with a multiple (1.08, 1.15) are not rounded either, though Word seems to do something there. Five ways of rounding to twips were tried on 322 files: the three best put two or three files right and one wrong, and changed nothing in 25 others that Word 365 wrote. What Word does is not known; it is less than 0.05 points a line
+- [~] Heights of lines with a multiple (1.08, 1.15) are not rounded either, though Word seems to do something there. Five ways of rounding to twips were tried on 322 files: the three best put two or three files right and one wrong, and changed nothing in 25 others that Word 365 wrote. On the pages that say something about it Word's lines are at most 0.05 points higher than ours and at most 0.07 lower
 - [x] Borders and shading, joined for equal neighbors, with a line between, the bar
 - [x] Frames and drop caps, in the text and in the margin, with text around them
 - [x] Hidden text and hidden paragraph marks
@@ -66,7 +66,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Horizontal rules (`o:hr`): width in percent of the column, alignment
 - [x] Something found late moves text above it on the page; an anchor that is pushed to the next page takes its object along
 - [x] `through`: text goes into the holes of the polygon too
-- [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md
+- [x] Shapes, groups, charts, pictures and text effects are drawn by `core/drawing/paint`: see drawing.md. After an edit they are the same items of the scene, also further down the page, as long as they, their size and the text in them are the same
 - [x] Text in shapes, turned, aligned, growing the shape; linked text boxes. The margins are measured from the inside of the outline, also of one that is invisible but has a width: seen in the heights of about 30 boxes, and taken to be the same at the sides
 
 ## Notes (§17.11)
@@ -94,12 +94,14 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Equations, set by `core/math` (`math.md`): in lines, displayed, broken over lines and pages, with their tracked changes. Without it, their letters
 - [x] Ruby
 
-- [x] Without pages, as Word's web layout (`pageless`): one column as wide as the window, no headers; notes, footnotes first, at the end. Pictures, shapes, frames and tables are no wider than the room, indents take a third of it at most, and exact row heights are only the least. It comes in stretches of about 1000 points that end between blocks or rows, to be put below each other; carets, selections and hits are the same functions
-- [~] In it a word or an equation that is wider than a cell can be still reaches over it, and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
+- [x] Without pages, as Word's web layout (`pageless`): one column as wide as the window, no headers; notes, footnotes first, at the end. Pictures, shapes, frames and tables are no wider than the room, indents take a third of it at most, and exact row heights are only the least. It comes in stretches of about 1000 points, to be put below each other, that end between blocks or rows, and where a page would begin: what floats at the foot of a page stays above the text of the next. Carets, selections and hits are the same functions
+- [x] In it text goes around what floats before it, too, for the text there is another than on the page; one that would cover the line it is anchored in goes below that. Not so what is behind the text, an outline without filling, and paragraphs with nothing in them
+- [~] In it a word or an equation that is wider than a cell can be still reaches over it (6 of 1188 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
 
 ## For the editor
 
 - [x] Pages one at a time; the first is there without the others. The rest in pieces while the application does other things (`advance`): large tables are measured row by row, before the page they are on
+- [~] What a table looks like is worked out for all its rows at once, at first and after every key in it: 60 ms for 1000 rows of four cells, measured on a busy server where a key in ordinary text takes 2 to 6
 - [x] After an edit only the pages it changes are laid out: about 2 ms a keystroke in 400 pages, without what measuring fonts takes (`test/word-layout.speed.ts`)
 - [x] Points to positions and back in the body, cells, headers, notes, frames and shapes, also where text is turned
 - [x] Selection rectangles, up and down by lines and pages, start and end of a line

@@ -1,7 +1,7 @@
 // What the commands on drawings and on text have to be told about slides: where placeholders are and what they look like,
 // which the layout and the master say.
 import { blockOf, cellPath, drawingAt, type CellSelection, type LookOptions, type Place } from '../../core/drawing/edit/index.ts';
-import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
+import type { DiagramFrame, Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
 import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import { cellText } from '../../core/drawing/paint/table.ts';
@@ -45,15 +45,16 @@ export const onSlides = (presentation: Presentation, presets?: Presets): LookOpt
 // The drawing whose text is at a path, and in which cell of it.
 export function ownerOf(document: unknown, path: Path): { readonly drawing: Drawing; readonly path: Path; readonly cell?: { readonly row: number; readonly column: number } } | undefined {
   if (path.at(-1) !== 'text') return undefined;
-  const cell = path.at(-3) === 'cells' ? { row: path.at(-4) as number, column: path.at(-2) as number } : undefined;
-  const at = path.slice(0, cell ? -6 : -1), drawing = drawingAt(document, at);
+  const cell = path.at(-3) === 'cells' ? { row: path.at(-4) as number, column: path.at(-2) as number } : undefined, isPoint = path.at(-3) === 'points' && path.at(-4) === 'content';
+  const at = path.slice(0, cell ? -6 : isPoint ? -4 : -1), drawing = drawingAt(document, at);
   return drawing && { drawing, path: at, ...(cell && { cell }) };
 }
 
 // The formatting of a level in a text, before what its paragraphs and characters say themselves.
 function levelAt(presentation: Presentation, path: Path, props: ParagraphProps): { readonly paragraph: ParagraphProps; readonly character: CharacterProps } {
   const owner = ownerOf(presentation, path), sheet = owner && sheetAt(presentation, path);
-  if (!sheet) return { paragraph: props, character: {} };
+  // How a diagram shows its texts, the layout finds out: see `inDiagrams` of slides/layout/diagram-text.ts.
+  if (!sheet || owner.drawing.type === 'diagram') return { paragraph: props, character: {} };
   if (owner.drawing.type === 'shape') {
     const { paragraph = props, character = {} } = paragraphOf(owner.drawing, props, sheet);
     return { paragraph, character };
@@ -106,13 +107,14 @@ export const textsOfDrawings = (document: unknown, { drawings }: { readonly draw
 export interface SlideText {
   readonly path: Path;
   readonly text: RichText;
-  readonly drawing: Shape | TableFrame;
+  readonly drawing: Shape | TableFrame | DiagramFrame;
 }
 
 // Every text of a drawing, in reading order.
 export function* textsOf(drawing: Drawing, path: Path): Generator<SlideText> {
   if (drawing.type === 'shape' && drawing.text) yield { path: [...path, 'text'], text: drawing.text, drawing };
   if (drawing.type === 'group') for (const [i, child] of drawing.children.entries()) yield* textsOf(child, [...path, 'children', i]);
+  if (drawing.type === 'diagram') for (const [i, { text }] of (drawing.content?.points ?? []).entries()) yield { path: [...path, 'content', 'points', i, 'text'], text, drawing };
   if (drawing.type !== 'table') return;
   for (const [row, { cells }] of drawing.table.rows.entries()) {
     for (const [column, { text, merged }] of cells.entries()) if (!merged) yield { path: [...cellPath(path, row, column), 'text'], text, drawing };

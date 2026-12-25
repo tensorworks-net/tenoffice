@@ -4,6 +4,7 @@ import { frameOf } from '../model.ts';
 import type { FieldStart, InlineDrawing, MathEmbed, Note, Ruby, SectionProps, Table, WordDocument } from '../model.ts';
 import { labelsOf, resolveParagraph, resolveRun } from '../resolve/index.ts';
 import { read as readFile, readFragment } from './read.ts';
+import { write } from './write.ts';
 
 const FONTS = '{\\fonttbl{\\f0\\fswiss Arial;}{\\f1\\froman\\fcharset204 Times{\\*\\falt Tinos};}{\\f2\\fnil\\fcharset128 MS Mincho;}{\\f3\\ftech\\fcharset2 Symbol;}{\\f4\\fcharset177 David;}}';
 const bytes = (source: string): Uint8Array => Uint8Array.from(source, (letter) => letter.charCodeAt(0));
@@ -254,9 +255,21 @@ test('a list outside of the table of lists is one, and no text', () => {
   expect(labels(document)).toEqual(['1.']);
 });
 
+test('the black behind the numbers of Word 2000 is not there', () => {
+  const level = (fill: string): unknown => read('a', `{\\*\\listtable{\\list{\\listlevel\\levelnfc0{\\leveltext\\'02\\'00.;}{\\levelnumbers\\'01;}\\chbrdr\\brdrnone\\chshdng0${fill}}\\listid7}}`).listDefinitions['0']!.levels[0]!.character?.shading;
+  expect([level('\\chcfpat1\\chcbpat1'), level('\\chcbpat1')]).toMatchObject([undefined, { fill: { rgb: 'FF0000' } }]);
+});
+
 test('a bullet has no number, though its text has a place for one', () => {
   const lists = "{\\*\\listtable{\\list{\\listlevel\\levelnfc23{\\leveltext\\'02\\'00-;}{\\levelnumbers\\'01;}}\\listid7}}{\\*\\listoverridetable{\\listoverride\\listid7\\listoverridecount0\\ls1}}";
   expect(labels(read('\\pard\\ls1 a', lists))).toEqual(['-']);
+});
+
+test('what is within itself thousands of times is not followed all the way', () => {
+  const deep = (begin: string, end = '}', count = 5000): string => begin.repeat(count) + end.repeat(count);
+  for (const body of [deep('{\\*\\moMath{\\mr a}'), deep('{\\*\\moMath{\\md{\\me', '}}}'), deep('{\\shpgrp{\\*\\shpinst', '}}'), `{\\*\\do${deep('\\dpgroup', '\\dpendgroup')}}`, deep('{\\footnote a')]) {
+    expect(write(read(`before${body} after`)).length).toBeGreaterThan(0);
+  }
 });
 
 test('groups that are not known are passed over, if they say so', () => {

@@ -5,7 +5,7 @@ import { ShapeIds } from '../../core/drawing/ooxml/ids.ts';
 import type { Hyperlink } from '../../core/text/properties.ts';
 import { attribute, child, decodeXml, elements, type XmlElement } from '../../core/package/xml.ts';
 import { EMPTY_GRID, GridBuilder } from '../grid.ts';
-import type { CellComment, CellFormat, PivotTable, Sheet, SheetTable } from '../model.ts';
+import type { CellComment, CellFormat, PivotTable, Sheet, SheetTable, SlicerItems } from '../model.ts';
 import type { CellSink } from './cells.ts';
 import { parseVml, readBoxes, readNotes, readThreads, withoutNotes, writeVml } from './comments.ts';
 import { CONDITIONS, readConditions } from './conditions.ts';
@@ -20,6 +20,7 @@ import { knownOfPage, readPage } from './page.ts';
 import { withOldControls } from './old-controls.ts';
 import { readPivotTable } from './pivots.ts';
 import type { PartSource } from './read.ts';
+import { readSlicers, withSlicers } from './slicers.ts';
 import { readSparklines, SPARKLINES } from './sparklines.ts';
 import { readTable } from './tables.ts';
 import { readValidations, VALIDATIONS } from './validations.ts';
@@ -35,6 +36,7 @@ export interface SheetContext {
   readonly code: (id: number) => string | undefined;           // of a number format
   readonly cacheOf: (part: string) => string | undefined;      // the pivot cache that is in a part
   readonly tableId: (wanted: string | undefined) => string;    // gives each table a number of its own
+  readonly slicerCaches: ReadonlyMap<string, SlicerItems>;
   // Reads something that may be damaged, which is then told and left out.
   readonly attempt: <T>(what: string, part: string, read: () => T) => T | undefined;
   readonly load: (what: string, part: string | undefined) => XmlElement | undefined;
@@ -95,7 +97,8 @@ export function readSheet(basics: Basics, part: string, context: SheetContext): 
     const name = ofReference(entry), list = load('drawings', name);
     return !name || !list ? [] : attempt('drawings', name, () => readSheetDrawings(list, { ...forPart(drawing, name), ids: new ShapeIds(list) }, controls)) ?? [];
   });
-  const drawings = (vmlPart !== undefined && attempt('controls', vmlPart, () => withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) || listed;
+  const withControls = (vmlPart !== undefined && attempt('controls', vmlPart, () => withOldControls(listed, vml, controls, forPart(drawing, vmlPart)))) || listed;
+  const drawings = context.slicerCaches.size ? attempt('slicers', part, () => withSlicers(withControls, readSlicers(file, part, load, context.slicerCaches))) ?? withControls : withControls;
   const background = readTarget(attribute(child(root, 'x:picture'), 'r:id'), drawing).media;
 
   const picturesPart = ofReference(child(root, 'x:legacyDrawingHF')), picturesVml = picturesPart === undefined ? undefined : attempt('pictures of headers', picturesPart, () => { const data = file.data(picturesPart); return data && parseVml(decodeXml(data)); });

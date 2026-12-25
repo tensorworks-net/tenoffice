@@ -1,6 +1,6 @@
 // What the readers and writers of drawings, tables and charts need of the document around them.
 import type { ShapeText } from '../drawing/ooxml/text.ts';
-import type { Drawing, DrawingTableStyle, Shape, TableFrame } from '../drawing/model.ts';
+import type { DiagramFrame, Drawing, DrawingTableStyle, Shape, TableFrame, TextLevel } from '../drawing/model.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { DataValue } from '../chart/model.ts';
 import type { ReadOptions } from '../document/document.ts';
@@ -25,7 +25,6 @@ export interface OdfInput {
   readonly usualStyle?: OdfStyle | undefined; // of drawings that name none
   readonly repeatsRoom?: boolean;            // paragraphs may say again the room that their list has for bullets
   readonly anchor?: (name: string) => string; // what a link to a name in the document leads to
-  readonly embedded?: (object: XmlElement, input: OdfInput) => Drawing | undefined; // a <draw:object> in a frame that the application has a place for
 }
 
 // Whose text it is, and what it takes from the style of the shape: its font and color.
@@ -42,9 +41,11 @@ export interface OdfTarget {
   readonly text: (text: RichText, target: OdfTarget, owner: TextOwner) => readonly XmlElement[]; // the paragraphs of a shape or cell
   readonly theme?: Theme;                  // for looks that styles of shapes take from it; the colors are in `out`
   readonly tableStyle?: (id: string) => DrawingTableStyle | undefined;
-  readonly formula?: (omml: string) => XmlElement | undefined; // a formula as an object, where text may have them
   readonly idOf: (id: string) => string | undefined; // the xml:id by which other elements refer to a drawing, if any do
   readonly drawing?: (id: string) => Drawing | undefined; // one that a connector is joined to
+  readonly diagram?: ((diagram: DiagramFrame) => { readonly shapes: readonly Drawing[] } | undefined) | undefined; // one that was edited, as it is now
+  readonly anchorOf?: (anchor: string) => string; // what a link to a place in the document says: slides go by their names
+  readonly textStyle?: (shape: Shape) => TextLevel | undefined; // what the style of a shape says of its text; else the base of its list style
   readonly inSheets?: boolean;             // charts find their data in the cells of the workbook
   readonly inText?: boolean;               // shapes stand in a text document
 }

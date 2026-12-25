@@ -55,13 +55,14 @@ export interface WriteOptions {
   readonly type: string;                   // the content type of the workbook: a template's, one with macros
   readonly macros: boolean;                // may hold them; without, they are left out
   readonly onWarning?: ((warning: Warning) => void) | undefined;
+  readonly diagram?: WriteContext['diagram'] | undefined; // see `findDiagrams`
 }
 
 export const write = (workbook: Workbook, options: WriteOptions): Uint8Array<ArrayBuffer> => writePackage(workbook, options).write();
 
 const MACROS = /^application\/vnd\.ms-(?:office\.vbaProject|office\.vbaProjectSignature|word\.vbaData|excel\.attachedToolbars)/;
 
-export function writePackage(workbook: Workbook, { type, macros, onWarning }: WriteOptions, target: PartTarget = XML_TARGET): Package {
+export function writePackage(workbook: Workbook, { type, macros, onWarning, diagram }: WriteOptions, target: PartTarget = XML_TARGET): Package {
   const file = new Package(), { extension } = target, workbookPart = WORKBOOK.replace(/xml$/, extension), { sheets } = workbook;
   file.set(workbookPart, type, '');
 
@@ -74,7 +75,7 @@ export function writePackage(workbook: Workbook, { type, macros, onWarning }: Wr
 
   const kept = keptParts(workbook, extension, macros, onWarning), media = new MediaWriter(file, workbook.media, '/xl');
   const place = (part: string): string | undefined => names.get(part) ?? (Object.hasOwn(kept, part) ? part : media.place(part));
-  const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }) };
+  const drawing: WriteContext = { package: file, source: workbookPart, media, place, ...(workbook.fonts && { fonts: workbook.fonts }), ...(diagram && { diagram }) };
   writeKeptParts(kept, file, place); // first, so that their relationships keep their ids
 
   // Kept XML without what leads to parts that are gone, or that the file never had: Office repairs a file that refers to nothing

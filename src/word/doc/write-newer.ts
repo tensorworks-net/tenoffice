@@ -7,24 +7,25 @@ import { diagramShapes } from '../../core/drawing/diagram/index.ts';
 import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { writeGraphic } from '../../core/drawing/ooxml/drawing.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
-import { sceneShapes, writePart } from '../../core/ole/art/index.ts';
+import { fillGroup, sceneShapes, writePart } from '../../core/ole/art/index.ts';
 import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { isParagraph, type RichText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun } from '../resolve/index.ts';
 
-// The same drawing if there is nothing newer in it, or a picture of what is.
+// The same drawing if there is nothing newer in it, or a picture of what is. The children of an old group fill it, so one with
+// room around them gets a shape that nobody sees.
 export function asOlder(drawing: Drawing, environment: DrawingEnvironment, media: WordDocument['media'], lost: (what: string) => void): Drawing {
   if (drawing.type === 'group') {
     const children = drawing.children.map((child) => asOlder(child, environment, media, lost));
-    return children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing;
+    return fillGroup(children.some((child, i) => child !== drawing.children[i]) ? { ...drawing, children } : drawing);
   }
   if (drawing.type === 'picture' || drawing.type === 'shape' || drawing.type === 'object' || ('image' in drawing && drawing.image)) return drawing;
   const { id, name, title, description, hidden, frame = NOWHERE } = drawing, { width, height } = frame;
   const children = drawing.type === 'diagram' ? drawnShapes(drawing) ?? diagramShapes(drawing, media, environment)
     : drawing.type === 'chart' ? sceneShapes(environment.chart?.(drawing.chart, width, height, environment) ?? [], id, environment.fonts) : [];
   const common = { id, ...(name && { name }), ...(title && { title }), ...(description && { description }), ...(hidden && { hidden }), frame };
-  if (children.length) return { type: 'group', ...common, inner: { x: 0, y: 0, width, height }, children };
+  if (children.length) return fillGroup({ type: 'group', ...common, inner: { x: 0, y: 0, width, height }, children });
   lost('What newer drawings look like, where there is no picture of it,');
   return { type: 'shape', ...common, fill: { type: 'none' }, line: { fill: { type: 'none' } } };
 }

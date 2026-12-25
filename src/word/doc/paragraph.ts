@@ -42,10 +42,11 @@ export interface RawParagraph extends ParagraphProps {
 
 // ---- tabs ----
 
-const TAB_ALIGNMENTS = choice<NonNullable<TabStop['align']>>({ 0: 'start', 1: 'center', 2: 'end', 3: 'decimal', 4: 'bar', 6: 'start' }), LIST_TAB = 6;
+const TAB_ALIGNMENTS = choice<NonNullable<TabStop['align']>>({ 0: 'start', 1: 'center', 2: 'end', 3: 'decimal', 4: 'bar', 6: 'start' }), LIST_TAB = 6, CLOSE = 25;
 const TAB_LEADERS = choice<NonNullable<TabStop['leader']>>({ 0: 'none', 1: 'dot', 2: 'hyphen', 3: 'underscore', 4: 'heavy', 5: 'middleDot', 7: 'none' });
 
-// Stops taken away, then stops added. `close`: how near to a stop one has to be to be taken away with it.
+// Stops taken away, then stops added. `close`: also how near to a stop one has to be to be taken away with it. So it is in
+// the levels of lists, and nowhere else.
 const tabs = (close: boolean): Codec<RawParagraph> => ({
   read(value, props) {
     const cleared = value.list(value.u8(), 2, (reader) => reader.i16());
@@ -59,16 +60,14 @@ const tabs = (close: boolean): Codec<RawParagraph> => ({
     }
     props.tabs = [...stops.values()].sort((a, b) => a.at - b.at);
   },
-  ...(!close && {
-    write({ tabs: stops, isOfLevel }: RawParagraph) {
-      if (!stops?.length) return undefined;
-      const cleared = stops.filter(({ align }) => align === 'clear').slice(0, 64), added = stops.filter(({ align }) => align !== 'clear').slice(0, 64);
-      return [
-        cleared.length, ...cleared.flatMap(({ at }) => i16(at * 20)), added.length, ...added.flatMap(({ at }) => i16(at * 20)),
-        ...added.map(({ align = 'start', leader }) => (align === 'start' && isOfLevel ? LIST_TAB : TAB_ALIGNMENTS.write(align) ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
-      ];
-    },
-  }),
+  write({ tabs: stops, isOfLevel = false }) {
+    if (!stops?.length || isOfLevel !== close) return undefined;
+    const cleared = stops.filter(({ align }) => align === 'clear').slice(0, 64), added = stops.filter(({ align }) => align !== 'clear').slice(0, 64);
+    return [
+      cleared.length, ...cleared.flatMap(({ at }) => i16(at * 20)), ...(close ? cleared.flatMap(() => i16(CLOSE)) : []), added.length, ...added.flatMap(({ at }) => i16(at * 20)),
+      ...added.map(({ align = 'start', leader }) => (align === 'start' && isOfLevel ? LIST_TAB : TAB_ALIGNMENTS.write(align) ?? 0) | ((TAB_LEADERS.write(leader ?? 'none') ?? 0) << 3)),
+    ];
+  },
 });
 
 // ---- the values of some ----

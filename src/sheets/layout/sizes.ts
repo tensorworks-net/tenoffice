@@ -2,8 +2,10 @@
 // rules here explain the widths and automatic heights in thousands of files that Excel wrote.
 //
 // On the screen Excel draws letters fitted to pixels: a digit of Calibri 11 takes 7 of them instead of 7.4. On paper it
-// has its true width, and columns are wider in proportion, so that what fits on one fits on the other. We draw letters
-// as they are everywhere, and so columns are always as wide as on paper.
+// takes 47 dots of a printer with 600 to the inch, and columns are wider in proportion, so that what fits on one fits on
+// the other. The scales that Excel has saved for sheets fitted to a page's width say so: they hold for columns of this
+// width in every other file, and hardly ever for those of the screen. We draw letters as they are everywhere, and so
+// columns are always as wide as on paper.
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import type { Font } from '../../core/paint/scene.ts';
 import { pixels, fromPixels } from '../../core/units.ts';
@@ -36,10 +38,12 @@ export interface Digit {
   readonly exact?: boolean;                // widths are lengths, and not whole pixels
 }
 
+const DOT = 72 / 600;
+
 export function digitOf(fonts: Fonts, font: Font): Digit {
-  const width = Math.max(...Array.from('0123456789', (digit) => fonts.width(digit, font)));
+  const width = Math.max(...Array.from('0123456789', (digit) => fonts.width(digit, font))), height = Math.round(font.size / DOT);
   const whole = DIGITS[`${font.family} ${font.size}`] ?? Math.max(1, Math.round(fromPixels(width)));
-  return { pixels: whole, points: width / whole || PIXEL };
+  return { pixels: whole, points: (Math.round((width / font.size) * height) * DOT) / whole || PIXEL };
 }
 
 // ECMA-376 part 1, 18.3.1.13: from what files say to pixels and back.

@@ -93,6 +93,15 @@ test('a number that changes far below an edit is seen', () => {
   expect(labels(lay(after)).length).toBe(3);
 });
 
+test('typing in a list item that nobody saw gives those after it other numbers', () => {
+  const lists = { listDefinitions: { d: { type: 'single', levels: { 0: { format: 'decimal', text: '%1.' } } } }, lists: { l: { definition: 'd' } } } as unknown as Parts;
+  const list = { list: { id: 'l', level: 0 } }, unseen = { ...paragraph('', list), mark: { hidden: true } }, blocks = [unseen, paragraph('', list), paragraph('b', list)];
+  const layout = lay(wordDocument(blocks, lists)), typed = { ...unseen, content: [run('a')] };
+  const after = layout.update({ ...layout.document, body: { blocks: [typed, ...blocks.slice(1)] } }).finish(), anew = lay(after.document);
+  expect(bodiesOf(after)).toEqual(bodiesOf(anew));
+  expect(after.context.source.labelOf(2)).not.toBe(layout.context.source.labelOf(2));
+});
+
 test('page numbers, and how many pages there are', () => {
   const headers = { h: richText([paragraph([...field(' PAGE ', '9'), run(' of '), ...field(' NUMPAGES ', '9')])]) };
   const layout = lay(book(30, { headers, section: { headers: { default: 'h' } } }));

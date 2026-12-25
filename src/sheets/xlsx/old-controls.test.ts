@@ -69,6 +69,33 @@ describe('controls in VML', () => {
     expect([written, drawn, gone.size]).toEqual([vml, [group], 0]);
   });
 
+  test('that are only in a group in the VML are a group, which goes back there', () => {
+    const inside = CHECK.replace(/<x:Anchor>.*<\/x:Anchor>/, '').replace('width:75pt;height:15pt', 'left:12;top:20;width:50;height:20');
+    const vml = vmlOf(`<v:group id="_x0000_s1030" style="position:absolute;margin-left:10pt;margin-top:30pt;width:200pt;height:40pt"
+      coordorigin="2,20" coordsize="100,20">${inside}</v:group>`);
+    const [group, ...others] = read(vml);
+    expect(others).toEqual([]);
+    expect(group).toMatchObject({
+      anchor: { x: 10, y: 30, width: 200, height: 40 }, drawing: { type: 'group', id: '_x0000_s1030', children: [{ type: 'shape' }] },
+    });
+    expect(group!.drawing.type === 'group' && group!.drawing.children[0]!.frame).toMatchObject({ x: 20, y: 0, width: 100, height: 40 });
+    expect(split([group!], vml)).toMatchObject({ vml, drawn: [] });
+    expect([...split([], vml).gone]).toEqual(['1030', '1025']);
+
+    const moved = { ...group!, anchor: { x: 1, y: 2, width: 300, height: 40 } }, { vml: written, drawn } = split([moved], vml);
+    expect(drawn).toEqual([]);
+    expect(read(written!)[0]!.anchor).toEqual(moved.anchor);
+
+    const known: SheetDrawing = {
+      anchor: { x: 0, y: 0, width: 1, height: 1 }, drawing: {
+        type: 'group', id: '2', inner: { x: 0, y: 0, width: 1, height: 1 },
+        children: [{ type: 'shape', id: '1025', extra: '<a14:compatExt spid="_x0000_s1025"/>' }],
+      },
+    };
+    expect(read(vml, [known])).toEqual([known]);
+    expect(split([known], vml)).toMatchObject({ vml, drawn: [known] });
+  });
+
   test('stay as they are when nothing changes', () => {
     const vml = vmlOf(CHECK), { vml: written, drawn, gone } = split(read(vml), vml);
     expect(written).toBe(vml);

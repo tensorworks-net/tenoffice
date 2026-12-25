@@ -10,8 +10,9 @@ import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
 import { frameMatrix, isSideways } from '../geometry/transform.ts';
 import { isSolid } from './depth/scene.ts';
-import { inSpace, litFace, outlinesOf, spaceOf } from './depth/space.ts';
+import { inSpace, litFace, spaceOf } from './depth/space.ts';
 import type { DrawingEnvironment, TextOwner } from './environment.ts';
+import { filledOutlines } from './glyphs.ts';
 import { resolveLook } from './look.ts';
 
 export interface TextLayout {
@@ -128,7 +129,7 @@ export function standing(written: GroupItem, text: Rect, { scene3d }: TextBody, 
   const { transform: matrix = IDENTITY } = written, [x, y] = transformPoint(matrix, text.x + text.width / 2, text.y + text.height / 2), { width, height } = text;
   const space = spaceOf(scene3d, { x: x - width / 2, y: y - height / 2, width, height, rotation: (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI });
   if (!space) return [written];
-  const outlines = isSolid(space.depth) ? outlinesOf(written.items, environment.fonts) : [];
+  const outlines = isSolid(space.depth) ? filledOutlines(written.items, environment.fonts) : [];
   const face = { ...written, items: litFace(space, written.items, outlines, matrix) };
   return inSpace(space, [face], outlines.map((path) => transformPath(path, matrix)), undefined, environment);
 }

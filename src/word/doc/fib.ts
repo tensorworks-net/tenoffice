@@ -33,7 +33,7 @@ export interface Fib {
   readonly pages?: { readonly characters: number; readonly paragraphs: number; readonly characterCount: number; readonly paragraphCount: number }; // Word 6: the first pages of formatting, should the list of them be short
 }
 
-export const VERSION_2000 = 0xd9, NOBODY = 'Unknown'; // the first of all authors of changes
+export const VERSION_2000 = 0xd9, VERSION_2002 = 0x101, NOBODY = 'Unknown'; // the first of all authors of changes
 const WORD_2 = 0xa5db, WORD_6 = [0xa5dc, 0xa697, 0xa698, 0xa699], WORD_97 = 0xa5ec, LAST_OF_WORD_2 = 37, LONGS_AT = 0x40, LEAST_PARTS = 0x5d;
 
 export function readFib(stream: Uint8Array): Fib {

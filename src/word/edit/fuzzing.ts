@@ -61,6 +61,10 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   size: (document, selection, roll) => edit.resizeText(document, selection, roll(2) ? 1 : -1),
   align: (document, selection, roll) => edit.formatParagraphs(document, selection, { align: pick(roll, ['end', 'center', null]) }),
   clear: (document, selection) => edit.clearFormatting(document, selection),
+  paint: (document, selection, roll) => {
+    const look = edit.copyLook(document, anywhere(document, selection, roll).selection);
+    return look ? edit.applyLook(document, selection, look) : still(selection);
+  },
   case: (document, selection) => edit.changeCase(document, selection, 'upper'),
   indent: (document, selection, roll) => edit.indentParagraphs(document, selection, roll(2) ? 1 : -1),
   replace: (document, selection, roll) => edit.replace(document, selection, edit.find(document, { text: pick(roll, ['e', '[a-c]', '\\n']), regex: true }), { text: pick(roll, ['', 'E', '$&$&']), regex: true }),
@@ -83,12 +87,21 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   noColumns: edit.deleteColumns,
   moveColumns: (document, selection, roll) => edit.moveColumns(document, selection, roll(4)),
   merge: edit.mergeCells,
+  fewerCells: (document, selection, roll) => edit.deleteCells(document, selection, pick(roll, ['left', 'up'])),
+  moreCells: (document, selection, roll) => edit.insertCells(document, selection, pick(roll, ['right', 'down'])),
+  joinTables: edit.joinTables,
   split: (document, selection, roll) => edit.splitCell(document, selection, 1 + roll(3), 1 + roll(3)),
   unmerge: edit.unmergeCells,
   borders: (document, selection, roll) => edit.setBorders(document, selection, pick(roll, ['all', 'outside', 'inside', 'top']), roll(2) ? { style: 'single', width: 1 } : null),
   width: (document, selection, roll) => edit.setColumnWidth(document, selection, 20 + roll(100)),
   distribute: edit.distributeColumns,
   sort: (document, selection, roll) => edit.sort(document, selection, [{ descending: roll(2) === 0 }]),
+  chapter: (document, selection, roll) => {
+    const all = edit.outlineOf(document);
+    return all.length ? edit.moveChapter(document, selection, pick(roll, all), pick(roll, [undefined, ...all])) : still(selection);
+  },
+  level: (document, selection, roll) => edit.shiftHeadings(document, selection, roll(2) ? 1 : -1, roll(2) === 0),
+  moveParagraphs: (document, selection, roll) => edit.moveParagraphs(document, selection, roll(2) ? 1 : -1),
   section: (document, selection, roll) => edit.insertSectionBreak(document, selection, pick(roll, ['nextPage', 'continuous'])),
   noSection: edit.removeSectionBreak,
   turn: (document, selection, roll) => edit.setOrientation(document, selection, roll(2) === 0),
@@ -117,6 +130,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
     const from = pick(roll, STARTS)(), part = edit.copy(from, anywhere(from, selection, roll).selection);
     return part ? edit.paste(document, selection, part, pick(roll, ['keepLook', 'useStyles', 'merge', 'text'])) : still(selection);
   },
+  pasteRows: (document, selection, roll) => edit.pasteRows(document, selection, pick(roll, STARTS)(), pick(roll, ['above', 'below'])),
   duplicate: (document, selection, roll) => {
     const part = edit.copy(document, anywhere(document, selection, roll).selection);
     return part ? edit.paste(document, selection, part) : still(selection);

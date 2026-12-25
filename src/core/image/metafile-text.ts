@@ -18,6 +18,7 @@ export interface TextLine {
   readonly advances?: readonly number[];   // of every UTF-16 unit
   readonly scale?: number;                 // of the glyphs, sideways
   readonly spacing?: number;               // after every character, when there are no advances
+  readonly down?: number;                  // of the font's size: how much lower it stands
 }
 
 // The distances from character to character as records give them: for each byte, or in pairs of across and up.
@@ -47,6 +48,7 @@ export function shownText(fonts: Fonts, line: TextLine): TextLine {
     ...line,
     text: shown.join(''),
     font: { ...font, family: LIKE.find(([name]) => name.test(family))?.[1] ?? family, size: font.size * bracketSize(family, text) },
+    down: LOWER[family.toLowerCase()]?.[shown.join('')],
     // Some of them take two UTF-16 units, where the font's own took one.
     advances: advances && shown.flatMap((character, i) => (character.length > 1 ? [advances[i] ?? 0, 0] : [advances[i] ?? 0])),
   };
@@ -54,6 +56,13 @@ export function shownText(fonts: Fonts, line: TextLine): TextLine {
 const PRIVATE = /[\uf020-\uf0ff]/;         // where symbol fonts have their characters; others have nothing there
 // The fonts that these were made to go with.
 const LIKE = [[/^(symbol|mt symbol|fences|mathematica\d)$/i, 'Times New Roman'], [/^mathematica\dmono$/i, 'Courier New']] as const;
+
+// What stands lower in the fonts that we take instead: what goes over a letter has a baseline of its own in MT Extra, and
+// the shaft of a long arrow is as high as its head in Symbol.
+const LOWER: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  'mt extra': { '→': 0.2, '←': 0.2, '↔': 0.2, '⇀': 0.2, '↼': 0.2, '⏞': 0.75 },
+  symbol: { '—': 0.07 },
+};
 
 // Large brackets are letters of fonts that are nothing like others: those of the old Equation Editor are half as large, in
 // five sizes, a letter for each; Mathematica's are a sixth of what is said to be their height.
@@ -90,6 +99,7 @@ export function* levels(line: TextLine, rises: readonly number[] | undefined): G
 export function placeText(fonts: Fonts, line: TextLine, frame: Matrix, x: number, y: number): Item[] {
   const [a, b, c, d, e, f] = frame, across = Math.hypot(a, b), down = Math.hypot(c, d);
   if (!across || !down) return [];
+  y += (line.down ?? 0) * line.font.size;
   const scaled: TextLine = {
     ...line,
     font: { ...line.font, size: line.font.size * down },

@@ -98,34 +98,45 @@ const isCorner = (before: Point, [x, y]: Point, after: Point): boolean => {
 // ---- bevels ----
 
 // How far the edge leans outwards at equal steps from the outside to the face, in degrees, for one as high as it is wide.
-// Made after the pictures that menus show of them.
+// Made after the pictures that menus show of them; "circle" and "relaxedInset" after thumbnails too.
 const PROFILES: Readonly<Record<string, readonly number[]>> = {
-  circle: [80, 49, 30, 14, 0], softRound: [60, 50, 38, 20, 0], relaxedInset: [75, 40, 10, -12, 0], angle: [45, 45, 45, 45, 45], slope: [30, 55, 60, 45, 10], convex: [10, 20, 35, 55, 75],
+  circle: [80, 49, 30, 14, 0], softRound: [60, 50, 38, 20, 0], relaxedInset: [40, 25, -35, -35, 0], angle: [45, 45, 45, 45, 45], slope: [30, 55, 60, 45, 10], convex: [10, 20, 35, 55, 75],
   coolSlant: [63, 63, 20, 20, 20], cross: [80, 10, 0, 60, 10], divot: [80, 0, -60, -20, 0], riblet: [70, 0, -60, 60, 0], hardEdge: [80, 80, 10, 5, 0], artDeco: [60, 15, 60, 15, 60],
 };
+const STEPS = 4;
 const MANY = 1500;                         // edges, beyond which nobody waits for them
 
-// The edges of a face, in its own coordinates, `matrix` turning them as they are on the page. `color` is what the face is
-// painted with, if it is one opaque color; over anything else light and shade are laid.
-export function bevelItems(outline: PathData, { preset, width, height }: Bevel, matrix: Matrix, light: (normal: Vector) => Lit, color: Rgba, isPlain: boolean): Item[] {
+// The lean at a distance from the outside, given as a share of the width of the bevel.
+function leanAt(profile: readonly number[], at: number): number {
+  const place = Math.min(1, at) * STEPS, i = Math.min(STEPS - 1, Math.floor(place)), [from, to] = [profile[i]!, profile[i + 1]!];
+  return at > 1 ? 0 : from + (to - from) * (place - i);
+}
+
+// The edges of a face, in its own coordinates, which `matrix` turns as they are on the page. `color` is what the face is
+// painted with, if it is one opaque color; over anything else light and shade are laid. The edge starts at the outside of
+// the line, if there is one of this width around the face: `isLine` is for the part that lies on that.
+export function bevelItems(
+  outline: PathData, { preset, width, height }: Bevel, matrix: Matrix, light: (normal: Vector) => Lit, { color, isPlain, line = 0, isLine }: { readonly color: Rgba; readonly isPlain: boolean; readonly line?: number; readonly isLine?: boolean },
+): Item[] {
   const rims = rimsOf(outline), length = rims.reduce((sum, { line: { points } }) => sum + points.reduce((all, point, i) => all + distance(points.at(i - 1)!, point), 0), 0);
-  if (!length || rims.reduce((sum, { line }) => sum + line.points.length, 0) > MANY) return [];
+  if (!length || rims.reduce((sum, rim) => sum + rim.line.points.length, 0) > MANY) return [];
   // No wider than half of what there is: of a disc or a square that is its radius, of a stroke of a letter half its width.
-  const area = Math.abs(rims.reduce((sum, { line, side }) => sum + Math.abs(areaOf(line)) * (areaOf(line) >= 0 === side > 0 ? 1 : -1), 0));
-  const wide = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2)), steep = height / width;
-  const leans = (PROFILES[preset] ?? PROFILES['circle']!).map((degrees) => Math.atan(Math.tan((degrees * Math.PI) / 180) * steep));
-  const items = rims.flatMap(({ line, side }) => {
-    const { points } = line, inner = offsetPolyline({ points, closed: true }, wide * side);
+  const area = Math.abs(rims.reduce((sum, rim) => sum + Math.abs(areaOf(rim.line)) * (areaOf(rim.line) >= 0 === rim.side > 0 ? 1 : -1), 0));
+  const all = Math.min(width, (area / length) * (1 + (4 * Math.PI * area) / length ** 2) + line / 2), wide = isLine ? line : all, profile = PROFILES[preset] ?? PROFILES['circle']!;
+  const leans = Array.from({ length: STEPS + 1 }, (_, i) => Math.atan((Math.tan((leanAt(profile, (i * wide) / STEPS / all) * Math.PI) / 180) * height) / width));
+  const items = rims.flatMap(({ line: { points }, side }) => {
+    const beside = (by: number): Point[] => (by ? offsetPolyline({ points, closed: true }, by * side).flatMap((command) => (command[0] === 'Z' ? [] : [command.slice(1) as unknown as Point])) : [...points]);
+    const outer = beside(-line / 2), inner = beside(wide - line / 2);
     return points.map((point, i): Item => {
-      const next = (i + 1) % points.length, end = points[next]!, [nx, ny] = outward(point, end, side), [, ...a] = inner[i] as ['L', number, number], [, ...b] = inner[next] as ['L', number, number];
-      const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny], middle: Point = [(point[0] + end[0]) / 2, (point[1] + end[1]) / 2];
+      const next = (i + 1) % points.length, [nx, ny] = outward(point, points[next]!, side), [x, y] = outer[i]!;
+      const [px, py] = [matrix[0] * nx + matrix[2] * ny, matrix[1] * nx + matrix[3] * ny];
       const stops = leans.map((lean, step) => {
         const lit = light([px * Math.sin(lean), py * Math.sin(lean), Math.cos(lean)]);
-        return { at: step / (leans.length - 1), color: isPlain ? colorIn(lit, color) : veil(lit, color) };
+        return { at: step / STEPS, color: isPlain ? colorIn(lit, color) : veil(lit, color) };
       });
-      const paint: GradientPaint = { type: 'linear', from: middle, to: [middle[0] - nx * wide, middle[1] - ny * wide], stops };
-      return { type: 'path', path: [['M', ...point], ['L', ...end], ['L', ...b], ['L', ...a], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: SEAM / 2, join: 'round' } }) };
+      const paint: GradientPaint = { type: 'linear', from: [x, y], to: [x - nx * wide, y - ny * wide], stops };
+      return { type: 'path', path: [['M', ...outer[i]!], ['L', ...outer[next]!], ['L', ...inner[next]!], ['L', ...inner[i]!], ['Z']], fill: paint, ...(isPlain && { stroke: { paint, width: SEAM / 2, join: 'round' } }) };
     });
   });
-  return [{ type: 'group', items, clip: outline }];
+  return isLine ? items : [{ type: 'group', items, clip: outline }];
 }

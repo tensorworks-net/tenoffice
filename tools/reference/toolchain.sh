@@ -77,14 +77,7 @@ office() {
 		sudo dpkg -i "$TMPDIR"/office/*/DEBS/*.deb
 		rm -rf "$TMPDIR/office"
 	fi
-	# Not a link: soffice with only the lab's fonts, unless FONTCONFIG_FILE says otherwise.
-	sudo rm -f /usr/local/bin/soffice
-	sudo tee /usr/local/bin/soffice >/dev/null <<-END
-		#!/bin/sh
-		[ -n "\$FONTCONFIG_FILE" ] || [ ! -f "$LAB/fonts.conf" ] || export FONTCONFIG_FILE="$LAB/fonts.conf"
-		exec /opt/libreoffice$series/program/soffice "\$@"
-	END
-	sudo chmod 755 /usr/local/bin/soffice
+	install -D -m 755 "$(dirname "$0")/soffice.sh" "$OPT/bin/soffice" # which comes first in the PATH of ./dev
 	soffice --version
 }
 

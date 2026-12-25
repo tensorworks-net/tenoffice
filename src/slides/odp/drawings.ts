@@ -12,7 +12,6 @@ import { readShapeText, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { elements, type XmlElement } from '../../core/package/xml.ts';
 import { richText } from '../../core/text/text.ts';
 import type { ReadOptions } from '../../core/document/document.ts';
-import { readFormulaBox } from './formulas.ts';
 import { inkIn, type Ink } from './ink.ts';
 import { paragraphsIn, SlideTexts } from './texts.ts';
 
@@ -50,7 +49,7 @@ export class PageReader {
   constructor(book: Book, styles: OdfStyles, name = '') {
     const { file, media, warn, anchor, repeatsRoom } = book;
     this.#book = book;
-    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines), embedded: readFormulaBox };
+    this.input = { file, styles, media, warn, anchor, repeatsRoom, usualStyle: styles.find('graphic', 'standard'), id: (element) => this.#id(element), text: (element, style, input, lines) => this.#text(element, style, input, lines) };
     this.texts = new SlideTexts(this.input);
     this.#shown = { 'text:page-count': String(book.count), 'loext:page-name': name, 'text:page-name': name };
   }

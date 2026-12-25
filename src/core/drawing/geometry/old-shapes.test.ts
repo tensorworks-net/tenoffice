@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { adjusted } from '../edit/adjust.ts';
 import { customGeometry, parseOldFormula, parseOldPath } from './old-geometry.ts';
+import { resolveHandles } from './shape.ts';
 import { readOldShape, readOldWarp, writeOldShape, writeOldWarp } from './old-shapes.ts';
 
 describe('old shape types', () => {
@@ -76,6 +78,17 @@ describe('old outlines', () => {
       handles: [{ x: 'g1', y: 0, type: 'xy', horizontal: { adjust: 'adj1', min: 0, max: 10800 } }],
       paths: [{ width: 21600, height: 21600, commands: [['moveTo', 'adj1', 0], ['lineTo', 'g0', 21600]] }],
     });
+  });
+  test('a handle that turns about a point is dragged by its angle and its distance', () => {
+    const geometry = { custom: outline('m@0,el@1,e', { adjust: [90 * 65536, 5400], formulas: ['val #0', 'val #1'].map(parseOldFormula), handles: [{ x: '#1', y: '#0', center: [10800, 10800], xRange: [0, 10800] }] }) };
+    const [handle] = resolveHandles(geometry, 200, 100);
+    expect([handle!.x, handle!.y].map(Math.round)).toEqual([100, 75]);   // below the middle
+    expect(handle!.handle).toEqual({ x: handle!.handle.x, y: handle!.handle.y, type: 'polar', radius: { adjust: 'adj2', min: 0, max: 10800 }, angle: { adjust: 'adj1', min: 0, max: 360 * 65536 } });
+    expect(adjusted(geometry, 200, 200, 0, [0, 100])).toEqual({ adj1: 180 * 65536, adj2: 10800 });
+  });
+  test('a handle without limits can be dragged anywhere', () => {
+    const { handles } = outline('m@0,e', { adjust: [5400], formulas: ['val #0'].map(parseOldFormula), handles: [{ x: '#0', y: 'topLeft' }] });
+    expect(handles).toMatchObject([{ horizontal: { min: -21600, max: 43200 } }]);
   });
   test('arcs in a box go from one direction to another, clockwise or not', () => {
     const arc = (command: string) => outline(`${command},,200,100,200,50,100,100e`, { box: { x: 0, y: 0, width: 20000, height: 20000 } }).paths[0]!.commands;

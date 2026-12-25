@@ -59,7 +59,7 @@ const spacing: Codec<ParagraphProps> = {
 };
 
 const readLine = (line: number, rule: string): LineSpacing =>
-  line < 0 ? { exactly: -line } : rule === 'exact' ? { exactly: line } : rule === 'atLeast' ? { atLeast: line } : { multiple: line / 12 };
+  line < 0 ? { exactly: -line } : rule === 'exact' ? { exactly: line } : rule === 'atLeast' ? { atLeast: line } : { multiple: Math.round(line * 20) / 240 };
 
 function writeLine(spacing: LineSpacing): Record<string, string | number> {
   if ('multiple' in spacing) return { 'w:line': fromTwips(spacing.multiple * 12), 'w:lineRule': 'auto' };

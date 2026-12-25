@@ -23,6 +23,37 @@ test('Excel 2: a file is one sheet, and cells have their look with them', async 
   expect(valuesOf(sheet!)).toEqual([42, 1.5, 'text', true, '=A1+B1']);
 });
 
+test('Excel 2: references between the marks of another sheet are to that one', async () => {
+  const link = [0x1a, 0, 0, 0, 0, 1, 0, 0, 0x44, 6, 0, 2, 0x1b, 0, 0, 0], { sheets: [sheet], externals } = await read(
+    [0x09, (out) => out.u16(2).u16(SHEET)],
+    [0x17, (out) => string(out, '\x01My Data.XLS')],
+    [0x06, (out) => out.u16(0).u16(0).bytes([0, 0, 0]).f64(1).u8(0).u8(link.length + 5).bytes([...link, 0x44, 0, 0, 1, 0x03])],
+    END,
+  );
+  expect(valuesOf(sheet!)).toEqual(["='[1]My Data'!$C$7+$B$1"]);
+  expect(externals).toMatchObject([{ target: 'My%20Data.XLS', sheets: [{ name: 'My Data' }] }]);
+});
+
+test('Excel 3: links to cells go through names that nobody gave', async () => {
+  const link = (name: number) => [0x1a, 0, 0, 0, 0, 1, 0, name < 2 ? 1 : 2, 0, 0, 0, 0x43, name % 2 + 1, ...Array<number>(9).fill(0), 0x1b, 0, 0, 0, 0];
+  const formula = (row: number, tokens: readonly number[]): TestRecord =>
+    [0x206, (out) => out.u16(row).u16(0).u16(0).f64(1).u16(0).u16(tokens.length).bytes(tokens)];
+  const { sheets: [sheet], names, externals } = await read(
+    [0x209, (out) => out.u16(0).u16(SHEET).u16(0)],
+    [0x17, (out) => string(out, '\x02')],
+    [0x17, (out) => string(out, '\x01OTHER.XLS')],
+    [0x223, (out) => string(out.u16(0), '\x01A1').u16(4).bytes([0x2c, 6, 0, 0])],
+    [0x223, (out) => string(out.u16(0), 'rate')],
+    [0x218, (out) => out.u16(1).u8(0).u8(3).u16(4).latin('\x01A2').bytes([0x2c, 1, 0, 1])],
+    [0x218, (out) => out.u16(0).u8(0).u8(4).u16(link(0).length).latin('mine').bytes(link(0))],
+    formula(0, link(0)), formula(1, link(1)), formula(2, link(2)), formula(3, link(3)),
+    END,
+  );
+  expect(valuesOf(sheet!)).toEqual(['=$B$2', '=mine', '=[1]OTHER!$A$7', '=[1]!rate']);
+  expect(names).toEqual([{ name: 'mine', formula: '$B$2' }]);
+  expect(externals).toMatchObject([{ target: 'OTHER.XLS', names: [{ name: 'rate' }] }]);
+});
+
 test('Excel 4: fonts, formats and cells refer to each other by number', async () => {
   const { sheets: [sheet], ...book } = await read(
     [0x409, (out) => out.u16(0).u16(SHEET).u16(0)],
@@ -71,4 +102,9 @@ test('Excel 95: a long note goes on in more records, which have no place', async
     [0x1c, (out) => out.u16(row).u16(column).u16(length).latin(text)];
   const { sheets: [sheet] } = await five(note(1, 1, 10, 'first'), note(0xffff, 0, 5, ' more'), note(4, 0, 3, 'two'));
   expect(sheet!.comments!.map(({ cell, text }) => [cell, plainText(text)])).toEqual([['B2', 'first more'], ['A5', 'two']]);
+});
+
+test('Excel 95: a pane begins in a column that there is', async () => {
+  const { sheets: [sheet] } = await five([0x23e, (out) => out.u16(0x0e).u16(0).u16(0).u32(0)], [0x41, (out) => out.u16(0).u16(2).u16(2).u16(0x4000).u16(2)]);
+  expect(sheet!.view).toMatchObject({ frozenRows: 2, paneTopLeft: 'A3' });
 });

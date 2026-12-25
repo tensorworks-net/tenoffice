@@ -4,7 +4,8 @@ import { frameInParent, frameMatrix } from '../drawing/geometry/transform.ts';
 import { transformPath } from '../drawing/geometry/path.ts';
 import { resolveGeometry } from '../drawing/geometry/shape.ts';
 import { pictureOfInk } from '../drawing/ink.ts';
-import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody } from '../drawing/model.ts';
+import { drawnShapes } from '../drawing/diagram-shapes.ts';
+import type { CustomGeometry, Drawing, Fill, Frame, Group, ImageFill, Line, ObjectFrame, Picture, Shape, TextBody, TextLevel } from '../drawing/model.ts';
 import { pathBounds } from '../paint/bounds.ts';
 import { transformPoint } from '../paint/scene.ts';
 import { readZip } from '../package/zip.ts';
@@ -17,6 +18,7 @@ import { writeCharacter } from './character.ts';
 import type { OdfTarget } from './context.ts';
 import { shapePresets, writeEnhanced, writeWarp } from './enhanced.ts';
 import { pictureSize } from './fills.ts';
+import { formulaOf, writeFormula } from './formulas.ts';
 import { unionOf, writeFrame } from './frames.ts';
 import { restoreElement } from './kept.ts';
 import { writeGraphicStyle } from './look.ts';
@@ -54,7 +56,10 @@ export function writeDrawing(drawing: Drawing, target: OdfTarget, place: Place =
 
 function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | undefined {
   switch (drawing.type) {
-    case 'shape': return writeShape(drawing, target, place);
+    case 'shape': {
+      const formula = formulaOf(drawing);
+      return formula ? frameOf(drawing, target, place, { look: { fill: NOTHING, line: { fill: NOTHING } } }, [writeFormula(formula, target.out)], formula.frame) : writeShape(drawing, target, place);
+    }
     case 'picture': return writePicture(drawing, target, place);
     case 'group': return writeGroup(drawing, target, place);
     case 'table': return frameOf(drawing, target, place, {}, [writeDrawingTable(drawing, target)]);
@@ -65,8 +70,9 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
     case 'object': return writeObject(drawing, target, place);
     case 'ink': return drawing.image && frameOf(drawing, target, place, {}, writeImages(drawing.image, target), pictureOfInk(drawing)?.frame);
     case 'diagram': {
-      if (!drawing.shapes?.length) return undefined;
-      const { shapes, parts: _, background: __, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
+      const shapes = drawnShapes(drawing) ?? target.diagram?.(drawing)?.shapes;
+      if (!shapes?.length) return undefined;
+      const { shapes: _, parts: __, background: ___, content: ____, drawn: _____, ...base } = drawing, frame = base.frame ?? unionOf(shapes.flatMap((shape) => shape.frame ?? []));
       return writeGroup({ ...base, type: 'group', frame, inner: { ...EMPTY, width: frame.width, height: frame.height }, children: shapes }, target, place);
     }
   }
@@ -76,9 +82,9 @@ function write(drawing: Drawing, target: OdfTarget, place: Place): XmlElement | 
 
 const EVENTS: Readonly<Record<string, string>> = { nextslide: 'next-page', previousslide: 'previous-page', firstslide: 'first-page', lastslide: 'last-page', endshow: 'stop', lastslideviewed: 'last-visited-page' };
 
-function eventsOf(link: Hyperlink | undefined, { inText, inSheets }: OdfTarget): XmlElement | undefined {
+function eventsOf(link: Hyperlink | undefined, { inText, inSheets, anchorOf }: OdfTarget): XmlElement | undefined {
   if (!link || inText || inSheets) return undefined;
-  const { url, anchor, action } = link, known = action && EVENTS[action], href = url ?? (anchor === undefined ? undefined : `#${anchor}`);
+  const { url, anchor, action } = link, known = action && EVENTS[action], href = url ?? (anchor === undefined ? undefined : `#${anchorOf?.(anchor) ?? anchor}`);
   if (!known && href === undefined) return undefined;
   return xml('office:event-listeners', null, xml('presentation:event-listener', {
     'script:event-name': 'dom:click', 'presentation:action': known || 'show', ...(!known && { 'xlink:href': href, 'xlink:type': 'simple', 'xlink:show': 'embed', 'xlink:actuate': 'onRequest' }),
@@ -93,7 +99,7 @@ function commonAttributes({ id, name, hidden }: Drawing, target: OdfTarget, plac
   return { ...place.attributes, 'draw:name': name, 'xml:id': own, 'draw:id': own, 'draw:display': hidden ? 'none' : undefined };
 }
 
-interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly base?: Shape['listStyle']; readonly more?: Attributes }
+interface Styled { readonly look?: Omit<PlainLook, 'text'>; readonly body?: TextBody | undefined; readonly base?: TextLevel | undefined; readonly more?: Attributes }
 
 function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {}, body, base, more }: Styled): Attributes {
   const { out, book } = target, { family = 'graphic', parent } = place;
@@ -102,8 +108,8 @@ function styleOf(drawing: Drawing, target: OdfTarget, place: Place, { look = {},
     ...more, ...place.style, 'style:protect': words?.length ? words.join(' ') : undefined, 'loext:decorative': drawing.decorative ? 'true' : undefined,
   });
   // The defaults for its text, which its paragraphs take from the style of the shape.
-  const props = !target.inText && base?.base?.paragraph ? writeParagraph(base.base.paragraph, { rgb: out.rgb.bind(out) }) : undefined;
-  const character = !target.inText && base?.base?.character ? writeCharacter(base.base.character, { font: (name) => out.font(name), rgb: out.rgb.bind(out) }) : undefined;
+  const props = !target.inText && base?.paragraph ? writeParagraph(base.paragraph, { rgb: out.rgb.bind(out) }) : undefined;
+  const character = !target.inText && base?.character ? writeCharacter(base.character, { font: (name) => out.font(name), rgb: out.rgb.bind(out), map: out.colors.map }) : undefined;
   const both = props && paragraph ? { ...props, attributes: { ...props.attributes, ...paragraph.attributes } } : props ?? paragraph;
   return { [family === 'presentation' ? 'presentation:style-name' : 'draw:style-name']: book.style(family, [graphic, both, character], { parent }) };
 }
@@ -125,7 +131,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   if (placeholder?.type === 'slideImage') return xml('draw:page-thumbnail', { ...styleOf(shape, target, place, {}), ...commonAttributes(shape, target, place), ...writeFrame(frame) }, about(shape));
   // What says nothing has nothing: but in OpenDocument it would have the default's.
   const look = shape.placeholder && place.parent ? theme : { fill: NOTHING, line: { fill: NOTHING }, ...theme, ...(theme.line && !theme.line.fill && { line: { ...theme.line, fill: NOTHING } }) };
-  const body = bodyOf(shape), styled: Styled = { look, body, base: shape.listStyle, more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
+  const body = bodyOf(shape), styled: Styled = { look, body, base: textOf(shape, target), more: shape.backgroundFill ? { 'loext:fill-use-slide-background': 'true', 'draw:fill': 'none' } : {} };
   const paragraphs = (inFrame = false): readonly XmlElement[] => (text ? target.text(text, target, { drawing: shape, defaults, ...(inFrame && { inFrame }) }) : []);
   const around = (name: string, more: Attributes, last?: XmlElement): XmlElement =>
     xml(name, { ...styleOf(shape, target, place, styled), ...commonAttributes(shape, target, place), ...more }, about(shape), eventsOf(shape.link, target), paragraphs(), last);
@@ -145,6 +151,7 @@ export function writeShape(shape: Shape, target: OdfTarget, place: Place): XmlEl
   return around('draw:custom-shape', writeFrame(frame), writeEnhanced(geometry ?? { preset: 'rect' }, frame, { ...(flipH && { flipH }), ...(flipV && { flipV }) }));
 }
 
+const textOf = (shape: Shape, { textStyle }: OdfTarget): TextLevel | undefined => (textStyle ? textStyle(shape) : shape.listStyle?.base);
 const shown = (text: RichText | undefined): boolean => Boolean(text?.blocks.some((block) => !isParagraph(block) || block.content.length));
 
 // Absent room inside is DrawingML's, not the application's.
@@ -167,7 +174,7 @@ function wordArt(shape: Shape, geometry: XmlElement, target: OdfTarget, place: P
   const { warp: _, ...body } = shape.body ?? {}, { flipH, flipV } = frame;
   const mirrored = { ...geometry, attributes: { ...geometry.attributes, ...(flipH && { 'draw:mirror-horizontal': 'true' }), ...(flipV && { 'draw:mirror-vertical': 'true' }) } };
   return xml('draw:custom-shape', {
-    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, base: shape.listStyle }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
+    ...styleOf(shape, target, place, { look: { fill, line, ...(shape.effects && { effects: shape.effects }) }, body, base: textOf(shape, target) }), ...commonAttributes(shape, target, place), ...writeFrame(frame),
   }, about(shape), eventsOf(shape.link, target), target.text(shape.text!, target, { drawing: shape, defaults }), mirrored);
 }
 
@@ -215,7 +222,7 @@ function writeGroup(group: Group, target: OdfTarget, place: Place): XmlElement {
   };
   const children = group.children.map((child) => {
     const frame = child.frame && frameInParent(child.frame, group);
-    return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target);
+    return writeDrawing(filled(frame ? { ...child, frame: { ...frame, x: round(frame.x), y: round(frame.y), width: round(frame.width), height: round(frame.height), ...(frame.rotation && { rotation: round(frame.rotation, 3) }) } } : child), target, place.parent ? { parent: place.parent } : {});
   });
   const style = Object.keys(place.style ?? {}).length || group.decorative || group.locks?.length ? styleOf(group, target, place, {}) : {};
   return xml('draw:g', { ...style, ...commonAttributes(group, target, place) }, about(group), eventsOf(group.link, target), children);

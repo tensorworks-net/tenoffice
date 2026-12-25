@@ -19,6 +19,7 @@ import { Loader, MAIN, PARTS } from './parts.ts';
 import { documentOf, TextReader, type Shared } from './read-text.ts';
 import { lastSection, readSection } from './section.ts';
 import { readSettings } from './settings.ts';
+import { readSources } from './sources.ts';
 import { readStyles } from './styles.ts';
 
 // What the main part refers to by an id in its text, which brings it along, and what only says how it was edited.
@@ -45,7 +46,8 @@ function readParts(file: Package, options: ReadOptions): { readonly document: Wo
   const root = documentOf(loaded), body = child(root, 'w:body')!;
 
   const parts = new Map(Object.entries(PARTS).map(([key, kind]) => [key as keyof typeof PARTS, loader.partOf(kind)]));
-  const read = new Set([main, ...parts.values()].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
+  const sources = readSources(file, main);
+  const read = new Set([main, ...parts.values(), ...(sources?.parts ?? [])].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
   const properties = readProperties(file, options.onWarning), context = readContext(file, main, read, properties, options);
   // One of the parts beside the main one: its root, and the context for reading it.
   const beside = (key: keyof typeof PARTS, load: (name: string | undefined) => XmlElement | undefined = (name) => loader.definitions(name)): [XmlElement | undefined, ReadContext] =>
@@ -93,7 +95,7 @@ function readParts(file: Package, options: ReadOptions): { readonly document: Wo
   }
   const { parts: kept } = context.keeper, document: WordDocument = {
     kind: 'word', body: content, section: section as SectionProps, headers, ...styles, ...numbering, comments: allComments, settings, theme,
-    ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }),
+    ...(fonts && { fonts }), ...readBackground(child(root, 'w:background'), context), ...(Object.keys(separators).length && { noteSeparators: separators }), ...(sources && { bibliography: sources.bibliography }),
     media: context.media.media, properties, ...(Object.keys(kept).length && { kept: { format: 'docx', parts: kept } }),
   };
   return { document, hasChunks: shared.hasChunks };

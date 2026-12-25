@@ -1,8 +1,8 @@
 // Equations in the two languages files have them in: MathML, as OpenDocument and web pages do, and OMML, as Word has it
 // and the documents here keep it. Both are trees of the same few things (fractions, roots, scripts, tables), but OMML
 // says of a sum or a pair of brackets what it is about, which MathML leaves to the order of things.
-import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
-import { SPACES } from './characters.ts';
+import { child, elements, textContent, xml, type XmlElement } from '../../package/xml.ts';
+import { SPACES } from '../characters.ts';
 
 type Nodes = readonly XmlElement[];
 

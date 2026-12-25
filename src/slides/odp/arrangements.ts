@@ -7,8 +7,9 @@ import { length, percent, round } from '../../core/odf/values.ts';
 import { elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Layout } from '../model.ts';
 
-const PAGE_LAYOUT = 'style:presentation-page-layout', PLACEHOLDER = 'presentation:placeholder';
-export const NUMBERED = /^ALT?(\d+)/;
+export const PAGE_LAYOUT = 'style:presentation-page-layout';
+const PLACEHOLDER = 'presentation:placeholder';
+const NUMBERED = /^ALT?(\d+)/;
 
 // What a presentation:class or presentation:object is with us. An outline is content of any kind.
 export const KINDS: Readonly<Record<string, Placeholder>> = {
@@ -60,6 +61,13 @@ const CONTENTS = (kind: Placeholder | undefined): boolean => kind !== undefined 
 export function closest(classes: readonly string[]): XmlElement {
   const wanted = classes.filter((name) => name === 'title' || CONTENTS(KINDS[name])).map((name) => (name === 'title' || name === 'subtitle' ? name : 'outline')).join(' ');
   return STANDARD.find((element) => objectsOf(element).map(({ attributes }) => attributes['presentation:object']).join(' ') === wanted) ?? STANDARD[wanted.startsWith('title') ? 1 : 4]!;
+}
+
+// The usual one that is most like a layout of another kind.
+export function usualFor({ type, shapes }: Layout): XmlElement {
+  const count = shapes.filter(({ placeholder }) => CONTENTS(placeholder)).length, hasTitle = shapes.some(({ placeholder }) => placeholder?.type === 'title' || placeholder?.type === 'centeredTitle');
+  const found = USUAL.find((usual) => usual.type === type) ?? USUAL.find((usual) => (usual.contents?.length ?? 0) === count && (usual.title !== false) === hasTitle && usual.as === undefined);
+  return elementOf(found ?? USUAL[hasTitle ? (count ? 1 : 3) : count ? 5 : 4]!);
 }
 
 // ---- layouts ----

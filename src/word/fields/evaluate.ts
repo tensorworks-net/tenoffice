@@ -6,6 +6,7 @@ import { blockStarts, isParagraph } from '../../core/text/text.ts';
 import type { Note, Table } from '../model.ts';
 import { formatNumber, resolveParagraph } from '../resolve/index.ts';
 import { authoritiesOf } from './authorities.ts';
+import { bibliographyOf, citationOf } from './bibliography/index.ts';
 import { contentsOf, indexOf } from './contents.ts';
 import { isSequence, pageNumber, styleNamed, type Here, type PageOfField } from './context.ts';
 import { evaluate as evaluateFormula, FormulaError, type FormulaContext, type Outcome } from './formula.ts';
@@ -40,7 +41,7 @@ export const textOf = (result: Result | undefined): string | undefined =>
 
 // Kinds of fields that have no handler, and so are no names of bookmarks.
 const OTHERS: ReadonlySet<string> = new Set([
-  '', 'ADDIN', 'ADVANCE', 'AUTOTEXT', 'AUTOTEXTLIST', 'BARCODE', 'BIBLIOGRAPHY', 'CITATION', 'CONTROL', 'DATA', 'DATABASE', 'DDE', 'DDEAUTO', 'DISPLAYBARCODE', 'DISPLAYNFC', 'EDITTIME', 'EMBED',
+  '', 'ADDIN', 'ADVANCE', 'AUTOTEXT', 'AUTOTEXTLIST', 'BARCODE', 'CONTROL', 'DATA', 'DATABASE', 'DDE', 'DDEAUTO', 'DISPLAYBARCODE', 'DISPLAYNFC', 'EDITTIME', 'EMBED',
   'FORMCHECKBOX', 'FORMDROPDOWN', 'FORMTEXT', 'FTNREF', 'GLOSSARY', 'GOTOBUTTON', 'HTMLCONTROL', 'HYPERLINK', 'IMPORT', 'INCLUDE', 'INCLUDEPICTURE', 'INCLUDETEXT', 'INFO', 'LINK', 'LISTNUM',
   'MACROBUTTON', 'MERGEBARCODE', 'PRINT', 'PRIVATE', 'RD', 'SHAPE', 'SUBSCRIBER', 'TA', 'TC', 'XE',
 ]);
@@ -102,6 +103,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   TOC: (field, here) => contentsOf(field, here),
   INDEX: (field, here) => indexOf(field, here),
   TOA: (field, here) => authoritiesOf(field, here),
+  CITATION: (field, here) => citationOf(field, here),
+  BIBLIOGRAPHY: (field, here) => bibliographyOf(field, here),
 
   // Conditions and formulas
   '=': ({ formula = '', switches }, here) => {

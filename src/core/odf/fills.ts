@@ -1,6 +1,6 @@
 // What shapes, pages and characters are filled with: draw:fill and its company among the graphic properties (§20.115),
 // and the gradients, hatches and pictures that they name (§16.40) ↔ `Fill`.
-import { parseRgb, resolveColor, toHex, type Color } from '../color.ts';
+import { parseRgb, resolveColor, toHex, type Color, type Rgba } from '../color.ts';
 import type { Fill, GradientFill, ImageFill } from '../drawing/model.ts';
 import { naturalSize, sniff } from '../image/sniff.ts';
 import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
@@ -10,7 +10,6 @@ import { angle, color, complexColor, defined, integer, length, number, opacityOf
 
 type Out = Record<string, string | undefined>;
 type Stops = GradientFill['stops'];
-
 
 // The colors of shapes in LibreOffice where the file does not say them. It always does so itself: the files are older ones.
 export function usualColors({ styles, file }: Pick<OdfInput, 'styles' | 'file'>): { readonly fill: Color; readonly line: Color } {
@@ -34,7 +33,8 @@ export function readFill(attributes: Attributes, element: XmlElement | undefined
     const gradient = input.styles.named('draw:gradient', attributes['draw:fill-gradient-name']);
     if (!gradient) return { type: 'solid', color: withOpacity(plain(), opacity) };
     const stops = readStops(gradient);
-    return shaped(gradient, fade ? faded(stops, readOpacityStops(fade)) : stops.map((stop) => ({ ...stop, color: withOpacity(stop.color, opacity) })));
+    if (!fade) return shaped(gradient, stops.map((stop) => ({ ...stop, color: withOpacity(stop.color, opacity) })));
+    return faded(shaped(gradient, stops), shaped(fade, readOpacityStops(fade).map((stop) => ({ at: stop.at, color: withOpacity({ rgb: '000000' }, stop.opacity) }))));
   }
   if (type === 'hatch') {
     const hatch = input.styles.named('draw:hatch', attributes['draw:fill-hatch-name']);
@@ -75,12 +75,28 @@ function readOpacityStops(fade: XmlElement): readonly OpacityStop[] {
   return own.length > 1 ? own : [{ at: 0, opacity: percent(fade.attributes['draw:start']) ?? 1 }, { at: 1, opacity: percent(fade.attributes['draw:end']) ?? 1 }];
 }
 
-const between = (stops: readonly OpacityStop[], at: number): number => {
-  const after = stops.findIndex((stop) => stop.at >= at), next = stops[after], before = stops[after - 1];
-  if (!next) return stops.at(-1)?.opacity ?? 1;
-  return before && next.at > before.at ? before.opacity + ((at - before.at) / (next.at - before.at)) * (next.opacity - before.opacity) : next.opacity;
+// The colors of one gradient with the opacity of another. Where the two go different ways, that of the colors holds.
+function faded(fill: GradientFill, fade: GradientFill): GradientFill {
+  const isTurned = !fill.path && !fade.path && Math.cos((((fill.angle ?? 0) - (fade.angle ?? 0)) * Math.PI) / 180) < -0.7;
+  const clear = isTurned ? fade.stops.toReversed().map((stop) => ({ ...stop, at: round(1 - stop.at, 4) })) : fade.stops, opacity = (at: number): number => mixed(clear, at, (a, b, share) => opacityOf(a) + (opacityOf(b) - opacityOf(a)) * share);
+  // Where the opacity changes otherwise than in a line, it needs stops of its own.
+  const { stops } = fill, more = clear.filter(({ at }) => {
+    const next = stops.findIndex((stop) => stop.at >= at), [from, to] = [stops[next - 1], stops[next]];
+    if (to?.at === at) return false;
+    return !from || !to || Math.abs(opacity(from.at) + ((at - from.at) / (to.at - from.at)) * (opacity(to.at) - opacity(from.at)) - opacity(at)) > 0.01;
+  }).map(({ at }) => ({ at, color: mixed(stops, at, mixColors) }));
+  return { ...fill, stops: [...stops, ...more].toSorted((a, b) => a.at - b.at).map((stop) => ({ ...stop, color: withOpacity(stop.color, round(opacity(stop.at), 4)) })) };
+}
+const plainRgb = (color: Color): Rgba => parseRgb('rgb' in color ? color.rgb : '808080');
+function mixed<T>(stops: Stops, at: number, mix: (from: Color, to: Color, share: number) => T): T {
+  const next = stops.findIndex((stop) => stop.at >= at), to = stops[next] ?? stops.at(-1)!, from = stops[next - 1] ?? to;
+  return mix(from.color, to.color, to.at > from.at ? (at - from.at) / (to.at - from.at) : 1);
+}
+const mixColors = (from: Color, to: Color, share: number): Color => {
+  if (share >= 1 || JSON.stringify(from) === JSON.stringify(to)) return to;
+  const [a, b] = [plainRgb(from), plainRgb(to)], part = (i: 0 | 1 | 2): number => a[i] + (b[i] - a[i]) * share;
+  return { rgb: toHex([part(0), part(1), part(2), 1]) };
 };
-const faded = (stops: Stops, fade: readonly OpacityStop[]): Stops => stops.map((stop) => ({ ...stop, color: withOpacity(stop.color, round(between(fade, stop.at), 4)) }));
 
 // The stops laid out as the style of the gradient says: from its start to its end, or from the middle out.
 function shaped({ attributes }: XmlElement, given: Stops): GradientFill {
@@ -110,12 +126,11 @@ function writeGradient(fill: GradientFill, out: Out, output: OdfOutput): void {
   const axial = !fill.path && isMirrored(sorted), half = axial ? sorted.slice(0, (sorted.length + 1) / 2) : sorted;
   // From the start color to the end color, as draw:gradient counts
   const scale = axial ? 2 : 1, ordered = fill.path || axial ? half.map((stop) => ({ ...stop, at: 1 - stop.at * scale })).toReversed() : half;
-  const border = fill.path || axial ? 0 : 0;
   const { left = 0.5, top = 0.5, right = 1 - left, bottom = 1 - top } = fill.focus ?? {}, cx = left + (1 - left - right) / 2, cy = top + (1 - top - bottom) / 2;
   const style = fill.path === 'circle' ? 'radial' : fill.path ? 'rectangular' : axial ? 'axial' : 'linear';
   const common = {
     'draw:style': style, ...(fill.path && { 'draw:cx': toPercent(cx), 'draw:cy': toPercent(cy) }),
-    'draw:angle': fill.path ? undefined : `${round((450 - (fill.angle ?? 0)) % 360, 3)}deg`, 'draw:border': toPercent(border),
+    'draw:angle': fill.path ? undefined : `${round((450 - (fill.angle ?? 0)) % 360, 3)}deg`, 'draw:border': '0%',
   };
   const first = ordered[0]!, last = ordered.at(-1)!, simple = ordered.length < 3 && first.at === 0 && (ordered.length === 1 || last.at === 1);
   const hex = (value: Color): string => `#${output.rgb(value).toLowerCase()}`;
@@ -235,7 +250,7 @@ export function writeFill(fill: Fill | undefined, out: Out, output: OdfOutput, c
   if (fill.type === 'solid') {
     out['draw:fill'] = 'solid';
     out['draw:fill-color'] = `#${output.rgb(fill.color).toLowerCase()}`;
-    const alpha = opacityOf(fill.color), themed = writeComplexColor(fill.color, 'loext:fill-complex-color');
+    const alpha = opacityOf(fill.color), themed = writeComplexColor(fill.color, 'loext:fill-complex-color', output.colors.map);
     if (alpha < 1) out['draw:opacity'] = toPercent(alpha);
     if (themed) children.push(themed);
   } else if (fill.type === 'gradient') writeGradient(fill, out, output);

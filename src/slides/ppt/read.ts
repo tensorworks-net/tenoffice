@@ -47,7 +47,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const first = firstMaster(document, file);
   const deck: Deck = {
     pictures, style, text, environment: general, objects, warn,
-    defaultText: wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text),
+    defaultText: wholeStyle(TEXT.other, first ? readMasterStyles(first, { style }) : new Map(), general, text, (first && readScheme(first)) ?? DEFAULT_SCHEME),
     places: { slide: place, show: (name) => customShows.find((show) => show.name === name)?.id },
   };
   const notesStyle = notesStyleOf(first, deck);
@@ -210,9 +210,12 @@ function firstMaster(document: readonly OleRecord[], file: PptFile): readonly Ol
   return record && records(record);
 }
 
+// Notes are on white paper.
+const NOTES_SCHEME = DEFAULT_SCHEME;
+
 function notesStyleOf(master: readonly OleRecord[] | undefined, deck: Deck): { readonly styles: ReturnType<typeof readStyles>; readonly text: ListStyle } {
   const styles = master ? readMasterStyles(master, deck) : new Map();
-  return { styles, text: wholeStyle(TEXT.notes, styles, deck.environment, deck.text) };
+  return { styles, text: wholeStyle(TEXT.notes, styles, deck.environment, deck.text, NOTES_SCHEME) };
 }
 
 const isContent = ({ type }: Placeholder): boolean => type === 'body' || type === 'object';

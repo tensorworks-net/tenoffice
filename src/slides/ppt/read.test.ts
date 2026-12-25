@@ -4,14 +4,16 @@ import { expect, test } from 'vitest';
 import type { Drawing, Shape, TableFrame } from '../../core/drawing/model.ts';
 import { bytes, concat, findRecord, isContainer, records, writeContainer, writeRecord, type OleRecord } from '../../core/ole/records.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
-import { paragraph, richText } from '../../core/text/text.ts';
+import { isParagraph, paragraph, richText, run } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, TimeNode } from '../model.ts';
+import { markText, readFooters } from './footers.ts';
 import { T } from './names.ts';
 import type { Objects } from './objects.ts';
 import { readOldAnimations } from './old-animation.ts';
 import { read } from './read.ts';
 import type { PageShapes } from './shapes.ts';
+import { settle } from './text-style.ts';
 import { write } from './write.ts';
 
 const MAIN = 'PowerPoint Document', HEADER = 8, UNKNOWN = 2999, METRO = 0x3a9, UNKNOWN_PROPERTY = 0x3b5, TABLES = new Set([0xf00b, 0xf121, 0xf122]);
@@ -137,4 +139,46 @@ test('what is left out of an animation: none, and records that are cut off, but 
   const whole = findRecord(records(animated({ order: 1, effect: FLY })), T.AnimationInfoAtom)!.data;
   const cut = (length: number): OleRecord => records(writeContainer(T.AnimationInfo, [writeRecord(T.AnimationInfoAtom, whole.subarray(0, length))]))[0]!;
   expect([9, 24].map((length) => clicksOf(timingBy(new Map([['box', cut(length)]]), box)?.root))).toEqual([[], ['clickEffect 2/8 box']]);
+});
+
+test('the shadow of text stands out against the background and the text', async () => {
+  const [name = ''] = Object.keys(blank.themes), theme = blank.themes[name]!, dark = { ...theme, colors: { ...theme.colors, lt1: { rgb: '000066' }, dk1: { rgb: 'FFFFFF' } } };
+  const effects = { outerShadow: { color: { rgb: '000000' }, blur: 3, distance: 3, direction: 45, align: 'tl' } };
+  const runs = ['CC0000', '000000', 'FFFFFF'].map((rgb) => run(rgb, { effects, color: { rgb } }));
+  const shadows = async (changes: Partial<Presentation>): Promise<unknown> => {
+    const [shape] = (await back(withShapes([{ type: 'shape', id: '2', frame: { x: 0, y: 0, width: 100, height: 50 }, text: richText([paragraph(runs)]) }], changes))).slides[0]!.shapes;
+    const paragraphs = shape?.type === 'shape' ? shape.text?.blocks.filter(isParagraph) ?? [] : [];
+    return paragraphs.flatMap(({ content }) => content.map(({ props }) => props.effects?.outerShadow?.color));
+  };
+  expect(await shadows({})).toEqual([{ rgb: 'C0C0C0' }, { rgb: 'C0C0C0' }, { rgb: '000000' }]);
+  expect(await shadows({ themes: { [name]: dark } })).toEqual([{ rgb: '000000' }, { rgb: 'FFFFFF' }, { rgb: '000000' }]);
+});
+
+test('a bullet has a color of its own only if its flag says so, there or on the level above', () => {
+  const red = { rgb: 'FF0000' }, under = { props: {}, marked: true, own: { color: false } };
+  expect(settle({ props: {}, look: { color: red } }, under).bullet).toBeUndefined();
+  expect(settle({ props: {}, look: { color: red } }, { ...under, own: { color: true } }).bullet).toEqual({ color: red });
+  expect(settle({ props: {}, own: { color: true } }, { ...under, look: { color: red } }).bullet).toEqual({ color: red });
+  expect(settle({ props: {}, own: { color: false }, look: { color: red } }, under).bullet).toEqual({ color: 'text' });
+});
+
+test('a mark for the date is that of today although the slides show none', () => {
+  const footers = (flags: number) => readFooters(records(writeContainer(T.HeadersFooters, [writeRecord(T.HeadersFootersAtom, bytes('u2', 4, flags)), writeRecord(T.String, bytes('u2', 0x31, 0x32))]))[0]);
+  expect(markText({ type: 'date' }, footers(2), 1)).toMatchObject({ type: 'field', field: 'datetime5' });
+  expect(markText({ type: 'date' }, footers(4), 1)).toBe('12');
+});
+
+// What PowerPoint 2007 made of a title slide with another background: a master of its own with other colors, while the
+// layout beside it says nothing of this.
+test('a layout has the background that its master shows by other colors', async () => {
+  const [id = ''] = Object.keys(blank.layouts), layout = blank.layouts[id]!, line: Drawing = { type: 'shape', id: '90', frame: { x: 0, y: 0, width: 100, height: 10 }, geometry: { preset: 'rect' } };
+  const masters = { [layout.master]: { ...blank.masters[layout.master]!, background: { fill: { type: 'solid', color: { theme: 'bg1' } } } as const } };
+  const file = await write({ ...blank, masters, layouts: { ...blank.layouts, [id]: { ...layout, shapes: [...layout.shapes, line] } } });
+  const storage = readCfb(file), main = readStream(storage, MAIN)!;
+  for (const { type, data } of records(main)) {
+    const scheme = type === T.MainMaster && findRecord(records(data), T.RoundTripCompositeMasterId) && records(data).find((record) => record.type === T.ColorScheme && record.instance === 1);
+    if (scheme) main.set([0, 0x37, 0x68], scheme.data.byteOffset - main.byteOffset);
+  }
+  const found = read(writeCfb({ entries: [...storage.entries].map(([name, content]) => [name, name === MAIN ? main : content] as const) }));
+  expect(Object.values(found.layouts).flatMap(({ background }) => background ?? [])).toMatchObject([{ fill: { type: 'solid', color: { rgb: '003768' } } }]);
 });

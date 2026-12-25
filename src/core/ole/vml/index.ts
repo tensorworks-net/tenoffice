@@ -3,4 +3,4 @@
 export { VmlReader, type VmlDrawing } from './read.ts';
 export { writeVmlObject } from './write.ts';
 export { readHtml } from './html.ts';
-export type { Style as VmlStyle } from './values.ts';
+export { length, readStyle, type Style as VmlStyle } from './values.ts';

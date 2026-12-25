@@ -3,8 +3,8 @@
 import type { Edit, Path } from '../../core/document/op.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
-  changeCase as inCase, clearFormatting as clear, find as findIn, findNext as next, formatParagraphs as onParagraphs, formatText as onText, formattingOf as formatting, replace as replaceIn,
-  toggleText as toggle, type Formatting, type LetterCase, type Match, type ParagraphAt, type Query, type Replacement, type TextEdit, type TextRange, type TextSelection,
+  applyLook as giveLook, changeCase as inCase, clearFormatting as clear, copyLook as takeLook, find as findIn, findNext as next, formatParagraphs as onParagraphs, formatText as onText, formattingOf as formatting, replace as replaceIn, similarText as similar,
+  toggleText as toggle, type Formatting, type LetterCase, type Match, type ParagraphAt, type Query, type Replacement, type TextEdit, type TextLook, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { WordDocument } from '../model.ts';
@@ -68,6 +68,12 @@ export function indentParagraphs(document: WordDocument, selection: TextSelectio
 }
 
 export const clearFormatting = (document: WordDocument, selection: TextSelection, what?: 'character' | 'paragraph' | 'all'): TextEdit => clear(document, selection, WORD, what);
+
+// The format painter: take the look of one place and give it to others.
+export const copyLook = (document: WordDocument, selection: TextSelection): TextLook | undefined => takeLook(document, selection, WORD);
+export const applyLook = (document: WordDocument, selection: TextSelection, look: TextLook): TextEdit => giveLook(document, selection, WORD, look);
+export const similarText = (document: WordDocument, selection: TextSelection): TextRange[] => similar(document, selection, [selection.focus.path[0]!]);
+
 export const changeCase = (document: WordDocument, selection: TextSelection, to: LetterCase): TextEdit => inCase(document, selection, WORD, to);
 
 export const find = (document: WordDocument, query: Query, within?: Path): Match[] => findIn(document, query, WORD, within);

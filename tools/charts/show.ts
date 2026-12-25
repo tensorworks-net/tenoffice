@@ -25,7 +25,7 @@ import { chartsIn, type FoundChart } from './find.ts';
 import { edits } from './edits.ts';
 import { gallery } from './gallery.ts';
 
-const SCALE = 1.5, SOFFICE = '/usr/local/bin/soffice';
+const SCALE = 1.5, SOFFICE = 'soffice';
 const out = join(homedir(), 'tenoffice/tmp/charts');
 mkdirSync(out, { recursive: true });
 

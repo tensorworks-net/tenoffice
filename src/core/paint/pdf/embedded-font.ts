@@ -42,12 +42,13 @@ export class EmbeddedFont {
     // Six letters tell subsets of the same font apart.
     const mark = crc32(bytes(`${names.postscript} ${glyphs}`)).toString(26).padStart(6, '0').slice(-6).replace(/./g, (digit) => String.fromCharCode(65 + parseInt(digit, 26)));
     const fontName = name(`${mark}+${names.postscript || 'Font'}`);
-    const inThousandths = (value: number) => Math.round(value * this.#scale);
+    const { across } = measures, inThousandths = (value: number) => Math.round(value * this.#scale);
     const descriptor = file.add({
       Type: name('FontDescriptor'), FontName: fontName,
       Flags: SYMBOLIC | (measures.monospace ? FIXED : 0) | (measures.italic ? ITALIC : 0),
       FontBBox: measures.bounds.map(inThousandths), ItalicAngle: measures.italicAngle,
-      Ascent: inThousandths(measures.ascent), Descent: -inThousandths(measures.descent), CapHeight: inThousandths(measures.capHeight),
+      // Those of 'hhea', as Office writes them, too: selected text and searches are marked so high.
+      Ascent: inThousandths(across.ascent), Descent: -inThousandths(across.descent), CapHeight: inThousandths(measures.capHeight),
       StemV: Math.round(50 + (measures.weight / 65) ** 2), // a guess that is in use; fonts do not say
       ...isCff
         ? { FontFile3: file.stream({ Subtype: name('CIDFontType0C') }, data) }

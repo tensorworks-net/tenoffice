@@ -1,9 +1,10 @@
 // Fonts of symbols put pictures where other fonts have letters: 'l' in Wingdings is a dot. Where such a font is missing,
 // this says which Unicode character is meant, for another font to show. Files write the letters as they are or moved to
-// the private use area (U+F020 to U+F0FF). Arrows and bullets that everybody uses go to characters that many fonts have.
+// the private use area (U+F020 to U+F0FF). Arrows and bullets that everybody uses go to characters that many fonts have, and
+// so do the shafts of long arrows, which have to be as high as the heads: of another font they are not.
 
 // The characters for the codes from 0x21 on; '_' where there is none.
-const SYMBOL = '!∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼_________________________________€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪_〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭';
+const SYMBOL = '!∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼_________________________________€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…|—↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪_〉∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭';
 const WINGDINGS = '🖉✂✁👓🕭🕮🕯🕿✆🖂🖃📪📫📬📭📁📂📄🗏🗐🗄⌛🖮🖰🖲🖳🖴🖫🖬✇✍🖎✌👌👍👎☜☞☝☟🖐☺😐☹💣☠🏳🏱✈☼💧❄🕆✞🕈✠✡☪☯ॐ☸♈♉♊♋♌♍♎♏♐♑♒♓🙰🙵●🔾■□🞐❑❒⬧⧫◆❖⬥⌧⮹⌘🏵🏶🙶🙷_⓪①②③④⑤⑥⑦⑧⑨⑩⓿❶❷❸❹❺❻❼❽❾❿🙢🙠🙡🙣🙞🙜🙝🙟·•▪⚪🞆🞈◉◎🔿▪◻🟂✦★✶✴✹✵⯐⌖⟡⌑⯑✪✰🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛⮰⮱⮲⮳⮴⮵⮶⮷🙪🙫🙕🙔🙗🙖🙐🙑🙒🙓⌫⌦⮘➢⮙⮛⮈⮊⮉⮋←→↑↓🡬🡭🡯🡮⬅➔🡹🡻🡼🡽🡿🡾⇦⇨⇧⇩⬄⇳⬀⬁⬃⬂🢬🢭✗✔☒☑';
 const WINGDINGS_2 = '🖊🖋🖌🖍✄✀🕾🕽🗅🗆🗇🗈🗉🗊🗋🗌🗍📋🗑🗔🖵🖶🖷🖸🖭🖯🖱🖒🖓🖘🖙🖚🖛👈👉🖜🖝🖞🖟🖠🖡👆👇🖢🖣🖑🗴✓🗵☑☒☒⮾⮿⦸⦸🙱🙴🙲🙳‽🙹🙺🙻🙦🙤🙥🙧🙚🙘🙙🙛⓪①②③④⑤⑥⑦⑧⑨⑩⓿❶❷❸❹❺❻❼❽❾❿_☉🌕☽☾⸿✝🕇🕜🕝🕞🕟🕠🕡🕢🕣🕤🕥🕦🕧🙨🙩•●⚫⬤🞅🞆🞇🞈🞊⦿◾■◼⬛⬜🞑🞒🞓🞔▣🞕🞖🞗⬩⬥◆◇🞚◈🞛🞜🞝⬪⬧⧫◊🞠◖◗⯊⯋◼⬥⬟⯂⬣⬢⯃⯄🞡🞢🞣🞤🞥🞦🞧🞨🞩🞪🞫🞬🞭🞮🞯🞰🞱🞲🞳🞴🞵🞶🞷🞸🞹🞺🞻🞼🞽🞾🞿🟀🟂🟄✦🟉★✶🟋✷🟏🟒✹🟃🟇✯🟍🟔⯌⯍※⁂';
 const WINGDINGS_3 = '⭠⭢⭡⭣⭦⭧⭩⭨⭰⭲⭱⭳⭶⭸⭻⭽⭤⭥⭪⭬⭫⭭⭍⮠⮡⮢⮣⮤⮥⮦⮧⮐⮑⮒⮓⮀⮃⭾⭿⮄⮆⮅⮇⮏⮍⮎⮌⭮⭯⎋⌤⌃⌥⎵⍽⇪⮸🢠🢡🢢🢣🢤🢥🢦🢧🢨🢩🢪🢫←→↑↓↖↗↙↘🡘🡙▲▼△▽◄►◁▷◣◢◤◥🞀🞂🞁_🞃▲▼◀▶⮜⮞⮝⮟🠐🠒🠑🠓🠔🠖🠕🠗🠘🠚🠙🠛🠜🠞🠝🠟🠀🠂🠁🠃🠄🠆🠅🠇🠈🠊🠉🠋🠠🠢🠤🠦🠨🠪🠬🢜🢝🢞🢟🠮🠰🠲🠴🠶🠸🠺🠹🠻🢘🢚🢙🢛🠼🠾🠽🠿🡀🡂🡁🡃🡄🡆🡅🡇⮨⮩⮪⮫⮬⮭⮮⮯🡠🡢🡡🡣🡤🡥🡧🡦🡰🡲🡱🡳🡴🡵🡷🡶🢀🢂🢁🢃🢄🢅🢇🢆🢐🢒🢑🢓🢔🢖🢕🢗';
@@ -19,12 +20,13 @@ const TABLES: Readonly<Record<string, string>> = {
 const BRACKETS = { H: '(', L: ')', '@': '[', D: ']', 8: '{', '<': '}', '\x90': '/' };
 // Fonts of which few characters are in use: Marlett, the parts of old windows, and those of the equation editors.
 const FEW: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  marlett: { a: '✓', b: '✓', h: '●', i: '●', n: '●', r: '✕', 0: '🗕', 1: '🗖', 2: '🗗', 3: '◀', 4: '▶', 5: '▲', 6: '▼', 8: '▶', t: '▲',
+  marlett: { a: '✓', b: '✓', e: '☐', h: '●', i: '●', n: '●', r: '✕', 0: '🗕', 1: '🗖', 2: '🗗', 3: '◀', 4: '▶', 5: '▲', 6: '▼', 8: '▶', t: '▲',
     u: '▼', w: '◀' },
   'mt extra': {
     $: 'ˆ', '%': '˜', '&': '˙', ':': '∼', ';': '≃', Ñ: '∮', '(': '⌢', ')': '⌣', '<': '⊲', '>': '⊳', C: '∐', D: 'ƛ', I: '⋂', K: '…', L: '⋯', M: '⋮', N: '⋰', O: '⋱', Q: '∵',
     U: '⋃',
     a: '↦', b: '↕', c: '⇕', f: '≻', h: 'ℏ', l: 'ℓ', m: '∓', o: '∘', p: '≺', r: '→', s: '←', t: '↔', v: '⇀', w: '↼',
+    '{': '⏟', '}': '⏞', '¡': 'ℝ', '¢': 'ℤ', '£': 'ℂ', '¤': 'ℚ', '¥': 'ℕ',
   },
   // Each bracket in five sizes, an integral, and the pieces of tall brackets.
   fences: Object.fromEntries(Array.from('((((())))){{{{{}}}}}∫⎡⎢⎣⎤⎥⎦', (sign, i) => ['abcdefghijklmnopqrstzLMNOPQ'[i], sign])),

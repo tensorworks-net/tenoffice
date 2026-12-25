@@ -1,6 +1,7 @@
 // What holds in every presentation, and how to make it so again. Commands keep to it; what several people did at once may
 // not add up to it, nor do all files.
 import { faultsOfChart, repairChart } from '../../core/chart/edit/check.ts';
+import { faultsOfDiagram, repairDiagram } from '../../core/drawing/edit/diagram/check.ts';
 import { Draft, everyDrawing, faultsOf, repairTable } from '../../core/drawing/edit/index.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import type { Op, Path } from '../../core/document/op.ts';
@@ -63,6 +64,7 @@ function* faultsOfSheet({ shapes, timing, comments = [] }: AnySheet, authors: Pr
     if (drawing.type === 'group' && !drawing.children.length) yield `the group ${id} is empty`;
     if (drawing.type === 'table') for (const fault of faultsOf(drawing.table)) yield `the table ${id} ${fault}`;
     if (drawing.type === 'chart') for (const fault of faultsOfChart(drawing.chart)) yield `the chart ${id} ${fault}`;
+    if (drawing.type === 'diagram') for (const fault of faultsOfDiagram(drawing)) yield `the diagram ${id} ${fault}`;
     if (drawing.type === 'shape') for (const end of ends(drawing)) if (!ids.has(drawing.connector![end]!.shape)) yield `the connector ${id} joins a shape that is not there`;
   }
   if (timing) yield* faultsOfTiming(timing, ids);
@@ -135,6 +137,7 @@ function repairSheet(draft: Draft<Presentation>, path: Path): void {
       if (drawing.type === 'group') mend([...own, 'children']);
       if (drawing.type === 'table') repairTable(draft, own);
       if (drawing.type === 'chart') repairChart(draft, [...own, 'chart']);
+      if (drawing.type === 'diagram') repairDiagram(draft, own);
     }
   };
   mend(list);

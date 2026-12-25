@@ -3,11 +3,11 @@ import { applyAll, type Op, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { applyDelta, mapOffset, offsetsAfter, type Delta, type Patch } from '../../core/text/delta.ts';
 import {
-  deletion, deltaOf, difference, isCaret, isMarker, lookOf, mapSelection, markersIn, paragraphEnd, piecesIn, select, textOf, textsIn,
+  deletion, deltaOf, difference, isCaret, isMarker, lastMark, lookOf, mapSelection, markersIn, paragraphEnd, piecesIn, select, textOf, textsIn,
   type Piece, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { embedAt, isParagraph, locate, textLength, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
+import { embedAt, isParagraph, locate, textLength, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
 import { sectionOf, type CellProps, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
 import { isNested } from './check.ts';
@@ -218,15 +218,16 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
 // What takes out a stretch, and what no longer marks that of it which has to stay, such as the last mark of a text or half of a pair.
 function removal(text: RichText, { from, to }: TextRange, accept: boolean): { readonly splices: readonly Splice[]; readonly kept: readonly Splice[] } {
   const splices = deletion(text, from, to, false, true).filter((splice) => accept || !('retain' in splice)), deleted = new Set(splices.flatMap((splice) => ('delete' in splice ? [splice.at] : [])));
-  // Paragraphs at the end of a text go with their marks. If there are places in them, such as where a comment begins, these move
-  // to the end of the paragraph before, whose mark goes in place of the last.
-  const before = beforeLast(text, from, to), left = before ? [...piecesIn(text, before.start, to - 1)].filter(({ offset }) => !deleted.has(offset)) : [];
+  // Paragraphs at the end of a text go with their marks. If there are places in one that goes, such as where a comment ends, they
+  // move to the end of the paragraph before, whose mark goes in place of its own.
+  const before = paragraphBefore(text, from), left = before ? [...piecesIn(text, before.next, to)].filter(({ offset }) => !deleted.has(offset)) : [];
+  const own = left.findIndex(({ mark }) => mark), places = left.slice(0, own), last = left[own];
   let look: ReturnType<typeof lookOf>;
-  if (before && left.every(({ embed }) => isPlace(embed) && before.end + 1 === before.start)) {
-    const gone = left.length ? before.end : to - 1;
-    if (left.length) {
+  if (before && last && places.every(({ embed }) => isPlace(embed)) && (places.length ? before.end + 1 === before.next : last.offset === lastMark(text))) {
+    const gone = places.length ? before.end : last.offset;
+    if (places.length) {
       const { props: { section } } = before.paragraph;
-      look = lookOf(before.paragraph, text.blocks.at(-1) as Paragraph);
+      look = lookOf(before.paragraph, last.paragraph!);
       if (section !== undefined) look = { ...look, paragraph: { ...look?.paragraph, section } };
     }
     splices.push({ at: gone, delete: 1 });
@@ -234,7 +235,7 @@ function removal(text: RichText, { from, to }: TextRange, accept: boolean): { re
   }
   const stays = [...piecesIn(text, from, to)].filter(({ offset, props }) => !deleted.has(offset) && REVISIONS.some((kind) => goes(kind, accept) && props[kind]));
   const settled = accept ? { deleted: null, movedFrom: null } : { inserted: null, movedTo: null };
-  return { splices, kept: stays.map(({ offset, length, mark }) => ({ at: offset, retain: length, ...(mark && offset === to - 1 && look), props: { ...(offset === to - 1 && look?.props), ...settled } })) };
+  return { splices, kept: stays.map(({ offset, length }) => ({ at: offset, retain: length, ...(offset === last?.offset && look), props: { ...(offset === last?.offset && look?.props), ...settled } })) };
 }
 
 const isPlace = (embed: Embed | undefined): boolean => embed !== undefined && isMarker(embed) && !embed.block && !isNested(embed);
@@ -281,13 +282,15 @@ function fromStart(text: RichText, range: TextRange): TextRange {
   return isWhole ? { ...range, from: start } : range;
 }
 
-// If a stretch goes on to the end of a text, the paragraph before the one it begins in, and where the two end and start. No one deletes the last mark, but sorting
-// may put it elsewhere.
-function beforeLast(text: RichText, from: number, to: number): { readonly paragraph: Paragraph; readonly end: number; readonly start: number } | undefined {
-  if (to !== textLength(text) || !isParagraph(text.blocks.at(-1))) return undefined;
-  const { index, offset } = locate(text, from), before = text.blocks.slice(0, index).findLastIndex((block) => !(isMarker(block) && block.type.endsWith('End'))), paragraph = text.blocks[before];
-  return isParagraph(paragraph) ? { paragraph, end: from - offset - (index - before), start: from - offset } : undefined;
+// The paragraph before the one an offset is in, and where the two end and start. There may be ends of controls between them.
+function paragraphBefore(text: RichText, at: number): { readonly paragraph: Paragraph; readonly end: number; readonly next: number } | undefined {
+  const { index, offset } = locate(text, at);
+  let before = index - 1;
+  while (before >= 0 && isEnd(text.blocks[before]!)) before--;
+  const paragraph = text.blocks[before];
+  return isParagraph(paragraph) ? { paragraph, end: at - offset - (index - before), next: at - offset } : undefined;
 }
+const isEnd = (block: Block): boolean => isMarker(block) && block.type.endsWith('End');
 
 function isSimple(text: RichText, from: number, to: number): boolean {
   const beside = [from - 1, to].some((offset) => {

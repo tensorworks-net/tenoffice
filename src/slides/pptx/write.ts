@@ -6,7 +6,6 @@ import { writeKeptParts } from '../../core/document/kept.ts';
 import { writeProperties } from '../../core/document/ooxml-properties.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { writeColor } from '../../core/drawing/ooxml/color.ts';
-import { needsDiagrams } from '../../core/drawing/paint/load.ts';
 import { forPart, MediaWriter, type WriteContext } from '../../core/drawing/ooxml/context.ts';
 import { isControl, writeControls } from '../../core/drawing/ooxml/controls.ts';
 import { writeDrawings } from '../../core/drawing/ooxml/drawing.ts';
@@ -38,10 +37,8 @@ export interface WriteOptions {
   readonly type: string;                   // the content type of the presentation: a template's, a show's
   readonly macros: boolean;                // may hold them; without, they are left out
   readonly onWarning?: ((warning: Warning) => void) | undefined;
-  readonly diagrams?: ((base: SlideBase) => WriteContext['diagram']) | undefined; // for those that were edited
+  readonly diagrams?: ((base: SlideBase) => WriteContext['diagram']) | undefined; // see `findDiagrams`
 }
-
-export const loadDiagrams = async (presentation: Presentation): Promise<WriteOptions['diagrams']> => (needsDiagrams(presentation) ? (await import('./diagrams.ts')).diagramsOf(presentation) : undefined);
 
 export function write(presentation: Presentation, { type, macros, onWarning, diagrams }: WriteOptions): Uint8Array<ArrayBuffer> {
   const file = new Package();

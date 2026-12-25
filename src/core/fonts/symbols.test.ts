@@ -17,10 +17,14 @@ test('codes may be written as letters, moved to the private use area, or as Wind
 
 test('equations use a font of their own, and an underscore in Symbol is one', () => {
   expect(symbolText('MT Extra', '\uf055\uf068')).toBe('⋃ℏ');
-  expect(symbolText('MT Extra', '\uf025:\u00d1')).toBe('˜∼∮');
+  expect(symbolText('MT Extra', '\uf025:\u00d1\uf07d\u00a1')).toBe('˜∼∮⏞ℝ');
   expect(symbolText('Fences', 'afnszLQ')).toBe('(){}∫⎡⎦');
   expect(symbolText('Mathematica2Mono', '\uf048\uf04c8<')).toBe('(){}');
   expect(symbolText('Symbol', '\uf061\uf05f')).toBe('α_');
+});
+
+test('the box of a checkbox and what is in it are letters of Marlett', () => {
+  expect(symbolText('Marlett', 'eb')).toBe('☐✓');
 });
 
 test('what is not known stays', () => {

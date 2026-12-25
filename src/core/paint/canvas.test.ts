@@ -155,6 +155,17 @@ test('letters and their outline may have the same paint', () => {
   expect(canvasesFor([text], [{}, {}])).toEqual([3, 0]); // the letters, the outline and the tile
 });
 
+test('no canvas is larger than an iPhone allows, on however large a page', () => {
+  const sizes: number[] = [], measured: NewCanvas = (width, height) => { sizes.push(width * height); return newCanvas(width, height); };
+  const photo: LoadedImage = { source: createCanvas(6000, 4000) as unknown as ImageBitmap, width: 6000, height: 4000, media: { type: 'image/png', data: new Uint8Array() } };
+  paintScene(createCanvas(9000, 5000).getContext('2d') as unknown as Context, [
+    { type: 'group', opacity: 0.5, items: [box(0, 0, 9000, 5000), box(0, 0, 90, 90)] },
+    { type: 'image', image: 'photo', bounds: { x: 0, y: 0, width: 900, height: 500 }, filters: [{ type: 'grayscale' }] },
+  ], { createCanvas: measured, images: new Map([['photo', photo]]) });
+  expect(sizes.filter((size) => size > 1 << 23)).toHaveLength(2);
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(1 << 24);
+});
+
 test('crisp borders cover whole pixels, one at least', () => {
   const border = (y: number, width: number): Item => ({ type: 'path', path: [['M', 0, y], ['L', 40, y]], stroke: { paint: solid(BLACK), width } });
   const at = painted([border(5.1, 0.4), border(20, 2), box(0, 30.3, 40, 0.5, solid(BLACK))], { crisp: true });

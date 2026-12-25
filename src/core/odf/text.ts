@@ -1,25 +1,22 @@
-// Text in shapes and cells of slides and sheets, <text:p> and <text:list> ↔ rich text as core/drawing has it: formatting
+// Text in shapes and cells of slides and sheets, <text:p> and <text:list> → rich text as core/drawing has it: formatting
 // comes from the shape's own style and is given to each paragraph and run directly, and lists are bullets and levels.
 import type { ListStyle, TextBody, TextField } from '../drawing/model.ts';
 import { equal } from '../equal.ts';
-import { cascadeCharacter, cascadeParagraph } from '../drawing/paint/paragraphs.ts';
-import { child, elements, isElement, textContent, xml, type XmlElement, type XmlNode } from '../package/xml.ts';
+import { child, elements, textContent, xml, type XmlElement } from '../package/xml.ts';
 import type { Bullet, CharacterProps, ParagraphProps } from '../text/properties.ts';
-import { isEmpty, isParagraph, paragraph, type Inline, type Paragraph, type RichText } from '../text/text.ts';
+import { isEmpty, paragraph, type Paragraph, type RichText } from '../text/text.ts';
 import { eastAsianProps } from './asian.ts';
-import { levelOf, readBullet, withRoom, writeBullets } from './bullets.ts';
-import { familyOf, readCharacter, writeCharacter, type CharacterReader } from './character.ts';
-import type { OdfInput, OdfTarget, ShapeText } from './context.ts';
+import { levelOf, readBullet, withRoom } from './bullets.ts';
+import { familyOf, readCharacter, type CharacterReader } from './character.ts';
+import type { OdfInput, ShapeText } from './context.ts';
 import { formatCode } from './data-styles.ts';
 import { fieldOfCode } from './date-fields.ts';
-import { InlineReader, lastCharacter, writeText } from './inline.ts';
+import { InlineReader } from './inline.ts';
 import { linkTo } from './links.ts';
 import { graphicOf, readBody } from './look.ts';
-import { readParagraph, writeParagraph } from './paragraph.ts';
+import { readParagraph } from './paragraph.ts';
 import { mergeLayers, type OdfStyle } from './styles.ts';
-import { integer, round } from './values.ts';
-
-// ---- reading ----
+import { integer } from './values.ts';
 
 export const characterReader = (input: Pick<OdfInput, 'styles'>, size?: number, drawing = true): CharacterReader => ({
   // LibreOffice writes a font without a name, 'F', where none was given.
@@ -159,7 +156,7 @@ const withoutBullet = (block: Paragraph): Paragraph => {
 
 export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput, lines?: OdfStyle): ShapeText {
   const listStyle = readTextStyle(style, input, lines);
-  const reader = new ShapeTextReader(input, { size: listStyle?.base?.character?.size });
+  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, indents: () => about });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }
 
@@ -172,112 +169,3 @@ export const hasText = (element: XmlElement): boolean => {
   for (const { name, children } of elements(element)) if ((name === 'text:p' && children.length > 0) || name === 'text:list' || name === 'text:h') return true;
   return false;
 };
-
-// ---- writing ----
-
-export interface ParagraphLook {
-  readonly styles: readonly (ListStyle | undefined)[]; // all that the text takes its formatting from, the weakest first
-  readonly given?: ListStyle | undefined;               // what of it the styles in the file say already
-}
-
-// What is not said already, and what was said on purpose
-const beyond = <T extends object>(all: T, given: T, own: T = {} as T): T => {
-  const kept = Object.entries(all).filter(([key, value]) => Object.hasOwn(own, key) || !equal(value, (given as Record<string, unknown>)[key]));
-  return kept.length === Object.keys(all).length ? all : Object.fromEntries(kept) as T;
-};
-
-// Paragraphs with all their formatting, in lists where they have bullets.
-export function writeShapeText(text: RichText, target: OdfTarget, { styles, given }: ParagraphLook = { styles: [] }): XmlElement[] {
-  const out: XmlElement[] = [], blocks = text.blocks.filter(isParagraph);
-  let list: { readonly levels: (Bullet | undefined)[]; readonly items: { readonly level: number; readonly bullet: boolean; readonly element: XmlElement }[] } | undefined;
-  const flush = (): void => {
-    if (list) out.push(nest(list.items, writeBullets(list.levels, target)));
-    list = undefined;
-  };
-  for (const block of blocks) {
-    const level = block.props.level ?? 0, props = cascadeParagraph(styles, level, block.props), inherited = cascadeCharacter(styles, level);
-    const { bullet } = props, shown = bullet?.type && bullet.type !== 'none', known_ = given && { paragraph: cascadeParagraph([given], level, {}), character: cascadeCharacter([given], level) };
-    const element = writeShapeParagraph(block, known_ ? beyond(props, known_.paragraph, block.props) : props, known_ ? beyond(inherited, known_.character) : inherited, target);
-    if (!shown && !level) {
-      flush();
-      out.push(element);
-      continue;
-    }
-    const known = list?.levels[level], own = shown ? bullet : undefined;
-    if (known && own && (JSON.stringify(known) !== JSON.stringify(own))) flush();
-    list ??= { levels: [], items: [] };
-    if (own) list.levels[level] = own;
-    list.items.push({ level, bullet: Boolean(shown), element });
-  }
-  flush();
-  return out;
-}
-
-// Items at their levels as lists in lists. What has no bullet is a list's header.
-function nest(items: readonly { readonly level: number; readonly bullet: boolean; readonly element: XmlElement }[], style: string): XmlElement {
-  const build = (from: number, to: number, level: number): XmlElement => {
-    const children: XmlElement[] = [];
-    let i = from;
-    while (i < to) {
-      const { level: own, bullet, element } = items[i]!;
-      if (own > level) {
-        let end = i;
-        while (end < to && items[end]!.level > level) end++;
-        const inner = build(i, end, level + 1);
-        children.push(xml('text:list-item', null, inner));
-        i = end;
-      } else {
-        children.push(xml(bullet ? 'text:list-item' : 'text:list-header', null, element));
-        i++;
-      }
-    }
-    return xml('text:list', level === 0 ? { 'text:style-name': style } : null, children);
-  };
-  // A header can only be the first in a list: further on it is an item whose number is not shown.
-  return tidy(build(0, items.length, 0));
-}
-const tidy = (list: XmlElement): XmlElement => ({
-  ...list, children: list.children.map((node, i) => (!isElement(node) ? node : { ...node, name: i && node.name === 'text:list-header' ? 'text:list-item' : node.name, children: node.children.map((inner) => (isElement(inner) && inner.name === 'text:list' ? tidy(inner) : inner)) })),
-});
-
-const size = (props: CharacterProps): number | undefined => props.size;
-
-function writeShapeParagraph(block: Paragraph, props: ParagraphProps, inherited: CharacterProps, target: OdfTarget): XmlElement {
-  const { out, book } = target, writer = { font: (family: string): string => out.font(family), rgb: out.rgb.bind(out) };
-  const style = (own: CharacterProps | undefined): XmlElement | undefined => {
-    const all = { ...inherited, ...own, ...(own?.font && { font: { ...inherited.font, ...own.font } }) };
-    return writeCharacter(all, { ...writer, ...(size(all) && { size: size(all)! }) });
-  };
-  const { bullet: _, level: __, ...plainProps } = props;
-  const name = book.style('paragraph', [writeParagraph({ ...plainProps, ...lineSpaces(props, inherited, block) }, writer), style(block.mark ?? block.content.at(-1)?.props)]);
-  return xml('text:p', { 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(own)])));
-}
-
-// Space counted in lines is so much of the size of the text.
-function lineSpaces({ spaceBefore, spaceAfter }: ParagraphProps, inherited: CharacterProps, block: Paragraph): Pick<ParagraphProps, 'spaceBefore' | 'spaceAfter'> {
-  const line = (block.content[0]?.props.size ?? inherited.size ?? 18) * 1.2;
-  const points = (space: ParagraphProps['spaceBefore']): number | undefined => (typeof space === 'object' ? round(space.lines * line, 2) : typeof space === 'number' ? space : undefined);
-  const [before, after] = [points(spaceBefore), points(spaceAfter)];
-  return { ...(before !== undefined && { spaceBefore: before }), ...(after !== undefined && { spaceAfter: after }) };
-}
-
-function writeInlines(content: readonly Inline[], style: (props: CharacterProps) => string | undefined): XmlNode[] {
-  const nodes: XmlNode[] = [];
-  for (const { text, embed, props } of content) {
-    const inner = text === undefined ? (embed?.type === 'field' ? [writeField(embed as TextField)] : []) : writeText(text, lastCharacter(nodes));
-    if (!inner.length) continue;
-    const name = style(props), { link } = props, span = name ? xml('text:span', { 'text:style-name': name }, inner) : undefined;
-    const target = link?.url ?? (link?.anchor === undefined ? undefined : `#${link.anchor}`);
-    if (target !== undefined) nodes.push(xml('text:a', { 'xlink:href': target, 'xlink:type': 'simple' }, span ?? inner));
-    else if (span) nodes.push(span);
-    else nodes.push(...inner);
-  }
-  return nodes;
-}
-
-function writeField({ field, text }: TextField): XmlNode {
-  if (field === 'slidenum') return xml('text:page-number', null, text || '<number>');
-  if (/^datetime([1-9]|FigureOut)?$/.test(field)) return xml('text:date', { 'text:fixed': 'false' }, text);
-  if (/^datetime1\d$/.test(field)) return xml('text:time', { 'text:fixed': 'false' }, text);
-  return text;
-}
