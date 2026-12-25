@@ -3,7 +3,7 @@
 import type { Color } from '../color.ts';
 import type { Line, ShapeLook } from '../drawing/model.ts';
 import type { CharacterProps } from '../text/properties.ts';
-import { paragraph } from '../text/text.ts';
+import { richText } from '../text/text.ts';
 import type { ChartSource, SourceSeries } from './cells.ts';
 import type { Axis, Chart, ChartTitle, DataPoint, Plot, Series, View3D } from './model.ts';
 
@@ -136,7 +136,7 @@ export function createChart(name: ChartKind, source: ChartSource, { title, onSli
   }));
   const cumulated: Series[] = name === 'pareto' ? series.map(({ index }) => ({ plot: '2', index: index + all, owner: index, axes: ['3'], line: lineOf(seriesColor(index + all)) })) : [];
   const heading = title ?? (kind.newer && only ? source.series[0]!.name?.values.join(' ') : undefined); // the newer kinds do not take it from there
-  const said: ChartTitle = { ...(!kind.newer && { font: large }), ...(heading !== undefined && { text: { blocks: [paragraph(heading)] } }) };
+  const said: ChartTitle = { ...(!kind.newer && { font: large }), ...(heading !== undefined && { text: richText(heading) }) };
   const listed = !only || isRound || name === 'treemap' || name === 'waterfall' || name === 'map' || kind.plot.type === 'surface';
   return {
     plots: [...(back ? [back] : []), front, ...(cumulated.length ? [{ id: '2', type: 'paretoLine', axes: ['1', '3'] } satisfies Plot] : [])],

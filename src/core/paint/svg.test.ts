@@ -35,6 +35,13 @@ test('text carries the width it was laid out with, and keeps its spaces', () => 
   `);
 });
 
+test('letters that a font has only in parts are written as these, and ligatures are left to CSS', () => {
+  const fonts = { resolve: (family: string) => family, written: (text: string, _font: object, options?: object) => (options ? 'not this' : text.normalize('NFD')) };
+  const svg = toSvg(page([{ type: 'text', x: 0, y: 0, text: '\u1eb7fi', width: 10, font: { family: 'A', size: 10 }, fill: solid(BLACK), features: ['-liga'] }]), { fonts });
+  expect(svg).toContain(`font-feature-settings: 'liga' 0`);
+  expect(svg).toContain('>a\u0323\u0306fi</text>');
+});
+
 test('a gradient that is used twice is defined once', () => {
   const fill = { type: 'linear', from: [0, 0], to: [10, 0], stops: [{ at: 0, color: BLACK }, { at: 1, color: RED }] } as const;
   const text = svg([{ type: 'path', path: box, fill }, { type: 'path', path: box, stroke: { paint: { ...fill }, width: 1 } }]);

@@ -1,12 +1,13 @@
 // What strangers do to Word documents of the corpus that are shared: `./dev node test/word-strangers.corpus.ts [part of a path]
 // [--every 10] [--times 30] [--each] [--seed 1] [--largest 200] [--formats docx,odt] [--last <file>]`. Each time one thing
 // somewhere in a file is exchanged for another, see strange.ts; if src/word/edit/fits.ts lets it through, everything has to be
-// laid out, written and put right without an error. With --each every kind of place in a file gets all that is extreme for it.
-// Says what went wrong, how often, and an example. The file `--last` has what is being tried, for when it never ends.
+// laid out, written and put right without an error. With --each every property that any of the files has gets all that is
+// extreme for it, three times. Says what went wrong, how often, and an example. The file `--last` has what is being tried,
+// for when it never ends.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { applyAll } from '../src/core/document/op.ts';
+import { applyAll, type Op } from '../src/core/document/op.ts';
 import { Editor } from '../src/core/edit/index.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { editDocument, repair } from '../src/word/edit/index.ts';
@@ -30,6 +31,19 @@ const note = (problem: string, example: string): void => {
   if (known) known.count++;
   else problems.set(problem, { count: 1, example });
 };
+
+const tried = new Map<string, number>();
+function* eachOnce(places: Places): Generator<Op> {
+  let place = '', count = 0;
+  for (const op of extremeOps(places)) {
+    if (place !== (place = op.path.join('/'))) {
+      const kind = op.path.filter((key) => typeof key === 'string').slice(-2).join('/');
+      tried.set(kind, count = (tried.get(kind) ?? 0) + 1);
+    }
+    if (count <= 3) yield op;
+  }
+}
+
 let isStopped = false;
 process.on('SIGTERM', () => { isStopped = true; });
 
@@ -44,7 +58,7 @@ for (const { path, sha256 } of files) {
   counts.files++;
   if (await troubleWith(document, fonts, formats)) { counts['troubled before']++; continue; }
   const roll = dice(Number(values.seed) * 1e6 + Number.parseInt(sha256.slice(0, 6), 16)), places = new Places(document);
-  for (const op of values.each ? extremeOps(places) : Array.from({ length: Number(values.times) }, () => strangeOp(places, roll))) {
+  for (const op of values.each ? eachOnce(places) : Array.from({ length: Number(values.times) }, () => strangeOp(places, roll))) {
     if (isStopped) break;
     const stranger = new Editor<WordDocument>(document, { client: 2 }), honest = editDocument(document, { client: 1 }), said = `${path}\n    ${JSON.stringify(op).slice(0, 500)}`;
     try { stranger.apply([op]); } catch { counts['nobody would take']++; continue; }

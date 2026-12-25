@@ -44,7 +44,9 @@ for (const { path } of (await corpus()).filter(({ path }, i) => path.includes(wa
   let found: Found[];
   try {
     const { app, document } = await openDocument(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), path);
-    found = app === 'sheets' ? [...misfitsInSheets(document as Workbook)] : [...misfits(app === 'slides' ? fits : fitsInText, [], document)];
+    found = app === 'sheets'
+      ? [...misfitsInSheets(document as Workbook)]
+      : [...misfits(app === 'slides' ? fits : fitsInText, [], document)];
   } catch { counts['not read']++; continue; }
   counts.files++;
   if (found.length) counts['do not fit']++;
@@ -55,4 +57,6 @@ for (const { path } of (await corpus()).filter(({ path }, i) => path.includes(wa
   }
 }
 console.log(counts);
-for (const [place, { count, example }] of [...places].sort((a, b) => b[1].count - a[1].count).slice(0, 80)) console.log(`${count} × ${place}\n    ${example}`);
+for (const [place, { count, example }] of [...places].sort((a, b) => b[1].count - a[1].count).slice(0, 80)) {
+  console.log(`${count} × ${place}\n    ${example}`);
+}

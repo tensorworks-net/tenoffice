@@ -1,8 +1,144 @@
 # tenoffice
 
-Create, view, render and edit Word documents, spreadsheets and presentations in the browser. TypeScript, no runtime
-dependencies, made for collaborative editing. Under construction.
+Word documents, workbooks and presentations in the browser and in Node: open them, show them, edit them, also several
+people at once, and save them again. TypeScript without dependencies. It is a library, not an application: there are no
+toolbars or dialogs in it, but there is what they need behind them.
+
+```
+npm install @tensorworks-net/tenoffice
+```
+
+## Open and show
+
+```ts
+import { pagesOf, read } from '@tensorworks-net/tenoffice';
+import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
+import { showPage } from '@tensorworks-net/tenoffice/core/paint';
+
+const file = await fetch('/report.docx');
+const report = await read(new Uint8Array(await file.arrayBuffer()), { name: 'report.docx' });
+const fonts = canvasFonts();
+for (const page of await pagesOf(report, { fonts })) {
+  const canvas = document.body.appendChild(document.createElement('canvas'));
+  await showPage(canvas, page, { media: report.media, fonts });
+}
+```
+
+`read` opens docx, xlsx, pptx, doc, xls, ppt, xlsb, odt, ods, odp, rtf, html, csv and more, and says in `kind` what it was.
+Only the code for that is loaded. With `canvasFonts` a document has the fonts that a computer has. For it to look the same
+everywhere, put fonts on your server and use `webFonts` of `core/fonts/web`.
+
+## Make
+
+```ts
+import { createDocument, heading, paragraph, run, table, write } from '@tensorworks-net/tenoffice/word';
+
+const offer = createDocument([
+  heading('Twelve oak chairs'),
+  paragraph(['They will be ready on ', run('February 26', { bold: true }), '.']),
+  table([['Chair', 'Price'], ['With arms', '€ 420'], ['Without', '€ 360']]),
+]);
+const docx: Uint8Array = await write(offer, 'docx');       // or odt, rtf, doc, html, md…
+```
+
+`createWorkbook` of `sheets` and `createPresentation` of `slides` are the same for the others. [examples](examples) has
+letters, invoices, reports, budgets and slides.
+
+## Edit
+
+A document is plain data and never changes. A command says what is to be done, an editor does it and remembers how to undo it.
+
+```ts
+import { createDocument, plainText } from '@tensorworks-net/tenoffice/word';
+import { editDocument, select, toggleText, typeText } from '@tensorworks-net/tenoffice/word/edit';
+
+const editor = editDocument(createDocument('Dear Ms. Brook,'));
+editor.on(({ document }) => console.log(plainText(document.body)));
+
+const typed = typeText(editor.document, select(['body'], 5, 8), 'Mrs.');
+editor.apply(typed.ops, { selection: typed.selection });
+editor.apply(toggleText(editor.document, select(['body'], 0, 4), 'bold').ops);
+editor.undo();
+```
+
+For keys, the pointer, input methods and the clipboard there is `word/input`, which turns what happens in the browser into these
+commands. [test/svelte/components](test/svelte/components) shows a document of any length that is written in, a sheet that is scrolled
+and a slide, each as a component of some hundred lines at most.
+
+## Together
+
+```ts
+import { createDocument, plainText } from '@tensorworks-net/tenoffice/word';
+import { editDocument, select, typeText } from '@tensorworks-net/tenoffice/word/edit';
+
+const start = createDocument('one two'), ann = editDocument(start), bob = editDocument(start);
+ann.apply(typeText(ann.document, select(['body'], 0), 'zero ').ops);
+bob.apply(typeText(bob.document, select(['body'], 7), ' three').ops);
+
+const fromAnn = ann.changes(bob.version), fromBob = bob.changes(ann.version);       // plain data, to be sent as you like
+bob.merge(fromAnn);
+ann.merge(fromBob);
+console.log(plainText(ann.document.body), '=', plainText(bob.document.body));       // zero one two three
+```
+
+Whoever has the same changes has the same document, in whatever order they came. No server has to decide anything.
+[docs/collaboration.md](docs/collaboration.md) says how to keep them and how to show where the others are.
+
+## Save
+
+```ts
+import { pagesOf, write } from '@tensorworks-net/tenoffice';
+import { fileFonts, readFonts } from '@tensorworks-net/tenoffice/core/fonts/files';
+import { imagesIn, loadImages } from '@tensorworks-net/tenoffice/core/paint';
+import { toPdf } from '@tensorworks-net/tenoffice/core/paint/pdf';
+import { createWorkbook } from '@tensorworks-net/tenoffice/sheets';
+
+const orders = createWorkbook({ sheets: [{ name: 'Orders', rows: [['Chair', 12, 420], ['Table', 1, 1900]] }] });
+const xlsx: Uint8Array = await write(orders, 'xlsx');
+const font = await fetch('/fonts/Carlito-Regular.ttf'), fonts = fileFonts(readFonts(new Uint8Array(await font.arrayBuffer())));
+const pages = [...await pagesOf(orders, { fonts })];
+const pdf: Uint8Array = toPdf(pages, { fonts, images: await loadImages(orders.media, pages.flatMap(({ scene }) => [...imagesIn(scene)])) });
+```
+
+## What there is
+
+Every directory of `src` with an `index.ts` can be imported, and says at the top of that file what is in it. The sizes are
+those a browser has to load, compressed, for each alone; what several of them need is loaded once.
+
+| `@tensorworks-net/tenoffice…` | KB | |
+| --- | --- | --- |
+| (the package itself) | 17 | open, save and show pages of anything; the rest is loaded for what a file turns out to be |
+| `/word`, `/sheets`, `/slides` | 104, 92, 138 | open, make and save one kind of document |
+| `/word/layout` | 145 | pages of a document, and what is where on them |
+| `/word/edit` | 101 | commands on text; those on tables, pictures, fields, pages and versions are in `/word/edit/…` |
+| `/word/input` | 146 | keys, pointer, input methods and clipboard |
+| `/sheets/layout` | 168 | the window of a sheet, and its pages on paper |
+| `/sheets/edit` | 217 | commands on cells, rows, tables, charts and pivot tables |
+| `/sheets/formula` | 65 | calculates; functions are loaded as they are needed |
+| `/slides/layout` | 100 | slides as pictures, and what is where on them |
+| `/slides/edit` | 102 | commands on slides, designs and animations; those on shapes are in `/core/drawing/edit` |
+| `/slides/show` | 117 | plays a presentation, with transitions and animations |
+| `/core/paint` | 16 | draws pages on a canvas or as SVG |
+| `/core/paint/pdf` | 31 | writes them as PDF |
+| `/core/fonts`, `/core/fonts/web` | 30, 58 | the fonts of the computer, or those of your server |
+| `/core/access` | 10 | what a page says, for screen readers and the browser's search |
+| `/core/edit` | 21 | the editor below the three, for data of your own |
+
+Nothing happens on import, and nothing asks for a window or a document before it is used, so all of it can be imported on a
+server and in a worker. In a bundler `import()` makes chunks of the parts that are loaded later.
+
+## What it cannot do
+
+- There is no user interface.
+- It has no fonts with it, and none of Microsoft's are free. Without them a document has others of the same widths, if there are any.
+- Macros are kept in a file and never run. Data from elsewhere, queries and links between workbooks, stay as they were saved.
+- docx, xlsx and pptx keep what we do not know. In the older formats and in OpenDocument it is lost, and `onWarning` says what.
+- [docs/checklist](docs/checklist) has each format, element by element, with what is missing.
+
+## More
 
 - [docs/architecture.md](docs/architecture.md): how it is put together
-- [docs/development.md](docs/development.md): how to work on it
-- [docs/checklist](docs/checklist): what of each format is done
+- [docs/development.md](docs/development.md): how to work on it. In this tree examples are started with
+  `node --conditions=source examples/word/letter.ts`; where the package is installed, without the condition.
+
+MIT license.

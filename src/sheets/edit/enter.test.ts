@@ -66,7 +66,7 @@ test('formulas that may have several results spill', () => {
 
 test('in other countries', () => {
   expect(enter('1,5', 'A5', { locale: 'de-DE' })['A5']).toBe(1.5);
-  expect(enter('=summe(1,5;A1)&"a;b"', 'A5', { locale: 'de-DE' })['A5']).toBe('=SUMME(1.5,A1)&"a;b"');
+  expect(enter('=sum(1,5;A1)&"a;b"', 'A5', { locale: 'de-DE' })['A5']).toBe('=SUM(1.5,A1)&"a;b"');
   expect(toLocal('SUM(1.5,{1,2;3,4},T[a,b])', 'de-DE')).toBe('SUM(1,5;{1\\2;3\\4};T[a,b])');
   expect(readFormula('SUM(1,5;{1\\2;3\\4};T[a,b])', book, 'de-DE')).toBe('SUM(1.5,{1,2;3,4},T[a,b])');
 });

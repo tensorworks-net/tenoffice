@@ -63,7 +63,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Text around: square, tight and through (by the polygon), above and below, none; on both sides, one, or the larger
 - [x] Behind and before the text, by z-order; in headers (the body goes around them), in cells, in notes
 - [x] Objects that must not overlap move down
-- [x] Gaps beside objects that are too narrow for text: under 54 points here, and under 30 below compatibility mode 15. Word's own limit is between 48 and 58, and under 34 in the older documents (one file shows it); empty paragraphs go into narrower ones. A word or picture wider than the gap goes below the object
+- [x] Gaps beside objects that are too narrow for text: under 54 points here, and under 30 below compatibility mode 15. Word's own limit is between 48 and 58, and under 34 in the older documents (one file shows it). Writer uses all gaps, even of 6 points, and so do documents from OpenDocument. Empty paragraphs go into narrower ones. A word or picture wider than the gap goes below the object
 - [x] Text keeps out of the line, shadow and glow of an object too, and its outline turns with it: in eight files the lines end as in Word's own pictures of them, but for one beside a turned shape with a glow
 - [x] A cell reaches as far down as what floats in it, if text goes around that; the row goes to the next page if it does not fit
 - [x] In cells page and margins are the cell's, also at its bottom and in its middle. Below compatibility mode 15 what is not to be laid out in its cell (`layoutInCell`) is placed on the page
@@ -109,7 +109,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] What one paragraph places on its page, as on a cover, keeps its distances there; a single thing goes where its paragraph is
 - [x] Frames placed on the page follow each other in it as text: files converted from PDF have every paragraph in one
 - [~] In it things that float can lie over each other when the window is narrower than their page: only text goes out of their way
-- [~] In it a word or an equation that is wider than a cell can be still reaches over it (6 of 1188 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
+- [~] In it a word or an equation that is wider than a cell can be still reaches over it (2 of 591 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
 
 ## For the editor
 

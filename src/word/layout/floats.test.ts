@@ -27,9 +27,10 @@ test('text goes around what floats at its left, and below it is as before', () =
 });
 
 test('text does not go into a gap that is too narrow for it', () => {
-  const beside = (mode: string, width: number) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])],
-    { settings: { compatibility: { compatibilityMode: mode } } })));
+  const beside = (mode: string, width: number, more = {}) => bodiesOf(lay(wordDocument([paragraph([embedded(drawing(width, 15, {})), run('one')])],
+    { settings: { compatibility: { compatibilityMode: mode }, ...more } })));
   expect([beside('15', 47), beside('14', 47), beside('14', 71)]).toEqual([[['10,25 one']], [['57,10 one']], [['10,25 one']]]);
+  expect(beside('15', 85, { textRules: 'writer' })).toEqual([['95,10 one']]);
   expect(places(paragraph([embedded(drawing(47, 15, {}))]), paragraph(''))).toEqual([['57,10', '57,20']]);
 });
 

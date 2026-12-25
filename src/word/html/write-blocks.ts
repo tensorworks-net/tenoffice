@@ -1,6 +1,6 @@
 // The paragraphs of a text as HTML, with the elements that HTML has around several of them: lists, quotations, code, and
 // boxes for borders that go around all.
-import { entryOf } from '../../core/entries.ts';
+import { entryOf, setEntries } from '../../core/entries.ts';
 import { cssString, html } from '../../core/html/write.ts';
 import type { XmlElement, XmlNode } from '../../core/package/xml.ts';
 import { equal } from '../../core/equal.ts';
@@ -143,7 +143,7 @@ export class BlockWriter {
     if (!isPlain) {
       // Numbers hang before the text, and would be cut off where there is not enough room beside it.
       const room = isOrdered ? Math.max(...items.map(({ label: { text } }) => text.length * LETTER)) - indent : 0;
-      Object.assign(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step + Math.max(0, room))) });
+      setEntries(css, { margin: '0', [isRtl ? 'padding-right' : 'padding-left']: points(Math.max(0, step + Math.max(0, room))) });
       if (!isOrdered && sign !== undefined) css['list-style-type'] = sign;
     }
     const elements = items.map(({ label: own, nodes, first, look, shift }, i): XmlElement => {

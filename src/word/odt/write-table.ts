@@ -22,16 +22,21 @@ interface GridCell { readonly column: number; readonly span: number; readonly ce
 const points = (width: TableWidth | undefined, whole: number): number | undefined => (width === undefined || width === 'auto' ? undefined : typeof width === 'number' ? width || undefined : width.percent * whole || undefined);
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 
-export function writeTable(table: Table, target: OdtTarget, place: Place, write: CellWriter, extras: ParagraphExtras = {}): { readonly element: XmlElement; readonly width: number } | undefined {
+// What a table in a box of its own has to its left is the box's.
+export interface WrittenTable { readonly element: XmlElement; readonly width: number; readonly indent: number }
+
+export function writeTable(table: Table, target: OdtTarget, place: Place, write: CellWriter, extras: ParagraphExtras = {}, inBox = false): WrittenTable | undefined {
   const { out, book, shared, room } = target, resolved = resolveTable(shared.document, table, place), { props } = resolved, grid = gridOf(table, resolved.rows);
   const asked = points(props.width, room), columns = columnsOf(table, grid, room, asked), width = typeof props.width === 'number' && asked && Math.abs(asked - sum(columns)) < 1 ? asked : sum(columns);
   if (!table.rows.length || !columns.length) return undefined;
   const start = props.rtl ? 'right' : 'left', recent = Number(shared.document.settings.compatibility.compatibilityMode ?? 12) >= 15, first = resolved.rows[0]?.cells[0]?.props.margins?.start ?? 0;
-  // Up to Word 2010 it is the text that begins at the indent, not the border.
-  const align = props.align ?? resolved.rows[0]?.props.align ?? 'start', indent = (props.indent ?? 0) - (recent || shared.fromOdf ? 0 : first), kept = keptElement(props.extra, 'style:table-properties');
+  // Up to Word 2010 it is the text that begins at the indent, not the border, but in tables in cells. A table that floats is
+  // where that says. A line at the start has its middle there, and in OpenDocument all of it is in the table.
+  const align = props.align ?? resolved.rows[0]?.props.align ?? 'start', line = lineAtStart(resolved.rows[0]), kept = keptElement(props.extra, 'style:table-properties');
+  const indent = round((inBox ? 0 : props.indent ?? 0) - (recent || shared.fromOdf || target.inCell ? 0 : first) - (props.indent === undefined && shared.fromOdf ? 0 : line / 2));
   const whole = typeof props.width === 'object' && align === 'start' && !indent && Math.abs(props.width.percent - 1) < 0.001, children: XmlElement[] = [...(kept?.children.filter((node): node is XmlElement => typeof node === 'object' && 'name' in node) ?? [])], breaks = breakBefore(table);
   const properties = xml('style:table-properties', {
-    ...kept?.attributes, 'style:width': toLength(width), 'table:align': whole ? 'margins' : ALIGNS.write(align === 'start' && props.rtl ? 'end' : align), ...(!whole && align === 'start' && indent && { [`fo:margin-${start}`]: toLength(indent) }),
+    ...kept?.attributes, 'style:width': toLength(width), 'table:align': whole ? 'margins' : ALIGNS.write(align === 'start' && props.rtl ? 'end' : align), ...(!whole && !inBox && align === 'start' && indent && { [`fo:margin-${start}`]: toLength(indent) }),
     'style:rel-width': typeof props.width === 'object' && !whole ? toPercent(props.width.percent) : undefined, 'fo:background-color': writeShading(props.shading, out.rgb.bind(out), 'loext:background-complex-color', children), 'style:writing-mode': props.rtl ? 'rl-tb' : undefined,
     'fo:break-before': breaks && !extras.attributes ? 'page' : undefined, ...extras.paragraph,
   }, children);
@@ -39,8 +44,13 @@ export function writeTable(table: Table, target: OdtTarget, place: Place, write:
   const rows = resolved.rows.map((row, r) => writeRow(row, grid, r, columns, { target, write, breaks, shading: props.shading })), headers = table.rows.findIndex((row) => !row.props.header), count = headers < 0 ? rows.length : headers;
   const element = xml('table:table', { ...own?.attributes, 'table:style-name': style }, props.title && xml('table:title', null, props.title), props.description && xml('table:desc', null, props.description),
     writeColumns(columns, target), count > 0 && xml('table:table-header-rows', null, rows.slice(0, count)), rows.slice(count));
-  return { element, width: whole ? room : width };
+  return { element, width: whole ? room : width, indent: align === 'start' ? indent : 0 };
 }
+
+const lineAtStart = (row: ResolvedRow | undefined): number => {
+  const line = row?.cells[0]?.props.borders?.start;
+  return line && line.style !== 'none' ? line.width : 0;
+};
 
 // ---- the grid ----
 

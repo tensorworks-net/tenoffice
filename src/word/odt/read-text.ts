@@ -13,7 +13,7 @@ import { readCharacter } from '../../core/odf/character.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isEmpty, isParagraph, paragraph, type Block, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
-import type { ControlStart, FieldStart } from '../model.ts';
+import type { CellMargins, ControlStart, FieldStart, InlineDrawing, Table, TableProps } from '../model.ts';
 import { ChangeReader } from './changes.ts';
 import { withDropCap } from './drop-caps.ts';
 import { END as LAST } from './ends.ts';
@@ -44,6 +44,7 @@ export class TextReader {
   #prefix: Inline[] = [];                  // marks for the start of the next paragraph
   #look: ParagraphLook | undefined;        // of the paragraph that is being read
   #character: CharacterProps = {};         // what the last paragraph says for all of its text
+  #floats = false;                         // a table may stand before the paragraph that is being read
   #hidden = 0;
   #depth = 0;
 
@@ -108,6 +109,7 @@ export class TextReader {
     if (this.#hidden) character = { ...character, hidden: true };
     this.#look = look;
     this.#character = character;
+    this.#floats = !this.#inShape && !props.pageBreakBefore;
     styles.begin(character, look);
     const prefix = this.#prefix;
     this.#prefix = [];
@@ -290,6 +292,19 @@ export class TextReader {
     const page = integer(element.attributes['text:anchor-page-number'] ?? child(element, 'draw:frame')?.attributes['text:anchor-page-number']) ?? 1;
     if (this.#flow) for (const { embed } of content) if (embed) this.input.shared.onPages.push({ page, embed });
     if (!this.#flow) this.#prefix.push(...content);
+  }
+
+  // A box that goes on on the next page with nothing but a table in it is a table that floats, which stands before the
+  // paragraph. Returns whether it is one.
+  float({ drawing, anchor, margin }: InlineDrawing): boolean {
+    if (!this.#floats || drawing.type !== 'shape' || !drawing.textBox || !drawing.frame || !anchor || anchor.wrap !== 'square' || [drawing.fill, drawing.line?.fill].some((fill) => fill && fill.type !== 'none')) return false;
+    const [table, last, ...others] = drawing.text?.blocks ?? [];
+    if (table?.type !== 'table' || last !== LAST || others.length) return false;
+    const { props } = table as Table, { indent, width, ...rest } = props, { x, y, overlap, width: share } = anchor, { width: whole } = drawing.frame, part = typeof width === 'object' ? width.percent : undefined;
+    const said = part === undefined ? width : share?.relativeTo === 'margin' ? { percent: round(share.percent * part, 4) } : round(whole * part), { top, right, bottom, left } = margin ?? {};
+    const floating = defined<NonNullable<TableProps['floating']>>({ x: indent && !x.align ? { ...x, offset: round((x.offset ?? 0) + indent) } : x, y, margin: margin && defined<CellMargins>({ top, bottom, start: left, end: right }), overlap });
+    this.blocks.push({ ...table, props: { ...rest, ...(said !== undefined && { width: said }), floating } } as Table);
+    return true;
   }
 
   // The text in a shape or a frame, for core/odf.

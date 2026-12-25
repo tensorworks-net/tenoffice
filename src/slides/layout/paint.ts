@@ -8,7 +8,7 @@ import { rectPath, type GroupItem, type Item, type Rect, type Scene } from '../.
 import { richText, textLength, type RichText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, behind, isEmptyPlaceholder, resolveDrawing, sheetOf, sheetOfLayout, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
-import { remember } from '../resolve/remember.ts';
+import { Memory, remember } from '../resolve/remember.ts';
 import { environmentFor, isNumbered, sizeOfSheet, type SlideEnvironment } from './environment.ts';
 
 export { isEmptyPlaceholder };
@@ -65,18 +65,14 @@ export function paintOn(sheet: Sheet, of: DrawingSource['of'], drawing: Drawing,
   return item.items.length ? [item] : [];
 }
 
-const painting = new WeakMap<Drawing, { readonly environment: DrawingEnvironment; readonly of: string; readonly item: GroupItem }[]>();
-function painted(drawing: Drawing, environment: DrawingEnvironment, of: DrawingSource['of'], sheet: Sheet): GroupItem {
-  const known = painting.get(drawing) ?? [], found = known.find((entry) => entry.environment === environment && entry.of === of);
-  if (found) return found.item;
+const paintings = new Memory<GroupItem>(); // one for the slide itself, its thumbnail, a show
+const painted = (drawing: Drawing, environment: DrawingEnvironment, of: DrawingSource['of'], sheet: Sheet): GroupItem => paintings.get([drawing, environment, of], () => {
   const source: DrawingSource = { of, shape: drawing.id };
-  const item: GroupItem = {
+  return {
     type: 'group', items: paintDrawing(resolveDrawing(drawing, sheet), environment), source,
     ...(of !== 'slide' && { tag: { role: 'Artifact' } }),    // on every slide, and so of none
   };
-  painting.set(drawing, [...known.slice(-3), { environment, of, item }]); // the slide itself, its thumbnail, a show
-  return item;
-}
+});
 
 // An empty placeholder is a place to put something, which nobody but its author sees; a fill or line it has all see.
 function visible(drawing: Drawing, sheet: Sheet, { prompts }: SlideEnvironment): Drawing | undefined {

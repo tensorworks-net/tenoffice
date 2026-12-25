@@ -4,6 +4,8 @@ import { fixedFonts } from '../../fonts/fixed-fonts.ts';
 import { pathBounds } from '../../paint/bounds.ts';
 import { IDENTITY, multiply, solid, transformPoint, translation, type GroupItem, type Item, type PathItem, type Scene, type TextItem } from '../../paint/scene.ts';
 import { setEquations } from '../../math/in-text.ts';
+import { layoutParagraph } from '../../text/layout.ts';
+import type { ParagraphProps } from '../../text/properties.ts';
 import { embedded, paragraph, plainText, richText, run } from '../../text/text.ts';
 import { loadPresets } from '../geometry/presets.ts';
 import type { Drawing, DrawingTable, Fill, Frame, Group, Shape, TableFrame, TextBody } from '../model.ts';
@@ -34,6 +36,13 @@ const colorOf = (item: PathItem | undefined): unknown => (item?.fill?.type === '
 test('an optional hyphen is a hyphen like any other', () => { // testOptionalHyphen.pptx; Excel's text is not known to do so
   const written = (lineHeight?: 'fonts') => shapeParagraphs(richText([paragraph('a\u00adb', { ...(lineHeight && { lineHeight }) })]), { styles: [] }, environment)[0]!.paragraph.inlines.map((inline) => ('text' in inline ? inline.text : ''))[0];
   expect([written(), written('fonts')]).toEqual(['a-b', 'a\u00adb']);
+});
+
+test('words are divided in paragraphs that ask for it, if it is known where, but none of less than five letters', () => {
+  const lines = (props: ParagraphProps, own = { ...environment, hyphenate: () => [2] }) => layoutParagraph(shapeParagraphs(richText([paragraph('aa bbbb cccccc', props)]), { styles: [asListStyle({ size: 10 })] }, own)[0]!.paragraph,
+    { fonts: own.fonts, width: 25 }).lines.map((line) => line.fragments.map((fragment) => ('text' in fragment ? fragment.text : '')).join('').trim());
+  expect(lines({ suppressHyphens: false })).toEqual(['aa', 'bbbb', 'cc-', 'cccc']);
+  expect([lines({}), lines({ suppressHyphens: false }, environment)]).toEqual([['aa', 'bbbb', 'ccccc', 'c'], ['aa', 'bbbb', 'ccccc', 'c']]);
 });
 
 test('a canvas has its look behind what is in it', () => {
@@ -493,11 +502,14 @@ describe('equations in the text of a shape', () => {
 });
 
 test('those who have it read to them hear paragraphs, titles, rows and cells, and not what is on every slide', () => {
-  const heard = (drawing: Drawing): unknown[] => paint(drawing).flatMap((item) => (item.type === 'group' && item.tag ? [Object.values(item.tag).join(' ')] : []));
+  const heard = (drawing: Drawing): unknown[] => paint(drawing).flatMap((item) => (item.type === 'group' && item.tag ? [Object.entries(item.tag).flatMap(([key, value]) => (key === 'id' ? [] : [value])).join(' ')] : []));
   const text = { blocks: [paragraph('one'), paragraph('two')] };
   expect(heard(shape({ text }))).toEqual(['P', 'P']);
   expect(heard(shape({ text: richText('Title'), placeholder: { type: 'centeredTitle' } }))).toEqual(['H1']);
   expect(heard(shape({ text: richText('7'), placeholder: { type: 'slideNumber' } }))).toEqual(['Artifact', 'P']);
   expect(heard(table({ parts: { firstRow: true, firstColumn: true } }, [['a', 'b'], ['c', 'd']])))
     .toEqual(['Table', 'TR', 'TH', 'P', 'TH', 'P', 'TR', 'TH Row', 'P', 'TD', 'P']);
+  const group = (children: Drawing[]): Drawing => ({ type: 'group', id: '9', frame: { x: 0, y: 0, width: 100, height: 100 }, inner: { x: 0, y: 0, width: 100, height: 100 }, description: 'A house', children });
+  expect(heard(group([shape(), shape()]))).toEqual(['Figure A house']);
+  expect(heard(group([shape({ text }), shape()]))).toEqual(['P', 'P']);
 });

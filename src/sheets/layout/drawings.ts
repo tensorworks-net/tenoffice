@@ -62,9 +62,9 @@ export const drawingEnvironment = (workbook: Workbook, environment: SheetEnviron
 const makeEnvironment = memoize((
   theme: Workbook['theme'], media: Workbook['media'], colors: ColorContext, environment: SheetEnvironment,
 ): DrawingEnvironment => {
-  const { fonts, images = (id: string) => sizeOf(entryOf(media, id)) } = environment;
+  const { fonts, hyphenate, images = (id: string) => sizeOf(entryOf(media, id)) } = environment;
   const own: DrawingEnvironment = {
-    fonts, theme, colors, images, ...paintingWith(environment, media),
+    fonts, theme, colors, images, ...(hyphenate && { hyphenate }), ...paintingWith(environment, media),
     paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,
       { styles: [FORMAT_TEXTS, asListStyle(defaults)], box, ...(width !== undefined && { width }) }, colors ? { ...own, colors } : own),
   };

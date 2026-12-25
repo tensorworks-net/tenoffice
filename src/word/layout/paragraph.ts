@@ -1,7 +1,8 @@
 // The properties of a paragraph as its layout wants them, but for its text.
+import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import type { LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
 import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
-import type { WordDocument } from '../model.ts';
+import type { Settings, WordDocument } from '../model.ts';
 import type { ParagraphBorders } from './format.ts';
 import type { Grid } from './given.ts';
 
@@ -28,7 +29,7 @@ export function baseOf(
     ...((pitch || unit) && { grid: { pitch, ...(unit && { characters: unit }) } }),
     ...(hyphenate && hyphenation?.auto && !props.suppressHyphens && {
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
-      hyphenation: { zone: hyphenation.zone ?? (settings.textRules === 'writer' ? 0 : ZONE), ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
+      hyphenation: hyphensOf(hyphenation, settings.textRules === 'writer'),
     }),
     compatibility: { lineHeight: compatibility.noLeading === true ? 'solid' : settings.plainEastAsianLines ? 'writer' : 'word',
       ...(settings.olderSpacing?.fullFirstLines && { fullFirstLine: true }),
@@ -55,6 +56,10 @@ function pick<T extends object, K extends keyof T>(object: T, keys: readonly K[]
 // Lists of characters go by language: 'ja-JP' is for text in that.
 const isFor = (language: string | undefined, own: string | undefined): boolean => !language || !own || language.toLowerCase() === own.toLowerCase();
 
+// Of LibreOffice's files, which say nothing where the usual holds.
+const hyphensOf = ({ zone, consecutive, before, after, word }: NonNullable<Settings['hyphenation']>, inWriter: boolean): NonNullable<LayoutParagraph['hyphenation']> => ({
+  zone: zone ?? (inWriter ? 0 : ZONE), ...(consecutive && { consecutive }), ...(before && { before }), ...(after && { after }), ...((word ?? inWriter) && { word: word ?? LEAST_WORD }),
+});
 const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): typeof hyphenate => (word, language) =>
   (word === word.toUpperCase() ? [] : hyphenate(word, language));
 

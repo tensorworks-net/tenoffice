@@ -1,7 +1,7 @@
 // Where the boxes in a box go: one function for each algorithm of ECMA-376 part 1, 21.4.7.1. Each finds how far its
 // boxes have to be made smaller to have room, does that, and places them in the coordinates of the box around them.
 import { entryOf } from '../../entries.ts';
-import { asLaidOut, changed, type Box } from './boxes.ts';
+import { asLaidOut, changed, leaderOf, type Box } from './boxes.ts';
 import { lengthOf, scaleValues, valueOf, within } from './constraints.ts';
 
 // How far the boxes went over what there is, if they did: 0.5 for twice too large.
@@ -61,9 +61,18 @@ export const isNode = (box: Box): boolean => !isSpace(box) && box.algorithm !== 
 
 function composite(box: Box): Overflow {
   for (const one of box.children) Object.assign(one, placeOf(one));
+  for (const one of box.children) if (one.algorithm === 'sp') stretch(one, leaderOf(one));
   // Circles and rows count by where their boxes are, not by the room they have.
   align(box, box.children, box.children.map((one) => ((one.algorithm === 'cycle' || one.algorithm === 'lin') && one.children.length ? around(one) : one)));
   return 1;
+}
+
+// A place where lines begin that is as large as a part of a box becomes larger with it.
+function stretch(box: Box, leader: Box | undefined): void {
+  if (!leader || !box.parent!.constraints.some(({ of, from }) => of.name === box.name && from?.name === leader.name)) return;
+  const { width, height } = asLaidOut(leader), across = leader.width / (width || 1) || 1, down = leader.height / (height || 1) || 1;
+  const x = leader.x + (leader.width - width) / 2, y = leader.y + (leader.height - height) / 2;
+  Object.assign(box, { x: leader.x + (box.x - x) * across, y: leader.y + (box.y - y) * down, width: box.width * across, height: box.height * down });
 }
 
 function placeOf(box: Box): Edges {

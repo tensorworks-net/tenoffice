@@ -171,8 +171,9 @@ export function readMasters(document: readonly OleRecord[], file: PptFile, deck:
       place: ({ kind, known }) => known ?? { ...kind, ...indexOf(kind.type, 1) },
     };
     const read = readPageShapes(list, page, deck), { shapes, background } = read, { transition } = readShowInfo(list, deck.objects);
+    const isOwn = background && !atom.masterBackground && JSON.stringify(background) !== JSON.stringify(of.background); // most have their master's again
     const layout = addLayout(master, `title ${id}`, {
-      name: arrangementOf(TITLE_MASTER).name, type: 'title', ...(atom.masterShapes || atom.geometry === TITLE_MASTER ? { showMasterShapes: false } : {}), ...(background && !atom.masterBackground && { background }), shapes,
+      name: arrangementOf(TITLE_MASTER).name, type: 'title', ...(atom.masterShapes || atom.geometry === TITLE_MASTER ? { showMasterShapes: false } : {}), ...(isOwn && { background }), shapes,
       ...(transition && { transition }), ...(atom.ownScheme && { theme: { colors: themeOf(scheme, '').colors, colorsName: 'Office' }, colorMap: mapOf(scheme) }),
     });
     titles.set(id, { master, layout, clients: footersOf(read) });

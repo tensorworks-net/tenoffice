@@ -29,9 +29,9 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const background = backgroundOf(sheet), { width, height } = sizeOfSheet(sheet);
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, paragraphSpace, width, height, slide === undefined, environment, number];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
-    const { fonts, now } = environment, fill = background && backgroundFill(background, theme);
+    const { fonts, hyphenate, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
-      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))),
+      fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(entryOf(media, id))), ...(hyphenate && { hyphenate }),
       ...paintingWith(environment, media, { transparentCharts: true }),
       ...(paragraphSpace && { paragraphSpace }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
@@ -69,17 +69,15 @@ function colored(fill: Fill, own: Color): Fill {
 
 // ---- drawings that show the slide's number ----
 
-const numbered = new WeakMap<Drawing, boolean>();
 const showsNumber = (text: RichText | undefined): boolean =>
   text !== undefined && [...embeds(text)].some(({ embed }) => embed.type === 'field' && (embed as TextField).field === 'slidenum');
 
 // Whether a drawing shows the number of the slide, and has to be painted again for each.
-export function isNumbered(drawing: Drawing): boolean {
-  let result = numbered.get(drawing);
-  if (result === undefined) {
-    result = drawing.type === 'group' ? drawing.children.some(isNumbered) : drawing.type === 'shape' ? showsNumber(drawing.text)
-      : drawing.type === 'table' && drawing.table.rows.some(({ cells }) => cells.some(({ text }) => showsNumber(text)));
-    numbered.set(drawing, result);
+export const isNumbered: (drawing: Drawing) => boolean = remember((drawing: Drawing): boolean => {
+  switch (drawing.type) {
+    case 'group': return drawing.children.some((child) => isNumbered(child));
+    case 'shape': return showsNumber(drawing.text);
+    case 'table': return drawing.table.rows.some(({ cells }) => cells.some(({ text }) => showsNumber(text)));
+    default: return false;
   }
-  return result;
-}
+});

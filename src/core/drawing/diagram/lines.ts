@@ -3,7 +3,7 @@
 import { entryOf } from '../../entries.ts';
 import { pointBounds } from '../../paint/bounds.ts';
 import type { CustomGeometry, Frame, GeometryCommand, Line } from '../model.ts';
-import type { Box } from './boxes.ts';
+import { isMoved, type Box } from './boxes.ts';
 import { constrain, valueOf, within } from './constraints.ts';
 import { isNode } from './place.ts';
 import { isTree } from './tree.ts';
@@ -81,6 +81,8 @@ const PADDING = [0.25, 0.22] as const;     // of the way between the boxes, at e
 // ---- which boxes ----
 
 const rootOf = (box: Box): Box => (box.algorithm === 'hierRoot' ? box.children.find((one) => !isTree(one) && one.algorithm !== 'conn') ?? box : box);
+// When somebody moved what is in a box, lines to that go with it.
+const follow = (box: Box): Box => (box.algorithm === 'composite' ? box.children.find(isMoved) ?? box : box);
 
 function endsOf(box: Box): readonly [Box, Box] | undefined {
   const { parent, parameters: { srcNode, dstNode, begPts, endPts, connRout } } = box;
@@ -94,7 +96,7 @@ function endsOf(box: Box): readonly [Box, Box] | undefined {
   const before = hasCenter(parent) && box.parameters['dim'] === '1D' ? children.find(isNode) : children.slice(0, here).findLast(isNode) ?? children.findLast(isNode);
   const from = above ? inside(above, srcNode) ?? above : inside(before, srcNode) ?? (srcNode ? named(parent, srcNode) : undefined) ?? before;
   // An arc may go around from one side of a box to its other side.
-  return from && to && (from !== to || (isRound(connRout) && begPts !== endPts)) ? [from, to] : undefined;
+  return from && to && (from !== to || (isRound(connRout) && begPts !== endPts)) ? [follow(from), follow(to)] : undefined;
 }
 
 // The nearest box of this name, looking further and further around.

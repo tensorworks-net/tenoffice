@@ -1,5 +1,5 @@
 // The records of formats, and of texts in which some characters look unlike the others.
-import { entryOf } from '../../../core/entries.ts';
+import { entryOf, setEntries } from '../../../core/entries.ts';
 import { child, elements, isElement, serialize, textContent, type XmlElement, type XmlNode } from '../../../core/package/xml.ts';
 import { BUILTIN_STYLES, HORIZONTAL, LINES, PATTERNS, TABLE_PARTS } from '../../biff/look.ts';
 import { phoneticsOf, phoneticXml, type Phonetics } from '../../biff/phonetics.ts';
@@ -194,7 +194,7 @@ export const STYLE_SHAPES: readonly Shape[] = [
   one(475, 'x:rgbColor', [RGB]),
   many(569, 570, 'x:mruColors', [count('x:color')]),
   one(572, 'x:color', [
-    custom((reader, { element }) => { Object.assign(element.attributes, readColor(reader)); }, (out, { element }, book) => {
+    custom((reader, { element }) => { setEntries(element.attributes, readColor(reader)); }, (out, { element }, book) => {
       writeColor(out, element.attributes, book);
     }),
   ], { inside: 'x:mruColors' }),

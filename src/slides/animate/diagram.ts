@@ -5,25 +5,19 @@ import { entryOf } from '../../core/entries.ts';
 import { isNowhere, NOWHERE, union } from '../../core/paint/bounds.ts';
 import { child, elements, parseXml, type XmlElement } from '../../core/package/xml.ts';
 import type { Presentation } from '../model.ts';
+import { Memory } from '../resolve/remember.ts';
 
-const known = new WeakMap<DiagramFrame, readonly (string | undefined)[]>();
+const known = new Memory<readonly (string | undefined)[]>();
 
 // By the shapes' order. Their ids end with that of a point: of what the layout made, where the file has that, or of what
-// somebody wrote.
-export function diagramPoints(diagram: DiagramFrame, shapes: readonly Drawing[], { media }: Presentation): readonly (string | undefined)[] {
-  let points = known.get(diagram);
-  if (!points) {
-    try {
-      const read = (id: string | undefined): XmlElement | undefined => { const data = id === undefined ? undefined : entryOf(media, id)?.data; return data && parseXml(data); };
-      const written = new Map([...elements(child(read(diagram.parts.data), 'dgm:ptLst'), 'dgm:pt')].map((point) => [point.attributes['modelId'], child(point, 'dgm:prSet')?.attributes['presAssocID']]));
-      points = shapes.map(({ id }) => id.slice(id.lastIndexOf('/') + 1)).map((id) => written.get(id) ?? id);
-    } catch {
-      points = [];                         // damaged: then nothing is known of its points, and the diagram stands still
-    }
-    known.set(diagram, points);
-  }
-  return points;
-}
+// somebody wrote. Damaged data tells nothing of them, and the diagram stands still.
+export const diagramPoints = (diagram: DiagramFrame, shapes: readonly Drawing[], { media }: Presentation): readonly (string | undefined)[] => known.get([diagram, shapes], () => {
+  const data = entryOf(media, diagram.parts.data ?? '')?.data;
+  let points: readonly XmlElement[];
+  try { points = data ? [...elements(child(parseXml(data), 'dgm:ptLst'), 'dgm:pt')] : []; } catch { return []; }
+  const written = new Map(points.map((point) => [point.attributes['modelId'], child(point, 'dgm:prSet')?.attributes['presAssocID']]));
+  return shapes.map(({ id }) => id.slice(id.lastIndexOf('/') + 1)).map((id) => written.get(id) ?? id);
+});
 
 // Where the shapes of a point are, in the diagram. Several of them come as one.
 export function pointBox(shapes: readonly Drawing[], points: readonly (string | undefined)[], point: string): Frame | undefined {

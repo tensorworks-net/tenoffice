@@ -8,7 +8,7 @@ import { round, toLength } from '../../core/odf/values.ts';
 import { xml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { COLUMN_BREAK, isParagraph, PAGE_BREAK, paragraph, type Block, type Inline, type Paragraph, type RichText } from '../../core/text/text.ts';
-import { frameOf, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
+import { frameOf, type Anchor, type ControlStart, type FrameProps, type PositionedTab, type Table } from '../model.ts';
 import { resolveParagraph, type Place } from '../resolve/index.ts';
 import { frameStyle } from '../../core/odf/shapes-write.ts';
 import { writeAnchor } from './anchors.ts';
@@ -33,6 +33,7 @@ export class TextWriter {
   #out: XmlElement[] = [];
   #first: FirstBlock | undefined;
   #waiting: XmlNode[] = [];                // what stands at the start of the next paragraph: frames, marks
+  #beside: ParagraphExtras['beside'];      // what is before and after the paragraph
 
   constructor(target: OdtTarget, place?: Place) {
     this.#target = target;
@@ -97,9 +98,9 @@ export class TextWriter {
   #paragraphs(blocks: readonly Block[], at: number): number {
     const block = blocks[at] as Paragraph, index = findIndex(blocks, at);
     if (index) return this.#index(blocks, at, index);
-    // In a cell paragraphs stay in the text, whatever they say of a frame, as in Word: it writes the place of a floating table into them.
+    // In a box or a cell paragraphs stay in the text, whatever they say of a frame, as in Word: it writes the place of a floating table into them.
     const frame = frameOf(block.props), next = blocks[at + 1];
-    if (frame && !frame.dropCap && !this.#target.inCell) {
+    if (frame && !frame.dropCap && !this.#target.inCell && !this.#target.inBox) {
       let end = at + 1;
       for (let other = blocks[end]; isParagraph(other) && equal(other.props.frame, frame); other = blocks[++end]);
       this.#waiting.push(this.#frame(frame, blocks.slice(at, end).map((one) => {
@@ -117,6 +118,7 @@ export class TextWriter {
     // Where the ends of paragraphs were deleted, the rest is one.
     let end = at;
     while (deletionOf((blocks[end] as Paragraph).mark ?? {}) && isParagraph(blocks[end + 1]) && !frameOf((blocks[end + 1] as Paragraph).props)) end++;
+    this.#beside = [blocks[at - 1], blocks[end + 1]];
     this.#paragraph(blocks.slice(at, end + 1) as Paragraph[]);
     return end + 1;
   }
@@ -126,7 +128,7 @@ export class TextWriter {
     const { look, changes } = this.#target, block = chain[0]!, first = this.#takeFirst(), { mark = {} } = chain.at(-1)!;
     const looks = chain.map((one, i): WrittenParagraph => {
       const { pageBreakBefore } = one.props, breaks = i === 0 && first.attributes ? {} : { 'fo:break-before': startsColumn(one) ? 'column' : pageBreakBefore ? 'page' : pageBreakBefore === false ? 'auto' : undefined };
-      return look.paragraph(one, { ...(i === 0 && { ...extras, ...first }), place: this.#place, inShape: this.#target.inShape, tabs: this.#positioned(one), paragraph: { ...breaks, ...(i === 0 && first.paragraph) } });
+      return look.paragraph(one, { ...(i === 0 && { ...extras, ...first }), place: this.#place, inShape: this.#target.inShape, beside: this.#beside, tabs: this.#positioned(one), paragraph: { ...breaks, ...(i === 0 && first.paragraph) } });
     });
     const written = looks[0]!;
     const waiting = this.#waiting;
@@ -222,11 +224,14 @@ export class TextWriter {
   #table(table: Table): void {
     const { floating } = table.props, deleted = table.rows.length ? table.rows[0]!.props.deleted : undefined, write = (text: RichText, target: OdtTarget, place: Place): XmlElement[] => writeStory(text, { ...target, inCell: true }, place);
     const target = { ...this.#target, marks: { open: 0 } };
-    if (floating) {
-      // A share of the page's width would be one of the box there.
-      const { floating: _, ...props } = table.props, width = typeof props.width === 'object' ? props.width.percent * target.room : props.width;
-      const written = this.#target.changes.aside(() => writeTable({ ...table, props: { ...props, ...(width !== undefined && { width }) } }, target, this.#place ?? NOWHERE, write));
-      if (written) this.#waiting.push(this.#box({ x: floating.x ?? { relativeTo: 'column', offset: 0 }, y: floating.y ?? { relativeTo: 'paragraph', offset: 0 } }, floating.margin, [written.element], { width: written.width }));
+    if (floating && !this.#target.inBox) {
+      // A share of the page's width would be one of the box there: it is the box that has it.
+      const { floating: _, ...props } = table.props, { x = { relativeTo: 'column' }, y = { relativeTo: 'paragraph' }, margin, overlap } = floating, share = typeof props.width === 'object' ? props.width.percent : undefined;
+      const width = share ? share * target.room : props.width, whole = this.#target.changes.aside(() => writeTable({ ...table, props: { ...props, ...(width !== undefined && { width }) } }, target, this.#place ?? NOWHERE, write, {}, true));
+      if (!whole) return;
+      const left = whole.indent && !x.align ? { ...x, offset: (x.offset ?? 0) + (props.rtl ? -whole.indent : whole.indent) } : x;
+      const anchor: Anchor = { x: left, y, wrap: 'square', ...(overlap === false && { overlap }), ...(this.#target.inCell && { inCell: true }), ...(share && { width: { relativeTo: 'margin', percent: share } }) };
+      this.#waiting.push(this.#box(anchor, margin, [whole.element], { width: whole.width }, FLOATING));
       return;
     }
     this.#between();
@@ -238,17 +243,18 @@ export class TextWriter {
 
   #frame({ width, height, x, y, marginX = 0, marginY = 0, wrap }: FrameProps, blocks: readonly Paragraph[]): XmlElement {
     const inner = this.#target.changes.aside(() => new TextWriter({ ...this.#target, room: width ?? this.#target.room, marks: { open: 0 } }, this.#place).write(blocks));
-    return this.#box({ x: x ?? { relativeTo: 'column', offset: 0 }, y: y ?? { relativeTo: 'paragraph', offset: 0 } }, { top: marginY, bottom: marginY, start: marginX, end: marginX }, inner, { width, height }, wrap === 'notBeside' || wrap === 'none');
+    const anchor: Anchor = { x: x ?? { relativeTo: 'column', offset: 0 }, y: y ?? { relativeTo: 'paragraph', offset: 0 }, wrap: wrap === 'notBeside' || wrap === 'none' ? 'topAndBottom' : 'square' };
+    return this.#box(anchor, { top: marginY, bottom: marginY, start: marginX, end: marginX }, inner, { width, height });
   }
 
   // A text box without a look of its own
-  #box({ x, y }: Required<Pick<FrameProps, 'x' | 'y'>>, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height }: Pick<FrameProps, 'width' | 'height'>, alone = false): XmlElement {
-    const { out, book, shared } = this.#target, room = margin && { top: margin.top ?? 0, bottom: margin.bottom ?? 0, left: margin.start ?? 0, right: margin.end ?? 0 };
-    const { attributes, style, place } = writeAnchor({ anchor: { x, y, wrap: alone ? 'topAndBottom' : 'square' }, ...(room && { margin: room }) }, shared.count('z')), exactly = height?.rule === 'exactly';
+  #box(anchor: Anchor, margin: { readonly top?: number; readonly bottom?: number; readonly start?: number; readonly end?: number } | undefined, content: readonly XmlElement[], { width, height }: Pick<FrameProps, 'width' | 'height'>, more: Readonly<Record<string, string>> = {}): XmlElement {
+    const { out, book, shared } = this.#target, room = margin && { top: margin.top ?? 0, bottom: margin.bottom ?? 0, left: margin.start ?? 0, right: margin.end ?? 0 }, { x, y } = anchor;
+    const { attributes, style, place } = writeAnchor({ anchor, ...(room && { margin: room }) }, shared.count('z')), exactly = height?.rule === 'exactly';
     const { graphic } = writeGraphicStyle({ fill: { type: 'none' } }, out, { ...style, 'fo:border': 'none', 'fo:padding': '0pt' });
     return xml('draw:frame', {
       ...attributes, 'draw:style-name': book.style('graphic', [graphic], { parent: frameStyle('Frame', out) }), 'draw:name': `Frame${shared.count('frame')}`, 'svg:x': x.align ? undefined : toLength(place.x), 'svg:y': y.align ? undefined : toLength(place.y), 'svg:width': width === undefined ? undefined : toLength(width),
-      'svg:height': exactly ? toLength(height.points) : undefined,
+      'svg:height': exactly ? toLength(height.points) : undefined, ...more,
     }, xml('draw:text-box', { 'fo:min-height': exactly ? undefined : toLength(height?.points ?? 0), 'fo:min-width': width === undefined ? '0pt' : undefined }, content));
   }
 
@@ -283,6 +289,8 @@ export class TextWriter {
 }
 
 const NOWHERE: Place = Object.freeze({});
+// A box with a table that floats, which goes on on the next page: only then, and only so, LibreOffice lets it.
+const FLOATING = { 'text:anchor-type': 'paragraph', 'loext:may-break-between-pages': 'true' };
 
 interface GoneParagraph { readonly block: Paragraph; readonly look: WrittenParagraph; readonly content: Inline[] }
 

@@ -501,7 +501,8 @@ export interface Settings {
   readonly defaultTabSize: number;
   readonly trackChanges?: boolean;
   readonly zoom?: number;
-  readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean };
+  // `before`, `after` and `word` are LibreOffice's: the letters that at least stay before a hyphen, go behind it, and have words that are divided.
+  readonly hyphenation?: { readonly auto?: boolean; readonly zone?: number; readonly consecutive?: number; readonly caps?: boolean; readonly before?: number; readonly after?: number; readonly word?: number };
   readonly footnotes?: NoteProps;
   readonly endnotes?: NoteProps;
   readonly protection?: { readonly type: 'readOnly' | 'comments' | 'trackedChanges' | 'forms'; readonly enforced?: boolean; readonly extra?: string };

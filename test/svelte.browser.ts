@@ -9,7 +9,7 @@
 //
 // Works in ~/tenoffice/tmp/svelte. Neither the applications nor what they install are dependencies of ours.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -85,13 +85,6 @@ async function copy(app: string): Promise<void> {
     .map(async ([name, data]) => writeFile(join(files, name), await data)));
 }
 
-// The fonts are linked where they are served from: they are too many to be copied by every build.
-async function linkFonts(place: string, isThere: boolean): Promise<void> {
-  const link = join(place, 'fonts');
-  await rm(link, { force: true });
-  if (isThere) await symlink(join(homedir(), 'tenoffice/font-pack'), link);
-}
-
 // Everything that can be imported, with the types of an application that also looks into those of its packages.
 async function checkTypes(): Promise<void> {
   const place = join(WORK, apps[0]!), names = entryPoints().map((entry) => (entry ? `${PACKAGE}/${entry}` : PACKAGE));
@@ -116,7 +109,7 @@ async function serve(place: string, port: number, [command, ...args]: readonly s
   const server = spawn(command!, args, { cwd: place, env: { ...env, PORT: String(port), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let output = '';
   for (const stream of [server.stdout, server.stderr]) stream.on('data', (data) => { output += data; });
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 400; i++) { // the disk is slow when many work there
     if (await fetch(`http://localhost:${port}/`).then(({ ok }) => ok, () => false)) return server;
     await new Promise((done) => setTimeout(done, 500));
   }
@@ -125,6 +118,8 @@ async function serve(place: string, port: number, [command, ...args]: readonly s
 
 async function use(browser: Browser, app: string, mode: string, address: string): Promise<void> {
   const name = `${app}, ${mode}`, isBuilt = mode === 'built', context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  // The fonts are thousands of files, which are not copied for every build.
+  await context.route('**/fonts/**', async (route) => { await route.fulfill({ path: join(homedir(), 'tenoffice/font-pack', new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
   const open = async (file: string): Promise<{ page: Page; milliseconds: number }> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));
@@ -242,11 +237,7 @@ for (const app of apps) {
 }
 if (has('types')) await checkTypes();
 for (const app of has('build') ? apps : []) {
-  const place = join(WORK, app), files = join(place, app === 'kit' ? 'static' : 'public');
-  await linkFonts(files, false);
-  const output = run(place, 'npm', ['run', 'build']), chunks = output.split('\n').filter((line) => /\.js\s+[\d.,]+ kB/.test(line));
-  await linkFonts(files, true);
-  await linkFonts(join(place, app === 'kit' ? 'build/client' : 'dist'), true);
+  const place = join(WORK, app), output = run(place, 'npm', ['run', 'build']), chunks = output.split('\n').filter((line) => /\.js\s+[\d.,]+ kB/.test(line));
   said(`       ${app}: ${chunks.length} chunks. The largest`, `\n${chunks.toSorted((a, b) => sizeIn(b) - sizeIn(a)).slice(0, 8).join('\n')}`);
 }
 const browser = has('built') || has('dev') ? await openBrowser('chromium') : undefined;

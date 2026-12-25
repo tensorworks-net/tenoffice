@@ -203,9 +203,10 @@ class MasterWriter {
 
   // `usual`: what most pages of the section have. If a first one has no header, its text begins where theirs stands.
   #layout(name: string, props: SectionProps, kept: readonly XmlElement[], stories: Stories, usual: Stories, usage: Usage | undefined): XmlElement {
-    const { width, height, landscape, marginTop, marginBottom, marginLeft, marginRight, headerDistance, footerDistance, gutter, borders, pageNumbers, grid, rtl, direction } = props, { out } = this.#target, { background, backgroundFill, settings } = this.#document;
+    const { width, height, landscape, marginTop, marginBottom, marginLeft, marginRight, headerDistance, footerDistance, gutter, gutterSide, borders, pageNumbers, grid, rtl, direction } = props, { out } = this.#target, { background, backgroundFill, settings } = this.#document;
     const own = kept.find((element) => element.name === LAYOUT), attributes: Record<string, string | undefined> = { ...own?.attributes }, children: XmlElement[] = own?.children.filter(isElement) ?? [];
     const edges = { top: Object.keys({ ...stories.header, ...usual.header }).length ? headerDistance : Math.abs(marginTop), bottom: Object.keys({ ...stories.footer, ...usual.footer }).length ? footerDistance : Math.abs(marginBottom), left: marginLeft, right: marginRight };
+    edges[settings.gutterAtTop && !settings.mirrorMargins ? 'top' : gutterSide === 'right' || (rtl && !settings.mirrorMargins) ? 'right' : 'left'] += gutter ?? 0; // part of a margin here
     const lines: Partial<Record<Side, BorderLine>> = {};
     for (const side of SIDES) {
       const line = borders?.[side], edge = edges[side];

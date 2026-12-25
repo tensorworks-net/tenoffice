@@ -277,9 +277,11 @@ export class Filler {
     const { hyphenate } = this.paragraph;
     if (!hyphenate || piece.item.kind !== 'text' || piece.item.shows !== undefined) return undefined;
     const [word] = /^[\p{L}\p{M}]+/u.exec(this.analysis.shown.slice(piece.start, Math.min(piece.end, piece.start + 4 * LONGEST_WORD)).replace(/^\P{L}+/u, '')) ?? [];
-    if (!word || word.length > LONGEST_WORD) return undefined;
+    const { before = 0, after = 0, word: least = 0 } = this.paragraph.hyphenation ?? {};
+    if (!word || word.length > LONGEST_WORD || word.length < least) return undefined;
     const from = this.analysis.shown.indexOf(word, piece.start), room = limit + TOLERANCE - x - this.hyphenWidth(piece.item);
     for (const position of [...hyphenate(word, piece.item.style.language)].sort((a, b) => b - a)) {
+      if (position < before || word.length - position < after) continue;
       const part = this.part(piece, piece.start, from + position);
       if (part.width <= room) return part;
     }

@@ -412,6 +412,11 @@ describe('what is shown', () => {
 
 describe('hyphenation', () => {
   const hyphenate = (word: string) => Array.from({ length: Math.max(0, word.length - 3) }, (_, i) => i + 2);
+  test('leaves as many letters on both sides as are asked for, and short words whole', () => {
+    const at = (hyphenation: LayoutParagraph['hyphenation']) => texts(layout('one wonderful', 45, { hyphenate, hyphenation }));
+    expect([at({ after: 5 }), at({ after: 6 }), at({ before: 5 }), at({ word: 9 }), at({ word: 10 })]).toEqual([
+      ['one wond-', 'erful'], ['one won-', 'derful'], ['one', 'wonderful'], ['one wond-', 'erful'], ['one', 'wonderful']]);
+  });
   test('breaks a word where the dictionary allows', () => {
     expect(texts(layout('one wonderful', 45, { hyphenate }))).toEqual(['one wond-', 'erful']);
   });

@@ -39,6 +39,14 @@ test('a formula that gives a list spills', () => {
   });
 });
 
+test('formats that say nothing are none', () => {
+  const sheet = new SheetComposer();
+  sheet.columns([{ width: 9, format: {} }]);
+  sheet.rows([[{ value: 1, format: { font: {} } }]]);
+  const grid = sheet.grid.build();
+  expect([grid.column(0), grid.cell(0, 0)]).toEqual([{ width: 9, custom: true }, { value: 1 }]);
+});
+
 test('dates are numbers with a format, unless a format is there', () => {
   const { cells } = cellsOf(
     [[{ date: '2027-02-26' }, { date: '2027-02-26T06:00' }, { time: '18:00' }, new Date(2027, 1, 26)]],

@@ -4,6 +4,7 @@ import type { Chart, Plot, Series } from '../chart/model.ts';
 import { numberText } from '../chart/paint/number.ts';
 import { mainsOf, nameOfSeries, sharedCategories } from '../chart/table.ts';
 import type { DiagramFrame, Drawing } from '../drawing/model.ts';
+import { drawingTag } from '../paint/tags.ts';
 import { plainText, type RichText } from '../text/text.ts';
 import { withLists, type ListedNode } from './lists.ts';
 import { plainParagraphs } from './plain.ts';
@@ -54,10 +55,10 @@ export const outlineOf = ({ content }: DiagramFrame): AccessNode[] =>
     ? [{ node: { role: 'group', path: ['content', 'points', i, 'text'], children: plainParagraphs(text) }, place: { list: '', level } }] : [])));
 
 // A drawing that is there to be read, as a picture or with what it says in it. One that leads somewhere is a link as a whole.
-export function thingNode(drawing: Drawing, place: Pick<AccessNode, 'box' | 'turn' | 'start' | 'path' | 'tag'>, words: AccessWords, format?: FormatNumber): AccessNode | undefined {
+export function thingNode(drawing: Drawing, place: Pick<AccessNode, 'box' | 'turn' | 'start' | 'path'>, words: AccessWords, format?: FormatNumber): AccessNode | undefined {
   if (drawing.hidden || drawing.decorative) return undefined;
   const points = drawing.type === 'diagram' ? outlineOf(drawing) : [];
-  return linked(drawing, { role: points.length ? 'group' : 'picture', ...describeDrawing(drawing, words, format), ...place, ...(points.length && { children: points }) });
+  return linked(drawing, { role: points.length ? 'group' : 'picture', ...describeDrawing(drawing, words, format), ...place, tag: drawingTag(drawing), ...(points.length && { children: points }) });
 }
 
 export function linked({ link }: Drawing, node: AccessNode): AccessNode {

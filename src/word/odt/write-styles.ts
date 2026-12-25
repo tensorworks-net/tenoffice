@@ -10,7 +10,7 @@ import { writeParagraph } from '../../core/odf/paragraph.ts';
 import { defined, type Mutable } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
-import { isEmpty, type Paragraph } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, type Block, type Paragraph } from '../../core/text/text.ts';
 import type { Settings, WordDocument } from '../model.ts';
 import { resolveParagraph, resolveRun, styleSheet, type Place, type ResolvedParagraph } from '../resolve/index.ts';
 import { displayName, type SharedOutput } from './write-context.ts';
@@ -33,6 +33,7 @@ export interface ParagraphExtras {
   readonly paragraph?: Attributes;         // of its paragraph properties: breaks, page numbers
   readonly dropCap?: XmlElement | undefined;
   readonly tabs?: readonly TabStop[] | undefined;       // instead of its own
+  readonly beside?: readonly [before: Block | undefined, after: Block | undefined] | undefined; // in the text
 }
 
 const TOGGLES = ['bold', 'boldComplex', 'italic', 'italicComplex', 'emboss', 'engrave', 'shadow', 'hidden', 'caps', 'strike'] as const;
@@ -58,16 +59,16 @@ export class StyleWriter {
 
   // ---- paragraphs ----
 
-  paragraph({ props, mark = {}, content }: Paragraph, { place = NOWHERE, attributes, paragraph = {}, dropCap, tabs, inShape = false }: ParagraphExtras = {}): WrittenParagraph {
+  paragraph({ props, mark = {}, content }: Paragraph, { place = NOWHERE, attributes, paragraph = {}, dropCap, tabs, inShape = false, beside }: ParagraphExtras = {}): WrittenParagraph {
     const { document, names } = this.#shared, resolved = resolveParagraph(document, props, place), { style: id } = resolved;
     const around = inShape ? this.#inShape(resolved) : place === NOWHERE ? undefined : this.#fromTable(id, place), shared = sharedBy([mark, ...content.flatMap(({ embed, props: own }) => (embed && isMarker(embed.type) && isEmpty(own) ? [] : [own]))]);
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
-    Object.assign(all, this.#together(all, resolved));
+    Object.assign(all, this.#together(all, resolved), beside && this.#automatic(resolved, beside));
     const stops = inShape ? this.#tabsOf(id) : [];
     if (tabs ?? own ?? stops.length) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []);
     const common = around ? { ...around.character, ...shared } : shared;
-    const properties = withMore(writeParagraph(all, this.#writer), paragraph, dropCap);
+    const properties = withMore(this.#paragraphOf(all), paragraph, dropCap);
     const style = this.#book.style('paragraph', [properties, this.#text(common, props.suppressHyphens)], { parent: inShape && isDefault(document, id) ? undefined : names.of('paragraph', id), ...attributes });
     return { style, common, resolved, inShape };
   }
@@ -91,11 +92,27 @@ export class StyleWriter {
     return found;
   }
 
+  // From Word 2013 on the spaces of justified lines may get narrower, too, for one more word to fit. LibreOffice has how
+  // much with the paragraph.
+  #paragraphOf(props: ParagraphProps): XmlElement | undefined {
+    const element = writeParagraph(props, this.#writer), { document: { settings }, fromOdf } = this.#shared;
+    const shrinks = !fromOdf && element?.attributes['fo:text-align'] === 'justify' && (settings.shrinkSpaces ?? Number(settings.compatibility.compatibilityMode ?? 12) >= 15);
+    return shrinks ? withMore(element, { 'loext:word-spacing-minimum': '75%', 'loext:word-spacing-maximum': '133%' }) : element;
+  }
+
   // Some things are one to LibreOffice: a style that says one of them takes the others back if it does not say them too.
   #together(own: ParagraphProps, { props }: ResolvedParagraph): ParagraphProps {
     if (this.#shared.fromOdf) return {};
     return Object.assign({}, ...TOGETHER.filter((keys) => keys.some((key) => own[key] !== undefined))
       .map((keys) => Object.fromEntries(keys.filter((key) => own[key] === undefined && props[key]).map((key) => [key, props[key]]))));
+  }
+
+  // Automatic space is none at the edges of a text and between the items of a list, and else as much as in HTML.
+  #automatic({ props: { spaceBefore, spaceAfter, list } }: ResolvedParagraph, [before, after]: NonNullable<ParagraphExtras['beside']>): ParagraphProps {
+    if (spaceBefore !== 'auto' && spaceAfter !== 'auto') return {};
+    const { document } = this.#shared, usual = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? 5 : 14;
+    const space = (other: Block | undefined): number => (!other || (list && isParagraph(other) && resolveParagraph(document, other.props).props.list?.id === list.id) ? 0 : usual);
+    return { ...(spaceBefore === 'auto' && { spaceBefore: space(before) }), ...(spaceAfter === 'auto' && { spaceAfter: space(after) }) };
   }
 
   // In a list that its style is in already a paragraph has the indents of the style there, but in Word those of the list.
@@ -174,13 +191,14 @@ export class StyleWriter {
         'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'style:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
         'style:default-outline-level': outline === undefined ? undefined : outline < 9 ? outline + 1 : '', ...numbered, 'loext:hidden': style.hidden ? 'true' : undefined,
       },
-      type === 'paragraph' && writeParagraph({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...(tabs && { tabs: this.#tabsOf(id) }) }, this.#writer), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
+      type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...(tabs && { tabs: this.#tabsOf(id) }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
     }
     return result;
   }
 }
 
-const hyphensOf = ({ hyphenation: { zone, caps } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': '2', 'fo:hyphenation-push-char-count': '2',
+const hyphensOf = ({ hyphenation: { zone, caps, before = 2, after = 2, word } = {} }: Settings): Record<string, string> => ({ 'fo:hyphenation-remain-char-count': `${before}`, 'fo:hyphenation-push-char-count': `${after}`,
+  ...(word && { 'loext:hyphenation-word-char-count': `${word}` }),
   ...(zone && { 'loext:hyphenation-zone': `${zone}pt` }), ...(caps === false && { 'loext:hyphenation-no-caps': 'true' }) });
 const headingOf = (name: string): number | undefined => {
   const level = /^heading ([1-9])$/i.exec(name)?.[1];

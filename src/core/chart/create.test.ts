@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { sourceFromCells, type SourceCell } from './cells.ts';
 import { CHART_KINDS, createChart, type ChartKind } from './create.ts';
 import type { DataValue } from './model.ts';
+import { plainText } from '../text/text.ts';
 import { painted, textsIn, written } from './testing.ts';
 
 const cells = (...rows: DataValue[][]): SourceCell[][] => rows.map((row) => row.map((value) => ({ value })));
@@ -40,6 +41,13 @@ describe('which cells are names, categories and values', () => {
     expect(sourceFromCells(cells([null, null, 'Sales'], ['Fruit', 'Apple', 1], [null, 'Pear', 2], ['Herb', 'Dill', 3])).categories).toEqual({ values: ['Apple', 'Pear', 'Dill'], levels: [['Fruit', null, 'Herb']] });
   });
 
+  test('numbers among names are names, as the cells show them', () => {
+    const table = [[{ value: 'Day' }, { value: 45000, text: '15 March', format: 'd mmmm' }], [{ value: 45000, text: '15 March', format: 'd mmmm' }, { value: 1 }], [{ value: 'later' }, { value: 2 }]];
+    expect(sourceFromCells(table)).toEqual({ categories: { values: ['15 March', 'later'] }, series: [{ name: { values: ['15 March'] }, values: { values: [1, 2] } }] });
+    const levels = [[{ value: 'Day' }, { value: 'Shop' }, { value: 'Sales' }], [{ value: 45000, text: '15 March', format: 'd mmmm' }, { value: 'A' }, { value: 1 }], [{ value: null }, { value: 'B' }, { value: 2 }]];
+    expect(sourceFromCells(levels).categories).toEqual({ values: ['A', 'B'], levels: [['15 March', null]] });
+  });
+
   test('x, y and sizes', () => {
     const table = cells(['x', 'y', 'size'], [1, 2, 3], [4, 5, 6], [7, 8, 9]);
     expect(sourceFromCells(table, { kind: 'scatter' })).toMatchObject({ categories: { values: [1, 4, 7] }, series: [{ name: { values: ['y'] } }, { name: { values: ['size'] } }] });
@@ -58,6 +66,11 @@ describe('every kind', () => {
     expect(again.series.map(({ values, name }) => ({ values, name }))).toMatchObject(chart.series.map(({ values, name }) => ({ values, name })));
     expect(textsIn(painted(again))).toEqual(textsIn(painted(chart)));
   });
+});
+
+test('a title of two lines', () => {
+  const { chart } = written({ chart: createChart('column', sourceFromCells(TABLE), { title: 'Sales\nin Spring' }), media: {} });
+  expect(plainText(chart.title!.text!)).toBe('Sales\nin Spring');
 });
 
 test('a single series gives the title, more of them a legend', () => {

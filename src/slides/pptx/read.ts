@@ -1,6 +1,6 @@
 // Reads a PresentationML file: the presentation, its masters with their layouts and themes, its slides with their notes and
 // comments. What is on them is DrawingML, which core/drawing/ooxml reads.
-import { entryOf, setEntry } from '../../core/entries.ts';
+import { entryOf, setEntries, setEntry } from '../../core/entries.ts';
 import type { Background, CommentAuthor, HeaderFooter, Layout, Master, Notes, NotesMaster, Presentation, Slide, SlideBase, SlideComment } from '../model.ts';
 import { DocumentError, type FontInfo, type ReadOptions } from '../../core/document/document.ts';
 import { Keeper } from '../../core/document/kept.ts';
@@ -189,7 +189,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): Presentation 
   const tableStyles: { readonly styles: Readonly<Record<string, DrawingTableStyle>>; readonly default?: string } = stylesRoot ? readTableStyles(stylesRoot, forPart(context, stylesPart!)) : { styles: {} };
   const authors: Record<string, CommentAuthor> = {};
   for (const { type, target } of file.relationships(source)) {
-    if (type === 'commentAuthors' || type === 'authors') Object.assign(authors, readAuthors(load(target, 'authors of comments') ?? { name: '', attributes: {}, children: [] }));
+    if (type === 'commentAuthors' || type === 'authors') setEntries(authors, readAuthors(load(target, 'authors of comments') ?? { name: '', attributes: {}, children: [] }));
   }
 
   const extra = [

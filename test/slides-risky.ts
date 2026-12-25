@@ -6,10 +6,10 @@ import type { Chart, DataValue } from '../src/core/chart/model.ts';
 import { chart, shape, table } from '../src/core/drawing/edit/index.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
 import type { RichText } from '../src/core/text/text.ts';
-import type { Slide, TimeNode } from '../src/slides/model.ts';
+import type { Presentation, Slide, TimeNode } from '../src/slides/model.ts';
 
 const FRAME = { x: 50, y: 50, width: 300, height: 200 }, RED = { rgb: 'FF0000' }, HUGE = 1e10, TINY = 1e-9, EXTRAS = ['', ' ', '<a/><b/>', '<a:effectDag/><b/>', '<a:defPPr/>'], NUMBERS = [0, -1, TINY, HUGE, -HUGE, 0.5];
-type Case = readonly [name: string, slide: Partial<Slide>];
+type Case = readonly [name: string, slide: Partial<Slide>, rest?: Partial<Presentation>];
 const said = (value: unknown): string => JSON.stringify(value)?.slice(0, 160) ?? 'nothing';
 const on = (drawing: unknown): Partial<Slide> => ({ shapes: [{ id: '2', frame: FRAME, ...drawing as object } as Drawing] });
 const each = <T>(values: readonly T[], make: (value: T) => object): object[] => values.map(make);
@@ -101,4 +101,30 @@ function* timings(): Generator<Case> {
   }
 }
 
-export function* risky(): Generator<Case> { yield* shapes(); yield* tables(); yield* timings(); yield* charts(); }
+function* wholes(document: Presentation): Generator<Case> {
+  const box = { ...shape('rect', FRAME), id: '2', text: { blocks: [{ type: 'paragraph', props: {}, content: [{ text: 'Letters', props: {} }] }] } }, WORDS = ['', 'x', '__proto__', '2020-13-45T99:99:99Z', '+275760-09-13T00:00:00.001Z', '../../x', 'a/b?c#d%'];
+  const { layouts, masters, themes } = document, [master, theme, layout] = [masters, themes, layouts].map((all) => Object.keys(all)[0]!) as [string, string, string], bytes = new Uint8Array(3);
+  const all = <T extends object>(record: Readonly<Record<string, T>>, change: object): Record<string, T> => Object.fromEntries(Object.entries(record).map(([key, one]) => [key, { ...one, ...change }]));
+  const rest: object[] = [
+    ...each(WORDS, (at) => ({ properties: { created: at, modified: at, printed: at, language: at, title: at, extra: '<x/>' } })), ...each([...NUMBERS, 1e300, '', true], (value) => ({ properties: { revision: typeof value === 'number' ? Math.max(-HUGE, Math.min(value, HUGE)) : 1, custom: { a: value, '': value, 'a"<': value } } })),
+    ...each(NUMBERS, (width) => ({ width })), ...each(NUMBERS, (width) => ({ width, height: width })), ...each(NUMBERS, (notesWidth) => ({ notesWidth, notesHeight: notesWidth, firstSlideNumber: notesWidth })),
+    { masterOrder: [] }, { masterOrder: ['x', master, master] }, { masters: all(masters, { layouts: [] }) }, { masters: all(masters, { layouts: ['x', '__proto__', layout, layout] }) }, { masters: all(masters, { theme: 'x', colorMap: { x: 'y', text1: '__proto__' } }) }, { layouts: all(layouts, { master: 'x', type: 'x' }) },
+    { masters: all(masters, { titleStyle: { levels: [null, undefined, {}] }, bodyStyle: { levels: [] } }) }, { themes: all(themes, { fills: [], lines: [], effects: [], backgroundFills: [] }) }, { themes: all(themes, { colors: {} }) }, { themes: {} }, { masters: {} }, { layouts: {} }, { notesMaster: { theme: 'x', colorMap: {}, shapes: [] }, handoutMaster: { theme, colorMap: {}, shapes: [box] } },
+    { sections: [{ id: '', name: '', slides: ['x', '256', '256'] }, { id: '', name: '', slides: ['256'] }] }, { customShows: [{ id: 'x', name: '', slides: ['x', '256'] }, { id: '-1', name: '', slides: [] }] }, { commentAuthors: { x: { name: '', color: HUGE }, '': { name: 'a', color: -0.5 } } },
+    ...each([...NUMBERS, 1, 5], (perPage) => ({ print: { what: 'handouts', perPage }, show: { type: 'kiosk', restartAfter: perPage, slides: { from: perPage, to: -perPage }, penColor: { theme: 'x' } } })), ...each(['x', 'constructor'], (what) => ({ print: { what, colors: what }, show: { type: what, slides: { show: what } }, paragraphSpace: what, defaultTableStyle: what })),
+    { guides: [{ direction: 'x', at: HUGE, color: { theme: 'x' } }], notesGuides: [{ direction: 'vertical', at: -HUGE }] }, { tableStyles: { x: { id: 'y', name: '', parts: {} } }, defaultTableStyle: 'x' }, ...each(EXTRAS, (extra) => ({ extra, defaultText: { levels: [], extra } })),
+    ...each(WORDS, (name) => ({ media: { 'p.png': { type: name, data: bytes, name, relationships: [{ id: name, type: name, target: name }] }, [`${name}1`]: { type: 'image/png', data: bytes, name } } })),
+    ...each([...WORDS, '/ppt/presentation.xml', 'ppt/presentation.xml', 'docProps/core.xml', '[Content_Types].xml', '_rels/.rels', '/'], (name) => ({ kept: { format: 'pptx', parts: { [name || 'empty']: { type: name, data: bytes, relationships: [{ id: 'rId1', type: name, target: name }], from: { source: name, id: 'rId1', type: name } } } } })),
+    ...each(WORDS, (name) => ({ fonts: { [`${name}1`]: { alternative: name, panose: name, charset: name, family: name, pitch: name, embedded: { regular: name, x: 'p.png' } } } })),
+  ];
+  const slides: object[] = [
+    ...each(['x', '__proto__', 'none', 'morph', 'push', 'wheel', 'random'], (type) => ({ transition: { type, options: { x: 'y', direction: 'x', spokes: 'x' }, speed: 'x' } })), ...each(NUMBERS, (by) => ({ transition: { type: 'fade', duration: by, after: by } })), { transition: { type: 'fade', sound: { media: 'gone' } } }, { transition: { type: 'x', extra: ' ' } },
+    { background: { style: { index: 9999 } } }, { background: { style: { index: 1001, color: { theme: 'x' } } } }, { background: { fill: { type: 'image', media: 'gone' }, followsTitle: true, blackWhite: 'x' } }, { colorMap: { x: 'y' }, theme: { colors: {} } }, { layout: 'x' }, { layout: '__proto__' }, { extra: ' ' }, { extra: '<p:extLst/><x/>' },
+    { notes: { shapes: [] } }, { notes: { shapes: [box, box], colorMap: {}, timing: {} } }, { shapes: [box, box, { ...box, id: '' }] }, { shapes: [{ ...box, placeholder: { type: 'x', index: HUGE } }, { ...box, placeholder: { type: '__proto__' } }] },
+    ...each(WORDS, (date) => ({ comments: [{ id: date, author: date, date, x: HUGE, y: -HUGE, text: { blocks: [] }, parent: date, shape: date, characters: [9, 1] }, { id: '2', author: 'x', parent: '3', text: box.text }, { id: '3', author: 'x', parent: '2', text: box.text, extra: ' ' }] })),
+  ];
+  for (const one of rest) yield [`whole ${said(one)}`, { shapes: [box as Drawing], notes: { shapes: [box as Drawing] } }, one];
+  for (const one of slides) yield [`slide ${said(one)}`, { shapes: [box as Drawing], ...one }];
+}
+
+export function* risky(document: Presentation): Generator<Case> { yield* wholes(document); yield* shapes(); yield* tables(); yield* timings(); yield* charts(); }

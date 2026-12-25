@@ -222,7 +222,7 @@ function withoutKnown(props: TableProps, known: TableProps, keys: readonly (keyo
     if (value === undefined) continue;
     if (key === 'borders' || key === 'cellMargins') {
       const left = sides(value as object, known[key] as object | undefined);
-      if (left) Object.assign(result, { [key]: left });
+      if (left) Object.assign(result, key === 'borders' ? { borders: left } : { cellMargins: left });
       else delete result[key];
     } else if (equal(value, known[key])) delete result[key];
   }

@@ -147,8 +147,8 @@ function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { condi
     ...(charts?.length && {
       drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, drawings.length + i))],
     }),
-    ...(conditions && { conditions: conditions.map((condition, i) => conditionOf(workbook, index, condition, i + 1)) }),
-    ...(validations && { validations: validations.map((validation) => validationOf(workbook, index, validation)) }),
+    ...(conditions?.length && { conditions: conditions.map((condition, i) => conditionOf(workbook, index, condition, i + 1)) }),
+    ...(validations?.length && { validations: validations.map((validation) => validationOf(workbook, index, validation)) }),
   };
 }
 

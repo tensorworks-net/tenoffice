@@ -9,6 +9,7 @@ import type { Drawing, Frame } from '../../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../../core/drawing/paint/environment.ts';
 import { textLayout } from '../../../core/drawing/paint/text.ts';
 import { IDENTITY, multiply, translation, type Matrix, type Rect } from '../../../core/paint/scene.ts';
+import { copied } from '../../../core/paint/tags.ts';
 import { plainText, type RichText } from '../../../core/text/text.ts';
 import type { SheetDrawing, Slicer, Workbook } from '../../model.ts';
 import { withCellTexts } from '../cell-text.ts';
@@ -63,7 +64,7 @@ export class DrawingReader {
   #drawing(drawing: Drawing, frame: Frame, at: Place, around: Matrix): AccessNode | undefined {
     const words = this.#words, name = drawing.description?.trim() || drawing.title?.trim();
     if (drawing.hidden) return undefined;
-    if (drawing.type === 'chart') return thingNode({ ...drawing, chart: withCells(drawing.chart, this.#cells) }, at, words, this.#format);
+    if (drawing.type === 'chart') return thingNode(copied({ ...drawing, chart: withCells(drawing.chart, this.#cells) }, drawing), at, words, this.#format);
     if (drawing.type === 'group' && !drawing.decorative) {
       const matrix = frameMatrix(frame), children = drawing.children.flatMap((child, i) => {
         const own = child.frame && frameInParent(child.frame, { frame, inner: drawing.inner });

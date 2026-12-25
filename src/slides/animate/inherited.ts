@@ -71,7 +71,7 @@ function textOnly(step: TimeNode): string | undefined {
 
 function byParagraph(steps: readonly TimeNode[], name: string, slide: Slide): TimeNode[] {
   const shape = slide.shapes.find(({ id }) => id === name), blocks = shape?.type === 'shape' ? shape.text?.blocks ?? [] : [];
-  const levels = blocks.map((block) => (isParagraph(block) && textLength({ blocks: [block] }) > 0 ? block.props.level ?? 0 : -1));
+  const levels = blocks.map((block) => (isParagraph(block) && textLength({ blocks: [block] }) > 1 ? block.props.level ?? 0 : -1));
   const patterns = steps.map((step) => { const own = targetsIn(step).flatMap(({ paragraphs }) => (paragraphs ? [paragraphs] : [])); return { step, from: Math.min(...own.map(([from]) => from)), to: Math.max(...own.map(([, to]) => to)) }; });
   const turns: { readonly pattern: (typeof patterns)[number]; readonly paragraphs: number[] }[] = [];
   for (const [index, level] of levels.entries()) {

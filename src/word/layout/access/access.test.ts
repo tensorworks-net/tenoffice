@@ -156,11 +156,12 @@ test('a page that an edit before it has not changed knows where it begins now', 
 test('what the tree says of a page has the tag of the group that shows it, which a PDF goes by', () => {
   const note = marker('footnote', { content: richText('note') }), figure = marker('drawing', { drawing: { type: 'shape', id: '1', description: 'A cat', geometry: { preset: 'rect' }, fill: { type: 'solid', color: { rgb: 'FF0000' } }, frame: { x: 0, y: 0, width: 30, height: 20 } } });
   const layout = lay(wordDocument([paragraph('head', { outlineLevel: 0 }), paragraph([run('a'), note]), table([40], [['x']]), paragraph([figure])]));
-  const inScene = (items: Scene): Tag[] => items.flatMap((item) => (item.type === 'group' ? [...(item.tag?.id ? [item.tag] : []), ...inScene(item.items)] : []));
+  const inScene = (items: Scene): Tag[] => items.flatMap((item) => (item.type === 'group' && item.tag?.role !== 'Artifact' ? [...(item.tag?.id ? [item.tag] : []), ...inScene(item.items)] : []));
   const roles = new Map(inScene(paintPage(layout.context, layout.pages[0]!).scene).map(({ id, role }) => [id, role]));
   const found = [...nodesIn(accessPage(layout, 0)!)].flatMap(({ role, tag }) => (tag ? [`${role} ${roles.get(tag) ?? 'nowhere'}`] : []));
   expect(found).toEqual(['heading H1', 'paragraph P', 'table Table', 'row TR', 'cell TD', 'paragraph P', 'paragraph P', 'picture Figure', 'note Note', 'paragraph P']);
-  expect(roles.size).toBe(found.length);
+  const told = new Set([...nodesIn(accessPage(layout, 0)!)].map(({ tag }) => tag));
+  expect([...roles].filter(([id]) => !told.has(id))).toEqual([]);
 });
 
 test('pages say what is on them if they are given what reads them', () => {

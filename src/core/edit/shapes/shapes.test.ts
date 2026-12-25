@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { byType, either, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, XML, type Shape } from './shape.ts';
+import { byType, either, fitsIn, later, listOf, NEVER, objectOf, oneOf, only, recordOf, TEXT, tupleOf, WORD, XML, type Shape } from './shape.ts';
 import { NUMBER } from './text.ts';
 
 interface Leaf { readonly type: 'leaf'; readonly size: number; readonly note?: string }
@@ -58,6 +58,13 @@ test('a point is one value: it is put elsewhere as a whole', () => {
   const points = fitsIn(listOf(tupleOf(NUMBER, NUMBER)));
   expect([[[1, 2]], [[1]], [[1, 2, 3]], [[1, 'x']]].map((value) => points([], value))).toEqual([true, false, false, false]);
   expect([points(['*'], [3, 4]), points(['*'], undefined), points(['*', '*'], 5), points(['*', '*'], undefined)]).toEqual([true, true, false, false]);
+});
+
+test('where a word stands for something there may be a new one, but none that every object knows', () => {
+  const word = fitsIn(WORD);
+  expect(['solid', 'accent1', 'new', '', 'two words', '<a>', 'constructor', '__proto__', 'toString'].map((value) => word([], value))).toEqual([true, true, true, ...Array<boolean>(6).fill(false)]);
+  // @ts-expect-error -- TEXT is for what people write
+  objectOf<{ readonly kind: 'solid' | 'dotted' }>({ kind: TEXT }, {});
 });
 
 test('XML is whole, and all of it elements', () => {

@@ -8,6 +8,7 @@ import { largest } from './scale.ts';
 export interface SourceCell {
   readonly value: DataValue;
   readonly format?: string;
+  readonly text?: string;                  // what the cell shows, for a number among names. Default: the number
 }
 
 export interface SourceSeries {
@@ -29,6 +30,7 @@ export interface CellsOptions {
 
 const BLANK: SourceCell = { value: null };
 const isBlank = ({ value }: SourceCell): boolean => value === null || value === '';
+const nameOf = ({ value, text }: SourceCell): DataValue => (typeof value === 'number' ? text ?? String(value) : value);
 const isName = (cell: SourceCell): boolean => !isBlank(cell) && (typeof cell.value === 'string' || (cell.format !== undefined && isDate(cell.format)));
 
 export function sourceFromCells(cells: readonly (readonly SourceCell[])[], { kind, byRow, formula }: CellsOptions = {}): ChartSource {
@@ -38,26 +40,34 @@ export function sourceFromCells(cells: readonly (readonly SourceCell[])[], { kin
   // From here on series are columns; `cell` and `data` turn that back.
   const [rows, columns] = turned ? [width, height] : [height, width];
   const cell = (row: number, column: number): SourceCell => (turned ? at(column, row) : at(row, column));
-  const data = (top: number, left: number, bottom: number, right = left, values = range(top, bottom).map((row) => cell(row, left))): ChartData => {
-    const format = values.find(({ format: own }) => own !== undefined)?.format, others = values.flatMap(({ format: own }, i) => (own !== undefined && own !== format ? [[i, own] as const] : []));
-    const levels = range(left, right - 1).map((column) => range(top, bottom).map((row) => cell(row, column).value)).reverse();
-    const inner = right > left ? range(top, bottom).map((row) => cell(row, right).value) : values.map(({ value }) => value);
+  const column = (at: number, top: number, bottom: number): SourceCell[] => range(top, bottom).map((row) => cell(row, at));
+  const place = (top: number, left: number, bottom: number, right: number): Pick<ChartData, 'formula'> =>
+    (formula ? { formula: turned ? formula(left, top, right, bottom) : formula(top, left, bottom, right) } : {});
+  const data = (at: number, top: number, bottom: number): ChartData => {
+    const found = column(at, top, bottom), format = found.find(({ format: own }) => own !== undefined)?.format;
+    const others = found.flatMap(({ value, format: own }, i) => (value !== null && own !== undefined && own !== format ? [[i, own] as const] : []));
     return {
-      ...(formula && { formula: turned ? formula(left, top, right, bottom) : formula(top, left, bottom, right) }), values: inner,
-      ...(levels.length && { levels }), ...(format !== undefined && { format }), ...(others.length && { formats: Object.fromEntries(others) }),
+      ...place(top, at, bottom, at), values: found.map(({ value }) => value),
+      ...(format !== undefined && { format }), ...(others.length && { formats: Object.fromEntries(others) }),
     };
+  };
+  // Names are numbers only if all of them are: a chart has either the one or the other.
+  const namesIn = (top: number, left: number, bottom: number, right = left): ChartData => {
+    const [inner = [], ...levels] = range(left, right).map((at) => column(at, top, bottom)).reverse();
+    if (!levels.length && !inner.some((one) => !isBlank(one) && typeof one.value === 'string')) return data(left, top, bottom);
+    return { ...place(top, left, bottom, right), values: inner.map(nameOf), ...(levels.length && { levels: levels.map((level) => level.map(nameOf)) }) };
   };
   if (!rows || !columns) return { series: [] };
 
   const isXY = kind !== undefined && XY.has(kind), names = headed((row, column) => cell(column, row), columns, rows) > 0 ? 1 : 0;
   const first = isXY ? Number(columns > 1) : headed(cell, rows, columns), last = rows - 1;
   const step = kind !== undefined && SIZED.has(kind) && columns - first > 1 ? 2 : 1;
-  const series = range(first, columns - 1).filter((column) => (column - first) % step === 0).map((column): SourceSeries => ({
-    ...(names && !isBlank(cell(0, column)) && { name: data(0, column, 0) }),
-    values: data(names, column, last),
-    ...(step === 2 && column + 1 < columns && { sizes: data(names, column + 1, last) }),
+  const series = range(first, columns - 1).filter((at) => (at - first) % step === 0).map((at): SourceSeries => ({
+    ...(names && !isBlank(cell(0, at)) && { name: { ...place(0, at, 0, at), values: [nameOf(cell(0, at))] } }),
+    values: data(at, names, last),
+    ...(step === 2 && at + 1 < columns && { sizes: data(at + 1, names, last) }),
   }));
-  return { ...(first && { categories: data(names, 0, last, first - 1) }), series };
+  return { ...(first && { categories: isXY ? data(0, names, last) : namesIn(names, 0, last, first - 1) }), series };
 }
 
 const XY: ReadonlySet<ChartKind> = new Set<ChartKind>(['scatter', 'scatterSmoothMarkers', 'scatterSmooth', 'scatterLinesMarkers', 'scatterLines', 'bubble', 'bubble3D']);

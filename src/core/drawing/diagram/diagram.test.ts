@@ -359,6 +359,27 @@ test('a box of a tree is above the middle of those below it, and lines go from o
   isNear(lines[0]!.frame!.x, middle('B'));
 });
 
+test('lines go with a box that somebody moved or made larger, by way of the place beside it that moves with it', () => { // n819614.pptx, orgChart1
+  const line = box('line', algorithm('conn', { dim: '1D', connRout: 'bend', begPts: 'bCtr', endPts: 'tCtr', srcNode: 'spot', endSty: 'noArr' }), '<dgm:shape type="conn"/>', constraints('type="begPad"', 'type="endPad"'));
+  const spot = '<dgm:layoutNode name="spot" moveWith="one"><dgm:alg type="sp"/><dgm:shape type="rect" hideGeom="1"/></dgm:layoutNode>';
+  const head = box('head', algorithm('composite'), constraints('type="w" for="ch" forName="one" refType="w"', 'type="h" for="ch" forName="one" refType="h"', 'type="w" for="ch" forName="spot" refType="w" refFor="ch" refForName="one" fact="0.2"', 'type="h" for="ch" forName="spot" refType="h" refFor="ch" refForName="one"', 'type="l" for="ch" forName="spot"', 'type="t" for="ch" forName="spot"'), text('one'), spot);
+  const level = (inner: string): string => box('level', algorithm('hierRoot', { hierAlign: 'tCtrCh' }), head, inner);
+  const definition = box('tree', algorithm('hierChild', { linDir: 'fromL' }), constraints('type="w" for="des" forName="head" val="40"', 'type="h" for="des" forName="head" val="10"', 'type="sp" for="des" forName="level" val="10"'),
+    each('ch', 'node', level(box('group', algorithm('hierChild', { linDir: 'fromL' }), each('ch', 'nonAsst', line, level(''))))));
+  const drawn = (...hand: readonly string[]) => {
+    const shapes = layOut(definition, 'A(B)', 600, 400, {}, {}, hand), of = (name: string) => shapes.find((shape) => words(shape) === name)!.frame!;
+    const { frame } = shapes.find(({ geometry }) => geometry && 'custom' in geometry)!, [above, below] = [of('A'), of('B')];
+    // Where the line begins, seen from the box above, and where it ends, seen from the middle of the other.
+    const ends = [frame!.x, frame!.x + frame!.width], begins = above.x + above.width * 0.1, middle = below.x + below.width / 2;
+    isNear(Math.min(...ends), Math.min(begins, middle)); isNear(Math.max(...ends), Math.max(begins, middle));
+    isNear(frame!.y, above.y + above.height); isNear(frame!.y + frame!.height, below.y);
+  };
+  drawn();
+  drawn('presAssocID="A" presName="one" custLinFactNeighborX="50000" custLinFactNeighborY="-50000"');
+  drawn('presAssocID="B" presName="one" custLinFactNeighborX="50000"');
+  drawn('presAssocID="A" presName="one" custScaleX="200000" custScaleY="150000" custLinFactNeighborX="-30000"');
+});
+
 test('assistants stand on both sides of the line, above the others', () => {
   const shapes = layOut(TREE, 'A(B C* D*)', 400, 400), y = (name: string): number => shapes.find((shape) => words(shape) === name)!.frame!.y;
   expect(y('C')).toBeCloseTo(y('D'));

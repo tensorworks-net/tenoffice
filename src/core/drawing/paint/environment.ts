@@ -2,6 +2,7 @@
 import type { Rgba, ColorContext } from '../../color.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
+import type { Hyphenate } from '../../text/hyphenation.ts';
 import type { SetEquations } from '../../math/in-text.ts';
 import type { Rect, Scene } from '../../paint/scene.ts';
 import type { BlockParagraph } from '../../text/layout.ts';
@@ -20,6 +21,7 @@ export interface PaintEnvironment {
 
 export interface DrawingEnvironment extends PaintEnvironment {
   readonly fonts: Fonts;
+  readonly hyphenate?: Hyphenate;          // for paragraphs that want words divided (`suppressHyphens: false`)
   readonly theme?: Theme;                  // for the looks that styles point into; `colors` has its colors, with the map
   readonly presets?: Presets;              // see loadPresets(): until it is there, shapes are rectangles
   // The paragraphs of a text with all formatting resolved. Not called for a text that `shapeText` paints.

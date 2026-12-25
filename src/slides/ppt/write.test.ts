@@ -184,13 +184,19 @@ test('guides, and fonts that are in the file', async () => {
   const guides: Guide[] = [{ direction: 'horizontal', at: 270 }, { direction: 'vertical', at: 100.5 }], notesGuides: Guide[] = [{ direction: 'vertical', at: 270 }];
   const media = { 'a.fntdata': { type: 'application/x-fontdata', data: Uint8Array.from([1, 2, 3, 4]) }, 'b.ttf': { type: 'font/ttf', data: Uint8Array.from([5, 6]) } };
   const messages: string[] = [], file = await write(withSlide({}, {
-    guides, notesGuides, media, fonts: { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { bold: 'a.fntdata', italic: 'b.ttf' } } },
+    guides, notesGuides, media, fonts: { Handwritten: { charset: '00', family: 'script', pitch: 'variable', embedded: { bold: 'a.fntdata', italic: 'b.ttf' } }, Unused: { charset: '02', family: 'roman' } },
   }), { onWarning: ({ message }) => messages.push(message) });
   const found = read(file), font = found.fonts?.['Handwritten'];
   expect(found).toMatchObject({ guides, notesGuides });
   expect(font).toMatchObject({ family: 'script', embedded: { bold: expect.any(String) } });
+  expect(found.fonts?.['Unused']).toEqual({ charset: '02', family: 'roman' });
   expect(found.media[font!.embedded!.bold!]).toEqual(media['a.fntdata']);
   expect(messages).toEqual(['The font Handwritten could not be put into the file']); // the damaged one
+});
+
+test('a paragraph that has no bullet still says which it would be', async () => {
+  const { slides } = await back(withSlide({ shapes: [box('2', { text: richText([paragraph('one', { bullet: { type: 'none', text: '-' } })]) })] })), [shape] = slides[0]!.shapes;
+  expect(shape).toMatchObject({ text: { blocks: [{ props: { bullet: { text: '-' } } }] } });
 });
 
 test('a password is needed to read what was written with one', async () => {
@@ -262,7 +268,7 @@ test('animations: what happens on a click, by paragraph, along a path, with a co
     type: 'sequence', nodeType: 'mainSeq', duration: 'indefinite', concurrent: true, next: [{ event: 'onNext', delay: 0, target: { slide: true } }], previous: [{ event: 'onPrev', delay: 0, target: { slide: true } }],
     children: [{ type: 'parallel', fill: 'hold', start: [{ delay: 'indefinite' }], children: effects }],
   }] };
-  const timing: Timing = { root, builds: [{ type: 'text', shape: '2', group: 0, by: 'p' }] };
+  const timing: Timing = { root, builds: [{ type: 'text', shape: '2', group: 0, by: 'p', expanded: true }] };
   const text = box('2', { text: richText([paragraph('one'), paragraph('two')]) }), media = { 'bell.wav': { type: 'audio/wav', data: new TextEncoder().encode('RIFF....WAVE') } };
   const read = await back(withSlide({ shapes: [text, box('3')], timing }, { media })), [slide] = read.slides, [first, second] = slide!.shapes.map(({ id }) => id);
   const named = JSON.parse(JSON.stringify(timing).replaceAll('"shape":"2"', `"shape":"${first}"`).replaceAll('"shape":"3"', `"shape":"${second}"`)) as Timing;

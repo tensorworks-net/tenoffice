@@ -83,9 +83,10 @@ export function dateNumber(date: string | Date, date1904 = false): number {
   if ((!days && !times) || (day && !days) || (clock !== undefined && !times))
     throw new RangeError(`'${date}' is no date like '2027-02-26' or '2027-02-26T09:30'`);
   const [, year, month, number] = days ?? [], [, hours, minutes, seconds = 0] = times ?? [];
-  const isDay = !days || new Date(Date.UTC(Number(year), Number(month) - 1, Number(number))).getUTCDate() === Number(number);
-  if (!isDay || Number(month ?? 1) > 12 || Number(minutes ?? 0) > 59 || Number(seconds) >= 60 || (days && Number(hours ?? 0) > 23))
-    throw new RangeError(`There is no '${date}'`);
+  // A `Date` takes February 30 for March 2.
+  const isDay = !days || new Date(Date.UTC(Number(year), Number(month) - 1, Number(number))).toISOString().startsWith(day);
+  const isTime = !times || (Number(minutes) < 60 && Number(seconds) < 60 && (!days || Number(hours) < 24));
+  if (!isDay || !isTime) throw new RangeError(`There is no '${date}'`);
   return (days ? toSerial(Number(year), Number(month), Number(number), date1904) : 0)
     + (times ? (Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) / 86_400 : 0);
 }
@@ -121,9 +122,9 @@ export class SheetComposer {
   columns(columns: readonly (number | NewColumn | null)[]): void {
     let at = 0;
     for (const column of columns) {
-      const { count = 1, ...info }: NewColumn = typeof column === 'number' ? { width: column } : (column ?? {});
+      const { count = 1, format: own, ...info }: NewColumn = typeof column === 'number' ? { width: column } : (column ?? {});
       checkRoom(0, at + count - 1);
-      const format = info.format && this.#over(undefined, info.format);
+      const format = this.#over(undefined, own);
       if (column !== null)
         this.grid.columns(at, count, { ...(info.width !== undefined && { custom: true }), ...info, ...(format && { format }) });
       for (let i = 0; i < count; i++) this.#columns[at++] = format;
@@ -285,7 +286,7 @@ export class SheetComposer {
 
   // One format over another, both shared ones or as they were given. The result is remembered, as most cells look like others.
   #over(base: CellFormat | undefined, over: CellFormat | undefined): CellFormat | undefined {
-    if (!over) return base;
+    if (!over || saysNothing(over)) return base;
     over = internFormat(over);
     let known = this.#merged.get(base);
     if (!known) this.#merged.set(base, (known = new Map()));
@@ -302,6 +303,10 @@ function checkRoom(row: number, column: number): void {
   if (row >= MAX_ROWS) throw new RangeError(`A sheet has no more than ${MAX_ROWS} rows`);
   if (column >= MAX_COLUMNS) throw new RangeError(`A sheet has no more than ${MAX_COLUMNS} columns`);
 }
+
+// `{}`, or `{ font: {} }`, as they come from code that puts formats together.
+const saysNothing = (format: CellFormat): boolean =>
+  Object.values(format).every((part) => part === undefined || (typeof part === 'object' && !Object.keys(part).length));
 
 const HYPERLINK = internFormat({ style: 'Hyperlink' });
 

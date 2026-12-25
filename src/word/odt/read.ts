@@ -9,8 +9,9 @@ import { OdfFile } from '../../core/odf/package.ts';
 import { keepParts, readConfiguration, readView } from '../../core/odf/settings.ts';
 import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTheme } from '../../core/odf/theme.ts';
-import { color, defined, length } from '../../core/odf/values.ts';
+import { color, defined, integer, length } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
+import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
 import type { Comment, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
@@ -60,7 +61,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   });
 
   const theme = readTheme(content.default('loext:theme')), only = { styles, defaults, listDefinitions: {}, lists: {}, settings: { compatibility: { compatibilityMode: '15' } }, theme } as unknown as WordDocument;
-  const pages = new PageBook(file, master, only, (element) => new TextReader(input('master')).read(element));
+  const pages = new PageBook(file, master, only, (element) => new TextReader(input('master')).read(element), configuration.get('GutterAtTop') === true);
   let flow: PageFlow | undefined;
   const text = new TextReader(input('content'), { flow: (blocks) => (flow = new PageFlow(pages, blocks, configuration.get('TreatSingleColumnBreakAsPageBreak') === true)) }).read(root);
   const last = flow!.finish(), { sections } = flow!, even: readonly Variant[] = pages.hasLeft(sections) ? ['even'] : [], before = { header: new Set(even), footer: new Set(even) }, lineNumbers = readLineNumbers(file);
@@ -130,10 +131,12 @@ function readHyphenation(file: OdfFile): Settings['hyphenation'] {
   const styles = (['styles.xml', 'content.xml'] as const).flatMap((part) => (['office:styles', 'office:automatic-styles'] as const).flatMap((section) => [...elements(file.section(part, section))]));
   const wants = styles.filter((style) => child(style, TEXT)?.attributes['fo:hyphenate'] === 'true');
   if (!wants.length) return undefined;
-  const said = (name: 'loext:hyphenation-zone' | 'fo:hyphenation-ladder-count' | 'loext:hyphenation-no-caps'): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
+  const said = (name: `loext:hyphenation-${'zone' | 'no-caps' | 'word-char-count'}` | `fo:hyphenation-${'ladder' | 'remain-char' | 'push-char'}-count`): string | undefined => [...wants, ...styles.filter((style) => style.name === 'style:default-style')]
     .flatMap((style) => [child(style, TEXT), child(style, 'style:paragraph-properties')]).map((props) => props?.attributes[name]).find((value) => value !== undefined);
   const zone = length(said('loext:hyphenation-zone')), consecutive = Number(said('fo:hyphenation-ladder-count')); // 'no-limit' for both
-  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }) };
+  const least = (value: string | undefined, usual: number): number | undefined => { const count = integer(value); return count && count !== usual ? count : undefined; };
+  const before = least(said('fo:hyphenation-remain-char-count'), 2), after = least(said('fo:hyphenation-push-char-count'), 2), word = least(said('loext:hyphenation-word-char-count'), LEAST_WORD);
+  return { auto: true, ...(zone && { zone }), ...(consecutive > 0 && consecutive < 255 && { consecutive }), ...(said('loext:hyphenation-no-caps') === 'true' && { caps: false }), ...(before && { before }), ...(after && { after }), ...(word && { word }) };
 }
 
 // What references in the text name: the notes, and the parts of captions.

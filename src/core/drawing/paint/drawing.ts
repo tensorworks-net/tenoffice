@@ -5,7 +5,7 @@ import { equal } from '../../equal.ts';
 import { sceneBounds, transformRect } from '../../paint/bounds.ts';
 import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
 import { drawingTag } from '../../paint/tags.ts';
-import { plainText } from '../../text/text.ts';
+import { plainText, textLength } from '../../text/text.ts';
 import { drawnShapes } from '../diagram-shapes.ts';
 import { transformPath } from '../geometry/path.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
@@ -42,14 +42,18 @@ export function paintDrawing(drawing: Drawing, environment: DrawingEnvironment, 
   const frame = place.width >= 0 && place.height >= 0 ? place : { ...place, width: Math.max(0, place.width), height: Math.max(0, place.height) }; // damaged files
   const items = contentOf(drawing, environment, frame);
   if (!items.length) return [];
-  const { link, description, decorative } = drawing, bounds = transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });
-  const figure = drawing.type !== 'group' && drawing.type !== 'table' && (drawing.type !== 'shape' || (description !== undefined && !drawing.text));
+  const { link, decorative } = drawing, alt = drawing.description?.trim() || drawing.title?.trim(), bounds = transformRect(frameMatrix(frame), { x: 0, y: 0, width: frame.width, height: frame.height });
+  const figure = drawing.type === 'shape' || drawing.type === 'group' ? alt && !hasText(drawing) : drawing.type !== 'table';
   return [{
     type: 'group', items, source: drawing,
     ...((link?.url ?? link?.anchor) !== undefined && { link: { ...(link!.url && { url: link!.url }), ...(link!.anchor && { anchor: link!.anchor }), bounds } }),
-    ...(decorative || (drawing.type === 'shape' && BESIDE.has(drawing.placeholder?.type)) ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', id: drawingTag(drawing), ...(description && { alt: description }) } }),
+    ...(decorative || (drawing.type === 'shape' && BESIDE.has(drawing.placeholder?.type)) ? { tag: { role: 'Artifact' } } : figure && { tag: { role: 'Figure', id: drawingTag(drawing), ...(alt && { alt }) } }),
   } satisfies GroupItem];
 }
+
+// A group that is described is one picture, unless there is something to read in it.
+const hasText = (drawing: Drawing): boolean => drawing.type === 'table' || (drawing.type === 'shape' && drawing.text !== undefined && textLength(drawing.text) > 1)
+  || (drawing.type === 'group' && drawing.children.some(hasText));
 
 // What is the same on every slide.
 const BESIDE = new Set<string | undefined>(['date', 'footer', 'header', 'slideNumber']);

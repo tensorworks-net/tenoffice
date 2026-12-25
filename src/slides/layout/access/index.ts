@@ -12,6 +12,7 @@ import type { Drawing, Shape, TableFrame } from '../../../core/drawing/model.ts'
 import type { TextLayout } from '../../../core/drawing/paint/text.ts';
 import { entryOf } from '../../../core/entries.ts';
 import type { MathWords } from '../../../core/math/speech/index.ts';
+import { cellTag, rowTag, tableTag } from '../../../core/paint/tags.ts';
 import { IDENTITY, multiply, transformPoint, translation, type Matrix } from '../../../core/paint/scene.ts';
 import { lettersOf } from '../../../core/text/edit/letters.ts';
 import { plainText, type Paragraph, type RichText } from '../../../core/text/text.ts';
@@ -121,12 +122,12 @@ class Reader {
     const { table } = drawing, { firstRow, firstColumn } = table.parts ?? {}, frame = placeOf(place, this.#sheet)!, name = authored(drawing);
     const { cells, rows } = tableLayout(drawing, environmentOf(drawing, this.#sheet, this.#environment)), byRow = Map.groupBy(cells, ({ row }) => row), matrix = tableMatrix(frame);
     return {
-      role: 'table', ...(name && { name }), ...at, box: { ...at.box!, height: Math.max(at.box!.height, rows.at(-1)!) }, rows: table.rows.length, columns: table.columns.length,
-      children: table.rows.map((_, row): AccessNode => ({ role: 'row', row, children: (byRow.get(row) ?? []).map(({ column, box }): AccessNode => {
+      role: 'table', tag: tableTag(table), ...(name && { name }), ...at, box: { ...at.box!, height: Math.max(at.box!.height, rows.at(-1)!) }, rows: table.rows.length, columns: table.columns.length,
+      children: table.rows.map((_, row): AccessNode => ({ role: 'row', row, tag: rowTag(table, row), children: (byRow.get(row) ?? []).map(({ column, box }): AccessNode => {
         const { text, columnSpan = 1, rowSpan = 1 } = table.rows[row]!.cells[column]!, layout = textAt({ ...place, cell: { row, column } }, this.#sheet, this.#environment);
         const inside = layout && this.#text(text, layout, multiply(matrix, translation(box.x, box.y))), isEmpty = !inside || !saysAnything(inside);
         return {
-          role: isEmpty ? 'cell' : firstRow && row === 0 ? 'columnHeader' : firstColumn && column === 0 ? 'rowHeader' : 'cell', row, column, path: ['table', 'rows', row, 'cells', column], box,
+          role: isEmpty ? 'cell' : firstRow && row === 0 ? 'columnHeader' : firstColumn && column === 0 ? 'rowHeader' : 'cell', row, column, tag: cellTag(table, row, column), path: ['table', 'rows', row, 'cells', column], box,
           ...(columnSpan > 1 && { columns: columnSpan }), ...(rowSpan > 1 && { rows: rowSpan }), ...(inside && { children: [inside] }),
         };
       }) })),

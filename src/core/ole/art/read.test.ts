@@ -114,6 +114,12 @@ test('children of groups are placed in the coordinates around the group', () => 
   expect(found).toMatchObject({ type: 'group', id: '1026', inner: { x: 10, y: 20, width: 100, height: 50 }, children: [{ id: '1027', frame: { x: 10, y: 20, width: 50, height: 25 } }] });
 });
 
+test('a line that is alone in a group is where the group says, though that has no width', () => {
+  const child = shape({ id: 1027, type: 20, flags: CHILD, child: [900, 2000, 900, 2150] });
+  const [found] = readDrawings(readShapes(drawing(group([900, 2000, 900, 2150], GROUP, { id: 1026, anchor: [10, 20, 0, 30] }, child))), host());
+  expect(found).toMatchObject({ type: 'group', children: [{ frame: { x: 10, y: 20, width: 0, height: 30 } }] });
+});
+
 test('children with the anchor of shapes on the page are where that says', () => {
   const child = shape({ id: 1027, anchor: [30, 40, 20, 10] });
   const [found] = readDrawings(readShapes(drawing(group([0, 0, 9, 9], GROUP, { id: 1026, anchor: [10, 20, 100, 50] }, child))), host());

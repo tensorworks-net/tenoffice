@@ -41,12 +41,36 @@ test('the space above, below and between paragraphs of a style is said together,
   expect(two).toMatchObject({ 'fo:margin-left': '72pt', 'fo:text-indent': '-18pt' });
 });
 
+test('automatic space is none at the edges of a cell and between the items of a list', async () => {
+  const auto = { spaceBefore: 'auto', spaceAfter: 'auto' } as const, inCell = { ...grid(), rows: [{ props: {}, cells: [{ props: {}, content: { blocks: [paragraph('a', auto), paragraph('b', auto)] } }] }] } as Table;
+  const root = await written(createDocument([inCell, paragraph('c', auto)]));
+  const spaces = [...all(root, 'text:p')].map(({ attributes }) => styleOf(root, attributes['text:style-name'], 'paragraph')).map((style) => [style['fo:margin-top'], style['fo:margin-bottom']]);
+  expect(spaces).toEqual([['0pt', '14pt'], ['14pt', '0pt'], ['14pt', '0pt']]);
+});
+
+test('the spaces of justified lines may shrink from Word 2013 on', async () => {
+  const minimum = async (compatibilityMode: string) => {
+    const document = createDocument([paragraph('a', { align: 'justify' })]), root = await written({ ...document, settings: { ...document.settings, compatibility: { compatibilityMode } } });
+    return styleOf(root, [...all(root, 'text:p')][0]!.attributes['text:style-name'], 'paragraph')['loext:word-spacing-minimum'];
+  };
+  expect([await minimum('14'), await minimum('15')]).toEqual([undefined, '75%']);
+});
+
 test('a table with a share of the width as its own is as wide in a box of its own', async () => {
   const floating = { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 } }, document = createDocument([grid({ width: { percent: 0.5 }, floating } as Table['props']), paragraph('')]);
   const root = await written(document), { width, marginLeft, marginRight } = document.section, half = (width - marginLeft - marginRight) / 2;
   const [frame] = all(root, 'draw:frame'), [table] = all(root, 'table:table');
   expect(Number.parseFloat(frame!.attributes['svg:width'] ?? '')).toBeCloseTo(half, 1);
   expect(Number.parseFloat(styleOf(root, table!.attributes['table:style-name'], 'table')['style:width'] ?? '')).toBeCloseTo(half, 1);
+});
+
+test('a table that floats goes into a box that goes on on the next page, and is one again when it is read', async () => {
+  const floating = { x: { relativeTo: 'column', offset: 20 }, y: { relativeTo: 'paragraph', offset: 5 }, margin: { top: 0, bottom: 0, start: 9, end: 9 }, overlap: false } as const;
+  const document = createDocument([paragraph('before'), grid({ width: 40, floating, cellMargins: { start: 5.4, end: 5.4 } }), paragraph('after')], { settings: { compatibility: { compatibilityMode: '14' } } } as object);
+  const [frame] = all(await written(document), 'draw:frame'), back = await odt.read!(await odt.write!(document));
+  expect(frame!.attributes).toMatchObject({ 'text:anchor-type': 'paragraph', 'loext:may-break-between-pages': 'true', 'svg:x': '14.6pt' }); // Word 2010 begins with the text at 20pt
+  expect(back.body.blocks.map(({ type }) => type)).toEqual(['paragraph', 'table', 'paragraph']);
+  expect((back.body.blocks[1] as Table).props).toMatchObject({ width: 40, floating: { ...floating, x: { relativeTo: 'column', offset: 14.6 } } });
 });
 
 test('shapes hold tables and take the styles of the text, as text boxes do', async () => {

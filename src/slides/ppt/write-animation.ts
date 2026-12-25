@@ -232,7 +232,7 @@ const BUILD = { text: 1, chart: 2, diagram: 3 } as const;
 function writeBuild({ type, shape, group, by, level, background, backwards, after, expanded }: Build, context: Context): Uint8Array | undefined {
   const id = numberOfShape(shape, context);
   if (id === undefined || type === 'graphic') return undefined;
-  const common = writeRecord(T.Build, bytes('u4 u4 u4 u1 u1 u2', BUILD[type], group, id, expanded ? 1 : 0, 0, 0));
+  const common = writeRecord(T.Build, bytes('u4 u4 u4 u1 u1 u2', BUILD[type], group, id, 1, expanded ? 1 : 0, 0));
   if (type === 'text') {
     const data = bytes('u4 u4 u1 u1 u1 u1 u4', numberOf(TEXT_BUILDS as readonly string[], by, 3), level ?? 1, background ? 1 : 0, backwards ? 1 : 0, 0, after === undefined ? 0 : 1, typeof after === 'number' ? Math.round(after * 1000) : 0);
     return writeContainer(T.ParaBuild, [common, writeRecord(T.ParaBuildAtom, data, { version: 1 })]);

@@ -4,9 +4,10 @@ import { loadPresets } from '../../../core/drawing/geometry/presets.ts';
 import type { Drawing, Shape } from '../../../core/drawing/model.ts';
 import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
 import { embedded, paragraph, richText, run } from '../../../core/text/text.ts';
+import type { Scene, Tag } from '../../../core/paint/scene.ts';
 import { createPresentation } from '../../create.ts';
 import type { Presentation, Slide } from '../../model.ts';
-import type { SlideEnvironment } from '../index.ts';
+import { pages, type SlideEnvironment } from '../index.ts';
 import { accessSlide } from './index.ts';
 
 const environment: SlideEnvironment = { fonts: fixedFonts(), presets: await loadPresets() };
@@ -85,4 +86,16 @@ test('what has not changed is the same object after an edit', () => {
   expect(second.children![0]).toBe(first.children![0]);
   expect(second.children![1]).not.toBe(first.children![1]);
   expect(accessSlide(after, after.slides[0]!, environment)).toBe(second);
+});
+
+test('the pages say what is on them where they are asked to, by the names that the groups have which show it', () => {
+  const cell = { text: richText('Age') }, table = { type: 'table', id: '4', frame: { x: 0, y: 0, width: 50, height: 20 }, table: { columns: [{ id: 'a', width: 50 }], parts: { firstRow: true }, rows: [{ id: 'r', height: 20, cells: [cell] }] } } as unknown as Drawing;
+  const shapes = [box('2', { placeholder: { type: 'title' }, text: richText('Plans') }), box('3', { text: richText('one\ntwo') }), table, box('5', { description: 'A square', fill: { type: 'solid', color: { rgb: 'FF0000' } } })];
+  const [page] = pages(withShapes(shapes), { ...environment, access: accessSlide }), roles = new Map<string, Tag['role']>();
+  const look = (items: Scene): void => items.forEach((item) => { if (item.type === 'group') { if (item.tag?.id) roles.set(item.tag.id, item.tag.role); look(item.items); } });
+  look(page!.scene);
+  const told = [...nodesIn(page!.access!)].flatMap(({ role, tag }) => (tag ? [`${role} ${roles.get(tag) ?? 'nowhere'}`] : []));
+  expect(told).toEqual(['heading H1', 'paragraph P', 'paragraph P', 'table Table', 'row TR', 'columnHeader TH', 'paragraph P', 'picture Figure']);
+  expect(roles.size).toBe(told.length);
+  expect([...pages(withShapes(shapes), environment)][0]!.access).toBeUndefined();
 });

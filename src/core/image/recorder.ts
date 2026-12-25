@@ -1,6 +1,6 @@
 // Collects what a metafile draws as a scene. Pictures inside it become media of the scene's own, under ids made from
 // their contents, so that scenes can be put together without mixing them up.
-import { entryOf, setEntry } from '../entries.ts';
+import { entryOf, setEntries, setEntry } from '../entries.ts';
 import { crc32 } from '../package/checksum.ts';
 import type { Rgba } from '../color.ts';
 import type { Media } from '../document/document.ts';
@@ -158,7 +158,7 @@ export class Recorder {
   include(picture: RawPicture, place: Matrix, clip: Clip, part = UNIT, opacity = 1): void {
     const { width, height, scene } = picture;
     this.spendPath(sizeOf(scene));
-    Object.assign(this.#media, picture.media);
+    setEntries(this.#media, picture.media);
     const shown = rectPath({ x: part.x * width, y: part.y * height, width: part.width * width, height: part.height * height });
     this.add({ type: 'group', transform: place, clip: shown, items: scene, ...(opacity < 1 && { opacity }) }, clip);
   }

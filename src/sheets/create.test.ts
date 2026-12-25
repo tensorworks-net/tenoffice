@@ -108,9 +108,10 @@ test('pages have names of paper and a header for all', () => {
 });
 
 test('sheets and tables of other workbooks get ids of their own', () => {
-  const one = () => createWorkbook({ sheets: [{ name: 'A', rows: [{ table: 'T', columns: ['x'], rows: [[1]] }] }] }).sheets[0]!;
+  const one = (name: string) =>
+    createWorkbook({ sheets: [{ name, rows: [{ table: `Of${name}`, columns: ['x'], rows: [[1]] }] }] }).sheets[0]!;
   const { sheets } = createWorkbook({
-    sheets: [{ name: 'New', rows: [{ table: 'N', columns: ['x'], rows: [[1]] }] }, one(), { ...one(), name: 'B' }],
+    sheets: [{ name: 'New', rows: [{ table: 'N', columns: ['x'], rows: [[1]] }] }, one('A'), one('B')],
   });
   expect(sheets.map(({ id, tables }) => [id, tables![0]!.id])).toEqual([['2', '2'], ['1', '1'], ['3', '3']]);
 });

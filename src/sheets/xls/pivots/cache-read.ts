@@ -1,5 +1,6 @@
 // The data that pivot tables are of, as the elements that SpreadsheetML has for it: x:pivotCacheDefinition, and
 // x:pivotCacheRecords as text. What it is of is in the stream of the workbook, and the data in a stream of its own.
+import { setEntries } from '../../../core/entries.ts';
 import { attribute, child, elements, xml, type XmlElement } from '../../../core/package/xml.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { RECORD, Records } from '../../../core/ole/biff/records.ts';
@@ -224,7 +225,7 @@ class CacheReader {
       element.attributes['numFmtId'] = String(kinds.numberFormat);
       if (!isSource) continue;
       const { attributes: shared } = childOf(element, 'x:sharedItems');
-      Object.assign(shared, kinds.attributes);
+      setEntries(shared, kinds.attributes);
       if (hasOthers) delete shared['containsNonDate']; // Excel 2003 counts blanks among them
     }
     return {

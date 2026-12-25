@@ -146,8 +146,8 @@ function withKnown(known: Drawing, shape: ArtShape, frame: Frame | undefined, { 
 
 function readGroup(shape: ArtShape, frame: Frame | undefined, props: ArtProps, reading: Reading, known: Group | undefined): Group {
   const { inner } = shape, { rotation: _, flipH: __, flipV: ___, ...outer } = frame ?? { x: 0, y: 0, width: 0, height: 0 };
-  // Without inner coordinates those of the children are taken to be the page's.
-  const coordinates = inner && inner.right !== inner.left && inner.bottom !== inner.top ? inner
+  // Without inner coordinates those of the children are taken to be the page's. A group of one straight line has them, though not across.
+  const coordinates = inner && (inner.right !== inner.left || inner.bottom !== inner.top) ? inner
     : { left: outer.x, top: outer.y, right: outer.x + (outer.width || 1), bottom: outer.y + (outer.height || 1) };
   // The first may be what is behind the others (`withBackdrop`), or only keep the room around them (`fillGroup`).
   const all = shape.children!, isBehind = known !== undefined && (withBackdrop(known) !== known.children || (all[0] !== undefined && isRoom(all[0], inner)));

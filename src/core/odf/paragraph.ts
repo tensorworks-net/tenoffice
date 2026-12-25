@@ -215,5 +215,14 @@ const NOISE: Noise = {
   },
 };
 
+// Whether words are divided holds for whole paragraphs, though it is said among the properties of their text. This is for
+// shapes: what it means in a text document, where our settings are for all of it, is in word/odt.
+export function hyphensIn(text: XmlElement | undefined): Pick<ParagraphProps, 'suppressHyphens'> {
+  const said = text?.attributes['fo:hyphenate'];
+  return said === undefined ? {} : { suppressHyphens: said !== 'true' };
+}
+export const withHyphens = (text: XmlElement | undefined, { suppressHyphens }: ParagraphProps): XmlElement | undefined =>
+  (suppressHyphens === undefined ? text : { ...(text ?? xml('style:text-properties')), attributes: { ...text?.attributes, 'fo:hyphenate': suppressHyphens ? 'false' : 'true' } });
+
 export const readParagraph = (element: XmlElement | undefined): ParagraphProps => readProps(element, CODECS, undefined, NOISE);
 export const writeParagraph = (props: ParagraphProps | undefined, context: ParagraphWriter): XmlElement | undefined => writeProps('style:paragraph-properties', props, CODECS, context);

@@ -42,7 +42,9 @@ function writeStyle(id: string, style: Style, numbers: Numbers, plain: Plain): s
       const { resolved, paragraph } = wholeParagraph(document, { style: id }, NOWHERE), { list } = resolved.props, ls = list ? numbers.list(list.id) : undefined;
       const from = basedOn !== undefined && entryOf(styles, basedOn)?.type === 'paragraph' ? wholeParagraph(document, { style: basedOn }, NOWHERE) : undefined, { defaults } = document;
       const { style: _, list: _1, ...own } = paragraphToSay(paragraph, plain.paragraph, from?.paragraph ?? completeResolved(defaults.paragraph));
-      const character = characterToSay(completeRun(resolveRun(document, {}, resolved).props), plain.character, completeRun(from ? resolveRun(document, {}, from.resolved).props : defaults.character));
+      const total = completeRun(resolveRun(document, {}, resolved).props), said = characterToSay(total, plain.character, completeRun(from ? resolveRun(document, {}, from.resolved).props : defaults.character));
+      // One that is based on nothing names its font even if it is that of \deff, as Word does: LibreOffice has the East Asian font from here.
+      const character = from || !total.font ? said : { ...said, font: total.font };
       return `{\\s${number}${writeParagraph(own, numbers)}${ls === undefined ? '' : `\\ls${ls}\\ilvl${list!.level}`}${writeCharacter(character, numbers)}${end}`;
     }
     case 'character': return `{\\*\\cs${number}\\additive${writeCharacter(styleSheet(document).character(id), numbers)}${end}`;

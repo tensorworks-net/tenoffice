@@ -1,5 +1,6 @@
 // The text of a shape or of a cell on a slide, which has been laid out as a block: its paragraphs with their lists, each in its place.
 import type { MathWords } from '../math/speech/index.ts';
+import { paragraphTag } from '../paint/tags.ts';
 import type { BlockLayout, BlockPart } from '../text/layout.ts';
 import { isParagraph, type Paragraph, type RichText } from '../text/text.ts';
 import { equationNode } from './equation.ts';
@@ -26,7 +27,7 @@ function partNode({ blocks }: RichText, { index, start, layout, lines, x, y }: B
     object: ({ embed, start: at }, box) => (embed?.type === 'math' && 'omml' in embed && typeof embed.omml === 'string' ? equationNode({ omml: embed.omml }, at, box, words, mathWords) : undefined),
   });
   const node: AccessNode = {
-    role: heading && children.length ? 'heading' : 'paragraph', start: start + top.start, children,
+    role: heading && children.length ? 'heading' : 'paragraph', start: start + top.start, children, ...(paragraph && { tag: paragraphTag(paragraph) }), ...(top !== layout.lines[0] && { continued: true }),
     box: { x, y: y + top.top, width: Math.max(width, ...lines.map((line) => line.x + line.width)), height: bottom.top + bottom.height - top.top },
     ...(heading && children.length && { level: heading }), ...(rtl && { rtl }), ...(own && own !== language && { language: own }),
   };

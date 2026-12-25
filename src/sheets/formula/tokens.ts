@@ -45,6 +45,8 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
   };
   const areaEnd = (from: number): number => (r1c1 ? scanR1C1(source, from, ORIGIN) : scanArea(source, from))?.end ?? from;
 
+  const closed = (from: number): number => bracketsEnd(source, from) ?? source.length;
+
   // Behind '#REF!' there may be what was looked for in a sheet that is gone: '#REF!A1', '#REF!Total'.
   const lostEnd = (from: number): number => Math.max(areaEnd(from), match(NAME, from));
 
@@ -52,11 +54,11 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
   const operand = (from: number): readonly [TokenType, number] | undefined => {
     let end = areaEnd(from);
     if (end > from) return ['area', end];
-    if (source[from] === '[') return ['table', bracketsEnd(source, from)];
+    if (source[from] === '[') return ['table', closed(from)];
     end = match(NAME, from);
     if (end === from) return undefined;
     if (source[end] === '(') return ['function', end];
-    if (source[end] === '[') return ['table', bracketsEnd(source, end)];
+    if (source[end] === '[') return ['table', closed(end)];
     return [/^(?:true|false)$/i.test(source.slice(from, end)) ? 'logical' : 'name', end];
   };
 
@@ -92,14 +94,14 @@ export function tokenize(source: string, { r1c1 = false }: TokenizeOptions = {})
 }
 
 // Behind the bracket that closes the one at an index. In a column's name, ' takes the meaning from the next character.
-function bracketsEnd(source: string, from: number): number {
+export function bracketsEnd(source: string, from: number): number | undefined {
   for (let at = from, depth = 0; at < source.length; at++) {
     const code = source[at];
     if (code === "'") at++;
     else if (code === '[') depth++;
     else if (code === ']' && --depth === 0) return at + 1;
   }
-  return source.length;
+  return undefined;
 }
 
 // The formula with some of its tokens written differently.

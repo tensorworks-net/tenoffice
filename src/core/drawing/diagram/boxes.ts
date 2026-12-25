@@ -14,6 +14,7 @@ export interface Box {
   readonly children: Box[];
   readonly label: string;                  // of the looks in the colors and the style of the diagram
   readonly firstOnTop: boolean;
+  readonly moveWith?: string;              // the name of its leader, see `leaderOf`
   readonly constraints: Constraint[];
   readonly rules: Readonly<Record<string, string>>[];
   readonly defaults: Record<string, string>; // of variables
@@ -81,7 +82,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
   const used = new Map<string, number>();
   const build = (element: XmlElement, point: Point, parent: Box | undefined, depth: number): Box => {
     count++;
-    const { name = '', styleLbl: label = '', chOrder } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
+    const { name = '', styleLbl: label = '', chOrder, moveWith } = element.attributes, key = `${name} ${point.id}`, turn = used.get(key) ?? 0;
     used.set(key, turn + 1);
     const box: Box = {
       name, depth: (parent?.depth ?? -1) + 1, point, label, firstOnTop: chOrder === 't',
@@ -89,7 +90,7 @@ export function boxesOf(definition: XmlElement, data: DiagramData): Box | undefi
       values: new Map(), limits: new Map(), raised: new Map(), owners: new Map(), absent: new Map(), sayers: new Map(), said: new Map(),
       least: { w: 0, h: 0 }, most: { h: Infinity }, floor: { w: -Infinity, h: -Infinity },
       scaleX: 1, scaleY: 1, shrunk: 1, x: 0, y: 0, width: 0, height: 0,
-      ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
+      ...(moveWith && { moveWith }), ...(parent && { parent }), ...(data.presented(name, point)[turn] && { written: data.presented(name, point)[turn]! }),
     };
     fill(box, element, point, depth);
     // One for text that does not say whose has that of its own point.
@@ -188,6 +189,10 @@ export function changed({ written }: Box, name: string): number | undefined {
   const value = Number(entryOf(written?.settings, name) ?? NaN) / 100000;
   return Number.isFinite(value) ? value : undefined;
 }
+
+// The box that takes this one along when somebody moves it.
+export const leaderOf = ({ moveWith, parent }: Box): Box | undefined => (moveWith ? parent?.children.find(({ name }) => name === moveWith) : undefined);
+export const isMoved = (box: Box): boolean => ['custLinFactX', 'custLinFactY', 'custLinFactNeighborX', 'custLinFactNeighborY'].some((name) => changed(box, name));
 
 // How large a box would be if nobody had made it larger or smaller by hand.
 export const asLaidOut = (box: Box): { readonly width: number; readonly height: number } =>

@@ -10,8 +10,8 @@ import type { OdfTarget } from '../../core/odf/context.ts';
 import type { LookOf } from '../../core/odf/look.ts';
 import { writeGraphicStyle } from '../../core/odf/look.ts';
 import type { OdfOutput } from '../../core/odf/output.ts';
-import { writeParagraph } from '../../core/odf/paragraph.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH } from '../../core/odf/plain.ts';
+import { withHyphens, writeParagraph } from '../../core/odf/paragraph.ts';
+import { beyond, PLAIN, PLAIN_SHAPE_PARAGRAPH } from '../../core/odf/plain.ts';
 import { round } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, FontNames, ParagraphProps } from '../../core/text/properties.ts';
@@ -20,7 +20,7 @@ import { LEVELS } from './texts.ts';
 export type Look = Required<TextLevel>;
 
 // What holds where nothing is said: here as in OpenDocument, but for the size, the fonts and how high lines are.
-const { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_PARAGRAPH;
+const { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_SHAPE_PARAGRAPH;
 const LINES: ParagraphProps = { ...PLAIN_LINES, lineHeight: 'size', bullet: { type: 'none' } };
 const FONT: FontNames = { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' };
 
@@ -60,7 +60,7 @@ const writersOf = (out: OdfOutput) => ({ font: (family: string): string => out.f
 // What is worth saying of a look: all but what holds anyway. The size is always said, for LibreOffice has another one.
 const saidOf = ({ character, paragraph }: Look, said: (key: string) => boolean): Look => ({
   character: Object.fromEntries(Object.entries(character).filter(([key, value]) => key === 'size' || said(key) || !equal(value, entryOf(PLAIN as Record<string, unknown>, key)))),
-  paragraph: Object.fromEntries(Object.entries(paragraph).filter(([key, value]) => key !== 'bullet' && (key === 'lineHeight' || said(key) || !equal(value, entryOf(PLAIN_PARAGRAPH as Record<string, unknown>, key))))),
+  paragraph: Object.fromEntries(Object.entries(paragraph).filter(([key, value]) => key !== 'bullet' && (key === 'lineHeight' || said(key) || !equal(value, entryOf(PLAIN_SHAPE_PARAGRAPH as Record<string, unknown>, key))))),
 });
 const keysOf = (styles: readonly (ListStyle | undefined)[], level: number): ((key: string) => boolean) => {
   const character = cascadeCharacter(styles, level), paragraph = cascadeParagraph(styles, level, {});
@@ -69,7 +69,7 @@ const keysOf = (styles: readonly (ListStyle | undefined)[], level: number): ((ke
 
 const propertiesOf = ({ character, paragraph }: TextLevel, out: OdfOutput): (XmlElement | undefined)[] => {
   const writer = writersOf(out);
-  return [writeParagraph(paragraph, writer), writeCharacter(character, { ...writer, ...(character?.size && { size: character.size }) })];
+  return [writeParagraph(paragraph, writer), withHyphens(writeCharacter(character, { ...writer, ...(character?.size && { size: character.size }) }), paragraph ?? {})];
 };
 // An element for a style must be there even if it says nothing.
 const styleElement = (name: string, display: string, family: string, parent: string | undefined, content: readonly (XmlElement | undefined)[]): XmlElement =>

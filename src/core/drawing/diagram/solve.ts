@@ -2,7 +2,7 @@
 // wants to be. What has no room gives way as its rules say: rows become smaller, boxes grow, letters shrink.
 import type { Shape, ShapeStyle } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import { asLaidOut, changed, type Box, type Constraint } from './boxes.ts';
+import { asLaidOut, changed, leaderOf, type Box, type Constraint } from './boxes.ts';
 import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within, yields } from './constraints.ts';
 import { lengthBetween } from './lines.ts';
 import { extentOf, isDown, isSpace, movedAround, place, rowSize, shapeLevels } from './place.ts';
@@ -448,9 +448,11 @@ function measure(box: Box, grows: Growth): void {
   });
   if (box.algorithm === 'composite') {
     // In a row it takes the room of what is in it. Definitions have boxes that nobody sees where that is to be more.
-    if (box.parent?.algorithm === 'lin' && !box.inner && !box.fitted) {
-      const { width, height } = extentOf(box);
-      Object.assign(box, { width: Math.min(box.width, width), height: Math.min(box.height, height) });
+    if (box.parent?.algorithm === 'lin') {
+      const { width, height } = extentOf(box), down = isDown(box.parent);
+      if (!box.inner && !box.fitted) Object.assign(box, { width: Math.min(box.width, width), height: Math.min(box.height, height) });
+      // Along the row, what somebody made larger in it has to have room as well.
+      if (box.children.some((one) => (changed(one, down ? 'custScaleY' : 'custScaleX') ?? 1) > 1)) Object.assign(box, down ? { height } : { width });
     }
     // One that is as high as anything until its text says more. One in a circle that has no height is as high as what is in it.
     const isFree = box.height > (top(box).height || Infinity), isUnsaid = box.parent?.algorithm === 'cycle' && !box.values.has('h') && box.children.length > 0;
@@ -485,7 +487,7 @@ function position(box: Box): void {
 
 // From places in the box around to places in the diagram, which nothing that somebody moved can leave.
 function toWhole(box: Box, x: number, y: number, whole: Box): void {
-  const moved = movedBy(box), inside = (at: number, size: number, room: number): number => Math.max(0, Math.min(at, room - size));
+  const moved = movedBy(leaderOf(box) ?? box), inside = (at: number, size: number, room: number): number => Math.max(0, Math.min(at, room - size));
   box.x += x;
   box.y += y;
   if (moved.x) box.x = inside(box.x + moved.x, box.width, whole.width);

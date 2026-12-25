@@ -103,8 +103,9 @@ export interface LayoutParagraph {
   readonly grid?: { readonly pitch: number; readonly characters?: number };
   readonly hyphenate?: (word: string, language?: string) => readonly number[]; // where a word may be broken
   // Words are left whole if less than `zone` stays empty at the end of the line then (Word has 18 points unless told
-  // otherwise), and after so many lines in a row that end with a broken word.
-  readonly hyphenation?: { readonly zone?: number; readonly consecutive?: number };
+  // otherwise), and after so many lines in a row that end with a broken word. At least so many letters stay before a hyphen
+  // and go behind it, if the dictionary does not want more, and only words of at least so many are divided.
+  readonly hyphenation?: { readonly zone?: number; readonly consecutive?: number; readonly before?: number; readonly after?: number; readonly word?: number };
   readonly compatibility?: LineCompatibility;
 }
 

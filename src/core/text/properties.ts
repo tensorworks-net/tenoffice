@@ -167,7 +167,7 @@ export interface ParagraphProps {
   readonly pageBreakBefore?: boolean;
   readonly widowControl?: boolean;
   readonly suppressLineNumbers?: boolean;
-  readonly suppressHyphens?: boolean;
+  readonly suppressHyphens?: boolean;    // no words divided, in a Word document that has that done. false: divided in a shape, where that is only if asked for
   readonly borderTop?: BorderLine;
   readonly borderBottom?: BorderLine;
   readonly borderStart?: BorderLine;

@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { insertDiagram, pointPath } from '../../core/drawing/edit/diagram/index.ts';
-import type { Drawing, TextLevel } from '../../core/drawing/model.ts';
+import type { Drawing, Shape, TextLevel } from '../../core/drawing/model.ts';
+import { cascadeParagraph } from '../../core/drawing/paint/paragraphs.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { paragraph, plainText, richText, type Paragraph } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
@@ -48,10 +49,10 @@ test('categories of a chart in groups come back', async () => {
   expect(back).toMatchObject({ type: 'chart', chart: { series: [{ categories, values: { values: [1, 2, 3, 4] } }] } });
 });
 
-const file = (automatic: string, shapes: string, generator = ''): Uint8Array => new TextEncoder().encode(`<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+const file = (automatic: string, shapes: string, generator = '', common = ''): Uint8Array => new TextEncoder().encode(`<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
   xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
   xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" office:mimetype="application/vnd.oasis.opendocument.presentation" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3">
-  <office:meta><meta:generator>${generator}</meta:generator></office:meta><office:styles><style:style style:name="standard" style:family="graphic"><style:text-properties fo:font-size="18pt" fo:color="#0000ff"/></style:style></office:styles><office:automatic-styles>${automatic}</office:automatic-styles>
+  <office:meta><meta:generator>${generator}</meta:generator></office:meta><office:styles><style:style style:name="standard" style:family="graphic"><style:text-properties fo:font-size="18pt" fo:color="#0000ff"/></style:style>${common}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles>
   <office:master-styles><style:master-page style:name="Default"/></office:master-styles>
   <office:body><office:presentation><draw:page draw:name="page1" draw:master-page-name="Default">${shapes}</draw:page></office:presentation></office:body></office:document>`);
 const firstText = ({ slides: [slide] }: Presentation) => { const [shape] = slide!.shapes, sheet = [shape?.type === 'shape' && shape.text?.blocks[0], shape?.type === 'shape' && shape.listStyle?.base]; return sheet; };
@@ -61,6 +62,17 @@ test('what the automatic style of a shape says of its text counts for nothing, b
   const [block, base] = firstText(await fodp.read!(file(style, '<draw:frame draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box><text:p>One</text:p></draw:text-box></draw:frame>')));
   expect(block).toMatchObject({ props: {}, content: [{ text: 'One', props: {} }] });
   expect(base).toEqual({ paragraph: { lineHeight: 'size' } });
+});
+
+test('words are divided where the style of the shape or of the paragraph wants it, and that comes back', async () => {
+  const hyphens = (name: string, family: string, value: boolean) => `<style:style style:name="${name}" style:family="${family}"><style:text-properties fo:hyphenate="${value}"/></style:style>`;
+  const shape = (style: string, words: string) => `<draw:frame draw:style-name="${style}" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="4cm"><draw:text-box><text:p text:style-name="${words}">One</text:p></draw:text-box></draw:frame>`;
+  const read = await fodp.read!(file(['true', 'false'].map((value) => hyphens(`p-${value}`, 'paragraph', value === 'true')).join(''),
+    shape('divided', 'p-none') + shape('divided', 'p-false') + shape('standard', 'p-true') + shape('standard', 'p-false'), '', hyphens('divided', 'graphic', true)));
+  const divided = ({ slides: [slide] }: Presentation) => slide!.shapes.map((found) => (found.type === 'shape' ? cascadeParagraph([found.listStyle], 0, (found.text!.blocks[0] as Paragraph).props).suppressHyphens === false : undefined));
+  expect(divided(read)).toEqual([true, false, true, false]);
+  expect((read.slides[0]!.shapes[3] as Shape).text!.blocks[0]).toMatchObject({ props: {} });
+  expect(divided(await odp.read!(await odp.write!(read) as Uint8Array))).toEqual([true, false, true, false]);
 });
 
 test('draw:text-style-name says what the height of lines depends on, over the style of the shape', async () => {

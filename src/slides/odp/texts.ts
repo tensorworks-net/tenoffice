@@ -8,8 +8,8 @@ import { cascadeCharacter, cascadeParagraph } from '../../core/drawing/paint/par
 import { levelOf, readBullet, withRoom } from '../../core/odf/bullets.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfInput, ShapeText } from '../../core/odf/context.ts';
-import { readParagraph } from '../../core/odf/paragraph.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
+import { hyphensIn, readParagraph } from '../../core/odf/paragraph.ts';
+import { beyond, PLAIN, PLAIN_SHAPE_PARAGRAPH, takenBack } from '../../core/odf/plain.ts';
 import { mergeLayers, type OdfStyle, type OdfStyles } from '../../core/odf/styles.ts';
 import { bodyOf, characterReader, lineHeightOf, isNumbered, numberingOf, ShapeTextReader, textLayers, type ShapeTextOptions } from '../../core/odf/text.ts';
 import { child, elements, type XmlElement } from '../../core/package/xml.ts';
@@ -28,7 +28,7 @@ export interface FullStyle {
   readonly list: XmlElement | undefined;            // the list style for lists that name none
 }
 
-const BASE = { ...PLAIN, size: 18, color: { theme: 'tx1' } } as const satisfies CharacterProps, { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_PARAGRAPH;
+const BASE = { ...PLAIN, size: 18, color: { theme: 'tx1' } } as const satisfies CharacterProps, { outlineLevel: _, widowControl: __, suppressLineNumbers: ___, contextualSpacing: ____, ...PLAIN_LINES } = PLAIN_SHAPE_PARAGRAPH;
 const USUAL_FONT = { latin: 'Liberation Serif' };   // in files that name none
 const inked = (props: CharacterProps, ink: Ink): CharacterProps => (props.color && 'auto' in props.color ? { ...props, color: { theme: ink } } : props);
 const NO_EXTRA = <T extends { readonly extra?: string }>({ extra: _____, ...props }: T): Omit<T, 'extra'> => props;
@@ -75,7 +75,7 @@ export class SlideTexts {
       const common = isOutline ? styles.find('presentation', named.name.replace(/\d$/, String(i + 1))) ?? named : named;
       const layers = [defaults, ...(all ?? textLayers(common, this.#input)).map(({ element }) => element)];
       const merged = (properties: string): XmlElement | undefined => mergeLayers(layers.map((layer) => child(layer, properties)));
-      const said = NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), character = inked({ color: { auto: true }, ...said, font: { ...USUAL_FONT, ...said.font } }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), lineHeight };
+      const said = NO_EXTRA(readCharacter(merged('style:text-properties'), characterReader(this.#input))), character = inked({ color: { auto: true }, ...said, font: { ...USUAL_FONT, ...said.font } }, ink), paragraph = { ...NO_EXTRA(readParagraph(merged('style:paragraph-properties'))), ...hyphensIn(merged('style:text-properties')), lineHeight };
       plain.push(paragraph);
       // Below the first level of an outline OpenOffice did not ask.
       numbering.push(isOutline && i ? 'true' : numberingOf(common, this.#input));
@@ -90,7 +90,7 @@ export class SlideTexts {
     const { fields, ink = 'tx1' } = options, full = this.full(style, options), listStyle = relative(full, below), { plain } = full, at = (level: number): ParagraphProps => plain[Math.min(level, plain.length - 1)]!;
     const hasBullets = full.levels.length > 1 || full.levels[0]!.paragraph.bullet?.type !== 'none', { indentStart = 0, indentFirst = 0 } = at(0);
     const reader = new ShapeTextReader(this.#input, {
-      size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, list: full.list, indents: at, numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
+      size: full.levels[0]!.character.size, underline: full.levels[0]!.character.underline, divides: full.levels.some(({ paragraph }) => paragraph.suppressHyphens === false), list: full.list, indents: at, numbering: (level) => full.numbering[Math.min(level, full.numbering.length - 1)], ...(fields && { fields }), ...(hasBullets && { plain: { indentStart, indentFirst, bullet: { type: 'none' } } }),
     });
     return { text: lighter(reader.read(element), [...below, listStyle], ink), body: bodyOf(style, this.#input), ...(listStyle && { listStyle }) };
   }

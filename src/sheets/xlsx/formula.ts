@@ -96,11 +96,11 @@ export function writeFormula(formula: string, table?: string): string {
     if (text === '#') {
       const start = operandStart(tokens, i);
       out[start] = `_xlfn.ANCHORARRAY(${out[start]}`;
-      out[i] = ')';
+      out[i] = `)${out[i]!.slice(1)}`;     // behind it there may be the end of an @ already
     } else if (text === '@') {
       let next = i + 1;
       while (tokens[next]?.type === 'space') next++;
-      const end = operandEnd(tokens, next);
+      const end = singledEnd(tokens, next);
       if (end < next) return;
       out[i] = '_xlfn.SINGLE(';
       out[end] += ')';
@@ -112,8 +112,9 @@ export function writeFormula(formula: string, table?: string): string {
 // The bracket that closes the one at an index, or -1.
 function closing(tokens: readonly Token[], open: number): number {
   for (let i = open, depth = 0; i < tokens.length; i++) {
-    if (tokens[i]!.type === '(') depth++;
-    else if (tokens[i]!.type === ')' && --depth === 0) return i;
+    const { type } = tokens[i]!;
+    if (type === '(' || type === '{') depth++;
+    else if ((type === ')' || type === '}') && --depth === 0) return i;
   }
   return -1;
 }
@@ -125,12 +126,28 @@ function operandEnd(tokens: readonly Token[], start: number): number {
   if (type === '(') return closing(tokens, start);
   return type === 'area' || type === 'name' || type === 'table' ? start : -1;
 }
+// And where all of it ends that an @ before it is for: @A1:INDEX(…), @A1#, @A1:B9 B2:C3, @-A1.
+function singledEnd(tokens: readonly Token[], start: number): number {
+  const behindSpace = (at: number): number => (tokens[at]?.type === 'space' ? at + 1 : at);
+  const { type, text } = tokens[start] ?? {};
+  if (type === 'operator') return /^[-+@]$/.test(text!) ? singledEnd(tokens, behindSpace(start + 1)) : -1;
+  if (type === '{') return closing(tokens, start);
+  if (type === 'number' || type === 'text' || type === 'logical' || type === 'error') return start;
+  let end = operandEnd(tokens, start);
+  while (end >= 0) {
+    const next = behindSpace(end + 1), operator = tokens[next]?.type === 'operator' ? tokens[next]!.text : '';
+    const further = operator === '#' ? next : operandEnd(tokens, operator === ':' ? behindSpace(next + 1) : next);
+    if (further < 0) break;
+    end = further;
+  }
+  return end;
+}
 const isOperand = (tokens: readonly Token[], start: number, end: number): boolean =>
   start < end && operandEnd(tokens, start) === end - 1;
 
 // Where the operand begins that ends right before an index.
 function operandStart(tokens: readonly Token[], end: number): number {
-  let i = end - 1;
+  let i = tokens[end - 1]?.type === 'space' ? end - 2 : end - 1;
   if (tokens[i]?.type !== ')') return Math.max(i, 0);
   for (let depth = 0; i >= 0; i--) {
     if (tokens[i]!.type === ')') depth++;

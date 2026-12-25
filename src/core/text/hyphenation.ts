@@ -16,6 +16,9 @@ export interface HyphenationPatterns {
 
 export type Hyphenate = (word: string, language?: string) => readonly number[];
 
+// Shorter words LibreOffice leaves whole, unless a document says otherwise. Word divides "БЫ-ЛО".
+export const LEAST_WORD = 5;
+
 const NONE: readonly number[] = [];
 
 // Dictionaries by language: 'sr-Latn-RS' is looked up as that, then as 'sr-Latn', then as 'sr'. One that is a function is asked

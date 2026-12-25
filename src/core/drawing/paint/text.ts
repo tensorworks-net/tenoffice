@@ -3,6 +3,7 @@
 import type { Frame, Shape, TextBody } from '../model.ts';
 import { isNowhere, NOWHERE, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, rectPath, rotation, transformPoint, translation, type GroupItem, type Item, type Matrix, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
+import { paragraphTag } from '../../paint/tags.ts';
 import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type ObjectPiece, type TextStyle } from '../../text/layout.ts';
 import type { LineSpacing, Spacing } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
@@ -19,6 +20,7 @@ export interface TextLayout {
   readonly block: BlockLayout;             // from the top left of the room
   readonly matrix: Matrix;                 // from there to what the drawing is in
   readonly room: Rect;                     // what the insets leave, from 0, 0
+  readonly text: RichText;
 }
 
 const SIDE = 7.2, ABOVE = 3.6;             // insets where none are given: a tenth of an inch, and half of that
@@ -97,16 +99,16 @@ export function layoutText(
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
   if (height !== undefined && isCut(body.verticalOverflow) && needed(body, { block }) > along(body, width, height)) block = lay('top');
   if (body.anchorCenter || isNarrow) block = centered(block, direction ? height ?? 0 : width);
-  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room };
+  return { block, matrix: multiply(box.matrix, translation(startX, startY)), room, text };
 }
 
 // The same text in a box of this height, if it was laid out without one: what is above it is all that changes. Undefined if
 // more does, as in columns.
-export function setDown({ block, room }: TextLayout, body: TextBody, box: { readonly width: number; readonly height: number; readonly matrix: Matrix }): TextLayout | undefined {
+export function setDown({ block, room, text }: TextLayout, body: TextBody, box: { readonly width: number; readonly height: number; readonly matrix: Matrix }): TextLayout | undefined {
   const { left, top, right, bottom } = insetsOf(body), [startX] = within(box.width, left, right), [startY, height] = within(box.height, top, bottom), align = ANCHORS[body.anchor ?? ''] ?? 'top';
   if (body.direction && body.direction !== 'horizontal' || (body.columns ?? 1) > 1 || align === 'justify' || isCut(body.verticalOverflow)) return undefined;
   const by = align === 'top' ? 0 : (height - block.height) / (align === 'center' ? 2 : 1);
-  return { block: by ? { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) } : block, matrix: multiply(box.matrix, translation(startX, startY)), room: { ...room, height } };
+  return { block: by ? { ...block, parts: block.parts.map((part) => ({ ...part, y: part.y + by })) } : block, matrix: multiply(box.matrix, translation(startX, startY)), room: { ...room, height }, text };
 }
 
 // The text as a whole in the middle, though its lines may start at the left.
@@ -122,7 +124,9 @@ const isCut = (overflow: TextBody['verticalOverflow']): boolean => overflow === 
 
 export function paintText(layout: TextLayout | undefined, body: TextBody = {}, environment: Pick<DrawingEnvironment, 'colors' | 'fonts'>, role: Tag['role'] = 'P'): Scene {
   if (!layout) return [];
-  const items = paintBlock(layout.block, 0, 0, role);
+  // What stands in the next column has its lines from there on.
+  const items = paintBlock(layout.block, 0, 0, ({ index, layout: { lines: [first] }, lines: [top] }) =>
+    ({ role, id: paragraphTag(layout.text.blocks[index]!), ...(top !== first && { continued: true }) }));
   if (!items.length) return [];
   // "Vertical" is the way the lines go, which in vertical text is across.
   const { width, height } = layout.room, lines = isCut(body.verticalOverflow), letters = body.horizontalOverflow === 'clip';

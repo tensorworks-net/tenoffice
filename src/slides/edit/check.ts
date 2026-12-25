@@ -98,14 +98,15 @@ export function repair(presentation: Presentation): readonly Op[] {
 
 const nextNumber = (ids: readonly string[], from = 2): string => String(ids.reduce((most, id) => Math.max(most, Number(id) || 0), from - 1) + 1);
 
-// Slides that have nothing left to stand on, for the last layout is gone, or masters that have no theme get what is in a
-// new presentation.
+// Slides that have nothing left to stand on, for the last layout is gone, layouts without any master, or masters that have no
+// theme get what is in a new presentation.
 function supplyDesign(draft: Draft<Presentation>): void {
-  const { slides, layouts, masters, themes, width, height } = draft.document, needsLayouts = slides.length > 0 && !Object.keys(layouts).length, needsTheme = !Object.keys(themes).length;
-  if (!needsLayouts && !needsTheme) return;
-  const blank = blankPresentation({ width, height }), [own] = Object.keys(masters);
+  const { slides, layouts, masters, themes, width, height } = draft.document;
+  const [own] = Object.keys(masters), needsLayouts = slides.length > 0 && !Object.keys(layouts).length, needsMasters = own === undefined && (slides.length > 0 || Object.keys(layouts).length > 0), needsTheme = !Object.keys(themes).length;
+  if (!needsLayouts && !needsMasters && !needsTheme) return;
+  const blank = blankPresentation({ width, height });
   if (needsTheme) draft.patch(['themes'], blank.themes);
-  if (needsLayouts && own === undefined) draft.patch(['masters'], blank.masters);
+  if (needsMasters) draft.patch(['masters'], blank.masters);
   if (needsLayouts) for (const [id, layout] of Object.entries(blank.layouts)) draft.set(['layouts', id], own === undefined ? layout : { ...layout, master: own });
 }
 

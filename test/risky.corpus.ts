@@ -7,7 +7,7 @@ import { applyAll } from '../src/core/document/op.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
 import { fits, repair } from '../src/slides/edit/index.ts';
 import { createPresentation } from '../src/slides/index.ts';
-import type { Presentation, Slide } from '../src/slides/model.ts';
+import type { Presentation } from '../src/slides/model.ts';
 import { FORMATS, troubleWith } from './slides-bear.ts';
 import { misfits } from './misfits.ts';
 import { risky } from './slides-risky.ts';
@@ -17,14 +17,14 @@ const blank = createPresentation(), layout = Object.keys(blank.layouts)[6]!, fon
 const formats = values.formats.split(',').filter((one): one is keyof typeof FORMATS => Object.hasOwn(FORMATS, one)), counts = { tried: 0, refused: 0, trouble: 0 }, problems = new Map<string, string[]>();
 let stopped = false;
 process.on('SIGTERM', () => { stopped = true; });
-for (const [name, slide] of risky()) {
+for (const [name, slide, rest] of risky(blank)) {
   if (!name.includes(wanted)) continue;
   await new Promise(setImmediate);
   if (stopped) break;
-  const whole: Slide = { shapes: [], ...slide, id: '256', layout }, document: Presentation = { ...blank, media: { 'p.png': { type: 'image/png', data: PNG } }, slides: [whole] };
-  const [misfit] = misfits(fits, ['slides', '*'], whole);
+  const document: Presentation = { ...blank, media: { 'p.png': { type: 'image/png', data: PNG } }, slides: [{ shapes: [], layout, ...slide, id: '256' }], ...rest };
+  const found = Array.from(misfits(fits, [], document), ([place]) => place);
   counts.tried++;
-  if (misfit) { counts.refused++; if (wanted) console.log(`refused: ${name}: ${misfit[0]}`); continue; }
+  if (found.length) { counts.refused++; if (wanted) console.log(`refused: ${name}: ${found.join(', ')}`); continue; }
   if (values.last) writeFileSync(values.last, name);
   const trouble = await troubleWith(document, fonts, 1, 4000, formats) ?? (repair(applyAll(document, repair(document))).length ? 'the repair is never done' : undefined);
   if (!trouble) continue;

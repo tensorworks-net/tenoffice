@@ -1,5 +1,6 @@
 // What an object on a sheet is for Excel (the Obj record): a chart, a note, something embedded, a form control with its
 // settings, or just a shape. Its parts follow each other, each with a number and a size.
+import { setEntries } from '../../../core/entries.ts';
 import { serialize, xml } from '../../../core/package/xml.ts';
 import type { Reader } from '../../../core/ole/biff/bytes.ts';
 import { readCharacters } from '../../../core/ole/biff/text.ts';
@@ -57,7 +58,7 @@ export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
       const type = reader.u16(), size = reader.u16();
       if (type === END) break;
       if (type === LIST) {
-        Object.assign(settings, readList(reader, kind, formula));
+        setEntries(settings, readList(reader, kind, formula));
         break;
       }
       const part = reader.sub(Math.min(size, reader.left));
@@ -69,8 +70,8 @@ export function readObject(reader: Reader, formula: ReadFormula): SheetObject {
         Object.assign(settings, { checked: CHECKED[part.u16()], noThreeD: (part.skip(4).u16() & 1) !== 0 || undefined });
       } else if (type === RADIO) settings.firstButton = part.skip(2).u16() !== 0 || undefined;
       else if (type === GROUP_BOX) settings.noThreeD = (part.skip(4).u16() & 1) !== 0 || undefined;
-      else if (type === EDIT) Object.assign(settings, editSettings(part));
-      else if (type === SCROLL && SCROLLS.has(kind)) Object.assign(settings, scrollSettings(part, kind));
+      else if (type === EDIT) setEntries(settings, editSettings(part));
+      else if (type === SCROLL && SCROLLS.has(kind)) setEntries(settings, scrollSettings(part, kind));
     }
   } catch (error) {                        // what was read before is still good
     if (!(error instanceof RangeError)) throw error;

@@ -73,7 +73,7 @@ const WRITERS: Readonly<Record<string, Writer>> = {
   },
   DOCPROPERTY: (instruction, ...rest) => {
     const { arguments: [name = ''] } = instruction, same = entryOf(PROPERTIES, name.toLowerCase());
-    if (same) return WRITERS[same]!(instruction, ...rest);
+    if (same) return entryOf(WRITERS, same)!(instruction, ...rest);
     if (name.toLowerCase() === 'paragraphs') return ['text:paragraph-count'];
     if (!name) return undefined;
     const [element, attributes] = property('text:user-defined', custom(name))(instruction, ...rest)!;

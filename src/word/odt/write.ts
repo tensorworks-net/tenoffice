@@ -1,5 +1,6 @@
 // Writes a Word document as OpenDocument text: the body first, for what it uses, then the page styles with headers and
 // footers, then the styles and what else the file says about itself.
+import { entryOf } from '../../core/entries.ts';
 import type { WriteOptions } from '../../core/document/document.ts';
 import { writeOdfProperties } from '../../core/document/odf-properties.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
@@ -40,7 +41,7 @@ export async function write(document: WordDocument, { kind, flat }: OdtKind, { p
     const text = (content: RichText, around: OdfTarget, { defaults, drawing, inFrame }: TextOwner): XmlElement[] => {
       const inner = around as OdtTarget, place: Place | undefined = isEmpty(defaults) ? undefined : { character: defaults };
       const { insetLeft = 7.2, insetRight = 7.2 } = (drawing.type === 'shape' && drawing.body) || {}, room = (drawing.frame?.width ?? 0) - insetLeft - insetRight;
-      return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, marks: { open: 0 }, room: room > 0 ? room : inner.room }, place));
+      return inner.changes.aside(() => writeStory(content, { ...inner, inShape: !inFrame, inCell: false, inBox: true, marks: { open: 0 }, room: room > 0 ? room : inner.room }, place));
     };
     return {
       out, book, text, theme, inText: true, holdsText: (shape) => !fromOdf || shape.textBox === true, idOf, diagram, shared, look: new StyleWriter(shared, out, book), changes: new ChangeWriter(() => `ct${shared.count('change')}`),
@@ -163,7 +164,7 @@ function settingsOf(document: WordDocument, fromOdf: boolean): XmlElement {
   const { settings } = document, kept = keptPart(document, 'office:settings'), recent = Number(settings.compatibility.compatibilityMode ?? 12) >= 15;
   const usual: Record<string, SettingValue> = kept ? {} : fromOdf ? { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries([...AS_WORD, ...NOT_AS_WORD, ...Object.keys(FLAGS), ...BY_AGE.map(([name]) => name)].map((name) => [name, AS_NEW.has(name)])) }
     : { PrinterIndependentLayout: 'high-resolution', ...Object.fromEntries(AS_WORD.map((name) => [name, true])), ...Object.fromEntries(NOT_AS_WORD.map((name) => [name, false])), ...Object.fromEntries(BY_AGE.map(([name, inRecent]) => [name, recent === inRecent])),
-      ...Object.fromEntries(Object.entries(FLAGS).map(([name, flag]) => [name, settings.compatibility[flag] === true])) };
+      ...Object.fromEntries(Object.entries(FLAGS).map(([name, flag]) => [name, entryOf(settings.compatibility, flag) === true])) };
   const view = settings.zoom === undefined ? [] : [xml('config:config-item-map-indexed', { 'config:name': 'Views' }, xml('config:config-item-map-entry', null, configItem('ZoomType', 0), configItem('ZoomFactor', Math.round(settings.zoom * 100))))];
   const { noneAtStart, belowCellText, linesAbove, fullFirstLines } = settings.olderSpacing ?? {};
   const { noLeading } = settings.compatibility, spacing = {

@@ -33,8 +33,9 @@ export type Vertical = LayoutOptions['vertical'];
 
 export const emptyMemory = (): Memory => ({ lines: new WeakMap(), widths: new WeakMap(), cells: new WeakMap(), tables: new WeakMap() });
 
-// Word's own numbers are not known. Since 2013 it uses gaps of 58 points, not of 48; in older documents it uses 34.
-const NARROWEST = 54, NARROWEST_ONCE = 30;
+// Word's own numbers are not known. Since 2013 it uses gaps of 58 points, not of 48; in older documents it uses 34. Writer
+// uses all of them: 6 is the least that was tried.
+const NARROWEST = 54, NARROWEST_ONCE = 30, NARROWEST_IN_WRITER = 6;
 const SMALL = 48;
 const REMEMBERED = 4; // layouts of one paragraph: columns of different widths, the rest of it on the next page
 
@@ -71,13 +72,13 @@ export class Context {
     this.document = source.document;
     this.fonts = source.options.fonts;
     this.memory = memory;
-    const { compatibility, olderSpacing = {} } = source.document.settings;
+    const { compatibility, olderSpacing = {}, textRules } = source.document.settings;
     this.olderSpacing = olderSpacing;
     this.addsSpacing = compatibility.doNotUseHTMLParagraphAutoSpacing === true;
     this.breakTakesMark = compatibility.splitPgBreakAndParaMark === true;
     const isOlder = Number(compatibility.compatibilityMode ?? 12) < 15;
     this.tableTextLinesUp = this.tablesFillMargin = this.drawingsLeaveCells = isOlder;
-    this.narrowestGap = isOlder ? NARROWEST_ONCE : NARROWEST;
+    this.narrowestGap = textRules === 'writer' ? NARROWEST_IN_WRITER : isOlder ? NARROWEST_ONCE : NARROWEST;
     this.breaksFloatingTables = compatibility.doNotBreakWrappedTables !== true;
     this.pageless = source.options.pageless !== undefined;
     this.textGoesOnBeside = isOn(compatibility.allowTextAfterFloatingTableBreak);

@@ -34,8 +34,8 @@ export class Fonts {
   }
 
   record(): Uint8Array {
-    const LENGTH = 32, TRUETYPE = 4, SYMBOLS: FontInfo = { charset: '02', pitch: 'variable' };
-    for (const [name, { embedded }] of Object.entries(this.#known)) if (embedded) this.number(name);
+    const LENGTH = 32, TRUETYPE = 4, MOST = 128, SYMBOLS: FontInfo = { charset: '02', pitch: 'variable' };
+    for (const [name, { embedded }] of Object.entries(this.#known)) if (embedded || this.#numbers.size < MOST) this.number(name); // used or not
     return writeContainer(T.FontCollection, [...this.#numbers].flatMap(([name, number]) => {
       const face = new Uint8Array(LENGTH * 2);
       face.set(utf16(name.slice(0, LENGTH - 1)));
@@ -153,7 +153,7 @@ export function paragraphFields(props: ParagraphProps, look: StyleLook): Pick<Le
   const color = bullet.color !== undefined && bullet.color !== 'text' ? bullet.color : undefined, font = bullet.font ? fontName(bullet.font, look.theme) : undefined, { size } = bullet;
   return {
     paragraph: {
-      hasBullet: type === 'none' ? 0 : 1, ...(type !== 'none' && { bulletChar: (type === 'character' && bullet.text ? bullet.text.charCodeAt(0) : BULLET) }),
+      hasBullet: type === 'none' ? 0 : 1, ...((type !== 'none' || bullet.text) && { bulletChar: ((type === 'character' || type === 'none') && bullet.text ? bullet.text.charCodeAt(0) : BULLET) }),
       bulletHasFont: font ? 1 : 0, bulletHasColor: color ? 1 : 0, bulletHasSize: size ? 1 : 0, ...(font && { bulletFont: look.fonts.number(font) }), ...(color && { bulletColor: colorNumber(color, look) }),
       ...(size && { bulletSize: 'points' in size ? -clamped(size.points, 1, LARGEST) : clamped(size.relative * 100, 25, 400) }),
       align: alignment(props),

@@ -17,8 +17,8 @@ import { codeOfField, isTimeField } from './date-fields.ts';
 import { lastCharacter, writeText } from './inline.ts';
 import { NumbersWritten } from './numbering.ts';
 import type { OdfOutput } from './output.ts';
-import { writeParagraph } from './paragraph.ts';
-import { beyond, PLAIN, PLAIN_PARAGRAPH, takenBack } from './plain.ts';
+import { withHyphens, writeParagraph } from './paragraph.ts';
+import { beyond, PLAIN, PLAIN_SHAPE_PARAGRAPH, takenBack } from './plain.ts';
 import { round } from './values.ts';
 
 export interface ParagraphLook {
@@ -113,7 +113,8 @@ function writeShapeParagraph({ block, index, level, inherited }: Item, props: Pa
   const whole = (own: CharacterProps | undefined): CharacterProps => finish({ ...inherited, ...own, ...(own?.font && { font: { ...inherited.font, ...own.font } }) });
   const style = (all: CharacterProps, below: CharacterProps): XmlElement | undefined => writeCharacter(over(all, below, PLAIN), { ...writer, ...(all.size && { size: all.size }) });
   const end = whole(block.mark ?? block.content.at(-1)?.props), { bullet: _, level: __, lineHeight: ___, ...lines } = props;
-  const name = book.style('paragraph', [writeParagraph(over({ ...lines, ...lineSpaces(props, inherited, block) }, below, PLAIN_PARAGRAPH), writer), style(end, said)]), id = ids?.(index);
+  const own = over({ ...lines, ...lineSpaces(props, inherited, block) }, below, PLAIN_SHAPE_PARAGRAPH);
+  const name = book.style('paragraph', [writeParagraph(own, writer), withHyphens(style(end, said), own)]), id = ids?.(index);
   return xml('text:p', { 'xml:id': id, 'text:id': id, 'text:style-name': name }, writeInlines(block.content, (own) => book.style('text', [style(whole(asLink(own)), { ...said, ...end, ...(own.link && { color: undefined }) })]), target));
 }
 

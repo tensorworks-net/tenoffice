@@ -31,6 +31,14 @@ test('columns of the same row are named in full', () => {
   );
 });
 
+test.each([
+  ['@A1:INDEX(B:B,2)*2', '_xlfn.SINGLE(A1:INDEX(B:B,2))*2'],
+  ['@A1:B9 B2:C3', '_xlfn.SINGLE(A1:B9 B2:C3)'],
+  ['@A1#', '_xlfn.SINGLE(_xlfn.ANCHORARRAY(A1))'],
+  ['@-A1:A3+@{1,2}', '_xlfn.SINGLE(-A1:A3)+_xlfn.SINGLE({1,2})'],
+  ['A1 #', '_xlfn.ANCHORARRAY(A1 )'],
+])('%s has all of it in the function that a file has for it', (model, file) => expect(writeFormula(model)).toBe(file));
+
 test('an equals sign in front, as some programs write, is not part of the formula', () => {
   expect(readFormula('=A1')).toBe('A1');
 });

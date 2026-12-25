@@ -15,7 +15,7 @@ import { InlineReader } from './inline.ts';
 import { linkTo } from './links.ts';
 import { graphicOf, readBody } from './look.ts';
 import { NumbersRead } from './numbering.ts';
-import { readParagraph } from './paragraph.ts';
+import { hyphensIn, readParagraph } from './paragraph.ts';
 import { mergeLayers, type OdfStyle } from './styles.ts';
 import { integer } from './values.ts';
 
@@ -53,13 +53,15 @@ export function readTextStyle(style: OdfStyle | undefined, input: OdfInput): Lis
     const base = child(defaults, name);
     return mergeLayers([base && { ...base, children: [] }, ...layers.map(({ element }) => child(element, name))]);
   };
-  const character = plain(readCharacter(merged(TEXT), characterReader(input))), props = { ...plain(readParagraph(merged(PARAGRAPH))), lineHeight: lineHeightOf(style, input) };
+  const text = merged(TEXT), character = plain(readCharacter(text, characterReader(input))), divides = hyphensIn(text).suppressHyphens === false;
+  const props = { ...plain(readParagraph(merged(PARAGRAPH))), ...(divides && { suppressHyphens: false }), lineHeight: lineHeightOf(style, input) };
   return { base: { paragraph: props, ...(!isEmpty(character) && { character }) }, levels: [] };
 }
 
 export interface ShapeTextOptions {
   readonly size?: number | undefined;      // of the shape's text, for sizes in percent
   readonly underline?: CharacterProps['underline']; // of the shape's text
+  readonly divides?: boolean;              // words, in the shape's text: then paragraphs also say that they do not
   readonly fields?: (element: XmlElement) => string | TextField | undefined; // what an element is that only the application knows
   readonly list?: XmlElement | undefined;  // the list style for lists that name none
   readonly indents?: (level: number) => ParagraphProps; // what paragraphs of the shape have that do not say it, without the room for bullets
@@ -121,8 +123,8 @@ export class ShapeTextReader {
   #paragraph(element: XmlElement, list: ListItem | undefined): Paragraph {
     const { styles } = this.#input, style = styles.find('paragraph', element.attributes['text:style-name']);
     const { extra: _, lineHeight: __, ...lines } = readParagraph(styles.merged(style, PARAGRAPH));
-    let props: ParagraphProps = lines;
-    const character = this.#look(style);
+    const character = this.#look(style), hyphens = hyphensIn(styles.merged(style, TEXT));
+    let props: ParagraphProps = hyphens.suppressHyphens === false || this.#options.divides ? { ...lines, ...hyphens } : lines;
     if (list) {
       const found = isNumbered(numberingOf(style, this.#input) ?? this.#options.numbering?.(list.level), this.#input) ? readBullet(levelOf(list.style, list.level), this.#input) : undefined;
       const { indentStart, indentFirst } = this.#options.indents?.(list.level) ?? {}, lined = { ...(indentStart !== undefined && { indentStart }), ...(indentFirst !== undefined && { indentFirst }), ...props };
@@ -177,7 +179,7 @@ export class ShapeTextReader {
 
 export function readShapeText(element: XmlElement, style: OdfStyle | undefined, input: OdfInput): ShapeText {
   const listStyle = readTextStyle(style, input);
-  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, underline: character?.underline, indents: () => about, numbering: () => numberingOf(style, input) });
+  const { character, paragraph: about = {} } = listStyle.base ?? {}, reader = new ShapeTextReader(input, { size: character?.size, underline: character?.underline, divides: about.suppressHyphens === false, indents: () => about, numbering: () => numberingOf(style, input) });
   return { text: reader.read(element), body: bodyOf(style, input), ...(listStyle && { listStyle }) };
 }
 

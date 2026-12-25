@@ -15,6 +15,8 @@ export interface OdfStyle {
   readonly element: XmlElement;
 }
 
+const DEEPEST = 100;                       // styles based on each other
+
 export class OdfStyles {
   readonly #automatic: ReadonlyMap<string, OdfStyle>;
   readonly #common: ReadonlyMap<string, OdfStyle>;
@@ -119,13 +121,13 @@ export class OdfStyles {
     return this.#fonts.values();
   }
 
-  // A style after all it is based on. Styles that are based on themselves are cut short.
+  // A style after all it is based on. Styles that are based on themselves are cut short, as are chains no program makes.
   chain(style: OdfStyle | undefined): readonly OdfStyle[] {
     if (!style) return [];
     let chain = this.#chains.get(style);
     if (!chain) {
       const found: OdfStyle[] = [];
-      for (let one: OdfStyle | undefined = style; one && !found.includes(one); one = this.#parent(one)) found.unshift(one);
+      for (let one: OdfStyle | undefined = style; one && found.length < DEEPEST && !found.includes(one); one = this.#parent(one)) found.unshift(one);
       this.#chains.set(style, (chain = found));
     }
     return chain;

@@ -4,6 +4,7 @@
 //
 // Most of a workbook is read and written by such lists (shapes/), and the code for xlsx makes of the elements what the
 // model has.
+import { setEntries } from '../../core/entries.ts';
 import { BLACK, type Rgba } from '../../core/color.ts';
 import { fromBase64, toBase64 } from '../../core/base64.ts';
 import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
@@ -276,7 +277,7 @@ export const color = (name: string): Field => ({
 });
 // The element is one itself.
 export const ownColor: Field = {
-  read(reader, { element }) { Object.assign(element.attributes, readColor(reader)); },
+  read(reader, { element }) { setEntries(element.attributes, readColor(reader)); },
   write: (out, { element }, book) => { writeColor(out, element.attributes, book); },
 };
 

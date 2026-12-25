@@ -9,6 +9,7 @@ import type { EquationsSet } from '../../math/in-text.ts';
 import { isSymbolFont } from '../../fonts/symbols.ts';
 import { equationLetters } from '../../math/letters.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
+import { LEAST_WORD } from '../../text/hyphenation.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
 import { graphemes } from '../../text/layout/characters.ts';
@@ -46,7 +47,7 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label, environment),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
@@ -134,7 +135,7 @@ function withEquations(
 
 // ---- paragraphs ----
 
-const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined): LayoutParagraph => ({
+const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], mark: TextStyle, label: LayoutLabel | undefined, { hyphenate }: DrawingEnvironment): LayoutParagraph => ({
   inlines, mark,
   compatibility: { ...(props.lineHeight === 'fonts' ? { lineHeight: 'cells', breaks: 'unicode' } as const : { lineHeight: 'slides' } as const) },
   defaultTabSize: props.defaultTabSize ?? DEFAULT_TAB,
@@ -150,6 +151,7 @@ const layoutProps = (props: ParagraphProps, inlines: readonly LayoutInline[], ma
   ...(props.eastAsianLineBreak !== undefined && { eastAsianLineBreak: props.eastAsianLineBreak }),
   ...(props.wordWrap !== undefined && { wordWrap: props.wordWrap }),
   ...(props.hangingPunctuation !== undefined && { hangingPunctuation: props.hangingPunctuation }),
+  ...(hyphenate && props.suppressHyphens === false && { hyphenate, hyphenation: { word: LEAST_WORD } }),
 });
 
 // Counts by level. A paragraph on a higher level, or one there without a number, starts those below it over.

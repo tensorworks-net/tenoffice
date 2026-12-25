@@ -146,6 +146,7 @@ class Writer {
 
   // ---- text ----
 
+  // `written` is not told of the features, for CSS can turn off ligatures without signs between the letters.
   private text({ x, y, text, font, fill, stroke, width, rtl, spacing, wordSpacing, scale = 1, features, language }: TextItem): Element {
     return element('text', {
       x, y,
@@ -164,7 +165,7 @@ class Writer {
       'xml:space': /^\s|\s\s|\s$/.test(text) ? 'preserve' : undefined,
       ...fill ? this.paint('fill', fill) : { fill: 'none' },
       ...this.stroke(stroke),
-    }, text);
+    }, this.options.fonts?.written?.(text, font) ?? text);
   }
 
   // ---- pictures ----

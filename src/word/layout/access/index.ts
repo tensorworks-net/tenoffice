@@ -179,7 +179,7 @@ class Reader {
 
   #drawing(place: DrawingArea, all: readonly DrawingArea[], around: Matrix, start?: number): AccessNode | undefined {
     const { drawing, path, frame, matrix } = place, words = this.#words; // the last steps: ['drawing'], or ['children', 2] in a group
-    const at = { path: path.slice(start === undefined ? -2 : -1), ...(start !== undefined && { start }), ...placed(matrix, frame, around), tag: drawingTag(drawing) };
+    const at = { path: path.slice(start === undefined ? -2 : -1), ...(start !== undefined && { start }), ...placed(matrix, frame, around) };
     if (drawing.hidden) return undefined;
     const inside = shapeArea(this.#layout.context, this.#page, place), text = inside && this.#area('group', inside, matrix, {}, ['text']);
     if (text && saysAnything(text)) return linked(drawing, { role: 'group', name: authored(drawing) || words.things[thingOf(drawing)], ...at, children: [text] });

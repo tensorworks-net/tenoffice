@@ -8,6 +8,7 @@ import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import type { ColorMap, Theme } from '../../core/drawing/theme.ts';
 import type { Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
+import { copied } from '../../core/paint/tags.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { textLength, type RichText } from '../../core/text/text.ts';
 import { defaultNotesMaster } from '../blank.ts';
@@ -143,7 +144,9 @@ export function bodyOf(shape: Shape, sheet: Sheet): TextBody {
 }
 
 // The drawing with all that it inherits laid in, apart from the formatting of its text.
-export function resolveDrawing<D extends Drawing>(drawing: D, sheet: Sheet): D {
+export const resolveDrawing = <D extends Drawing>(drawing: D, sheet: Sheet): D => copied(resolved(drawing, sheet), drawing);
+
+function resolved<D extends Drawing>(drawing: D, sheet: Sheet): D {
   if (drawing.type === 'group') return withChildren(drawing, sheet) as D;
   const from = ancestorsOf(drawing, sheet);
   if (!from.length) return drawing;

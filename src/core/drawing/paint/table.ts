@@ -1,6 +1,7 @@
 // Tables on slides: which style applies where, how high the rows get, and the cells, borders and texts as items.
 import type { CellBorders, DrawingTable, DrawingTableCell, DrawingTableStyle, Fill, Frame, Line, TableFrame, TablePart } from '../model.ts';
 import { equal } from '../../equal.ts';
+import { cellTag, rowTag, tableTag } from '../../paint/tags.ts';
 import { rectPath, translation, type Effect, type GroupItem, type Item, type Rect, type Scene, type Tag } from '../../paint/scene.ts';
 import type { CharacterProps } from '../../text/properties.ts';
 import { innerEffects, outerEffects } from './effects.ts';
@@ -176,16 +177,18 @@ export function paintTable(frame: TableFrame, environment: DrawingEnvironment, a
   const items = [
     ...(effects.length && look.length ? [{ type: 'group', items: look, effects } as const] : look),
     ...table.rows.map(({ cells: own }, row): GroupItem => ({
-      type: 'group', tag: { role: 'TR' },
+      type: 'group', tag: { role: 'TR', id: rowTag(table, row) },
       items: (cellsOf.get(row) ?? []).map(({ column, text }): GroupItem => ({ type: 'group', items: paintText(text, own[column]!.body, environment), tag: tagOf(table, row, column) })),
     })),
   ];
-  return items.length ? [{ type: 'group', items, transform: translation(at.x, at.y), tag: { role: 'Table' } }] : [];
+  return items.length ? [{ type: 'group', items, transform: translation(at.x, at.y), tag: { role: 'Table', id: tableTag(table) } }] : [];
 }
 
-function tagOf({ rows, parts = {} }: DrawingTable, row: number, column: number): Tag {
-  const { columnSpan: columns = 1, rowSpan = 1 } = rows[row]!.cells[column]!, isHead = parts.firstRow && row === 0, isSide = parts.firstColumn && column === 0;
-  return { role: isHead || isSide ? 'TH' : 'TD', ...(isSide && !isHead && { scope: 'Row' }), ...(columns > 1 && { columns }), ...(rowSpan > 1 && { rows: rowSpan }) };
+function tagOf(table: DrawingTable, row: number, column: number): Tag {
+  const { rows, parts = {} } = table, { columnSpan: columns = 1, rowSpan = 1 } = rows[row]!.cells[column]!, isHead = parts.firstRow && row === 0, isSide = parts.firstColumn && column === 0;
+  return {
+    role: isHead || isSide ? 'TH' : 'TD', id: cellTag(table, row, column), ...(isSide && !isHead && { scope: 'Row' }), ...(columns > 1 && { columns }), ...(rowSpan > 1 && { rows: rowSpan }),
+  };
 }
 
 // Of the fills and borders; the texts throw no shadow.

@@ -39,7 +39,7 @@ test.each([
 
 test.each([
   ' SUM( A1 , B2:C3 ) + 1.50 ', 'NOW()', 'F( )', 'IF(,,)', '{1,-2.5;"a""b",TRUE;#N/A,1E+30}', "'My sheet'!$A$1:B2*Jan:Dec!C3", '[1]Sheet1!A1+[1]!Name',
-  'Table1[[#Headers],[A]:[B]]', "SUM(T[[#This Row],[a '[b']]])", '[@Col]', '_xlfn.XLOOKUP(1,A:A,2:2)', '_xlfn.LET(_xlpm.x,1,_xlpm.x+1)', 'A1:B2  B2:C3', '1 + 2 %', '+ - 1', 'Sheet1!#REF!',
+  'Table1[[#Headers],[A]:[B]]', "SUM(T[[#This Row],[a '[b']]])", '[@Col]', '_xlfn.XLOOKUP(1,A:A,2:2)', '_xlfn.LET(_xlpm.x,1,_xlpm.x+1)', 'A1:B2  B2:C3', 'SUM(A1:B2\n  B2:C3)', '1 + 2 %', '+ - 1', 'Sheet1!#REF!',
   "[3]!'NGG3 LAST'=0", "[3]!'NGG3'", "[2]!'it''s'",
 ])('%s is printed as it was', (formula) => expect(print(parse(formula))).toBe(formula));
 
@@ -53,7 +53,7 @@ test('structured references', () => {
 
 test('what is wrong is said with its place', () => {
   expect(() => parse('SUM(1,2')).toThrow(FormulaError);
-  for (const [formula, at] of [['1+', 2], ['SUM(1 2)', 6], ['1)', 1], ['{1,A1}', 3]] as const) {
+  for (const [formula, at] of [['1+', 2], ['SUM(1 2)', 6], ['1)', 1], ['{1,A1}', 3], ['1+T[[a]', 2], ['1#', 1], ['A1##', 3], ['2*1E309', 2]] as const) {
     let found: unknown;
     try { parse(formula); } catch (error) { found = (error as FormulaError).at; }
     expect(found).toBe(at);

@@ -2,9 +2,11 @@
 // Excel does.
 import { sourceFromCells, type ChartSource, type SourceCell } from '../core/chart/cells.ts';
 import type { ChartKind } from '../core/chart/create.ts';
+import type { ChartData } from '../core/chart/model.ts';
 import { formatAt } from './format.ts';
 import type { CellRange } from './grid.ts';
 import type { Scalar, Workbook } from './model.ts';
+import { formatValue } from './number/format.ts';
 import { areaName, areaOf } from './refs.ts';
 
 export interface ChartCells {
@@ -16,10 +18,15 @@ export interface ChartCells {
 }
 
 export function chartSource(workbook: Workbook, { sheet: index, ranges, kind, byRow, value }: ChartCells): ChartSource {
+  const { date1904 = false } = workbook.calculation;
   const sheet = workbook.sheets[index]!, rows = linesOf(ranges, 'top', 'bottom'), columns = linesOf(ranges, 'left', 'right');
   const cells = rows.map((row) => columns.map((column): SourceCell => {
-    const { number } = formatAt(workbook, sheet, row, column);
-    return { value: plain(value(row, column)), ...(number !== undefined && number !== 'General' && { format: number }) };
+    const { number } = formatAt(workbook, sheet, row, column), found = value(row, column);
+    return {
+      value: plain(found),
+      ...(typeof found === 'number' && { text: formatValue(found, number, { date1904 }).text }),
+      ...(number !== undefined && number !== 'General' && { format: number }),
+    };
   }));
   const formula = (top: number, left: number, bottom: number, right: number): string => {
     const areas = stretches(rows.slice(top, bottom + 1)).flatMap(([first, last]) =>
@@ -29,8 +36,20 @@ export function chartSource(workbook: Workbook, { sheet: index, ranges, kind, by
     );
     return areas.length > 1 ? `(${areas.join(',')})` : areas[0]!;
   };
-  return sourceFromCells(cells, { ...(kind && { kind }), ...(byRow !== undefined && { byRow }), formula });
+  const source = sourceFromCells(cells, { ...(kind && { kind }), ...(byRow !== undefined && { byRow }), formula });
+  return {
+    ...source,
+    series: source.series.map((series) => ({
+      ...series, values: numbersOf(series.values), ...(series.sizes && { sizes: numbersOf(series.sizes) }),
+    })),
+  };
 }
+
+// Text among the values of a series counts as 0, errors stay what they are.
+const ERROR = /^#[A-Z\d_/]+[!?]?$/;
+const numbersOf = (data: ChartData): ChartData => ({
+  ...data, values: data.values.map((value) => (typeof value === 'string' && !ERROR.test(value) ? 0 : value)),
+});
 
 const plain = (value: Scalar | undefined): SourceCell['value'] =>
   (value === undefined ? null : typeof value === 'object' ? value.error : typeof value === 'boolean' ? Number(value) : value);

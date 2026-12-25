@@ -13,6 +13,8 @@ export const PLAIN_PARAGRAPH: ParagraphProps = {
   align: 'start', indentStart: 0, indentEnd: 0, indentFirst: 0, spaceBefore: 0, spaceAfter: 0, lineSpacing: { multiple: 1 }, contextualSpacing: false, keepWithNext: false, keepLines: false, pageBreakBefore: false,
   widowControl: false, suppressLineNumbers: false, outlineLevel: 9,
 };
+// In shapes no words are divided. In text documents that is up to the settings.
+export const PLAIN_SHAPE_PARAGRAPH: ParagraphProps = { ...PLAIN_PARAGRAPH, suppressHyphens: true };
 
 type Values = Readonly<Record<string, unknown>>;
 const pick = <T extends object>(props: T, keep: (key: string, value: unknown) => boolean): T => Object.fromEntries(Object.entries(props).filter(([key, value]) => keep(key, value))) as T;

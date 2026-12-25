@@ -9,6 +9,7 @@ import { arrayNumbers, type Functions, fn, integer, logical, matrix, number, omi
 import { DIV0, isError, type Matrix, NUM, VALUE } from '../values.ts';
 
 type Answer = number | CellError;
+const MOST_PERIODS = 1_000_000;            // that are gone through one by one
 
 // What payments are worth at the end, for each unit paid per period: ((1+r)^n − 1) / r, exact for small rates too.
 const isSmall = (rate: number): boolean => Math.abs(rate) < 1e-3;
@@ -34,7 +35,6 @@ function principal(rate: number, period: number, periods: number, present: numbe
   const payment = paymentOf(rate, periods, present, future, early), part = interest(rate, period, periods, present, future, early);
   return typeof payment !== 'number' ? payment : typeof part !== 'number' ? part : payment - part;
 }
-const MOST_PERIODS = 1_000_000;
 const cumulated = (share: typeof interest) => fn([number, number, number, number, number, number], (rate, periods, present, from, to, early) => {
   if (rate <= 0 || periods <= 0 || present <= 0 || from < 1 || to < from || to > periods || to - from > MOST_PERIODS || (early !== 0 && early !== 1)) return NUM;
   let total = 0;
@@ -90,9 +90,9 @@ function fixedDeclining(cost: number, salvage: number, life: number, period: num
   if (cost < 0 || salvage < 0 || life <= 0 || period < 1 || months < 1 || months > 12 || period > life + (months < 12 ? 1 : 0)) return NUM;
   if (cost === 0) return 0;
   const rate = roundTo(1 - (salvage / cost) ** (1 / life), 3);
-  let left = cost - (cost * rate * months) / 12;
-  if (period === 1) return cost - left;
-  for (let i = 2; i < period; i++) left -= left * rate;
+  const first = (cost * rate * months) / 12;
+  if (period === 1) return first;
+  const left = (cost - first) * (1 - rate) ** (period - 2);
   return period > life ? (left * rate * (12 - months)) / 12 : left * rate;
 }
 function doubleDeclining(cost: number, salvage: number, life: number, period: number, factor = 2): number {
@@ -103,7 +103,7 @@ function doubleDeclining(cost: number, salvage: number, life: number, period: nu
 }
 // Declining, until depreciating what is left in equal parts gives more.
 function variableDeclining(cost: number, salvage: number, life: number, from: number, to: number, factor = 2, keep = false): Answer {
-  if (cost < 0 || salvage < 0 || life <= 0 || from < 0 || to < from || from > life || to > life || factor <= 0) return NUM;
+  if (cost < 0 || salvage < 0 || life <= 0 || from < 0 || to < from || from > life || to > life || to > MOST_PERIODS || factor <= 0) return NUM;
   let total = 0, left = cost, straight = false;
   for (let period = 0; period < Math.ceil(to); period++) {
     const even = (left - salvage) / (life - period);

@@ -1,10 +1,12 @@
 // A presentation on paper: its slides as they are, one to a page; its slides with their notes; or handouts, with several
 // slides to a page.
+import { setEntry } from '../../core/entries.ts';
 import type { Page, Rect, Scene } from '../../core/paint/scene.ts';
 import { rectPath, solid } from '../../core/paint/scene.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import type { Presentation, PrintSettings, Slide } from '../model.ts';
 import { frameOf, sheetOf, sheetOfHandouts, sheetOfNotes, type Sheet } from '../resolve/index.ts';
+import type { accessSlide } from './access/index.ts';
 import { sizeOfSheet } from './environment.ts';
 import { paintSheet, slideIn } from './paint.ts';
 
@@ -12,14 +14,18 @@ export interface PagesOptions extends PrintSettings {
   readonly down?: boolean;                 // handouts: one slide below the other, then the next column. Default: line by line
 }
 
+// In a file for others: what the speaker says and what was remarked is not for them.
+const ON_THE_SLIDE = { notes: false, comments: false };
+
 // The slides alone unless something else is asked for: `presentation.print` is what its author would have. An outline, and
 // anything but color, is for whoever prints.
-export function* pages(presentation: Presentation, environment: PageEnvironment, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false }: PagesOptions = {}): Generator<Page> {
+export function* pages(presentation: Presentation, environment: PageEnvironment & { readonly access?: typeof accessSlide }, { what = 'slides', perPage = 6, hidden = false, framed = what === 'handouts', down = false }: PagesOptions = {}): Generator<Page> {
   const slides = presentation.slides.filter((slide) => hidden || !slide.hidden);
   if (what === 'handouts') return yield* handouts(presentation, slides, environment, { perPage, framed, down });
   for (const slide of slides) {
     const sheet = what === 'notes' ? sheetOfNotes(presentation, slide) : sheetOf(presentation, slide), { width, height } = sizeOfSheet(sheet), scene = paintSheet(sheet, environment);
-    yield { width, height, scene: framed && what !== 'notes' ? [...scene, frame({ x: 0, y: 0, width, height })] : scene, anchors: { [slide.id]: [0, 0] } };
+    const access = what === 'slides' ? environment.access?.(presentation, slide, environment, ON_THE_SLIDE) : undefined;
+    yield { width, height, scene: framed && what !== 'notes' ? [...scene, frame({ x: 0, y: 0, width, height })] : scene, anchors: { [slide.id]: [0, 0] }, ...(access && { access }) };
   }
 }
 
@@ -44,7 +50,7 @@ function* handouts(presentation: Presentation, slides: readonly Slide[], environ
       const [column, row] = perPage === 3 ? (lies ? [i, 0] : [0, i]) : down ? [Math.floor(i / rows), i % rows] : [i % columns, Math.floor(i / columns)];
       const { item, rect } = slideIn(presentation, slide, cell(column, row), environment);
       scene.push(item, ...(framed ? [frame(rect)] : []), ...(perPage === 3 ? linesIn(lies ? cell(i, 1) : { ...cell(1, i), y: rect.y, height: rect.height }) : []));
-      anchors[slide.id] = [rect.x, rect.y];
+      setEntry(anchors, slide.id, [rect.x, rect.y] as const);
     }
     yield { width, height, scene, anchors };
   }

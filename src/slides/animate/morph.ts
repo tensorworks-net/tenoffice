@@ -74,7 +74,7 @@ function piecesOf({ drawing, sheet }: Side, by: 'word' | 'letter', environment: 
 // ---- what is the same on both ----
 
 const textOf = (drawing: Drawing): string => (drawing.type === 'shape' && drawing.text ? plainText(drawing.text).trim() : '');
-const wordsOf = (drawing: Drawing): Set<string> => new Set(textOf(drawing).match(/[\p{L}\p{N}]+/gu));
+const wordsOf = (drawing: Drawing): readonly string[] => textOf(drawing).match(/[\p{L}\p{N}]+/gu) ?? [];
 const pictureOf = (drawing: Drawing): string | undefined => (drawing.type === 'picture' ? drawing.image.media : undefined);
 const presetOf = (drawing: Drawing): unknown => (drawing.type === 'shape' && drawing.geometry && 'preset' in drawing.geometry ? drawing.geometry.preset : undefined);
 
@@ -85,7 +85,7 @@ const SIGNS: readonly ((a: Drawing, b: Drawing) => boolean)[] = [
   (a, b) => a.id === b.id && a.name === b.name && textOf(a) === textOf(b) && pictureOf(a) === pictureOf(b),
   (a, b) => (pictureOf(a) !== undefined && pictureOf(a) === pictureOf(b)) || (textOf(a) !== '' && textOf(a) === textOf(b)),
   (a, b) => a.type === 'shape' && textOf(a) === '' && textOf(b) === '' && a.name === b.name && presetOf(a) === presetOf(b),
-  (a, b) => a.id === b.id && a.name === b.name && wordsOf(a).intersection(wordsOf(b)).size > 0,
+  (a, b) => a.id === b.id && a.name === b.name && wordsOf(a).some((word) => wordsOf(b).includes(word)),
   (a, b) => a.placeholder?.type === 'title' && b.placeholder?.type === 'title',
 ];
 

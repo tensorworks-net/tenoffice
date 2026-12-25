@@ -4,7 +4,7 @@ import { readShading } from '../../core/odf/shading.ts';
 import type { OdfStyle } from '../../core/odf/styles.ts';
 import { defined, integer, length, percent, round, words, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
-import type { Shading } from '../../core/text/properties.ts';
+import type { BorderLine, Shading } from '../../core/text/properties.ts';
 import { isParagraph, richText, type RichText } from '../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, TableProps, TableRow, TextDirection } from '../model.ts';
 import type { OdtInput } from './context.ts';
@@ -58,7 +58,7 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   }
   const [first] = rows, cell = first?.cells[0];
   if (onNewPage && cell) rows[0] = { ...first!, cells: [{ ...cell, content: { blocks: cell.content.blocks.map((block, i) => (i === 0 && isParagraph(block) ? { ...block, props: { ...block.props, pageBreakBefore: true } } : block)) } }, ...first!.cells.slice(1)] };
-  return { type: 'table', block: true, props: tableProps(element, look, style), columns, rows };
+  return { type: 'table', block: true, props: tableProps(element, look, style, cell?.props.borders?.start), columns, rows };
 }
 
 // A table between the margins has their distance, whatever width is said besides.
@@ -81,12 +81,14 @@ const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:al
 const besides = ({ 'table:border-model': model = 'separating', ...look }: Attributes): string =>
   keep('style:table-properties', model === 'collapsing' ? look : { ...look, 'table:border-model': model }, KNOWN_TABLE);
 
-function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | undefined): TableProps {
+function tableProps(element: XmlElement, look: Attributes, style: OdfStyle | undefined, line: BorderLine | undefined): TableProps {
   const { attributes } = element, width = length(look['style:width']), relative = percent(look['style:rel-width']), align = look['table:align'], margin = length(look['fo:margin-left'] ?? look['fo_:margin-left']);
-  const properties = child(style?.element, 'style:table-properties');
+  const properties = child(style?.element, 'style:table-properties'), side = ALIGNS.read(align), between = align === undefined || align === 'margins';
+  // A line at the start is in the table here, and in Word has its middle where the table begins.
+  const thick = line && line.style !== 'none' ? line.width : 0, indent = side === 'center' || side === 'end' || (margin === undefined && between) ? undefined : round((margin ?? 0) + thick / 2);
   return defined<TableProps>({
-    width: relative ? { percent: relative } : align === undefined || align === 'margins' ? (width === undefined || !margin ? { percent: 1 } : width) : width, align: ALIGNS.read(align) === 'start' ? undefined : ALIGNS.read(align),
-    indent: margin && ALIGNS.read(align) !== 'center' && ALIGNS.read(align) !== 'end' ? margin : undefined, layout: 'fixed', cellMargins: { top: 0, start: 0, bottom: 0, end: 0 },
+    width: relative ? { percent: relative } : between ? (width === undefined || !margin ? { percent: 1 } : width) : width, align: side === 'start' ? undefined : side,
+    indent: indent || thick ? indent : undefined, layout: 'fixed', cellMargins: { top: 0, start: 0, bottom: 0, end: 0 },
     shading: properties && shadingOf(look['fo:background-color'], properties, 'loext:background-complex-color'), rtl: look['style:writing-mode'] === 'rl-tb' || undefined,
     title: textContent(child(element, 'table:title')) || undefined, description: textContent(child(element, 'table:desc')) || undefined,
     extra: `${keep('table:table', attributes, /^(table:style-name|xml:id)$/)}${besides(look)}` || undefined,

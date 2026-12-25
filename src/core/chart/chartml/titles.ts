@@ -193,6 +193,7 @@ export const labels = (pies: boolean): Codec<DataLabels> => struct<DataLabels>(
   extensions({
     [LABEL_EXTENSION]: [
       labelShape(),
+      kept('c15:layout'),
       kept('c15:dlblFieldTable'),
       ofLabels('c15:showDataLabelsRange', 'showRange', flag),
       { ...leaderLines('c15:showLeaderLines', 'c15:leaderLines'), write: (from, context) => (pies ? [] : leaderLines('c15:showLeaderLines', 'c15:leaderLines').write(from, context)) },

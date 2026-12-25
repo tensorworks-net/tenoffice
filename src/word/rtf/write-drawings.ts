@@ -2,7 +2,7 @@
 import type { Color } from '../../core/color.ts';
 import type { Media } from '../../core/document/document.ts';
 import type { Drawing, Fill, Frame, ImageFill, ObjectFrame } from '../../core/drawing/model.ts';
-import { entryOf } from '../../core/entries.ts';
+import { entryOf, setEntries } from '../../core/entries.ts';
 import { isBmp } from '../../core/image/dib-header.ts';
 import { naturalSize, sniff } from '../../core/image/sniff.ts';
 import { ArtPictureStore, fillOf, kindOf, propertiesOf, type ArtArray, type ArtProps } from '../../core/ole/art/index.ts';
@@ -135,11 +135,11 @@ export class DrawingWriter {
       const placed = anchor === 'inline' ? undefined : anchor, rooms = roomsOf(this.#numbers.section, writer.isInTable);
       const x = placed ? placeOf(placed.x, box.width, rooms.x) : 0, y = placed ? placeOf(placed.y, box.height, rooms.y) : 0;
       out.add(`\\shpleft${twips(box.x + x)}\\shptop${twips(box.y + y)}\\shpright${twips(box.x + x + box.width)}\\shpbottom${twips(box.y + y + box.height)}\\shpfhdr0${placed ? anchorWords(placed) : INLINE}`);
-      Object.assign(own, placed ? anchorProps(placed) : { fPseudoInline: true }, marginProps(margin ?? (placed && placed.wrap !== 'none' ? NO_MARGIN : undefined)));
+      setEntries(own, { ...(placed ? anchorProps(placed) : { fPseudoInline: true }), ...marginProps(margin ?? (placed && placed.wrap !== 'none' ? NO_MARGIN : undefined)) });
     }
     out.add(`\\shplid${chain?.id ?? this.#next++}`);
-    if (!anchor) Object.assign(own, rect('rel', box));
-    if (isGroup) Object.assign(own, rect('group', drawing.inner.width && drawing.inner.height ? drawing.inner : frame));
+    if (!anchor) setEntries(own, rect('rel', box));
+    if (isGroup) setEntries(own, rect('group', drawing.inner.width && drawing.inner.height ? drawing.inner : frame));
     this.#write({ ...(!isGroup && { shapeType: type }), ...flips(frame), ...own, metroBlob: beside }, link, out);
     if (text) {
       out.add('{\\shptxt ');

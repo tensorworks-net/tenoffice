@@ -59,17 +59,19 @@ const GRIDS: Readonly<Record<string, NonNullable<SectionProps['grid']>['type']>>
 
 const USUAL_MARGIN = 56.7;                 // where a page does not say, as LibreOffice has it: 2 cm
 
-function readLayout(element: XmlElement | undefined): Layout {
+function readLayout(element: XmlElement | undefined, gutterAtTop: boolean): Layout {
   const properties = child(element, LAYOUT), attributes: Attributes = Object.fromEntries(Object.entries(properties?.attributes ?? {}).map(([name, value]) => [name.replace(/^fo_:/, 'fo:'), value]));
   const width = length(attributes['fo:page-width']) ?? A4.width, height = length(attributes['fo:page-height']) ?? A4.height, borders = readBorders(attributes);
   // Word counts margins up to the text, so the borders and the room inside them are part of these.
+  // The room for the binding is part of one here.
+  const gutter = length(attributes['loext:margin-gutter']) ?? 0;
   const edge = (side: Side): number => {
     const line = borders[side], all = line && line.style !== 'none' ? line.width : 0;
-    return round((length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
+    return round((side === (gutterAtTop ? 'top' : 'left') ? -gutter : 0) + (length(attributes[`fo:margin-${side}`] ?? attributes['fo:margin']) ?? USUAL_MARGIN) + all + (length(attributes[`fo:padding-${side}`] ?? attributes['fo:padding']) ?? 0));
   };
   const lines = Object.fromEntries(SIDES.flatMap((side) => (borders[side] && borders[side].style !== 'none' ? [[side, borders[side]]] : [])));
   const grid = entryOf(GRIDS, attributes['style:layout-grid-mode'] ?? ''), pitch = length(attributes['style:layout-grid-base-height']), ruby = length(attributes['style:layout-grid-ruby-height']) ?? 0;
-  const writing = attributes['style:writing-mode'], gutter = length(attributes['loext:margin-gutter']), format = attributes['style:num-format'];
+  const writing = attributes['style:writing-mode'], format = attributes['style:num-format'];
   const area = (kind: Kind): Attributes | undefined => child(child(element, `style:${kind}-style`), AREA)?.attributes;
   const kept = Object.fromEntries(Object.entries(attributes).filter(([name]) => !READ.test(name))), children = [...elements(properties)].filter(({ name }) => name !== 'style:columns');
   const looks = (['header', 'footer'] as const).flatMap((kind) => {
@@ -106,11 +108,13 @@ export class PageBook {
   readonly #story: StoryReader;
   readonly #masters = new Map<string, MasterPage>();
   readonly #looks: WordDocument;
+  readonly #gutterAtTop: boolean;
   readonly #elements = new Map<string, XmlElement>();
   readonly #empty = new Set<string>();     // ids of stories with nothing in them
 
   // `looks`: a document with the styles, for how high a text is.
-  constructor(file: OdfFile, styles: OdfStyles, looks: WordDocument, story: StoryReader) {
+  constructor(file: OdfFile, styles: OdfStyles, looks: WordDocument, story: StoryReader, gutterAtTop = false) {
+    this.#gutterAtTop = gutterAtTop;
     this.#file = file;
     this.#looks = looks;
     this.#styles = styles;
@@ -125,7 +129,7 @@ export class PageBook {
   get room(): number {
     return roomOn(this.#layoutOf(this.#elements.get(this.first)).page);
   }
-  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']));
+  #layoutOf = (element: XmlElement | undefined): Layout => readLayout(this.#styles.named('style:page-layout', element?.attributes['style:page-layout-name']), this.#gutterAtTop);
   has = (name: string): boolean => this.#elements.has(name);
 
   master(name: string): MasterPage {

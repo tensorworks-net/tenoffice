@@ -2,8 +2,9 @@ import { expect, test } from 'vitest';
 import type { Shape } from '../../core/drawing/model.ts';
 import { loadPresets } from '../../core/drawing/geometry/presets.ts';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { pathBounds } from '../../core/paint/bounds.ts';
 import { multiply, transformPoint, type Item, type Matrix, type Scene } from '../../core/paint/scene.ts';
-import { paragraph, richText, run } from '../../core/text/text.ts';
+import { paragraph, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode, TimeTarget, Timing } from '../model.ts';
 import { click as clickOn, next, pointAt, startShow } from '../show/index.ts';
@@ -19,7 +20,7 @@ const show = (...targets: TimeTarget[]): TimeNode => ({
   children: targets.map((target): TimeNode => ({ type: 'set', duration: 0.001, fill: 'hold', target, attribute: ['style.visibility'], to: 'visible' })),
 });
 const main = (...children: TimeNode[]): Timing => ({ root: { type: 'parallel', children: [{ type: 'sequence', id: '2', nodeType: 'mainSeq', children }] } });
-const outline = richText(paragraph('One'), paragraph('', { level: 1 }), paragraph('Its first', { level: 1 }), paragraph('Two'));
+const outline = richText([paragraph('One'), paragraph('', { level: 1 }), paragraph('Its first', { level: 1 }), paragraph('Two')]);
 const title: Shape = { type: 'shape', id: '2', placeholder: { type: 'title' }, text: richText('Title') }, body: Shape = { type: 'shape', id: '3', placeholder: { type: 'object', index: 1 }, text: outline };
 const own: Shape = { ...badge, id: '4' };
 
@@ -75,7 +76,7 @@ test('a click on a shape of the master plays what it does', () => {
 });
 
 test('morph by word takes each to its new place', () => {
-  const text = (id: string, x: number, words: string): Shape => ({ type: 'shape', id, name: 'Text', frame: { x, y: 100, width: 400, height: 50 }, body: { insets: { left: 0, top: 0, right: 0, bottom: 0 } }, text: richText(paragraph([run(words)])) });
+  const text = (id: string, x: number, words: string): Shape => ({ type: 'shape', id, name: 'Text', frame: { x, y: 100, width: 400, height: 50 }, body: { insetLeft: 0 }, text: richText(words) });
   const morph = (option: string): readonly number[] => {
     const slides: Slide[] = [{ id: '256', layout, shapes: [text('5', 0, 'red green')] }, { id: '257', layout, shapes: [text('5', 0, 'green red')], transition: { type: 'morph', duration: 2, options: { option } } }];
     return placesOf(paintPassage({ ...blank, slides }, slides[0], slides[1]!, 1, environment), 'red');
@@ -87,13 +88,16 @@ test('morph by word takes each to its new place', () => {
   expect(morph('byObject')[0]).toBeCloseTo(still);
 });
 
-// Where a word is drawn, across the slide.
+// Where a word can be seen, across the slide.
 function placesOf(scene: Scene, word: string): number[] {
-  const visit = (items: Scene, matrix: Matrix): number[] => items.flatMap((item: Item): number[] => {
-    if (item.type === 'group') return visit(item.items, item.transform ? multiply(matrix, item.transform) : matrix);
-    const at = item.type === 'text' ? item.text.indexOf(word) : -1;
-    return item.type === 'text' && at >= 0 ? [transformPoint(matrix, item.x + (item.width ?? 0) * at / item.text.length, item.y)[0]] : [];
+  const visit = (items: Scene, matrix: Matrix, from: number, to: number): number[] => items.flatMap((item: Item): number[] => {
+    if (item.type === 'group') {
+      const { x, width } = item.clip ? pathBounds(item.clip) : { x: -Infinity, width: Infinity };
+      return visit(item.items, item.transform ? multiply(matrix, item.transform) : matrix, Math.max(from, x), item.clip ? x + width : to);
+    }
+    if (item.type !== 'text' || !item.text.includes(word)) return [];
+    const x = item.x + (item.width ?? 0) * item.text.indexOf(word) / item.text.length;
+    return x >= from - 1 && x < to - 1 ? [transformPoint(matrix, x, item.y)[0]] : [];
   });
-  return visit(scene, [1, 0, 0, 1, 0, 0]);
+  return visit(scene, [1, 0, 0, 1, 0, 0], -Infinity, Infinity);
 }
-

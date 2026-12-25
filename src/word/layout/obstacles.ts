@@ -132,7 +132,8 @@ export class Obstacles {
 
   // Gaps under `narrowest` are left empty. Paragraphs with nothing in them make do with less.
   free(x: number, width: number, top: number, height: number, narrowest: number, empty = false): ReturnType<typeof freeSpans> {
-    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height, NARROWEST_EMPTY)
+    return empty ? freeSpans(this.#inForce.filter(({ overEmpty }) => !overEmpty), x, width, top, height,
+      Math.min(narrowest, NARROWEST_EMPTY))
       : freeSpans(this.#inForce, x, width, top, height, narrowest);
   }
 

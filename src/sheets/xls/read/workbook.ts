@@ -273,8 +273,8 @@ class WorkbookReader {
       for (const [name, part] of [...this.#keeper.parts(), ...keptStreams(this.#storage)]) setEntry(this.#kept, name, part);
     }
     const pivotCaches = this.#pivotCaches, differentials = this.#differentials;
-    const { styles: own, palette, tableStyles, defaultTableStyle } = this.#styles.finish();
-    const styles = Object.assign({}, ...this.#others.map((one) => one.finish().styles), own) as Workbook['styles'];
+    const { palette, tableStyles, defaultTableStyle } = this.#styles.finish();
+    const styles = Object.fromEntries([...this.#others, this.#styles].flatMap((one) => Object.entries(one.finish().styles)));
     const names = this.#links.names(sheets), { externals } = this.#links;
     const fonts = [this.#styles, ...this.#others].flatMap((one) => one.fonts.map((font) => ({ font })));
     return {

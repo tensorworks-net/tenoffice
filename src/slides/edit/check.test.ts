@@ -44,6 +44,11 @@ test('slides that have nothing left to stand on get the layouts of a new present
   expect(Object.keys(withNothing.themes)).toEqual(Object.keys(blank.themes));
 });
 
+test('layouts that lost all masters get one', () => {
+  const { masters, layouts } = mended({ ...deck(slide('256')), masters: {}, masterOrder: [] }, ...Object.keys(blank.layouts).map(() => 'which does not have it'));
+  expect(Object.values(masters).flatMap((master) => master.layouts).sort()).toEqual(Object.keys(layouts).sort());
+});
+
 test('the sections have all slides in their order', () => {
   const { sections } = mended({ ...deck(slide('256'), slide('257'), slide('258')), sections: [{ id: '{A}', name: 'A', slides: ['257', '9'] }, { id: '{B}', name: 'B', slides: ['258'] }] }, 'the sections');
   expect(sections!.map((section) => section.slides)).toEqual([['256', '257'], ['258']]);

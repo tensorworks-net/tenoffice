@@ -117,11 +117,11 @@ const reverseLines = (parts: readonly BlockPart[], across: number): BlockPart[] 
 const turn = (direction: BlockOptions['direction'], width: number, height: number): Matrix =>
   direction === 'up' ? [0, -1, 1, 0, 0, height] : [0, 1, -1, 0, width, 0];
 
-// `role` is what each paragraph is for those who have it read to them.
-export function paintBlock({ parts, transform }: BlockLayout, x = 0, y = 0, role?: Tag['role']): Scene {
+// `tagOf` says what a paragraph is for those who have it read to them.
+export function paintBlock({ parts, transform }: BlockLayout, x = 0, y = 0, tagOf?: (part: BlockPart) => Tag): Scene {
   const scene = parts.flatMap((part): Scene => {
     const items = paintLines(part.layout, part.x + (transform ? 0 : x), part.y + (transform ? 0 : y), part.lines);
-    return role && items.length ? [{ type: 'group', items, tag: { role } }] : items;
+    return tagOf && items.length ? [{ type: 'group', items, tag: tagOf(part) }] : items;
   });
   if (!transform || !scene.length) return scene;
   const [a, b, c, d, e, f] = transform;

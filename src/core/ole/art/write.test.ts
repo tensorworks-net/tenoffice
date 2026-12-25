@@ -274,7 +274,7 @@ test('a drawing for a file without themes has their colors, but a diagram stays 
 
 test('a picture is found by its number, also by one whose upper half is full of ones', () => {
   const host: ArtWriteHost = { pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: {}, records: () => [] };
-  writeDrawings([{ type: 'picture', id: '1', frame: FRAME, image: { media: 'image1.png' } }], host);
+  writeDrawings([{ type: 'picture', id: '1', frame: FRAME, image: { type: 'image', media: 'image1.png' } }], host);
   const pictures = new ArtPictures(recordAt(writeGroupContainer(host, {}).container, 0));
   expect([pictures.id(1), pictures.id(0xffff0001)]).toEqual([expect.any(String), pictures.id(1)]);
   expect([pictures.id(2), pictures.id(0xffff0002)]).toEqual([undefined, undefined]);

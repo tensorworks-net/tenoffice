@@ -80,8 +80,14 @@ test('lists that leave their levels to a list style count on together', () => {
   for (const one of [document, found]) expect([...labelsOf(one, one.body).paragraphs.values()].map(({ text }) => text)).toEqual(['1)', '2)', '3)']);
 });
 
+test('a style that is based on nothing names its font, even that of the document', () => {
+  const styles = { Normal: { type: 'paragraph', name: 'Normal', default: true, paragraph: {} }, Other: { type: 'paragraph', name: 'Other', basedOn: 'Normal' } };
+  const words = textIn(write({ ...createDocument([paragraph('a', { style: 'Other' })]), styles, defaults: { character: { font: { latin: 'Courier New', other: 'Courier New' } }, paragraph: {} } } as unknown as WordDocument));
+  expect(['Normal', 'Other'].map((name) => /\\f\d/.test(new RegExp(`\\{\\\\s\\d+[^{}]* ${name};`).exec(words)![0]))).toEqual([true, false]);
+});
+
 test('a table in a cell does not say that its width is automatic, or LibreOffice makes it as wide as the cell', () => {
-  const inner = table({ width: 'auto' }, [30, 30], [cell('x'), cell('y')]), outer = table({ width: 'auto' }, [200], [{ props: {}, content: text(inner, paragraph('a')) }]);
+  const inner = table({ width: 'auto' }, [30, 30], [cell('x'), cell('y')]), outer = table({ width: 'auto' }, [200], [{ props: {}, content: text(inner as unknown as Paragraph, paragraph('a')) }]);
   const words = textIn(write(createDocument([outer, paragraph('b')])));
   expect(words.match(/\\trftsWidth\d/g)).toEqual(['\\trftsWidth1']);
   expect(/nesttableprops[^}]*/.exec(words)?.[0]).not.toContain('trftsWidth');

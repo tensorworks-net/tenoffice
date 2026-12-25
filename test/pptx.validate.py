@@ -47,6 +47,11 @@ def without_alternates(root):
         parent.remove(alternate)
     return root
 
+# The schemas of charts have room for one element in an extension, but Office itself puts several into its own.
+def with_one_each(root):
+    for extension in root.iter('{http://schemas.openxmlformats.org/drawingml/2006/chart}ext'): del extension[1:]
+    return root
+
 def problems(path):
     archive = zipfile.ZipFile(path)
     names = set(archive.namelist())
@@ -68,7 +73,7 @@ def problems(path):
             for key, value in element.attrib.items():
                 if key.startswith(R) and value not in targets:
                     yield f'{etree.QName(element).localname}@r:{key[len(R):]} = "{value and "rId#"}" leads nowhere', name
-        if schema and not schema.validate(without_alternates(root)):
+        if schema and not schema.validate(with_one_each(without_alternates(root))):
             for error in schema.error_log:
                 message = re.sub(r"\{[^}]*\}", '', error.message)
                 yield re.sub(r"'-?[0-9]+'", "'#'", message)[:260], name

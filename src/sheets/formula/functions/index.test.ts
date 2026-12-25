@@ -13,7 +13,7 @@ test('every function is where it is said to be, with a description that fits', a
   // A description may leave out what only old files have, but not promise what is not there.
   expect(names.filter((name) => {
     const { args, repeats } = described.get(name)!, definition = findFunction(name)!;
-    return args.filter(({ optional }) => !optional).length < fewestArguments(definition) || (repeats ? 255 : args.length) > mostArguments(definition);
+    return args.findLastIndex(({ optional }) => !optional) + 1 < fewestArguments(definition) || (repeats ? 255 : args.length) > mostArguments(definition);
   })).toEqual([]);
 });
 

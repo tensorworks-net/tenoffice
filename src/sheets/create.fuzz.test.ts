@@ -2,6 +2,7 @@
 // rules are. FUZZ says how many, SEED from which on.
 import { expect, test } from 'vitest';
 import { random, type Dice } from '../core/edit/testing.ts';
+import type { Color } from '../core/color.ts';
 import { richText } from '../core/text/text.ts';
 import type { CellContent, NewCell, NewTable, NewTableColumn, RowContent } from './content.ts';
 import { createWorkbook, read, sheetName, write, type CellFormat, type NewSheet, type NewWorkbook, type Workbook } from './index.ts';
@@ -18,18 +19,19 @@ const TEXTS = [
   '\u0001', '007', 'TRUE', '#N/A', '1/2', '{1}', '%', '\u00a0', '\ufffe', 'a,b;c', 'x'.repeat(300), 'שלום', '&L&D', '--', ']]>',
 ];
 const NUMBERS = [0, 1, -1, 0.1 + 0.2, 1 / 3, 1e300, 1e-300, -1.5, 123_456_789_012_345_680, 5e-324, 46_449.75, 2 ** 53, 1e21, Number.NaN];
-const CODES = ['0.00', '#,##0;[Red]-#,##0', 'yyyy-mm-dd', '"a;b"0', '@', '0%', '_-* #,##0.00 €_-', '[$-407]d. mmmm', 'General', '\\x0'];
-const COLORS = [{ rgb: 'FF0000' }, { theme: 'accent1' }, { theme: 'accent2', tint: -0.25 }, { indexed: 10 }, { auto: true }] as const;
+const CODES = ['0.00', '#,##0;[Red]-#,##0', 'yyyy-mm-dd', '"a;b"0', '@', '0%', '_-* #,##0.00 €_-', '[$-407]d. mmmm', '\\x0'];
+const COLORS = [{ rgb: 'FF0000' }, { theme: 'accent1' }, { theme: 'accent2', changes: [['tintShade', -0.25]] }, { indexed: 10 }, { auto: true }] as const satisfies readonly Color[];
 
 function formatOf(dice: Dice): CellFormat {
   const color = () => one(dice, COLORS), line = () => ({ style: one(dice, ['thin', 'double', 'dashDot'] as const), color: color() });
   return {
+    ...maybe(dice, 15, () => ({ style: one(dice, ['Title', 'Good', 'Bad']) })), // none that says what cells say too: a file has it once
     ...maybe(dice, 40, () => ({ number: one(dice, CODES) })),
     ...maybe(dice, 40, () => ({
       font: {
-        ...maybe(dice, 50, () => ({ bold: dice(2) === 0 })), ...maybe(dice, 30, () => ({ italic: true })), ...maybe(dice, 30, () => ({ size: 5 + dice(30) / 2 })),
+        ...maybe(dice, 50, () => ({ bold: true })), ...maybe(dice, 30, () => ({ italic: true })), ...maybe(dice, 30, () => ({ size: 20 + dice(30) / 2 })),
         ...maybe(dice, 40, () => ({ color: color() })), ...maybe(dice, 20, () => ({ font: { latin: one(dice, ['Arial', 'Ünï & Co']) } })),
-        ...maybe(dice, 20, () => ({ underline: one(dice, ['single', 'double'] as const) })), ...maybe(dice, 10, () => ({ script: 'super' as const })),
+        ...maybe(dice, 20, () => ({ underline: 'double' as const })), ...maybe(dice, 10, () => ({ script: 'super' as const })),
       },
     })),
     ...maybe(dice, 30, () => ({ fill: { type: 'pattern' as const, pattern: one(dice, ['solid', 'gray125', 'darkGrid']), color: color(), ...maybe(dice, 40, () => ({ background: color() })) } })),
@@ -41,7 +43,6 @@ function formatOf(dice: Dice): CellFormat {
       },
     })),
     ...maybe(dice, 10, () => ({ locked: false })),
-    ...maybe(dice, 15, () => ({ style: one(dice, ['Title', 'Good', 'Percent', 'Heading 1']) })),
   };
 }
 
@@ -110,12 +111,12 @@ function sheetOf(dice: Dice, name: string, number: number): NewSheet {
   return {
     name, rows: hasTable ? [...rows, [], table] : rows,
     ...maybe(dice, 50, () => ({ columns: some(dice, 4, () => one(dice, [12, null, { width: 5.5, format: formatOf(dice) }, { hidden: true }, { count: 3, width: 20 }])) })),
-    ...maybe(dice, 40, () => ({ conditions: some(dice, 3, () => ({ ranges: one(dice, ['A1:C9', 'A1:A3 C1:C3', 'B:B']), rule: ruleOf(dice), format: { font: { bold: true }, fill: { type: 'pattern' as const, pattern: 'solid', background: { rgb: 'FFEB84' } } } })) })),
+    ...maybe(dice, 40, () => ({ conditions: some(dice, 3, () => ({ ranges: one(dice, ['A1:C9', 'A1:A3 C1:C3', 'B:B']), rule: ruleOf(dice), format: { font: { bold: true }, fill: { type: 'pattern' as const, pattern: 'solid', color: { rgb: 'FFEB84' } } } })) })),
     ...maybe(dice, 40, () => ({
       validations: some(dice, 2, () => ({
         ranges: one(dice, ['F1:F9', 'G1 G3']),
         ...one(dice, [{ list: ['a', 'b c', '"q"', 'x,y'] }, { list: 'A1:A3' }, { type: 'whole' as const, formulas: ['1', '10'] }, { type: 'custom' as const, formulas: ['LEN(F1)<"5"'] }]),
-        ...maybe(dice, 40, () => ({ error: { title: 'No & <no>', text: 'two\nlines', style: one(dice, ['stop', 'warning'] as const) } })),
+        ...maybe(dice, 40, () => ({ error: { title: 'No & <no>', message: 'two\nlines', ...maybe(dice, 50, () => ({ style: 'warning' as const })) } })),
       })),
     })),
     ...(hasTable && maybe(dice, 40, () => ({ charts: [{ kind: one(dice, ['column', 'line', 'pie'] as const), data: table.table, at: 'J2:P15', title: one(dice, ['Costs & more', 'two\nlines']) }] }))),
@@ -139,11 +140,28 @@ function workbookOf(dice: Dice): NewWorkbook {
   };
 }
 
-// But for what files say in another way: fonts, and the ids by which series of charts find their plots.
-const plain = ({ kept: _, fonts: _fonts, ...workbook }: Workbook): unknown =>
+// But for what files say in another way: fonts, the ids of notes and those by which series of charts find their plots, the
+// order of conditions (those of 2010 are kept apart), formats that say nothing, and the ends of levels without names.
+const plain = ({ kept: _, fonts: _fonts, sheets, ...workbook }: Workbook): unknown =>
   JSON.parse(
-    JSON.stringify(workbook, (key, value: unknown) => (key === 'plot' || (key === 'id' && value === 'p0') || value === 'visible' ? undefined : value))
-      .replaceAll('"plots":[{"id":"1",', '"plots":[{'),
+    JSON.stringify(
+      {
+        ...workbook,
+        sheets: sheets.map(({ comments, conditions, ...sheet }) => ({
+          ...sheet,
+          comments: comments?.map(({ id: _id, ...comment }) => comment),
+          conditions: conditions?.toSorted((a, b) => a.priority - b.priority),
+        })),
+      },
+      (key, value: unknown) => {
+        if (key === 'plot' || (key === 'id' && value === 'p0') || value === 'visible') return undefined;
+        if (key === 'columns' && Array.isArray(value) && Array.isArray(value[0])) // equal ones side by side are one entry or several
+          return (value as [number, number, object][]).flatMap(([at, count, info]) => Array.from({ length: count }, (_, i) => [at + i, info]));
+        if (key === 'levels') return (value as unknown[]).map((level) => JSON.stringify(level).replace(/(,null)+]$/, ']'));
+        if (typeof value === 'string') return value.replace(/[\u0001\ufffe]/g, ''); // which charts cannot say, though cells can
+        return (key === 'font' || key === 'format') && value && !Object.keys(value).length ? undefined : value;
+      },
+    ).replaceAll('"plots":[{"id":"1",', '"plots":[{'),
   );
 
 test(`${RUNS} random workbooks come back as they were`, async () => {

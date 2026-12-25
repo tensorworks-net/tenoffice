@@ -4,7 +4,7 @@ import { entryOf } from '../../core/entries.ts';
 import type { ErrorCode } from '../model.ts';
 import { parseArea, scanPrefix, type SheetPrefix } from '../refs.ts';
 import type { BinaryOperator, CallNode, Constant, Node, TableNode, TablePart } from './ast.ts';
-import { tokenize, type Token, type TokenizeOptions } from './tokens.ts';
+import { bracketsEnd, tokenize, type Token, type TokenizeOptions } from './tokens.ts';
 import { isTooMuch } from './values.ts';
 
 export class FormulaError extends Error {
@@ -76,6 +76,15 @@ class Parser {
     throw new FormulaError(message, this.#token?.at ?? (last ? last.at + last.text.length : 0));
   }
 
+  #finite(text: string): number {
+    const value = Number(text);
+    if (value === Infinity) {
+      this.#index--;
+      this.#fail('The number is too large');
+    }
+    return value;
+  }
+
   #spaces(): string {
     return this.#is('space') ? this.#tokens[this.#index++]!.text : '';
   }
@@ -87,8 +96,12 @@ class Parser {
       const space = this.#spaces();
       const token = this.#token;
       if (space && least <= POWERS[' ']! && this.#startsReference() && isReference(left)) {
-        const right = this.#expression(POWERS[' ']! + 1, union);
-        left = { type: 'binary', operator: ' ', left, right: space.length > 1 ? { ...right, before: space.slice(1) } : right };
+        const right = this.#expression(POWERS[' ']! + 1, union), at = Math.max(0, space.indexOf(' '));
+        left = {
+          type: 'binary', operator: ' ',
+          left: at ? { ...left, after: (left.after ?? '') + space.slice(0, at) } : left,
+          right: at + 1 < space.length ? { ...right, before: space.slice(at + 1) } : right,
+        };
         continue;
       }
       if (space && least > POWERS[' ']! && this.#startsReference() && isReference(left)) { // the space is for the one who called
@@ -98,6 +111,7 @@ class Parser {
       if (space) left = { ...left, after: (left.after ?? '') + space };
       if (token?.type === 'operator' && (token.text === '%' || token.text === '#')) {
         if ((token.text === '%' ? PERCENT : SPILL) < least) return left;
+        if (token.text === '#' && (left.type === 'postfix' || !isReference(left)) && left.type !== 'error') this.#fail('Only a place has something that spilled');
         this.#index++;
         left = { type: 'postfix', operator: token.text, operand: left };
         continue;
@@ -130,13 +144,18 @@ class Parser {
     this.#index++;
     const { type, text } = token;
     switch (type) {
-      case 'number': return numberNode(text);
+      case 'number': return numberNode(text, this.#finite(text));
       case 'text': return { type: 'text', value: unquote(text) };
       case 'logical': return { type: 'logical', value: text.toUpperCase() === 'TRUE' };
       case 'error': return errorNode(text);
       case 'area': return { type: 'area', ...parseArea(text)! };
       case 'name': return nameNode(text);
-      case 'table': return parseTable(text);
+      case 'table':
+        if (bracketsEnd(text, text.indexOf('[', scanPrefix(text, 0)?.end ?? 0)) === undefined) {
+          this.#index--;
+          this.#fail("There is a ']' missing");
+        }
+        return parseTable(text);
       case 'function': {
         const { name, prefix } = split(text);
         return { type: 'call', name, ...(prefix && { prefix }), ...this.#args() };
@@ -193,7 +212,7 @@ class Parser {
     const sign = this.#is('operator', '-') ? -1 : 1;
     if (sign < 0 || this.#is('operator', '+')) this.#index++;
     const token = this.#token;
-    if (token?.type === 'number') return this.#index++, sign * Number(token.text);
+    if (token?.type === 'number') return this.#index++, sign * this.#finite(token.text);
     if (token?.type === 'text') return this.#index++, unquote(token.text);
     if (token?.type === 'logical') return this.#index++, token.text.toUpperCase() === 'TRUE';
     if (token?.type === 'error') return this.#index++, { error: token.text.toUpperCase() as ErrorCode };
@@ -214,8 +233,7 @@ function isReference(node: Node): boolean {
 
 const unquote = (text: string): string => text.slice(1, -1).replaceAll('""', '"');
 
-function numberNode(text: string): Node {
-  const value = Number(text);
+function numberNode(text: string, value: number): Node {
   return String(value) === text ? { type: 'number', value } : { type: 'number', value, text };
 }
 
