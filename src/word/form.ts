@@ -2,7 +2,7 @@
 // none, and the fields of older forms by their name.
 import { applyAll, get, type Op, type Path } from '../core/document/op.ts';
 import { entryOf } from '../core/entries.ts';
-import { markersIn, Splices, textOf as textAt, textsIn } from '../core/text/edit/index.ts';
+import { markersIn, settle, Splices, textOf as textAt, textsIn } from '../core/text/edit/index.ts';
 import { LINE_BREAK, textLength, type RichText } from '../core/text/text.ts';
 import { promptOf } from './content.ts';
 import { builtInStyle } from './edit/context.ts';
@@ -66,8 +66,8 @@ const placesIn = (document: WordDocument): Path[] => [...textsIn({ body: documen
 
 function placeAt(document: WordDocument, path: Path): Place | undefined {
   if (path.at(-3) === 'controls') {
-    const holder = [...path.slice(0, -4), 'content'];
-    return controlPlace(document, { path, control: get(document, path) as ControlStart, holder, from: 0, to: textLength(textAt(document, holder)) - 1 });
+    const holder = [...path.slice(0, -4), 'content'], text = textAt(document, holder);
+    return controlPlace(document, { path, control: get(document, path) as ControlStart, holder, from: 0, to: settle(text, textLength(text)) ?? 0 });
   }
   const holder = path.slice(0, -1), text = textAt(document, holder), pair = markersIn(text).pairs.find(({ start }) => start === path.at(-1));
   if (pair?.embed.type === 'controlStart') return controlPlace(document, placeOf(holder, pair));

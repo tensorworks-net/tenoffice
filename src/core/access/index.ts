@@ -5,6 +5,7 @@
 //   const layer = new AccessLayer({ fonts, activate: ({ path, offset }) => … }), announcer = new Announcer();
 //   canvas.setAttribute('aria-hidden', 'true');
 //   canvas.after(layer.element);                              // both in an element with `position: relative`
+//   document.body.append(announcer.element);                  // one is enough
 //   layer.show(accessPage(layout, 0), pixelsPerPoint);        // again after each change: only that is touched
 //   announcer.say(contextChange(before, after));              // when the caret has moved
 //

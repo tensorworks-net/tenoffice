@@ -8,8 +8,9 @@
 //
 // Only what has changed is touched, for a screen reader reads elements that are new, or loses its place in those that are gone.
 import { entryOf } from '../entries.ts';
+import { equal } from '../equal.ts';
 import type { FontNames } from '../fonts/css.ts';
-import { CLASS, elementFor, isLines, LINE_END, linesIn, referring, RULES, type ElementLook, type InLine, type Measure } from './elements.ts';
+import { CLASS, elementFor, isLines, LINE_END, linesIn, referring, RULES, topOfLines, type ElementLook, type InLine, type Measure } from './elements.ts';
 import { pairs } from './pairs.ts';
 import { nodesIn, positionOf, samePosition, trailTo, type AccessNode, type Trail } from './tree.ts';
 import { ENGLISH, type AccessWords } from './words.ts';
@@ -25,20 +26,24 @@ export interface AccessLayerOptions {
 interface Mounted {
   node: AccessNode;
   look: ElementLook;
-  isEnd: boolean;
+  place: InLine | undefined;
   children: Mounted[];
   readonly element: HTMLElement;
   readonly parent: Mounted | undefined;
 }
 
 let count = 0;
-let pen: OffscreenCanvasRenderingContext2D | undefined;
+let pen: OffscreenCanvasRenderingContext2D | undefined, inHand = '';
 const measure: Measure = (text, font, features) => {
   pen ??= new OffscreenCanvas(1, 1).getContext('2d')!;
-  pen.font = font;
-  pen.fontKerning = features.includes('-kern') ? 'none' : 'normal';
-  pen.letterSpacing = features.includes('-liga') ? '0.0001px' : '0px'; // which turns ligatures off
-  pen.textRendering = 'geometricPrecision';
+  const wanted = `${font} ${features.join()}`;
+  if (wanted !== inHand) {                 // a font takes longer to choose than a line to measure
+    inHand = wanted;
+    pen.font = font;
+    pen.fontKerning = features.includes('-kern') ? 'none' : 'normal';
+    pen.letterSpacing = features.includes('-liga') ? '0.0001px' : '0px'; // which turns ligatures off
+    pen.textRendering = 'geometricPrecision';
+  }
   const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent, width } = pen.measureText(text);
   return { ascent, descent, width };
 };
@@ -76,14 +81,15 @@ export class AccessLayer {
     if (element.style.cssText !== style) element.style.cssText = style;
     const root = this.#root;
     if (root?.node === node) return;
-    if (!node || (root && this.#lookOf(node, ALONE).tag !== root.look.tag)) {
+    const look = node && this.#lookOf(node, ALONE, root);
+    if (node && look && look.tag === root?.look.tag) {
+      this.#update(root, node, ALONE, look);
+    } else {
       root?.element.remove();
-      this.#root = undefined;
+      this.#root = node && this.#create(node, undefined, ALONE);
+      if (this.#root) element.append(this.#root.element);
     }
-    if (!node) return;
-    if (this.#root) this.#update(this.#root, node, ALONE);
-    else element.append((this.#root = this.#create(node, undefined, ALONE)).element);
-    this.#refer(node);
+    if (node) this.#refer(node);
   }
 
   // Leads from a number to its note and from a text to what is said about it, as far as that is on the same page.
@@ -110,7 +116,7 @@ export class AccessLayer {
 
   #mountedOf(trail: Trail): Mounted | undefined {
     let mounted = this.#root;
-    for (const node of trail.slice(1)) mounted = mounted?.children.find((child) => child.node === node);
+    for (const [i, node] of trail.slice(1).entries()) mounted = mounted?.children[trail[i]!.children!.indexOf(node)];
     return mounted;
   }
 
@@ -157,17 +163,19 @@ export class AccessLayer {
 
   // ---- elements ----
 
-  #lookOf(node: AccessNode, { inGrid, places }: Around): ElementLook {
+  // `old`: what may have been the same, for letters take time to measure.
+  #lookOf(node: AccessNode, { inGrid, places }: Around, old?: Mounted): ElementLook {
     const { fonts } = this.#options, place = places?.get(node);
+    if (old && equal(old.place, place) && isAlike(old.node, node)) return old.look;
     return elementFor(node, { words: this.#words, prefix: this.#prefix, inGrid, measure, ...(fonts && { fonts }), ...(place && { place }) });
   }
 
   #create(node: AccessNode, parent: Mounted | undefined, around: Around): Mounted {
-    const look = this.#lookOf(node, around), element = this.element.ownerDocument.createElement(look.tag), isEnd = endsLine(node, around);
-    const mounted: Mounted = { node, look, isEnd, children: [], element, parent };
+    const look = this.#lookOf(node, around), element = this.element.ownerDocument.createElement(look.tag), place = around.places?.get(node);
+    const mounted: Mounted = { node, look, place, children: [], element, parent };
     for (const name in look.attributes) element.setAttribute(name, entryOf(look.attributes, name)!);
     if (look.style) element.style.cssText = look.style;
-    if (isEnd) element.className = LINE_END;
+    if (place?.ends) element.className = LINE_END;
     if (node.text !== undefined) element.textContent = node.text;
     this.#mounted.set(element, mounted);
     if (node.refers) this.#referring.add(mounted);
@@ -175,19 +183,20 @@ export class AccessLayer {
     return mounted;
   }
 
-  #update(mounted: Mounted, node: AccessNode, around: Around): void {
-    const { element, node: before, look: old } = mounted;
+  #update(mounted: Mounted, node: AccessNode, around: Around, look: ElementLook): void {
+    const { element, node: before, look: old, place: was } = mounted, place = around.places?.get(node);
     if (before === node && !around.places) return;
-    const look = this.#lookOf(node, around), isEnd = endsLine(node, around);
-    for (const name in old.attributes) if (!(Object.hasOwn(look.attributes, name))) element.removeAttribute(name);
-    for (const name in look.attributes) if (entryOf(old.attributes, name) !== entryOf(look.attributes, name)) element.setAttribute(name, entryOf(look.attributes, name)!);
-    if (old.style !== look.style) element.style.cssText = look.style;
-    if (mounted.isEnd !== isEnd) element.className = isEnd ? LINE_END : '';
+    if (old !== look) {
+      for (const name in old.attributes) if (!(Object.hasOwn(look.attributes, name))) element.removeAttribute(name);
+      for (const name in look.attributes) if (entryOf(old.attributes, name) !== entryOf(look.attributes, name)) element.setAttribute(name, entryOf(look.attributes, name)!);
+      if (old.style !== look.style) element.style.cssText = look.style;
+    }
+    if (was?.ends !== place?.ends) element.classList.toggle(LINE_END, place?.ends === true);
     if (node.text !== undefined && before.text !== node.text) {
       if (element.firstChild) element.firstChild.nodeValue = node.text; // the same node, for who is in the middle of reading it
       else element.textContent = node.text;
     }
-    Object.assign(mounted, { node, look, isEnd });
+    Object.assign(mounted, { node, look, place });
     if (node.refers) this.#referring.add(mounted);
     this.#fill(mounted, before, around);
   }
@@ -202,9 +211,16 @@ export class AccessLayer {
     const found = pairs(old.map((child) => child.node), children), kept = new Set<Mounted>();
     mounted.children = children.map((child, i) => {
       const was = found[i] === undefined ? undefined : old[found[i]!];
-      if (!was || was.look.tag !== this.#lookOf(child, around).tag) return this.#create(child, mounted, around);
+      // The rows and cells of a sheet are told anew every time, and nearly all say what they said.
+      if (was && around.inGrid && !own && equal(was.node, child)) {
+        kept.add(was);
+        was.node = child;
+        return was;
+      }
+      const look = was && this.#lookOf(child, around, was);
+      if (!was || !look || was.look.tag !== look.tag) return this.#create(child, mounted, around);
       kept.add(was);
-      this.#update(was, child, around);
+      this.#update(was, child, around, look);
       return was;
     });
     for (const child of old) if (!kept.has(child)) child.element.remove();
@@ -219,4 +235,7 @@ interface Around {
 }
 const ALONE: Around = { inGrid: false };
 const NONE: readonly AccessNode[] = [];
-const endsLine = (node: AccessNode, { places }: Around): boolean => places?.get(node)?.ends === true;
+
+// Whether two nodes are the same but for what is in them. A sheet that is scrolled or in which a cell has changed is told anew.
+const isAlike = (a: AccessNode, b: AccessNode): boolean =>
+  a === b || (equal({ ...a, children: undefined }, { ...b, children: undefined }) && topOfLines(a.children) === topOfLines(b.children));

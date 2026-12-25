@@ -25,5 +25,5 @@ test('tables are scaled with their columns and rows, groups with what is in them
 
 test('frames are scaled about the corner, styles level by level', () => {
   expect(scaleFrame({ x: 10, y: 20, width: 30, height: 40, rotation: 5 }, 2, 1, 2)).toEqual({ x: 21, y: 42, width: 60, height: 80, rotation: 5 });
-  expect(scaleListStyle({ levels: [{ character: { size: 18 } }, undefined, { paragraph: { indentStart: 10 } }] }, 0.5)).toEqual({ levels: [{ character: { size: 9 } }, undefined, { paragraph: { indentStart: 5 } }] });
+  expect(scaleListStyle({ levels: [{ character: { size: 18 } }, {}, { paragraph: { indentStart: 10 } }] }, 0.5)).toEqual({ levels: [{ character: { size: 9 } }, {}, { paragraph: { indentStart: 5 } }] });
 });

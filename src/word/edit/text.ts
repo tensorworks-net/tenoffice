@@ -3,7 +3,7 @@ import { chain, type Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import {
-  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, isCaret, markersIn, pairAround, paragraphsIn,
+  caret, deleteBackward as backward, deleteForward as forward, deleteSelection as deleteText, deletion, edited, isCaret, markersIn, pairAround, paragraphEnd, paragraphsIn,
   rangeOf, select, splitParagraph, stepFrom, textOf, typeText as type, type Pair, type ParagraphAt, type TextEdit, type TextSelection, type Unit,
 } from '../../core/text/edit/index.ts';
 import type { Patch } from '../../core/text/delta.ts';
@@ -56,11 +56,11 @@ export const insertColumnBreak = (document: WordDocument, selection: TextSelecti
 // Types over what is there, letter for letter, up to the paragraph's end.
 export function overtype(document: WordDocument, selection: TextSelection, text: string): TextEdit {
   if (!isCaret(selection)) return typeText(document, selection, text);
-  const { path, offset } = selection.focus, here = paragraphAt(document, selection), content = textOf(document, path);
+  const { path, offset } = selection.focus, here = paragraphAt(document, selection), content = textOf(document, path), end = here ? paragraphEnd(content, here.index) : 0;
   let to = offset;
   for (const _ of text) {
     const step = stepFrom(content, to, 'letter', 1);
-    if (!step || !here || step.to >= here.end || embedAt(content, step.from)) break;
+    if (!step || step.from >= end || embedAt(content, step.from)) break;
     to = step.to;
   }
   return typeText(document, { ...select(path, offset, to), ...(selection.pending && { pending: selection.pending }) }, text);

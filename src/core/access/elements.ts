@@ -91,10 +91,8 @@ function styleOf(node: AccessNode, { place, fonts, measure }: ElementContext): s
   const style = box ? [`position:absolute;left:${px(box.x)};top:${px(box.y)};width:${px(box.width)};height:${px(box.height)}`] : [];
   if (turn) style.push(`transform-origin:0 0;transform:matrix(${turn.map((value) => Math.round(value * 1e5) / 1e5).join()},0,0)`);
   if (unseen || cuts) style.push('overflow:hidden');
-  if (!unseen && box && isLines(children)) {
-    const [first] = leaves(children!); // above it may be lines with nothing but pictures
-    style.push('white-space:pre;line-height:0', first!.box!.y > 0 ? `padding-top:${px(first!.box!.y)}` : '');
-  }
+  const top = unseen || !box ? undefined : topOfLines(children);
+  if (top !== undefined) style.push('white-space:pre;line-height:0', top > 0 ? `padding-top:${px(top)}` : '');
   return style.filter(Boolean).join(';');
 }
 
@@ -117,6 +115,13 @@ export function isLines(children: readonly AccessNode[] | undefined): boolean {
   let is = hasLines.get(children);
   if (is === undefined) hasLines.set(children, (is = children.every(({ role }) => INLINE.has(role) || role === 'picture') && !leaves(children).next().done));
   return is;
+}
+
+// Where the first line begins: above it there may be some with nothing but pictures.
+export function topOfLines(children: readonly AccessNode[] | undefined): number | undefined {
+  if (!isLines(children)) return undefined;
+  const [first] = leaves(children!);
+  return first!.box!.y;
 }
 
 // The pieces of text, without what is around them.

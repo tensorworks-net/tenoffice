@@ -39,7 +39,7 @@ One reader for `p:`, `xdr:`, `cdr:`, `dsp:`, `wps:`, `wpg:`, `wpc:` and `pic:`; 
 - [x] Charts (by `core/chart/`), embedded and linked objects with their picture
 - [x] SmartArt: its data kept, drawn from the shapes that Office saved with it (`dsp:drawing`)
 - [~] SmartArt without those shapes, as PowerPoint 2007 writes it: laid out by its definition (`diagram/`), with what somebody moved, turned or resized by hand.
-  Where files have PowerPoint's own shapes to compare with, @BOXES@ of the boxes in @COUNT@ diagrams are where PowerPoint has them and @LETTERS@ of the texts have its size.
+  Where files have PowerPoint's own shapes to compare with, 90 % of the boxes in 160 diagrams are where PowerPoint has them and 88 % of the texts have its size.
   What differs without a fault of ours: drawings that were stretched, are older than their data or their frame, or were saved by other programs. What is ours: letters
   that we measure otherwise, which moves what goes by them (`process1`, `orgChart1`), headers of `hList1` that somebody made taller, and how far boxes of `radial2` go sideways that somebody widened. A camera for the whole diagram
   (`dgm:spPr` of the document's point) is not used

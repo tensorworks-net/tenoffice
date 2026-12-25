@@ -1,8 +1,10 @@
 // Tables come and go: new ones, text made into one, and one made into text again.
 import { applyAll, get, type Path } from '../../../core/document/op.ts';
-import { caret, deletion, edited, markersIn, omit, paragraphEnd, paragraphsIn, rangeOf, settle, textOf, textProblems, type Splice, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
-import { applyDelta, sliceText, toDelta } from '../../../core/text/delta.ts';
-import { deltaOf, type Insertion } from '../../../core/text/edit/index.ts';
+import {
+  caret, deletion, deltaOf, edited, isUnmarkedEnd, markersIn, newMark, omit, paragraphEnd, paragraphsIn, rangeOf, settle, textOf, textProblems, endedItems,
+  type Insertion, type Splice, type TextEdit, type TextSelection,
+} from '../../../core/text/edit/index.ts';
+import { applyDelta, sliceText } from '../../../core/text/delta.ts';
 import { blockStarts, embedAt, isParagraph, richText, type Paragraph, type RichText } from '../../../core/text/text.ts';
 import type { SectionProps, Table, TableProps, WordDocument } from '../../model.ts';
 import { sectionOf } from '../../model.ts';
@@ -133,11 +135,11 @@ function divided(text: RichText, separator: string, like: Paragraph): RichText[]
 export function tableToText(document: WordDocument, selection: TextSelection, separator = '\t'): TextEdit {
   const cells = selectedCells(document, selection);
   if (!cells) return nothing(selection);
-  const path = cells.path.slice(0, -1), at = cells.path.at(-1) as number, insert: Insertion[] = [];
+  const path = cells.path.slice(0, -1), at = cells.path.at(-1) as number, insert: Insertion[] = isUnmarkedEnd(textOf(document, path), at) ? [newMark()] : [];
   for (const [row, places] of cells.grid.entries()) {
     const shown = cells.table.rows[row]!.cells.filter((_, i) => places[i]!.rows > 0);
     for (const [i, { content }] of shown.entries()) {
-      const items = toDelta(content) as Insertion[];
+      const items = endedItems(content);
       const next = shown[i + 1]?.content.blocks[0]; // what begins with a table cannot go on in the same paragraph
       if (separator !== '\n' && next && isParagraph(next) && items.at(-1)?.insert === '\n') items[items.length - 1] = { insert: separator };
       insert.push(...items);

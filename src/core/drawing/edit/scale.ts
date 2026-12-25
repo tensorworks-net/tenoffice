@@ -1,6 +1,6 @@
 // Drawings made larger or smaller with all that is in them: letters, indents, lines, the columns of tables. That is what
 // is wanted when they come to a page of another size; dragging a handle leaves the text as it is.
-import type { Drawing, Effects, Frame, Line, ListStyle, Shape, TextBody } from '../model.ts';
+import type { Drawing, Effects, Frame, Line, ListStyle, Shape, TextBody, TextLevel } from '../model.ts';
 import type { CharacterProps, ParagraphProps, Spacing } from '../../text/properties.ts';
 import { isParagraph, type RichText } from '../../text/text.ts';
 import { mapDrawings } from './ids.ts';
@@ -34,10 +34,10 @@ export function scaleParagraph(props: ParagraphProps, by: number): ParagraphProp
 }
 
 export function scaleListStyle({ base, levels, ...rest }: ListStyle, by: number): ListStyle {
-  const scaled = (level: ListStyle['base']): ListStyle['base'] => level && {
-    ...(level.paragraph && { paragraph: scaleParagraph(level.paragraph, by) }), ...(level.character && { character: scaleCharacter(level.character, by) }),
-  };
-  return { ...rest, ...(base && { base: scaled(base)! }), levels: levels.map(scaled) };
+  const scaled = ({ paragraph, character }: TextLevel): TextLevel => ({
+    ...(paragraph && { paragraph: scaleParagraph(paragraph, by) }), ...(character && { character: scaleCharacter(character, by) }),
+  });
+  return { ...rest, ...(base && { base: scaled(base) }), levels: levels.map(scaled) };
 }
 
 export const scaleText = (text: RichText, by: number): RichText => ({

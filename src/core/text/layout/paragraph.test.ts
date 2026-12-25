@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { fixedFonts } from '../../fonts/fixed-fonts.ts';
+import type { Fonts } from '../../fonts/fonts.ts';
 import { solid } from '../../paint/scene.ts';
 import { layoutParagraph, type LayoutInline, type LayoutParagraph, type ParagraphLayout, type TextStyle } from '../layout.ts';
 
@@ -428,6 +429,12 @@ describe('hyphenation', () => {
     expect(at(30)).toEqual(['one wond-', 'erful']);                 // 'one' ends 30 before the end
     expect(at(31)).toEqual(['one', 'wonderful']);
     expect(texts(layout('wonderful', 30, { hyphenate, hyphenation: { zone: 100 } }))).toEqual(['wonde-', 'rful']);
+  });
+  test('in shapes of LibreOffice where the letter after the hyphen would fit too, whether the hyphen does or not', () => {
+    const wide: Fonts = { ...fonts, width: (text, font) => fonts.width(text, font) + 5 * (text.split('m').length - 1) };
+    const at = (word: string, width: number, room: 'hyphen' | 'letter') =>
+      texts(layoutParagraph(para(word, { hyphenate: () => [2], hyphenation: { room } }), { fonts: wide, width }))[0];
+    expect([at('x abmno', 25, 'hyphen'), at('x abmno', 25, 'letter'), at('x abmno', 30, 'letter')]).toEqual(['x ab-', 'x', 'x ab-']);
   });
   test('breaks at most so many in a row', () => {
     const hyphens = (consecutive: number) => texts(layout('abcdefgh '.repeat(8), 60, { hyphenate, hyphenation: { consecutive } }))

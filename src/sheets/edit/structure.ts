@@ -5,7 +5,7 @@ import type { Cell, ColumnInfo, RowInfo, Sheet, Workbook } from '../model.ts';
 import { contains, intersection, parseRange, parseRanges, rangeName, rangesName } from '../refs.ts';
 import { shiftReferences } from '../shift.ts';
 import {
-  wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  spillsOf, wholesIn, heightOf, nothing, putCells, select, selected, widthOf, type CellChange, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { meets, unmerge } from './attached.ts';
 import { infoAt, limitOf, LineEdits, linesIn, linesOf, seenAs, wholeLines, type Axis, type Lines } from './lines.ts';
@@ -123,10 +123,16 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
     const range = filter && parseRange(filter.range);
     return range && lines.some(([first, last]) => first <= range.left && last >= range.right);
   });
+  // With a formula that spills goes what it filled beyond these lines.
+  const spilling = spillsOf(sheet).flatMap(({ row, column }): CellChange[] => {
+    const at = axis === 'rows' ? row : column;
+    return lines.some(([first, last]) => at >= first && at <= last) ? [[row, column, null]] : [];
+  });
   const { ops } = chain(workbook, selection,
     () => ({
       ops: [
         ...filters.flatMap((filter) => unfiltered(index, sheet, filter)),
+        ...putCells(index, sheet, spilling),
         gridOp(index, { delete: axis, ...whereOf(lines.map(counted)) }),
         ...shiftReferences(workbook, sheet.id, { delete: axis, lines }),
       ],

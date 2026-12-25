@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { nodesIn, textIn, trailTo, type AccessNode, type AccessRole } from '../../../core/access/index.ts';
+import { applyAll } from '../../../core/document/op.ts';
 import { fixedFonts } from '../../../core/fonts/fixed-fonts.ts';
 import type { Scene, Tag } from '../../../core/paint/scene.ts';
 import { embedded, paragraph, richText, run, type Block, type RichText } from '../../../core/text/text.ts';
@@ -38,6 +39,15 @@ test('lists are lists in lists, with the bullets that are shown', () => {
   const [outer, inner] = all(page, 'list');
   expect([outer!.children!.length, inner!.children!.length, inner!.ordered]).toEqual([2, 2, true]);
   expect(textIn(outer!.children![0]!)).toBe('• a\n1. b\n2. c');
+});
+
+test('a list says that it goes on from the page before', () => {
+  const item = (text: string, list: string, more: object = {}) => paragraph(text, { list: { id: list, level: 0 }, ...more }), next = { pageBreakBefore: true };
+  const levels = [{ start: 1, format: 'decimal', text: '%1.', align: 'left' }], definition = { definition: '1' };
+  const layout = lay(wordDocument([item('a', '1'), item('b', '1', next), item('c', '1'), item('d', '2', next), paragraph('e'), item('f', '2')], { listDefinitions: { 1: { levels } }, lists: { 1: definition, 2: definition } } as unknown as Parts));
+  expect([0, 1, 2].map((page) => all(accessPage(layout, page)!, 'list').map(({ continued }) => continued))).toEqual([[undefined], [true], [undefined, undefined]]);
+  const after = layout.update(applyAll(layout.document, [{ path: ['body', 'blocks', 0, 'props', 'list'], set: undefined }])).finish();
+  expect(all(accessPage(after, 1)!, 'list').map(({ continued }) => continued)).toEqual([undefined]);
 });
 
 test('a table has its size, its heads and the paths of its cells', () => {
@@ -92,6 +102,12 @@ test('a footnote is linked with its number', () => {
   expect(link).toMatchObject({ name: 'Footnote 1', refers: found.id });
   expect([found.name, textIn(found)]).toEqual(['Footnote 1', ' why']);
   expect(textIn(page)).toContain('so1');
+});
+
+test('also with one that is in a cell', () => {
+  const note = { type: 'footnote', content: richText('why') }, cells = [{ props: {}, content: { blocks: [paragraph([run('so'), embedded(note as never)])] } }];
+  const page = read([{ type: 'table', block: true, columns: [100], props: { layout: 'fixed' }, rows: [{ props: {}, cells }] } as unknown as Block, paragraph('')]);
+  expect(only(page, 'noteLink').refers).toBe(only(page, 'note').id);
 });
 
 test('comments are marked in the text and stand behind it with who made them and their answers', () => {

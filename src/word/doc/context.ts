@@ -1,6 +1,7 @@
 // What the numbers in formatting refer to: fonts, authors, styles and lists by their place in the file's tables.
 import type { Color } from '../../core/color.ts';
 import type { ParagraphProps } from '../../core/text/properties.ts';
+import type { Style } from '../model.ts';
 
 export interface ReadContext {
   readonly fonts: readonly (string | undefined)[];
@@ -16,7 +17,7 @@ export interface ReadContext {
 export interface WriteContext {
   readonly font: (name: string) => number;
   readonly author: (name: string | undefined) => number;
-  readonly style: (id: string) => number | undefined;
+  readonly style: (id: string, type: Style['type']) => number | undefined; // undefined also if it is one of another type
   readonly styleOf: (paragraph: ParagraphProps) => number; // the default one, which need not be the first, if it says none
   readonly list: (id: string) => number | undefined;
   readonly isRtl: (style: string | undefined) => boolean; // whether paragraphs of a style, or of none, are written right to left

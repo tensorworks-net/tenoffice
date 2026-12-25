@@ -6,13 +6,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DocumentError } from '../src/core/error.ts';
-import { findStorage, readStream, type CfbStorage } from '../src/core/package/cfb.ts';
+import { readStream, type CfbStorage } from '../src/core/package/cfb.ts';
 import { open } from '../src/word/doc/open.ts';
 import { doc } from '../src/word/doc/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
 import { LAB } from '../tools/corpus/source.ts';
 import { corpus, openDocument } from '../tools/documents.ts';
-import { strictDoc } from './strict/doc.ts';
+import { strictFile } from './strict/doc.ts';
 
 const { values: { ours, format: wantedFormat = 'doc', every = '1', from = '0', seconds = '1100', examples = '3', by = '' }, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true, options: { ours: { type: 'boolean' }, format: { type: 'string' }, every: { type: 'string' }, from: { type: 'string' }, seconds: { type: 'string' }, examples: { type: 'string' }, by: { type: 'string' } },
@@ -36,10 +36,10 @@ for (const { path, password } of documents) {
   try {
     let data: Uint8Array = readFileSync(join(LAB, 'corpus', path));
     if (ours) data = await doc.write!((await openDocument(data, path, password)).document as WordDocument);
-    const { file, fib, streams } = open(data, password === undefined || ours ? {} : { password });
+    const key = ours ? undefined : password, { file, fib } = open(data, key === undefined ? {} : { password: key });
     if (!fib.isWord97 || (!ours && !program(file).includes(by))) continue;
     counts.files++;
-    const pool = file && findStorage(file, 'ObjectPool'), found = strictDoc({ ...streams, ...(pool && { objects: new Set(pool.entries.keys()) }) });
+    const found = strictFile(data, key);
     counts[found.length ? 'bad' : 'good']++;
     for (const { rule, detail } of found) note(rule, `${path}${ours ? '' : ` (${program(file)})`}${detail === undefined ? '' : `: ${detail}`}`);
   } catch (error) {

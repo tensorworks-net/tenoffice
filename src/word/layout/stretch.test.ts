@@ -96,6 +96,22 @@ test('what one paragraph places on its page keeps its distances', () => {
   expect(placesOf(at({ relativeTo: 'page', offset: 150 }), at({ relativeTo: 'paragraph', offset: 3 }))).toEqual([10, 13]);
 });
 
+test('in a narrow window what was side by side is one below the other, and a caption stays on its picture', () => {
+  const at = (x: number, width: number, height: number, more: object = {}, y = 0) =>
+    picture(width, height, { x: { relativeTo: 'column', offset: x }, y: { relativeTo: 'paragraph', offset: y }, wrap: 'square', ...more });
+  const placesOf = (width: number, ...blocks: readonly (readonly ReturnType<typeof picture>[])[]) =>
+    layWide(blocks.map((anchored) => paragraph([...anchored])), {}, width).pages[0]!.bands[0]!.columns[0]!.floats.map(({ x, y }) => `${x},${y}`);
+  const sides = [at(0, 50, 30), at(50, 50, 20)], captioned = [at(40, 60, 40, { wrap: 'none' }), at(50, 20, 10, { wrap: 'none' }, 25)];
+  expect(placesOf(130, sides)).toEqual(['0,0', '50,0']);
+  expect(placesOf(70, sides)).toEqual(['0,0', '20,30']);
+  expect(placesOf(70, [sides[1]!, sides[0]!])).toEqual(['20,0', '0,20']);
+  expect(placesOf(130, captioned)).toEqual(['40,0', '50,25']);
+  expect(placesOf(70, captioned)).toEqual(['10,0', '20,25']);
+  expect(placesOf(70, [...captioned, at(0, 30, 20)])).toEqual(['10,0', '20,25', '0,40']);
+  expect(placesOf(70, [at(0, 50, 30)], [at(50, 50, 20)])).toEqual(['0,0', '20,30']);  // by two paragraphs
+  expect(placesOf(70, [at(0, 50, 30, { behind: true, wrap: 'none' })], [at(0, 50, 20)])).toEqual(['0,0', '0,10']); // a picture behind the text is in nobody's way
+});
+
 test('frames placed on the page follow each other as text, those placed by the text stay frames', () => {
   const framed = (text: string, y: object) => paragraph(text, { frame: { width: 40, x: { relativeTo: 'page', offset: 30 }, y } });
   const body = [framed('a', { relativeTo: 'page', offset: 50 }), framed('b', { relativeTo: 'page', offset: 20 }),

@@ -5,7 +5,7 @@ import { transformPath } from '../../core/drawing/geometry/path.ts';
 import { entryOf } from '../../core/entries.ts';
 import { multiply, rectPath, rotation, solid, translation, type GroupItem, type Matrix, type PathData, type Scene } from '../../core/paint/scene.ts';
 import type { Transition } from '../model.ts';
-import { MASKS, wheel, type Mask } from './masks.ts';
+import { aspectOf, MASKS, wheel, type Mask } from './masks.ts';
 
 export interface Size { readonly width: number; readonly height: number }
 type Options = Readonly<Record<string, string>>;
@@ -32,7 +32,7 @@ const about = ({ width, height }: Size, scaleX: number, scaleY = scaleX, degrees
   [translation(width / 2, height / 2), rotation(degrees), [scaleX, 0, 0, scaleY, 0, 0] as const, translation(-width / 2, -height / 2)].reduce(multiply);
 const BLACK: Rgba = [0, 0, 0, 1], WHITE: Rgba = [255, 255, 255, 1];
 
-const through = (mask: Mask): Passage => (share, before, after, size) => [...before, group(after, { clip: transformPath(mask(share), [size.width, 0, 0, size.height, 0, 0]) })];
+const through = (mask: Mask): Passage => (share, before, after, size) => [...before, group(after, { clip: transformPath(mask(share, aspectOf(size)), [size.width, 0, 0, size.height, 0, 0]) })];
 
 // Both slides moved, by shares of the slide, each cut at its edges.
 const moved = (scene: Scene, [x, y]: readonly [number, number], size: Size): GroupItem => group(scene, { transform: translation(x * size.width, y * size.height), clip: page(size) });

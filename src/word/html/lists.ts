@@ -10,6 +10,7 @@ import { isSymbolFont } from '../../core/fonts/symbols.ts';
 import type { List, ListDefinition, ListLevel } from '../model.ts';
 import { formatNumber } from '../resolve/number-format.ts';
 import { characterOf, fontOf, type Mutable } from './look.ts';
+import type { WebItem } from './web-word.ts';
 
 export const LEVELS = 9, STEP = 36, HANG = 18;
 
@@ -73,19 +74,24 @@ export class Lists {
     // A second list in the same item would go on counting.
     if (around && !isSecond && this.#claim(around.id, depth, own)) return { id: around.id, level: depth, isOrdered };
     const base = around && entryOf(this.definitions, entryOf(this.lists, around.id)!.definition)?.levels;
-    const id = this.#add(base ? base.map((other, i) => (i === depth ? own : other)) : Array.from({ length: LEVELS }, (_, i) => (i === depth ? own : isOrdered ? number(i) : bullet(i))));
-    this.#claimed.set(id, new Set([depth]));
-    return { id, level: depth, isOrdered };
+    return { id: this.#fresh(depth, own, isOrdered, base), level: depth, isOrdered };
+  }
+  #fresh(level: number, look: ListLevel, isOrdered: boolean, others: readonly ListLevel[] = Array.from({ length: LEVELS }, (_, i) => (isOrdered ? number(i) : bullet(i)))): string {
+    const id = this.#add(others.map((other, i) => (i === level ? look : other)));
+    this.#claimed.set(id, new Set([level]));
+    return id;
   }
 
   #again(name: string, level: number, look: ListLevel, isOrdered: boolean, isNew: boolean): OpenList {
     let id = isNew ? undefined : this.#named.get(name);
-    if (id === undefined || !this.#claim(id, level, look)) {
-      id = this.open({ name: isOrdered ? 'ol' : 'ul', attributes: {}, children: [] }, look, isOrdered, undefined, false).id;
-      this.#named.set(name, id);
-      this.#claim(id, level, look);
-    }
+    if (id === undefined || !this.#claim(id, level, look)) this.#named.set(name, (id = this.#fresh(level, look, isOrdered)));
     return { id, level, isOrdered };
+  }
+
+  // Word's on the web. If only the end of a list was copied, it goes on from there.
+  web({ list, level, look, position }: WebItem): OpenList {
+    const name = `web ${list}`, id = this.#named.get(name), known = id !== undefined && this.#claimed.get(id)?.has(level) ? entryOf(this.definitions, id)?.levels[level] : undefined;
+    return this.#again(name, level, { ...look, start: known?.start ?? (id === undefined ? position : 1) }, look.format !== 'bullet', false);
   }
 
   // Whether the level is free or looks like that anyway.

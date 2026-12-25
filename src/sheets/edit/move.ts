@@ -9,7 +9,8 @@ import { copy } from './clip.ts';
 import { infoAt, LineEdits, linesOf, wholeLines, type Axis } from './lines.ts';
 import { attach } from './paste.ts';
 import {
-  heightOf, nothing, putCells, select, selected, wholesIn, widthOf, type CellChange, type SheetCommand, type SheetSelection,
+  heightOf, nothing, putCells, select, selected, unspill, wholesIn, widthOf, type CellChange, type SheetCommand,
+  type SheetSelection,
 } from './selection.ts';
 import { deleteLines, insertLines } from './structure.ts';
 import { headerCells, tablesOf } from './table-cells.ts';
@@ -35,6 +36,13 @@ export function moveCells(workbook: Workbook, selection: SheetSelection, to: She
   ) return nothing(selection);
   if ((sheet.merges ?? []).some((merge) => isTorn(parseRange(merge) ?? range, range))) return nothing(selection);
   if (!isHere && tablesOf(sheet).some((table) => contains(range, table.range))) return nothing(selection);
+
+  const isSplit = (one: CellRange, by: CellRange): boolean => intersection(one, by) !== undefined && !(isHere && contains(range, one));
+  const spilling = isHere ? unspill(index, sheet, (one) => isSplit(one, range) || isSplit(one, area)) : [
+    ...unspill(index, sheet, (one) => intersection(one, range) !== undefined && !contains(range, one)),
+    ...unspill(target, other, (one) => isSplit(one, area)),
+  ];
+  if (spilling.length) return chain(workbook, selection, () => ({ ops: spilling, selection }), (book) => moveCells(book, selection, to));
 
   const taken = new Map<number, CellChange>(), put = new Map<number, CellChange>();
   const key = (r: number, c: number): number => r * MAX_COLUMNS + c;

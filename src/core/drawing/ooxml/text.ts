@@ -123,20 +123,20 @@ export function writeBody(body: TextBody, name: string, context: WriteContext): 
 
 // a:lstStyle, p:titleStyle, p:defaultTextStyle and the like: undefined if they say nothing.
 export function readListStyle(element: XmlElement | undefined, context: ReadContext): ListStyle | undefined {
-  const level = (properties: XmlElement | undefined): TextLevel | undefined => {
+  const level = (properties: XmlElement | undefined): TextLevel => {
     const own = readParagraphProps(properties, context), character = readCharacterProps(child(properties, 'a:defRPr'), context);
-    return isEmpty(own) && isEmpty(character) ? undefined : { ...(!isEmpty(own) && { paragraph: own }), ...(!isEmpty(character) && { character }) };
+    return { ...(!isEmpty(own) && { paragraph: own }), ...(!isEmpty(character) && { character }) };
   };
   const levels = Array.from({ length: 9 }, (_, i) => level(child(element, `a:lvl${i + 1}pPr`)));
-  while (levels.length && levels.at(-1) === undefined) levels.pop();
+  while (levels.length && isEmpty(levels.at(-1)!)) levels.pop();
   // Office takes nothing from the defaults for all levels ([MS-OI29500] 2.1.1383), so they are only kept.
   const all = child(element, 'a:defPPr'), extra = all && (all.children.length || Object.keys(all.attributes).length) ? keepXml(all, context) : undefined;
   return extra || levels.length ? { levels, ...(extra && { extra }) } : undefined;
 }
 
 export function writeListStyle(style: ListStyle | undefined, name: string, context: WriteContext): XmlElement {
-  const level = (value: TextLevel | undefined, element: string): XmlElement | undefined => value && writeParagraphProps(value.paragraph ?? {}, element, context,
-    value.character && writeCharacterProps(value.character, 'a:defRPr', context));
+  const level = (value: TextLevel, element: string): XmlElement | undefined => (isEmpty(value) ? undefined : writeParagraphProps(value.paragraph ?? {}, element, context,
+    value.character && writeCharacterProps(value.character, 'a:defRPr', context)));
   const { base, levels = [], extra } = style ?? {};
   return xml(name, null,
     extra && readKept(restoreXml(extra, context)),

@@ -39,6 +39,18 @@ export const STARTS: readonly (() => WordDocument)[] = [
   () => document([paragraph([run('so '), inline('ruby', { base: line('base'), text: line('over it') } satisfies Partial<Ruby>), inline('fieldStart', { instruction: 'TC x', code: line('TC x') } satisfies Partial<FieldStart>), inline('fieldEnd')]), paragraph('and')]),
 ];
 
+// As several people may leave them: with text that has no mark of its own before a table, or at the end of a body or a cell.
+export const LEFT: readonly (() => WordDocument)[] = [
+  () => document([line('One two').blocks[0]!, table([['a', 'b'], ['c', 'd']]), paragraph('three')]),
+  () => document([paragraph('x'), table([['a', 'b'], ['c', 'd']]), line('four five').blocks[0]!]),
+  () => document([paragraph('x y'), { ...table([['', 'b'], ['c', 'd']]), rows: [
+    { cells: [{ content: line('in it'), props: {} }, { content: { blocks: [line('out').blocks[0]!, table([['q', 'r']]), line('there').blocks[0]!] }, props: {} }], props: {} },
+    { cells: [{ content: richText('c'), props: {} }, { content: { blocks: [paragraph('d'), ...line('e f').blocks] }, props: {} }], props: {} },
+  ] } as Block, paragraph('z')]),
+  () => document([line('before').blocks[0]!, block('controlStart', { kind: 'richText', id: '5' } satisfies Partial<ControlStart>), line('in').blocks[0]!, table([['q', 'r']]), paragraph('still'), block('controlEnd'), line('so').blocks[0]!,
+    table([['s']]), paragraph('')]),
+];
+
 const still = (selection: TextSelection): TextEdit => ({ ops: [], selection });
 const only = (command: (document: WordDocument, selection: TextSelection, roll: Dice) => readonly Op[]): Command => (document, selection, roll) => {
   const ops = command(document, selection, roll), after = mapSelection(selection, ops, document), left = applyAll(document, ops);
@@ -113,6 +125,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
   moveParagraphs: (document, selection, roll) => edit.moveParagraphs(document, selection, roll(2) ? 1 : -1),
   section: (document, selection, roll) => edit.insertSectionBreak(document, selection, pick(roll, ['nextPage', 'continuous'])),
   noSection: edit.removeSectionBreak,
+  inColumns: (document, selection) => edit.setColumns(document, selection, { count: 2, gap: 10 }),
   turn: (document, selection, roll) => edit.setOrientation(document, selection, roll(2) === 0),
   header: (document, _, roll) => edit.openHeader(document, { section: roll(edit.sectionsOf(document).length), kind: 'headers', variant: 'default' }),
   noHeader: only((document, _, roll) => edit.removeHeader(document, { section: roll(edit.sectionsOf(document).length), kind: 'headers', variant: 'default' })),

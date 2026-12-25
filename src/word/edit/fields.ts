@@ -2,7 +2,8 @@
 import { chain, get, type Op, type Path } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import {
-  caret, edited, insertion, isCaret, mapSelection, markersIn, piecesIn, rangeOf, Splices, textOf, textsIn, type Insertion, type Pair, type TextEdit, type TextSelection,
+  caret, edited, insertedLength, insertion, isCaret, isUnmarkedEnd, mapSelection, markersIn, newMark, piecesIn, rangeOf, Splices, textOf, textsIn,
+  type Insertion, type Pair, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { embedded, plainText, run, type Inline, type RichText } from '../../core/text/text.ts';
@@ -127,9 +128,9 @@ export function insertCaption(document: WordDocument, selection: TextSelection, 
   if (!at) return { ops: [], selection };
   const start: FieldStart = { type: 'fieldStart', instruction: `SEQ ${/\s/.test(label) ? `"${label}"` : label} \\* ARABIC` };
   const insert: Insertion[] = [insertion(`${label} `, {}), insertion(start, {}), insertion('1', {}), insertion({ type: 'fieldEnd' } satisfies FieldEnd, {}), ...(text ? [insertion(text, {})] : [])];
-  const offset = where === 'below' ? at.end : at.start, length = insert.reduce((sum, item) => sum + (typeof item.insert === 'string' ? item.insert.length : 1), 0);
+  const offset = where === 'below' ? at.end : at.start, before = isUnmarkedEnd(textOf(document, path), offset) ? [newMark()] : [], length = insertedLength([...before, ...insert]);
   return chain(document, selection,
-    () => ({ ops: [...style.ops, ...edited(path, [{ at: offset, insert: [...insert, { insert: '\n', paragraph: { style: style.id } }] }])], selection: caret(path, offset + length) }),
+    () => ({ ops: [...style.ops, ...edited(path, [{ at: offset, insert: [...before, ...insert, { insert: '\n', paragraph: { style: style.id } }] }])], selection: caret(path, offset + length) }),
     // The numbers of those after it change too.
     (document, selection) => refreshFields(document, selection, { which: ({ field }) => /^\s*SEQ\b/i.test(field.instruction) }, 'document'));
 }

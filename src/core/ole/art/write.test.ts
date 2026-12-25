@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { readDepth } from './depth.ts';
-import type { Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
+import type { Coordinate, Drawing, Frame, Group, Shape } from '../../drawing/model.ts';
 import { frameInParent } from '../../drawing/geometry/transform.ts';
 import { paragraph, richText, run } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
@@ -192,6 +192,29 @@ test('shapes that the old types do not have are written as freeforms', () => {
   const [found] = again([{ ...full, frame: FRAME, geometry: { preset: 'heptagon' } }]).drawings as Shape[];
   const path = found?.geometry && 'custom' in found.geometry && found.geometry.custom.paths[0];
   expect(path && path.commands.map(([name]) => name).join(' ')).toBe('moveTo lineTo lineTo lineTo lineTo lineTo lineTo close');
+});
+
+test('a freeform keeps the coordinates it was drawn in, and needs no DrawingML beside it', () => {
+  const site = (x: Coordinate, y: Coordinate) => ({ angle: 0, x, y }), corners = [['moveTo', 0, 2900], ['lineTo', 46400, 0], ['lineTo', 23300, 25700], ['close']] as const;
+  const custom = {
+    guides: [['g0', '*/ 29 h 257'], ['g1', '*/ 233 w 464']] as const, sites: [site(0, 'g0'), site('g1', 'b')], paths: [{ width: 46400, height: 25700, commands: corners }],
+  };
+  const beside: Drawing[] = [];
+  const options = { metro: (drawing: Drawing) => { beside.push(drawing); return drawing; }, enough: { scheme: (index: number) => ({ theme: THEME[index]! }), text: () => true } };
+  expect(again([{ ...full, geometry: { custom } }], options).drawings).toMatchObject([{ geometry: { custom } }]);
+  expect(beside).toEqual([]);
+  // Points between whole coordinates
+  const fine = { custom: { paths: [{ width: 3, height: 2, commands: [['moveTo', 0, 0], ['lineTo', 1.5, 2], ['lineTo', 3, 0]] as const }] } };
+  expect(again([{ ...full, geometry: fine }]).drawings).toMatchObject([{ geometry: { custom: { paths: [{ width: fromEmu(200), commands: [['moveTo', 0, 0], ['lineTo', fromEmu(100), fromEmu(100)], ['lineTo', fromEmu(200), 0]] }] } } }]);
+});
+
+test('saying the usual needs no DrawingML, saying anything else does', () => {
+  const beside: Drawing[] = [], options = { metro: (drawing: Drawing) => { beside.push(drawing); return drawing; }, enough: { scheme: (index: number) => ({ theme: THEME[index]! }), text: () => true } };
+  again([{ ...full, body: { ...full.body, columns: 1, columnGap: 0, columnsRtl: false, upright: false, verticalOverflow: 'overflow' } }], options);
+  expect(beside).toEqual([]);
+  const columns: Shape = { ...full, body: { ...full.body, columns: 2 } };
+  again([columns], options);
+  expect(beside).toEqual([columns]);
 });
 
 test('WordArt is written as WordArt', () => {

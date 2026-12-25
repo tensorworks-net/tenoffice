@@ -1,9 +1,9 @@
 // The package as others get it: packed, installed in an application of Svelte and Vite and one of SvelteKit (test/svelte), and
 // used there: types, chunks, on the server, while developing and built. Then the applications are used, in Chromium.
 //
-//   ./dev long node test/svelte.browser.ts                    everything
-//   ./dev node test/svelte.browser.ts --steps build,built     some of the steps, with what the last run has left; this one takes seconds
-//   … --only vite (or kit)   --files word,sheet,slide   --pictures directory
+//   ./dev light node test/svelte.browser.ts                   everything
+//   ./dev light node test/svelte.browser.ts --steps build,built     some of the steps, with what the last run has left; this one takes seconds
+//   … --only vite (or kit)   --files word,sheet,slide   --pictures directory   --fonts directory (which tools/fonts/pack.ts made)
 //
 // The steps: pack, install, copy (our components and files), types, build, and to use them: built, dev.
 //
@@ -23,7 +23,7 @@ import { createDocument, heading, paragraph, table } from '../src/word/index.ts'
 import { openBrowser } from '../tools/browser.ts';
 import { entryPoints } from '../tools/size.ts';
 
-const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures } } = parseArgs({ options: { only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' } } });
+const { values: { only, steps = 'pack,install,copy,types,build,built,dev', files: kinds = 'word,sheet,slide', pictures, fonts = join(homedir(), 'tenoffice/font-pack') } } = parseArgs({ options: { only: { type: 'string' }, steps: { type: 'string' }, files: { type: 'string' }, pictures: { type: 'string' }, fonts: { type: 'string' } } });
 const has = (step: string): boolean => steps.split(',').includes(step), uses = (kind: string): boolean => kinds.split(',').includes(kind);
 const HERE = import.meta.dirname, ROOT = join(HERE, '..'), WORK = join(homedir(), 'tenoffice/tmp/svelte'), PACKAGE = '@tensorworks-net/tenoffice';
 const { NODE_OPTIONS: _, ...env } = process.env;  // the condition `source` is only for our own tree
@@ -123,7 +123,7 @@ async function serve(place: string, port: number, [command, ...args]: readonly s
 async function use(browser: Browser, app: string, mode: string, address: string): Promise<void> {
   const name = `${app}, ${mode}`, isBuilt = mode === 'built', context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   // The fonts are thousands of files, which are not copied for every build.
-  await context.route('**/fonts/**', async (route) => { await route.fulfill({ path: join(homedir(), 'tenoffice/font-pack', new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
+  await context.route('**/fonts/**', async (route) => { await route.fulfill({ path: join(fonts, new URL(route.request().url()).pathname.replace(/^\/fonts\//, '')) }); });
   const open = async (file: string): Promise<{ page: Page; milliseconds: number }> => {
     const page = await context.newPage(), loaded: Promise<readonly [string, number]>[] = [];
     page.on('pageerror', (error) => check(`${name}: no error`, false, error.stack ?? error.message));

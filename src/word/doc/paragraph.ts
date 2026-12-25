@@ -263,7 +263,8 @@ function rawFrame({ dropCap, lines = 3, width = 0, height, x, y, marginX = 0, ma
   const at = frameNumbers(x, y);
   return {
     frameX: at.x, frameY: at.y, frameAnchors: at.anchors, frameWidth: Math.round(width * 20), frameMarginX: marginX, frameMarginY: marginY, frameWrap: wrap, frameLocked: locked,
-    frameHeight: height ? Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) : 0, dropCap: dropCap ? (dropCap === 'margin' ? 2 : 1) | (lines << 3) : 0,
+    frameHeight: height ? Math.min(0x7fff, Math.round(height.points * 20)) | (height.rule === 'atLeast' ? 0x8000 : 0) : 0,
+    ...(dropCap && { dropCap: (dropCap === 'margin' ? 2 : 1) | (lines << 3) }), // which no style may have
   };
 }
 
@@ -337,7 +338,7 @@ function rawParagraph(props: ParagraphProps, context: WriteContext): RawParagrap
     : spacing === 'auto' ? { [`auto${side}`]: true, [`space${side}`]: 5 }
       : typeof spacing === 'object' ? { [`auto${side}`]: false, [`lines${side}`]: Math.round(spacing.lines * 100), [`space${side}`]: spacing.lines * 12 }
         : context.hasOtherSpace ? { [`auto${side}`]: false, [`lines${side}`]: 0 } : {});
-  const listId = list === null || list?.id === NO_LIST.id ? 0 : list?.id ? context.list(list.id) : undefined;
+  const listId = list === null || list?.id === NO_LIST.id ? 0 : list?.id ? context.list(list.id) ?? 0 : undefined;
   return {
     ...props, ...space('Before', spaceBefore), ...space('After', spaceAfter),
     ...(list && { listLevel: list.level }), ...(listId !== undefined && { listId }),

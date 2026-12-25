@@ -103,6 +103,10 @@ and one that the table does not know is let through, for it may come from a late
 be set alone, so a command that makes one thing into another sets all of it. Beyond that, `validate` and
 `repair` say what is wrong with a document.
 
+What would not be the same after JSON cannot be sent at all, so a command that puts it into a document throws: `undefined` in
+a list, or NaN. Readers must not make it either, for it gets into other documents by copying; an item that says nothing is
+`{}` or `null`, as the model has it. `test/fits.corpus.ts` asks both of real files: whether they fit, and can be sent.
+
 If a change was only damaged on its way, those that follow it wait, and `incomplete` is true. Asking someone for
 `changes(editor.version)` brings it again. Two things `check.ts` cannot know. One is damage that leaves a change whole, such as
 another letter: a transport or a store that may do that needs a checksum. The other is who really made a change: a server

@@ -146,7 +146,7 @@ export const CHARACTER: Codecs<RawCharacter> = codecs<RawCharacter>(
       if (id !== undefined) props.style = id;
     },
     write({ style }, context) {
-      const istd = style === undefined ? undefined : context.style(style);
+      const istd = style === undefined ? undefined : context.style(style, 'character');
       return istd === undefined ? undefined : u16(istd);
     },
   }],

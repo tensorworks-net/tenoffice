@@ -148,13 +148,14 @@ export class TextReader {
       const { run, level: at } = list, id = lists.use(run, at);
       if (said?.id !== id || said.level !== at) props.list = { id, level: at };
       if (lists.isAdded(id)) this.#indents(id, at, look, props);
+      else if (look.room && look.hard['fo:margin-left'] === undefined) props.indentStart = round((lists.level(id, at)?.paragraph?.indentStart ?? 0) + look.room);
       return;
     }
     if (list) {
       // The other paragraphs of an item stand below its text.
       if (said) props.list = null;
       const { paragraph: own } = lists.level(list.run.definition, list.level) ?? {}, added = lists.isAdded(list.run.definition) ? length(look.paragraph['fo:margin-left']) ?? 0 : 0;
-      if (look.hard['fo:margin-left'] === undefined || added) props.indentStart = round((own?.indentStart ?? 0) + added);
+      if (look.hard['fo:margin-left'] === undefined || added) props.indentStart = round((own?.indentStart ?? 0) + added + (look.room ?? 0));
       if (look.hard['fo:text-indent'] === undefined) props.indentFirst = 0;
       return;
     }
@@ -169,11 +170,11 @@ export class TextReader {
   }
 
   // Lists of older files add their indents to those of the paragraph.
-  #indents(id: string, level: number, { paragraph: own }: ParagraphLook, props: Mutable<ParagraphProps>): void {
+  #indents(id: string, level: number, { paragraph: own, room = 0 }: ParagraphLook, props: Mutable<ParagraphProps>): void {
     const margin = length(own['fo:margin-left']) ?? 0, first = length(own['fo:text-indent']) ?? 0, { paragraph: ours } = this.input.shared.lists.level(id, level) ?? {};
     delete props.indentStart;
     delete props.indentFirst;
-    if (margin) props.indentStart = round((ours?.indentStart ?? 0) + margin);
+    if (margin || room) props.indentStart = round((ours?.indentStart ?? 0) + margin + room);
     if (first) props.indentFirst = round((ours?.indentFirst ?? 0) + first);
   }
 

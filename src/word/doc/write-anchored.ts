@@ -11,7 +11,7 @@ import { writeDate } from './values.ts';
 import type { Place, TextWriter } from './write-text.ts';
 
 const MISSING: Comment = { author: '', content: { blocks: [] } };
-const COLUMNS = 0x80, BOOKMARK = 0x100, NONE = 0xffffffff;
+const COLUMNS = 0x80, BOOKMARK = 0x100, LONGEST_AUTHOR = 55, NONE = 0xffffffff;
 
 export interface Target {
   readonly writer: TextWriter;
@@ -28,14 +28,14 @@ interface Range<T> {
 }
 
 // Both lists are in the order of their positions, so each start says which end is its own. `isLong`: it has two bytes more.
-// What the ranges are has to follow in the order that is returned.
-function putRanges<T>({ put, total }: Target, starts: Part, ends: Part, ranges: readonly Range<T>[], isLong = false): readonly T[] {
+// What the ranges are has to follow in the order that is returned. `most`: the last position that one may have.
+function putRanges<T>({ put }: Target, starts: Part, ends: Part, ranges: readonly Range<T>[], most: number, isLong = false): readonly T[] {
   const sorted = [...ranges].sort((a, b) => a.from - b.from), byEnd = [...sorted.keys()].sort((a, b) => sorted[a]!.to - sorted[b]!.to), placeOf = new Map(byEnd.map((index, place) => [index, place]));
-  put(starts, writePlc([...sorted.map(({ from }) => from), total], sorted.map(({ columns }, i) => {
+  put(starts, writePlc([...sorted.map(({ from }) => from), most + 1], sorted.map(({ columns }, i) => {
     const entry = new Bytes().u16(placeOf.get(i)!).bytes(columns ? [columns[0] & 127, ((columns[1] + 1) & 63) | COLUMNS] : [0, 0]);
     return (isLong ? entry.u16(0) : entry).take();
   })));
-  put(ends, writePlc([...byEnd.map((index) => sorted[index]!.to), total]));
+  put(ends, writePlc([...byEnd.map((index) => sorted[index]!.to), most + 1]));
   return sorted.map(({ what }) => what);
 }
 
@@ -59,7 +59,7 @@ export function writeBookmarks(target: Target): void {
     names.add(name);
     return isNew;
   });
-  if (found.length) put('bookmarkNames', writeStrings(putRanges(target, 'bookmarkStarts', 'bookmarkEnds', found).map(({ name }) => shortName(name))));
+  if (found.length) put('bookmarkNames', writeStrings(putRanges(target, 'bookmarkStarts', 'bookmarkEnds', found, target.total).map(({ name }) => shortName(name))));
 }
 
 export function writePermissions(target: Target): void {
@@ -70,7 +70,7 @@ export function writePermissions(target: Target): void {
     if (!users.includes(editor)) users.push(editor);
     return users.indexOf(editor) + 1;
   };
-  const all = putRanges(target, 'permissionStarts', 'permissionEnds', rangesOf(target, writer.permissions), true), names = new Bytes().u16(0xffff).u32(all.length).u16(8);
+  const all = putRanges(target, 'permissionStarts', 'permissionEnds', rangesOf(target, writer.permissions), target.total, true), names = new Bytes().u16(0xffff).u32(all.length).u16(8);
   for (const permission of all) names.u16(0, numberOf(permission), 0, 0, 0);
   put('permissionNames', names.take());
   put('permissionUsers', writeStrings(users));
@@ -80,10 +80,10 @@ export function writePermissions(target: Target): void {
 export function writeComments(target: Target, comments: WordDocument['comments'], starts: readonly number[]): void {
   const { writer, put, positionOf } = target, all = [...writer.comments].map(([id, place]) => ({ id, ...place, ...(entryOf(comments, id) ?? MISSING) }));
   if (!all.length) return;
-  const names = [...new Set(all.map(({ author }) => author))], owners = new Bytes(), extras = new Bytes(), order = new Map(all.map(({ id }, i) => [id, i]));
+  const names = [...new Set(all.map(({ author }) => author.slice(0, LONGEST_AUTHOR)))], owners = new Bytes(), extras = new Bytes(), order = new Map(all.map(({ id }, i) => [id, i]));
   put('commentMarks', writePlc([...all.map(({ at }) => at), writer.stories.main.length], all.map(({ initials = '', author, start }, i) => {
     const short = initials.slice(0, 9);
-    return new Bytes().u16(short.length).text(short.padEnd(9, '\0')).u16(names.indexOf(author), 0, 0).u32(start ? i : NONE).take();
+    return new Bytes().u16(short.length).text(short.padEnd(9, '\0')).u16(names.indexOf(author.slice(0, LONGEST_AUTHOR)), 0, 0).u32(start ? i : NONE).take();
   })));
   const { length } = writer.stories.comments;
   put('comments', writePlc([...starts, length - 1, length]));
@@ -96,6 +96,6 @@ export function writeComments(target: Target, comments: WordDocument['comments']
   put('commentExtras', extras.take());
   const ranges = all.flatMap(({ start, end }, what) => (start && end ? [{ what, from: positionOf(start), to: Math.max(positionOf(start), positionOf(end)) }] : []));
   if (!ranges.length) return;
-  const inOrder = putRanges(target, 'commentStarts', 'commentEnds', ranges);
+  const inOrder = putRanges(target, 'commentStarts', 'commentEnds', ranges, writer.stories.main.length);
   put('commentBookmarks', writeStrings(inOrder.map(() => ''), inOrder.map((number) => new Bytes().u16(BOOKMARK).u32(number, NONE).take())));
 }

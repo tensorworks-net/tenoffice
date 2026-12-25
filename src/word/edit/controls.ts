@@ -3,7 +3,7 @@ import type { Op, Path } from '../../core/document/op.ts';
 import { setProps } from '../../core/document/patch.ts';
 import type { Patch } from '../../core/text/delta.ts';
 import {
-  deletion, edited, insertion, isCaret, markersIn, newText, paragraphsIn, piecesIn, rangeOf, select, settle, textOf, type Pair, type Splice, type TextEdit, type TextSelection,
+  deletion, edited, insertion, isCaret, markersIn, newText, paragraphsIn, piecesIn, rangeOf, select, settle, textOf, withoutMarker, type Pair, type Splice, type TextEdit, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import type { RichText } from '../../core/text/text.ts';
@@ -121,8 +121,8 @@ export function setControlDate(document: WordDocument, path: Path, date: string,
 export function removeControl(document: WordDocument, path: Path, content = false): Op[] {
   const found = find(document, path);
   if (!found) return [];
-  const { holder, from, to } = found;
-  return wholeOps(document, edited(holder, content ? deletion(textOf(document, holder), from - 1, to + 1) : [{ at: from - 1, delete: 1 }, { at: to, delete: 1 }]));
+  const { holder, from, to } = found, text = textOf(document, holder);
+  return wholeOps(document, edited(holder, content ? deletion(text, from - 1, to + 1) : [from - 1, to].flatMap((at) => withoutMarker(text, at))));
 }
 
 // Fills in a field of an old form: ticks it, chooses an entry, or writes a text.

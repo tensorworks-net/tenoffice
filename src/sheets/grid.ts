@@ -112,6 +112,13 @@ export class Grid implements Editable<GridEdit> {
     }
   }
 
+  // Of those the ones that say which cells they fill. Quick, also where there are a hundred thousand others.
+  eachFilling(visit: (row: number, column: number, cell: Cell) => void): void {
+    for (const { at, columns, cells } of this.#parts.chunks) {
+      for (const [c, column] of cells.entries()) for (const r of column.filling) visit(at + r, columns[c]!, column.cell(r)!);
+    }
+  }
+
   // Stretches of rows with the same properties. Rows without any are left out.
   *rows(): Generator<readonly [index: number, count: number, info: RowInfo]> {
     for (const { at, count, info } of this.#parts.rows) yield [at, count, info];

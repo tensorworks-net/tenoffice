@@ -37,8 +37,8 @@ await new Promise((done) => server.once('listening', done));
 // What the author of a document decides, not who shows it: its headings.
 const AUTHORS: ReadonlySet<string> = new Set(['page-has-heading-one', 'heading-order']);
 const APPS = ['word', 'slides', 'sheets'] as const;
-interface PageTimes { readonly nodes: number; readonly tree: number; readonly layer: number; readonly style: number; readonly paint: number }
-interface Step extends Omit<PageTimes, 'nodes' | 'paint'> { readonly page: number; readonly count: number; readonly come: number; readonly gone: number; readonly touched: number; readonly wrong?: string }
+interface PageTimes { readonly nodes: number; readonly tree: number; readonly layer: number; readonly again: number; readonly style: number; readonly paint: number }
+interface Step extends Omit<PageTimes, 'nodes' | 'again' | 'paint'> { readonly page: number; readonly count: number; readonly come: number; readonly gone: number; readonly touched: number; readonly wrong?: string }
 interface Opened { readonly pages?: readonly PageTimes[]; readonly skipped?: string }
 interface Places { readonly count: number; readonly left: readonly number[]; readonly top: readonly number[]; readonly right: readonly number[]; readonly worst: readonly object[] }
 
@@ -66,6 +66,7 @@ try {
       await page.addScriptTag({ path: axe });
       const { violations, incomplete } = await page.evaluate('axe.run(document, { resultTypes: ["violations", "incomplete"], rules: { "color-contrast": { enabled: false } } })') as AxeResults;
       for (const { id, help, nodes } of violations) if (!AUTHORS.has(id)) fault(`${id}: ${help}`, `${path}: ${nodes.length}, ${nodes[0]!.html.slice(0, 200)} ${nodes[0]!.any.concat(nodes[0]!.all, nodes[0]!.none).map(({ message }) => message).join(' ')}`);
+      for (const what of await page.evaluate('app.reached()') as string[]) fault('is not reached', `${path}: ${what}`);
       const written = await page.evaluate('app.edits()') as Step[];
       steps.push(...written.map((step) => ({ ...step, path })));
       for (const { wrong } of written) if (wrong) { fault('after writing the elements are others than they would be', `${path}: ${wrong}`); break; }
@@ -92,7 +93,7 @@ try {
 
 const share = (values: readonly number[], part: number): string => (values.toSorted((a, b) => a - b)[Math.floor(values.length * part)] ?? 0).toFixed(2);
 console.log(`${documents.length} documents, ${all.length} pages, ${all.reduce((sum, { nodes }) => sum + nodes, 0)} nodes`);
-for (const what of ['tree', 'layer', 'style', 'paint'] as const) {
+for (const what of ['tree', 'layer', 'again', 'style', 'paint'] as const) {
   const values = all.map((times) => times[what]), slowest = all.toSorted((a, b) => b[what] - a[what])[0];
   console.log(`${what.padEnd(8)} ms a page: half within ${share(values, 0.5)}, 95% within ${share(values, 0.95)}, at most ${share(values, 0.9999)} (${slowest?.path}, ${slowest?.nodes} nodes)`);
 }

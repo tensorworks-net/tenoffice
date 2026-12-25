@@ -1,7 +1,7 @@
 // What an application does so that those can use it who do not see its canvas: opens a file, shows its pages on canvases with
 // the elements of core/access above them. test/access.browser.ts looks at what comes of it.
 import { read } from '@tensorworks-net/tenoffice';
-import { AccessLayer, nodesIn, positionOf, trailTo, type AccessNode } from '@tensorworks-net/tenoffice/core/access';
+import { AccessLayer, Announcer, nodesIn, positionOf, trailTo, type AccessNode } from '@tensorworks-net/tenoffice/core/access';
 import { applyAll, type Op } from '@tensorworks-net/tenoffice/core/edit';
 import { canvasFonts } from '@tensorworks-net/tenoffice/core/fonts';
 import { imagesIn, loadImages, paintScene, rectPath, translation, type Item, type Scene } from '@tensorworks-net/tenoffice/core/paint';
@@ -32,6 +32,7 @@ async function word(document: WordDocument, most: number): Promise<Sheetful[]> {
     let now = layout;
     pages.push({ node, scene, width, height, treeTime, write: (at, text) => {
       now = now.update(applyAll(now.document, written(at, text)));
+      now.pageAt(i);                       // laid out it is anyway
       return timedTree(() => accessPage(now, i));
     } });
   }
@@ -46,6 +47,7 @@ async function slides(document: Presentation, most: number): Promise<Sheetful[]>
     let now = document;
     return { node, scene, width, height, treeTime, write: (at, text) => {
       now = applyAll(now, written(at, text));
+      layouts.paintSlide(now, now.slides[i]!, environment); // as somebody sees it who does not listen
       return timedTree(() => accessSlide(now, now.slides[i]!, environment));
     } };
   });
@@ -74,7 +76,9 @@ async function sheets(document: Workbook, most: number): Promise<Sheetful[]> {
     return [{ node, scene, width: room.x + room.width, height: room.y + room.height, treeTime, write: ({ path: [, , , row, column] }, text) => {
       const at = { row: row as number, column: column as number };
       now = applyAll(now, enterText(now, select(i, { top: at.row, bottom: at.row, left: at.column, right: at.column }), text).ops);
-      return timedTree(() => accessSheet(now, i, layouts.windowOf(now, i, start, size, environment), environment));
+      const window = layouts.windowOf(now, i, start, size, environment);
+      for (const { cells } of window.panes) layouts.paintCells(now, i, cells, environment, {}, window.geometry);
+      return timedTree(() => accessSheet(now, i, window, environment));
     } }];
   });
 }
@@ -102,7 +106,9 @@ async function open(url: string, most: number): Promise<object> {
     frame.append(layer.element);
     const [, layerTime] = timed(() => { layer.show(node, SCALE); }), [, styleTime] = timed(() => layer.element.getBoundingClientRect().height + layer.element.offsetHeight);
     shown.push({ canvas, layer, node, write });
-    times.push({ nodes: [...nodesIn(node)].length, tree: treeTime, layer: layerTime, style: styleTime, paint: paintTime });
+    // Once more, when the browser has compiled it all, as it is from the third page on.
+    const again = Array.from({ length: 9 }, () => timed(() => { new AccessLayer({ fonts }).show(node, SCALE); })[1]).sort((a, b) => a - b)[4];
+    times.push({ nodes: [...nodesIn(node)].length, tree: treeTime, layer: layerTime, again, style: styleTime, paint: paintTime });
   }
   return { pages: times };
 }
@@ -168,6 +174,11 @@ function lost(): string[] {
   return wrong;
 }
 
+// The elements and what they have, however they came to it.
+const said = (node: Node): string => (!(node instanceof Element) ? node.nodeValue ?? '' : `<${node.localName} ${
+  [...node.attributes].map(({ name, value }) => (name === 'class' && !value ? '' : `${name}=${value} `)).sort().join('')}>${[...node.childNodes].map(said).join('')}</>`);
+const plain = ({ element }: AccessLayer): string => [...element.childNodes].map(said).join('').replace(/id=access\d+-active\d+ |access\d+-/g, ''); // once followed, one keeps its id
+
 // Writes in the middle of each page, letter by letter, and takes it out again. The elements have to be the same then as if they had been
 // made for that tree, and only those touched in which something has changed.
 function edits(): object[] {
@@ -186,7 +197,7 @@ function edits(): object[] {
       observer.disconnect();
       const [, styleTime] = timed(() => layer.element.getBoundingClientRect().height + layer.element.offsetHeight), fresh = new AccessLayer({ fonts });
       fresh.show(next, SCALE);
-      const plain = ({ element }: AccessLayer): string => element.innerHTML.replace(/access\d+-/g, ''), [is, wanted] = [plain(layer), plain(fresh)];
+      const [is, wanted] = [plain(layer), plain(fresh)];
       const from = is === wanted ? 0 : Math.max(0, [...wanted].findIndex((letter, i) => letter !== is[i]) - 60);
       steps.push({ page, count, come: records.reduce((sum, { addedNodes }) => sum + addedNodes.length, 0), gone: records.reduce((sum, { removedNodes }) => sum + removedNodes.length, 0),
         touched: new Set(records.filter(({ type }) => type !== 'childList').map(({ target }) => target)).size, tree: lastTree, layer: layerTime, style: styleTime,
@@ -196,6 +207,36 @@ function edits(): object[] {
   });
 }
 
+// Whether the browser's own search finds a word of each page, there and nowhere else, and whether the field with the focus can speak
+// for the last thing on a page. What the announcer says has to be there to be heard, and to be another when it is said again.
+async function reached(): Promise<string[]> {
+  const wrong: string[] = [], selection = getSelection()!, field = document.body.appendChild(document.createElement('textarea'));
+  field.setAttribute('aria-label', 'Document');
+  for (const { layer } of shown) {
+    const words = [...layer.element.querySelectorAll('span')].map((element) => element.childElementCount ? '' : element.textContent.trim()), word = words.toSorted((a, b) => b.length - a.length)[0];
+    if (word) {
+      selection.removeAllRanges();
+      const { find } = globalThis as unknown as { find(text: string, exact: boolean, back: boolean, around: boolean): boolean };
+      if (!find(word, true, false, true) || !selection.toString().includes(word) || !document.querySelector('main')!.contains(selection.anchorNode)) wrong.push(`not found: ${word}`);
+    }
+    const last = [...layer.element.querySelectorAll('*')].at(-1), position = last && positionOf(layer.trailOf(last)), target = position && layer.elementAt(position);
+    if (!target) continue;
+    layer.follow(field, position);
+    if (field.getAttribute('aria-activedescendant') !== target.id || !document.getElementById(target.id)) wrong.push(`not followed: ${JSON.stringify(position)}`);
+    layer.follow(field, undefined);
+    if (field.hasAttribute('aria-activedescendant')) wrong.push('still followed');
+  }
+  const announcer = new Announcer(), heard: string[] = [], region = announcer.element, observer = new MutationObserver(() => { if (region.textContent) heard.push(region.textContent); });
+  document.body.append(region);
+  observer.observe(region, { subtree: true, childList: true, characterData: true });
+  for (const text of ['Table with 2 rows', 'Table with 2 rows']) { announcer.say(text); await new Promise((done) => setTimeout(done, 300)); }
+  if ([...region.children].some((one) => one.getAttribute('aria-live') !== 'polite') || heard.length < 2 || !heard.every((text) => text.trim() === 'Table with 2 rows')) wrong.push(`heard: ${JSON.stringify(heard)}`);
+  observer.disconnect();
+  region.remove();
+  field.remove();
+  return wrong;
+}
+
 // The elements made visible on the page, to see how they lie on the letters.
 function reveal(): void {
   const sheet = new CSSStyleSheet();
@@ -203,6 +244,6 @@ function reveal(): void {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 }
 
-const app = { open, places, lost, edits, reveal };
+const app = { open, places, lost, edits, reached, reveal };
 export type AccessApp = typeof app;
 Object.assign(globalThis, { app });

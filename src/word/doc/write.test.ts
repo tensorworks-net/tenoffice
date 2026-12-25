@@ -1,5 +1,5 @@
-// What the writer puts into a file, the reader gets out of it again. Whether other programs do, test/doc-write.corpus.ts
-// is for.
+// What the writer puts into a file, the reader gets out of it again, and the file keeps to the rules of the format
+// (test/strict). Whether other programs read it, test/doc-write.corpus.ts is for.
 import { expect, it } from 'vitest';
 import { createChart } from '../../core/chart/create.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
@@ -8,6 +8,7 @@ import { C } from '../../core/ole/chart/records.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import { NO_LIST, type CharacterProps, type ParagraphProps } from '../../core/text/properties.ts';
 import type { Block, Inline, Paragraph, RichText } from '../../core/text/text.ts';
+import { strictFile } from '../../../test/strict/doc.ts';
 import { createDocument } from '../create.ts';
 import type { BookmarkStart, InlineDrawing, Table, TableCell, WordDocument } from '../model.ts';
 import { MACROS, VBA } from './fib.ts';
@@ -22,8 +23,11 @@ import { write } from './write.ts';
 const run = (text: string, props: CharacterProps = {}): Inline => ({ text, props }), embed = (made: object, props: CharacterProps = {}): Inline => ({ embed: made as never, props });
 const paragraph = (content: string | readonly Inline[], props: ParagraphProps = {}): Block => ({ type: 'paragraph', props, content: typeof content === 'string' ? (content ? [run(content)] : []) : content });
 const text = (...blocks: readonly (Block | string)[]): RichText => ({ blocks: blocks.map((block) => (typeof block === 'string' ? paragraph(block) : block)) });
-const trip = (blocks: readonly (Block | string)[], parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument =>
-  read(write(createDocument(text(...blocks), parts)), { onWarning: ({ message }) => { throw new Error(message); } });
+const trip = (blocks: readonly (Block | string)[], parts: Partial<Omit<WordDocument, 'kind' | 'body'>> = {}): WordDocument => {
+  const data = write(createDocument(text(...blocks), parts));
+  expect(strictFile(data)).toEqual([]);
+  return read(data, { onWarning: ({ message }) => { throw new Error(message); } });
+};
 const inlines = (document: WordDocument, index = 0): readonly Inline[] => (document.body.blocks[index] as Extract<Block, { type: 'paragraph' }>).content;
 const words = ({ blocks }: RichText): string[] => blocks.map((block) => ('content' in block ? block.content.map(({ text: own }) => own ?? '·').join('') : 'table'));
 
@@ -146,7 +150,7 @@ it('switches automatic space off before a plain number and on after it, if a sty
 it('writes the tab of a level as that of a list, and the mark before a table apart from its text', () => {
   const levels = [{ start: 1, format: 'bullet', text: '-', paragraph: { tabs: [{ at: 18 }] } }] as const;
   const data = Buffer.from(write(createDocument(text(paragraph('ab', { tabs: [{ at: 20 }] }), table([[cell('c')]])), { listDefinitions: { a: { type: 'single', levels } }, lists: { 1: { definition: 'a' } } })));
-  for (const bytes of [[0x15, 0xc6, 5, 0, 1, 0x68, 1, 6], [0x0d, 0xc6, 5, 0, 1, 0x90, 1, 0], [0, 6, 0, 0, 4, 6, 0, 0]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
+  for (const bytes of [[0x15, 0xc6, 5, 0, 1, 0x68, 1, 6], [0x0d, 0xc6, 5, 0, 1, 0x90, 1, 0], [0, 8, 0, 0, 4, 8, 0, 0]]) expect(data.includes(Buffer.from(bytes))).toBe(true);
 });
 it('gives columns without a width what a cell asks for, or what is left', () => {
   const rows = [[cell('a'), cell('b', { width: 100 }), cell('c')]], written = (columns: readonly number[]) => (read(write(createDocument(text(table(rows, { columns }), paragraph(''))))).body.blocks[0] as Table).columns;
@@ -217,8 +221,8 @@ it('writes tables in cells', () => {
   expect([words({ blocks: [first, third] }), second.rows[0]!.cells.map(({ content }) => words(content).join())]).toEqual([['before', 'after'], ['1', '2', '3']]);
 });
 it('writes sections with their page, columns and headers', () => {
-  const { body, section, headers } = trip([paragraph('one', { section: { width: 400, height: 500, columns: { count: 2, gap: 20 }, headers: { default: 'h' } } as never }), 'two'], {
-    section: { width: 600, height: 800, footers: { first: 'f' }, titlePage: true } as never, headers: { h: text('Head'), f: text('Foot') },
+  const { body, section, headers } = trip([paragraph('one', { section: { ...createDocument().section, width: 400, height: 500, columns: { count: 2, gap: 20 }, headers: { default: 'h' } } as never }), 'two'], {
+    section: { ...createDocument().section, width: 600, height: 800, footers: { first: 'f' }, titlePage: true }, headers: { h: text('Head'), f: text('Foot') },
   });
   const first = (body.blocks[0] as Extract<Block, { type: 'paragraph' }>).props.section as unknown as Record<string, never>;
   expect(first).toMatchObject({ width: 400, height: 500 });
@@ -351,6 +355,12 @@ it('writes charts as shapes, with the chart beside them', () => {
   expect(Buffer.from(data).includes(Buffer.from('Sold', 'utf16le'))).toBe(true);
   expect(lost).toEqual([]);
 });
+it('keeps the theme and which of its colors text and background take', () => {
+  const { theme, settings } = createDocument(), own = { ...theme, name: 'Own', colors: { ...theme.colors, accent1: { rgb: '112233' } } }, colorMap = { bg1: 'dk1', tx1: 'lt1' } as const;
+  const made = trip([paragraph('a')], { theme: own, settings: { ...settings, colorMap } });
+  expect(made.theme).toEqual(own);
+  expect(made.settings.colorMap).toMatchObject(colorMap);
+});
 it('gives a chart the theme of the document as its own, for the colors that it does not say', () => {
   const drawing = { type: 'chart', id: '1', frame: { x: 0, y: 0, width: 300, height: 200 }, chart: createChart('column', { series: [{ values: { values: [1] } }] }) }, { theme, settings } = createDocument();
   const colors = { ...theme.colors, accent1: { rgb: '112233' } }, colorMap = { bg1: 'dk1', tx1: 'lt1' } as const;
@@ -430,7 +440,7 @@ it('writes the text of each box that begins a flow, though a copied box has the 
   expect(made.map(({ textFlow, text: own }) => [textFlow?.part, own && words(own)])).toEqual([[undefined, ['one']], [0, ['two']], [1, undefined]]);
 });
 it('writes the drawings of a header once for each section that has it', () => {
-  const headers = { default: 'h' }, { headers: made } = trip([paragraph('one', { section: { width: 400, height: 500, headers } } as never), 'two'], {
+  const headers = { default: 'h' }, { headers: made } = trip([paragraph('one', { section: { ...createDocument().section, width: 400, height: 500, headers } } as never), 'two'], {
     section: { ...createDocument().section, headers }, headers: { h: text(paragraph([embed({ type: 'drawing', drawing: picture('1'), anchor: { x: { relativeTo: 'column' }, y: { relativeTo: 'paragraph' }, wrap: 'none' } })])) }, media,
   });
   expect(Object.values(made).map(({ blocks }) => (blocks[0] as Extract<Block, { type: 'paragraph' }>).content.length)).toEqual([1, 1]);

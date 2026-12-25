@@ -1,25 +1,27 @@
 // Markdown as HTML, which is what its specification says it means. Written the way that the specification writes it.
 import { parseBlocks, type Node, type Reference } from './blocks.ts';
-import { escapeText, harmless, nameOf, parseInlines, readLabel, readTarget, readTitle, unescape } from './inlines.ts';
+import { escapeText, formula, harmless, nameOf, parseInlines, readLabel, readTarget, readTitle, unescape } from './inlines.ts';
 
 export interface MarkdownOptions {
   readonly github?: boolean;               // with tables, notes, strikethrough, tasks and plain addresses. That is usual
+  readonly math?: boolean;                 // with formulas in LaTeX, `$x^2$` and `$$x^2$$`, as Pandoc writes them: <span class="math inline">\(x^2\)</span>
 }
 
-export function markdownToHtml(source: string, { github = true }: MarkdownOptions = {}): string {
-  const references = new Map<string, Reference>(), document = parseBlocks(source.replace(/^\ufeff/, ''), { github }, (text) => takeReferences(text, references));
-  return new HtmlWriter(github, references, document).write();
+export function markdownToHtml(source: string, { github = true, math = false }: MarkdownOptions = {}): string {
+  const references = new Map<string, Reference>(), document = parseBlocks(source.replace(/^\ufeff/, ''), { github, math }, (text) => takeReferences(text, references));
+  return new HtmlWriter({ github, math }, references, document).write();
 }
 
 class HtmlWriter {
   readonly #github: boolean;
+  readonly #math: boolean;
   readonly #references: ReadonlyMap<string, Reference>;
   readonly #document: Node;
   readonly #notes = new Map<string, Node>();
   readonly #called = new Map<string, number>(); // the notes in their order, and how often they were called
 
-  constructor(github: boolean, references: ReadonlyMap<string, Reference>, document: Node) {
-    [this.#github, this.#references, this.#document] = [github, references, document];
+  constructor({ github, math }: Required<MarkdownOptions>, references: ReadonlyMap<string, Reference>, document: Node) {
+    [this.#github, this.#math, this.#references, this.#document] = [github, math, references, document];
     const collect = (node: Node): void => { if (node.type === 'note' && !this.#notes.has(nameOf(node.name!))) this.#notes.set(nameOf(node.name!), node); node.children.forEach(collect); };
     if (github) collect(document);
   }
@@ -43,7 +45,7 @@ class HtmlWriter {
     return `<sup class="footnote-ref"><a href="#fn-${id}" id="fnref-${id}${times > 1 ? `-${times}` : ''}" data-footnote-ref>${[...this.#called.keys()].indexOf(key) + 1}</a></sup>`;
   }
 
-  #inline(text: string): string { return parseInlines(text, { github: this.#github, references: this.#references, note: (name) => this.#note(name) }); }
+  #inline(text: string): string { return parseInlines(text, { github: this.#github, math: this.#math, references: this.#references, note: (name) => this.#note(name) }); }
 
   #blocks(nodes: readonly Node[], isTight: boolean): string { return nodes.map((node) => this.#block(node, isTight)).join(''); }
 
@@ -54,7 +56,8 @@ class HtmlWriter {
       case 'heading': return `<h${node.level}>${this.#inline(text)}</h${node.level}>\n`;
       case 'rule': return '<hr />\n';
       case 'html': return `${this.#github ? harmless(text) : text}\n`;
-      case 'code': { const language = unescape(/^\S*/.exec(node.info ?? '')![0]); return `<pre><code${language ? ` class="language-${escapeText(language)}"` : ''}>${escapeText(text)}</code></pre>\n`; }
+      case 'math': return `<p>${formula(text, true)}</p>\n`;
+      case 'code': { const language = unescape(/^\S*/.exec(node.info ?? '')![0]); return this.#math && language === 'math' ? `<p>${formula(text, true)}</p>\n` : `<pre><code${language ? ` class="language-${escapeText(language)}"` : ''}>${escapeText(text)}</code></pre>\n`; }
       case 'quote': return `<blockquote>\n${this.#blocks(children, false)}</blockquote>\n`;
       case 'list': {
         const { start } = node.list!, tag = start === undefined ? 'ul' : 'ol';

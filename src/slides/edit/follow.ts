@@ -2,11 +2,13 @@
 import type { Draft } from '../../core/drawing/edit/index.ts';
 import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
 import type { Path, TextOp } from '../../core/document/op.ts';
+import { equal } from '../../core/equal.ts';
 import { mapOffset } from '../../core/text/delta.ts';
 import { blockStarts, isParagraph, locate, type RichText } from '../../core/text/text.ts';
+import { pointOfBox } from '../animate/diagram.ts';
 import type { Fitting } from '../layout/index.ts';
 import type { Presentation, TimeNode, TimeTarget, Timing } from '../model.ts';
-import { animationsOf, inPieces, removeAnimations, shapesFor } from './animations.ts';
+import { animationsOf, inPieces, removeAnimations, retargeted, shapesFor } from './animations.ts';
 import { ownerOf } from './context.ts';
 import { countOfCategories, piecesIn, piecesOf, targetsOfPoints } from './pieces.ts';
 import { dropBuilds, effectsIn, rewrite, sequencesIn, targetOf } from './timing.ts';
@@ -36,14 +38,14 @@ export function followParagraphs(draft: Draft<Presentation>, { path, delta }: Te
   const gone = animationsOf(draft.document, sheet).filter(({ shape, paragraphs }) => shape === owner.drawing.id && paragraphs && !change(paragraphs));
   if (gone.length) draft.add(...removeAnimations(draft.document, { animations: gone.map((animation) => ({ path: animation.path })) }).ops);
   const root = draft.get<TimeNode>([...sheet, 'timing', 'root']);
-  if (root) draft.turn([...sheet, 'timing', 'root'], retargeted(root, owner.drawing.id, change));
+  if (root) draft.turn([...sheet, 'timing', 'root'], renumbered(root, owner.drawing.id, change));
 }
 
 const targets = (node: TimeNode, shape: string): boolean => (node.target?.shape === shape && node.target.paragraphs !== undefined) || (node.children ?? []).some((child) => targets(child, shape));
 
-function retargeted(node: TimeNode, shape: string, change: (range: readonly [number, number]) => readonly [number, number] | undefined): TimeNode {
+function renumbered(node: TimeNode, shape: string, change: (range: readonly [number, number]) => readonly [number, number] | undefined): TimeNode {
   const { target, children } = node, range = target?.shape === shape && target.paragraphs ? change(target.paragraphs) : undefined;
-  return { ...node, ...(range && { target: { ...target, paragraphs: range } }), ...(children && { children: children.map((child) => retargeted(child, shape, change)) }) };
+  return { ...node, ...(range && { target: { ...target, paragraphs: range } }), ...(children && { children: children.map((child) => renumbered(child, shape, change)) }) };
 }
 
 // ---- charts and SmartArt ----
@@ -54,10 +56,13 @@ function partsOf(drawing: Drawing): string {
   return drawing.type === 'diagram' ? `${drawing.parts.layout} ${(drawing.content?.points ?? []).map(({ id, level }) => `${id} ${level}`).join()}` : '';
 }
 
-const keyOf = (target: TimeTarget | undefined): string =>
-  (!target?.part || 'shape' in target.part ? '' : 'diagram' in target.part ? target.part.diagram : `${target.part.series} ${target.part.category}`);
-const keysOf = (steps: readonly (readonly TimeTarget[])[]): Set<string> => new Set(steps.flat().map(keyOf));
-const startersOf = (steps: readonly (readonly TimeTarget[])[]): Set<string> => new Set(steps.map(([first]) => keyOf(first)));
+// Which piece something is for. The boxes of a point are one piece, whichever of them the layout has made.
+type KeyOf = (target: TimeTarget | undefined) => string;
+const keysFor = (drawing: Drawing, presentation: Presentation): KeyOf => (target) => {
+  const { part } = target ?? {};
+  if (!part || 'shape' in part) return '';
+  return 'diagram' in part ? (drawing.type === 'diagram' ? pointOfBox(drawing, presentation, part.diagram) : part.diagram) : `${part.series} ${part.category}`;
+};
 
 // Those that come piece by piece have got other pieces. New ones come as the others do, in their turn.
 export function followParts(draft: Draft<Presentation>, sheet: Path, before: readonly Drawing[], old: Presentation, fitting: Fitting | undefined): void {
@@ -68,21 +73,26 @@ export function followParts(draft: Draft<Presentation>, sheet: Path, before: rea
     if (!was || !now || was === now || partsOf(was) === partsOf(now)) continue;
     const drawn = shapesFor(draft.document, list, now, fitting);
     const steps = piecesOf(old, was, pieces, shapesFor(old, list, was, fitting))?.steps ?? [], next = piecesOf(draft.document, now, pieces, drawn)?.steps ?? [];
-    const had = keysOf(steps), has = keysOf(next), started = startersOf(steps), starts = startersOf(next);
+    const keyOf = keysFor(was, old), keysOf = (targets: readonly (TimeTarget | undefined)[]): Set<string> => new Set(targets.map(keyOf));
+    const had = keysOf(steps.flat()), has = keysOf(next.flat()), started = keysOf(steps.map(([first]) => first)), starts = keysOf(next.map(([first]) => first)), boxes = next.flat();
     // Arrows that nobody knows of go with the point that they were for.
     if (now.type === 'diagram' && !drawn) for (const { point, targets } of targetsOfPoints(old, was as DiagramFrame)) if (has.has(point)) for (const target of targets) has.add(keyOf(target));
     for (const { path, node } of sequencesIn(draft.get<Timing>(at), at)) {
       const effects = effectsIn(node, path).map((effect) => effect.node), own = effects.filter((effect) => effect.group === group && targetOf(effect)?.shape === shape), [model] = own;
       if (!model) continue;
       const all = effects.filter((effect) => { const key = keyOf(targetOf(effect)); return !own.includes(effect) || has.has(key) || !had.has(key); });
+      const there = Map.groupBy(all.filter((effect) => own.includes(effect)), (effect) => keyOf(targetOf(effect))), used = new Set<TimeNode>();
       let last = effects.indexOf(model) - 1;
       for (const made of inPieces(draft.document, now, model, pieces, drawn).effects) {
-        const key = keyOf(targetOf(made)), place = all.findIndex((effect) => own.includes(effect) && keyOf(targetOf(effect)) === key);
-        if (place < 0 && !had.has(key)) all.splice(++last, 0, made);
-        else if (place >= 0) {
-          last = place;
-          if (started.has(key) !== starts.has(key)) all[place] = { ...all[place]!, nodeType: made.nodeType! };
-        }
+        const target = targetOf(made)!, key = keyOf(target), same = there.get(key) ?? [];
+        // Its own, or that of a box which the layout does not make any more.
+        const known = same.find((effect) => equal(targetOf(effect), target)) ?? same.find((effect) => !used.has(effect) && !boxes.some((box) => equal(box, targetOf(effect))));
+        if (known) {
+          used.add(known);
+          last = all.indexOf(known);
+          const aimed = equal(targetOf(known), target) ? known : retargeted(known, target);
+          all[last] = started.has(key) === starts.has(key) ? aimed : { ...aimed, nodeType: made.nodeType! };
+        } else if (same.length || !had.has(key)) all.splice(++last, 0, made);
       }
       rewrite(draft, path, all);
     }

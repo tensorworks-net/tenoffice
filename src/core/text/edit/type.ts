@@ -3,11 +3,11 @@ import { chain, type Path } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
 import { mapOffset, patch, toDelta, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
-import { blockStarts, isParagraph, locate, type Block, type Embed, type Paragraph, type RichText } from '../text.ts';
+import { blockStarts, isParagraph, locate, textLength, type Block, type Embed, type Paragraph, type RichText } from '../text.ts';
 import { deleteSelection, deletion } from './delete.ts';
 import { anythingBefore } from './letters.ts';
 import { deltaOf, edited, insertedLength, insertion, newMark, newParagraph, newText, omit, piecesIn, type Insertion, type Splice } from './pieces.ts';
-import { caret, paragraphEnd, rangeOf, settle, textOf, type TextEdit, type TextSelection } from './selection.ts';
+import { blockAt, caret, isUnmarkedEnd, paragraphEnd, rangeOf, settle, textOf, type TextEdit, type TextSelection } from './selection.ts';
 
 const NONE: CharacterProps = Object.freeze({});
 
@@ -17,7 +17,7 @@ const NONE: CharacterProps = Object.freeze({});
 // an empty paragraph like its mark. Objects do not count: what follows a footnote's number is not raised. A link does not
 // go on past its ends; what is typed there looks like the text on the link's other side.
 export function propsAt(text: RichText, offset: number): CharacterProps {
-  const { index } = locate(text, offset), block = text.blocks[index];
+  const { index } = blockAt(text, offset), block = text.blocks[index];
   if (!isParagraph(block)) return NONE;
   const start = blockStarts(text)[index]!, end = blockStarts(text)[index + 1]!;
   const before = [...piecesIn(text, start, offset)].filter((piece) => piece.text !== undefined).reverse();
@@ -60,9 +60,8 @@ function intoParagraph(document: unknown, selection: TextSelection): TextEdit {
   if (from < to) return isParagraph(text.blocks[locate(text, from).index]) ? { ops: [], selection } : chain(document, selection, deleteSelection, intoParagraph);
   const at = settle(text, from);
   if (at !== undefined) {
-    const { index } = locate(text, at), standing = isParagraph(text.blocks[index]) ? undefined : text.blocks[index - 1] as Paragraph;
-    // At the end of text that others' edits have left before a table without a mark: it gets one.
-    return { ops: standing ? edited(path, [{ at, insert: [newMark(standing.props, standing.mark)] }]) : [], selection: at === selection.focus.offset ? selection : caret(path, at) };
+    // Text that others' edits have left without a mark before a table gets one, if this is at its end.
+    return { ops: at < textLength(text) && isUnmarkedEnd(text, at) ? edited(path, [{ at, insert: [newMark()] }]) : [], selection: at === selection.focus.offset ? selection : caret(path, at) };
   }
   const end = text.blocks.findLastIndex((block) => !block.type.endsWith('End')) + 1;
   return { ops: edited(path, [{ at: end, insert: [newMark()] }]), selection: caret(path, end) };
@@ -79,7 +78,10 @@ function spotOf(document: unknown, selection: TextSelection): Spot {
 function write({ path, text, from, to }: Spot, insert: readonly Insertion[], at = from, ...others: readonly Splice[]): TextEdit {
   if (!insert.length && from === to) return { ops: [], selection: caret(path, from) };
   const gone = deletion(text, from, to, insert.length > 0);
-  return { ops: edited(path, [...gone, { at, insert }, ...others]), selection: caret(path, mapOffset(deltaOf(gone), from, -1)! + insertedLength(insert)) };
+  const left = deltaOf(gone), place = mapOffset(left, from, -1)!, last = insert.at(-1);
+  // At the end of a text without a last mark, what follows needs one more: that of the paragraph the caret is in then.
+  const isLast = place === mapOffset(left, textLength(text), 1) && (isMark(last) || isBlock(last));
+  return { ops: edited(path, [...gone, { at, insert: isLast ? [...insert, newMark()] : insert }, ...others]), selection: caret(path, place + insertedLength(insert)) };
 }
 
 // ---- commands ----

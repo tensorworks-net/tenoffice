@@ -4,6 +4,7 @@ import type { ListStyle, TextLevel } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
 import { findRecord, type OleRecord } from '../../core/ole/records.ts';
 import { Reader } from '../../core/image/reader.ts';
+import { isEmpty } from '../../core/text/text.ts';
 import { T, TEXT } from './names.ts';
 import type { Scheme } from './scheme.ts';
 import { shadowOn, TEXT_SHADOW } from './text-shadow.ts';
@@ -95,11 +96,11 @@ export const wholeStyle = (kind: number, own: Styles, all: Styles, defaults: Ppt
 
 // What one style says otherwise than another, level by level; undefined if nothing.
 export function difference(style: ListStyle, from: ListStyle, alike: Alike = same): ListStyle | undefined {
-  const levels = style.levels.map((level, i): TextLevel | undefined => {
-    const paragraph = changed(level?.paragraph, from.levels[i]?.paragraph, alike), character = changed(level?.character, from.levels[i]?.character, alike);
-    return paragraph || character ? { ...(paragraph && { paragraph }), ...(character && { character }) } : undefined;
+  const levels = style.levels.map((level, i): TextLevel => {
+    const paragraph = changed(level.paragraph, from.levels[i]?.paragraph, alike), character = changed(level.character, from.levels[i]?.character, alike);
+    return { ...(paragraph && { paragraph }), ...(character && { character }) };
   });
-  return levels.some(Boolean) ? { levels } : undefined;
+  return levels.some((level) => !isEmpty(level)) ? { levels } : undefined;
 }
 
 function changed<P extends object>(props: P | undefined, from: P | undefined, alike: Alike): P | undefined {

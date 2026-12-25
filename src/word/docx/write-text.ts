@@ -251,7 +251,7 @@ export class TextWriter {
       case 'clearingBreak': return { content: [xml('w:br', { 'w:type': 'textWrapping', 'w:clear': word.side })] };
       case 'drawing': {
         const drawing = writePict(word, () => ++this.#objects, this.context) ?? writeWordDrawing(word, this.context), other = word.alternative;
-        return { content: [other && isUnchanged(word, other) ? xml('mc:AlternateContent', null, this.#raw(other), xml('mc:Fallback', null, drawing)) : drawing] };
+        return { content: [other && isUnchanged(word, other, true) ? xml('mc:AlternateContent', null, this.#raw(other), xml('mc:Fallback', null, drawing)) : drawing] };
       }
       case 'ruby': return { content: [this.#ruby(word, props)] };
       case 'raw': {

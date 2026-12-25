@@ -3,12 +3,12 @@ import type { Op } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
 import { patch, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
-import { isEmpty, locate, type Paragraph, type RichText } from '../text.ts';
+import { isEmpty, type Paragraph, type RichText } from '../text.ts';
 import type { TextContext } from './context.ts';
 import { isMarker } from './markers.ts';
 import { selectWord } from './move.ts';
 import { edited, paragraphsIn, piecesIn, type ParagraphAt, type Piece, type Splice } from './pieces.ts';
-import { isCaret, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+import { blockAt, isCaret, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
 import { propsAt } from './type.ts';
 
 // ---- what is in force ----
@@ -180,5 +180,5 @@ export function clearFormatting<D>(document: D, selection: TextSelection, contex
 
 function wholeParagraph(document: unknown, { path, from }: TextRange): TextRange {
   const text = textOf(document, path), at = [...paragraphsIn(text, from, from)][0];
-  return at ? { path, from: at.start, to: at.end } : { path, from, to: from + (locate(text, from).offset ? 0 : 1) };
+  return at ? { path, from: at.start, to: at.end } : { path, from, to: from + (blockAt(text, from).offset ? 0 : 1) };
 }

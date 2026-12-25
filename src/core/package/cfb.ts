@@ -86,10 +86,11 @@ export function readCfb(data: Uint8Array): CfbStorage {
   };
 
   // Streams have their sectors to themselves. If all say that they are at the same place, a small file stands for gigabytes.
-  const given = new Set<number>();
+  const given = new Map<number, number>();   // of how many bytes each has been read already
   let room = 4 * data.length + 2 ** 26;
   const counted = (at: number, bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
-    if (!given.has(at)) { given.add(at); room -= bytes.length; }
+    const before = given.get(at) ?? 0;
+    if (bytes.length > before) { given.set(at, bytes.length); room -= bytes.length - before; }
     if (room < 0) throw new CfbError('The streams of the compound file lie within one another');
     return bytes;
   };

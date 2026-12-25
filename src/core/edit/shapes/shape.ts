@@ -80,7 +80,7 @@ export function objectOf<T>(needed: Shapes<Omit<T, Optional<T>>>, others: Shapes
   const parts: Record<string, Shape> = { ...needed as Record<string, Shape> };
   for (const [key, part] of Object.entries(others as Record<string, Shape>)) setEntry(parts, key, maybe(part));
   const entries = Object.entries(parts), any = rest && maybe(rest);
-  return shape((value) => isObject(value) && entries.every(([key, { is }]) => is(entryOf(value, key))) && (!any || Object.keys(value).every((key) => Object.hasOwn(parts, key) || any.is(value[key]))),
+  return shape((value) => isObject(value) && entries.every(([key, { is }]) => is(entryOf(value, key))) && (!any || Object.entries(value).every(([key, one]) => Object.hasOwn(parts, key) || any.is(one))),
     (key) => entryOf(parts, key) ?? any);
 }
 

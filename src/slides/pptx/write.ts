@@ -22,6 +22,7 @@ import { Package } from '../../core/package/opc.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import { writeAttributes } from './attributes.ts';
 import { creationId, isNumbered, writeAuthors, writeComments, writeNumberedAuthors, writeNumberedComments } from './comments.ts';
+import { withBoxIds } from './diagrams.ts';
 import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
 import { defaultNotesMaster } from '../blank.ts';
@@ -253,8 +254,10 @@ export function writeBackground(background: Background, context: WriteContext): 
     writeFill(background.fill, context), background.effects && writeEffects(background.effects, context)));
 }
 
-const writeMotion = ({ transition, timing }: SlideBase, context: WriteContext): (XmlElement | undefined)[] =>
-  [transition && writeTransition(transition, context), timing && writeTiming(timing, context)];
+function writeMotion({ transition, timing, shapes }: SlideBase, context: WriteContext): (XmlElement | undefined)[] {
+  const root = timing?.root && context.diagram ? withBoxIds(timing.root, shapes, context.diagram) : timing?.root;
+  return [transition && writeTransition(transition, context), timing && writeTiming({ ...timing, ...(root && { root }) }, context)];
+}
 
 const writeColorMapOverride = (map: ColorMap | undefined): XmlElement =>
   xml('p:clrMapOvr', null, map ? writeColorMap(map, 'a:overrideClrMapping') : xml('a:masterClrMapping'));

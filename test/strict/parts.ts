@@ -155,7 +155,7 @@ export function checkParts(streams: DocStreams, fib: Fib, text: TextOf, tell: Te
   return { fonts: checkFonts(fib.part('fonts'), tell), authors: authors.length };
 }
 
-const CHARSETS = [0, 1, 2, 77, 78, 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 254, 255];
+const CHARSETS = [0, 1, 2, ...Array.from({ length: 13 }, (_, i) => 77 + i), 128, 129, 130, 134, 136, 161, 162, 163, 177, 178, 186, 204, 222, 238, 254, 255];
 function checkFonts(data: Uint8Array, tell: Tell): number {
   const count = u16(data);
   if (u16(data, 2)) tell('The table of fonts says that it has extra data');

@@ -1,10 +1,11 @@
 // The properties of a paragraph as its layout wants them, but for its text.
 import { LEAST_WORD } from '../../core/text/hyphenation.ts';
 import type { LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
-import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
+import type { BorderLine, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import type { Settings, WordDocument } from '../model.ts';
 import type { ParagraphBorders } from './format.ts';
 import type { Grid } from './given.ts';
+import { isVisible } from './strokes.ts';
 
 const EAST_ASIAN = { hangingPunctuation: true, autoSpaceLatin: true, autoSpaceNumbers: true }; // unless the file says otherwise
 const ZONE = 18;                           // so much may stay empty at the end of a line before a word is divided
@@ -66,10 +67,12 @@ const butCapitals = (hyphenate: NonNullable<LayoutParagraph['hyphenate']>): type
 export const spaceOf = (space: Spacing | undefined, html: number, pitch: number | undefined): number =>
   space === undefined ? 0 : typeof space === 'number' ? space : space === 'auto' ? html : space.lines * (pitch ?? 12);
 
-export function bordersOf(props: ParagraphProps): ParagraphBorders | undefined {
-  const { borderTop: top, borderBottom: bottom, borderStart, borderEnd, borderBetween: between, borderBar: bar, rtl } = props;
+// Sides without a line have no room for text either, unless the document counts it (`emptySides`).
+export function bordersOf(props: ParagraphProps, emptySides = false): ParagraphBorders | undefined {
+  const holds = (line: BorderLine | undefined): boolean => (emptySides && line?.space ? true : isVisible(line));
+  const [top, bottom, borderStart, borderEnd, between, bar] = [props.borderTop, props.borderBottom, props.borderStart, props.borderEnd, props.borderBetween, props.borderBar].map((line) => (holds(line) ? line : undefined)), { rtl } = props;
   const left = rtl ? borderEnd : borderStart, right = rtl ? borderStart : borderEnd;
   const all = { ...(top && { top }), ...(bottom && { bottom }), ...(left && { left }), ...(right && { right }),
     ...(between && { between }), ...(bar && { bar }) };
-  return Object.values(all).some((line) => line.style !== 'none' && line.style !== 'nil') ? all : undefined;
+  return Object.keys(all).length ? all : undefined;
 }

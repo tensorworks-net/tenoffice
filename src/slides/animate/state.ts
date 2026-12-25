@@ -5,7 +5,7 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { PathData } from '../../core/paint/scene.ts';
 import type { Presentation, TimeNode, TimeTarget, TimeValue, Timing } from '../model.ts';
 import { remember } from '../resolve/remember.ts';
-import { MASKS, wheel, without, type Mask } from './masks.ts';
+import { aspectOf, MASKS, wheel, without, type Mask } from './masks.ts';
 import { parseFormula } from './formula.ts';
 import { alongMotion } from './motion.ts';
 import { actsAt, behaviorsOf, pieceOf, type Act, type Moment, type Pieces } from './timeline.ts';
@@ -124,7 +124,7 @@ export function stateAt(presentation: Presentation, timing: Timing | undefined, 
 // ---- targets ----
 
 export const partKey = ({ part }: TimeTarget): string | undefined =>
-  (part && ('diagram' in part ? part.diagram : 'shape' in part ? part.shape : [part.series ?? '', part.category ?? ''].filter((of) => of !== '').join(',') || part.step || 'all'));
+  (part && ('diagram' in part ? (part.step === 'bg' ? 'bg' : part.diagram) : 'shape' in part ? part.shape : [part.series ?? '', part.category ?? ''].filter((of) => of !== '').join(',') || part.step || 'all'));
 const keyOf = remember((target: TimeTarget): string => [target.shape, target.background && 'background', target.paragraphs, target.characters?.join('–'), partKey(target)].join('|'));
 
 // Paragraphs are looked at one by one.
@@ -200,7 +200,7 @@ function apply(act: Act, look: Draft, box: Box, presentation: Presentation): voi
       });
       return;
     }
-    case 'effect': return filterBy(node, share, look);
+    case 'effect': return filterBy(node, share, look, aspectOf(box));
     default:
   }
 }
@@ -307,7 +307,7 @@ const BY_NAME = new Map(Object.entries(FILTERS).flatMap(([name, mask]) => [[name
 const SLIDES: Readonly<Record<string, readonly [number, number]>> = { fromtop: [0, -1], frombottom: [0, 1], fromleft: [-1, 0], fromright: [1, 0] };
 
 // 'wipe(left);fade': the first one known.
-function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share: number, look: Draft): void {
+function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share: number, look: Draft, aspect: number): void {
   const there = transition === 'out' ? 1 - share : share;
   for (const name of effect.toLowerCase().replaceAll('randombars', 'randombar').split(';').map((part) => part.trim())) {
     const [, kind = name, option = ''] = /^(\w+)\s*\(\s*([^)]*?)\s*\)$/.exec(name) ?? [];
@@ -316,7 +316,7 @@ function filterBy({ effect = '', transition = 'in', settings }: TimeNode, share:
     if (kind === 'slide') { const [x, y] = entryOf(SLIDES, option) ?? [0, 1]; look.slide = [x * (1 - there), y * (1 - there)]; return; }
     const mask = kind === 'wheel' ? wheel(Number(option) || 1) : BY_NAME.get(name.replaceAll(' ', '')) ?? BY_NAME.get(kind);
     if (!mask) continue;
-    look.masks = [...look.masks, transition === 'out' ? without(mask(share)) : mask(share)];
+    look.masks = [...look.masks, transition === 'out' ? without(mask(share, aspect)) : mask(share, aspect)];
     return;
   }
 }

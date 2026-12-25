@@ -29,6 +29,11 @@ test('a page that says what is on it is tagged by that: in the order of reading,
 });
 
 const label: Item = { type: 'group', items: [said('•')], tag: { role: 'Lbl' } };
+test('what goes on in the next column is still the same', () => {
+  const scene = [shows('P', 'a', [said('one')]), shows('P', 'a', [said('two')], { continued: true }), shows('P', 'b', [said('three')])];
+  expect(tree(read([page(scene, told(paragraph('a'), paragraph('a', { continued: true }), paragraph('b')))]))).toBe('Document(P, P)');
+});
+
 test('lists have items with a bullet and a body, and go on on the next page', () => {
   const item = (...children: AccessNode[]): AccessNode => ({ role: 'item', children }), list = (...children: AccessNode[]): AccessNode => ({ role: 'list', children });
   const point = (id: string, continued = false): Item => shows('P', id, [...continued ? [] : [label], said('text')], { continued });
@@ -50,6 +55,21 @@ test('a table has all cells of the rows that are shown, and what it is about', (
     page([shows('Table', 't', [shows('Artifact', 'r0', [said('x')]), shows('TR', 'r2', [shows('TD', '21', [said('x')])])], { continued: true })], told({ ...table(head, row('r2', cell('20', { role: 'rowHeader' }), cell('21'))), continued: true })),
   ];
   expect(tree(read(pages))).toBe('Document(Table/A <</O /Table/Summary (Sales)>>(TR(TD, TH/A <</O /Table/Scope /Column/ColSpan 2>>), TR(TH/A <</O /Table/Scope /Row>>, TD)))');
+});
+
+test('a cell that reaches down to the next page is in its own row only, also when it is empty', () => {
+  const cell = (row: number, column: number): AccessNode => ({ role: 'cell', tag: `${row}${column}`, row, column }), row = (row: number, ...children: AccessNode[]): AccessNode => ({ role: 'row', tag: `r${row}`, row, children });
+  const line = (row: number): Scene => [shows('Table', 't', [shows('TR', `r${row}`, [shows('TD', `${row}1`, [said('x')])])], { continued: row > 0 })];
+  const pages = [page(line(0), told({ role: 'table', tag: 't', children: [row(0, cell(0, 0), cell(0, 1))] })), page(line(1), told({ role: 'table', tag: 't', continued: true, children: [row(1, cell(0, 0), cell(1, 1))] }))];
+  expect(tree(read(pages))).toBe('Document(Table(TR(TD, TD), TR(TD)))');
+});
+
+test('notes have a name of their own, and a page with nothing to say is passed over', () => {
+  const note = (tag: string): AccessNode => ({ role: 'note', tag, children: [paragraph(`${tag}p`)] }), shown = (tag: string): Item => shows('Note', tag, [shows('P', `${tag}p`, [said('x')])]);
+  const all = read([page([shown('a'), shown('b')], told(note('a'), note('b'))), page([{ type: 'path', path: box, fill: BLACK }], told())]);
+  expect(tree(all)).toBe('Document(Note/ID (note000001)(P), Note/ID (note000002)(P))');
+  expect(all).toMatch(/\/IDTree <<\/Names \[\(note000001\) \d+ 0 R \(note000002\) \d+ 0 R\]>>/);
+  expect(all.match(/\/Artifact BMC/g)).toHaveLength(1);
 });
 
 test('pictures are called what their author says, or else what can be made of what they show', () => {

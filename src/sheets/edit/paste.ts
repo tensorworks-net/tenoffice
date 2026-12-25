@@ -197,7 +197,9 @@ function* pastedCells(
           const formula = transpose
             ? turned(source.formula, { row, column }, to)
             : adjusted(source.formula, to.row - row, to.column - column);
-          const array = source.array !== undefined && area ? rangeName(translated(clip, area.range, at, transpose)[0]!) : undefined;
+          // Where it spills to is found out there.
+          const isArray = source.array !== undefined && !source.dynamic;
+          const array = isArray && area ? rangeName(translated(clip, area.range, at, transpose)[0]!) : undefined;
           content = { formula, ...(source.dynamic && { dynamic: true }), ...(array && { array }) };
         } else content = contentOf(source);
         if (operation) content = combined(contentOf(old), content, operation);

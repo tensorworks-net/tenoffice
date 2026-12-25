@@ -286,15 +286,14 @@ export class SheetComposer {
 
   // One format over another, both shared ones or as they were given. The result is remembered, as most cells look like others.
   #over(base: CellFormat | undefined, over: CellFormat | undefined): CellFormat | undefined {
-    if (!over || saysNothing(over)) return base;
+    if (!over) return base;
     over = internFormat(over);
     let known = this.#merged.get(base);
     if (!known) this.#merged.set(base, (known = new Map()));
-    let result = known.get(over);
-    if (!result) {
-      known.set(over, (result = internFormat(base ? mergeFormat(base, over) : over)));
-      if (over.style !== undefined) this.styles.add(over.style);
-    }
+    if (known.has(over)) return known.get(over);
+    const result = saysNothing(over) ? base : internFormat(base ? mergeFormat(base, over) : over);
+    known.set(over, result);
+    if (over.style !== undefined) this.styles.add(over.style);
     return result;
   }
 }

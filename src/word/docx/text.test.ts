@@ -248,6 +248,10 @@ test('the version that is understood is taken, and the one that is not is kept b
   expect(embedOf(document, 'drawing')).toMatchObject({ alternative: {}, drawing: { type: 'picture' } });
   expect(bodyOf(document)).toMatch(/<mc:Choice Requires="am3d"><w:drawing>.*uri="new".*<mc:Fallback><w:drawing>.*<pic:pic>/);
   expect(bodyOf(apply(document, { path: ['body', 0, 'drawing', 'frame', 'width'], set: 50 }))).not.toContain('mc:Choice'); // it would show what was before
+  const inBox = '<w:pict><v:rect id="r" style="width:10pt;height:5pt"><v:textbox><w:txbxContent><w:p><w:r><w:t>old</w:t></w:r></w:p></w:txbxContent></v:textbox></v:rect></w:pict>';
+  const written = documentOf(p(`<w:r><mc:AlternateContent><mc:Choice Requires="new"><w:drawing>old</w:drawing></mc:Choice><mc:Fallback>${inBox}</mc:Fallback></mc:AlternateContent></w:r>`));
+  expect(bodyOf(written)).toContain('mc:Choice');
+  expect(bodyOf(apply(written, { path: ['body', 0, 'drawing', 'text'], delta: [{ insert: 'Not so ' }] }))).not.toContain('mc:Choice');
   const twofold = choice('am3d').replace('<mc:Fallback>', '<mc:Fallback><mc:AlternateContent><mc:Choice Requires="wps">').replace('</mc:Fallback>', '</mc:Choice></mc:AlternateContent></mc:Fallback>');
   expect(embedOf(documentOf(twofold, { image1: new Uint8Array([1]) }), 'drawing')).toMatchObject({ alternative: {}, drawing: { type: 'picture' } });
 });

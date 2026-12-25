@@ -1,8 +1,7 @@
 // Merging cells and splitting them. Side by side, a merged cell spans columns; one above the other, the cells below stay in
 // their rows and say that they are covered.
 import { chain, type Op, type Path } from '../../../core/document/op.ts';
-import { toDelta } from '../../../core/text/delta.ts';
-import { edited, isCaret, omit, type Insertion, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
+import { edited, endedItems, isCaret, isUnmarkedEnd, newMark, omit, type TextEdit, type TextSelection } from '../../../core/text/edit/index.ts';
 import { textLength } from '../../../core/text/text.ts';
 import type { CellProps, RowProps, Table, TableCell, TableRow, WordDocument } from '../../model.ts';
 import { cellsIn, contentPath, isBlank, selectedCells, type SelectedCells } from '../cells.ts';
@@ -39,9 +38,9 @@ export function mergeCells(document: WordDocument, selection: TextSelection): Te
 // The texts one after another in the first cell. Empty ones do not count.
 function joinTexts(table: Table, path: Path, cells: readonly { readonly row: number; readonly cell: number }[]): Op[] {
   const [first, ...others] = cells.map(({ row, cell }) => table.rows[row]!.cells[cell]!.content);
-  const insert = others.filter((text) => !isBlank(text)).flatMap((text) => toDelta(text) as Insertion[]);
+  const insert = others.filter((text) => !isBlank(text)).flatMap(endedItems);
   const end = textLength(first!);
-  return insert.length ? edited(contentPath({ table: path, ...cells[0]! }), [{ at: end, insert }, ...(isBlank(first!) ? [{ at: 0, delete: end }] : [])]) : [];
+  return insert.length ? edited(contentPath({ table: path, ...cells[0]! }), isBlank(first!) ? [{ at: end, insert }, { at: 0, delete: end }] : [{ at: end, insert: isUnmarkedEnd(first!, end) ? [newMark(), ...insert] : insert }]) : [];
 }
 
 // Divides a cell into rows and columns. Several cells are made one before.

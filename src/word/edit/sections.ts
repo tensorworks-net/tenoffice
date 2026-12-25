@@ -4,7 +4,7 @@ import { chain, type Op, type TextOp } from '../../core/document/op.ts';
 import { newId, setProps } from '../../core/document/patch.ts';
 import { entryOf } from '../../core/entries.ts';
 import { mapOffset, patch, type Patch } from '../../core/text/delta.ts';
-import { caret, difference, edited, omit, paragraphsIn, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, difference, edited, newMark, omit, paragraphsIn, splitParagraph, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, paragraph, richText, textLength, type RichText } from '../../core/text/text.ts';
 import { sectionOf, type PageVariants, type SectionProps, type WordDocument } from '../model.ts';
 import { builtInStyle } from './context.ts';
@@ -133,7 +133,8 @@ export function setColumns(document: WordDocument, selection: TextSelection, col
 function isolate(document: WordDocument, selection: TextSelection): TextEdit {
   const { anchor, focus } = selection, sections = sectionsIn(document, selection);
   if (anchor.path.length !== 1 || focus.path.length !== 1 || anchor.offset === focus.offset || sections.length !== 1) return { ops: [], selection };
-  const all = [...paragraphsIn(document.body, Math.min(anchor.offset, focus.offset), Math.max(anchor.offset, focus.offset))];
+  const all = [...paragraphsIn(document.body, Math.min(anchor.offset, focus.offset), Math.max(anchor.offset, focus.offset))], last = all.at(-1);
+  if (last?.paragraph.open && last.end < sections[0]!.to) return chain(document, selection, () => ({ ops: edited(['body'], [{ at: last.end, insert: [newMark()] }]), selection }), isolate);
   return chain(document, selection,
     (document) => ({ ops: all.at(-1)!.end < sections[0]!.to ? endSection(document, all.at(-1)!.end - 1, 'continuous') : [], selection }),
     (document) => ({ ops: all[0]!.start > sections[0]!.from && isParagraph(document.body.blocks[all[0]!.index - 1]) ? endSection(document, all[0]!.start - 1, 'continuous') : [], selection }));

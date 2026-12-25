@@ -4,8 +4,10 @@ import { entryOf, setEntry } from '../../core/entries.ts';
 import type { HtmlPage } from '../../core/html/page.ts';
 import { Styles, type Styled } from '../../core/html/style.ts';
 import { cssLength } from '../../core/html/values.ts';
+import { fromLatex } from '../../core/math/latex/index.ts';
 import { fromMathML } from '../../core/math/mathml/index.ts';
-import { child, elements, textContent, writeXml, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
+import { equationText } from '../../core/math/omml.ts';
+import { child, elements, serialize, textContent, type XmlElement, type XmlNode } from '../../core/package/xml.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import type { BookmarkEnd, BookmarkStart, ClearingBreak, Comment, CommentEnd, CommentStart, MathEmbed, Note, Ruby, SectionProps, Table } from '../model.ts';
@@ -18,6 +20,7 @@ import { Pictures } from './pictures.ts';
 import { Sections } from './sections.ts';
 import { DEFAULTS, NamedStyles } from './styles.ts';
 import { readTable } from './tables.ts';
+import { isWebMark, webItem, webParagraph } from './web-word.ts';
 
 const names = (text: string): ReadonlySet<string> => new Set(text.split(' '));
 const SKIPPED = names('head script style template noscript title meta link audio video iframe canvas object embed applet datalist map frameset noframes colgroup col xml rp select optgroup');
@@ -50,6 +53,7 @@ export class PageWalker {
   readonly isWords: boolean;
   #isDocs = false;                         // copied from Google Docs, whose items have the margin of their list once more
   flow = new Flow(around({}, 0).around);
+  readonly #linkColor: string | undefined; // that the page has for all of them
   readonly #fields = new Fields();
   readonly #called = new Set<string>();    // the names on the page that links lead to
   #bookmarks = 0;
@@ -61,6 +65,7 @@ export class PageWalker {
   constructor({ root, resource }: HtmlPage, isWords: boolean) {
     this.isWords = isWords;
     this.styles = new Styles(root, DEFAULTS);
+    this.#linkColor = child(root, 'body')?.attributes.link;
     const head = child(root, 'head'), base = child(head, 'base')?.attributes.href;
     this.pictures = new Pictures(resource, base);
     this.lists = new Lists(this.styles.at);
@@ -111,7 +116,15 @@ export class PageWalker {
   // ---- elements ----
 
   #children(element: XmlElement, state: State): void {
-    for (const node of element.children) this.#node(node, state);
+    const { children } = element;
+    for (let i = 0; i < children.length; i++) {
+      const node = children[i]!, isItem = (node: XmlNode | undefined): boolean => typeof node === 'object' && 'name' in node && node.name === 'li';
+      if (!isItem(node) || LISTS.has(element.name)) { this.#node(node, state); continue; }
+      // Items that are in no list. Browsers show them with a bullet.
+      const from = i;
+      while (isItem(children[i + 1]) || (isItem(children[i + 2]) && typeof children[i + 1] === 'string' && !(children[i + 1] as string).trim())) i++;
+      this.list(this.styles.of({ name: 'ul', attributes: {}, children: children.slice(from, i + 1) }, state.styled), state);
+    }
   }
 
   #node(node: XmlNode, state: State): void {
@@ -122,7 +135,7 @@ export class PageWalker {
     }
     const styled = this.styles.of(node, state.styled), { own } = styled;
     if ((own.display === 'none' || 'hidden' in node.attributes) && own['mso-hide'] !== 'all') return;
-    if (/^ignore$/i.test(own['mso-list'] ?? '') || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
+    if (/^ignore$/i.test(own['mso-list'] ?? '') || isWebMark(node) || SLIDE_SIGN.test(own['mso-special-format'] ?? '')) return;
     const mso = own['mso-element'];
     if (mso?.startsWith('field-')) { this.#fields.mark(mso, this.flow); return; }
     if (mso === 'header' || mso === 'footer' || mso === 'comment-list' || mso === 'comment') return;
@@ -147,6 +160,8 @@ export class PageWalker {
 
   inline(styled: Styled, state: State): void {
     const { element, own } = styled, { attributes, name } = element, { flow } = this;
+    const latex = latexIn(element);
+    if (latex) { this.formula(equationText(fromLatex(latex.text)), latex.isDisplay, state); return; }
     const { 'mso-tab-count': tabs, 'mso-spacerun': spaces, 'mso-special-character': special } = own;
     let character = this.#character(styled, state.character);
     const style = CODE.has(name) && !state.around.splits ? this.named.use('HTMLCode') : this.named.word(styled);
@@ -210,9 +225,10 @@ export class PageWalker {
 
   // The style that its paragraphs have: '' for the usual one, undefined if this element has no say in it.
   #styleOf(styled: Styled, { isQuote }: State): string | undefined {
-    const { element: { name }, own } = styled, word = this.named.word(styled);
+    const { element: { name, attributes }, own } = styled, word = this.named.word(styled);
     if (word !== undefined && entryOf(this.named.styles, word)?.type === 'paragraph') return word === 'Normal' ? '' : word;
     if (/^h[1-6]$/.test(name)) return this.named.use(`Heading${name[1]}`);
+    if (attributes.role === 'heading' && /^[1-9]$/.test(attributes['aria-level'] ?? '')) return this.named.use(`Heading${attributes['aria-level']}`);
     if (PREFORMATTED.has(name)) return this.named.use('HTMLPreformatted');
     if (name === 'blockquote') return this.named.use('BlockText');
     if (name === 'caption' || name === 'figcaption') return this.named.use('Caption');
@@ -225,15 +241,15 @@ export class PageWalker {
   // several of them each of them has, which looks the same.
   #inside(styled: Styled, state: State): ParagraphProps {
     const { around, width } = state, { own, size, element: { name } } = styled, { pageBreakBefore: _, ...before } = around.props, { pageBreakBefore: _1, keepWithNext, ...said } = paragraphOf(own, before.rtl ?? false);
-    const props: Mutable<ParagraphProps> = { ...before, ...START, ...said }, isRtl = props.rtl ?? false, isItem = LISTS.has(name), [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
+    const props: Mutable<ParagraphProps> = { ...before, ...START, ...said, ...webParagraph(styled.element) }, isRtl = props.rtl ?? false, isItem = LISTS.has(name), [near, far] = isRtl ? ['right', 'left'] as const : ['left', 'right'] as const;
     const inset = (side: 'left' | 'right'): number => {
       if (isItem && side === near) return 0; // see `list`
       const length = (what: string): number => cssLength(own[`${what}-${side}`], { em: size, whole: width }) ?? 0, line = lineOf(own, side), all = length('margin') + length('padding') + (line?.width ?? 0);
       return this.isWords || name === 'li' || all > -FARTHEST ? Math.round(all * 20) / 20 : 0;
     };
-    const quote = name === 'blockquote' ? QUOTE : 0, isKix = (name === 'li' && this.#isDocs) || /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
+    const quote = name === 'blockquote' ? QUOTE : 0, isPlaced = (name === 'li' && (this.#isDocs || webItem(styled.element) !== undefined)) || /\blst-kix/.test(styled.parent?.element.attributes.class ?? '');
     const isSaid = (side: 'left' | 'right'): boolean => own[`margin-${side}`] !== undefined;
-    const start = (before.indentStart ?? 0) + (isKix ? 0 : inset(near) + (isSaid(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (isSaid(far) ? 0 : quote);
+    const start = (before.indentStart ?? 0) + (isPlaced ? 0 : inset(near) + (isSaid(near) ? 0 : quote)), end = (before.indentEnd ?? 0) + inset(far) + (isSaid(far) ? 0 : quote);
     // Pages made of columns are not what paragraphs are indented for. Those that Word has written are, and those whose first line hangs.
     const hang = Math.min(0, props.indentFirst ?? 0);
     if (this.isWords || start + hang + end <= width * (/^(?:p|h[1-6])$/.test(name) ? 0.8 : 0.7)) {
@@ -287,7 +303,8 @@ export class PageWalker {
     const side = props.rtl ? 'right' : 'left', [margin, padding] = [`margin-${side}`, `padding-${side}`].map((name) => cssLength(entryOf(own, name), { em: styled.size, whole: state.width })), outer = state.list ? this.lists.indentOf(state.list) : 0;
     const look = levelOf(/^["']/.test(type ?? '') ? type : type?.toLowerCase(), Math.min(LEVELS - 1, level), isOrdered, Number.parseInt(items[0]?.attributes.value ?? element.attributes.start ?? '1', 10)), said = (margin ?? 0) + (padding ?? 0), step = said < HANG / 2 ? HANG : said;
     const placed = margin === undefined && padding === undefined ? look : { ...look, paragraph: { indentStart: Math.round((outer + step) * 20) / 20, indentFirst: -Math.min(HANG, step) } };
-    let list = this.lists.open(element, placed, isOrdered, state.list, state.around.item?.lists === true);
+    const web = items[0] && webItem(items[0]);
+    let list = web ? this.lists.web(web) : this.lists.open(element, placed, isOrdered, state.list, state.around.item?.lists === true);
     if (state.around.item) state.around.item.lists = true;
     const character = this.#character({ ...styled, own: withoutBox(own) }, state.character);
     let countdown = 'reversed' in numbers ? Number.parseInt(numbers.start ?? '', 10) || items.length : undefined;
@@ -296,9 +313,9 @@ export class PageWalker {
       if (typeof node === 'string' || !('name' in node) || node.name !== 'li') { this.#node(node, inner); continue; }
       const item = this.styles.of(node, styled), value = Number.parseInt(node.attributes.value ?? '', 10), number = Number.isNaN(value) ? countdown : value;
       if (item.own.display === 'none' || 'hidden' in node.attributes) continue;
-      if (number !== undefined && isOrdered) list = this.lists.restart(list, number);
+      if (number !== undefined && isOrdered && !web) list = this.lists.restart(list, number);
       if (countdown !== undefined) countdown = (number ?? countdown) - 1;
-      const said = item.own['mso-list'], word = said === undefined ? undefined : this.lists.word(said, '', undefined), { id, level } = word ?? list;
+      const said = item.own['mso-list'], onWeb = webItem(node), word = said !== undefined ? this.lists.word(said, '', undefined) : onWeb && this.lists.web(onWeb), { id, level } = word ?? list;
       const place = { id, level, indent: this.lists.indentOf({ id, level }), used: false };
       this.block(item, { ...inner, list: { ...list, id, level }, around: { ...inner.around, item: place } });
     }
@@ -352,11 +369,12 @@ export class PageWalker {
     if (/\bmsocomanchor\b/.test(element.attributes.class ?? '')) return;
     const comment = notes.commentOf(own['mso-comment-reference']?.split(';')[0]);
     if (comment !== undefined) flow.marker({ type: 'commentStart', id: comment } as CommentStart);
-    const isLink = href !== undefined && href.trim() !== '' && !/^javascript:/i.test(href), { color: _, underline: _1, underlineColor: _2, ...plain } = state.character;
+    const isLink = href !== undefined && href.trim() !== '' && !/^(?:javascript|vbscript|data):/i.test(href.replace(/[\0-\x20]/g, '')), { color: _, underline: _1, underlineColor: _2, ...plain } = state.character;
     const url = isLink && !href.startsWith('#') ? this.pictures.url(href.trim()) : undefined, link: Hyperlink = {
       ...(url === undefined ? { anchor: nameOfLink(href ?? '') } : { url }), ...(title && { tooltip: title }), ...(target && target !== '_self' && { target }),
     };
-    const character = isLink ? { ...this.#character(styled, plain), link, style: this.named.link() } : this.#character(styled, state.character), end = this.#name(name, 'name');
+    const colored = this.#linkColor && own.color === undefined ? { ...styled, own: { ...own, color: this.#linkColor } } : styled;
+    const character = isLink ? { ...this.#character(colored, plain), link, style: this.named.link() } : this.#character(styled, state.character), end = this.#name(name, 'name');
     if (id !== name) this.#name(id, 'id');
     this.#children(element, { ...state, styled, character });
     end?.();
@@ -450,7 +468,10 @@ export class PageWalker {
   }
 
   math({ element }: Styled, state: State): void {
-    const { flow } = this, isDisplay = element.attributes.display === 'block' || element.attributes.mode === 'display', embed: MathEmbed = { type: 'math', omml: writeXml(withNamespace(fromMathML(element))), ...(isDisplay && { display: 'center' }) };
+    this.formula(serialize(fromMathML(element)), element.attributes.display === 'block' || element.attributes.mode === 'display', state);
+  }
+  formula(omml: string, isDisplay: boolean, state: State): void {
+    const { flow } = this, embed: MathEmbed = { type: 'math', omml, ...(isDisplay && { display: 'center' }) };
     flow.around = state.around;
     if (isDisplay) flow.end();
     flow.embed(embed, state.character);
@@ -491,6 +512,12 @@ export class PageWalker {
   write(text: string, state: State): void { this.#characters(text, state); }
 }
 
+// Formulas that a script is to show, as Pandoc and Markdown write them.
+function latexIn({ name, attributes: { class: classes = '' }, children }: XmlElement): { readonly text: string; readonly isDisplay: boolean } | undefined {
+  const [, kind] = name === 'span' ? /^math (inline|display)$/.exec(classes) ?? [] : [], [only] = children;
+  return kind && children.length === 1 && typeof only === 'string' ? { text: only.replace(/^\s*\\[([]|\\[)\]]\s*$/g, ''), isDisplay: kind === 'display' } : undefined;
+}
+
 // ---- elements that are more than their text ----
 
 type Reader = (walker: PageWalker, styled: Styled, state: State) => void;
@@ -517,8 +544,6 @@ function* options(element: XmlElement): Generator<XmlElement> {
   for (const inner of elements(element)) if (inner.name === 'option') yield inner; else yield* options(inner);
 }
 
-const OMML = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
-const withNamespace = (math: XmlElement): XmlElement => ({ ...math, attributes: { 'xmlns:m': OMML, ...math.attributes } });
 
 const revisionOf = ({ cite = '', datetime }: XmlElement['attributes']): { readonly author?: string; readonly date?: string } => {
   const author = decodeURIComponent_(cite.replace(/^mailto:/i, '')), date = datetime && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(datetime) ? datetime.replace(/^(.{16})(?!:)/, '$1:00').replace(/(?<!Z)$/, 'Z') : undefined;

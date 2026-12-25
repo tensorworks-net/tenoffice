@@ -60,6 +60,8 @@ calculating from scratch.
 - [x] Functions that read on from a range that is too small (`SUMIF(A1:A9,1,B1)`, AVERAGEIF, LOOKUP) follow the cells they read there
 - [x] Branches that are not taken, OFFSET, INDIRECT and ranges found while calculating
 - [x] Spilling: `#SPILL!` where something is in the way, and its end when that goes; what spills because of a spill
+- [x] The results that a file has of a formula that spills go when the formula does, and it begins anew when something is typed among them (`edit/spills.test.ts`). Operations written by
+  hand, not by a command, do not see to that
 - [~] If two formulas want the same cells, the one calculated first has them. Excel's order can be another
 - [x] Circles: 0, and known in `circular`; or calculated again and again if the workbook says so (`maxIterations`, `maxChange`)
 - [~] Circles that do not settle depend on the order in a round, which is by rows here. Excel's may give another number

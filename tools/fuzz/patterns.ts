@@ -73,7 +73,10 @@ function timeOf(pattern: RegExp, text: string): number {
 
 // How many milliseconds 3000 letters take, if that is more than in proportion to their number: 0 for most.
 export function slowness(pattern: RegExp, { before, again, after }: Attack): number {
-  const time = (size: number): number => { const text = before + again.repeat(size) + after; return Math.min(timeOf(pattern, text), timeOf(pattern, text)); };
+  const time = (size: number): number => {
+    const text = before + again.repeat(size) + after, first = timeOf(pattern, text);
+    return first < 3 ? first : Math.min(first, timeOf(pattern, text));   // the machine may have had something else to do
+  };
   for (const size of [14, 22, 34, 70, 200, 1000, 3000]) {
     const taken = time(size);
     if (taken < 3) continue;

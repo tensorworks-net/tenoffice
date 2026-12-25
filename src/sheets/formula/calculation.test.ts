@@ -140,6 +140,17 @@ test('what cannot be calculated here keeps its result when sheets and rows move'
   expect([bench.at('B5', 1), bench.at('C5', 1)]).toEqual([7, 14]);
 });
 
+test('what a formula no longer spills into does not come back from the file when rows come', async () => {
+  const saved = { formula: 'FILTER(A1:A3,A1:A3>1)', array: 'C1:C2', dynamic: true, value: 2 };
+  const bench = await Bench.of({ Sheet1: { A1: 1, A2: 2, A3: 3, C1: saved, C2: { value: 3 }, D2: { formula: 'C2', value: 3 } } }), grid = ['sheets', 0, 'grid'];
+  await bench.apply({ path: grid, edit: { cells: [[2, 0, { value: 0 }]] } });
+  expect([bench.at('C1'), bench.at('C2'), bench.at('D2')]).toEqual([2, undefined, 0]);
+  await bench.apply({ path: grid, edit: { insert: 'rows', at: 5, count: 1 } });
+  expect([bench.at('C1'), bench.at('C2'), bench.at('D2')]).toEqual([2, undefined, 0]);
+  await bench.apply({ path: grid, edit: { cells: [[1, 2, { value: 'typed' }]] } }, { path: grid, edit: { insert: 'rows', at: 5, count: 1 } });
+  expect([bench.at('C1'), bench.at('C2')]).toEqual([2, 'typed']);
+});
+
 test('what a formula takes from a range changes with its row', async () => {
   const bench = await Bench.of([sheetOf('Sheet1', { A2: '=Sheet2!A:A', B2: '=IF(TRUE,Column,0)+1', C2: '=@Column', D2: '=SUM(Sheet2!A:A)' }), sheetOf('Sheet2', { A1: 1, A2: 2, A3: 3 })], { names: [{ name: 'Column', formula: 'Sheet2!$A$1:$A$3' }] });
   expect(bench.range('A2', 'D2')).toEqual([[2, 3, 2, 6]]);
@@ -341,6 +352,16 @@ test('what is not known of another workbook is empty, or #REF! if that was not f
     externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 5 } }, { name: 'Gone', cells: { A1: 6 }, lost: true }] }],
   });
   expect(['A1', 'A2', 'B1', 'B2', 'B3', 'B4'].map((at) => bench.at(at))).toEqual([5, 0, 6, '#REF!', '#REF!', 6]);
+});
+
+test('what crosses the row of a formula is another value when rows above it go', async () => {
+  const bench = await Bench.of({ Data: { A1: 'a', A2: 'b', A3: 'c', A4: 'd' }, Sheet1: { A3: '=[1]!Names', B3: '=Data!Names', C3: '=INDEX(Data!$A$1:$A$4,0)', D3: '=IF(TRUE,Data!$A$1:$A$4)' } }, {
+    names: [{ name: 'Names', formula: 'Data!$A$1:$A$4', sheet: 'Data' }],
+    externals: [{ target: 'other.xlsx', sheets: [{ name: 'There', cells: { A1: 1, A2: 2, A3: 3 } }], names: [{ name: 'Names', formula: 'There!$A$1:$A$3' }] }],
+  });
+  expect(bench.range('A3', 'D3', 1)).toEqual([[3, 'c', 'c', 'c']]);
+  await bench.apply({ path: ['sheets', 1, 'grid'], edit: { delete: 'rows', at: 0, count: 1 } });
+  expect(bench.range('A2', 'D2', 1)).toEqual([[2, 'b', 'b', 'b']]);
 });
 
 test('one text in many cells means the same places in each', async () => {

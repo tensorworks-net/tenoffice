@@ -1,9 +1,10 @@
 // Going through a stretch of text piece by piece, and putting together the edit that changes some of them.
 import type { Path, TextOp } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
-import type { Delta, DeltaItem, Patch } from '../delta.ts';
+import { toDelta, type Delta, type DeltaItem, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
 import { blockLength, blockStarts, inlineLength, isEmpty, isParagraph, locate, type Embed, type Paragraph, type RichText } from '../text.ts';
+import { blockAt } from './selection.ts';
 
 const NONE: CharacterProps & ParagraphProps = Object.freeze({});
 
@@ -52,7 +53,7 @@ export interface ParagraphAt {
 // The paragraphs of which something is in a stretch: all of its text, or the caret. One that it only comes up to is not.
 export function* paragraphsIn(text: RichText, from: number, to: number): Generator<ParagraphAt> {
   const starts = blockStarts(text);
-  for (let index = locate(text, from).index; index < text.blocks.length; index++) {
+  for (let index = (from === to ? blockAt : locate)(text, from).index; index < text.blocks.length; index++) {
     const start = starts[index]!, paragraph = text.blocks[index]!;
     if (start >= to && start > from) return;
     if (isParagraph(paragraph)) yield { paragraph, index, start, end: start + blockLength(paragraph) };
@@ -82,6 +83,12 @@ export const newMark = (paragraph: ParagraphProps = NONE, props: CharacterProps 
 
 const insertLength = ({ insert }: Insertion): number => (typeof insert === 'string' ? insert.length : 1);
 export const insertedLength = (items: readonly Insertion[]): number => items.reduce((sum, item) => sum + insertLength(item), 0);
+
+// All of a text, to be put in before something else: with a mark at its end if it has none.
+export function endedItems(text: RichText): Insertion[] {
+  const last = text.blocks.at(-1);
+  return [...(toDelta(text) as Insertion[]), ...(isParagraph(last) && last.open ? [newMark()] : [])];
+}
 
 // The edit made of these parts, in any order. Those at the same place are done in the order given. What is deleted is not
 // formatted as well.

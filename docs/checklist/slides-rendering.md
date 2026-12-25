@@ -44,7 +44,7 @@ the shapes that PowerPoint saved for it; `test/slides.corpus.ts` paints everythi
 - [x] The time tree: delays, repetition, pace, reversal, time filters, ends of other nodes, what follows an effect, until the next click
 - [x] Entrance, exit, emphasis and motion paths, by playing their behaviors, not by their names: whatever a file defines plays
 - [x] Fades, wipes and the other sixteen filters with their directions; places, sizes, rotation, opacity, colors, bold, italic, underline, font
-- [x] Paragraph by paragraph, word by word, letter by letter; the shape without its text; SmartArt by its points
+- [x] Paragraph by paragraph, word by word, letter by letter; the shape without its text; SmartArt box by box, as files name them, or by its points
 - [x] Charts by series, category or single points, after their axes, each with its effect (`animate/chart.ts`)
 - [~] Lines and areas by category or point: they grow to the last point that is there, whatever the effect. Charts of older kinds, which are pictures, come from left to right
 - [x] Films and sounds: whether one plays and how far it is, by commands, triggers, clicks on their pictures, and with effects (`show/media.ts`)

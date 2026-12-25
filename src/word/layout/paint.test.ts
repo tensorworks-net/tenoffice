@@ -24,6 +24,13 @@ test('paragraphs with the same borders share one box, with others they do not', 
   expect(apart.filter(([, top, , bottom]) => bottom! - top! <= 2).length).toBe(4);
 });
 
+test('the room for text at sides without a line counts where a document says so', () => {
+  const none = { style: 'none', width: 0, space: 5 }, props = { shading: { fill: { rgb: 'ffff00' } }, borderTop: none, borderBottom: none, borderStart: none, borderEnd: none, indentStart: 5, indentEnd: 5 };
+  const settings = { defaultTabSize: 36, compatibility: {} };
+  expect(boxes(scenes([paragraph('a', props)], { settings })[0]!)).toEqual([[15, 10, 105, 20]]);
+  expect(boxes(scenes([paragraph('a', props)], { settings: { ...settings, olderSpacing: { emptySides: true } } })[0]!)).toEqual([[10, 10, 110, 30]]);
+});
+
 test('shading fills the space between paragraphs that share it', () => {
   const props = { shading: { fill: { rgb: 'ffff00' } }, spaceAfter: 5 } as never;
   expect(boxes(scenes([paragraph('a', props), paragraph('b', props), paragraph('c')])[0]!)).toEqual([[10, 10, 110, 25], [10, 25, 110, 35]]);

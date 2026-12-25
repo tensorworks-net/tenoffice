@@ -14,6 +14,7 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | OpenType features | [~] small capitals, kerning and ligatures on or off: canvas cannot be asked for others | [x] | [~] what the font has. Small capitals are not made up from capitals, as browsers do |
 | language | [~] browsers with `lang` on their canvas | [x] | [x] |
 | characters the font lacks | [x] the browser's choice | [x] the viewer's choice | [x] with fonts from files |
+| letters the font has only in parts, such as ặ | [x] | [x] | [x] |
 | bold or italic the family lacks | [x] | [x] | [x] |
 | emoji in color | [x] | [x] | [~] as a picture, with the text over it unseen. Needs `createCanvas` |
 | filled with a gradient or pattern, outlined | [x] | [x] | [x] |
@@ -34,7 +35,7 @@ and first pages of documents; `test/pdf.corpus.ts` does the PDFs of real documen
 | inner shadow, blur, soft edge | [x] | [x] | [~] the group is a picture, with its text over it unseen. Left out without `createCanvas` |
 | links | [-] the application finds them in the scene | [x] | [x] |
 | tags | [-] | [~] alternative text | [x] |
-| Skips what is out of sight | [x] | [-] all of a page is wanted | [-] all of a page is wanted |
+| Skips what is out of sight | [x] also of shadows, glows and blurs | [-] all of a page is wanted | [-] all of a page is wanted |
 
 ## Pictures (`images.ts`)
 
@@ -77,13 +78,17 @@ An application paints on every keystroke, with mostly the same objects in the sc
 - [x] Links to addresses and named destinations (12.3.2.3, 12.5.6.5), also in the structure tree
 - [x] Outline (12.3.3): what `outline` says, or else the headings, one level in the other
 - [x] Information dictionary and XMP metadata (14.3)
-- [x] Tagged content: structure tree, alternative text, artifacts, elements that go on on the next page (14.7, 14.8)
+- [x] Tagged content: structure tree, alternative text, artifacts, elements that go on on the next page or in the next column (14.7, 14.8)
+- [x] Pages that say themselves what is on them (`Page.access`: Word and slides, with `access` in the environment) are tagged by that: in the
+  order of reading, with lists in lists, their labels and bodies, heads of tables only where there is something in them, and descriptions
+  made for charts and diagrams that have none
 - [x] Tables with the scope of their heads and what their cells span (14.8.5.7), also those of printed sheets
-- [ ] Lists as such: an item is a paragraph that begins with its number or bullet
+- [~] Without that an item of a list is a paragraph that begins with its number or bullet
 - [x] The language of the document and of what is in another (14.9.2); the title in the window's title bar
 - [x] PDF/A-2, levels a, b and u (`archive`; ISO 19005-2). It needs `fonts` from files. veraPDF passes level a for the first five pages
   of each of 118 documents, some 40 of every application
-- [~] PDF/UA-1: what veraPDF finds missing is the claim itself and, in documents without one, the title. Nobody has checked the rest by hand
+- [~] PDF/UA-1: what veraPDF finds missing in 51 documents of Word and slides is the claim itself and what the documents lack: descriptions of
+  pictures, the language, a level of headings that is left out. Nobody has checked by hand what a program cannot, so there is no claim
 - [-] Encryption, signatures, forms: nothing asks for them yet
 
 ## Browsers

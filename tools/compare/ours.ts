@@ -33,7 +33,7 @@ export async function layOut(opened: OpenedDocument, most: number, { likeLibreOf
   const pages: Page[] = [], own = fontsOf(opened.document), environment = { fonts: own, fileName: `doc.${opened.format}`, ...more };
   const like = likeLibreOffice && opened.app === 'sheets', paper = like ? SCREEN : undefined;
   if (like) opened = { ...opened, document: asInLibreOffice(opened.document as Workbook, own, opened.format) };
-  for (const page of await pagesOf(opened, { ...environment, paper, access: tagged && READERS[opened.app] } as PageEnvironment)) {
+  for (const page of await pagesOf(opened, { ...environment, paper, access: tagged ? READERS[opened.app] : undefined } as PageEnvironment)) {
     pages.push(page);
     ofPages.set(page, own);
     if (pages.length >= most) break;

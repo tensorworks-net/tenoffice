@@ -56,11 +56,10 @@ function checkStyles(data: Uint8Array, tell: Tell): readonly (Style | undefined)
   }
   if (at !== data.length) tell('The styles are longer than what is in them', `${at} of ${data.length}`);
 
-  const names = new Set<string>();
+  // Names should not be there twice, but are in one of a hundred of Word's files.
   styles.forEach((style, index) => {
     if (!style) return;
     const { base, next, link, kind } = style;
-    for (const one of style.name.split(',')) { if (names.has(one)) tell('Two styles have the same name', one); names.add(one); }
     if (base !== NONE && (base === index || !styles[base])) tell('A style is based on one that is not there', `${style.name}: ${base}`);
     else if (base !== NONE && styles[base]!.kind !== kind) tell('A style is based on one of another kind', style.name);
     if (!styles[next]) tell('A style is followed by one that is not there', `${style.name}: ${next}`);

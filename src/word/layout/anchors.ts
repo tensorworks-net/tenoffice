@@ -12,7 +12,7 @@ export interface Surroundings {
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
   readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
-  readonly paper?: Pick<SectionProps, 'height' | 'marginTop' | 'marginBottom'>; // what it would be, by the last section
+  readonly paper?: Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight'>; // what it would be, by the last section
 }
 
 type Stretch = readonly [start: number, length: number];

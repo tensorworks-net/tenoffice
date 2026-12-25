@@ -32,7 +32,10 @@ export function isEnough(drawing: Drawing, old: OldShape, scheme: (index: number
 }
 
 // What it means to say nothing, so that saying it is no difference.
-const BODY = { insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', anchorCenter: false, wrap: true, rotation: 0, direction: 'horizontal', fit: { type: 'none' } } as const;
+const BODY = {
+  insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, anchor: 'top', anchorCenter: false, wrap: true, rotation: 0, direction: 'horizontal', fit: { type: 'none' },
+  upright: false, columns: 1, columnGap: 0, columnsRtl: false, spaceFirstLast: false, horizontalOverflow: 'overflow', verticalOverflow: 'overflow', fromWordArt: false,
+} as const;
 const NOTHING = { type: 'none' } as const, LINE = { cap: 'flat', join: 'round', compound: 'single', align: 'center', miterLimit: 8 } as const;
 
 function whole({ id: _, link: __, hoverLink: ___, listStyle: ____, text, connector, geometry = { preset: 'rect' }, fill = NOTHING, line, effects = {}, body, frame, ...rest }: Shape): object {

@@ -87,6 +87,21 @@ test('what a damaged directory has no name for is left out, so that what was rea
   expect(readCfb(writeCfb(root)).entries.size).toBe(1);
 });
 
+test('streams that lie in one place are not gigabytes, also when their beginning was looked at before', () => {
+  const NAME = 'x', data = writeCfb({ entries: Array.from({ length: 100 }, (_, i) => [`${NAME}${i}`, new Uint8Array(i ? 5000 : 2e6)] as const) }), view = new DataView(data.buffer);
+  const entries = Array.from({ length: data.length >> 7 }, (_, i) => i * 128).filter((at) => at >= 512 && view.getUint16(at, true) === NAME.charCodeAt(0) && view.getUint16(at + 64, true) >= 6 && data[at + 66] === 2);
+  const large = entries.find((at) => view.getUint32(at + 120, true) === 2e6)!;
+  expect(entries).toHaveLength(100);
+  for (const at of entries) data.copyWithin(at + 116, large + 116, large + 124);
+  const all = [...readCfb(data).entries.values()].flatMap((entry) => ('read' in entry ? [entry] : []));
+  for (const stream of all) expect(stream.read(8)).toHaveLength(8);
+  let sum = 0;
+  expect(() => { for (const stream of all) sum += stream.read().length; }).toThrow(CfbError);
+  expect(sum).toBeLessThan(90e6);
+  const honest = readCfb(writeCfb({ entries: [['a', new Uint8Array(70e6)]] })).entries.get('a');
+  for (let i = 0; i < 5; i++) expect(honest && 'read' in honest && honest.read().length).toBe(70e6);
+});
+
 test('anything else is refused', () => {
   expect(() => readCfb(new Uint8Array(1000))).toThrow(CfbError);
   expect(() => readCfb(writeCfb(sample).subarray(0, 500))).toThrow(CfbError);

@@ -42,10 +42,14 @@ const DATES = [undefined, 'years', ['years', 'months'], ['quarters', 'days'], { 
 const STEPS = [undefined, { step: 10 }, { step: 1, start: 0, end: 50 }];
 
 // The plain ones have only items of the data, so that their numbers can be counted.
-function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number, isPlain: boolean): PivotItemOf {
+// `isGrouped`: Size may have steps from before, which it keeps, and none of its own items.
+function levelOf(
+  dice: Dice, field: Field, rows: readonly Row[], sums: number,
+  { isPlain, isGrouped }: { readonly isPlain: boolean; readonly isGrouped: boolean },
+): PivotItemOf {
   const group = isPlain ? undefined : field === 'Date' ? one(dice, DATES) : field === 'Size' ? one(dice, STEPS) : undefined;
   if (dice(100) < 30 && !group) return field;
-  const values = valuesOf(rows, field), hidden = values.length && !group ? some(dice, [...new Set(values)], 2) : [];
+  const values = group || (isGrouped && field === 'Size') ? [] : valuesOf(rows, field), hidden = values.length ? some(dice, [...new Set(values)], 2) : [];
   const level: PivotLevel = {
     field, ...(group && { group }),
     ...(dice(100) < 40 && { layout: one(dice, ['outline', 'tabular'] as const) }),
@@ -57,7 +61,7 @@ function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number, i
     ...(dice(100) < 20 && { blankLine: true }),
     ...(dice(100) < 20 && { repeat: true }),
     ...(dice(100) < 10 && field !== 'Date' && { showEmpty: true }), // all days in all quarters would be too many
-    ...(dice(100) < 20 && values.length && !group && { collapsed: [values[0]!] }),
+    ...(dice(100) < 20 && values.length && { collapsed: [values[0]!] }),
     ...(dice(100) < 15 && sums && !isPlain && { filters: [{ type: 'count', values: [2], data: 0 }] }),
   };
   return level;
@@ -66,7 +70,7 @@ function levelOf(dice: Dice, field: Field, rows: readonly Row[], sums: number, i
 const FUNCTIONS = ['sum', 'count', 'average', 'max', 'min', 'countNums', 'stdDevp'] as const;
 const SHARES = ['percentOfTotal', 'percentOfRow', 'percentOfCol', 'index', 'percentOfParentRow'] as const;
 
-function wantedOf(dice: Dice, rows: readonly Row[]): Omit<NewPivot, 'source'> {
+function wantedOf(dice: Dice, rows: readonly Row[], isGrouped = false): Omit<NewPivot, 'source'> {
   const isPlain = dice(2) === 0, all = isPlain ? FIELDS.filter((field) => field !== 'Date') : FIELDS;
   const [down, across, pages] = [some(dice, all, 3), some(dice, all, 2), some(dice, all, 2)];
   const used = new Set<Field>(), free = (list: Field[]) => list.filter((name) => !used.has(name) && used.add(name));
@@ -74,7 +78,7 @@ function wantedOf(dice: Dice, rows: readonly Row[]): Omit<NewPivot, 'source'> {
     const showAs = maybe(dice, 20, one(dice, SHARES));
     return { field: 'Price', function: name, ...(showAs && { showAs }) };
   });
-  const level = (field: Field): PivotItemOf => levelOf(dice, field, rows, values.length, isPlain);
+  const level = (field: Field): PivotItemOf => levelOf(dice, field, rows, values.length, { isPlain, isGrouped });
   const names = values.length > 1 && dice(100) < 40 ? [{ values: true } as const] : [], isDown = dice(100) < 50;
   return {
     values,
@@ -189,7 +193,8 @@ test(`${RUNS} random pivot tables hold what the data says`, async () => {
     const made = applyAll(book, ops);
     await checkAll(made, rows, where);
 
-    const change = wantedOf(random(seed + 1_000_000), rows), other = changePivot(made, at, change);
+    const isGrouped = JSON.stringify(wanted).includes('"step"');
+    const change = wantedOf(random(seed + 1_000_000), rows, isGrouped), other = changePivot(made, at, change);
     if (other.problem === 'empty') continue; // it has no fields anymore, and nothing to show
     expect(other.problem, where).toBeUndefined();
     await checkAll(applyAll(made, other.ops), rows, `${where}, then ${JSON.stringify(change)}`);

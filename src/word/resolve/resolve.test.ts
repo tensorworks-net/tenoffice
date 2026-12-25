@@ -165,6 +165,14 @@ test('letters are filled, outlined and lit as shapes are', () => { // WordArt, a
   expect(typeof style.effects === 'function' && style.effects(place)).toHaveLength(1);
 });
 
+test('letters with a shadow, raised and engraved, as Word had them before it had effects', () => {
+  const of = (props: CharacterProps) => { const { fill, effects } = look(documentWith({}), props).style; return [fill, effects]; }, RED = { rgb: 'FF0000' };
+  expect(of({ shadow: true, size: 24 })).toMatchObject([{ color: [0, 0, 0, 1] }, [{ type: 'shadow', dx: 1, dy: 1, blur: 0 }]]);
+  expect(of({ emboss: true, size: 48 })).toMatchObject([{ color: [255, 255, 255, 1] }, [{ dx: 2, dy: 2 }]]);
+  expect(of({ engrave: true, size: 48, color: RED })).toMatchObject([{ color: [255, 0, 0, 1] }, [{ dx: -2, dy: -2 }]]);
+  expect(of({})[1]).toBeUndefined();
+});
+
 test('where a link leads goes along to the page, without what only an editor asks for', () => {
   expect(look(documentWith({}), { link: { url: 'https://example.com', tooltip: 'Go' } }).style.link).toEqual({ url: 'https://example.com' });
   expect(look(documentWith({}), {}).style).not.toHaveProperty('link');

@@ -103,7 +103,7 @@ export interface Texts { readonly characters: Shape<CharacterProps>; readonly pa
 
 export const listStyleOf = ({ characters, paragraphs }: Omit<Texts, 'text'>): Shape<ListStyle> => {
   const level = objectOf<TextLevel>({}, { paragraph: paragraphs, character: characters });
-  return objectOf<ListStyle>({ levels: listOf(either(level, only(undefined, null))) }, { base: level, extra: XML });
+  return objectOf<ListStyle>({ levels: listOf(level) }, { base: level, extra: XML });
 };
 
 const BORDERS = objectOf<CellBorders>({}, { left: LINE, right: LINE, top: LINE, bottom: LINE, insideHorizontal: LINE, insideVertical: LINE, diagonalDown: LINE, diagonalUp: LINE });

@@ -266,3 +266,7 @@ test('a cell without a paragraph, as no file has it, is empty', () => { // what 
   const rows = [first!, { ...second!, cells: [{ ...second!.cells[0]!, content: { blocks: [] } }, second!.cells[1]!] }];
   expect(places([{ ...whole, rows } as Table, end])).toEqual([['10,10 a', '50,10 b', '50,20 d', '10,30 end']]);
 });
+
+test('breaks of pages and columns are nothing in a cell, not even the end of a line', () => { // 0599-docx.docx, 0970-docx.docx
+  expect(places([table([50, 50], [['a\fb', '\f'], ['c\x0e', 'd']]), end])).toEqual([['10,10 ab', '60,10', '10,20 c', '60,20 d', '10,30 end']]);
+});

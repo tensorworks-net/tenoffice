@@ -125,7 +125,7 @@ export class Formatter {
     };
     const { equations, fonts } = options, math = document.settings.math;
     const context: InlineContext = {
-      markup: options.markup, fieldCodes: options.fieldCodes, ...(ownNumber !== undefined && { ownNumber }),
+      markup: options.markup, fieldCodes: options.fieldCodes, ...(place?.table && { inCell: true }), ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
       ...(links.size && { plainLinks: (paragraph: number) => links.get(index + paragraph) }),
       indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
@@ -153,7 +153,7 @@ export class Formatter {
     };
     const { floats, notes, clears } = contentsOf(group, (own) => !own.hidden && isShown(own, options.markup));
     const html = document.settings.compatibility.doNotUseHTMLParagraphAutoSpacing === true ? FIXED_HTML_SPACE : HTML_SPACE;
-    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props), own = frameOf(props);
+    const shading = shadingColor(props.shading, sheet.colors), borders = bordersOf(props, document.settings.olderSpacing?.emptySides), own = frameOf(props);
     // What is placed on the page has no place without pages: converted files have every line in such a frame.
     const frame = pageless && own && !own.dropCap && !followsText(own.y) ? undefined : own;
     const marksChanges = options.markup === 'all' || options.markup === 'simple';

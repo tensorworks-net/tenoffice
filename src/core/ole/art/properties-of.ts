@@ -9,7 +9,7 @@ import { writeOldShape, writeOldWarp } from '../../drawing/geometry/old-shapes.t
 import type { Drawing, Effects, Fill, Geometry, ImageFill, Line, LineEnd, Shape, TextBody } from '../../drawing/model.ts';
 import { isParagraph } from '../../text/text.ts';
 import { fromEmu } from '../../units.ts';
-import { bytes } from '../records.ts';
+import { bytes, concat } from '../records.ts';
 import { ADJUSTMENTS, artArray, type ArtProps } from './properties.ts';
 import { ALIGNS, CAPS, COMPOUNDS, DASHES, END_SIZES, ENDS, JOINS, PATTERN_LINE } from './line.ts';
 import { writeDepth } from './depth.ts';
@@ -80,9 +80,8 @@ const MOVE = 0x4000, CLOSE = 0x6001, END = 0x8000, CURVE = 0x2000, NO_FILL = 0xa
 function freeform(geometry: Geometry, width: number, height: number): ArtProps {
   const own: Geometry = 'preset' in geometry && entryOf(PRESET_SHAPES, geometry.preset)
     ? { custom: { ...parseDefinition(entryOf(PRESET_SHAPES, geometry.preset)!), ...(geometry.adjust && { adjust: { ...parseDefinition(entryOf(PRESET_SHAPES, geometry.preset)!).adjust, ...geometry.adjust } }) } } : geometry;
-  const { paths, textRect, sites } = resolveGeometry(own, width, height);
-  const points: Uint8Array[] = [], segments: number[] = [];
-  const point = (x: number, y: number): void => { points.push(bytes('i4', fromEmu(x), fromEmu(y))); };
+  const { paths, textRect, sites } = resolveGeometry(own, width, height), points: Point[] = [], segments: number[] = [];
+  const point = (x: number, y: number): void => { points.push([x, y]); };
   for (const { path, fill, stroke } of paths) {
     if (fill === 'none') segments.push(NO_FILL);
     if (!stroke) segments.push(NO_LINE);
@@ -90,15 +89,32 @@ function freeform(geometry: Geometry, width: number, height: number): ArtProps {
     segments.push(END);
   }
   const whole = textRect.x === 0 && textRect.y === 0 && textRect.width === width && textRect.height === height;
+  const corners: Point[] = whole ? [] : [[textRect.x, textRect.y], [textRect.x + textRect.width, textRect.y + textRect.height]];
+  const ends = sites.map(({ x, y }): Point => [x, y]), size: Point = [width, height], units = unitsOf(own, size, [...points, ...ends, ...corners]);
+  const inUnits = (point: Point): Uint8Array => bytes('i4', ...point.map((value, i) => Math.round((value * units[i]!) / size[i]!)));
   return {
-    geoRight: fromEmu(width), geoBottom: fromEmu(height), shapePath: 4,
-    pVertices: artArray(8, points), pSegmentInfo: artArray(2, segments.map((segment) => bytes('u2', segment))),
-    ...(sites.length && {
-      cxk: 2, pConnectionSites: artArray(8, sites.map(({ x, y }) => bytes('i4', fromEmu(x), fromEmu(y)))),
-      pConnectionSitesDir: artArray(4, sites.map(({ angle }) => bytes('i4', angle * 65536))),
-    }),
-    ...(!whole && { pInscribe: artArray(16, [bytes('i4', fromEmu(textRect.x), fromEmu(textRect.y), fromEmu(textRect.x + textRect.width), fromEmu(textRect.y + textRect.height))]) }),
+    geoRight: units[0], geoBottom: units[1], shapePath: 4,
+    pVertices: artArray(8, points.map(inUnits)), pSegmentInfo: artArray(2, segments.map((segment) => bytes('u2', segment))),
+    ...(sites.length && { cxk: 2, pConnectionSites: artArray(8, ends.map(inUnits)), pConnectionSitesDir: artArray(4, sites.map(({ angle }) => bytes('i4', angle * 65536))) }),
+    ...(!whole && { pInscribe: artArray(16, [concat(corners.map(inUnits))]) }),
   };
+}
+
+type Point = readonly [x: number, y: number];
+const WHOLE = 1e-3;
+
+// How wide and high the outline is in the coordinates of its points: those that it was drawn in if all of its points are whole
+// in them, for then it is read as the same one again, else EMU. Its guides, where connectors attach, may divide by another
+// size than its paths, for these are larger where whole numbers would be too coarse.
+function unitsOf(geometry: Geometry, [width, height]: Point, points: readonly Point[]): Point {
+  const { paths = [], guides = [] } = 'custom' in geometry ? geometry.custom : {}, [first] = paths;
+  if (first?.width && first.height && paths.every((path) => path.width === first.width && path.height === first.height)) {
+    const [, side, divisor] = guides.map(([, formula]) => /^\*\/ \S+ ([wh]) (\d+)$/.exec(formula)).find((found) => found) ?? [];
+    const zoom = divisor ? (side === 'w' ? first.width : first.height) / Number(divisor) : 1, own: Point = [first.width / zoom, first.height / zoom];
+    const isWhole = (value: number): boolean => Math.abs(value - Math.round(value)) < WHOLE;
+    if (own.every(Number.isInteger) && points.every(([x, y]) => isWhole((x * own[0]) / width) && isWhole((y * own[1]) / height))) return own;
+  }
+  return [fromEmu(width), fromEmu(height)];
 }
 
 function writePath(path: PathData, point: (x: number, y: number) => void, segments: number[]): void {

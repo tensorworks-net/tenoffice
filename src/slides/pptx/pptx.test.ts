@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { applyAll } from '../../core/document/op.ts';
 import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
-import { insertDiagram, removePoints } from '../../core/drawing/edit/diagram/index.ts';
+import { addPoint, insertDiagram, removePoints, selectPoints } from '../../core/drawing/edit/diagram/index.ts';
 import type { DiagramFrame, Drawing, Group, Shape } from '../../core/drawing/model.ts';
 import { writeRecord } from '../../core/ole/records.ts';
 import { Package } from '../../core/package/opc.ts';
@@ -11,6 +11,12 @@ import { unwrapFont } from '../../core/fonts/sfnt.ts';
 import { paragraph, plainText, richText } from '../../core/text/text.ts';
 import { createPresentation } from '../create.ts';
 import type { Presentation, Slide, TimeNode } from '../model.ts';
+import { stepsOf } from '../animate/index.ts';
+import { addAnimation } from '../edit/animations.ts';
+import { EFFECTS } from '../edit/effects/index.ts';
+import { settled } from '../edit/settle.ts';
+import { fitting, loadPainters } from '../layout/index.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { potx, pptm, pptx } from './index.ts';
 
 const blank = createPresentation();
@@ -303,6 +309,23 @@ test('a diagram that was edited is written with the boxes and the drawing that i
   // And what nobody touched is written as it was.
   const same = Package.read(await pptx.write!(back));
   for (const name of names) expect(new TextDecoder().decode(same.data(name))).toBe(new TextDecoder().decode(written.data(name)));
+});
+
+test('animations of SmartArt name the boxes that are in the file', async () => {
+  const start = withSlide({ shapes: [] }), point = (id: string, level: number) => ({ id: `{${id}}`, level, text: richText(id) });
+  const { ops, selection } = insertDiagram(start, ['slides', 0, 'shapes'], { x: 50, y: 50, width: 400, height: 300 }, { layout: 'hierarchy1' }, [point('Top', 0), point('Left', 1), point('Right', 1)]);
+  const made = applyAll(start, ops), painters = await loadPainters(made), fit = fitting({ fonts: fixedFonts(), ...painters });
+  const chosen = { drawings: [{ path: selection.diagram.path }] }, animated = applyAll(made, addAnimation(made, chosen, { effect: EFFECTS.entrance.fade, pieces: { by: 'point' } }, fit).ops);
+  const check = async (document: Presentation, steps: number): Promise<Presentation> => {
+    const file = await pptx.write!(document), again = await pptx.read!(file), drawing = Package.read(file).names.find((name) => /diagrams.drawing/.test(name))!, slide = again.slides[0]!;
+    const boxes = [...elements(child(Package.read(file).xml(drawing), 'dsp:spTree'), 'dsp:sp')].map(({ attributes }) => attributes['modelId']);
+    const named = [...JSON.stringify(slide.timing).matchAll(/"diagram":"([^"]*)"/g)].map(([, id]) => id);
+    expect(new Set(named)).toEqual(new Set(boxes));
+    expect(stepsOf(again, slide)[0]!.steps).toHaveLength(steps + 1);
+    return again;
+  };
+  const back = await check(animated, 3), more = addPoint(back, selectPoints(selection.diagram.path, 2), 'after', richText('More')), now = await loadPainters(applyAll(back, more.ops));
+  await check(applyAll(back, settled(back, more, fitting({ fonts: fixedFonts(), ...now })).ops), 4);
 });
 
 test('the group that holds all shapes of a slide keeps its name, tags and id, which are not in the model', async () => {

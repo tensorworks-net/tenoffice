@@ -27,8 +27,8 @@ test('a second range, and whole rows and columns, without a pointer', () => {
   const { workbook, view } = open(), begun = at('A1:A2'), go = (from: SheetSelection, extend: boolean) => moveTo(workbook, from, { does: 'move', to: 'right', extend }, view, begun);
   expect(said(go(begun, false))).toBe('A1:A2 B1 B1');
   expect(said(go(go(go(begun, false), false), true))).toBe('A1:A2 C1:D1 C1');
-  expect(said(selectLines(workbook, at('B2:C4'), 'rows'))).toBe('A2:XFD4 B2');
-  expect(said(selectLines(workbook, at('B2:C4 E1'), 'columns'))).toBe('B1:C1048576 E1:E1048576 B2');
+  expect(said(selectLines(workbook, at('B2:C4'), 'rows'))).toBe('2:4 B2');
+  expect(said(selectLines(workbook, at('B2:C4 E1'), 'columns'))).toBe('B:C E:E B2');
 });
 
 test('with Shift the other corner moves and the active cell stays', () => {

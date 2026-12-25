@@ -17,14 +17,18 @@ export function planPage(page: AccessNode, structure: Structure): Map<string, El
     if (node.unseen || ASIDE.has(node.role)) return;
     if (node.role === 'list') return list(node, around, goesOn(node) ? around.parts?.findLast(isList) : undefined);
     const role = roleOf(node), element = role && elementOf(node, role, around);
-    for (const child of node.children ?? []) visit(child, element ?? around);
+    // The first row of a page also has the cells that reach down into it from rows before. An empty one does not say that it goes on.
+    const isFromAbove = ({ row }: AccessNode): boolean => node.role === 'row' && row !== undefined && node.row !== undefined && row < node.row;
+    for (const child of node.children ?? []) visit(isFromAbove(child) ? { ...child, continued: true } : child, element ?? around);
   }
 
   function elementOf(node: AccessNode, role: Role, around: Element): Element {
-    const { tag, continued } = node, element = (continued && structure.known(tag)) || structure.plan(role, around, tagOf(node, role));
-    const same = tag === undefined ? undefined : shown.get(tag);
+    const { tag = '', continued } = node, element = (continued && structure.known.get(tag)) || structure.plan(role, around, tagOf(node, role));
+    if (!tag) return element;
+    structure.known.set(tag, element);
+    const same = shown.get(tag);
     if (same) same.push(element);
-    else if (tag !== undefined) shown.set(tag, [element]);
+    else shown.set(tag, [element]);
     return element;
   }
 

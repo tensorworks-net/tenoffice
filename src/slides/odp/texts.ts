@@ -100,15 +100,15 @@ const usualOf = (props: ParagraphProps): ParagraphProps => ({ ...PLAIN_LINES, bu
 
 // What a list style has to say for text with this formatting, over others.
 export function relative({ levels: full }: Pick<FullStyle, 'levels'>, below: readonly (ListStyle | undefined)[]): ListStyle | undefined {
-  const isSame = below.every((style) => !style?.levels.some(Boolean)) && full.length === 1;
-  const levels = Array.from({ length: isSame ? 1 : LEVELS }, (_item, i): TextLevel | undefined => {
+  const isSame = below.every((style) => !style?.levels.some((level) => !isEmpty(level))) && full.length === 1;
+  const levels = Array.from({ length: isSame ? 1 : LEVELS }, (_item, i): TextLevel => {
     const { character, paragraph } = full[Math.min(i, full.length - 1)]!, there = { character: cascadeCharacter(below, i), paragraph: cascadeParagraph(below, i, {}) };
     const own = { character: { ...without(takenBack(there.character, BASE), character), ...beyond(character, { ...BASE, ...there.character }) }, paragraph: { ...without(takenBack(there.paragraph, usualOf({})), paragraph), ...beyond(paragraph, usualOf(there.paragraph)) } };
-    const level = { ...(!isEmpty(own.paragraph) && { paragraph: own.paragraph }), ...(!isEmpty(own.character) && { character: own.character }) };
-    return isEmpty(level) ? undefined : level;
+    return { ...(!isEmpty(own.paragraph) && { paragraph: own.paragraph }), ...(!isEmpty(own.character) && { character: own.character }) };
   });
-  if (!levels.some(Boolean)) return undefined;
-  return levels.every((level) => equal(level, levels[0])) ? { base: levels[0]!, levels: [] } : { levels: levels.slice(0, levels.findLastIndex(Boolean) + 1) };
+  const last = levels.findLastIndex((level) => !isEmpty(level));
+  if (last < 0) return undefined;
+  return levels.every((level) => equal(level, levels[0])) ? { base: levels[0]!, levels: [] } : { levels: levels.slice(0, last + 1) };
 }
 const without = <T extends object>(props: T, others: object): T => Object.fromEntries(Object.entries(props).filter(([key]) => entryOf(others as Record<string, unknown>, key) === undefined)) as T;
 

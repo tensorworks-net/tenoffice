@@ -33,7 +33,8 @@ export function copy(workbook: Workbook, selection: SheetSelection, context: Edi
   const columns = sameColumns ? [[first.left, first.right] as const] : inOrder(ranges.map(({ left, right }) => [left, right]));
   const results = new Map<number, Scalar>(), filled: Filled[] = [], values = valuesOf(workbook, context);
   sheet.grid.eachFormula((row, column, { array, table, dynamic }) => {
-    const area = dynamic ? context.calculation?.spill(index, row, column) : parseRange(array ?? table?.range ?? '');
+    const { calculation } = context;
+    const area = dynamic && calculation ? calculation.spill(index, row, column) : parseRange(array ?? table?.range ?? '');
     const own = cellRange({ row, column });
     if (area) filled.push({ range: area, isWhole: !table && ranges.some((range) => contains(range, dynamic ? own : area)) });
     for (const range of ranges) {

@@ -40,7 +40,7 @@ export interface Heading extends Place {
 
 export class Structure {
   readonly root: Element = { role: 'Document', children: [], parts: [], isShown: true };
-  readonly #known = new Map<string, Element>(); // the last one of each tag
+  readonly known = new Map<string, Element>(); // the last one of each tag
   #planned = new Map<string, Element[]>();  // of the page that is drawn, those that are still to come
   #count = 0;
   // By their number in the tree: the elements of a page's marks, or that of an annotation.
@@ -57,16 +57,14 @@ export class Structure {
     return element;
   }
 
-  known = (id: string | undefined): Element | undefined => (id === undefined ? undefined : this.#known.get(id));
-
   // The element of a tag: the one that is planned for it, that it goes on with, or a new one.
   element(tag: Tag, parent = this.root): Element {
-    const { id, alt, continued } = tag, planned = id === undefined ? undefined : this.#planned.get(id)?.shift(), known = planned ?? (continued ? this.known(id) : undefined);
+    const { id = '', alt, continued } = tag, planned = this.#planned.get(id)?.shift(), known = planned ?? (continued ? this.known.get(id) : undefined);
     const element = known ?? { role: tag.role, tag, children: [] };
     if (planned) show(planned);
     else if (!known) parent.children.push(element);
     if (planned && alt) planned.tag = { ...planned.tag, alt };
-    if (id !== undefined) this.#known.set(id, element);
+    if (id) this.known.set(id, element);
     return element;
   }
 
@@ -109,19 +107,21 @@ export class Structure {
   finish(file: PdfFile, always = false): Ref | undefined {
     if (!this.root.children.length && !always) return undefined;
     const tree = file.reserve();
-    const refs = new Map<Element, Ref>();
+    const refs = new Map<Element, Ref>(), notes: [string, Ref][] = [];
     const kid = (child: Element['children'][number], parent: Ref): PdfValue => ('role' in child ? add(child, parent)
       : 'mark' in child ? { Type: name('MCR'), Pg: child.page, MCID: child.mark } : { Type: name('OBJR'), Pg: child.page, Obj: child.annotation });
     const add = (element: Element, parent: Ref): Ref => {
       const ref = file.reserve();
       refs.set(element, ref);
+      const id = element.role === 'Note' ? `note${String(notes.length + 1).padStart(6, '0')}` : undefined; // PDF/UA wants them to have one
+      if (id) notes.push([id, ref]);
       return file.add({
-        Type: name('StructElem'), S: name(element.role), P: parent, Alt: element.role === 'Table' ? undefined : element.tag?.alt, A: attributesOf(element), K: element.children.map((child) => kid(child, ref)),
+        Type: name('StructElem'), S: name(element.role), P: parent, ID: id, Alt: element.role === 'Table' ? undefined : element.tag?.alt, A: attributesOf(element), K: element.children.map((child) => kid(child, ref)),
       }, ref);
     };
     const root = add(this.root, tree);
     const parents = this.#parents.flatMap((known, number): PdfValue[] => [number, 'role' in known ? refs.get(known)! : known.map((element) => refs.get(element)!)]);
-    return file.add({ Type: name('StructTreeRoot'), K: root, ParentTree: { Nums: parents }, ParentTreeNextKey: this.#parents.length }, tree);
+    return file.add({ Type: name('StructTreeRoot'), K: root, ParentTree: { Nums: parents }, ParentTreeNextKey: this.#parents.length, IDTree: notes.length ? { Names: notes.flat() } : undefined }, tree);
   }
 }
 

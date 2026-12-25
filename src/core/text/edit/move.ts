@@ -4,7 +4,7 @@ import { nextLetter, nextWord, previousLetter, previousWord, wordAt } from '../l
 import { blockStarts, isParagraph, locate, textLength, type RichText } from '../text.ts';
 import { lettersOf, MARKER } from './letters.ts';
 import { isMarker } from './markers.ts';
-import { caret, isCaret, paragraphEnd, rangeOf, select, settle, textOf, type TextRange, type TextSelection } from './selection.ts';
+import { blockAt, caret, isCaret, paragraphEnd, rangeOf, select, settle, textOf, type TextRange, type TextSelection } from './selection.ts';
 
 export type Unit = 'letter' | 'word' | 'paragraph' | 'text';
 export type Direction = -1 | 1;
@@ -81,7 +81,7 @@ export function move(document: unknown, selection: TextSelection, unit: Unit, di
 
 // The word at the caret, as a double click selects it.
 export function selectWord(document: unknown, { focus: { path, offset } }: TextSelection, spaces = false): TextSelection {
-  const text = textOf(document, path), { index, offset: at } = locate(text, offset), block = text.blocks[index];
+  const text = textOf(document, path), { index, offset: at } = blockAt(text, offset), block = text.blocks[index];
   if (!isParagraph(block)) return caret(path, offset);
   const start = blockStarts(text)[index]!, letters = lettersOf(block);
   let [from, to] = wordAt(letters, Math.min(at, letters.length), spaces);
@@ -93,8 +93,8 @@ export function selectWord(document: unknown, { focus: { path, offset } }: TextS
 // All of the paragraphs that the selection touches, with the mark of the last one if there is another after it.
 export function selectParagraphs(document: unknown, selection: TextSelection): TextSelection {
   const { path, from, to } = rangeOf(document, selection), text = textOf(document, path), starts = blockStarts(text);
-  const last = locate(text, Math.max(from, to - 1)).index;
-  return select(path, starts[locate(text, from).index]!, isParagraph(text.blocks[last]) && last === text.blocks.length - 1 ? paragraphEnd(text, last) : starts[last + 1]!);
+  const last = from === to ? blockAt(text, from).index : locate(text, to - 1).index;
+  return select(path, starts[(from === to ? blockAt : locate)(text, from).index]!, isParagraph(text.blocks[last]) && last === text.blocks.length - 1 ? paragraphEnd(text, last) : starts[last + 1]!);
 }
 
 export function selectAll(document: unknown, { focus: { path } }: TextSelection): TextSelection {

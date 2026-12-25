@@ -94,6 +94,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] LISTNUM, AUTONUM, AUTONUMLGL, AUTONUMOUT, for which files hold no result
 - [~] All others show the result they were saved with, PAGEREF and tables of contents too, as in Word until they are updated
 - [x] Links in tables of contents, and what REF and PAGEREF say, do not look like links, though their style says so (`resolve/links.ts`)
+- [x] Where text leads, of links and of HYPERLINK fields, goes along to the scene, for PDFs and for those who have the page read to them
 - [x] Field codes instead of results, as an option
 
 ## Views

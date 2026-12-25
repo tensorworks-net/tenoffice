@@ -152,12 +152,15 @@ export class Obstacles {
   }
 
   // A place for a box where it covers nothing of others: further down, if it has to be.
-  clearOf(box: Rect, owner: object): Rect {
-    let clear = box;
-    for (const other of this.#inForce.toSorted((a, b) => a.box.y - b.box.y)) if (other.owner !== owner
-      && overlaps(clear, other.box)) clear = { ...clear, y: bottomOf(other.box) };
-    return clear;
-  }
+  clearOf(box: Rect, owner: object): Rect { return clearOf(box, this.#inForce.filter((other) => other.owner !== owner)); }
+  // The same, but only of those that come before it in the text.
+  clearOfEarlier(box: Rect): Rect { return clearOf(box, this.#found); }
+}
+
+function clearOf(box: Rect, others: readonly Obstacle[]): Rect {
+  let clear = box;
+  for (const other of others.toSorted((a, b) => a.box.y - b.box.y)) if (overlaps(clear, other.box)) clear = { ...clear, y: bottomOf(other.box) };
+  return clear;
 }
 
 const MOST_ATTEMPTS = 6;

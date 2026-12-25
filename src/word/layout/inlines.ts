@@ -21,6 +21,7 @@ export type Markup = 'all' | 'simple' | 'final' | 'original';
 export interface InlineContext {
   readonly markup: Markup;
   readonly fieldCodes: boolean;
+  readonly inCell?: boolean;               // of a table, where breaks of pages and columns are nothing: they do not even end a line
   style(props: CharacterProps): { readonly style: TextStyle; readonly hidden: boolean };
   readonly ownNumber?: string;             // of the note this text is in
   // what fields that number say, by where they start in its content
@@ -63,7 +64,9 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       const style = leads && !own.link ? linkedStyle(own, leads) : own;
       const hidden = unseen || !isShown(props, markup) || covered > 0;
       if (inline.text !== undefined) {
-        inlines.push(hidden ? { text: inline.text, style, hidden: true } : { text: inline.text, style });
+        for (const text of context.inCell && PAGE_BREAKS.test(inline.text) ? inline.text.split(PAGE_BREAKS) : [inline.text]) {
+          if (text) inlines.push(hidden || (context.inCell && PAGE_BREAKS.test(text)) ? { text, style, hidden: true } : { text, style });
+        }
         continue;
       }
       const embed = inline.embed as WordEmbed;
@@ -96,6 +99,8 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
   const set = context.equations(inlines, width > 0 ? Math.max(0, width - context.indents) : undefined);
   return { inlines: set.inlines, depends: set.placed && depends === 'nothing' ? 'page' : depends, ...(set.alone && { noIndent: true }) };
 }
+
+const PAGE_BREAKS = /([\f\x0e]+)/;
 
 function object(embed: WordEmbed, style: TextStyle, context: InlineContext, facts: PageFacts, width: number): LayoutInline {
   switch (embed.type) {

@@ -4,7 +4,7 @@ import { drawnShapes } from '../../core/drawing/diagram-shapes.ts';
 import type { DiagramFrame, Drawing } from '../../core/drawing/model.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import { isParagraph } from '../../core/text/text.ts';
-import { diagramPoints } from '../animate/diagram.ts';
+import { shapeNames } from '../animate/diagram.ts';
 import type { Build, Presentation, TimeTarget } from '../model.ts';
 
 export type PiecesBy = 'paragraph' | 'series' | 'category' | 'seriesElement' | 'categoryElement' | 'point' | 'level' | 'levelPoint' | 'together';
@@ -74,23 +74,25 @@ function stepsOfChart({ id, chart }: Extract<Drawing, { type: 'chart' }>, { by }
 export const countOfCategories = ({ series }: Chart): number => series.reduce((most, { values, categories }) => Math.max(most, values?.values.length ?? 0, categories?.values.length ?? 0), 0);
 
 // What there is to see for each point of SmartArt, in the order in which it is drawn: its own shapes, and what leads to it,
-// such as an arrow. Nobody knows of the arrows of one that has been edited, if it is not told how that is `drawn`.
+// such as an arrow. Nobody knows of the shapes of one that has been edited, if it is not told how that is `drawn`: then all
+// of a point is meant.
 type OfPoint = { readonly point: string; readonly level: number; readonly targets: readonly TimeTarget[] };
 export function targetsOfPoints(presentation: Presentation, diagram: DiagramFrame, drawn = drawnShapes(diagram)): readonly OfPoint[] {
-  const { id: shape, content } = diagram, targetFor = (point: string): TimeTarget => ({ shape, part: { diagram: point } }), points = content?.points ?? [];
+  const { id: shape, content } = diagram, targetFor = (part: string): TimeTarget => ({ shape, part: { diagram: part } }), points = content?.points ?? [];
   if (!drawn?.length) return points.map(({ id, level }) => ({ point: id, level, targets: [targetFor(id)] }));
-  const levels = new Map(points.map(({ id, level }) => [id, level])), found: { point: string; level: number; targets: TimeTarget[] }[] = [];
+  const levels = new Map(points.map(({ id, level }) => [id, level])), found = new Map<string, { point: string; level: number; targets: TimeTarget[] }>();
   let waiting: TimeTarget[] = [];
-  for (const point of new Set(diagramPoints(diagram, drawn, presentation))) {
-    if (point === undefined) continue;
-    waiting.push(targetFor(point));
-    const level = levels.get(point);
+  for (const { box, point } of shapeNames(diagram, drawn, presentation)) {
+    waiting.push(targetFor(box));
+    const level = levels.get(point), known = found.get(point);
     if (level === undefined) continue;
-    found.push({ point, level, targets: waiting });
+    if (known) known.targets.push(...waiting);
+    else found.set(point, { point, level, targets: waiting });
     waiting = [];
   }
-  found.at(-1)?.targets.push(...waiting);
-  return found;
+  const all = [...found.values()];
+  all.at(-1)?.targets.push(...waiting);
+  return all;
 }
 
 function stepsOfDiagram(points: readonly OfPoint[], { by }: Pieces): Steps {

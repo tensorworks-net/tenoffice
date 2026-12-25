@@ -18,8 +18,8 @@ const cell = (content: string, props: TableCell['props'] = {}): TableCell => ({ 
 
 const NAMESPACES = ['office', 'table', 'text', 'style', 'draw', 'meta', 'config'].map((name) => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name === 'draw' ? 'drawing' : name}:1.0"`).join(' ')
   + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/"';
-const flat = (body: string, { automatic = '', styles = '', before = '' } = {}): WordDocument | Promise<WordDocument> => fodt.read!(new TextEncoder().encode(`<?xml version="1.0"?><office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">${before}
-  <office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document>`));
+const flat = (body: string, { automatic = '', styles = '', before = '', masters = '' } = {}): WordDocument | Promise<WordDocument> => fodt.read!(new TextEncoder().encode(`<?xml version="1.0"?><office:document ${NAMESPACES} office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">${before}
+  <office:styles>${styles}</office:styles><office:automatic-styles>${automatic}</office:automatic-styles><office:master-styles>${masters}</office:master-styles><office:body><office:text>${body}</office:text></office:body></office:document>`));
 
 test('formatting of letters and paragraphs', async () => {
   const letters: CharacterProps = { bold: true, italic: true, size: 14, color: { rgb: 'FF0000' }, underline: 'double', caps: 'small', spacing: 1, language: 'de-DE' };
@@ -224,12 +224,12 @@ test('settings say how a document of another age has its room between lines and 
     expect(two).toEqual(one);
     return one;
   };
-  expect(await spacing()).toEqual({ adds: true });
-  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
-  const usual = ['AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
+  expect(await spacing()).toEqual({ adds: true, olderSpacing: { emptySides: true } });
+  expect(await spacing('ChartAutoUpdate=true')).toEqual({ adds: true, noLeading: true, olderSpacing: { emptySides: true, belowCellText: 'nothing', linesAbove: true, fullFirstLines: true } });
+  const usual = ['InvertBorderSpacing=true', 'AddExternalLeading=true', 'AddParaSpacingToTableCells=true', 'AddParaLineSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true', 'PrinterIndependentLayout=high-resolution'];
   expect(await spacing(...usual)).toEqual({ adds: true, noLeading: true });
   expect(await spacing(...usual, 'UnxForceZeroExtLeading=false')).toEqual({ adds: true });
-  expect(await spacing('AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
+  expect(await spacing('InvertBorderSpacing=true', 'AddExternalLeading=true', 'AddParaTableSpacing=false', 'AddParaTableSpacingAtStart=false', 'AddParaSpacingToTableCells=true', 'UseFormerLineSpacing=false', 'PropLineSpacingShrinksFirstLine=true'))
     .toEqual({ olderSpacing: { noneAtStart: true, belowCellText: 'space' } });
 });
 
@@ -259,4 +259,28 @@ test('a number is formatted as a span around the whole text, or as the end of th
   expect(await marks('')).toEqual([20, undefined, undefined]);
   expect(await marks('<office:settings><config:config-item-set config:name="ooo:configuration-settings"><config:config-item config:name="ApplyParagraphMarkFormatToNumbering" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>'))
     .toEqual([20, undefined, 9]);
+});
+
+test('a first page with other margins than those after it', async () => {
+  const pages = `<style:page-layout style:name="p1"><style:page-layout-properties fo:margin="50pt"/><style:header-style><style:header-footer-properties fo:min-height="90pt" fo:margin-bottom="10pt"/></style:header-style></style:page-layout>
+    <style:page-layout style:name="p2"><style:page-layout-properties fo:margin="50pt" fo:margin-left="70pt"/></style:page-layout>`;
+  const masters = '<style:master-page style:name="Standard" style:page-layout-name="p2"/><style:master-page style:name="One" style:page-layout-name="p1" style:next-style-name="Standard"><style:header><text:p>a</text:p></style:header></style:master-page>';
+  const document = await flat('<text:p text:style-name="P">b</text:p>', { automatic: `${pages}<style:style style:name="P" style:family="paragraph" style:master-page-name="One"/>`, masters });
+  expect(document.section).toMatchObject({ marginTop: 140, marginLeft: 50, headerDistance: 50, firstPageDiffers: true, laterPages: { marginTop: 50, marginLeft: 70, headerDistance: 36 } });
+  expect((await again(document)).section).toEqual(document.section);
+});
+
+test('borders and the room inside them are within the margins, each of their attributes inherited for itself', async () => {
+  const styles = `<style:style style:name="Box" style:family="paragraph"><style:paragraph-properties fo:margin-left="10pt" fo:padding="5pt" fo:border="1pt solid #ff0000"/></style:style>
+    <style:style style:name="Plain" style:family="paragraph" style:parent-style-name="Box"><style:paragraph-properties fo:border="none"/></style:style>`;
+  const automatic = `<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Box"><style:paragraph-properties fo:padding-left="8pt"/></style:style>
+    <style:style style:name="P2" style:family="paragraph"><style:paragraph-properties fo:padding="3pt"/></style:style>`;
+  const document = await flat('<text:p text:style-name="Box">a</text:p><text:p text:style-name="P1">b</text:p><text:p text:style-name="P2">c</text:p>', { styles, automatic });
+  const red = { style: 'single', width: 1, color: { rgb: 'FF0000' } }, bare = { style: 'none', width: 0 };
+  expect(document.settings.olderSpacing).toMatchObject({ emptySides: true });
+  expect(document.styles['Box']!.paragraph).toMatchObject({ indentStart: 16, indentEnd: 6, borderTop: { ...red, space: 5 } });
+  expect(document.styles['Plain']!.paragraph).toMatchObject({ indentStart: 15, indentEnd: 5, borderTop: { ...bare, space: 5 } });
+  expect(paragraphs(document).map(({ props }) => props)).toMatchObject([{ style: 'Box' }, { indentStart: 19, borderStart: { ...red, space: 8 }, borderTop: { ...red, space: 5 } }, { indentStart: 3, indentEnd: 3, borderTop: { ...bare, space: 3 } }]);
+  const { styles: named, body } = await again(document);
+  expect({ named, body }).toEqual({ named: document.styles, body: document.body });
 });

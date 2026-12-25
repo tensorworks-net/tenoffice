@@ -37,7 +37,7 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const styleNamed = (name: string | undefined): string | undefined => (name && content.find('text', name) ? looks.content.idOf('text', name) : undefined);
   const lists = new ListBook({ file, styles: content, media, characterStyle: styleNamed });
   const hyphenation = readHyphenation(file);
-  const reading = { relativeTabs: configuration.get('TabsRelativeToIndent') !== false, hyphenates: hyphenation !== undefined };
+  const reading = { relativeTabs: configuration.get('TabsRelativeToIndent') !== false, hyphenates: hyphenation !== undefined, bordersOutside: configuration.get('InvertBorderSpacing') === true };
   const looks = { content: new StyleReader(file, content, lists, reading), master: new StyleReader(file, master, lists, reading) };
   const { styles, defaults } = looks.content.read();
   looks.master.know(styles);
@@ -102,9 +102,10 @@ const isSolid = (configuration: ReadonlyMap<string, unknown>): boolean => config
 
 // What a file does not say although it says other things did not exist when it was made, so it is the old way: but for one.
 function olderSpacing(configuration: ReadonlyMap<string, unknown>): Settings['olderSpacing'] {
-  if (!configuration.size) return undefined;
-  const is = (name: string): boolean => configuration.get(name) === true;
+  const is = (name: string): boolean => configuration.get(name) === true, emptySides = !is('InvertBorderSpacing') && { emptySides: true };
+  if (!configuration.size) return emptySides || undefined;
   const found: NonNullable<Settings['olderSpacing']> = {
+    ...emptySides,
     ...(configuration.get('AddParaTableSpacingAtStart') === false && { noneAtStart: true }), ...(!is('PropLineSpacingShrinksFirstLine') && { fullFirstLines: true }),
     ...(!is('AddParaSpacingToTableCells') ? { belowCellText: 'nothing' } : !is('AddParaLineSpacingToTableCells') && { belowCellText: 'space' }), ...(configuration.get('UseFormerLineSpacing') !== false && { linesAbove: true }),
   };

@@ -100,6 +100,7 @@ Firefox and WebKit.
 - [x] Drag and drop of the selection, moving or copying (`drop`)
 - [~] Keyboards of phones: tested as the events that Android's send, not on a phone
 - [-] The EditContext API: only Chromium has it, and the field does the same everywhere
+- [x] The field is what a screen reader hears of typing and moving: the paragraphs around the caret in the lines of the page (`Field.lines`), with a name (`label`). More in `access.md`
 
 ## Clipboard
 

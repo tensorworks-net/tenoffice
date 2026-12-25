@@ -51,13 +51,13 @@ export class ArtNumbers {
     let cluster: { readonly drawing: number; used: number } | undefined, base = 0, count = 0, last = 0;
     return {
       drawing,
-      next: () => {
+      next: (isCounted = true) => {
         if (!cluster || cluster.used >= CLUSTER) {
           this.#clusters.push(cluster = { drawing, used: 0 });
           base = this.#clusters.length * CLUSTER;
         }
         this.#shapes++;
-        count++;
+        if (isCounted) count++;
         return (last = base + cluster.used++);
       },
       record: () => writeRecord(DG, bytes('u4', count, last), { instance: drawing }),
@@ -73,7 +73,7 @@ export class ArtNumbers {
 
 export interface DrawingNumbers {
   readonly drawing: number;                // the drawing's own, from 1
-  next(): number;
+  next(isCounted?: boolean): number;       // the background is not counted among a drawing's shapes
   record(): Uint8Array<ArrayBuffer>;
 }
 
@@ -104,7 +104,7 @@ export function writeDrawings(drawings: readonly Drawing[], host: ArtWriteHost, 
   const writing: Writing = { host, numbers, ids, joined };
   const shapes = drawings.flatMap((drawing) => writeOne(drawing, writing, false) ?? []);
   const behind = background && writeContainer(SP_CONTAINER, [
-    shapeRecord(numbers.next(), 1, ['background', 'typed']), writeProperties({ ...background, fBackground: true }),
+    shapeRecord(numbers.next(false), 1, ['background', 'typed']), writeProperties({ ...background, fBackground: true }),
   ]);
   const rules = joined.flatMap(({ connector, start, end }, i) => {
     const [from, to] = [start && ids.get(start.shape), end && ids.get(end.shape)];

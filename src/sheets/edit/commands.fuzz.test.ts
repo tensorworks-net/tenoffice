@@ -18,6 +18,7 @@ const START = workbook([
     A4: 'z', B4: 'east', C4: '=C2+C3', A5: 'x', B5: 'east', C5: 3, H8: 'end',
     E1: '=SUM(C2:C5)', E2: '=T!B2*2', E3: { formula: 'C2:C3*2', array: 'E3:E4' },
     G1: 'Jan', G2: { value: 44_000, format: { number: 'yyyy-mm-dd' } },
+    D7: { formula: 'C2:C4*3', array: 'D7:D9', dynamic: true, value: 9 }, D8: 3, D9: 12,
   }, {
     merges: ['G4:H5'], conditions: [{ ranges: 'C2:C5', priority: 1, rule: { type: 'formula', formulas: ['C2>$E$1'] } }],
     validations: [{ ranges: 'B2:B9', type: 'list', formulas: ['"east,west"'] }],

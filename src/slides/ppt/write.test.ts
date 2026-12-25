@@ -63,7 +63,7 @@ test('a shape that the old records can describe has no DrawingML beside it', asy
   };
   expect(await twins(plain)).toEqual([false]);
   const [found] = await shapes(plain);
-  expect(found).toMatchObject({ listStyle: { levels: [...plain.listStyle!.levels, undefined, undefined, undefined] } });
+  expect(found).toMatchObject({ listStyle: { levels: [...plain.listStyle!.levels, {}, {}, {}] } });
   expect([found]).toMatchObject([{ fill: plain.fill, line: plain.line, geometry: plain.geometry, text: { blocks: [{ props: { align: 'center' }, content: [{ text: 'plain', props: { size: 20, bold: true } }] }] } }]);
   for (const more of [{ effects: { glow: { radius: 5, color: { rgb: 'FF0000' } } } }, { title: 'a title' }, { frame: { ...frame, x: 72.01 } }, { text: richText([paragraph([{ text: 'a', props: { strike: 'single' } }])]) }, { body: { columns: 2 } }, { text: richText([paragraph('a', { indentStart: 36 })]) }] as const) {
     expect(await twins({ ...plain, ...more })).toEqual([true]);

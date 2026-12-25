@@ -3,6 +3,7 @@
 // here: tab stops replace those of the style below, and count from the indent; East Asian text has a look of its own;
 // and in Word, bold by a character style within a bold paragraph turns it off.
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { roomIn } from '../../core/odf/borders.ts';
 import { eastAsianProps } from '../../core/odf/asian.ts';
 import { readCharacter } from '../../core/odf/character.ts';
 import type { OdfFile } from '../../core/odf/package.ts';
@@ -35,6 +36,7 @@ export interface ParagraphLook {
   readonly breakBefore?: string;
   readonly breakAfter?: string;
   readonly dropCap?: XmlElement;
+  readonly room?: number;                  // that its borders take before the text
   readonly listStyle?: string;             // the list style that its named style goes with
 }
 interface SpanLook { readonly style?: string; readonly named: CharacterProps; readonly own: CharacterProps; readonly attributes: Attributes }
@@ -42,22 +44,28 @@ interface SpanLook { readonly style?: string; readonly named: CharacterProps; re
 const TOGGLES = ['bold', 'boldComplex', 'italic', 'italicComplex', 'emboss', 'engrave', 'shadow', 'hidden'] as const;
 const DROPPED = new Set(['style:name', 'style:display-name', 'style:family', 'style:parent-style-name', 'style:next-style-name', 'style:linked-style-name', 'style:default-outline-level', 'style:list-style-name', 'style:list-level', 'style:master-page-name', 'loext:linked-style-name', 'loext:hidden']);
 
+const BORDERS = ['borderTop', 'borderBottom', 'borderStart', 'borderEnd'] as const, BOX = /^(fo|loext):(border|padding)|^style:border-line-width/;
+const isBoxed = (attributes: Attributes): boolean => Object.keys(attributes).some((name) => BOX.test(name));
+const readBox = (attributes: Attributes, children: XmlElement['children'] = []): ParagraphProps => readParagraph({ ...xml(PARAGRAPH, attributes), children });
+
 export class StyleReader {
   readonly lists: ListBook;
   readonly #styles: OdfStyles;             // of this part of the file
   readonly #file: OdfFile;
   readonly #relative: boolean;             // tab stops count from the indent
   readonly #hyphenates: boolean;
+  readonly #bordersOutside: boolean;       // of the margins, as in Word
   readonly #looks = new Map<OdfStyle | undefined, ParagraphLook>();
   readonly #spans = new Map<string, SpanLook>();
   #known: Readonly<Record<string, Style>> = {};
 
-  constructor(file: OdfFile, styles: OdfStyles, lists: ListBook, options: { readonly relativeTabs: boolean; readonly hyphenates: boolean }) {
+  constructor(file: OdfFile, styles: OdfStyles, lists: ListBook, options: { readonly relativeTabs: boolean; readonly hyphenates: boolean; readonly bordersOutside: boolean }) {
     this.#file = file;
     this.#styles = styles;
     this.lists = lists;
     this.#relative = options.relativeTabs;
     this.#hyphenates = options.hyphenates;
+    this.#bordersOutside = options.bordersOutside;
   }
 
   // The ids of named styles: their names in the file. Paragraph and character styles may have the same one there.
@@ -108,16 +116,32 @@ export class StyleReader {
     if (tabs) props.tabs = tabs;
     else delete props.tabs;
     if (hyphens !== undefined) props.suppressHyphens = hyphens;
-    const paragraph = styles.attributes(style, PARAGRAPH, 'paragraph'), number = integer(paragraph['style:page-number']), outline = this.#outlineOf(named);
+    const paragraph = styles.attributes(style, PARAGRAPH, 'paragraph'), room = byHand.length ? this.#box(props, style, named, hard, own.at(-1)) : this.#roomOf(readBox(paragraph)).indentStart, number = integer(paragraph['style:page-number']), outline = this.#outlineOf(named);
     const cap = styles.properties(style, PARAGRAPH, 'paragraph').map((element) => child(element, 'style:drop-cap')).findLast((element) => element !== undefined);
     const listStyle = styles.chain(named).map(({ element }) => element.attributes['style:list-style-name']).findLast((list) => list !== undefined);
     const masterPage = last?.element.attributes['style:master-page-name'];
     return {
       style: named && named.name !== STANDARD ? named.name : undefined, ...(outline !== undefined && { outline }), props, character, below: this.#below(named), attributes: styles.attributes(style, TEXT, 'paragraph'), paragraph, hard,
       ...(masterPage && { masterPage }), ...(number !== undefined && { pageNumber: number }), ...(paragraph['fo:break-before'] && { breakBefore: paragraph['fo:break-before'] }), ...(paragraph['fo:break-after'] && { breakAfter: paragraph['fo:break-after'] }),
-      ...(cap && (integer(cap.attributes['style:lines']) ?? 1) > 1 && { dropCap: cap }), ...(listStyle && { listStyle }),
+      ...(cap && (integer(cap.attributes['style:lines']) ?? 1) > 1 && { dropCap: cap }), ...(listStyle && { listStyle }), ...(room && { room }),
     };
   }
+
+  // What the borders come to: each of their attributes is inherited for itself. They and the room inside them are within the
+  // margins, and in Word beyond them.
+  #box(props: Mutable<ParagraphProps>, style: OdfStyle | undefined, below: OdfStyle | undefined, hard: Attributes, element: XmlElement | undefined): number {
+    const [own, inherited] = [style, below].map((one) => this.#styles.attributes(one, PARAGRAPH, 'paragraph')) as [Attributes, Attributes];
+    if (!isBoxed(own) && !isBoxed(inherited)) return 0;
+    const box = readBox(own, element?.children), room = this.#roomOf(box), before = readBox(inherited), taken = this.#roomOf(before);
+    if (isBoxed(hard)) for (const side of BORDERS) if (box[side]) props[side] = box[side];
+    for (const side of ['indentStart', 'indentEnd'] as const) {
+      const all = round((box[side] ?? 0) + room[side]), other = round((before[side] ?? 0) + taken[side]);
+      if (all !== other || (props[side] !== undefined && room[side] === taken[side])) props[side] = all;
+      else delete props[side];
+    }
+    return room.indentStart;
+  }
+  #roomOf = ({ borderStart, borderEnd }: ParagraphProps): Record<'indentStart' | 'indentEnd', number> => (this.#bordersOutside ? { indentStart: 0, indentEnd: 0 } : { indentStart: roomIn(borderStart), indentEnd: roomIn(borderEnd) });
 
   #below(named: OdfStyle | undefined): CharacterProps {
     return Object.assign({}, this.character(child(this.#styles.default('paragraph'), TEXT)), ...this.#styles.chain(named).map(({ element }) => this.character(child(element, TEXT))));
@@ -218,6 +242,7 @@ export class StyleReader {
     for (const style of styles.common('paragraph')) {
       const { attributes } = style.element, own = readParagraph(child(style.element, PARAGRAPH)), below = this.#styles.find('paragraph', style.parent), props: Mutable<ParagraphProps> = own;
       const tabs = this.#tabs(style, below), level = integer(attributes['style:default-outline-level']), list = attributes['style:list-style-name'], suppressed = this.#hyphens([style]);
+      this.#box(props, style, below, child(style.element, PARAGRAPH)?.attributes ?? {}, child(style.element, PARAGRAPH));
       if (tabs) props.tabs = tabs;
       else delete props.tabs;
       if (suppressed !== undefined) props.suppressHyphens = suppressed;

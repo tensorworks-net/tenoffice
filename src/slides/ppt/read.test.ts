@@ -15,6 +15,7 @@ import type { Objects } from './objects.ts';
 import { readOldAnimations } from './old-animation.ts';
 import { read } from './read.ts';
 import type { PageShapes } from './shapes.ts';
+import { readBody } from './text.ts';
 import { readCharacter, settle } from './text-style.ts';
 import { write } from './write.ts';
 
@@ -248,4 +249,20 @@ test('the font for ANSI characters does not count', () => {
   const styled = (...record: readonly number[]) => readCharacter(new Reader(bytes('u4 u2 u2', record[0]!, record[1]!, record[2] ?? 0)), context).props;
   expect(styled(FONT | ANSI, 0, 1)).toEqual({ font: { latin: 'Garamond' } });
   expect(styled(ANSI, 1)).toEqual({});
+});
+
+test('formatting that does not add up to its text is damaged, and characters get none of it', () => {
+  const LINE = 0x1000, FONT = 0x10, BOLD = 1, found: boolean[] = [];
+  const read = (mask: number, mask2: number) => readBody(records(concat([
+    writeRecord(T.TextHeader, bytes('u4', 1)), writeRecord(T.TextBytes, new TextEncoder().encode('One\rTwo')), writeRecord(T.StyleTextProp, concat([
+      bytes('u4 u2 u4 u2', 4, 0, mask, 90), bytes('u4 u2 u4 u2', 4, 1, mask2, 80), bytes('u4 u4 u2', 4, BOLD, BOLD), bytes('u4 u4', 4, 0),
+    ])),
+  ])), {
+    fonts: [], newerFonts: [], bullet: () => undefined, level: () => ({ paragraph: { props: {} }, character: {} }), link: () => undefined, mark: () => '', damaged: () => { found.push(true); },
+  })?.text.blocks.filter(isParagraph).map(({ props, content }) => [props.level, props.lineSpacing, content[0]?.props.bold]);
+  expect(read(LINE, LINE)).toEqual([[undefined, { multiple: 0.9 }, true], [1, { multiple: 0.8 }, undefined]]);
+  expect(found).toEqual([]);
+  expect(read(LINE | FONT, LINE)).toEqual([[undefined, expect.anything(), undefined], [undefined, undefined, undefined]]);
+  expect(read(LINE, LINE | FONT)).toEqual([[undefined, { multiple: 0.9 }, undefined], [1, expect.anything(), undefined]]);
+  expect(found).toEqual([true, true]);
 });

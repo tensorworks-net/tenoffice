@@ -122,10 +122,14 @@ class Compiler {
       case 'table': return !node.parts.includes('#This Row');
       case 'binary': return joinsPlaces(node.operator);
       case 'parentheses': return this.#isRange(node.inner, depth);
-      case 'call': return BRANCHES.has((node.name ?? '').toUpperCase()) && node.args.some((arg) => this.#isRange(arg, depth));
+      case 'call': {
+        const name = (node.name ?? '').toUpperCase();
+        if (name === 'INDEX') return node.args.some((arg, i) => i > 0 && (arg.type === 'missing' || (arg.type === 'number' && arg.value === 0)));
+        return BRANCHES.has(name) && node.args.some((arg) => this.#isRange(arg, depth));
+      }
       case 'name': {
-        const found = depth < 9 && node.sheet === undefined ? this.#context.findName(node.name, this.#sheet) : undefined;
-        return found !== undefined && this.#isRange(found.node, depth + 1);
+        const found = depth < 9 ? this.#findName(node.name, node.sheet) : undefined;
+        return found ? this.#isRange(found.node, depth + 1) : !node.sheet && this.#context.findTable(node.name) !== undefined;
       }
       default: return false;
     }
@@ -203,13 +207,19 @@ class Compiler {
 
   // ---- names ----
 
+  #sheetOf(prefix: SheetPrefix | undefined): number | undefined {
+    return prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
+  }
+  #findName(name: string, prefix: SheetPrefix | undefined): ReturnType<Context['findName']> {
+    return this.#context.findName(name, this.#sheetOf(prefix), prefix?.book);
+  }
+
   #name(name: string, prefix?: SheetPrefix): Run {
     if (!prefix) {
       const local = this.#locals.find((other) => sameText(other, name));
       if (local !== undefined) return (at) => lookUp(at.scope, local);
     }
-    const sheet = prefix?.sheet === undefined ? this.#sheet : this.#context.sheetIndex(prefix.sheet, prefix.book);
-    const found = this.#context.findName(name, sheet, prefix?.book);
+    const sheet = this.#sheetOf(prefix), found = this.#findName(name, prefix);
     if (!found) {
       if (prefix) {
         this.foreign ||= prefix.book !== undefined;

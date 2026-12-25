@@ -250,7 +250,8 @@ function frame(group: readonly Fragment[], x: number, y: number): Item[] {
     grow = (by: number) => rectPath({ x: box.x - by, y: box.y - by, width: box.width + 2 * by, height: box.height + 2 * by });
   const dash = /^dot/i.test(style)
     && !/dash/i.test(style) ? [width, width] : /dash/i.test(style) ? [4 * width, 2 * width] : undefined;
-  const items = [stroked(grow(space), { paint, width, ...(dash && { dash }) })];
-  if (/double|triple/i.test(style)) items.push(stroked(grow(space + 2 * width), { paint, width }));
+  // The room for the text is up to the inner side of the line.
+  const items = [stroked(grow(space + width / 2), { paint, width, ...(dash && { dash }) })];
+  if (/double|triple/i.test(style)) items.push(stroked(grow(space + 2.5 * width), { paint, width }));
   return items;
 }

@@ -78,11 +78,12 @@ function scenes(dice: () => number): Scene {
 
 const NONE = /NaN|Infinity|undefined/;
 
-test(`${RUNS} odd scenes are drawn by every backend`, () => {
+test(`${RUNS} odd scenes are drawn by every backend`, async () => {
   let drawn = 0;
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const dice = random(seed), scene = scenes(() => dice(2 ** 32) / 2 ** 32), page = { width: 200, height: 150, scene };
     drawn += scene.length;
+    if (seed % 20 === 0) await new Promise((resolve) => setImmediate(resolve)); // Node frees canvases between turns only
     const draw = (what: string, run: () => string): void => {
       let said;
       try { said = run(); } catch (error) { throw new Error(`seed ${seed}, ${what}`, { cause: error }); }

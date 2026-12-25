@@ -16,7 +16,7 @@ export class Story {
   readonly characters: Stretch[] = [];     // one after the other, without gaps
   readonly paragraphs: Stretch[] = [];
   readonly fields: { readonly at: number; readonly data: Uint8Array }[] = [];
-  readonly #open: { readonly flags: number; hasResult: boolean }[] = [];
+  readonly #open: { readonly flags: number; readonly isListed: boolean; hasResult: boolean }[] = [];
   length = 0;
 
   get text(): string { return this.#texts.join(''); }
@@ -38,24 +38,25 @@ export class Story {
 
   // ---- fields ----
 
-  beginField(type: number, data: Uint8Array, { locked, dirty }: { readonly locked?: boolean; readonly dirty?: boolean } = {}): void {
-    this.#open.push({ flags: (locked ? LOCKED : 0) | (dirty ? DIRTY : 0) | (this.#open.length ? NESTED : 0), hasResult: false });
+  // `type`: undefined for a field that is not to be listed.
+  beginField(type: number | undefined, data: Uint8Array, { locked, dirty }: { readonly locked?: boolean; readonly dirty?: boolean } = {}): void {
+    this.#open.push({ flags: (locked ? LOCKED : 0) | (dirty ? DIRTY : 0) | (this.#open.some(({ isListed }) => isListed) ? NESTED : 0), isListed: type !== undefined, hasResult: false });
     this.#border(BEGIN, type, data);
   }
   separateField(data: Uint8Array): void {
     const field = this.#open.at(-1);
     if (!field || field.hasResult) return;
     field.hasResult = true;
-    this.#border(SEPARATE, NO_TYPE, data);
+    this.#border(SEPARATE, field.isListed ? NO_TYPE : undefined, data);
   }
   endField(data: Uint8Array): void {
     const field = this.#open.pop();
-    if (field) this.#border(END, field.flags | (field.hasResult ? HAS_RESULT : 0), data);
+    if (field) this.#border(END, field.isListed ? field.flags | (field.hasResult ? HAS_RESULT : 0) : undefined, data);
   }
   get openFields(): number { return this.#open.length; }
 
-  #border(character: number, more: number, data: Uint8Array): void {
-    this.fields.push({ at: this.length, data: new Bytes().u8(character, more).take() });
+  #border(character: number, more: number | undefined, data: Uint8Array): void {
+    if (more !== undefined) this.fields.push({ at: this.length, data: new Bytes().u8(character, more).take() });
     this.put(String.fromCharCode(character), data);
   }
 }

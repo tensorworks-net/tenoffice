@@ -1,12 +1,19 @@
 // Whether a Word file is as [MS-DOC] demands, for want of Word: what Word would refuse, LibreOffice and our own reader
-// often forgive. It shares no code with the library's reader. What Word's own files do not keep to is not asked for here;
-// test/doc-strict.corpus.ts finds out.
+// often forgive. It shares no code with the library's reader but what takes the streams out of the file and decrypts them.
+// What Word's own files do not keep to is not asked for here; test/doc-strict.corpus.ts finds out.
+import { findStorage } from '../../src/core/package/cfb.ts';
+import { open } from '../../src/word/doc/open.ts';
 import { ART, artRecords, checkDrawing, checkEntries, checkGroup, FLAG } from './art.ts';
 import { checkFib, type DocStreams, type Fib, type Tell } from './fib.ts';
 import { checkAnchors, checkParts, type Shapes } from './parts.ts';
 import { checkStylesAndLists } from './styles.ts';
 import { checkText, isOn, valueOf, type TextOf } from './text.ts';
 import { i16, i32, u16, u32, type Modification } from './values.ts';
+
+export function strictFile(data: Uint8Array, password?: string): Problem[] {
+  const { file, streams } = open(data, password === undefined ? {} : { password }), pool = file && findStorage(file, 'ObjectPool');
+  return strictDoc({ ...streams, ...(pool && { objects: new Set(pool.entries.keys()) }) });
+}
 
 export interface Problem { readonly rule: string; readonly detail?: string }
 

@@ -4,6 +4,7 @@ import { blockStarts, isParagraph, locate, textLength, type Block, type RichText
 import { textProblems } from './check.ts';
 import { isMarker, markersIn } from './markers.ts';
 import { deltaOf, type Insertion, type Splice } from './pieces.ts';
+import { isUnmarkedEnd } from './selection.ts';
 
 export interface Moved {
   readonly deltas: readonly Delta[];       // one after the other
@@ -26,13 +27,14 @@ export function moveStretch(text: RichText, from: number, to: number, at: number
     begin = end + 1;
   }
   if (!insert.length) return undefined;
-  // Two tables next to each other would be one.
+  // Two tables next to each other would be one, and text without a mark one with what comes after it.
   const starts = blockStarts(text), before = (offset: number): Block | undefined => (offset ? text.blocks[locate(text, offset - 1).index] : undefined), after = (offset: number): Block | undefined => text.blocks[starts.indexOf(offset)];
-  const mark: Insertion = { insert: '\n' }, first = isObject(before(at)) && isObject(after(from)), last = isObject(before(to)) && isObject(after(at));
-  if (isObject(before(from)) && isObject(after(to))) splices.push({ at: from, insert: [mark] });
+  const mark: Insertion = { insert: '\n' }, first = isUnmarkedEnd(text, at) || (isObject(before(at)) && isObject(after(from))), last = isUnmarkedEnd(text, to) || (isObject(before(to)) && isObject(after(at)));
+  const stays = isUnmarkedEnd(text, from) || (isObject(before(from)) && isObject(after(to)));
+  if (stays) splices.push({ at: from, insert: [mark] });
   splices.push({ at, insert: [...(first ? [mark] : []), ...insert, ...(last ? [mark] : [])] });
   const delta = deltaOf(splices), moved = applyDelta(text, delta), mended = deltaOf([...textProblems(moved)].flatMap(({ fix }) => fix));
-  const length = to - from - stay.length, gone = at > from ? length - (isObject(before(from)) && isObject(after(to)) ? 1 : 0) : 0, start = Math.min(at - gone + (first ? 1 : 0), textLength(moved));
+  const length = to - from - stay.length, gone = at > from ? length - (stays ? 1 : 0) : 0, start = Math.min(at - gone + (first ? 1 : 0), textLength(moved));
   const placeOf = (offset: number): number => mapOffset(mended, start + Math.min(offset - from - stay.filter((one) => one < offset).length, length - 1), 1) ?? start;
   return { deltas: mended.length ? [delta, mended] : [delta], placeOf };
 }

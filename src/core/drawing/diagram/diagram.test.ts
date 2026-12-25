@@ -261,6 +261,29 @@ test('an arrow of a shape that is turned itself has that turn besides, and is as
   isNear(own.x + own.width / 2, plain.x + plain.width / 2);
 });
 
+test('boxes that turn with the circle stand side by side with their inner corners, and as far apart as they are to be', () => { // smartart-rotation.pptx, arrow5
+  const middlesOf = (apart: number): number[] => {
+    const circle = box('circle', algorithm('cycle', { rotPath: 'alongPath' }), constraints('type="w" for="ch" refType="w"', 'type="h" for="ch" refType="w"', `type="sibSp" refType="w" refFor="ch" refForName="one" fact="${apart}"`), each('ch', 'node', text('one')));
+    const shapes = layOut(circle, 'A B C D', 300, 300), [first, , third] = shapes.map(({ frame }) => frame!);
+    expect(shapes.map(({ frame }) => frame!.rotation ?? 0)).toEqual([0, 90, 180, 270]);
+    return [first!.width, third!.y - first!.y];
+  };
+  const [side, across] = middlesOf(0), [narrow, closer] = middlesOf(-0.4);
+  isNear(across!, 2 * side!); // four of them leave a square in the middle that is as large as they are
+  isNear(closer!, 1.6 * narrow!);
+});
+
+test('a limit to the height of a box counts for its text, or for the box if its text does not shrink', () => { // fill-color-list.pptx, hList1
+  const upper = text('upper', constraints('type="h" refType="w" op="lte" fact="0.2"'), rules('type="h" val="INF"')), lower = box('lower', algorithm('sp'), RECT);
+  const list = box('list', algorithm('composite'), constraints('type="primFontSz" for="ch" forName="upper" val="40"', 'type="h" for="ch" forName="upper" refType="primFontSz" refFor="ch" refForName="upper" fact="1"',
+    'type="t" for="ch" forName="lower" refType="h" refFor="ch" refForName="upper"', 'type="h" for="ch" forName="lower" val="10"'), rules('type="primFontSz" for="ch" forName="upper" val="5"'), each('ch', 'node', upper, lower));
+  const [first, second] = frames(layOut(list, 'A', 200, 300, { A: ' sz="1000"' }));
+  isNear(first![3]!, 40); // a fifth of the width
+  isNear(second![1]! - first![1]!, 40); // and the next box begins there
+  const tall = frames(layOut(list, 'A', 200, 300, { A: ' sz="6000"' }))[0]!;
+  expect(tall[3]).toBeGreaterThan(60); // unless the text needs more
+});
+
 test('an arrow to a part that the next box does not have leads to that box, not to such a part elsewhere', () => { // tdf84205.pptx, bProcess2
   const arrow = box('line', algorithm('conn', { srcNode: 'part', dstNode: 'part' }), '<dgm:shape type="conn"/>', constraints('type="h" val="5"'));
   const inner = box('group', algorithm('composite'), constraints('type="w" for="ch" forName="part" refType="w"', 'type="h" for="ch" forName="part" refType="h"'), text('part'));

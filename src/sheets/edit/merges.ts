@@ -1,12 +1,12 @@
 // Merging cells into one, and taking them apart.
 import { chain, type Op } from '../../core/document/op.ts';
-import type { Cell, Workbook } from '../model.ts';
-import { intersection, rangeName } from '../refs.ts';
+import type { Workbook } from '../model.ts';
+import { cellName, intersection, rangeName } from '../refs.ts';
 import { meets, unmerge } from './attached.ts';
 import { formatCells } from './formats.ts';
 import {
-  putCells, wholesIn, cellWith, contentOf, heightOf, isOneCell, nothing, selected, usedPart, type CellChange, type SheetCommand,
-  type SheetSelection,
+  putCells, wholesIn, cellWith, contentOf, heightOf, isOneCell, nothing, selected, unspill, usedPart, type CellChange,
+  type SheetCommand, type SheetSelection,
 } from './selection.ts';
 
 // 'across' merges each row for itself, 'center' centers what is left as well. What stays is the first content there is; a
@@ -25,16 +25,16 @@ export function mergeCells(workbook: Workbook, selection: SheetSelection, how: '
   ) return nothing(selection);
   const several = ranges.filter((range) => !isOneCell(range));
   if (several.some((range, i) => several.slice(0, i).some((other) => intersection(range, other)))) return nothing(selection);
+  const spilling = unspill(index, sheet, (area) => targets.some((range) => intersection(area, range)));
+  if (spilling.length) return chain(workbook, selection, () => ({ ops: spilling, selection }), (book) => mergeCells(book, selection, how));
   const cells: CellChange[] = [];
   for (const range of targets) {
     const inside = [...sheet.grid.cells(range)], first = inside.find(([, , cell]) => Object.keys(contentOf(cell)).length);
     const { top, left } = range;
     const format = sheet.grid.cell(top, left)?.format;
     if (first) {
-      cells.push([
-        top, left,
-        { ...contentOf(first[2]), ...(format ?? first[2].format ? { format: format ?? first[2].format } : {}) } as Cell,
-      ]);
+      const content = contentOf(first[2]), look = format ?? first[2].format;
+      cells.push([top, left, { ...content, ...(content.array && { array: cellName(top, left) }), ...(look && { format: look }) }]);
     }
     for (const [row, column, { format: own }] of inside) {
       if (row === top && column === left) continue;

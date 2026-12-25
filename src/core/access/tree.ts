@@ -45,7 +45,7 @@ export interface AccessNode {
   readonly url?: string;                   // of a link, as the document has it,
   readonly anchor?: string;                // or a place in the document
   readonly tag?: string;                   // the `id` of the tag that the group which shows it has in the scene of the page,
-  readonly continued?: boolean;            // and whether it goes on from an earlier one
+  readonly continued?: boolean;            // and whether it goes on from an earlier one. A list: from that before the page or column
   readonly id?: string;                    // what others call it by,
   readonly refers?: string;                // and what this one is about: the comment on a text, the note of a number
   readonly checked?: boolean;              // of a box to tick, or a button that stays pressed

@@ -260,7 +260,7 @@ test('number formats', () => {
 
 test('stronger styles win, property by property', () => {
   const [{ paragraph: { inlines, indentStart } }] = shapeParagraphs({ blocks: [paragraph([run('a', { italic: true })], { level: 1 })] }, {
-    styles: [{ base: { character: { size: 20, bold: true } }, levels: [undefined, { paragraph: { indentStart: 9 }, character: { size: 12 } }] }, asListStyle({ font: { latin: '+mj-lt' } })],
+    styles: [{ base: { character: { size: 20, bold: true } }, levels: [{}, { paragraph: { indentStart: 9 }, character: { size: 12 } }] }, asListStyle({ font: { latin: '+mj-lt' } })],
   }, environment) as [ReturnType<typeof shapeParagraphs>[0]];
   expect(inlines[0]!.style).toMatchObject({ size: 12, bold: true, italic: true, font: { latin: OFFICE_THEME.major.latin } });
   expect(indentStart).toBe(9);

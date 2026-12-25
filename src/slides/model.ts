@@ -226,7 +226,7 @@ export interface TimeTarget {
   readonly background?: true;              // the shape without its text
   readonly paragraphs?: readonly [first: number, last: number];
   readonly characters?: readonly [first: number, last: number];
-  readonly part?: { readonly diagram: string; readonly step?: string }  // a shape in a diagram, by the id of its point
+  readonly part?: { readonly diagram: string; readonly step?: string }  // a shape in a diagram, by what its id has behind the diagram's: in files that of a box; or all of a point, by its id
     | { readonly series?: number; readonly category?: number; readonly step?: string } // a part of a chart
     | { readonly shape: string };
   readonly sound?: { readonly media?: string; readonly url?: string; readonly name?: string }; // in the file, or somewhere else

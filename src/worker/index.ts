@@ -10,8 +10,8 @@
 //   const document = await office.read(bytes, { name });
 //   const saved = await office.write(document, 'docx');
 //
-// A document is copied on its way. That stops the page as well, but some twenty times shorter than reading it would. Laying out
-// a document is better done on the page, where every click asks for it: `finishLater` of word/layout does it in the pauses.
+// A document is copied on its way, which stops the page as well: `test/worker.browser.ts` measures for how long. Laying out a
+// document is better done on the page, where every click asks for it: `finishLater` of word/layout does it in the pauses.
 import type { WriteOptions } from '../core/document/document.ts';
 import type { OpenOptions } from '../core/document/files.ts';
 import { DocumentError } from '../core/error.ts';

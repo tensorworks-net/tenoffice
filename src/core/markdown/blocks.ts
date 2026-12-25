@@ -3,7 +3,7 @@
 // it, then may begin new ones, and what is left is text. What is in the text is for inlines.ts.
 
 export interface Node {
-  type: 'document' | 'quote' | 'list' | 'item' | 'note' | 'paragraph' | 'heading' | 'code' | 'html' | 'rule' | 'table' | 'nothing';
+  type: 'document' | 'quote' | 'list' | 'item' | 'note' | 'paragraph' | 'heading' | 'code' | 'math' | 'html' | 'rule' | 'table' | 'nothing';
   readonly children: Node[];
   readonly first: number;                  // lines, counted from 0
   last: number;                            // the last that is not empty
@@ -31,6 +31,7 @@ interface Open {
 
 export interface BlockOptions {
   readonly github: boolean;
+  readonly math: boolean;
 }
 export interface Reference {
   readonly url: string;
@@ -40,7 +41,7 @@ export interface Reference {
 export type TakeReferences = (text: string) => string;
 
 const DEEPEST = 100, CODE_INDENT = 4;
-const LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'code', 'html', 'rule', 'table', 'nothing']);
+const LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'code', 'math', 'html', 'rule', 'table', 'nothing']);
 
 // A line and how far it has been read, in letters and in columns: a tab goes to the next that 4 divides, and only part of it
 // may have been used up.
@@ -94,23 +95,26 @@ const HTML: readonly (readonly [begin: RegExp, end?: RegExp])[] = [
 ];
 const ANY_TAG = HTML.length - 1;           // the only one that is no end of a paragraph
 
-export function parseBlocks(source: string, { github }: BlockOptions, takeReferences: TakeReferences): Node {
-  return new BlockParser(github, takeReferences).parse(source);
+export function parseBlocks(source: string, options: BlockOptions, takeReferences: TakeReferences): Node {
+  return new BlockParser(options, takeReferences).parse(source);
 }
 
 class BlockParser {
   readonly #github: boolean;
+  readonly #math: boolean;
   readonly #takeReferences: TakeReferences;
   readonly #open: Open[] = [];             // from the document inward
   #number = 0;                             // of the line
+  #lastFormulaEnd = -1;                    // the last line that could end a formula
 
-  constructor(github: boolean, takeReferences: TakeReferences) {
-    [this.#github, this.#takeReferences] = [github, takeReferences];
+  constructor({ github, math }: BlockOptions, takeReferences: TakeReferences) {
+    [this.#github, this.#math, this.#takeReferences] = [github, math, takeReferences];
   }
 
   parse(source: string): Node {
     const document = this.#begin({ type: 'document' }, () => true), lines = source.replace(/\0/g, '\ufffd').split(/\r\n|\n|\r/);
     if (lines.at(-1) === '') lines.pop();
+    if (this.#math) this.#lastFormulaEnd = lines.findLastIndex((line) => FORMULA_END.test(line));
     for (const text of lines) { this.#line(new Line(text)); this.#number++; }
     this.#close(0);
     return document.node;
@@ -133,6 +137,7 @@ class BlockParser {
       const { node, lines } = this.#open.pop()!, parent = this.#open.at(-1)?.node;
       if (node.type === 'paragraph') this.#finishParagraph(node, lines);
       else if (node.type === 'code') node.text = codeOf(node, lines);
+      else if (node.type === 'math') node.text = lines.join('\n').replace(FORMULA_END, '');
       else if (node.type === 'html') node.text = lines.join('\n').replace(/(?<!\n)\n+$/, '');
       else if (node.type === 'list') node.tight = isTight(node);
       if (parent) parent.last = Math.max(parent.last, node.last);
@@ -208,6 +213,7 @@ class BlockParser {
         this.#close(this.#open.length - 1);
         return 'done';
       }
+      if (this.#math && rest.startsWith('$$') && this.#formula(line, begin)) return 'done';
       if (fence) { this.#fence(line, (fence[1] ?? fence[3])!, (fence[2] ?? fence[4])!, begin); return 'done'; }
       const kind = rest[0] === '<' ? HTML.findIndex(([test], i) => test.test(rest) && !(i === ANY_TAG && inParagraph)) : -1;
       if (kind >= 0) { begin({ type: 'html', level: kind }, (next) => HTML[kind]![1] !== undefined || !next.isBlank, true); return true; }
@@ -244,6 +250,16 @@ class BlockParser {
       next.columns(width);
       return true;
     });
+  }
+
+  // From '$$' at the start of a line to '$$' at the end of one, in which nothing else has a meaning.
+  #formula(line: Line, begin: (node: Partial<Node> & Pick<Node, 'type'>, goesOn: Open['goesOn'], takesLines: boolean) => Open): boolean {
+    const first = line.rest.slice(2), isWhole = FORMULA_END.test(first);
+    if (isWhole ? !first.replace(FORMULA_END, '').trim() || first.replace(FORMULA_END, '').includes('$$') : first.includes('$$') || this.#lastFormulaEnd <= this.#number) return false;
+    const open = begin({ type: 'math' }, (next) => { if (FORMULA_END.test(next.text)) { open.lines.push(next.take()); return 'done'; } return true; }, true);
+    open.lines.push(first);
+    if (isWhole) this.#close(this.#open.length - 1);
+    return true;
   }
 
   #fence(line: Line, marks: string, info: string, begin: (node: Partial<Node> & Pick<Node, 'type'>, goesOn: Open['goesOn'], takesLines: boolean) => Open): void {
@@ -283,6 +299,7 @@ class BlockParser {
   #cells(rest: string, count: number): string[] { const cells = split(rest).slice(0, count); while (cells.length < count) cells.push(''); return cells; }
 }
 
+const FORMULA_END = /\$\$[ \t]*$/;
 const quoteMark = (line: Line): void => { line.letters(1); if (line.indent) line.columns(1); };
 
 // Cells between bars, of which those with a backslash are text, even in code.

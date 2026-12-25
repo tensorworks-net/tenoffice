@@ -4,11 +4,12 @@ import { equal } from '../../core/equal.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { NORMAL } from '../format.ts';
 import type { Calculation } from '../formula/calculation.ts';
-import type { CellRange, GridEdit } from '../grid.ts';
+import { type CellRange, type Grid, type GridEdit, MAX_COLUMNS } from '../grid.ts';
 import { cellsOf, type CellSource } from '../layout/environment.ts';
+import { memoize } from '../layout/memo.ts';
 import { mergeAt } from '../layout/view.ts';
 import type { Cell, CellFormat, Sheet, Workbook } from '../model.ts';
-import { cellName, contains, intersection, parseCell, parseRange, parseRanges, rangesName, without } from '../refs.ts';
+import { bounds, cellName, contains, intersection, parseCell, parseRange, parseRanges, rangesName, without } from '../refs.ts';
 
 // Cells of one sheet. An editor keeps it on them when others insert rows or move the sheet.
 export interface SheetSelection {
@@ -106,13 +107,51 @@ export type CellChange = readonly [row: number, column: number, cell: Cell | nul
 
 // Puts cells in their places, except those that are there already.
 export function putCells(index: number, { grid }: Pick<Sheet, 'grid'>, changes: Iterable<CellChange>): Op[] {
-  const cells = Array.from(changes).filter(([row, column, cell]) => {
+  const isNew = ([row, column, cell]: CellChange): boolean => {
     const old = grid.cell(row, column);
     return cell !== old && !(cell && old && equal(cell, old)) &&
       (old !== undefined || (cell !== null && Object.values(cell).some((value) => value !== undefined)));
-  });
+  };
+  const cells = withoutSpilled(grid, Array.from(changes).filter(isNew));
   return cells.length ? [{ path: ['sheets', index, 'grid'], edit: { cells } satisfies GridEdit }] : [];
 }
+
+// The cells that a formula spills into have its results from when the file was saved, and only the `array` of the formula says
+// that nobody typed them. So they go when the formula does; and when something else comes among them, the formula is as if it
+// had just been entered.
+function withoutSpilled(grid: Grid, changes: readonly CellChange[]): readonly CellChange[] {
+  const around = bounds(changes.map(([row, column]) => cellRange({ row, column })));
+  const spills = around ? filledIn(grid).spills.filter(({ area }) => intersection(area, around)) : [];
+  if (!spills.length) return changes;
+  const keyOf = (row: number, column: number): number => row * MAX_COLUMNS + column;
+  const says = (a: Cell | null | undefined, b: Cell | null | undefined): boolean =>
+    a?.formula === b?.formula && a?.value === b?.value && a?.array === b?.array;
+  const cells = new Map(changes.map((change) => [keyOf(change[0], change[1]), change]));
+  const isChanged = (row: number, column: number): boolean => {
+    const change = cells.get(keyOf(row, column));
+    return change !== undefined && !says(change[2], grid.cell(row, column));
+  };
+  for (const { row, column, area } of spills) {
+    const filled = [...grid.cells(area)], isFew = changes.length < heightOf(area) * widthOf(area);
+    const places = isFew ? changes.filter(([r, c]) => isIn(area, r, c)) : filled;
+    if (!places.some(([r, c]) => isChanged(r, c))) continue;
+    for (const [r, c, old] of filled) {
+      const now = cells.has(keyOf(r, c)) ? cells.get(keyOf(r, c))![2] : old, isFormula = r === row && c === column;
+      if (!now || !says(now, old) || (isFormula ? !now.dynamic : now.formula !== undefined)) continue;
+      const { value: _, array: _array, format, ...rest } = now;
+      cells.set(keyOf(r, c), [r, c, cellWith({ grid }, r, c, rest, format)]);
+    }
+  }
+  return [...cells.values()];
+}
+
+// The same for formulas whose cells are about to go different ways: moved without the others, a typed value beside their new
+// place would be taken for a result.
+export const unspill = (index: number, sheet: Pick<Sheet, 'grid'>, isMeant: (area: CellRange) => boolean): Op[] =>
+  putCells(index, sheet, spillsOf(sheet).filter(({ area }) => isMeant(area)).map(({ row, column }) => {
+    const { value: _, array: _array, ...cell } = sheet.grid.cell(row, column)!;
+    return [row, column, cell];
+  }));
 
 // Says that a cell has no format of its own although its row or column has one.
 export const PLAIN: CellFormat = { style: NORMAL };
@@ -137,14 +176,23 @@ export function contentOf(cell: Cell | undefined): Omit<Cell, 'format'> {
 
 // What is only changed as a whole: pivot tables, and what array formulas and data tables fill. Those that spill are not
 // among them.
-export function wholesIn({ grid, pivots = [] }: Pick<Sheet, 'grid' | 'pivots'>): CellRange[] {
-  const found = pivots.flatMap(({ range }) => parseRange(range) ?? []);
-  grid.eachFormula((_row, _column, { array, table, dynamic }) => {
-    const text = dynamic ? undefined : array ?? table?.range, area = text === undefined ? undefined : parseRange(text);
-    if (area) found.push(area);
+export const wholesIn = ({ grid, pivots = [] }: Pick<Sheet, 'grid' | 'pivots'>): CellRange[] =>
+  [...pivots.flatMap(({ range }) => parseRange(range) ?? []), ...filledIn(grid).wholes];
+
+// Formulas that spill over more than their own cell, as the document has it.
+export const spillsOf = ({ grid }: Pick<Sheet, 'grid'>): readonly Spill[] => filledIn(grid).spills;
+
+interface Spill extends Place { readonly area: CellRange }
+const filledIn = memoize((grid: Grid) => {
+  const wholes: CellRange[] = [], spills: Spill[] = [];
+  grid.eachFilling((row, column, { array, table, dynamic }) => {
+    const text = array ?? table?.range, area = text === undefined ? undefined : parseRange(text);
+    if (!area) return;
+    if (!dynamic) wholes.push(area);
+    else if (!isOneCell(area) && area.top === row && area.left === column) spills.push({ row, column, area });
   });
-  return found;
-}
+  return { wholes, spills };
+});
 
 // Whether these ranges have only a part of one.
 export const cutsWhole = (sheet: Pick<Sheet, 'grid' | 'pivots'>, ranges: readonly CellRange[]): boolean =>

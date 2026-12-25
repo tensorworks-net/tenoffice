@@ -1,6 +1,6 @@
 // What the characters of a run finally look like: their properties (character.ts), turned into the `TextStyle` that layout
 // takes.
-import { BLACK, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
+import { BLACK, luminance, resolveColor, WHITE, type Color, type ColorContext, type Rgba } from '../../core/color.ts';
 import { letterLook } from '../../core/drawing/paint/letters.ts';
 import type { Fill } from '../../core/drawing/model.ts';
 import { entryOf } from '../../core/entries.ts';
@@ -62,7 +62,7 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
   const shading = shadingColor(props.shading, colors);
   const highlight = props.highlight && !('auto' in props.highlight) ? resolveColor(props.highlight, colors) : undefined;
   const automatic = isDark(shading ?? behind) ? WHITE : BLACK;
-  const paint = (color: Color | undefined): Paint => solid(!color || 'auto' in color ? automatic : resolveColor(color, colors));
+  const colorOf = (color: Color | undefined): Rgba => (!color || 'auto' in color ? automatic : resolveColor(color, colors)), paint = (color: Color | undefined): Paint => solid(colorOf(color));
   const size = props.size ?? 10, sizeComplex = props.sizeComplex ?? size;
   const features = featuresOf(props);
   const shift = props.script === 'super' || props.script === 'sub' ? SHIFTS[props.script] : undefined;
@@ -77,7 +77,9 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...((props.boldComplex ?? false) !== (props.bold ?? false) && { boldComplex: props.boldComplex ?? false }),
     ...((props.italicComplex ?? false) !== (props.italic ?? false) && { italicComplex: props.italicComplex ?? false }),
     ...look,
-    fill: plain ? solid(WHITE) : middleOf(props.fill, colors) ?? look.fill ?? paint(props.color),
+    ...(!props.effects && reliefOf(props, size, plain ? WHITE : colorOf(props.color))),
+    fill: plain || ((props.emboss || props.engrave) && !look.fill && isBlack(colorOf(props.color))) ? solid(WHITE)
+      : middleOf(props.fill, colors) ?? look.fill ?? paint(props.color),
     ...(plain && { stroke: { paint: paint(props.color), width: 0.5 } }),
     ...(props.underline && props.underline !== 'none' && {
       underline: { style: props.underline, ...(props.underlineColor && !('auto' in props.underlineColor) && { paint: paint(props.underlineColor) }) },
@@ -100,6 +102,15 @@ function toTextStyle(sheet: StyleSheet, props: CharacterProps, behind?: Rgba): T
     ...((props.link?.url ?? props.link?.anchor) !== undefined && { link: { ...(props.link!.url && { url: props.link!.url }), ...(props.link!.anchor && { anchor: props.link!.anchor }) } }),
   };
 }
+
+// Word's older looks: a shadow, or letters that are raised or pressed into the paper, for which black ones become white.
+function reliefOf({ emboss, engrave, shadow }: CharacterProps, size: number, color: Rgba): Pick<TextStyle, 'effects'> {
+  if (!emboss && !engrave && !shadow) return {};
+  const isRelief = emboss || engrave, away = Math.max(0.5, size / 24) * (engrave ? -1 : 1);
+  return { effects: [{ type: 'shadow', dx: away, dy: away, blur: 0, color: isRelief ? isBlack(color) ? GRAY : SILVER : luminance(color) < 0.2 ? SILVER : BLACK }] };
+}
+const isBlack = ([red, green, blue]: Rgba): boolean => red + green + blue === 0;
+const GRAY: Rgba = [128, 128, 128, 1], SILVER: Rgba = [192, 192, 192, 1];
 
 const BRACKETS = { none: '', round: '()', square: '[]', angle: '<>', curly: '{}' } as const;
 function togetherOf({ combine, upright, compress }: EastAsianLayout = {}): Pick<TextStyle, 'together'> {

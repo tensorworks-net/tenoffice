@@ -11,8 +11,8 @@ import { addMedia, sizeOf } from '../../core/drawing/edit/media.ts';
 import type { DrawingSelection } from '../../core/drawing/edit/places.ts';
 import type { Geometry } from '../../core/drawing/model.ts';
 import type { Patch } from '../../core/text/delta.ts';
-import { caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { embedAt, embeds, locate, type RichText } from '../../core/text/text.ts';
+import { blockAt, caret, deletion, edited, insertion, piecesIn, rangeOf, textOf, textsIn, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { embedAt, embeds, type RichText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing, WordDocument } from '../model.ts';
 import { roomAt, sectionAt } from './tables/insert.ts';
 import { insertEmbed, whole } from './whole.ts';
@@ -127,7 +127,7 @@ export function moveDrawing(document: WordDocument, selection: DrawingSelection,
   const [object] = objects(document, selection);
   if (!object?.embed.anchor) return { ops: [], selection };
   const { path, embed } = object, from = path.at(-1) as number, target = textOf(document, to.path);
-  const stays = samePath(to.path, path.slice(0, -1)) && locate(target, from).index === locate(target, to.offset).index;
+  const stays = samePath(to.path, path.slice(0, -1)) && blockAt(target, from).index === blockAt(target, to.offset).index;
   if (stays || path.every((key, i) => key === to.path[i])) return { ops: setProps<Anchor>(document, [...path, 'anchor'], at), selection }; // it cannot go into itself
   return moveObject(document, path, to, { ...embed, anchor: { ...embed.anchor, ...at } as Anchor });
 }

@@ -95,16 +95,17 @@ random ones (`create.fuzz.test.ts`): what is made comes back from a file as it w
 
 ## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
 
-- [x] Reading and writing: cells, rich text, formulas in R1C1, arrays, styles with parents, names, merged cells, links, comments, page setup, views, protection, filters, validations,
+- [x] Reading and writing: cells, rich text, formulas in R1C1, arrays, styles with parents, names, merged cells (whose lines are said once, and lie on the cells at the edges here), links, comments, page setup, views, protection, filters, validations,
   conditional formats, properties
 - [-] What the format has no room for is lost when writing: drawings, charts, tables, themes, gradients, conditions beyond three for each range
 
 ## Text and other formats
 
+- [x] A warning where formulas without a result are written as csv, tsv, html, dif or dbf, which have only results
 - [x] CSV and TSV: encoding, delimiter, quotes as Excel understands them, `sep=`, types as if typed or as text, numbers of other countries; writing as shown or in full
 - [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts with colors of the usual palette, the default font, widths and heights, formats of rows and columns, names. A file with the name of one but without its `ID` is read as text, as by Excel
 - [x] DIF: values and their types
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
 - [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other, texts that look like numbers or have more spaces than one; MHT archives of several sheets
-- [x] HTML: notes, as Excel hides them in its own HTML
+- [x] HTML: notes, as Excel hides them in its own HTML; title, author, subject, keywords and description
 - [ ] HTML: drawings in VML

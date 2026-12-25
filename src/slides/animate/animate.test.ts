@@ -215,6 +215,13 @@ test('a slide where nothing moves is painted as ever, and one that wipes is cut'
   expect(paintSlideAt(wipe, wipe.slides[0]!, 0, 0, environment)).toHaveLength(1);
 });
 
+test('a circle is round, whatever it opens', () => {
+  const across = (aspect: number): number[] => { const ends = MASKS.circleOut(0.5, aspect).flatMap((command) => (command[0] === 'C' ? [command.slice(-2) as unknown as [number, number]] : [])); return [0, 1].map((axis) => Math.max(...ends.map((end) => end[axis]!)) - 0.5); };
+  const [x, y] = across(2);
+  expect(x! * 2).toBeCloseTo(y!);
+  expect(Math.hypot(1, 0.5)).toBeCloseTo(2 * y!); // half of the way to the corners of what is 2 by 1
+});
+
 test('a wheel with more spokes than anybody can see', () => {
   const slides: Slide[] = [{ id: '256', layout, shapes: [box] }, { id: '257', layout, shapes: [box], transition: { type: 'wheel', duration: 1, options: { spokes: '4000000000' } } }];
   expect(paintPassage({ ...blank, slides }, slides[0], slides[1]!, 0.5, environment).length).toBeGreaterThan(1);
@@ -242,6 +249,19 @@ test('morph carries a shape from its old place to the new one', () => {
   const [a, , , d, e] = carried!.transform!;
   expect([a, d]).toEqual([0.75, 1]);       // 300 wide on the way from 200 to 400
   expect(a * 500 + e).toBeCloseTo(300);
+});
+
+test('an animation is for a box of a diagram, as Office names them, or for a point with all of its boxes', () => {
+  const xml = '<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:ptLst><dgm:pt modelId="{P}"/>'
+    + '<dgm:pt modelId="{1}" type="pres"><dgm:prSet presAssocID="{P}"/></dgm:pt><dgm:pt modelId="{2}" type="pres"><dgm:prSet presAssocID="{P}"/></dgm:pt></dgm:ptLst></dgm:dataModel>';
+  const shapes = ['2/{1}', '2/{2}', '2/node/{Q}'].map((id, i): Shape => ({ ...box, id, frame: { x: 100 * i, y: 0, width: 50, height: 50 } }));
+  const diagram = { type: 'diagram', id: '2', frame: { x: 0, y: 0, width: 300, height: 50 }, parts: { data: 'data' }, shapes } as const satisfies Drawing;
+  const left = (part: string): number => {
+    const all = { ...withTiming(single(appear(0, { target: { ...target, part: { diagram: part } } })), diagram), media: { data: { type: 'text/xml', data: new TextEncoder().encode(xml) } } };
+    const count = (items: Scene): number => items.reduce((sum, item) => sum + (item.type === 'group' ? count(item.items) : item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[1] === 0 ? 1 : 0), 0);
+    return count(paintSlideAt(all, all.slides[0]!, 0, 0, environment));
+  };
+  expect(['{1}', '{P}', 'node/{Q}', '{Q}', '{other}'].map(left)).toEqual([2, 1, 2, 2, 3]);
 });
 
 test('points of a diagram move and change color by themselves, by their own size', () => {

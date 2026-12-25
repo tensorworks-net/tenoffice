@@ -1,9 +1,11 @@
 // What of a thing can be seen while it comes in by a wipe, a circle, blinds…: animations of shapes and transitions of
 // slides have the same ones. A mask is a path in the unit square, which stands for the thing's box, at a share of the
-// way: nothing at 0, all at 1. Its parts do not overlap.
+// way: nothing at 0, all at 1. Its parts do not overlap. What has to be round in a box that is no square is told how many
+// times as wide as high that is.
 import type { PathCommand, PathData } from '../../core/paint/scene.ts';
 
-export type Mask = (share: number) => PathData;
+export type Mask = (share: number, aspect?: number) => PathData;
+export const aspectOf = ({ width, height }: { readonly width: number; readonly height: number }): number => (width > 0 && height > 0 ? Math.min(50, Math.max(0.02, width / height)) : 1);
 
 const rect = (x: number, y: number, width: number, height: number): PathCommand[] =>
   (width > 0 && height > 0 ? [['M', x, y], ['L', x + width, y], ['L', x + width, y + height], ['L', x, y + height], ['Z']] : []);
@@ -14,8 +16,9 @@ const swap = (mask: Mask): Mask => (share) => reverse(mask(share).map((command) 
   return [letter, ...values.map((_, i) => values[i ^ 1])] as unknown as PathCommand;
 }));
 // All that a mask leaves out, for what goes and what comes in from the outside. Clips go by winding: the hole is wound the other way.
-export const without = (path: PathData): PathData => [...rect(-1, -1, 3, 3), ...reverse(path)];
-const inwards = (outwards: Mask): Mask => (share) => (share >= 1 ? rect(0, 0, 1, 1) : without(outwards(1 - share)));
+export const without = (path: PathData): PathData => [...rect(-FAR, -FAR, 1 + 2 * FAR, 1 + 2 * FAR), ...reverse(path)];
+const FAR = 50;                            // a circle around something long and thin is much higher than that
+const inwards = (outwards: Mask): Mask => (share, aspect) => (share >= 1 ? rect(0, 0, 1, 1) : without(outwards(1 - share, aspect)));
 
 function reverse(path: PathData): PathCommand[] {
   const parts: PathCommand[][] = [];
@@ -50,9 +53,12 @@ const barnOut: Mask = (share) => rect(0.5 - share / 2, 0, share, 1);
 const boxOut: Mask = (share) => rect(0.5 - share / 2, 0.5 - share / 2, share, share);
 
 const KAPPA = 0.5522847498;
-const circleOut: Mask = (share) => {
-  const r = share * Math.SQRT1_2, k = r * KAPPA, c = 0.5;
-  return r > 0 ? [['M', c + r, c], ['C', c + r, c + k, c + k, c + r, c, c + r], ['C', c - k, c + r, c - r, c + k, c - r, c], ['C', c - r, c - k, c - k, c - r, c, c - r], ['C', c + k, c - r, c + r, c - k, c + r, c], ['Z']] : [];
+const circleOut: Mask = (share, aspect = 1) => {
+  const ry = (share * Math.hypot(aspect, 1)) / 2, rx = ry / aspect, kx = rx * KAPPA, ky = ry * KAPPA, c = 0.5;
+  return ry > 0 ? [
+    ['M', c + rx, c], ['C', c + rx, c + ky, c + kx, c + ry, c, c + ry], ['C', c - kx, c + ry, c - rx, c + ky, c - rx, c],
+    ['C', c - rx, c - ky, c - kx, c - ry, c, c - ry], ['C', c + kx, c - ry, c + rx, c - ky, c + rx, c], ['Z'],
+  ] : [];
 };
 const diamondOut: Mask = (share) => (share > 0 ? polygon([0.5, 0.5 - share], [0.5 + share, 0.5], [0.5, 0.5 + share], [0.5 - share, 0.5]) : []);
 const plusOut: Mask = (share) => {
@@ -83,19 +89,19 @@ const randomBars: Mask = (share) => BARS.slice(0, Math.round(share * BARS.length
 const dissolve: Mask = (share) => GRAINS.slice(0, Math.round(share * GRAINS.length)).flatMap((grain) => rect((grain % GRAIN) / GRAIN, Math.floor(grain / GRAIN) / GRAIN, 1 / GRAIN, 1 / GRAIN));
 
 // A piece of pie from one angle on, in turns clockwise from the top, as far as the corners of the box.
-function pie(from: number, turn: number): PathCommand[] {
+function pie(from: number, turn: number, aspect = 1): PathCommand[] {
   if (turn <= 0) return [];
-  const points: [number, number][] = [[0.5, 0.5]], steps = Math.max(1, Math.ceil(turn * 24));
+  const points: [number, number][] = [[0.5, 0.5]], steps = Math.max(1, Math.ceil(turn * 24)), far = Math.hypot(aspect, 1);
   for (let i = 0; i <= steps; i++) {
     const angle = (from + (turn * i) / steps) * 2 * Math.PI;
-    points.push([0.5 + Math.sin(angle), 0.5 - Math.cos(angle)]);
+    points.push([0.5 + (far * Math.sin(angle)) / aspect, 0.5 - far * Math.cos(angle)]);
   }
   return polygon(...points);
 }
 // Files may ask for any number of spokes.
 export const wheel = (wanted: number, backwards = false): Mask => {
   const spokes = Math.min(32, Math.max(1, Math.round(wanted)));
-  return (share) => (share >= 1 ? rect(0, 0, 1, 1) : Array.from({ length: spokes }, (_, i) => pie(backwards ? (i + 1 - share) / spokes : i / spokes, share / spokes)).flat());
+  return (share, aspect) => (share >= 1 ? rect(0, 0, 1, 1) : Array.from({ length: spokes }, (_, i) => pie(backwards ? (i + 1 - share) / spokes : i / spokes, share / spokes, aspect)).flat());
 };
 const wedge: Mask = (share) => (share >= 1 ? rect(0, 0, 1, 1) : pie(-share / 2, share));
 

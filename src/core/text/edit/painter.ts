@@ -7,7 +7,7 @@ import type { TextContext } from './context.ts';
 import { CONTENT, formatEach, formatParagraphRanges, OFF, plainCharacter, plainParagraph } from './format.ts';
 import { isMarker } from './markers.ts';
 import { paragraphsIn, piecesIn, type Piece } from './pieces.ts';
-import { rangeOf, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
+import { paragraphEnd, rangeOf, textOf, type TextEdit, type TextRange, type TextSelection } from './selection.ts';
 import { textsIn } from './walk.ts';
 
 export interface TextLook {
@@ -52,8 +52,8 @@ export function applyLook<D>(document: D, selection: TextSelection, context: Tex
 
 function wholeParagraphs<D>(document: D, selection: TextSelection, context: TextContext<D>): TextRange[] {
   return context.ranges(document, selection).filter(({ path, from, to }) => {
-    const [at, ...more] = paragraphsIn(textOf(document, path), from, to);
-    return at !== undefined && (from === to || more.length > 0 || to >= at.end || (from <= at.start && to === at.end - 1));
+    const text = textOf(document, path), [at, ...more] = paragraphsIn(text, from, to);
+    return at !== undefined && (from === to || more.length > 0 || to >= at.end || (from <= at.start && to === paragraphEnd(text, at.index)));
   });
 }
 

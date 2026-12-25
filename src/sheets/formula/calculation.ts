@@ -403,6 +403,8 @@ export class Calculation implements Book, Context, WhatIfHost {
         if (++count % 2000 === 0) yield;
       }
     }
+    // The file may say of a cell that a formula fills it, and something was typed there since.
+    for (const { sheet, row, column } of Array.from(this.#typed, cellOf)) if (!this.#formulas.in(sheet, row, column)) this.#formulas.free(sheet, row, column);
     this.#placed = true;
   }
 
@@ -445,7 +447,13 @@ export class Calculation implements Book, Context, WhatIfHost {
     const filled = kind === 'spill' ? this.#last.areaAt(sheet, row, column) : undefined;
     if (filled && filled.top === row && filled.left === column) {
       if (!this.#isFree(formula, filled)) return false;
+      const saved = formula.area;          // what it filled when the file was saved
       this.#formulas.spread(formula, filled);
+      eachCell(saved, (r, c) => {
+        if (contains(filled, sheet, r, c) || this.#formulas.at(sheet, r, c) !== formula) return;
+        this.#formulas.free(sheet, r, c);
+        values.set(r, c, undefined);
+      });
       eachCell(filled, (r, c) => this.#formulas.fill(formula, r, c));
     }
     eachCell(formula.area, (r, c) => {

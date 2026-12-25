@@ -29,6 +29,7 @@ export interface TextContext extends StyleContext {
   link(interactive: OleRecord): Hyperlink | undefined;
   mark(mark: Mark): string | TextField;    // what is there instead: text, or a field
   readonly scheme?: Scheme;                // absent: black on white
+  damaged?(): void;                        // some of the formatting could not be read
   // Which formatting comes from the extensions of PowerPoint 2000 and 2002 (StyleTextProp9Atom, StyleTextProp10Atom).
   readonly nine?: OleRecord | undefined;
   readonly ten?: OleRecord | undefined;
@@ -128,7 +129,7 @@ function utf16(data: Uint8Array): string {
 
 interface OwnParagraph { readonly level: number; readonly paragraph?: PptParagraph }
 
-function readRuns(list: readonly OleRecord[], length: number, context: StyleContext): { readonly paragraphs: Span<OwnParagraph>[]; readonly runs: Span<CharacterStyle>[] } {
+function readRuns(list: readonly OleRecord[], length: number, context: TextContext): { readonly paragraphs: Span<OwnParagraph>[]; readonly runs: Span<CharacterStyle>[] } {
   const paragraphs: Span<OwnParagraph>[] = [], runs: Span<CharacterStyle>[] = [];
   const style = list.find(({ type }) => type === T.StyleTextProp), levels = list.find(({ type }) => type === T.MasterTextProp);
   const levelled = (level: number, paragraph?: PptParagraph): OwnParagraph => ({ level: Math.min(level, LEVELS - 1), ...(paragraph && { paragraph }) });
@@ -137,19 +138,21 @@ function readRuns(list: readonly OleRecord[], length: number, context: StyleCont
     guarded(() => { for (let end = 0; end < length;) paragraphs.push({ end: end += Math.max(1, reader.u32()), value: levelled(reader.u16()) }); });
   }
   if (style) {
-    const reader = new Reader(style.data);
-    guarded(() => {
-      const found: Span<OwnParagraph>[] = [];
-      for (let end = 0; end < length;) {
-        const count = Math.max(1, reader.u32()), level = reader.u16();
-        found.push({ end: end += count, value: levelled(level, readParagraph(reader, context)) });
-      }
-      paragraphs.splice(0, paragraphs.length, ...found);
-      for (let end = 0; end < length;) {
-        const count = Math.max(1, reader.u32());
-        runs.push({ end: end += count, value: readCharacter(reader, context) });
-      }
-    });
+    // Runs end where the text does, or one character later. If they do not, there is damage before that, and what is read from
+    // there on would be anything.
+    const reader = new Reader(style.data), found: Span<OwnParagraph>[] = [];
+    const toEnd = <V>(spans: Span<V>[], next: () => V): boolean => {
+      guarded(() => {
+        for (let end = 0; end < length;) {
+          const count = Math.max(1, reader.u32()), value = next();
+          if ((end += count) <= length + 1) spans.push({ end, value });
+        }
+      });
+      return (spans.at(-1)?.end ?? 0) >= length - 1; // some leave out the last paragraph's mark
+    };
+    const isWhole = toEnd(found, () => { const level = reader.u16(); return levelled(level, readParagraph(reader, context)); });
+    if (found.length) paragraphs.splice(0, paragraphs.length, ...found);
+    if (!isWhole || !toEnd(runs, () => readCharacter(reader, context))) context.damaged?.();
   }
   if (!runs.length) runs.push({ end: length, value: { props: {}, run9: 0 } });
   return { paragraphs, runs };

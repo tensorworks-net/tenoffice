@@ -1,13 +1,13 @@
 // The drawings of older files, w:pict and w:object, which are VML. What they are comes from core/ole/vml; where they stand
 // is in the style of the shape and in w10:wrap, as [MS-OI29500] and the files themselves have it. Shapes that have been
 // changed are written as DrawingML; objects go on being VML, for Word has nothing else for them.
-import type { Drawing } from '../../core/drawing/model.ts';
+import type { Drawing, Shape } from '../../core/drawing/model.ts';
 import { VmlReader, writeVmlObject, type VmlDrawing } from '../../core/ole/vml/index.ts';
 import { length, truth } from '../../core/ole/vml/values.ts';
 import { resolveColor, toHex } from '../../core/color.ts';
 import { attribute, child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import { fromTwips } from '../../core/units.ts';
-import type { RichText } from '../../core/text/text.ts';
+import { LINE_BREAK, plainText } from '../../core/text/text.ts';
 import type { Anchor, AnchorPosition, InlineDrawing } from '../model.ts';
 import { drawingsIn } from '../walk.ts';
 import { words } from './codec.ts';
@@ -117,18 +117,17 @@ function polygonOf(text: string | undefined): Anchor['wrapPolygon'] {
 const withoutTexts = (element: XmlElement): XmlElement =>
   ({ ...element, children: element.name === 'w:txbxContent' ? [] : element.children.map((node) => (isElement(node) ? withoutTexts(node) : node)) });
 
-function withTexts(element: XmlElement, texts: Iterator<RichText>, context: WriteContext): XmlElement {
-  if (element.name === 'w:txbxContent') {
-    const { value, done } = texts.next();
-    return done ? element : context.textBox?.(value) ?? element;
+// `shapes` are those with a text that have not had their turn.
+function withTexts(element: XmlElement, shapes: Shape[], context: WriteContext): XmlElement {
+  const isArt = shapes[0]?.body?.fromWordArt === true;
+  if (element.name === 'w:txbxContent' && !isArt && shapes.length) return context.textBox?.(shapes.shift()!.text!) ?? element;
+  if (element.name === 'v:textpath' && isArt && attribute(element, 'string') !== undefined) {
+    return { ...element, attributes: { ...element.attributes, string: plainText(shapes.shift()!.text!).replaceAll(LINE_BREAK, '\n') } };
   }
-  return { ...element, children: element.children.map((node) => (isElement(node) ? withTexts(node, texts, context) : node)) };
+  return { ...element, children: element.children.map((node) => (isElement(node) ? withTexts(node, shapes, context) : node)) };
 }
 
-function* textsIn(drawing: Drawing): Generator<RichText, undefined> {
-  for (const each of drawingsIn(drawing)) if (each.type === 'shape' && each.text) yield each.text;
-  return undefined;
-}
+const textsIn = (drawing: Drawing): Shape[] => [...drawingsIn(drawing)].filter((each): each is Shape => each.type === 'shape' && each.text !== undefined);
 
 // ---- writing ----
 

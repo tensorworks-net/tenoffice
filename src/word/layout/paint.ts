@@ -117,7 +117,7 @@ class Painter implements DrawingPainter {
     gap: number, x: number, y: number): Scene {
     if (!borders && !shading) return [];
     const { indentStart = 0, indentEnd = 0, indentFirst = 0, rtl } = props, before = indentStart + Math.min(indentFirst, 0);
-    const reach = (line: BorderLine | undefined): number => (isVisible(line) ? thicknessOf(line) + (line.space ?? 0) : 0);
+    const reach = (line: BorderLine | undefined): number => thicknessOf(line) + (line?.space ?? 0);
     const left = x + (rtl ? indentEnd : before) - reach(borders?.left), right = x + width - (rtl ? before : indentEnd)
       + reach(borders?.right);
     const area: Rect = { x: left, y, width: Math.max(right - left, 0), height: height + gap }, bottom = y + area.height;

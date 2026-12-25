@@ -172,6 +172,19 @@ test('rows and columns that come or go at several places are counted before any 
   expect(values(grid.edited({ delete: 'rows', stretches: [[0, 10], [11, 1]] }))).toEqual([[0, 10, 10]]);
 });
 
+test('goes through the formulas that say which cells they fill, where they are after an edit too', () => {
+  const spill = { formula: 'A1:A3', array: 'C2:C4', dynamic: true }, table = { value: 5, table: { range: 'E1:E2', row: 'A1' } };
+  const grid = gridOf({ cells: [[0, 0, { formula: '1' }], [1, 2, spill], [2000, 4, table]] });
+  const filling = (one: Grid): unknown[] => {
+    const found: unknown[] = [];
+    one.eachFilling((row, column, cell) => found.push([row, column, cell]));
+    return found;
+  };
+  expect(filling(grid)).toEqual([[1, 2, spill], [2000, 4, table]]);
+  expect(filling(grid.edited({ insert: 'rows', at: 1, count: 3 }))).toEqual([[4, 2, spill], [2003, 4, table]]);
+  expect(filling(grid.edited({ cells: [[1, 2, { value: 1 }], [5, 2, spill]] }))).toEqual([[5, 2, spill], [2000, 4, table]]);
+});
+
 test('goes through the cells with formulas, where they are after an edit too', () => {
   const formula = (text: string) => ({ formula: text }), seen = (grid: Grid): unknown[] => {
     const all: unknown[] = [];

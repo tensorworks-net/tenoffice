@@ -7,7 +7,7 @@ import { findRecord, records, type OleRecord } from '../../core/ole/records.ts';
 import type { Chart } from '../../core/chart/model.ts';
 import type { Drawing, Frame, Group, ListStyle, ObjectFrame, Picture, Placeholder, Shape, TextLevel } from '../../core/drawing/model.ts';
 import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/properties.ts';
-import { isParagraph, paragraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, paragraph, richText, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Background } from '../model.ts';
 import { readBackground } from '../pptx/read.ts';
 import { readClient, readAnchor, type Client } from './client.ts';
@@ -185,6 +185,7 @@ function bodyOf(client: Client, page: Page, deck: Deck, stylesOf: StylesOf): Bod
   return readBody(from, {
     ...deck.style, nine: client.nine ?? outline?.nine, ten: client.ten ?? outline?.ten, level: (kind, level) => stylesOf(kind)[level] ?? NO_LEVEL,
     link: (record) => readAction(record, deck.objects, deck.places), mark: (mark) => markText(mark, page.footers, page.number), scheme: page.scheme,
+    damaged: () => deck.warn({ message: `The formatting of a text is damaged${page.kind === 'slide' && page.number !== undefined ? ` on slide ${page.number}` : ''}` }),
   });
 }
 
@@ -259,12 +260,12 @@ function leftOpen({ levels }: ListStyle, { blocks }: RichText): ListStyle | unde
     const entries = Object.entries(style ?? {}).filter(([name]) => own.some((props) => !says(props, name)));
     return entries.length ? Object.fromEntries(entries) as P : undefined;
   };
-  const kept = levels.map((level, i): TextLevel | undefined => {
+  const kept = levels.map((level, i): TextLevel => {
     const own = paragraphs.filter(({ props }) => (props.level ?? 0) === i);
-    const props = open(level?.paragraph, own.map((one) => one.props)), character = open(level?.character, own.flatMap(({ content, mark }) => (content.length ? content.map((run) => run.props) : [mark ?? {}])));
-    return props || character ? { ...(props && { paragraph: props }), ...(character && { character }) } : undefined;
+    const props = open(level.paragraph, own.map((one) => one.props)), character = open(level.character, own.flatMap(({ content, mark }) => (content.length ? content.map((run) => run.props) : [mark ?? {}])));
+    return { ...(props && { paragraph: props }), ...(character && { character }) };
   });
-  while (kept.length && !kept.at(-1)) kept.pop();
+  while (kept.length && isEmpty(kept.at(-1)!)) kept.pop();
   return kept.length ? { levels: kept } : undefined;
 }
 

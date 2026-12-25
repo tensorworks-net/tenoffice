@@ -96,10 +96,10 @@ export function without<P>(props: P, keys: readonly (keyof P)[]): P {
 
 type KeysOf<P, V> = { [K in keyof P]-?: NonNullable<P[K]> extends V ? K : never }[keyof P];
 
-const SIGNED = 0x8000;
+const LONGEST = 31680;                       // no length may be more than 22 inches
 export const u16 = (value: number): readonly number[] => [value & 255, (value >> 8) & 255];
 export const u32 = (value: number): readonly number[] => [value & 255, (value >> 8) & 255, (value >> 16) & 255, value >>> 24];
-export const i16 = (value: number): readonly number[] => u16(Math.max(-SIGNED, Math.min(SIGNED - 1, Math.round(value))));
+export const i16 = (value: number): readonly number[] => u16(Math.max(-LONGEST, Math.min(LONGEST, Math.round(value))));
 
 // A property that one code is all about.
 export function property<P, K extends keyof P>(

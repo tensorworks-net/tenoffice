@@ -14,7 +14,7 @@ import { placeOf, textAt } from '../layout/text.ts';
 import { behind, bodyOf, sheetOf, type Sheet } from '../resolve/index.ts';
 import { remember } from '../resolve/remember.ts';
 import { chartPartBox, paintChartParts, paintPictureParts } from './chart.ts';
-import { diagramPoints, pointBox } from './diagram.ts';
+import { partBox, shapeNames } from './diagram.ts';
 import { drawingNamed, nameOn, timingOf } from './inherited.ts';
 import { shown } from './shown.ts';
 import { AT_REST, isAtRest, partKey, stateAt, type Box, type ColorShift, type FontShift, type Look, type ShapeState, type SlideState } from './state.ts';
@@ -51,17 +51,17 @@ export function paintState(presentation: Presentation, slide: Slide, { shapes }:
 
 function boxOf(target: TimeTarget, sheet: Sheet, environment: SlideEnvironment | undefined): Box | undefined {
   const drawing = drawingNamed(sheet, target.shape), frame = drawing && placeOf({ drawing }, sheet), range = target.characters ?? target.paragraphs;
-  if (target.part && environment && drawing && frame) return partBox(target, drawing, frame, sheet, environment) ?? frame;
+  if (target.part && environment && drawing && frame) return boxOfPart(target, drawing, frame, sheet, environment) ?? frame;
   if (!range || !environment || drawing?.type !== 'shape') return frame;
   const layout = textAt({ drawing }, sheet, environment);
   const box = layout && (target.characters ? lettersBox(layout, target.characters, environment) : paragraphBox(layout, range[0], environment));
   return box && !isNowhere(box) ? box : frame;
 }
 
-function partBox(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: Sheet, environment: SlideEnvironment): Box | undefined {
+function boxOfPart(target: TimeTarget, drawing: Drawing, { x, y }: Box, sheet: Sheet, environment: SlideEnvironment): Box | undefined {
   const part = partKey(target) ?? '';
   if (drawing.type === 'diagram') {
-    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), box = pointBox(shapes, diagramPoints(drawing, shapes, sheet.presentation), part);
+    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), box = partBox(shapes, shapeNames(drawing, shapes, sheet.presentation), part);
     return box && { x: x + box.x, y: y + box.y, width: box.width, height: box.height };
   }
   const box = drawing.type === 'chart' ? chartPartBox(paintOn(sheet, 'slide', drawing, environment), part) : NOWHERE;
@@ -117,12 +117,12 @@ const withoutShapes = remember(({ drawn: _, ...diagram }: DiagramFrame): Diagram
 // Diagrams shape by shape, charts by their series and categories.
 function paintParts(sheet: Sheet, drawing: Drawing, parts: Readonly<Record<string, Look>>, environment: SlideEnvironment, show: typeof shown, paint: (drawing: Drawing) => Item[]): Scene {
   if (drawing.type === 'diagram') {
-    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), points = diagramPoints(drawing, shapes, sheet.presentation);
+    const shapes = shapesIn(drawing, environmentFor(sheet, environment)), names = shapeNames(drawing, shapes, sheet.presentation);
     const back = parts['bg'] ?? AT_REST, frame = placeOf({ drawing }, sheet)!;
     return [
       ...(drawing.background ? show(paint(withoutShapes(drawing)), back, frame) : []),
       ...shapes.flatMap((shape, index) => {
-        const point = points[index] ?? '', look = entryOf(parts, point) ?? AT_REST, inner = pointBox(shapes, points, point) ?? shape.frame ?? frame, box = { ...inner, x: frame.x + inner.x, y: frame.y + inner.y };
+        const { box: own, point } = names[index]!, part = Object.hasOwn(parts, own) ? own : point, look = entryOf(parts, part) ?? AT_REST, inner = partBox(shapes, names, part) ?? shape.frame ?? frame, box = { ...inner, x: frame.x + inner.x, y: frame.y + inner.y };
         return show(paint(onlyWith(shape, drawing)), look, box, inner === shape.frame ? undefined : box);
       }),
     ];

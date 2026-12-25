@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { elementFor, linesIn } from './elements.ts';
+import { elementFor, linesIn, referring } from './elements.ts';
 import type { AccessLook, AccessNode } from './tree.ts';
 import { ENGLISH } from './words.ts';
 

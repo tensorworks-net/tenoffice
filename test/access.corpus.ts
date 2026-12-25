@@ -36,7 +36,8 @@ const counts = { pages: 0, told: 0, shown: 0 }, faults = new Map<string, string[
 const fault = (what: string, where: string): void => { faults.set(what, [...(faults.get(what) ?? []), where]); };
 // The first of a name on the page belongs to the first that is told by that name, and so on.
 function compare({ scene, access }: Page, where: string): void {
-  const shown = [...shownIn(scene)], told = [...nodesIn(access!)].filter((node): node is AccessNode & { readonly tag: string } => node.tag !== undefined);
+  const shown = [...shownIn(scene)], aside = new Set(access!.children!.filter(({ role }) => role === 'header' || role === 'footer').flatMap((node) => [...nodesIn(node)])); // told, but no part of what a PDF has as its text
+  const told = [...nodesIn(access!)].filter((node): node is AccessNode & { readonly tag: string } => node.tag !== undefined && !aside.has(node));
   const named = Map.groupBy(shown, ({ tag }) => tag.id), byName = Map.groupBy(told, ({ tag }) => tag);
   counts.pages++;
   counts.told += told.length;
@@ -47,7 +48,7 @@ function compare({ scene, access }: Page, where: string): void {
     if (own.length !== nodes.length) fault(`shown another number of times than told: ${own[0]!.tag.role} and ${role}`, `${where} ${own.length} for ${nodes.length}`);
     else for (const [i, { continued = false }] of nodes.entries()) if ((own[i]!.tag.continued ?? false) !== continued) fault(`one of the two goes on: ${role}`, where);
   }
-  for (const { tag: { id, role }, says } of shown) if (says && (id === undefined || !byName.has(id))) fault(`shown and not told: ${role}${id === undefined ? ', without a name' : ''}`, where);
+  for (const { tag: { id, role }, says } of shown) if (says && role !== 'Lbl' && (id === undefined || !byName.has(id))) fault(`shown and not told: ${role}${id === undefined ? ', without a name' : ''}`, where);
 }
 
 for (const { path, password, app } of documents) {

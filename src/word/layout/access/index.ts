@@ -21,6 +21,7 @@ import type { Pair } from '../../../core/text/edit/markers.ts';
 import { blockStarts, plainText } from '../../../core/text/text.ts';
 import type { Ruby, WordEmbed } from '../../model.ts';
 import { cellsOf, drawingsOf, frameArea, rootsOf, shapeArea, type DrawingArea, type TextArea } from '../areas.ts';
+import type { Story } from '../format.ts';
 import { headsOf } from '../heads.ts';
 import type { WordLayout } from '../layout.ts';
 import { isBegun, isRowBegun, isTableBegun, type LaidPage, type ParagraphFragment, type TableFragment } from '../types.ts';
@@ -33,18 +34,24 @@ export interface AccessPageOptions {
 }
 
 const PLAIN: AccessPageOptions = {};
-const known = new WeakMap<LaidPage, { readonly options: AccessPageOptions; readonly comments: object; readonly begins: number | undefined; readonly node: AccessNode }>();
+const known = new WeakMap<LaidPage, { readonly options: AccessPageOptions; readonly comments: object; readonly begins: number | undefined; readonly list: string | undefined; readonly node: AccessNode }>();
 
 // A page of a layout, the same tree again as long as it is the same page. Undefined: there is none.
 export function accessPage(layout: WordLayout, index: number, options: AccessPageOptions = PLAIN): AccessNode | undefined {
   const page = layout.pageAt(index);
   if (!page) return undefined;
   // A page that is kept after an edit before it says the same, but begins at another place in the text.
-  const { comments, body } = layout.document, begins = blockStarts(body)[page.start.at.block], found = known.get(page);
-  if (found?.options === options && found.comments === comments && found.begins === begins) return found.node;
+  const { comments, body } = layout.document, { block } = page.start.at, begins = blockStarts(body)[block], list = listBefore(layout.context.source.body, block), found = known.get(page);
+  if (found?.options === options && found.comments === comments && found.begins === begins && found.list === list) return found.node;
   const node = new Reader(layout, page, options).page();
-  known.set(page, { options, comments, begins, node });
+  known.set(page, { options, comments, begins, list, node });
   return node;
+}
+
+// The list that the block before this one is an item of, which a page may go on with.
+function listBefore(story: Story, block: number): string | undefined {
+  const format = block > 0 ? story.format(block - 1) : undefined;
+  return format?.kind === 'paragraph' && (format.props.outlineLevel ?? 9) >= 9 ? format.props.list?.id : undefined;
 }
 
 // The text a paragraph is in, where it starts there, and what is drawn in that text.
@@ -73,7 +80,7 @@ class Reader {
     const page = this.#page, { width, height, notes, number } = page, words = this.#words, roots = [...rootsOf(this.#layout.context, page)], children: AccessNode[] = [];
     const ofKind = (kind: TextArea['kind']): TextArea[] => roots.filter((area) => area.kind === kind);
     for (const area of ofKind('header')) children.push(this.#area('header', area, IDENTITY, { name: words.header }));
-    for (const area of ofKind('body')) children.push(this.#area('group', area, IDENTITY));
+    for (const area of ofKind('body')) children.push(this.#area('group', area, IDENTITY, { children: this.#text(area, this.#layout.context.source.body) }));
     for (const [i, area] of ofKind('note').entries()) {
       const { note, content } = notes[i]!, name = words[note.type](page.facts.noteNumber(note)), tag = noteTag(note);
       children.push(this.#area('note', area, IDENTITY, { name, tag, ...(isBegun(content.from) ? { continued: true } : { id: tag }) }));
@@ -87,12 +94,13 @@ class Reader {
   // A text in its box, whose path is told only where it is another than that of the text around it.
   #area(role: AccessNode['role'], area: TextArea, around: Matrix, more: Partial<AccessNode> = {}, path: Path | undefined = area.path): AccessNode {
     const { width, height } = area.fragment;
-    return { role, ...more, ...(path && { path }), ...placed(area.matrix, { width: Math.max(width, area.box.width), height: Math.max(height, 0) }, around), children: this.#text(area) };
+    return { role, ...more, ...(path && { path }), ...placed(area.matrix, { width: Math.max(width, area.box.width), height: Math.max(height, 0) }, around), children: more.children ?? this.#text(area) };
   }
 
   // ---- texts ----
 
-  #text(area: TextArea): AccessNode[] {
+  // `story`: of a text that may go on from another page or column.
+  #text(area: TextArea, story?: Story): AccessNode[] {
     const { fragment } = area, { text, from, blocks, floats } = fragment, { context } = this.#layout, starts = blockStarts(text), nodes: ListedNode[] = [];
     const first = starts[from.block] ?? 0, last = starts[from.block + blocks.length] ?? Infinity, pairs = pairsOf(text).filter(({ start, end }) => start <= last && end >= first);
     // Things stand after the paragraph they are anchored in, whichever side of it they are on.
@@ -107,7 +115,9 @@ class Reader {
       else if (block.type === 'table') nodes.push({ node: this.#table(block, area, start) });
       for (const [offset, things] of beside) if (offset >= start && offset < Math.max(end, start + 1)) nodes.push(...things.map((node) => ({ node })));
     }
-    return withLists(nodes);
+    const lists = withLists(nodes), list = nodes[0]?.place?.list, [block] = blocks;
+    const goesOn = story && list !== undefined && block?.type === 'paragraph' && block.first === 0 && listBefore(story, from.block) === list;
+    return goesOn ? [{ ...lists[0]!, continued: true }, ...lists.slice(1)] : lists;
   }
 
   #paragraph(fragment: ParagraphFragment, within: Within, pairs: readonly Pair[]): ListedNode {
@@ -167,7 +177,7 @@ class Reader {
     return {
       role: 'table', start, tag: tableTag(format.table), ...(isTableBegun(table) && { continued: true }), box: { x, y, width, height }, rows: format.rows.length, columns: edges.length - 1, ...(name && { name }), ...(title && description && { description }),
       children: rows.map((line): AccessNode => ({ role: 'row', row: line.row, tag: rowTag(format.table, line.row), ...(isRowBegun(line) && { continued: true }), children: line.cells.map((cell): AccessNode => {
-        const inner = all[at++]!, { column, span = 1, rows: down = 1 } = cells[cell.row]![cell.cell]!, children = this.#text(inner);
+        const inner = all[at++]!, { column, span = 1, rows: down = 1 } = cells[cell.row]![cell.cell]!, children = this.#text(inner, format.rows[cell.row]!.cells[cell.cell]!.story);
         // An empty one, in the corner say, is the head of nothing.
         const role = !children.some(saysAnything) ? 'cell' : heads.rows.has(cell.row) ? 'columnHeader' : heads.column && column === 0 ? 'rowHeader' : 'cell';
         return { role, row: cell.row, column, tag: cellTag(format.table, cell.row, cell.cell), ...(isBegun(cell.content.from) && { continued: true }), ...(span > 1 && { columns: span }), ...(down > 1 && { rows: down }), path: inner.path, ...placed(inner.matrix, cell.content, matrix), children };

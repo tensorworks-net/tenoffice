@@ -2,7 +2,7 @@
 // wants to be. What has no room gives way as its rules say: rows become smaller, boxes grow, letters shrink.
 import type { Shape, ShapeStyle } from '../model.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import { asLaidOut, changed, leaderOf, scaled, type Box, type Constraint } from './boxes.ts';
+import { asLaidOut, changed, hasOwnSize, leaderOf, scaled, type Box, type Constraint } from './boxes.ts';
 import { chosen, constrain, isEquality, lengthOf, refersAcross, rowOf, valueOf, within, yields } from './constraints.ts';
 import { lengthBetween } from './lines.ts';
 import { extentOf, isDown, isSpace, movedAround, place, rowSize, shapeLevels } from './place.ts';
@@ -24,7 +24,7 @@ const MANY = 400;                          // boxes: with more, letters are trie
 
 export function solve(root: Box, texts: Texts, width: number, height: number, environment: DrawingEnvironment, styleOf: (box: Box) => ShapeStyle): void {
   const all = [root, ...within(root)], { grows, shrinking, containers } = rulesOf(all, texts), groups = groupsOf(all, shrinking);
-  const fixed = [...texts.keys()].filter(({ said, rules }) => said.has('primFontSz') && rules.length);
+  const fixed = [...texts.keys()].filter((box) => hasOwnSize(box) && box.rules.length);
   const sizer = new Sizer({ root, all, texts, grows, width, height, environment, styleOf });
 
   sizer.run();
@@ -65,7 +65,7 @@ function rulesOf(all: readonly Box[], texts: Texts): Rules {
     const targets = chosen(box, { who, ...(forName && { name: forName }), ...(ptType && ptType !== 'all' && { points: ptType }) });
     if ((type === 'h' || type === 'w') && val === 'INF') for (const one of targets) grows.add(one, type);
     if (!isFont(type)) continue;
-    for (const one of targets) if (texts.has(one) && !one.said.has('primFontSz')) {
+    for (const one of targets) if (texts.has(one) && !hasOwnSize(one)) {
       const types = shrinking.get(one);
       if (types) types.add(type); else shrinking.set(one, new Set([type]));
     }
@@ -259,7 +259,7 @@ class Sizer {
   #growByText(): boolean {
     const { texts, grows } = this.#job;
     let isGrown = false;
-    for (const box of texts.keys()) if (grows.has(box, 'h') && box.most.h === Infinity) {
+    for (const box of texts.keys()) if (grows.has(box, 'h') && (box.most.h === Infinity || hasOwnSize(box))) {
       const needed = this.#heightFor(box);
       if (needed > box.height + 0.01) { box.least.h = needed; isGrown = true; }
     }

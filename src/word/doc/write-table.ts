@@ -47,7 +47,7 @@ export function writeTable(writer: TextWriter, name: StoryName, source: Table, d
     writer.room = room;
     const { inserted, deleted } = row.props, prls = rowPrls(writer, table, { ...row, cells }, resolved, r, indent - inset);
     story.put(isInner ? '\r' : '\x07', writer.look({ ...(inserted && { inserted }), ...(deleted && { deleted }) }));
-    writer.endParagraph(story, {}, { inTable: true, isRowEnd: true, depth, ...(isInner && { isInnerCell: true, isInnerRowEnd: true }) }, prls.plain, prls.styled);
+    writer.endParagraph(story, {}, { inTable: true, depth, ...(isInner ? { isInnerCell: true, isInnerRowEnd: true } : { isRowEnd: true }) }, prls.plain, prls.styled);
   });
 }
 
@@ -68,7 +68,7 @@ function rowPrls({ context }: TextWriter, table: Table, { props, cells }: TableR
     if (formatChange) writePrl(to, TABLE_CHANGE, writeChange(formatChange, context));
     return to.take();
   }, plain = new Bytes();
-  if (own.style === undefined || context.style(own.style) === undefined) return { plain: change(plain, () => writePlain(plain, own, props, edges, looks, context)) };
+  if (own.style === undefined || context.style(own.style, 'table') === undefined) return { plain: change(plain, () => writePlain(plain, own, props, edges, looks, context)) };
 
   const resolved = rows[r]!, { style: _, formatChange: __, ...shown } = rowTable({ ...resolved.table, ...(now.indent !== undefined && { indent: now.indent }) }, resolved.props), styled = new Bytes();
   // Lines are said of all sides at once, also those that only the style has.

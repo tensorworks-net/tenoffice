@@ -1,14 +1,13 @@
 // Keys that mean different things in different places.
 import { get } from '../../core/document/op.ts';
-import { anythingBefore, isCaret, paragraphsIn, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
-import { textLength } from '../../core/text/text.ts';
+import { anythingBefore, isCaret, paragraphEnd, paragraphsIn, select, textOf, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { Table, WordDocument } from '../model.ts';
 import { listOf } from '../resolve/paragraph.ts';
 import { cellsAround, contentPath, rangesOf } from './cells.ts';
 import { WORD } from './context.ts';
 import { formatParagraphs } from './format.ts';
 import { indentList } from './lists.ts';
-import { places } from './move.ts';
+import { edge, places } from './move.ts';
 import { insertRows } from './tables/rows.ts';
 import { nothing, paragraphAt, typeText } from './text.ts';
 
@@ -20,7 +19,7 @@ export function tab(document: WordDocument, selection: TextSelection, back = fal
     const all = places(get(document, cell.table) as Table, cell.table), next = all[all.findIndex(({ row, cell: c }) => row === cell.row && c === cell.cell) + (back ? -1 : 1)];
     if (next) {
       const path = contentPath(next);
-      return { ops: [], selection: select(path, 0, textLength(textOf(document, path)) - 1) };
+      return { ops: [], selection: select(path, 0, edge(document, path, -1).offset) };
     }
     return back ? nothing(selection) : insertRows(document, selection, 'below', 1);
   }
@@ -37,5 +36,8 @@ export function tab(document: WordDocument, selection: TextSelection, back = fal
 
 // Whether the selection has all of a paragraph.
 function coversWhole(document: WordDocument, selection: TextSelection): boolean {
-  return rangesOf(document, selection).some(({ path, from, to }) => [...paragraphsIn(textOf(document, path), from, to)].some(({ start, end }) => from <= start && to >= end - 1 && end - 1 > start));
+  return rangesOf(document, selection).some(({ path, from, to }) => {
+    const text = textOf(document, path);
+    return [...paragraphsIn(text, from, to)].some(({ start, index }) => from <= start && to >= paragraphEnd(text, index) && paragraphEnd(text, index) > start);
+  });
 }

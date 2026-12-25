@@ -11,9 +11,10 @@ const NAMES: Readonly<Record<number, string>> = {
   0x57: 'CONTROL', 0x58: 'HYPERLINK', 0x59: 'AUTOTEXTLIST', 0x5a: 'LISTNUM', 0x5b: 'HTMLCONTROL', 0x5c: 'BIDIOUTLINE', 0x5d: 'ADDRESSBLOCK', 0x5e: 'GREETINGLINE', 0x5f: 'SHAPE',
 };
 const NUMBERS: ReadonlyMap<string, number> = new Map(Object.entries(NAMES).map(([number, name]) => [name, Number(number)]));
-const UNKNOWN = 1;
+const UNKNOWN = 1, UNLISTED = ['XE', 'TC', 'RD', 'TA', 'PRIVATE'];
 
-export function fieldType(instruction: string): number {
-  const word = /^\s*(=|[A-Za-z]+)/.exec(instruction)?.[1]?.toUpperCase();
-  return (word === undefined ? undefined : NUMBERS.get(word)) ?? UNKNOWN;
+// Undefined for those that the list of a text's fields may not have ([MS-DOC] 2.8.25).
+export function fieldType(instruction: string): number | undefined {
+  const word = /^\s*(=|[A-Za-z]+)/.exec(instruction)?.[1]?.toUpperCase() ?? '';
+  return UNLISTED.includes(word) ? undefined : NUMBERS.get(word) ?? UNKNOWN;
 }

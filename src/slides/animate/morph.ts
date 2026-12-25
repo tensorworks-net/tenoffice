@@ -5,12 +5,14 @@ import { frameMatrix } from '../../core/drawing/geometry/transform.ts';
 import { isNowhere } from '../../core/paint/bounds.ts';
 import { invertMatrix, multiply, type GroupItem, type Item, type Matrix, type Scene } from '../../core/paint/scene.ts';
 import { entryOf } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import { plainText } from '../../core/text/text.ts';
 import type { Presentation, Slide } from '../model.ts';
 import type { SlideEnvironment } from '../layout/environment.ts';
 import { ownShapes, paintBackground, paintOn } from '../layout/paint.ts';
 import { placeOf, textAt } from '../layout/text.ts';
 import { behind, sheetOf, type Sheet } from '../resolve/index.ts';
+import { remember } from '../resolve/remember.ts';
 import { lettersBox, lettersScene, piecesIn, type Piece } from './letters.ts';
 import { withoutText } from './scene.ts';
 
@@ -18,7 +20,7 @@ const PIECES: Readonly<Record<string, 'word' | 'letter'>> = { byWord: 'word', by
 
 export function paintMorph(presentation: Presentation, from: Slide, to: Slide, share: number, environment: SlideEnvironment): Scene {
   const before = sheetOf(presentation, from), after = sheetOf(presentation, to), at = (1 - Math.cos(Math.PI * share)) / 2, by = entryOf(PIECES, to.transition?.options?.['option'] ?? '');
-  const pairs = matched(ownShapes(before), ownShapes(after)), staying = new Set(pairs.values());
+  const pairs = matched(from, to, presentation), staying = new Set(pairs.values());
   const standing = (sheet: Sheet): Scene => [...paintBackground(sheet, environment), ...behind(sheet).flatMap(({ of, shapes }) => shapes.flatMap((shape) => paintOn(sheet, of, shape, environment)))];
   return [
     ...standing(before),
@@ -73,8 +75,8 @@ function piecesOf({ drawing, sheet }: Side, by: 'word' | 'letter', environment: 
 
 // ---- what is the same on both ----
 
-const textOf = (drawing: Drawing): string => (drawing.type === 'shape' && drawing.text ? plainText(drawing.text).trim() : '');
-const wordsOf = (drawing: Drawing): readonly string[] => textOf(drawing).match(/[\p{L}\p{N}]+/gu) ?? [];
+const textOf = remember((drawing: Drawing): string => (drawing.type === 'shape' && drawing.text ? plainText(drawing.text).trim() : ''));
+const wordsOf = remember((drawing: Drawing): ReadonlySet<string> => new Set(textOf(drawing).match(/[\p{L}\p{N}]+/gu)));
 const pictureOf = (drawing: Drawing): string | undefined => (drawing.type === 'picture' ? drawing.image.media : undefined);
 const presetOf = (drawing: Drawing): unknown => (drawing.type === 'shape' && drawing.geometry && 'preset' in drawing.geometry ? drawing.geometry.preset : undefined);
 
@@ -85,24 +87,29 @@ const SIGNS: readonly ((a: Drawing, b: Drawing) => boolean)[] = [
   (a, b) => a.id === b.id && a.name === b.name && textOf(a) === textOf(b) && pictureOf(a) === pictureOf(b),
   (a, b) => (pictureOf(a) !== undefined && pictureOf(a) === pictureOf(b)) || (textOf(a) !== '' && textOf(a) === textOf(b)),
   (a, b) => a.type === 'shape' && textOf(a) === '' && textOf(b) === '' && a.name === b.name && presetOf(a) === presetOf(b),
-  (a, b) => a.id === b.id && a.name === b.name && wordsOf(a).some((word) => wordsOf(b).includes(word)),
+  (a, b) => a.id === b.id && a.name === b.name && [...wordsOf(a)].some((word) => wordsOf(b).has(word)),
   (a, b) => a.placeholder?.type === 'title' && b.placeholder?.type === 'title',
 ];
 
-function matched(before: readonly Drawing[], after: readonly Drawing[]): Map<Drawing, Drawing> {
-  const pairs = new Map<Drawing, Drawing>(), left = new Set(before);
+// The shapes of a slide with those that they were on the one before.
+const matched = remember((from: Slide, to: Slide, presentation: Presentation): ReadonlyMap<Drawing, Drawing> => {
+  const pairs = new Map<Drawing, Drawing>(), left = new Set(ownShapes(sheetOf(presentation, from))), after = ownShapes(sheetOf(presentation, to));
   for (const sign of SIGNS) {
     for (const shape of after) {
       if (pairs.has(shape)) continue;
-      const old = [...left].find((candidate) => candidate.type === shape.type && sign(candidate, shape));
-      if (old) { pairs.set(shape, old); left.delete(old); }
+      for (const old of left) {
+        if (old.type !== shape.type || !sign(old, shape)) continue;
+        pairs.set(shape, old);
+        left.delete(old);
+        break;
+      }
     }
   }
   return pairs;
-}
+});
 
 const LOOKS = ['fill', 'line', 'effects', 'text', 'style', 'geometry', 'body', 'image'] as const;
-const sameLook = (a: Drawing, b: Drawing): boolean => LOOKS.every((key) => JSON.stringify((a as Partial<Shape>)[key as keyof Shape]) === JSON.stringify((b as Partial<Shape>)[key as keyof Shape]));
+const sameLook = remember((a: Drawing, b: Drawing): boolean => LOOKS.every((key) => equal((a as Partial<Shape>)[key as keyof Shape], (b as Partial<Shape>)[key as keyof Shape])));
 
 // ---- the way ----
 

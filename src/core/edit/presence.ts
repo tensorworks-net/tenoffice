@@ -40,6 +40,9 @@ export interface PresenceOptions {
   readonly isSelection?: (value: unknown) => boolean;
 }
 
+// What it has to know of an editor, whatever document that is for.
+type Selecting<S> = Pick<Editor<unknown, S>, 'client' | 'selection' | 'keep' | 'restore' | 'at' | 'on'>;
+
 interface Known<S> {
   readonly other: Other<S>;
   readonly sign: Sign;
@@ -48,7 +51,7 @@ interface Known<S> {
 }
 
 export class Presence<S> {
-  readonly #editor: Editor<unknown, S>;
+  readonly #editor: Selecting<S>;
   readonly #send: (sign: Sign) => void;
   readonly #options: Required<PresenceOptions>;
   readonly #known = new Map<number, Known<S>>();
@@ -60,7 +63,7 @@ export class Presence<S> {
   #sent = 0;
   #time = 0;
 
-  constructor(editor: Editor<unknown, S>, who: Person, send: (sign: Sign) => void, options: PresenceOptions = {}) {
+  constructor(editor: Selecting<S>, who: Person, send: (sign: Sign) => void, options: PresenceOptions = {}) {
     const { every = 100, alive = 15_000, gone = 40_000, isSelection = () => true } = options;
     this.#editor = editor;
     this.#who = who;
@@ -93,6 +96,12 @@ export class Presence<S> {
   // To be called when something else is selected. Edits are noticed.
   update(): void {
     this.#pulse.ask();
+  }
+
+  // Says it once more, for those who have not heard it, or have been told that we are gone.
+  repeat(): void {
+    this.#last = undefined;
+    this.update();
   }
 
   // Takes anything, for it comes from others.

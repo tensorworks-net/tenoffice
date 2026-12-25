@@ -171,7 +171,7 @@ function widthsOf(rows: readonly Row[], said: readonly (number | { readonly perc
 const inside = (own: Style): number => (cssLength(own['padding-left']) ?? 0) + (cssLength(own['padding-right']) ?? 0);
 const letters = (element: XmlElement): number => {
   let sum = 0;
-  for (const node of element.children) sum += typeof node === 'string' ? node.replace(/\s+/g, ' ').length : 'name' in node ? letters(node) : 0;
+  for (const node of element.children) sum += typeof node === 'string' ? node.replace(/\s+/g, ' ').trim().length : 'name' in node ? letters(node) : 0;
   return sum;
 };
 

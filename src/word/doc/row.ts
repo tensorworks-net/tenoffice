@@ -250,7 +250,7 @@ const CANT_SPLIT = flag<RowProps>('cantSplit');
 
 export const ROW: Codecs<RawRow> = codecs<RawRow>(
   [0x563a, part('table', property('style', (value, context) => context.styles[value.u16()], (id, context) => {
-    const istd = context.style(id);
+    const istd = context.style(id, 'table');
     return istd === undefined ? undefined : u16(istd);
   }))],
   [0x5400, alignment(false)],

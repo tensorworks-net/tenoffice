@@ -3,7 +3,7 @@ import { chain, samePath, type Op } from '../../core/document/op.ts';
 import { newId } from '../../core/document/patch.ts';
 import { equal } from '../../core/equal.ts';
 import {
-  edited, formatRanges, isCaret, isMarker, mapSelection, markersIn, piecesIn, rangeOf, select, settle, textOf, textsIn, typeText, type Splice, type TextEdit, type TextRange, type TextSelection,
+  edited, formatRanges, isCaret, isMarker, mapSelection, markersIn, piecesIn, rangeOf, select, settle, textOf, textsIn, typeText, withoutMarker, type Splice, type TextEdit, type TextRange, type TextSelection,
 } from '../../core/text/edit/index.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { textLength, type Embed } from '../../core/text/text.ts';
@@ -18,7 +18,7 @@ import { whole } from './whole.ts';
 // A start and an end around what is selected. Between paragraphs there is no place for them, so they go into the nearest.
 export function surround(document: WordDocument, selection: TextSelection, start: Embed, end: Embed): Op[] {
   const [first, last] = endsOf(document, selection), text = textOf(document, last.path);
-  const from = settle(textOf(document, first.path), first.from) ?? first.from, to = settle(text, last.to >= textLength(text) ? last.to - 1 : last.to) ?? last.to;
+  const from = settle(textOf(document, first.path), first.from) ?? first.from, to = settle(text, last.to) ?? last.to;
   const opened: Splice = { at: from, insert: [{ insert: start }] }, closed: Splice = { at: to, insert: [{ insert: end }] };
   return samePath(first.path, last.path) ? edited(first.path, [opened, { ...closed, at: Math.max(from, to) }]) : [...edited(first.path, [opened]), ...edited(last.path, [closed])];
 }
@@ -43,8 +43,8 @@ export function removeMarkers(document: WordDocument, isOne: (embed: Embed) => b
   // From the last text to the first, for one text may be in another.
   return [...textsIn(document)].reverse().flatMap(({ path, text }) => {
     const { pairs, loose } = markersIn(text), splices: Splice[] = [];
-    for (const { start, end, embed } of pairs) if (isOne(embed)) splices.push({ at: start, delete: 1 }, { at: end, delete: 1 });
-    for (const { offset, embed } of loose) if (isOne(embed)) splices.push({ at: offset, delete: 1 });
+    for (const { start, end, embed } of pairs) if (isOne(embed)) splices.push(...withoutMarker(text, start), ...withoutMarker(text, end));
+    for (const { offset, embed } of loose) if (isOne(embed)) splices.push(...withoutMarker(text, offset));
     return edited(path, splices);
   });
 }

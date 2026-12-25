@@ -7,7 +7,7 @@ import { plainText, isRichText } from '../../core/text/text.ts';
 import { createWorkbook, sheetName } from '../create.ts';
 import { formatAt, internFormat } from '../format.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
-import type { Cell, Workbook } from '../model.ts';
+import type { Cell, CellValue, Workbook } from '../model.ts';
 import { formatValue, parseInput } from '../number/index.ts';
 import { separatorsOf } from '../number/locale.ts';
 import { findDelimiter, quoted, scanFields } from './fields.ts';
@@ -116,24 +116,32 @@ export function writeCsv(
   const { bottom = 0 } = from.grid.used ?? {},
     isFilled = bottom * last < MOST_FIELDS,
     rest = (column: number): string => (isFilled ? delimiter.repeat(last - column) : '');
+  const { decimal } = separatorsOf(locale), alone = last === 0;
+  const fieldOf = (value: CellValue, at: number, across: number): string => {
+    if (typeof value === 'number') {
+      const code = values === 'full' ? undefined : formatAt(workbook, from, at, across).number;
+      if (code !== undefined && code !== 'General') return quoted(formatValue(value, code, { locale, date1904 }).text, delimiter, alone);
+      if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
+      const text = String(values === 'full' ? value : Number(value.toPrecision(15)));
+      return quoted(text.replace('e', 'E').replace('.', decimal), delimiter, alone);
+    }
+    const text =
+      typeof value === 'string'
+        ? value
+        : isRichText(value)
+          ? plainText(value)
+          : formatValue(value, formatAt(workbook, from, at, across).number, { locale, date1904 }).text;
+    return quoted(guarded && FORMULA.test(text) ? `'${text}` : text, delimiter, alone);
+  };
   let row = 0,
     column = 0,
     line = '';
   for (const [at, across, { value }] of from.grid.cells()) {
     if (value === undefined) continue;
     for (; row < at; row++, column = 0, line = '') lines.push(line + rest(column));
-    line += delimiter.repeat(across - column);
+    if (across > column) line += across === column + 1 ? delimiter : delimiter.repeat(across - column);
     column = across;
-    const code = formatAt(workbook, from, at, across).number,
-      isPlain = typeof value === 'number' && (values === 'full' || code === undefined || code === 'General');
-    const text = isRichText(value)
-      ? plainText(value)
-      : typeof value === 'string'
-        ? value
-        : isPlain
-          ? numberText(values === 'full' ? value : Number(value.toPrecision(15)), locale)
-          : formatValue(value, code, { locale, date1904 }).text;
-    line += quoted(guarded && typeof value !== 'number' && FORMULA.test(text) ? `'${text}` : text, delimiter, last === 0);
+    line += fieldOf(value, at, across);
   }
   lines.push(line + rest(column));
   if (lines.reduce((sum, { length }) => sum + length + lineEnd.length, 1) > LONGEST)
@@ -147,9 +155,6 @@ const LONGEST = 2 ** 28;                    // texts in browsers cannot be much 
 const MOST_FIELDS = 2 ** 25;                // two cells in opposite corners of a sheet have 17 billion between them
 // Excel looks behind spaces and knows the wide signs of East Asia. A number is no formula, though it may begin like one.
 const FORMULA = /^\s*[=@＝＠]|^\s*[+\-＋－](?![\d.,()\s+/-]*$)|^[\t\r]/;
-
-const numberText = (value: number, locale: string): string =>
-  String(value).replace('e', 'E').replace('.', separatorsOf(locale).decimal);
 
 const kind = (id: string, type: string, usual: string): Format<Workbook> => ({
   id, extensions: [id, ...(id === 'tsv' ? ['tab', 'txt'] : [])], type,

@@ -155,6 +155,8 @@ test('the document is in the language of its first text, and what is in another 
   const scene = [said('One', { language: 'en-GB' }), said('two', { language: 'en-GB' }), said('drei', { language: 'de-DE' }), said('four', { language: 'en-GB' })];
   expect(read([page(scene)])).toContain('/Lang (en-GB)');
   expect(drawn(scene).filter((line) => line.endsWith('BDC'))).toEqual(['/P <</MCID 0>> BDC', '/P <</MCID 1/Lang (de-DE)>> BDC', '/P <</MCID 2>> BDC']);
+  expect(read([page([said('1', { language: 'x-none' }), ...scene])])).toContain('/Lang (en-GB)');
+  expect(read([page([said('1', { language: 'x-none' })])])).not.toContain('/Lang');
   expect(read([page(scene)], { properties: { language: 'fr' } })).toMatch(/\/Type \/Catalog.*\/Lang \(fr\)/);
 });
 

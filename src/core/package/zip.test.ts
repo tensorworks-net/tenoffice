@@ -127,6 +127,16 @@ test('entries that lie over each other are not gigabytes', () => {
   expect(readable(many, {})).toEqual(['0', '1']); // 64 MB
 });
 
+test('stored entries that lie over each other are not either', () => {
+  const data = writeZip(Array.from({ length: 50 }, (_, i) => ({ name: `${String(i).padStart(2, '0')}.txt`, data: new Uint8Array(i ? 1 : 100_000).fill(65), store: true })));
+  const heads = Array.from({ length: 50 }, (_, i) => i).reduce<number[]>((found) => [...found, find(data, 'PK\x01\x02', (found.at(-1) ?? -1) + 1)], []);
+  for (const head of heads) { data.copyWithin(head + 16, heads[0]! + 16, heads[0]! + 28); data.copyWithin(head + 42, heads[0]! + 42, heads[0]! + 46); }
+  let sum = 0;
+  expect(() => { for (const entry of readZip(data).values()) sum += entry.read().length; }).toThrow(ZipError);
+  expect(sum).toBeGreaterThanOrEqual(100_000);
+  expect(sum).toBeLessThan(600_000);
+});
+
 test('anything else is refused', () => {
   for (const data of [bytes('hello, this is not a zip archive at all'), new Uint8Array(), bytes('PK\x03\x04'), bytes('PK\x05\x06')]) {
     expect(() => readZip(data)).toThrow(ZipError);

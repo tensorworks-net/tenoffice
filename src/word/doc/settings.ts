@@ -50,7 +50,7 @@ const EVEN_AND_ODD = 0, AUTO_HYPHENATION = 4 * 8 + 12, HYPHENATE_CAPS = 4 * 8 + 
 // Whether tracked changes are shown, on the screen and in print. That they are not is kept as an element, too.
 const SHOW_CHANGES = 4 * 8 + 27, PRINT_CHANGES = 4 * 8 + 28, WITHOUT_CHANGES = '<w:revisionView w:markup="0"/>', IS_WITHOUT_CHANGES = /<w:revisionView\b[^<>]*\bw:markup="(?:0|false|off)"/;
 const LOCK_TRACKING = 4 * 8 + 30, GUTTER_AT_TOP = 82 * 8 + 15, BOOK_FOLD = 548 * 8 + 6, COMMENTS_ARE_READ_ONLY = 594 * 8, ENFORCED = 598 * 8 + 3, BACKGROUND = 598 * 8 + 7;
-const TYPOGRAPHY = 90, NOTE_FORMATS = 492, SIZE_2003 = 616, SIZE_2000 = 544, SIZE_97 = 500;
+const TYPOGRAPHY = 90, NOTE_FORMATS = 492, SIZE_2007 = 674, SIZE_2003 = 616, SIZE_2000 = 544, SIZE_97 = 500;
 
 const POSITIONS = ['sectionEnd', 'pageBottom', 'beneathText'] as const, SPACINGS = ['none', 'punctuation', 'punctuationAndKana'] as const;
 const LANGUAGES = [undefined, 'ja-JP', 'zh-CN', 'ko-KR', 'zh-TW'] as const, PROTECTIONS = ['trackedChanges', 'comments', 'forms', 'readOnly'] as const;
@@ -118,8 +118,8 @@ export function readSettings(source: Uint8Array | undefined, version: number, la
 // Times that are kept here as well as in the document's properties.
 export const DATES = { created: 20, modified: 24, printed: 28 } as const;
 
-export function writeSettings({ settings, dates }: { readonly settings: Settings; readonly dates: Readonly<Record<keyof typeof DATES, number>> }): Uint8Array {
-  const data = new Uint8Array(SIZE_2003), view = new DataView(data.buffer);
+export function writeSettings({ settings, mathFont, dates }: { readonly settings: Settings; readonly mathFont: number; readonly dates: Readonly<Record<keyof typeof DATES, number>> }): Uint8Array {
+  const data = new Uint8Array(SIZE_2007), view = new DataView(data.buffer);
   const word = (at: number, value: number): void => view.setUint16(at, value, true);
   const set = (at: number, isOn: boolean | undefined): void => { if (isOn) data[at >> 3]! |= 1 << (at & 7); };
   const setAll = (list: Bits, isOn: (name: string) => boolean): void => { for (const [at, name, isOpposite] of list) set(at, isOn(name) !== (isOpposite ?? false)); };
@@ -171,6 +171,8 @@ export function writeSettings({ settings, dates }: { readonly settings: Settings
   word(54, word16(view, 54) | (endnotes.position === 'sectionEnd' ? 0 : 3));
   word(NOTE_FORMATS, NUMBER_FORMATS.write(footnotes.format) ?? 0);
   word(NOTE_FORMATS + 2, NUMBER_FORMATS.write(endnotes.format) ?? 2);
+  // What Word 2007 added: what is tracked and how styles are sorted, and how equations are set, all as it is without a choice.
+  for (const [at, value] of [[620, 0x0421], [640, 0x1c10], [644, mathFont], [654, 120], [658, 120], [670, 1440]] as const) word(at, value);
   return data;
 }
 const word16 = (view: DataView, at: number): number => view.getUint16(at, true);

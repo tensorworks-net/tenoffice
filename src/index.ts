@@ -19,10 +19,11 @@ export type { OpenOptions, Presentation, PresentationFormat, WordDocument, WordF
 
 export type AnyDocument = WordDocument | Workbook | Presentation; // `kind` tells which
 
+// Not all of an application, which has more in it than it takes to open a file.
 const APPS = {
-  word: () => import('./word/index.ts'),
-  sheets: () => import('./sheets/index.ts'),
-  slides: () => import('./slides/index.ts'),
+  word: () => import('./word/files.ts'),
+  sheets: () => import('./sheets/files.ts'),
+  slides: () => import('./slides/files.ts'),
 };
 
 export async function read(data: Uint8Array, options: OpenOptions = {}): Promise<AnyDocument> {

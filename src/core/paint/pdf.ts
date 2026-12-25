@@ -5,7 +5,7 @@ import type { Fonts } from '../fonts/fonts.ts';
 import type { NewCanvas } from './canvas/layer.ts';
 import type { Images } from './images.ts';
 import { type ArchiveLevel, outputIntent } from './pdf/archive.ts';
-import { Content, type Link, type Shared } from './pdf/content.ts';
+import { Content, type Link, type Shared, spoken } from './pdf/content.ts';
 import { name, type PdfDictionary, PdfFile, type PdfValue, raw, type Ref } from './pdf/file.ts';
 import { metadata } from './pdf/metadata.ts';
 import { rectangle } from './pdf/paint.ts';
@@ -36,16 +36,16 @@ export interface OutlineEntry {
 export function toPdf(pages: Iterable<Page>, { images = new Map(), fonts, properties = {}, outline, createCanvas, archive }: PdfOptions = {}): Uint8Array<ArrayBuffer> {
   const file = new PdfFile(), structure = new Structure();
   const shared: Shared = {
-    file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive: archive !== undefined, language: properties.language,
+    file, images, createCanvas, structure, fonts: new PdfFonts(file, fonts, archive !== undefined), made: new Map(), archive: archive !== undefined, language: spoken(properties.language),
   };
   const catalog = file.reserve(), root = file.reserve();
   const kids: Ref[] = [], heights: number[] = [];
   const destinations: [string, PdfValue][] = [];
 
   for (const page of pages) {
-    const { width, height, scene, anchors = {} } = page, ref = file.reserve();
-    const content = new Content(shared, saysAnything(scene) ? { ref, number: kids.length, height } : undefined);
-    structure.startPage(page.access);
+    const { width, height, scene, anchors = {}, access } = page, ref = file.reserve();
+    const content = new Content(shared, access || archive === 'a' || saysAnything(scene) ? { ref, number: kids.length, height } : undefined);
+    structure.startPage(access);
     content.page(page);
     const annotations = content.links.map((link) => {
       const own = file.reserve();

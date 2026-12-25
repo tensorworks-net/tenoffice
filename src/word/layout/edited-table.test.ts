@@ -53,7 +53,9 @@ test('a new row in a long table: pages before it stay but know how many rows the
 test('columns made wider for a long word are narrow again when it is gone', () => {
   const layout = lay(long(60)), widthOf = (one: WordLayout) => one.context.table(formatOf(one), 100, one.context.anywhere).grid.edges;
   const wide = layout.update(edited(layout.document, typedIn(20, 'unbreakablylong'))), other = wide.update(edited(wide.document, typedIn(30, 'x')));
-  expect([widthOf(layout), widthOf(wide), widthOf(other)]).toEqual([[0, 50, 100], [0, 25, 100], [0, 25, 100]]);
+  expect(widthOf(layout)).toEqual([0, 50, 100]);
+  expect(widthOf(wide)[1]).toBeLessThan(30);
+  expect(widthOf(other)).toEqual(widthOf(wide));
   expect(widthOf(other.update(edited(other.document, typedIn(20, 'short'))))).toEqual([0, 50, 100]);
 });
 

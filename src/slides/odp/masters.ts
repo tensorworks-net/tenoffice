@@ -168,5 +168,5 @@ function levelsOf({ blocks }: RichText, all: ListStyle): ListStyle['levels'] {
     const { level = 0, ...paragraph } = block.props, base = all.base ?? all.levels[0];
     levels[level] ??= { paragraph: { ...base?.paragraph, ...paragraph }, character: { ...base?.character, ...(block.content[0]?.props ?? block.mark) } };
   }
-  return Array.from({ length: Math.max(levels.length, 9) }, (_item, i) => levels[i] ?? levels.findLast((level, at) => level && at < i) ?? all.base ?? all.levels[0]);
+  return Array.from({ length: Math.max(levels.length, 9) }, (_item, i) => levels[i] ?? levels.findLast((level, at) => level && at < i) ?? all.base ?? all.levels[0] ?? {});
 }

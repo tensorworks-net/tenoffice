@@ -46,16 +46,16 @@ export function enterTable(document: WordDocument, path: Path, direction: Direct
 // The first and the last place of the text that one at a path belongs to: of the body also from a cell in it, of a header or a
 // shape its own.
 export function endsOf(document: WordDocument, path: Path): readonly [first: TextPosition, last: TextPosition] {
-  const cells = cellsAround(document, path), own = cells.length ? cells.at(-1)!.table.slice(0, -1) : path, text = textOf(document, own), last = textLength(text) - 1;
+  const cells = cellsAround(document, path), own = cells.length ? cells.at(-1)!.table.slice(0, -1) : path, text = textOf(document, own), length = textLength(text);
   const at = (offset: number, direction: Direction): TextPosition => (tableAt(text, offset) ? enterTable(document, [...own, offset], direction) : undefined) ?? { path: own, offset: settle(text, offset) ?? 0 };
-  return [at(0, 1), at(last, -1)];
+  return [at(0, 1), at(tableAt(text, length - 1) ? length - 1 : length, -1)];
 }
 
 // The cells of a table that show, in reading order.
 export const places = (table: Table, path: Path): CellPlace[] =>
   gridCells(table).flatMap((cells, row) => cells.flatMap(({ rows }, cell) => (rows ? [{ table: path, row, cell }] : [])));
 
-const edge = (document: WordDocument, path: Path, direction: Direction): TextPosition => {
+export const edge = (document: WordDocument, path: Path, direction: Direction): TextPosition => {
   const text = textOf(document, path);
   return { path, offset: settle(text, direction > 0 ? 0 : textLength(text)) ?? 0 };
 };

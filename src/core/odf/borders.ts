@@ -54,13 +54,19 @@ export function parseBorder(text: string | undefined): OdfBorder | undefined {
 }
 const NONE: OdfBorder = { style: 'none', width: 0 };
 
+// What a border takes at its side of the text.
+export const roomIn = (line: BorderLine | undefined): number => (line ? (line.style === 'none' ? 0 : wholeWidth(line)) + (line.space ?? 0) : 0);
+
 // `bare`: with the room for text at sides that have no line, too.
 export function readBorders(attributes: Attributes, element?: XmlElement, bare = false): Partial<Record<Side, BorderLine>> {
   const result: Partial<Record<Side, BorderLine>> = {};
   for (const side of SIDES) {
     const border = parseBorder(attributes[`fo:border-${side}`] ?? attributes['fo:border'] ?? attributes[`loext:border-${side}`] ?? attributes['loext:border']);
-    if (!border) continue;
     const space = readPadding(attributes, side) ?? length(attributes[`loext:padding-${side}`] ?? attributes['loext:padding']);
+    if (!border) {
+      if (bare && space) result[side] = { ...NONE, space };
+      continue;
+    }
     const themed = complexColor(element, `loext:border-${side}-complex-color`);
     result[side] = {
       ...splitLines(border, attributes[`style:border-line-width-${side}`] ?? attributes['style:border-line-width']),

@@ -27,6 +27,7 @@ export class Column {
   #formulas: (string | undefined)[] | undefined; // '' for a cell that has none, but an array or a table that fills it
   #format: Format;                         // of every cell that is not kept as such, unless there is a list
   #formats: Format[] | undefined;
+  #filling: readonly number[] | undefined;
 
   has(row: number): boolean {
     return this.#values[row] !== undefined;
@@ -38,6 +39,12 @@ export class Column {
 
   hasFormula(row: number): boolean {
     return this.#formulas?.[row] !== undefined;
+  }
+
+  // The rows whose formulas say what they fill (`array`, `table`). Remembered, for a column is in many versions of a grid.
+  get filling(): readonly number[] {
+    return (this.#filling ??= !this.#formulas ? [] : this.#values.flatMap((kept, row) =>
+      (typeof kept === 'object' && kept && (kept.array !== undefined || kept.table) ? [row] : [])));
   }
 
   get length(): number {
@@ -56,6 +63,7 @@ export class Column {
 
   // Only of a column that is in no grid yet.
   put(row: number, cell: Cell | null): void {
+    this.#filling = undefined;
     if (this.has(row)) this.count--;
     if (!cell) {
       if (row < this.#values.length) this.#values[row] = undefined;

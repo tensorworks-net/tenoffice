@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { Clipboard, Commands, Pointer, Press } from '../../core/text/edit/input/index.ts';
-import { applyAll } from '../../core/document/op.ts';
 import { insertLines } from '../edit/structure.ts';
+import { editWorkbook } from '../edit/index.ts';
 import { select, type SheetCommand, type SheetSelection } from '../edit/selection.ts';
 import { cellRect } from '../layout/geometry.ts';
 import { fillHandleRect } from '../layout/hit.ts';
@@ -13,11 +13,12 @@ import { sheetCommands, type Writing } from './commands.ts';
 
 // Somebody at a sheet: each call does what a key or the button would, and what comes of it is kept.
 function sit(sheet: SheetInput = {}, at = 'A1') {
-  let workbook = workbookOf(sheet), selection = select(0, at);
-  const writing: Writing = { editing: undefined }, view = () => ({ window: windowOf(workbook, 0, { row: 0, column: 0 }, { width: 600, height: 300 }, environment), environment });
-  const commands = sheetCommands({ view, pointAt: ({ clientX, clientY }) => [clientX, clientY] }, writing) as Required<Commands<Workbook, SheetSelection>>;
+  const start = workbookOf(sheet), editor = editWorkbook<SheetSelection>(start);
+  editor.selection = select(0, at);
+  const writing: Writing = { editing: undefined }, view = () => ({ window: windowOf(editor.document, 0, { row: 0, column: 0 }, { width: 600, height: 300 }, environment), environment });
+  const commands = sheetCommands({ editor, view, pointAt: ({ clientX, clientY }) => [clientX, clientY] }, writing) as Required<Commands<Workbook, SheetSelection>>;
   const done = (edit: ReturnType<typeof commands.press>): boolean => {
-    if (edit) [workbook, selection] = [applyAll(workbook, edit.ops), edit.selection];
+    if (edit) editor.apply(edit.ops, { selection: edit.selection });
     return edit !== undefined;
   };
   const middle = (name: string): readonly [number, number] => {
@@ -27,17 +28,17 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
   const rectOf = (range: string) => visibleParts(view().window, parseRange(range)!)[0]!.rect;
   return {
     writing,
-    type: (text: string) => done(commands.type(workbook, selection, { from: 0, to: 0, text, select: [0, 0] })),
-    press: (press: Press) => done(commands.press(workbook, selection, press)),
-    enter: () => done(commands.input(workbook, selection, { does: 'enter' })),
+    type: (text: string) => done(commands.type(editor.document, editor.selection!, { from: 0, to: 0, text, select: [0, 0] })),
+    press: (press: Press) => done(commands.press(editor.document, editor.selection!, press)),
+    enter: () => done(commands.input(editor.document, editor.selection!, { does: 'enter' })),
     // From one place to others, and let go of at the last. A place is a cell, or a point.
     drag(places: readonly (string | readonly [number, number])[], { clicks = 1, ...keys }: { readonly clicks?: number; readonly shiftKey?: boolean; readonly ctrlKey?: boolean } = {}) {
-      const before = selection, eventAt = (place: string | readonly [number, number]): MouseEvent => {
+      const before = editor.selection, eventAt = (place: string | readonly [number, number]): MouseEvent => {
         const [clientX, clientY] = typeof place === 'string' ? middle(place) : place;
         return { shiftKey: false, ctrlKey: false, metaKey: false, clientX, clientY, ...keys } as MouseEvent;
       };
       const down = eventAt(places[0]!), tell = (place: string | readonly [number, number], phase: Pointer<SheetSelection>['phase']): void => {
-        done(commands.point(workbook, selection, { event: eventAt(place), phase, clicks, down, before }));
+        done(commands.point(editor.document, editor.selection!, { event: eventAt(place), phase, clicks, down, before }));
       };
       tell(places[0]!, 'down');
       for (const place of places.slice(1)) tell(place, 'drag');
@@ -45,13 +46,18 @@ function sit(sheet: SheetInput = {}, at = 'A1') {
     },
     handle: (range: string): readonly [number, number] => { const { x, y, width, height } = fillHandleRect(rectOf(range)); return [x + width / 2, y + height / 2]; },
     edge: (range: string, side: 'left' | 'right' = 'left'): readonly [number, number] => { const { x, y, width, height } = rectOf(range); return [side === 'left' ? x : x + width, y + height / 4]; }, // by the first row
-    change: (command: (workbook: Workbook) => SheetCommand) => { workbook = applyAll(workbook, command(workbook).ops); },
-    focus: () => { commands.field(workbook, selection); },
-    copy: () => commands.copy(workbook, selection)!,
-    cut: () => { const clipboard = commands.copy(workbook, selection)!; commands.input(workbook, selection, { does: 'cut' }); return clipboard; },
-    paste: async (clipboard: Clipboard) => { const command = await commands.paste(clipboard, []); done(command?.(workbook, selection)); },
-    value: (name: string) => { const { row, column } = parseCell(name)!, cell = workbook.sheets[0]!.grid.cell(row, column); return cell?.formula === undefined ? cell?.value : `=${cell.formula}`; },
-    selected: () => `${selection.ranges} ${selection.active}`,
+    change: (command: (workbook: Workbook) => SheetCommand) => { // by somebody else
+      const other = editWorkbook<SheetSelection>(start);
+      other.merge(editor.changes(other.version));
+      other.apply(command(other.document).ops);
+      editor.merge(other.changes(editor.version));
+    },
+    focus: () => { commands.field(editor.document, editor.selection!); },
+    copy: () => commands.copy(editor.document, editor.selection!)!,
+    cut: () => { const clipboard = commands.copy(editor.document, editor.selection!)!; commands.input(editor.document, editor.selection!, { does: 'cut' }); return clipboard; },
+    paste: async (clipboard: Clipboard) => { const command = await commands.paste(clipboard, []); done(command?.(editor.document, editor.selection!)); },
+    value: (name: string) => { const { row, column } = parseCell(name)!, cell = editor.document.sheets[0]!.grid.cell(row, column); return cell?.formula === undefined ? cell?.value : `=${cell.formula}`; },
+    selected: () => `${editor.selection!.ranges} ${editor.selection!.active}`,
   };
 }
 
@@ -154,12 +160,12 @@ test('dragging the handle back empties cells, and back to where it was does noth
   expect([['A1', 'B1', 'C1'].map(at.value), at.selected()]).toEqual([[1, 2, undefined], 'A1:B1 A1']);
 });
 
-test('what was cut is not moved once something has changed, for it may be elsewhere', async () => {
+test('what was cut goes from where it is by then', async () => {
   const at = sit({ cells: { A2: 'cut', A3: 'other' } }, 'A2'), cut = at.cut();
   at.change((workbook) => insertLines(workbook, select(0, 'A1'), 'rows'));
   at.drag(['C5']);
   await at.paste(cut);
-  expect(['A3', 'A4', 'C5'].map(at.value)).toEqual(['cut', 'other', 'cut']);
+  expect(['A3', 'A4', 'C5'].map(at.value)).toEqual([undefined, 'other', 'cut']);
 });
 
 test('a copy has the look for other programs as well', async () => {

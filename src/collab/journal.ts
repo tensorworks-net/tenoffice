@@ -37,9 +37,9 @@ export class Journal {
     return journal;
   }
 
-  static async create(storage: Storage, epoch: number, base: Uint8Array, prefix = ''): Promise<Journal> {
+  static async create(storage: Storage, epoch: number, base: Uint8Array, prefix = '', first?: Entry): Promise<Journal> {
     const journal = new Journal(storage, prefix, { epoch, former: [] });
-    await journal.begin(epoch, base);
+    await journal.begin(epoch, base, first);
     return journal;
   }
 
@@ -77,8 +77,9 @@ export class Journal {
   async begin(epoch: number, base: Uint8Array, first?: Entry, former: readonly Former[] = []): Promise<void> {
     await this.#storage.write(this.#name('base', epoch), base);
     await this.#storage.write(this.#name('log', epoch), first ? record(first.head, first.blobs) : new Uint8Array());
-    this.#head = { epoch, former };
-    await this.#storage.write(`${this.#prefix}head`, pack(this.#head));
+    const head: Head = { epoch, former };
+    await this.#storage.write(`${this.#prefix}head`, pack(head));
+    this.#head = head;
     await this.#clean();
   }
 
@@ -110,7 +111,7 @@ function whole(bytes: Uint8Array): { readonly entries: Entry[]; readonly end: nu
   let end = 0;
   while (end + 8 <= bytes.length) {
     const length = view.getUint32(end), message = bytes.subarray(end + 8, end + 8 + length);
-    if (message.length < length || crc32(message) !== view.getUint32(end + 4)) break;
+    if (!length || message.length < length || crc32(message) !== view.getUint32(end + 4)) break;
     entries.push(unpack(message));
     end += 8 + length;
   }

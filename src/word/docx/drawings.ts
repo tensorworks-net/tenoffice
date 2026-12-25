@@ -116,7 +116,7 @@ export function readAlternative(chosen: XmlElement | undefined, fallback: XmlEle
     const { image, frame } = instead.drawing;
     return { ...found, drawing: { ...found.drawing, image: { ...image, ...reachingAround(frame, found.drawing.frame) } } };
   }
-  return instead && unknown ? { ...instead, alternative: { xml: keepRaw(unknown, context), of: digest(instead) } } : instead;
+  return instead && unknown ? { ...instead, alternative: { xml: keepRaw(unknown, context), of: digest(instead, true) } } : instead;
 }
 
 // ---- writing ----

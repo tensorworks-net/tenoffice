@@ -56,6 +56,9 @@ const CATEGORIES = { F: 'Font', X: 'XObject', G: 'ExtGState', P: 'Pattern', S: '
 type Category = keyof typeof CATEGORIES;
 type Part = 'fill' | 'stroke';
 
+// Word's 'x-none' is no language that a voice could speak.
+export const spoken = (language: string | undefined): string | undefined => (language !== undefined && /^[a-z]{2,3}(?:-|$)/i.test(language) ? language : undefined);
+
 const identifiers = new WeakMap<object, number>();
 let identified = 0;
 // A number for an object, by which to find what was made from it.
@@ -121,7 +124,7 @@ export class Content {
   // What follows is of this element, or of none. `texts` is what it says.
   #mark(element: Element | undefined, texts: readonly TextItem[] = [], { matrix } = { matrix: IDENTITY }): void {
     if (!this.#page) return;
-    const { ref, number, height } = this.#page, [first] = texts, language = first?.language === this.#shared.language ? undefined : first?.language;
+    const { ref, number, height } = this.#page, [first] = texts, own = spoken(first?.language), language = own === this.#shared.language ? undefined : own;
     if (!this.#marked || this.#marked.element !== element || (first && this.#marked.language !== language)) {
       this.#unmark();
       if (!element) {
@@ -172,7 +175,7 @@ export class Content {
   #item(item: Item, state: State): void {
     if (item.type === 'group') return this.#group(item, state);
     if (state.unseen && item.type !== 'text') return;
-    if (!state.aside && item.type === 'text') this.#shared.language ??= item.language;
+    if (!state.aside && item.type === 'text') this.#shared.language ??= spoken(item.language);
     this.#mark(state.element, item.type === 'text' ? [item] : [], state);
     if (item.type === 'text') this.#text(item, state);
     else if (item.type === 'path') this.#path(item, state);

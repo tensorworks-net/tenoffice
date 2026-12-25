@@ -36,6 +36,11 @@ test('headers for the first page, for even ones, and from the section before', (
     'all', 'even', 'all']);
 });
 
+test('the pages after the first may have other margins', () => {
+  const { pages } = lay(wordDocument([paragraph('1'), paragraph('2', broken), paragraph('3', broken)], { section: { laterPages: { marginTop: 25 } } }));
+  expect(pages.map(({ body }) => body.y)).toEqual([10, 25, 25]);
+});
+
 test('page numbers go on through sections, or start again, in the format of the section', () => {
   const document = wordDocument([paragraph('a', { section: { ...SECTION, pageNumbers: { format: 'lowerRoman' } } }),
     paragraph('b', { section: SECTION }), paragraph('c')], { section: { pageNumbers: { start: 7 } } });

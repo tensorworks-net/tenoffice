@@ -4,7 +4,7 @@ import type { Color } from '../../core/color.ts';
 import type { Drawing, ListStyle, TextField } from '../../core/drawing/model.ts';
 import { languageId, languageTag } from '../../core/text/languages.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps, Spacing } from '../../core/text/properties.ts';
-import { isParagraph, type Embed } from '../../core/text/text.ts';
+import { isEmpty, isParagraph, type Embed } from '../../core/text/text.ts';
 import { SCHEME, UNITS } from './names.ts';
 import { LEVELS } from './styles.ts';
 import { isTextShadow } from './text-shadow.ts';
@@ -47,8 +47,8 @@ const RULER: Checks<ParagraphProps> = {
   tabs: (tabs) => tabs.every(({ at, align = 'start', ...rest }) => isLength(at) && isOneOf(TAB_ALIGNS)(align) && !Object.values(rest).some(Boolean)),
 };
 function isRuler({ base, levels, extra }: ListStyle): boolean {
-  const tabs = new Set(levels.slice(0, LEVELS).map((level) => JSON.stringify([level?.paragraph?.defaultTabSize, level?.paragraph?.tabs])));
-  return !base && !extra && tabs.size < 2 && levels.every((level) => !level || (!Object.keys(level.character ?? {}).length && passes(level.paragraph ?? {}, RULER)));
+  const tabs = new Set(levels.slice(0, LEVELS).map(({ paragraph }) => JSON.stringify([paragraph?.defaultTabSize, paragraph?.tabs])));
+  return !base && !extra && tabs.size < 2 && levels.every(({ paragraph = {}, character = {} }) => isEmpty(character) && passes(paragraph, RULER));
 }
 
 // Fields without a text of their own come back as they were.

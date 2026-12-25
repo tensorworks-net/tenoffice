@@ -11,7 +11,7 @@ import type { Cell, Workbook } from '../model.ts';
 import { cellName, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import { pasteHtml } from './clipboard/index.ts';
 import * as edit from './index.ts';
-import { isIn, PLAIN, type EditContext, type Place, type SheetSelection } from './selection.ts';
+import { isIn, PLAIN, spillsOf, type EditContext, type Place, type SheetSelection } from './selection.ts';
 import { pick, type Dice } from './testing.ts';
 import { textsIn } from './texts.ts';
 
@@ -93,6 +93,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   showLines: (book, on, dice) => edit.showLines(book, on, axis(dice)),
   groupLines: (book, on, dice) => edit.groupLines(book, on, axis(dice), dice(3) ? 1 : -1),
   clearOutline: (book, on) => edit.clearOutline(book, on),
+  foldHere: (book, on, dice) => edit.foldHere(book, on, axis(dice), !dice(2)),
   showLevels: (book, on, dice) => edit.showLevels(book, on, axis(dice), dice(3)),
   addSubtotals: (book, on, dice, context) => edit.addSubtotals(book, on, { ...context, by: dice(3), columns: [dice(4)] }),
   removeSubtotals: (book, on) => edit.removeSubtotals(book, on),
@@ -256,10 +257,25 @@ export function anyCommand(book: Workbook, dice: Dice): Tried {
 }
 
 // Nothing if all is well with what a command did.
+// What formulas have spilled, by the document, which nobody typed: `sheet!cell` with what is there.
+function* spilled(book: Workbook): Generator<readonly [string, Cell]> {
+  for (const sheet of book.sheets) {
+    for (const { row: top, column: left, area } of spillsOf(sheet)) {
+      for (const [row, column, cell] of sheet.grid.cells(area)) {
+        if (row !== top || column !== left) yield [`${sheet.name}!${cellName(row, column)}`, cell];
+      }
+    }
+  }
+}
+
 export function* mistakes(book: Workbook, { ops, selection }: ReturnType<Command>): Generator<string> {
   const next = applyAll(book, ops);
   const isSame = (a: Workbook, b: Workbook): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
   yield* problems(next);
+  const results = new Set(Array.from(spilled(book), ([, { value }]) => value));
+  for (const [at, { value, formula }] of spilled(next)) {
+    if (formula !== undefined || (value !== undefined && !results.has(value))) yield `${at} is taken for a result: ${formula ?? value}`;
+  }
   if (selection) yield* badSelection(next, selection as SheetSelection);
   if (hasMore(next, 100_000)) return;      // a filled column takes more memory to compare than there is
   const shared = new edit.SharedWorkbook(book, 1), { change } = shared.commit(ops);

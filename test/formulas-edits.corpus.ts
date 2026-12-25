@@ -10,8 +10,10 @@ import { join } from 'node:path';
 import { apply, type Op } from '../src/core/document/op.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { SharedWorkbook } from '../src/sheets/edit/index.ts';
+import { putCells, spillsOf } from '../src/sheets/edit/selection.ts';
 import { Calculation, type CellAddress } from '../src/sheets/formula/calculation.ts';
 import { read } from '../src/sheets/index.ts';
+import type { GridEdit } from '../src/sheets/grid.ts';
 import type { Scalar, Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
 
@@ -90,6 +92,19 @@ function edit(book: Workbook, formulas: readonly Placed[], calculation: Calculat
   return pick(kinds)() || edit(book, formulas, calculation, step);
 }
 
+// As the commands do it: with a formula go the results that the file has of it in other cells.
+function whole(op: Op, { sheets }: Workbook): readonly Op[] {
+  if (!('edit' in op)) return [op];
+  const index = op.path[1] as number, sheet = sheets[index]!, change = op.edit as GridEdit;
+  if ('cells' in change) return putCells(index, sheet, change.cells);
+  if (!('delete' in change) || !('at' in change)) return [op];
+  const gone = spillsOf(sheet).filter(({ row, column }) => {
+    const line = change.delete === 'rows' ? row : column;
+    return line >= change.at && line < change.at + change.count;
+  });
+  return [...putCells(index, sheet, gone.map(({ row, column }) => [row, column, null])), op];
+}
+
 async function calculated(book: Workbook, all: boolean): Promise<Calculation> {
   const calculation = new Calculation(book, { all });
   await calculation.finish();
@@ -114,7 +129,7 @@ async function tryOut(file: string, original: Workbook): Promise<void> {
     const before = isLocal ? new Map(formulas.map((cell) => [nameOf(cell), show(calculation.value(cell.sheet, cell.row, cell.column))])) : undefined;
     let ops: readonly Op[];
     try {
-      ({ ops } = shared.commit([next]));
+      ({ ops } = shared.commit(whole(next, shared.document)));
     } catch {
       totals.refused++;
       continue;

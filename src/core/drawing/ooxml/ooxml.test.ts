@@ -143,9 +143,15 @@ test('defaults for all levels mean nothing in a file, so ours are written into e
   const xml = '<a:lstStyle><a:defPPr indent="12700"/><a:lvl1pPr algn="ctr"/></a:lstStyle>', { read, write } = contexts(), style = readListStyle(element(xml), read);
   expect(style).toEqual({ levels: [{ paragraph: { align: 'center' } }], extra: '<a:defPPr indent="12700"/>' });
   expect(serialize(writeListStyle(style, 'a:lstStyle', write))).toBe(xml);
-  const ours = serialize(writeListStyle({ base: { character: { size: 30 } }, levels: [undefined, { character: { bold: true } }] }, 'a:lstStyle', write));
+  const ours = serialize(writeListStyle({ base: { character: { size: 30 } }, levels: [{}, { character: { bold: true } }] }, 'a:lstStyle', write));
   expect(ours).toContain('<a:lvl1pPr><a:defRPr sz="3000"/></a:lvl1pPr><a:lvl2pPr><a:defRPr sz="3000" b="1"/></a:lvl2pPr><a:lvl3pPr><a:defRPr sz="3000"/></a:lvl3pPr>');
   expect(ours).toMatch(/<a:lvl9pPr>.*<\/a:lstStyle>$/);
+});
+
+test('a level that says nothing is there with nothing in it, for no list can have a hole when it is sent', () => {
+  const xml = '<a:lstStyle><a:lvl2pPr algn="ctr"/></a:lstStyle>', { read, write } = contexts(), style = readListStyle(element(xml), read);
+  expect(style).toEqual({ levels: [{}, { paragraph: { align: 'center' } }] });
+  expect(serialize(writeListStyle(style, 'a:lstStyle', write))).toBe(xml);
 });
 
 test('what is kept may be nothing or several elements, for others may have written it', () => {

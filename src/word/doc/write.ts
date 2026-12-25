@@ -1,9 +1,11 @@
-// Writes a document as Word 2003 does. The texts come first, for they decide what the tables have in them; then styles and
+// Writes a document as Word 2007 does. The texts come first, for they decide what the tables have in them; then styles and
 // lists; then all of it is put into the streams, with the FIB at the start saying what is where ([MS-DOC] 2.5).
 import { resolveColor, type ColorContext } from '../../core/color.ts';
 import type { WriteOptions } from '../../core/document/document.ts';
+import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
 import { writeOleProperties } from '../../core/document/ole-properties.ts';
 import { entryOf, setEntry } from '../../core/entries.ts';
+import { equal } from '../../core/equal.ts';
 import { readCfb, writeCfb } from '../../core/package/cfb.ts';
 import { newRc4 } from '../../core/package/crypto/binary.ts';
 import { writeHiddenProperties } from '../../core/ole/encrypted-summary.ts';
@@ -12,6 +14,7 @@ import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, ListLevel, NoteSeparator, SectionProps, Settings, WordDocument } from '../model.ts';
 import { themeFont } from '../resolve/character.ts';
 import { definitionOf, styleSheet } from '../resolve/styles.ts';
+import { colorMapData, themeData } from '../rtf/theme.ts';
 import { PICTURE_BULLETS } from './anchored.ts';
 import { Bytes } from './bytes.ts';
 import type { WriteContext } from './context.ts';
@@ -30,11 +33,11 @@ import { DrawingWriter } from './write-drawings.ts';
 import { placeStyles, withDefaultStyle, writeLists, writeStyles } from './write-styles.ts';
 import { TextWriter, type Place } from './write-text.ts';
 
-const PAGE = 512, TEXT = 0x600, WORDS = 14, LONGS = 22, PAIRS = 0xa4;
-const VERSION = 0xc1, VERSION_2003 = 0x10c, BACK = 0xbf, ENGLISH = 0x409;
+const PAGE = 512, TEXT = 0x800, WORDS = 14, LONGS = 22, PAIRS = 0xb7;
+const VERSION = 0xc1, VERSION_2007 = 0x112, BACK = 0xbf, ENGLISH = 0x409;
 const TEMPLATE = 1, HAS_PICTURES = 8, NO_QUICK_SAVES = 0xf0, ENCRYPTED = 0x100, IN_1TABLE = 0x200, UNICODE = 0x1000;
 const CLASS = '00020906-0000-0000-C000-000000000046';
-const USUAL_FONT = 'Times New Roman', USUAL_BULLET = { width: 9, height: 9 };
+const USUAL_FONT = 'Times New Roman', MATH_FONT = 'Cambria Math', USUAL_BULLET = { width: 9, height: 9 };
 const NOTHING: RichText = { blocks: [] };
 
 const isOther = (space: Spacing | undefined): boolean => space !== undefined && typeof space !== 'number';
@@ -52,7 +55,10 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   const fonts = new Map<string, number>(), authors = new Map([[NOBODY, 0]]), places = placeStyles(document.styles), styleNumbers = new Map(places.flatMap((place, i) => (place?.id === undefined ? [] : [[place.id, i]])));
   // A definition may leave its levels to a list style, which there is no way to say here: its lists get the one of the style.
   const listDefinitions = { ...document.listDefinitions }, definitionNames = new Map(Object.entries(listDefinitions).map(([name, definition]) => [definition, name]));
-  const lists = Object.fromEntries(Object.entries(document.lists).map(([id, list]) => [id, { ...list, definition: definitionNames.get(definitionOf(document, id)!) ?? list.definition }]));
+  const lists = Object.fromEntries(Object.entries(document.lists).flatMap(([id, list]) => {
+    const definition = definitionOf(document, id), name = definition && definitionNames.get(definition);
+    return name === undefined ? [] : [[id, { ...list, definition: name }]];
+  }));
   const listNumbers = new Map(Object.keys(lists).map((id, i) => [id, i + 1]));
   const listNumber = (id: string): number | undefined => {
     // Some are not in the document and are shown all the same: here they have to be there. (Names that are no numbers stay in order.)
@@ -68,9 +74,10 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
     if (!all.has(name)) all.set(name, all.size);
     return all.get(name)!;
   };
+  const style: WriteContext['style'] = (id, type) => (entryOf(document.styles, id)?.type === type ? styleNumbers.get(id) : undefined);
   const context: WriteContext = {
-    font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style: (id) => styleNumbers.get(id), list: listNumber,
-    styleOf: ({ style }) => [style, sheet.paragraphStyle].map((id) => (id !== undefined && entryOf(document.styles, id)?.type === 'paragraph' ? styleNumbers.get(id) : undefined)).find((number) => number !== undefined) ?? 0,
+    font: (name) => numberIn(fonts, (name.startsWith('+') ? themeFont(name, document) : name) || USUAL_FONT), author: (name) => (name === undefined ? 0 : numberIn(authors, name)), style, list: listNumber,
+    styleOf: ({ style: own }) => [own, sheet.paragraphStyle].map((id) => (id === undefined ? undefined : style(id, 'paragraph'))).find((number) => number !== undefined) ?? 0,
     isRtl: (style) => (sheet.chain(style ?? sheet.paragraphStyle).findLast(({ paragraph }) => paragraph?.rtl !== undefined)?.paragraph ?? document.defaults.paragraph).rtl ?? false,
     rgb: (color) => resolveColor(color, colors).slice(0, 3).map((part) => Math.round(part).toString(16).padStart(2, '0')).join('').toUpperCase(),
     hasOtherSpace: [document.defaults, ...Object.values(document.styles)].some(({ paragraph: { spaceBefore, spaceAfter } = {} }) => isOther(spaceBefore) || isOther(spaceAfter)),
@@ -147,7 +154,10 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   put('pieces', new Bytes().u8(2).u32(16).u32(0, total).u16(0).u32(TEXT).u16(0).take());
   put('sections', writePlc([0, ...sections.map(({ end }) => end)], sectionPlaces.map((at) => new Bytes().u16(0).u32(at).u16(0).u32(0xffffffff).take())));
   put('headers', headerPlaces.length ? writePlc([...headerPlaces, stories.headers.length - 1, stories.headers.length]) : undefined);
-  put('settings', writeSettings({ settings, dates: { created: writeDate(properties.created), modified: writeDate(properties.modified), printed: writeDate(properties.printed) } }));
+  // Word itself does not read these two, but takes the colors that everything says in full.
+  if (!equal(document.theme, OFFICE_THEME)) put('theme', themeData(document.theme, document.media));
+  if (settings.colorMap) put('colorMap', colorMapData(settings.colorMap));
+  put('settings', writeSettings({ settings, mathFont: fonts.get(MATH_FONT) ?? 0, dates: { created: writeDate(properties.created), modified: writeDate(properties.modified), printed: writeDate(properties.printed) } }));
   put('authors', writeStrings([...authors.keys()]));
   put('associated', writeStrings(Array.from({ length: ASSOCIATED_STRINGS }, (_, i) => (ASSOCIATED[i] && properties[ASSOCIATED[i]])?.slice(0, 255) ?? '')));
   if (listNumbers.size || Object.keys(document.listDefinitions).length) {
@@ -190,7 +200,7 @@ export function write(given: WordDocument, isTemplate = false, { password, onWar
   const lengths = [stories.main, stories.footnotes, stories.headers, stories.macros, stories.comments, stories.endnotes, stories.textBoxes, stories.headerTextBoxes].map((story) => story.length);
   fib.u32(word.length, 0, 0, ...lengths).zeros((LONGS - 11) * 4).u16(PAIRS);
   const pairs = fib.length;
-  fib.zeros(PAIRS * 8).u16(2, VERSION_2003, 0);
+  fib.zeros(PAIRS * 8).u16(5, VERSION_2007, 0, ENGLISH, 0, 0);
   for (const [part, [at, size]] of parts) fib.setU32(pairs + PARTS[part] * 8, at).setU32(pairs + PARTS[part] * 8 + 4, size);
   const stream = word.take();
   stream.set(fib.take());

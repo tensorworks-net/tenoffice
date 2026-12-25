@@ -22,4 +22,13 @@ test('data tables: by a column, by a row, by both', async () => {
   expect(bench.at('B5')).toBe(40);
   expect(() => insertDataTable(bench.workbook, 0, parseRange('A1:C6')!, { column: { row: 0, column: 0 } })).toThrow('in the table itself');
   expect(() => insertDataTable(bench.workbook, 0, parseRange('A4:A6')!, { column: { row: 0, column: 0 } })).toThrow('room');
+  expect(() => insertDataTable(bench.workbook, 0, parseRange('A4:B6')!, { column: { row: 0, column: 0 } })).toThrow('a part of');
+});
+
+test('a data table over a formula that spills leaves nothing of it', async () => {
+  const spills = { formula: 'A5:A7*2', array: 'C5:C7', dynamic: true, value: 2 };
+  const bench = await Bench.of({ One: { A1: 2, C4: '=A1*3', B4: '=A1', A5: 1, A6: 2, A7: 3, C5: spills, C6: { value: 4 }, C7: { value: 6 } } });
+  await bench.apply(...insertDataTable(bench.workbook, 0, parseRange('A4:C6')!, { column: { row: 0, column: 0 } }));
+  expect(bench.range('B5', 'C7')).toEqual([[1, 3], [2, 6], [undefined, undefined]]);
+  expect(bench.workbook.sheets[0]!.grid.cell(6, 2)).toBeUndefined();
 });

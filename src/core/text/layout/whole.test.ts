@@ -15,6 +15,11 @@ test('two lines of half the size take the room of the longer one', () => {
   expect(height).toBe(10);
   expect(texts(layout)).toEqual([['ab ', 0, baseline, 15, 10], ['uvw', 15, baseline - 4, 7.5, 5], ['xy', 15, baseline + 1, 5, 5], ['cd', 22.5, baseline, 10, 10]]);
 });
+test('words are not parted by them, if there are several, and East Asian letters are', () => {
+  const lines = (text: string) => texts(layoutParagraph({ inlines: [{ text, style: { ...style, together: { lines: true } } }], mark: style }, { fonts, width: 100 })).map((item) => (item as string[])[0]);
+  expect(lines('two lines in one')).toEqual(['two lines ', 'in one']);
+  expect(lines('\u5168\u90e8\u306e\u6587')).toEqual(['\u5168\u90e8', '\u306e\u6587']);
+});
 test('with brackets as high as the line around them', () => {
   const layout = layOut({ lines: true, brackets: '()' }), { baseline } = layout.lines[0]!;
   expect(texts(layout).slice(1, 5)).toEqual([['(', 15, baseline, 5, 10], ['uvw', 20, baseline - 4, 7.5, 5], ['xy', 20, baseline + 1, 5, 5], [')', 27.5, baseline, 5, 10]]);

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { apply } from '../../core/document/op.ts';
+import { textOf } from '../../core/text/edit/index.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
 import { bodyOf, documentOf } from './testing.ts';
@@ -33,6 +34,23 @@ test('shapes stay as they were, with their text as it is now, until they are cha
   const moved = apply(document, { path: ['body', 0, 'anchor', 'y', 'offset'], set: 30 });
   expect(bodyOf(moved)).toMatch(/<wps:wsp>.*in it/);
   expect(bodyOf(moved)).not.toContain('<w:pict>');
+});
+
+test('word art says what it says now, and is something new if it looks different', () => {
+  const art = '<v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" style="width:100pt;height:50pt" fillcolor="silver"><v:textpath style="font-family:Calibri;font-size:1pt" string="DRAFT"/></v:shape>';
+  const document = documentOf(p(`<w:pict><v:shapetype id="_x0000_t136" o:spt="136"><v:textpath on="t" fitshape="t"/></v:shapetype>${art}</w:pict>`)), text = ['body', 0, 'drawing', 'text'];
+  expect(bodyOf(document)).toContain('string="DRAFT"');
+  expect(bodyOf(apply(document, { path: text, delta: [{ retain: 5 }, { insert: '\v2', props: textOf(document, text).blocks.filter(isParagraph)[0]!.content[0]!.props }] }))).toMatch(/<v:textpath style="[^"]*" string="DRAFT&#(10|xA);2"/);
+  const bold = bodyOf(apply(document, { path: text, delta: [{ retain: 5, props: { bold: true } }] }));
+  expect(bold).toContain('DRAFT');
+  expect(bold).not.toContain('<v:textpath');
+});
+
+test('a box between word art in a group keeps its text, and they keep theirs', () => {
+  const art = (says: string) => `<v:shape type="#_x0000_t136" style="width:100;height:50"><v:textpath string="${says}"/></v:shape>`;
+  const group = `<v:group style="width:100pt;height:50pt" coordsize="100,50">${art('One')}${box('width:10;height:5')}${art('Two')}</v:group>`;
+  const written = bodyOf(documentOf(p(`<w:pict><v:shapetype id="_x0000_t136" o:spt="136"><v:textpath on="t" fitshape="t"/></v:shapetype>${type}${group}</w:pict>`)));
+  expect(written).toMatch(/string="One".*in it.*string="Two"/);
 });
 
 test('each has the type with it that it is of', () => {

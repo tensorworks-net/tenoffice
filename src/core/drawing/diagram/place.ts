@@ -200,21 +200,23 @@ export function movedAround(box: Box): readonly [x: number, y: number] {
 function cycle(box: Box): Overflow {
   const { children, width, height, parameters: { rotPath } } = box, { nodes, middle, start, whole, step, way } = ringOf(box);
   if (!nodes.length) { if (middle) align(box, [middle]); return 1; }
-  const turn = (Math.abs(step) * Math.PI) / 180;
+  const turn = (Math.abs(step) * Math.PI) / 180, isTurned = rotPath === 'alongPath';
 
   // Neighbors keep their distance from outline to outline, on the line between their middles. So do they from the one in the middle.
+  // Those that turn with the circle stand beside each other with their inner corners, that far apart along it.
   const angleOf = (i: number): number => ((start + i * step) * Math.PI) / 180, pairs = whole && nodes.length > 1 ? nodes.length : nodes.length - 1;
   const between = Math.max(0, ...nodes.slice(0, pairs).map((one, i) => {
-    const along = (angleOf(i) + angleOf(i + 1)) / 2, taken = reach(one, along) + reach(nodes[(i + 1) % nodes.length]!, along);
-    return (taken + (box.values.get('sibSp') ?? 0)) / (2 * Math.sin(Math.min(Math.PI, turn) / 2));
+    const along = (angleOf(i) + angleOf(i + 1)) / 2, other = nodes[(i + 1) % nodes.length]!, apart = box.values.get('sibSp') ?? 0, half = Math.min(Math.PI, turn) / 2;
+    if (isTurned && !isRoundBox(one)) return asLaidOut(one).height / 2 + Math.max(0, asLaidOut(one).width + apart) / 2 / Math.tan(half);
+    return (reach(one, along) + reach(other, along) + apart) / (2 * Math.sin(half));
   }));
-  const outside = !middle ? 0 : Math.max(...nodes.map((one, i) => reach(middle, angleOf(i) - Math.PI / 2) + reach(one, angleOf(i) - Math.PI / 2))) + (box.values.get('sp') ?? 0);
+  const outside = !middle ? 0 : Math.max(...nodes.map((one, i) => reach(middle, angleOf(i) - Math.PI / 2) + (isTurned ? asLaidOut(one).height / 2 : reach(one, angleOf(i) - Math.PI / 2)))) + (box.values.get('sp') ?? 0);
   let radius = Math.max(between, outside, box.values.has('diam') ? Math.abs(get(box, 'diam')) / 2 : 0);
   const put = (): void => nodes.forEach((one, i) => {
     const [x, y] = pointAt(start + i * step, radius);
     one.x = x - one.width / 2;
     one.y = y - one.height / 2;
-    if (rotPath === 'alongPath') one.values.set('turn', start + i * step);
+    if (isTurned) one.values.set('turn', start + i * step);
   });
   put();
   if (middle) { middle.x = -middle.width / 2; middle.y = -middle.height / 2; }
@@ -239,9 +241,10 @@ function cycle(box: Box): Overflow {
 // How far a box reaches from its middle in a direction, before somebody made it larger or smaller.
 function reach(box: Box, angle: number): number {
   const { width, height } = asLaidOut(box), [across, along] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
-  if (box.shape?.attributes['type'] === 'ellipse') return 0.5 / (Math.hypot(across / width, along / height) || Infinity);
+  if (isRoundBox(box)) return 0.5 / (Math.hypot(across / width, along / height) || Infinity);
   return Math.min(width / 2 / (across || 1e-9), height / 2 / (along || 1e-9));
 }
+const isRoundBox = ({ shape }: Box): boolean => shape?.attributes['type'] === 'ellipse';
 
 // ---- one above the other, wider and wider ----
 

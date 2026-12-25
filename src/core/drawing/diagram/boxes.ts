@@ -190,6 +190,9 @@ export function changed({ written }: Box, name: string): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+// Whether its text says itself how large it is: such letters do not shrink.
+export const hasOwnSize = ({ said }: Box): boolean => said.has('primFontSz');
+
 // The box that takes this one along when somebody moves it.
 export const leaderOf = ({ moveWith, parent }: Box): Box | undefined => (moveWith ? parent?.children.find(({ name }) => name === moveWith) : undefined);
 export const isMoved = (box: Box): boolean => ['custLinFactX', 'custLinFactY', 'custLinFactNeighborX', 'custLinFactNeighborY'].some((name) => changed(box, name));

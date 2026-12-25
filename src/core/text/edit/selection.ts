@@ -2,7 +2,7 @@
 import { get, mapPosition, samePath, type Edit, type Op, type Path, type TextPosition } from '../../document/op.ts';
 import type { Patch } from '../delta.ts';
 import type { CharacterProps } from '../properties.ts';
-import { blockStarts, isParagraph, isRichText, locate, textLength, type RichText } from '../text.ts';
+import { blockLength, blockStarts, isParagraph, isRichText, locate, textLength, type BlockPosition, type RichText } from '../text.ts';
 
 // From where the selection began to where its moving end is, the caret. They may be in different texts of the document: the
 // body and a cell, or two cells of a table.
@@ -50,6 +50,19 @@ const extent = ({ path, offset }: TextPosition, depth: number): [number, number]
   path.length === depth ? [offset, offset] : [path[depth] as number, (path[depth] as number) + 1];
 const ordered = (path: Path, a: number, aEnd: number, b: number, bEnd: number): TextRange => ({ path, from: Math.min(a, b), to: Math.max(aEnd, bEnd) });
 
+// The block that a caret is in. What several people did may have left text without a mark before a table: at the end of that, where
+// the table begins, the caret is in the text.
+export function blockAt(text: RichText, offset: number): BlockPosition {
+  const at = locate(text, offset), before = text.blocks[at.index - 1];
+  return at.offset === 0 && isParagraph(before) && before.open ? { index: at.index - 1, offset: blockLength(before) } : at;
+}
+
+// Whether text without a mark ends there. What is to come after it as a paragraph of its own needs a mark before it.
+export function isUnmarkedEnd(text: RichText, offset: number): boolean {
+  const at = blockAt(text, offset), block = text.blocks[at.index];
+  return isParagraph(block) && block.open === true && at.offset === blockLength(block);
+}
+
 // Where the mark of a paragraph is, or its end if it has none.
 export function paragraphEnd(text: RichText, index: number): number {
   const block = text.blocks[index]!;
@@ -59,7 +72,7 @@ export function paragraphEnd(text: RichText, index: number): number {
 // The nearest offset at which a caret can stand: in a paragraph, before its mark. Undefined if there is no paragraph at all.
 export function settle(text: RichText, offset: number): number | undefined {
   const { blocks } = text, at = Math.max(0, Math.min(offset, textLength(text)));
-  const { index } = locate(text, at);
+  const { index } = blockAt(text, at);
   if (isParagraph(blocks[index])) return Math.min(at, paragraphEnd(text, index));
   const previous = blocks.findLastIndex((block, i) => i < index && isParagraph(block)), next = blocks.findIndex((block, i) => i > index && isParagraph(block));
   if (previous >= 0 && (next < 0 || previous === index - 1)) return paragraphEnd(text, previous);

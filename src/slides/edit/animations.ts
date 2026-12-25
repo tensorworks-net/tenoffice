@@ -101,7 +101,7 @@ export function shapesFor(document: Presentation, path: Path, drawing: Drawing, 
   return sheet && fitting!.diagram!(drawing as DiagramFrame, sheet);
 }
 
-const retargeted = (node: TimeNode, target: TimeTarget): TimeNode => {
+export const retargeted = (node: TimeNode, target: TimeTarget): TimeNode => {
   const { children, followers } = node, all = (nodes: readonly TimeNode[]): TimeNode[] => nodes.map((one) => retargeted(one, target));
   return { ...node, ...(node.target && { target }), ...(children && { children: all(children) }), ...(followers && { followers: all(followers) }) };
 };

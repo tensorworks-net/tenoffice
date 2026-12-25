@@ -23,6 +23,7 @@ draws a chart for every command, beside LibreOffice's picture of the file.
 - [x] The workbook inside the file follows when it is written: the cells that the data came from are changed, tables grow, all else in it stays
 - [x] Charts of cells: other cells for all, for one series, series added and removed, with their references
 - [x] Series and categories hidden by the filter
+- [-] What hidden categories hold, in a chart linked to a workbook outside: a file only has the rest, as with Office. With the workbook inside it comes back
 - [~] A workbook that the chart only links to is not opened; the chart's own values change
 - [~] Formulas in the workbook inside: in cells that were edited the values replace them; the others Excel calculates anew when it opens the workbook
 

@@ -71,7 +71,8 @@ export function foldGroup(
 // The active cell goes to the button's row or column, for its own is no longer seen, and there the group can be unfolded again.
 export function foldHere(workbook: Workbook, selection: SheetSelection, axis: Axis, fold: boolean): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), line = axis === 'rows' ? active.row : active.column;
-  const here = outlineGroups(sheet, axis, line, line).filter(({ from, to, button, collapsed }) => collapsed !== fold && (button === line || (line >= from && line <= to)));
+  const here = outlineGroups(sheet, axis, line, line).filter(({ from, to, button, collapsed }) =>
+    collapsed !== fold && (button === line || (line >= from && line <= to)));
   const group = here.at(fold ? -1 : 0);
   if (!group) return nothing(selection);
   const { ops } = foldGroup(workbook, selection, axis, group, fold), { button } = group;

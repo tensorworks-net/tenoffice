@@ -6,9 +6,9 @@
 import { apply, get, mapPath, samePath, type Op, type Path, type SetOp, type TextOp } from '../../core/document/op.ts';
 import { equal } from '../../core/equal.ts';
 import { applyDelta, mapOffset, offsetsAfter, patch, type DeltaItem, type Patch } from '../../core/text/delta.ts';
-import { deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
+import { blockAt, deltaOf, edited, insertedLength, isCaret, isMarker, markersIn, omit, piecesIn, textOf, type Insertion, type Piece, type Splice, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
-import { blockStarts, isParagraph, locate, type Embed } from '../../core/text/text.ts';
+import { blockStarts, isParagraph, type Embed } from '../../core/text/text.ts';
 import { sectionOf, type SectionProps, type Table, type TableCell, type TableRow, type WordDocument } from '../model.ts';
 import { by } from './comments.ts';
 import { REVISIONS } from './revisions.ts';
@@ -205,7 +205,7 @@ class Tracker {
 
   // Where the paragraph begins of which there is nothing but gaps, if there is one.
   #lineStart(path: Path, from: number, end: number): number {
-    const start = end - locate(textOf(this.#document, path), end).offset;
+    const start = end - blockAt(textOf(this.#document, path), end).offset;
     return start < from ? end : start;
   }
 

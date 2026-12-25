@@ -34,9 +34,9 @@ export interface SheetInputOptions extends EditorInputOptions<Workbook, SheetSel
 // What is being written now, which is not in the workbook and so is kept beside it.
 export interface Writing { editing: Editing | undefined }
 
-export function sheetCommands({ view, pointAt, context = {}, hit: ask }: Omit<SheetInputOptions, 'editor'>, input: Writing): Commands<Workbook, SheetSelection> {
+export function sheetCommands({ editor, view, pointAt, context = {}, hit: ask }: SheetInputOptions, input: Writing): Commands<Workbook, SheetSelection> {
   const nothing = (selection: SheetSelection): SheetCommand => ({ ops: [], selection: { ...selection } }), to = (selection: SheetSelection): SheetCommand => ({ ops: [], selection });
-  let own: { readonly text: string; readonly clip: CellClip; readonly cut?: { readonly document: Workbook; readonly selection: SheetSelection } } | undefined; // what was copied here, which is more than others can say
+  let own: { readonly text: string; readonly clip: CellClip; readonly cut?: unknown } | undefined; // what was copied here, which is more than others can say, and where it was cut
   let dragged: { readonly hit: SheetHit; readonly from: SheetSelection; readonly adds?: SheetSelection } | undefined;
 
   // What makes HTML of cells is loaded when somebody begins to work here, for a copy event does not wait.
@@ -79,7 +79,7 @@ export function sheetCommands({ view, pointAt, context = {}, hit: ask }: Omit<Sh
         case 'enter': return enter(document, selection, (now) => moveOn(document, now, 'row', false, view()));
         case 'lineBreak': return enter(document, selection, (now) => moveOn(document, now, 'row', true, view())); // Shift+Enter
         case 'toggle': return ['bold', 'italic', 'underline', 'strike'].includes(input.what) ? toggleFont(document, selection, input.what as 'bold') : undefined;
-        case 'cut': if (own) own = { ...own, cut: { document, selection } }; return undefined; // it goes when it is put in elsewhere
+        case 'cut': if (own) own = { ...own, cut: editor.keep(selection) }; return undefined; // it goes when it is put in elsewhere
         default: return undefined;
       }
     },
@@ -97,10 +97,10 @@ export function sheetCommands({ view, pointAt, context = {}, hit: ask }: Omit<Sh
       return (document, selection) => {
         if (input.editing) return undefined;
         if (!isOwn) return page ? html!.pasteHtml(document, selection, page, context) : pasteText(document, selection, text, context);
-        const { cut, clip } = own!;
-        if (cut?.document !== document) return paste(document, selection, clip); // where the cut cells are is only known as long as nothing has changed
+        const { cut, clip } = own!, from = cut === undefined ? undefined : editor.restore(cut); // which others may have moved meanwhile, or deleted
+        if (!from) return paste(document, selection, clip);
         own = undefined;
-        return moveCells(document, cut.selection, selection);
+        return moveCells(document, from, selection);
       };
     },
   };

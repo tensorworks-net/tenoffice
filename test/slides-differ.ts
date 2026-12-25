@@ -1,11 +1,13 @@
 // What two presentations say differently, for the corpus scripts that write one and read it again.
 import { OPTIONS } from '../src/core/chart/edit/parts.ts';
-import type { Plot, PlotType } from '../src/core/chart/model.ts';
+import { withoutHidden } from '../src/core/chart/filter.ts';
+import type { Chart, Plot, PlotType } from '../src/core/chart/model.ts';
 import { isControl } from '../src/core/drawing/ooxml/controls.ts';
 import { standsOnAxes } from '../src/core/chart/chartml/plots.ts';
 import type { Drawing } from '../src/core/drawing/model.ts';
 import { entryOf } from '../src/core/entries.ts';
 
+const isLinked = (chart: unknown): chart is Chart => (chart as Chart).workbook?.url !== undefined && !!(chart as Chart).hiddenCategories?.length;
 const isPlainBox = (geometry: unknown): boolean => ['{}', '{"preset":"rect"}'].includes(JSON.stringify(geometry ?? {})); // what is said of none
 const hasOption = (type: PlotType, key: string): boolean => (key === 'axes' ? standsOnAxes({ type } as Plot) : entryOf(OPTIONS, key)?.includes(type) ?? true);
 
@@ -27,6 +29,12 @@ export function* differences(a: unknown, b: unknown, path = '', names = new Map<
   if (/\/points\/\d+\/branch$/.test(path) && b === undefined) return;
   // Where the data of a chart are in its own workbook is said when that is written; what they are is compared.
   if (/\/chart\/(?:workbook$|series\/\d+\/\w+\/formula$)/.test(path) || (/\/labels\/show\w+$/.test(path) && !a === !b)) return;
+  // A file has nothing of hidden categories but in the workbook of the chart, and that is not in this one.
+  if (path.endsWith('/chart') && isLinked(a) && isLinked(b)) {
+    if (JSON.stringify(a.hiddenCategories) !== JSON.stringify(b.hiddenCategories)) yield `${path}/hiddenCategories: ${JSON.stringify(a.hiddenCategories)} → ${JSON.stringify(b.hiddenCategories)}`;
+    yield* differences(withoutHidden(a), withoutHidden(b), path, names);
+    return;
+  }
   if (path.endsWith('/geometry') && isPlainBox(a) && isPlainBox(b)) return;
   if (path.endsWith('/text/blocks') && isEmpty(a) && isEmpty(b)) return;
   const [one, two] = [a ?? {}, b ?? {}];

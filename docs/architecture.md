@@ -45,6 +45,7 @@ A module may import from its own layer and those above it in this list. `test/la
 | `core/fonts`, `core/paint` | measuring; scenes and the backends that draw them |
 | `core/document` | operations, what documents share, properties |
 | `core/drawing`, `core/chart`, `core/math`, `core/image` | shapes, themes, charts, equations, metafiles |
+| `core/access` | what a page says, as a tree and as elements, for those who do not see it |
 | `core/html`, `core/markdown` | reading HTML and Markdown, for the clipboard and for making documents of them |
 | `core/odf`, `core/ole` | what the OpenDocument formats share; what the binary Office formats share |
 | `core/edit` | the editor, history, collaboration |
@@ -285,7 +286,13 @@ Svelte can hold them in `$state.raw`, and `Editor.subscribe` follows the store c
   `extentOf` and `scrollAt` let the browser scroll it.
 - **Working in it.** `EditorInput` of `core/text/edit/input` has the browser in it, and the `Commands` it is given have none.
   `word/input` and `sheets/input` are such commands. Slides have none yet.
-- **For those who do not see it** there is the tree of `…/layout/access`, shown by the `AccessLayer` of `core/access`.
+- **For those who do not see it** the canvas says nothing. `…/layout/access` makes of a page a tree of plain data (headings, lists, tables,
+  descriptions, equations in words, and where each is on the page and in the document), and the `AccessLayer` of `core/access` keeps
+  unseen elements of it above the canvas, touching only what has changed: for screen readers that wander about, fingers, the browser's
+  search and its translation. The focus never goes there. It stays in the field that takes the keys, which has the text around the caret in
+  the lines of the page and so tells what is typed and where the caret goes; for a cell or a drawing that is selected `follow` lets the
+  field speak for its element, and the `Announcer` says what neither can, such as "table with 3 rows". Tagged PDFs are made from the
+  same tree. What needs no pointer, and what keys to give it, is in `docs/checklist/access.md`.
 - **In a worker** everything runs, laying out and painting included. `worker` opens and saves there. Documents are laid out on the
   page, because every click asks the layout something.
 

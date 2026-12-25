@@ -3,11 +3,12 @@
 // something else, that is said outright.
 import { entryOf, setEntry } from '../../core/entries.ts';
 import { equal } from '../../core/equal.ts';
+import { roomIn } from '../../core/odf/borders.ts';
 import { writeCharacter, type CharacterWriter } from '../../core/odf/character.ts';
 import { keptElement } from '../../core/odf/codec.ts';
 import type { OdfOutput, StyleBook } from '../../core/odf/output.ts';
 import { writeParagraph } from '../../core/odf/paragraph.ts';
-import { defined, type Mutable } from '../../core/odf/values.ts';
+import { defined, round, type Mutable } from '../../core/odf/values.ts';
 import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps, ParagraphProps, TabStop } from '../../core/text/properties.ts';
 import { isEmpty, isParagraph, type Block, type Embed, type Inline, type Paragraph } from '../../core/text/text.ts';
@@ -40,6 +41,7 @@ const TOGGLES = ['bold', 'boldComplex', 'italic', 'italicComplex', 'emboss', 'en
 // What is not formatting, or not of a paragraph's style.
 const APART: ReadonlySet<string> = new Set(['style', 'link', 'inserted', 'deleted', 'movedFrom', 'movedTo', 'formatChange']);
 const NOWHERE: Place = Object.freeze({});
+const SIDES = [{ indent: 'indentStart', border: 'borderStart' }, { indent: 'indentEnd', border: 'borderEnd' }] as const;
 const INDENTS = ['indentStart', 'indentFirst'] as const;
 
 export class StyleWriter {
@@ -65,6 +67,7 @@ export class StyleWriter {
     const { style: _, list: __, section: ___, frame: ____, formatChange: _____, conditional: ______, pageBreakBefore: _______, tabs: own, ...direct } = props;
     const all: Mutable<ParagraphProps> = { ...around?.paragraph, ...direct, ...this.#indents(props, resolved) };
     Object.assign(all, this.#together(all, resolved), beside && this.#automatic(resolved, beside));
+    Object.assign(all, this.#within(all, resolved, id));
     const stops = inShape ? this.#tabsOf(id) : [];
     if (tabs ?? own ?? stops.length) all.tabs = tabs ?? mergeTabs(this.#tabsOf(id), own ?? []);
     const common = around ? { ...around.character, ...shared } : shared;
@@ -105,6 +108,18 @@ export class StyleWriter {
     if (this.#shared.fromOdf) return {};
     return Object.fromEntries(TOGETHER.filter((keys) => keys.some((key) => own[key] !== undefined))
       .flatMap((keys) => keys.filter((key) => own[key] === undefined && props[key]).map((key) => [key, props[key]]))) as ParagraphProps;
+  }
+
+  // Borders and the room inside them are beyond the margins in Word, and within them in OpenDocument.
+  #within(own: ParagraphProps, { props }: ResolvedParagraph, below: string | undefined): ParagraphProps {
+    const { document } = this.#shared;
+    if (!document.settings.olderSpacing?.emptySides || !SIDES.some((side) => own[side.border] || (own[side.indent] !== undefined && props[side.border]))) return {};
+    const all = { ...props, ...own }, inherited = resolveParagraph(document, { style: below }).props, result: Mutable<ParagraphProps> = {};
+    for (const { indent, border } of SIDES) {
+      const room = roomIn(all[border]);
+      if (own[indent] !== undefined || room !== roomIn(inherited[border])) result[indent] = round((all[indent] ?? 0) - room);
+    }
+    return result;
   }
 
   // Automatic space is none at the edges of a text and between the items of a list, and else as much as in HTML.
@@ -195,7 +210,7 @@ export class StyleWriter {
         'style:next-style-name': type === 'paragraph' ? names.of('paragraph', style.next) : undefined, 'style:linked-style-name': names.of(type === 'paragraph' ? 'character' : 'paragraph', style.linked),
         'style:default-outline-level': outline === undefined ? undefined : outline < 9 ? outline + 1 : '', ...numbered, 'loext:hidden': style.hidden ? 'true' : undefined,
       },
-      type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...(tabs && { tabs: this.#tabsOf(id) }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
+      type === 'paragraph' && this.#paragraphOf({ ...props, ...this.#together(props, resolveParagraph(document, { style: id })), ...this.#within(props, resolveParagraph(document, { style: id }), chained ? style.basedOn : undefined), ...(tabs && { tabs: this.#tabsOf(id) }) }), this.#text(style.character ?? {}, props.suppressHyphens), kept?.children));
     }
     return result;
   }

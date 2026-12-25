@@ -25,6 +25,7 @@ export interface DrawnDiagram {
   readonly shapes: readonly Shape[];
   withBoxes(data: XmlElement, drawing: string): XmlElement; // the data with the boxes in place of those that it had. `drawing` is the relationship to that
   drawing(context: WriteContext): XmlElement;
+  boxId(name: string): string | undefined; // in the file, of the shape whose id ends with this, or else of the first shape of the point with this id
 }
 
 // Undefined where there is nothing to lay it out by: Office will do it then.
@@ -37,6 +38,10 @@ export function drawDiagram(diagram: DiagramFrame, media: Readonly<Record<string
     shapes,
     withBoxes: (data, drawing) => withBoxes(data, drawing, root, ids, layout, isReversed),
     drawing: (context) => writeDrawing(shapes, (id) => byName.get(id) ?? id, environment, context),
+    boxId: (name) => {
+      const seen = new Set(shapes.map(({ id }) => id)), first = [...ids].find(([box]) => box.point.id === name && seen.has(idOf(box, '')));
+      return byName.get(name) ?? first?.[1];
+    },
   };
 }
 

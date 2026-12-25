@@ -31,8 +31,8 @@ const difference = (a: string, b: string): string => {
   const from = [...(left[at] ?? '')].findIndex((character, i) => character !== (right[at] ?? '')[i]), begin = Math.max(0, from - 40);
   return `${(left[at] ?? '').slice(begin, begin + 130)}\n      → ${(right[at] ?? '').slice(begin, begin + 130)}`;
 };
-// The color map belongs to the theme, which is not written: Word does not read it from these files.
-const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":').replace(/"colorMap":\{[^}]*\},?/g, '');
+
+const numbered = (text: string): string => text.replace(/image\d+/g, 'image').replace(/"z":\d+/g, '"z":');
 // Every file has the default styles and a list of Word's own, whether the document says something about them or not.
 const withoutNew = (after: string, before: string): string => {
   const had = new Set(before.split('\n').flatMap((line) => /^-- style \S+/.exec(line)?.[0] ?? []));

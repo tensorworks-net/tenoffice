@@ -110,9 +110,13 @@ async function attempt(one: Try, what: string, id: string): Promise<void> {
 
 if (positionals[0] === 'patterns') {
   const { patternsOf, slowPatterns } = await import('./fuzz/patterns.ts');
-  const patterns = patternsOf((path) => path.includes(values.files)), slow = patterns.flatMap((one) => slowPatterns([one], true)).sort((a, b) => b.time - a.time);
-  for (const { text, places, time, attack: { before, again } } of slow) console.log(`${time.toFixed(0).padStart(7)} ms for 3000 × ${JSON.stringify(again)} after ${JSON.stringify(before)}: ${text}\n            ${places.join(' ')}`);
-  console.log(`${patterns.length} regular expressions, ${slow.length} of them slow`);
+  const patterns = patternsOf((path) => path.includes(values.files));
+  let count = 0;
+  for (const pattern of patterns) for (const { text, places, time, attack: { before, again } } of slowPatterns([pattern], true)) {
+    console.log(`${time.toFixed(0).padStart(7)} ms for 3000 × ${JSON.stringify(again)} after ${JSON.stringify(before)}: ${text}\n            ${places.join(' ')}`);
+    count++;
+  }
+  console.log(`${patterns.length} regular expressions, ${count} of them slow`);
   process.exit();
 }
 

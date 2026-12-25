@@ -3,14 +3,14 @@
 // them to nothing. And when two people do it at the same time, they end up with the same document, which can be mended.
 import { expect, test } from 'vitest';
 import { dice, pick, type Dice } from '../../../test/dice.ts';
-import { applyAll, samePath } from '../../core/document/op.ts';
+import { applyAll, mapPosition, samePath, type TextPosition } from '../../core/document/op.ts';
 import { Editor } from '../../core/edit/editor.ts';
-import { textsIn, type TextSelection } from '../../core/text/edit/index.ts';
+import { caret, isCaret, select, settle, textOf, textsIn, type TextSelection } from '../../core/text/edit/index.ts';
 import { textLength } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
 import { repair, validate } from './check.ts';
 import { fits } from './fits.ts';
-import { COMMANDS, STARTS } from './fuzzing.ts';
+import { COMMANDS, LEFT, STARTS } from './fuzzing.ts';
 import { acceptRevisions, rejectRevisions, revisionsAt, revisionsIn } from './revisions.ts';
 import { shown } from './testing.ts';
 import { tracked } from './track.ts';
@@ -60,6 +60,32 @@ test(`${RUNS} random sessions leave a document`, () => {
     while (editor.canUndo) editor.undo();
     // Files stay, for others may use them by now.
     expect({ ...editor.document, media: before.media }, `seed ${seed}, undone`).toEqual(before);
+  }
+}, TIME);
+
+const withoutEmpty = (text: string): string => text.replace(/^\n+/, '').replace(/\n+/g, '\n');
+
+// What a command does on text without a mark is what it does on the same with those marks.
+const PLACED = new Set(['paint', 'duplicate', 'drop', 'replace']); // where they go depends on how long the texts are, or they see the marks
+test(`${RUNS * 10} commands on what several people have left`, () => {
+  for (let seed = FIRST; seed < FIRST + RUNS * 10; seed++) {
+    const roll = dice(seed), left = pick(roll, LEFT)(), ops = repair(left), mended = applyAll(left, ops);
+    const somewhere = COMMANDS['anywhere']!(left, HOME, roll).selection, name = pick(roll, Object.keys(COMMANDS).filter((name) => !name.endsWith('where'))), again = roll(1e9);
+    const same = samePath(somewhere.anchor.path, somewhere.focus.path), text = textOf(left, somewhere.focus.path), [from, to] = [somewhere.anchor.offset, somewhere.focus.offset].sort((a, b) => a - b) as [number, number];
+    const selection = !same ? somewhere : from === to ? caret(somewhere.focus.path, settle(text, from) ?? from) : select(somewhere.focus.path, from, to);
+    const move = (position: TextPosition, side: -1 | 1): TextPosition => ops.reduce((at, op) => mapPosition(at, op, side)!, position);
+    const meantAt = { anchor: move(selection.anchor, isCaret(selection) ? -1 : 1), focus: move(selection.focus, -1) };
+    const label = `seed ${seed}: ${name} at ${told(selection)} of ${JSON.stringify(shown(left))}`;
+    // Done, and recorded as a change that is accepted, and that is rejected.
+    const run = (document: WordDocument, selection: TextSelection): string[] => {
+      const edit = COMMANDS[name]!(document, selection, dice(again)), recorded = tracked(document, selection, edit, { author: 'A' }), after = applyAll(document, recorded.ops);
+      return [applyAll(document, edit.ops), ...[acceptRevisions, rejectRevisions].map((settle) => applyAll(after, settle(after, recorded.selection).ops))].map((result) => shown(applyAll(result, repair(result))));
+    };
+    const meant = run(mended, meantAt);
+    let done: string[];
+    try { done = run(left, selection); } catch (error) { throw new Error(label, { cause: error }); }
+    // When all of such text is settled as gone, an empty paragraph may be left where the other has none.
+    if (!PLACED.has(name)) expect([done[0], ...done.slice(1).map(withoutEmpty)], label).toEqual([meant[0], ...meant.slice(1).map(withoutEmpty)]);
   }
 }, TIME);
 
@@ -113,12 +139,11 @@ test(`${RUNS} random sessions, tracked by two people`, () => {
 
 test(`${RUNS} times two people at once`, () => {
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
-    const roll = dice(seed), document = pick(roll, STARTS)(), editors = [start(document, 1), start(document, 2)] as const;
+    const roll = dice(seed), document = pick(roll, [...STARTS, ...LEFT])(), editors = [start(document, 1), start(document, 2)] as const;
     for (let round = 0; round < 4; round++) {
       for (const editor of editors) for (let at = 0; at < 1 + roll(5); at++) {
-        // What the others did may have left something odd.
-        const odd = problems(editor.document).length > 0;
-        if (odd) editor.apply(repair(editor.document));
+        // What the others did may have left something odd. A command has to do with that too.
+        if (roll(2)) editor.apply(repair(editor.document));
         const { label, edit } = step(editor, roll, seed, round * 10 + at);
         try { editor.apply(edit.ops, { selection: edit.selection }); } catch (error) { throw new Error(label, { cause: error }); }
         if (roll(8) === 0 && editor.canUndo) editor.undo();

@@ -14,12 +14,12 @@ const HALF = 0.5;                          // the size of letters in two lines
 
 export function twoLines(text: string, { together }: TextStyle, font: Font, { ascent, descent }: FontMetrics, measure: (text: string, font: Font) => number): Whole {
   const brackets = [...(together && 'lines' in together ? together.brackets ?? '' : '')], small = { ...font, size: font.size * HALF };
-  const letters = [...graphemes(text)], widths = letters.map((letter) => measure(letter, small));
+  const units = unitsOf(text), widths = units.map((unit) => measure(unit, small));
   // The first line is the longer one, if one is.
   const all = widths.reduce((sum, width) => sum + width, 0);
   let count = 0, first = 0;
-  while (count < letters.length && first < all / 2 - 0.01) first += widths[count++]!;
-  const lines = [letters.slice(0, count).join(''), letters.slice(count).join('')], long = lines.map((line) => measure(line, small));
+  while (count < units.length && first < all / 2 - 0.01) first += widths[count++]!;
+  const lines = [units.slice(0, count).join(''), units.slice(count).join('')], long = lines.map((line) => measure(line, small));
   const [open = 0, close = 0] = brackets.map((bracket) => measure(bracket, font)), width = Math.max(...long);
   return {
     width: open + width + close,
@@ -31,6 +31,17 @@ export function twoLines(text: string, { together }: TextStyle, font: Font, { as
     ],
   };
 }
+
+// What stays together in one of the two lines: words, and East Asian letters one by one. One word alone is parted.
+function unitsOf(text: string): readonly string[] {
+  const letters = [...graphemes(text)], units: string[] = [];
+  for (const letter of letters) {
+    if (units.length && !EAST_ASIAN.test(letter) && !/(?:\s|[\p{Ideo}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]\p{M}*)$/u.test(units.at(-1)!)) units[units.length - 1] += letter;
+    else units.push(letter);
+  }
+  return units.length > 1 ? units : letters;
+}
+const EAST_ASIAN = /^[\p{Ideo}\p{scx=Hira}\p{scx=Kana}\p{scx=Hang}]/u;
 
 // As high in the column as a letter, and as wide if it is squeezed. `x` and `raise` are from its middle.
 export function besideEachOther(text: string, { together }: TextStyle, font: Font, { ascent, descent }: FontMetrics, measure: (text: string, font: Font) => number): Whole {

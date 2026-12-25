@@ -327,7 +327,7 @@ function writeTargetPart({ background, paragraphs, characters, part }: TimeTarge
   if (characters) return xml('p:txEl', null, xml('p:charRg', { st: characters[0], end: characters[1] }));
   if (!part) return undefined;
   if ('shape' in part) return xml('p:subSp', { spid: shapeNumber(part.shape, context) });
-  if ('diagram' in part) return xml('p:graphicEl', null, xml('a:dgm', { id: part.diagram, bldStep: part.step }));
+  if ('diagram' in part) return xml('p:graphicEl', null, xml('a:dgm', { id: part.diagram || undefined, bldStep: part.step }));
   return xml('p:graphicEl', null, xml('a:chart', { seriesIdx: part.series, categoryIdx: part.category, bldStep: part.step ?? 'gridLegend' }));
 }
 

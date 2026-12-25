@@ -493,6 +493,7 @@ export interface OlderSpacing {
   readonly noneAtStart?: boolean;          // no space above the first paragraph of a page, a column or a cell
   readonly belowCellText?: 'space' | 'nothing'; // what counts below the last line of a cell: the space below the paragraph, or nothing. Absent: also what multiples of the line height add
   readonly linesAbove?: boolean;           // what multiples of the line height add is above a paragraph too, and a space like the others: the larger counts, unless spaces are added
+  readonly emptySides?: boolean;           // the room for text in the borders of a paragraph holds at sides that have no line, too
   readonly fullFirstLines?: boolean;       // multiples of less than one do not make the first line of a paragraph lower
 }
 

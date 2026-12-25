@@ -303,7 +303,7 @@ function paragraphBefore(text: RichText, at: number): { readonly paragraph: Para
   let before = index - 1;
   while (before >= 0 && isEnd(text.blocks[before]!)) before--;
   const paragraph = text.blocks[before];
-  return isParagraph(paragraph) ? { paragraph, end: at - offset - (index - before), next: at - offset } : undefined;
+  return isParagraph(paragraph) && !paragraph.open ? { paragraph, end: at - offset - (index - before), next: at - offset } : undefined;
 }
 const isEnd = (block: Block): boolean => isMarker(block) && block.type.endsWith('End');
 

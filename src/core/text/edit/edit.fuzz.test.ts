@@ -4,12 +4,15 @@ import { expect, test } from 'vitest';
 import { dice, pick, type Dice } from '../../../../test/dice.ts';
 import { parse, show } from '../../../../test/notation.ts';
 import { applyAll } from '../../document/op.ts';
+import { applyDelta, mapOffset, type Delta } from '../delta.ts';
 import { Editor } from '../../edit/editor.ts';
 import { textLength, type RichText } from '../text.ts';
 import {
-  changeCase, clearFormatting, deleteBackward, deleteForward, find, formatParagraphs, formatText, insertEmbed, insertFragment, isCaret, move, PLAIN, replace, select,
+  caret, changeCase, clearFormatting, deleteBackward, deleteForward, find, formatParagraphs, formatText, insertEmbed, insertFragment, isCaret, move, PLAIN, replace, select,
   selectParagraphs, selectWord, settle, splitParagraph, textProblems, toggleText, typeText, type TextEdit, type TextSelection,
 } from './index.ts';
+import { deltaOf } from './pieces.ts';
+import { isUnmarkedEnd } from './selection.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 60);
 const UNITS = ['letter', 'word', 'paragraph', 'text'] as const;
@@ -63,3 +66,28 @@ test(`${RUNS} random sessions leave a text`, () => {
     expect(editor.document, `seed ${seed}, undone`).toEqual(before);
   }
 }, 20_000 + 60 * RUNS);
+
+// What several people have done may leave text without a mark, before a table or at the end. A command on that does what it does
+// on the same text with those marks.
+const LEFT = ['ab cd#ef\n', 'ab cd#', 'ab', '#ab#\n', 'a<b#c>d', 'x{a}#«*b*»', 'a\nb#c\nd#'];
+const mend = (text: RichText): Delta => deltaOf([...textProblems(text)].filter(({ message }) => UNMARKED.includes(message)).flatMap(({ fix }) => fix));
+const UNMARKED = ['A paragraph without its mark', 'No paragraph at all'];
+
+test(`${RUNS * 10} commands on what others have left`, () => {
+  for (let seed = 1; seed <= RUNS * 10; seed++) {
+    const roll = dice(seed), text = parse(pick(roll, LEFT)).text, name = pick(roll, Object.keys(COMMANDS).filter((name) => name !== 'anywhere'));
+    const mended = applyDelta(text, mend(text)), [a, b] = [settle(text, roll(textLength(text) + 1))!, roll(3) ? undefined : roll(textLength(text) + 1)], again = roll(1e9);
+    const from = Math.min(a, b ?? a), to = Math.max(a, b ?? a), place = (offset: number, side: -1 | 1): number => mapOffset(mend(text), offset, side)!;
+    const selection = select([], from, to), same = from === to ? caret([], place(from, -1)) : select([], place(from, 1), place(to, -1));
+    const label = `seed ${seed}: ${name} on ${JSON.stringify(show(text, selection))}`;
+    const run = (text: RichText, selection: TextSelection): [string, TextSelection] => {
+      const edit = COMMANDS[name]!(text, selection, dice(again)), after = applyAll(text, edit.ops);
+      return [show(applyDelta(after, mend(after))), edit.selection];
+    };
+    const [meant] = run(mended, same);
+    let done: string;
+    try { [done] = run(text, selection); } catch (error) { throw new Error(label, { cause: error }); }
+    // To find is to see a mark or none. What is deleted from such an end on may leave an empty paragraph.
+    if (name !== 'replace' && !(name === 'delete' && isUnmarkedEnd(text, from))) expect(done, label).toBe(meant);
+  }
+});

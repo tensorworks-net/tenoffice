@@ -1,6 +1,6 @@
 // What a box and those in it are to be: widths, places, distances, font sizes, each a number or a part of another.
 import { entryOf } from '../../entries.ts';
-import { asLaidOut, type Box, type Constraint, type Which } from './boxes.ts';
+import { asLaidOut, hasOwnSize, type Box, type Constraint, type Which } from './boxes.ts';
 import { isType } from './data.ts';
 
 const MILLIMETER = 72 / 25.4;
@@ -144,10 +144,11 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
     // One without a value says that there is one, and leaves it to others to say more.
     if (!from && !value) { if (has === undefined) target.values.set(type, 0); continue; }
     if (relation === 'lte') {
-      // A box that may grow keeps its size. The limit is one for its text, which shrinks to have room in that.
+      // A box that may grow keeps its size. The limit is one for its text, which shrinks to have room in that, and the box
+      // with it. Text of a size of its own does not, so the limit is one for the box after all.
       if (length === 'h' && target.rules.some(({ type: grows, val }) => grows === 'h' && val === 'INF')) {
         if (!from?.type.startsWith('user')) target.most.h = Math.min(target.most.h, result);
-        if (has !== undefined) continue;
+        if (has !== undefined && !hasOwnSize(target)) continue;
       }
     } else if (relation === 'gte') {
       if (length && has === undefined && target.algorithm !== 'sp') { target.floor[length] = result; continue; }
@@ -158,7 +159,7 @@ function apply(box: Box, { type, of, from, relation, value, factor }: Constraint
       target.sayers.set(type, box);
     }
     const wanted = has === undefined ? result : relation === 'gte' ? Math.max(has, result) : relation === 'lte' ? Math.min(has, result) : result;
-    target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity));
+    target.values.set(type, Math.min(wanted, target.limits.get(type) ?? Infinity, length === 'h' && hasOwnSize(target) ? target.most.h : Infinity));
     if (wanted === result) { if (owner) target.owners.set(type, owner); else target.owners.delete(type); }
   }
 }

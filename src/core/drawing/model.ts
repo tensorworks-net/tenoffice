@@ -369,7 +369,7 @@ export interface TextMath extends Embed {
 // Defaults for text by outline level: `levels[0]` is the first.
 export interface ListStyle {
   readonly base?: TextLevel;               // of all levels, below what they say themselves
-  readonly levels: readonly (TextLevel | undefined)[];
+  readonly levels: readonly TextLevel[];   // {} for one that says nothing
   readonly extra?: string;
 }
 export interface TextLevel {

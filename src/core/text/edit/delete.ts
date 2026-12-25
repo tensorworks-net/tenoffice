@@ -4,12 +4,12 @@ import type { Path } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
 import { applyDelta, mapOffset, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
-import { blockStarts, embedAt, isParagraph, locate, type Block, type Paragraph, type RichText } from '../text.ts';
+import { blockStarts, embedAt, isParagraph, locate, textLength, type Block, type Paragraph, type RichText } from '../text.ts';
 import { anythingBefore } from './letters.ts';
 import { isMarker, markersIn } from './markers.ts';
 import { stepFrom, type Direction, type Unit } from './move.ts';
 import { deltaOf, edited, newMark, newParagraph, piecesIn, type Splice } from './pieces.ts';
-import { caret, isCaret, paragraphEnd, rangeOf, settle, textOf, type TextEdit, type TextSelection } from './selection.ts';
+import { blockAt, caret, isCaret, isUnmarkedEnd, paragraphEnd, rangeOf, settle, textOf, type TextEdit, type TextSelection } from './selection.ts';
 
 // Pairs that stay when there is nothing left between them: a bookmark is a place, a content control something to fill in.
 const LASTING = new Set(['bookmarkStart', 'controlStart']);
@@ -29,9 +29,9 @@ export function deletion(text: RichText, from: number, to: number, filled = fals
   let changed = false;                                             // whether anything has been deleted since `before`
   let mark: number | undefined;                                    // the first of those deleted since that could stay instead
   let joins = false;                                               // whether `first` has lost its mark, and has no other yet
-  const meet = (block: Block, offset: number): void => {           // one that stays and comes next
-    if (changed && (dangling || cannotFollow(before, block))) {
-      if (mark === undefined) splices.push({ at: offset, insert: [newMark(newParagraph(look?.props ?? {}), look?.mark)] });
+  const meet = (block: Block, offset: number, needsMark = false): void => { // one that stays and comes next
+    if (changed && (needsMark || dangling || cannotFollow(before, block))) {
+      if (needsMark || mark === undefined) splices.push({ at: offset, insert: [newMark(newParagraph(look?.props ?? {}), look?.mark)] });
       else {
         splices.splice(splices.findIndex(({ at }) => at === mark), 1);
         if (joins) become(mark);
@@ -59,11 +59,15 @@ export function deletion(text: RichText, from: number, to: number, filled = fals
     splices.push({ at: offset, delete: length });
   }
   const next = locate(text, to), follower = text.blocks[next.index];
-  if (follower && !isParagraph(follower) && next.offset === 0) meet(follower, to);
+  if (follower && !isParagraph(follower) && next.offset === 0) meet(follower, to, isUnmarkedEnd(text, to)); // text without a mark leaves an empty paragraph, as with one
   else if (joins && isParagraph(follower) && !follower.open) become(paragraphEnd(text, next.index));
   for (const offset of emptied) if (offset < from || offset >= to) splices.push({ at: offset, delete: 1 });
-  return splices;
+  // Text that only a table has kept apart from what comes next stays apart from it, even if that is nothing any more.
+  return splices.length && isUnmarkedEnd(text, from) ? [{ at: from, insert: to === textLength(text) ? [newMark(), newMark()] : [newMark()] }, ...splices] : splices;
 }
+
+// Takes out only the marker at an offset. Text that it has kept apart from what comes next stays apart from it.
+export const withoutMarker = (text: RichText, at: number): Splice[] => [...(isUnmarkedEnd(text, at) ? [{ at, insert: [newMark()] }] : []), { at, delete: 1 }];
 
 // Where the last mark of a text is, which is not deleted.
 export function lastMark(text: RichText): number {
@@ -138,7 +142,7 @@ export function deleteSelection(document: unknown, selection: TextSelection): Te
 }
 
 function after(path: Path, text: RichText, splices: readonly Splice[], offset: number): TextEdit {
-  const delta = deltaOf(splices), at = mapOffset(delta, offset, -1)!;
+  const delta = deltaOf(splices), at = mapOffset(delta, offset, isUnmarkedEnd(text, offset) ? 1 : -1)!;
   // Beyond one paragraph, there may be something else now where the caret would be.
   const { index } = locate(text, offset), start = blockStarts(text)[index]!, end = blockStarts(text)[index + 1]!;
   const within = isParagraph(text.blocks[index]) && splices.every((splice) => splice.at >= start && splice.at < end - 1);
@@ -150,10 +154,10 @@ function after(path: Path, text: RichText, splices: readonly Splice[], offset: n
 const deleteToward = (document: unknown, selection: TextSelection, unit: Unit, direction: Direction): TextEdit => {
   if (!isCaret(selection)) return deleteSelection(document, selection);
   const { path, offset } = selection.focus, text = textOf(document, path);
-  const { index } = locate(text, offset), here = text.blocks[index];
+  const { index } = blockAt(text, offset), here = text.blocks[index];
   let step = stepFrom(text, offset, unit, direction);
   // At a table, an empty paragraph gives way; the table stays.
-  if (step && isBlockAt(text, step.from)) step = isParagraph(here) && !here.content.length ? { from: offset, to: offset + 1 } : undefined;
+  if (step && unit !== 'text' && isBlockAt(text, step.from)) step = isParagraph(here) && !here.content.length ? { from: offset, to: offset + 1 } : undefined;
   if (!step) return { ops: [], selection };
   const splices = deletion(text, step.from, step.to);
   return splices.length ? after(path, text, splices, direction < 0 ? step.from : offset) : { ops: [], selection };

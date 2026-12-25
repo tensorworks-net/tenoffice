@@ -5,6 +5,7 @@ import { CLOSE_TAG, OPEN_TAG, type Reference } from './blocks.ts';
 
 export interface InlineOptions {
   readonly github: boolean;
+  readonly math: boolean;
   readonly references: ReadonlyMap<string, Reference>;
   note(name: string): string | undefined;  // the HTML that calls a note, if there is one of that name
 }
@@ -38,13 +39,16 @@ const ENTITY = /&(?:#[xX][\da-fA-F]{1,6}|#\d{1,7}|[a-zA-Z][a-zA-Z\d]*);/y;
 const TAG = new RegExp(`${OPEN_TAG}|${CLOSE_TAG}|<!-->|<!--->|<!--[^]*?-->|<\\?[^]*?\\?>|<![a-zA-Z][^>]*>|<!\\[CDATA\\[[^]*?\\]\\]>`, 'y');
 const ADDRESS = /<(?:([a-zA-Z][a-zA-Z\d+.-]{1,31}:[^\s<>\0-\x1f]*)|([\w.!#$%&'*+/=?^`{|}~-]+@[a-zA-Z\d](?:[a-zA-Z\d-]{0,61}[a-zA-Z\d])?(?:\.[a-zA-Z\d](?:[a-zA-Z\d-]{0,61}[a-zA-Z\d])?)*))>/y;
 const PLAIN_ADDRESS = /(?:https?:\/\/|ftp:\/\/|www\.)[^\s<]+/y, DOMAIN = /^(?:[a-z]+:\/\/)?(?:[\w-]+\.)*[\w-]+(?:\.[a-zA-Z\d-]+)+|^[a-z]+:\/\/localhost/i, MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?![\w-])/y;
-const SPECIAL = /[\\`*_[\]!&<\n~:w@hf]/g;
+const SPECIAL = /[\\`*_[\]!&<\n~:w@hf$]/g;
 
 export const escapeText = (text: string): string => text.replace(/[&<>"]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'));
 // Percent signs for all that an address may not have in it, but for those that are there already.
 export const escapeUrl = (url: string): string => escapeText(url.replace(/%(?![\da-fA-F]{2})|[^\w;/?:@&=+$,\-.!~*'()#%]/gu, (c) => { try { return encodeURIComponent(c); } catch { return '%EF%BF%BD'; } }));
 export const unescape = (text: string): string => text.replace(/\\([!-/:-@[-`{-~])|&(?:#[xX][\da-fA-F]{1,6}|#\d{1,7}|[a-zA-Z][a-zA-Z\d]*);/g, (found, letter: string | undefined) => letter ?? decodeEntity(found));
 const decodeEntity = (entity: string): string => (/^&#(?:0+|x0+);$/i.test(entity) ? '\ufffd' : decodeEntities(entity));
+
+// A formula in LaTeX, for MathJax and its like to show.
+export const formula = (latex: string, isDisplay: boolean): string => `<span class="math ${isDisplay ? 'display' : 'inline'}">${isDisplay ? '\\[' : '\\('}${escapeText(latex.trim())}${isDisplay ? '\\]' : '\\)'}</span>`;
 
 // What two spellings of a name have in common.
 export const nameOf = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase().toUpperCase();
@@ -118,6 +122,7 @@ class InlineParser {
         return true;
       }
       case '<': return this.#angle();
+      case '$': return this.#options.math && this.#formula();
       default: return github && this.#address(letter);
     }
   }
@@ -150,6 +155,26 @@ class InlineParser {
       return true;
     }
     return false;
+  }
+
+  // '$x$', which begins and ends right beside the formula, so that prices are none, '$`x`$', and '$$x$$'.
+  #formula(): boolean {
+    const text = this.#text, from = this.#at, isDisplay = text[from + 1] === '$', isQuoted = !isDisplay && text[from + 1] === '`', mark = isDisplay ? '$$' : isQuoted ? '`$' : '$', start = from + (isDisplay || isQuoted ? 2 : 1);
+    if (!isDisplay && !isQuoted && (/^(?:\s|$)/.test(text.slice(start, start + 1)) || /[\p{L}\p{N}$]/u.test(text[from - 1] ?? ''))) return false;
+    if (this.#never.has(mark)) return false;
+    let end = start;
+    for (;;) {
+      end = text.indexOf(mark, end + 1);
+      if (end < 0) { this.#never.add(mark); return false; }
+      if (isQuoted || isDisplay || (!/[\s\\]/.test(text[end - 1]!) && !/[\d$]/.test(text[end + 1] ?? ''))) break;
+      // The price of something ends the search, as the next word would begin with it.
+      if (end - start > MOST_FORMULA) return false;
+    }
+    const latex = text.slice(start, end);
+    if (!latex.trim()) return false;
+    this.#html(formula(latex, isDisplay), latex);
+    this.#at = end + mark.length;
+    return true;
   }
 
   #angle(): boolean {
@@ -313,6 +338,8 @@ class InlineParser {
     }
   }
 }
+const MOST_FORMULA = 2000;                 // letters
+
 // Elements that would make text of all that follows, or that nobody wants from a text, GitHub shows as text.
 export const harmless = (html: string): string => html.replace(/<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[\s/>]|$))/gi, '&lt;');
 const count = (text: string, letter: string): number => text.split(letter).length - 1;
