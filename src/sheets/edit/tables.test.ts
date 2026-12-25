@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { SheetTable } from '../model.ts';
 import { parseRange } from '../refs.ts';
+import { clear } from './clear.ts';
+import { enterText } from './enter.ts';
 import { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName } from './names.ts';
+import type { SheetCommand } from './selection.ts';
 import {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals,
 } from './tables.ts';
@@ -65,6 +68,14 @@ describe('changing a table', () => {
     const own = after(on, setTotal(on, at('B4'), { formula: '=max(T[v])' })).sheets[0]!;
     expect(cellsOf(own)['B4']).toBe('=MAX(T[v])');
     expect(own.tables![0]!.columns[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: 'MAX(T[v])' });
+  });
+  test('totals are also what is typed there, or cleared', () => {
+    const on = after(book, toggleTotals(book, at('A2')));
+    const columns = (edit: SheetCommand) => after(on, edit).sheets[0]!.tables![0]!.columns;
+    expect(columns(enterText(on, at('B4'), '=subtotal(104,T[v])'))[1]).toEqual({ name: 'v', totalsFunction: 'max' });
+    expect(columns(enterText(on, at('B4'), '=1+1'))[1]).toEqual({ name: 'v', totalsFunction: 'custom', totalsFormula: '1+1' });
+    expect(columns(enterText(on, at('A4'), 'All'))[0]).toEqual({ name: 'n', totalsLabel: 'All' });
+    expect(columns(clear(on, at('A4:B4')))).toEqual([{ name: 'n' }, { name: 'v' }]);
   });
   test('only where there is room', () => {
     const merged = workbook([sheet('S', { ...list, A4: 'x' }, { tables: [table], merges: ['A4:C4'] })]);

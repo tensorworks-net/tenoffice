@@ -1,6 +1,6 @@
 // Editing drawings, wherever they are: on slides, on sheets, in texts. Commands take a document and what is selected in it,
-// and give operations and what is selected afterwards; see "Editing" in docs/architecture.md. Merging shapes is in edit/merge.ts, to be
-// loaded when it is wanted.
+// and give operations and what is selected afterwards; see "Editing" in docs/architecture.md. Merging shapes is in edit/merge, to be loaded
+// when it is wanted.
 export { adjust, adjusted, handlesOf } from './adjust.ts';
 export { align, distribute, type AlignOptions, type AlignTo } from './align.ts';
 export {

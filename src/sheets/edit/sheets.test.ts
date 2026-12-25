@@ -145,7 +145,8 @@ describe('drawings', () => {
     const front = editDrawings(two, 0, chosen, fonts, (page, own) => reorder(page, own, 'front'));
     expect(applyAll(two, front.ops).sheets[0]!.drawings![1]).toEqual(two.sheets[0]!.drawings![0]);
     expect(front.selection.drawings[0]!.path[3]).toBe(1);
-    expect(applyAll(two, editDrawings(two, 0, chosen, fonts, (page, own) => remove(page, own)).ops).sheets[0]!.drawings).toEqual([two.sheets[0]!.drawings![1]]);
+    const { ops: without } = editDrawings(two, 0, chosen, fonts, (page, own) => remove(page, own));
+    expect(applyAll(two, without).sheets[0]!.drawings).toEqual([two.sheets[0]!.drawings![1]]);
   });
   test('keep their size if they are to', () => {
     const { drawings } = applyAll(two, setAnchoring(two, 0, made.selection, 'oneCell').ops).sheets[0]!;

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { parse, show } from '../../../../test/notation.ts';
 import { applyAll } from '../../document/op.ts';
 import { Editor } from '../../edit/editor.ts';
-import { paragraph, richText, run } from '../text.ts';
+import { paragraph, plainText, richText, run } from '../text.ts';
 import { changeCase, type LetterCase } from './case.ts';
 import { PLAIN } from './context.ts';
 import { find, findNext, replace, type Query, type Replacement } from './find.ts';
@@ -66,6 +66,12 @@ describe('replacing', () => {
   test('writes only what differs', () => {
     const { text, selection } = parse('|my colour\n');
     expect(replace(text, selection, find(text, { text: 'colour' }, PLAIN), { text: 'color' }).ops).toEqual([{ path: [], delta: [{ retain: 7 }, { delete: 1 }] }]);
+  });
+  test('joins a great many paragraphs in few steps', () => {
+    const lines = Array.from({ length: 1000 }, (_, i) => `${i % 7 ? i : ''}`), text = richText(lines.join('\n'));
+    const { ops } = replace(text, caret([], 0), find(text, { text: '\\n', regex: true }, PLAIN), { text: '; ' });
+    expect(ops.length).toBeLessThan(12);
+    expect(plainText(applyAll(text, ops))).toBe(lines.join('; '));
   });
   test('texts within each other', () => {
     const cell = { type: 'table', block: true, cells: [{ content: richText('ab') }] };

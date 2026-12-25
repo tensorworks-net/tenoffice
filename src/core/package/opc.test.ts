@@ -87,3 +87,15 @@ test('a part without an extension has a type of its own', () => {
   expect(new TextDecoder().decode(readZip(data).get('[Content_Types].xml')!.read())).toContain('<Override PartName="/ppt/metadata" ContentType="application/binary"/>');
   expect(Package.read(data).type('/ppt/metadata')).toBe('application/binary');
 });
+
+test('of damaged relationships those before the damage count, and any namespace will do', () => {
+  const pack = new Package(), id = (rels: string): (string | undefined)[] => {
+    pack.set('/word/_rels/document.xml.rels', 'application/xml', rels);
+    return Package.read(pack.write()).relationships('/word/document.xml').map((relationship) => relationship.id);
+  };
+  pack.set('/word/document.xml', 'application/xml', '<a/>');
+  const one = '<Relationship Id="a" Type="x/styles" Target="styles.xml"/>';
+  expect(id(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${one}<Relationship Id="b" Ty`)).toEqual(['a']);
+  expect(id(`<Relationships>${one}</Relationships>`)).toEqual(['a']);
+  expect(id(`<x:Relationships xmlns:x="urn:x">${one.replace('<', '<x:')}</x:Relationships>`)).toEqual(['a']);
+});

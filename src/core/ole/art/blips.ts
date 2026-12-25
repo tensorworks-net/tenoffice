@@ -3,6 +3,7 @@
 // somewhere else in the file, or behind a property of the one shape that shows them.
 import type { Media, Warning } from '../../document/document.ts';
 import { decodeGif } from '../../image/gif.ts';
+import { encodePng } from '../../image/png.ts';
 import { isBmp, readBmp, readDib } from '../../image/dib.ts';
 import { sniff } from '../../image/sniff.ts';
 import { md5 } from '../../package/crypto/hash.ts';
@@ -198,9 +199,12 @@ export class ArtPictureStore {
   readonly media: Readonly<Record<string, Media>>; // the document's
   readonly #numbers = new Map<string, number>();
   readonly #entries: { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number; uses: number }[] = [];
+  readonly #lost: ((type: string) => void) | undefined;
 
-  constructor(media: Readonly<Record<string, Media>>) {
+  // `lost` is told the types of pictures that the format does not have.
+  constructor(media: Readonly<Record<string, Media>>, lost?: (type: string) => void) {
     this.media = media;
+    this.#lost = lost;
   }
 
   // The number of a medium, for a property; undefined if the format has no such pictures.
@@ -217,7 +221,10 @@ export class ArtPictureStore {
 
   addMedium(medium: Media, id?: string): number | undefined {
     const written = writeBlip(medium);
-    if (!written) return undefined;
+    if (!written) {
+      this.#lost?.(medium.type);
+      return undefined;
+    }
     this.#entries.push({ ...written, uses: 1 });
     if (id !== undefined) this.#numbers.set(id, this.#entries.length);
     return this.#entries.length;
@@ -248,7 +255,9 @@ const TYPES: ReadonlyMap<string, readonly [record: number, Kind]> = new Map(Obje
 const SAME: Readonly<Record<string, string>> = { 'image/emf': 'image/x-emf', 'image/wmf': 'image/x-wmf', 'image/jpg': 'image/jpeg', 'image/pjpeg': 'image/jpeg', 'image/x-bmp': 'image/bmp', 'image/pict': 'image/x-pict' };
 
 function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly uid: Uint8Array; readonly number: number } | undefined {
-  const found = sniff(data), actual = found && TYPES.has(SAME[found.type] ?? found.type) ? found.type : type;
+  const found = sniff(data);
+  if (found?.type === 'image/gif') return pngOfGif(data);
+  const actual = found && TYPES.has(SAME[found.type] ?? found.type) ? found.type : type;
   const known = TYPES.get(SAME[actual] ?? actual);
   if (!known) return undefined;
   const [record, kind] = known, content = kind.unwrap?.(data) ?? data, uid = md5(content);
@@ -258,4 +267,13 @@ function writeBlip({ type, data }: Media): { readonly blip: Uint8Array; readonly
   const { bounds, size } = placeableOf(data) ?? { bounds: [0, 0, width, height], size: [fromEmu(width), fromEmu(height)] };
   const head = concat([bytes('u4', content.length), bytes('i4', ...bounds, ...size), bytes('u4 u1 u1', packed.length, 0, 0xfe)]);
   return { blip: writeRecord(record, [uid, head, packed], { instance: kind.instance }), uid, number: kind.number };
+}
+
+// Office has no place for GIF files either, and makes PNG ones of them.
+function pngOfGif(data: Uint8Array): ReturnType<typeof writeBlip> {
+  try {
+    return writeBlip({ type: 'image/png', data: encodePng(decodeGif(data)) });
+  } catch {
+    return undefined;                      // damaged
+  }
 }

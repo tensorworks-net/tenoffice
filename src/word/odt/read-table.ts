@@ -37,7 +37,7 @@ function* rowsOf(parent: XmlElement, header = false): Generator<{ readonly eleme
 export function readTable(element: XmlElement, input: OdtInput, read: (cell: XmlElement, width: number) => RichText, onNewPage: boolean, room: number): Table {
   const { styles } = input, { attributes } = element, style = styles.find('table', attributes['table:style-name']), look = styles.attributes(style, 'style:table-properties');
   const widths: number[] = [], usual: (string | undefined)[] = [];
-  const total = length(look['style:width']) ?? round((percent(look['style:rel-width']) ?? 1) * room), shares: number[] = [];
+  const total = widthOf(look, room), shares: number[] = [];
   for (const column of columnsOf(element)) {
     const own = styles.attributes(styles.find('table-column', column.attributes['table:style-name']), 'style:table-column-properties'), relative = Number.parseFloat(own['style:rel-column-width'] ?? '') || 0;
     for (let i = Math.min(integer(column.attributes['table:number-columns-repeated']) ?? 1, MOST_COLUMNS - widths.length); i > 0; i--) {
@@ -46,8 +46,7 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
       usual.push(column.attributes['table:default-cell-style-name']);
     }
   }
-  const sum = shares.reduce((all, share) => all + share, 0);
-  const columns = widths.map((width, i) => (width || !total ? width : round(sum ? (shares[i]! / sum) * total : total / widths.length)));
+  const columns = fitted(widths, shares, total);
 
   const rows: TableRow[] = [], open: (Spread | undefined)[] = [];
   for (const { element: row, header } of rowsOf(element)) {
@@ -57,6 +56,21 @@ export function readTable(element: XmlElement, input: OdtInput, read: (cell: Xml
   const [first] = rows, cell = first?.cells[0];
   if (onNewPage && cell) rows[0] = { ...first!, cells: [{ ...cell, content: { blocks: cell.content.blocks.map((block, i) => (i === 0 && isParagraph(block) ? { ...block, props: { ...block.props, pageBreakBefore: true } } : block)) } }, ...first!.cells.slice(1)] };
   return { type: 'table', block: true, props: tableProps(element, look, style), columns, rows };
+}
+
+// A table between the margins has their distance, whatever width is said besides.
+function widthOf(look: Attributes, room: number): number {
+  const align = look['table:align'], relative = percent(look['style:rel-width']), margin = (side: string): number => length(look[`fo:margin-${side}`] ?? look[`fo_:margin-${side}`] ?? look['fo:margin']) ?? 0;
+  if (align === undefined || align === 'margins') return Math.max(room - margin('left') - margin('right'), 0);
+  return relative !== undefined ? round(relative * room) : length(look['style:width']) ?? room;
+}
+
+// The columns share the width of the table, by what each says of its own.
+function fitted(widths: readonly number[], shares: readonly number[], total: number): readonly number[] {
+  const all = (of: readonly number[]): number => of.reduce((sum, one) => sum + one, 0), given = all(widths), whole = widths.every((width) => width > 0);
+  if (!total || (whole && Math.abs(given - total) < 1)) return widths;
+  const by = shares.every((share) => share > 0) ? shares : whole ? widths : widths.map(() => 1), sum = all(by);
+  return by.map((one) => round((one / sum) * total));
 }
 
 const KNOWN_TABLE = /^(style:(width|rel-width|page-number|writing-mode)|table:align|fo_?:(margin-left|break-before|break-after|background-color))$/;

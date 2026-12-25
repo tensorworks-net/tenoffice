@@ -9,7 +9,7 @@ import { capture, type Destination, type Group } from './destination.ts';
 import type { Lookup, Reader } from './reader.ts';
 import { formatOfNumber, NOTE_FORMATS } from './values.ts';
 
-const ALIGN = ['start', 'center', 'end'] as const, FOLLOW = ['tab', 'space', 'nothing'] as const;
+const BULLET = 'bullet', ALIGN = ['start', 'center', 'end'] as const, FOLLOW = ['tab', 'space', 'nothing'] as const;
 const LEVELS = 9;
 
 // ---- levels ----
@@ -36,7 +36,7 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
         case 'levellegal': if (value) level.legal = true; break;
         case 'lvltentative': level.tentative = true; break;
         case 'levelpicture': picture = value; break;
-        case 'leveltext': reader.enter(capture((text) => { level.text = levelText(text); })); break;
+        case 'leveltext': reader.enter(capture((text) => { level.text = levelText(text); }, () => codepageOfLabel(level.format))); break;
         case 'levelnumbers': reader.enter({ word: () => false }); break;
         case 'levelold': case 'levelprev': case 'levelprevspace': case 'levelspace': case 'levelindent': case 'levelpicturenosize': break;
         default: return property(reader, word, value);
@@ -52,6 +52,9 @@ function listLevel(reader: Reader, property: Lookup, done: (level: ListLevel) =>
     },
   };
 }
+
+// Bullets are single bytes, whatever the document's code page.
+const codepageOfLabel = (format: string | undefined): number | undefined => (format === BULLET ? 1252 : undefined);
 
 // A bullet from a font of symbols, whose letters have codes of their own.
 export const toSymbols = (text: string): string => text.replace(/[\x21-\xff]/g, (letter) => String.fromCharCode(0xf000 + letter.charCodeAt(0)));
@@ -169,7 +172,7 @@ const OLD_FORMATS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(NOTE_FORMATS).filter(([ending]) => ending.length > 3).map(([ending, format]) => [`pn${ending}`, format])),
 };
 const OLD_LOOK = /^pn(f|fs|cf|b|i|caps|scaps|strike|ul\w*)$/; // of the number, under the names of the words for text
-const SIMPLE = 10, OUTLINE = 11, BULLET = 'bullet';
+const SIMPLE = 10, OUTLINE = 11;
 
 // `done` is told null for a paragraph that shows no number while its list goes on.
 export function oldNumber(reader: Reader, done: (number: OldNumber | null) => void, property: Lookup): Destination {
@@ -183,8 +186,8 @@ export function oldNumber(reader: Reader, done: (number: OldNumber | null) => vo
         case 'pnlvlbody': number.level = SIMPLE; break;
         case 'pnlvlcont': isNone = true; break;
         case 'pnlvl': number.level = Math.min(LEVELS, Math.max(1, value ?? 1)); break;
-        case 'pntxtb': reader.enter(capture((text) => { number.before = text; })); break;
-        case 'pntxta': reader.enter(capture((text) => { number.after = text; })); break;
+        case 'pntxtb': reader.enter(capture((text) => { number.before = text; }, () => codepageOfLabel(number.format))); break;
+        case 'pntxta': reader.enter(capture((text) => { number.after = text; }, () => codepageOfLabel(number.format))); break;
         case 'pnstart': number.start = value ?? 1; break;
         case 'pnqc': number.align = 'center'; break;
         case 'pnqr': number.align = 'end'; break;

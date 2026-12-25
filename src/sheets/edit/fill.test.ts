@@ -11,7 +11,8 @@ const goesOn = (values: readonly (string | number | Cell | null)[], count: numbe
   const cells: Record<string, Cells[string]> = {};
   values.forEach((value, i) => { if (value !== null) cells[`A${i + 1}`] = value; });
   const book = workbook([sheet('S', cells)]);
-  const result = cellsOf(after(book, fillTo(book, at(`A1:A${values.length}`), parseRange(`A1:A${values.length + count}`)!, options)).sheets[0]!);
+  const to = parseRange(`A1:A${values.length + count}`)!;
+  const result = cellsOf(after(book, fillTo(book, at(`A1:A${values.length}`), to, options)).sheets[0]!);
   return Array.from({ length: count }, (_, i) => {
     const cell = result[`A${values.length + i + 1}`];
     return typeof cell === 'object' && cell !== null && 'value' in cell ? cell.value : cell;
@@ -29,7 +30,8 @@ test.each<[string, (string | number | Cell | null)[], unknown[]]>([
   ['days of the week', ['Fri'], ['Sat', 'Sun', 'Mon']], ['in the same letters', ['JANUARY'], ['FEBRUARY']], [
     'every other month', ['Jan', 'Mar'], ['May', 'Jul'],
   ],
-  ['a number behind text', ['Item 9'], ['Item 10', 'Item 11']], ['with zeros', ['A009'], ['A010']], ['before text', ['1st', '2nd'], ['3rd', '4th']], ['quarters', ['Q3'], ['Q4', 'Q1']],
+  ['a number behind text', ['Item 9'], ['Item 10', 'Item 11']], ['with zeros', ['A009'], ['A010']],
+  ['before text', ['1st', '2nd'], ['3rd', '4th']], ['quarters', ['Q3'], ['Q4', 'Q1']],
   ['text', ['x', 'y'], ['x', 'y', 'x']], ['each kind for itself', [1, 2, 'a'], [3, 4, 'a', 5]], ['gaps', [1, null], [1, undefined]],
 ])('%s', (_, values, result) => expect(goesOn(values, result.length)).toEqual(result));
 

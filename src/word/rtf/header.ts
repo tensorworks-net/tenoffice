@@ -4,7 +4,7 @@ import type { DocumentProperties } from '../../core/document/document.ts';
 import type { FontInfo } from '../model.ts';
 import type { Mutable } from './codec.ts';
 import type { Slot } from './context.ts';
-import { codepageOf } from './charsets.ts';
+import { codepageOf, isTwoByte } from './charsets.ts';
 import { capture, type Destination } from './destination.ts';
 import type { Reader } from './reader.ts';
 import { AUTO } from './values.ts';
@@ -28,7 +28,7 @@ export function fontTable(reader: Reader): Destination {
   let number: number | undefined, name = '', charset: number | undefined, codepage: number | undefined, role: string | undefined, info: Mutable<FontInfo> = {};
   const done = (): void => {
     // Word adds the script to fonts of which there were several: 'Arial CYR', 'Times New Roman (Hebrew)'.
-    const clean = name.replace(/[\0-\x1f]+/g, ' ').trim().replace(/\s+(\((Hebrew|Arabic|Baltic|Vietnamese|Thai)\)|(CE|Cyr|CYR|Greek|Tur|TUR|Baltic))$/, '');
+    const clean = name.replace(/[\0-\x1f]+/g, ' ').trim().replace(/\s+(\((Hebrew|Arabic|Baltic|Vietnamese|Thai)\)|(CE|Cyr|CYR|Greek|Tur|TUR|Baltic|Western))$/, '');
     if (number !== undefined && (clean || charset !== undefined)) {
       const page = codepage ?? codepageOf(charset, clean, reader.codepage);
       reader.fonts.set(number, { name: clean || 'Times New Roman', codepage: page, ...(role && reader.theme && { role }) });
@@ -37,7 +37,11 @@ export function fontTable(reader: Reader): Destination {
     [number, name, charset, codepage, role, info] = [undefined, '', undefined, undefined, undefined, {}];
   };
   return {
-    codepage: () => codepage ?? codepageOf(charset, '', reader.codepage),
+    // Word on an East Asian system writes the names of all fonts in the system's code page.
+    codepage: () => {
+      const own = codepageOf(charset, '', reader.codepage);
+      return codepage ?? (isTwoByte(reader.codepage) && !isTwoByte(own) ? reader.codepage : own);
+    },
     text(text) {
       const parts = text.split(';');
       parts.forEach((part, i) => {

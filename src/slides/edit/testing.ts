@@ -2,7 +2,9 @@
 // presentations to try them on.
 import type { Dice } from '../../../test/dice.ts';
 import { pick } from '../../../test/dice.ts';
+import { randomChart, randomChartEdit } from '../../core/chart/edit/testing.ts';
 import * as drawing from '../../core/drawing/edit/index.ts';
+import { mergeShapes } from '../../core/drawing/edit/merge/index.ts';
 import type { DrawingSelection, Handle, Place } from '../../core/drawing/edit/index.ts';
 import type { Drawing, Fill, Picture, Shape, TableFrame } from '../../core/drawing/model.ts';
 import type { Presets } from '../../core/drawing/geometry/presets.ts';
@@ -45,7 +47,7 @@ function randomDrawing(roll: Dice, depth = 0, files: readonly string[] = ['p.png
     case 2: return drawing.line([roll(500), roll(500)], [roll(500), roll(500)], { arrow: 'end' });
     case 3: return files.length ? drawing.picture(pick(roll, files), frame) : drawing.textBox(frame);
     case 4: return drawing.table(1 + roll(3), 1 + roll(3), frame);
-    case 5: return drawing.chart({ plots: [], series: [], axes: [] }, frame);
+    case 5: return drawing.chart(randomChart(roll), frame);
     default: return { type: 'group', name: 'Group', frame, inner: { x: 0, y: 0, width: 100, height: 100 }, children: Array.from({ length: 1 + roll(3) }, () => ({ ...randomDrawing(roll, depth + 1, files), id: drawing.newNumber() }) as Drawing) };
   }
 }
@@ -169,6 +171,7 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
     drawing.movePoint({ contour: 0, node: 1 }, [roll(100), roll(100)]), drawing.addPoint({ contour: 0, node: 0 }), drawing.removePoint({ contour: 0, node: 1 }), drawing.setSegment({ contour: 0, node: 0 }, 'curve'), drawing.setClosed(0, roll(2) === 0),
     drawing.moveControl({ contour: 0, node: 1 }, 'out', [roll(100), roll(100)], pick(roll, ['corner', 'smooth', 'symmetric'])),
   ]), options)),
+  mergeShapes: onDrawings((document, selection, roll, options) => mergeShapes(document, selection, pick(roll, ['union', 'combine', 'fragment', 'intersect', 'subtract']), options)),
   setLook: onDrawings((document, selection, roll, options) => drawing.setLook(document, selection, pick(roll, [{ fill: pick(roll, PATTERNS) }, { line: { width: roll(5) } }, { line: null }, { effects: { glow: { radius: 5, color: { rgb: 'FF0000' } } } }]), options)),
   setConnectorEnd: onDrawings((document, selection, roll, options) => drawing.setConnectorEnd(document, selection, pick(roll, ['start', 'end']), [roll(500), roll(500)], options), drawing.isConnector),
   setGeometry: onDrawings((document, selection, roll) => drawing.setGeometry(document, selection, { preset: pick(roll, ['cube', 'heart', 'hexagon']) })),
@@ -181,6 +184,12 @@ export const COMMANDS: Readonly<Record<string, Random>> = {
   fitPicture: onDrawings((document, selection, roll, options) => drawing.fitPicture(document, selection, pick(roll, ['fill', 'fit']), options), isPicture),
   setPicture: onDrawings((document, selection, roll) => drawing.setPicture(document, selection, { opacity: roll(3) ? roll(100) / 100 : null }), isPicture),
   resetPicture: onDrawings((document, selection, _, options) => drawing.resetPicture(document, selection, { ...options, size: true }), isPicture),
+
+  // Charts
+  editChart: (document, roll) => {
+    const charts = document.slides.flatMap((_, i) => placesIn(document, ['slides', i, 'shapes'])).filter((place) => place.drawing.type === 'chart');
+    return charts.length ? randomChartEdit(document, pick(roll, charts).path, roll)?.edit : undefined;
+  },
 
   // Tables
   insertRows: onCells((document, at, roll) => drawing.insertRows(document, at, pick(roll, ['above', 'below']))),

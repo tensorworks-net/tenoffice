@@ -9,6 +9,7 @@ import { child, isElement, textContent, xml, type XmlElement, type XmlNode } fro
 import { formatDate } from '../fields/pictures.ts';
 import type { ControlStart } from '../model.ts';
 import { isOn } from './codec.ts';
+import { fullDate } from './values.ts';
 
 type Binding = NonNullable<ControlStart['binding']>;
 
@@ -199,8 +200,6 @@ const KINDS: Partial<Record<ControlStart['kind'], Kind>> = {
     store: (text, { date }) => (!date?.value || date.stored === 'text' || showDate(date) !== text ? text : date.stored === 'date' ? date.value.slice(0, 10) : fullDate(date.value).slice(0, 19)),
   },
 };
-
-export const fullDate = (value: string): string => (/^\d{4}-\d\d-\d\d$/.test(value) ? `${value}T00:00:00Z` : value);
 
 // ---- the text of a control ----
 

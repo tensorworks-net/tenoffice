@@ -39,10 +39,10 @@ function outline(text: string): Node[] {
   return list();
 }
 
-function data(text: string, runs: Readonly<Record<string, string>> = {}): string {
+function data(text: string, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {}): string {
   const points = ['<dgm:pt modelId="doc" type="doc"/>'], connections: string[] = [];
   const add = (nodes: readonly Node[], parent: string): void => nodes.forEach(({ name, isAssistant, children }, i) => {
-    points.push(`<dgm:pt modelId="${name}"${isAssistant ? ' type="asst"' : ''}><dgm:t><a:bodyPr/><a:p><a:r><a:rPr${runs[name] ?? ''}/><a:t>${name}</a:t></a:r></a:p></dgm:t></dgm:pt>`);
+    points.push(`<dgm:pt modelId="${name}"${isAssistant ? ' type="asst"' : ''}><dgm:spPr>${looks[name] ?? ''}</dgm:spPr><dgm:t><a:bodyPr/><a:p><a:r><a:rPr${runs[name] ?? ''}/><a:t>${name}</a:t></a:r></a:p></dgm:t></dgm:pt>`);
     points.push(`<dgm:pt modelId="${name}-p" type="parTrans"/><dgm:pt modelId="${name}-s" type="sibTrans"/>`);
     connections.push(`<dgm:cxn modelId="${name}-c" srcId="${parent}" destId="${name}" srcOrd="${i}" destOrd="0" parTransId="${name}-p" sibTransId="${name}-s"/>`);
     add(children, name);
@@ -62,9 +62,11 @@ const RECT = '<dgm:shape type="rect"/>', SELF = '<dgm:presOf axis="self" ptType=
 const text = (name: string, ...more: readonly string[]): string => box(name, algorithm('tx'), RECT, SELF, ...more);
 
 const parts = new Package();
-function layOut(definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}): readonly Shape[] {
+function layOut(
+  definition: string, points: string, width = 400, height = 200, runs: Readonly<Record<string, string>> = {}, looks: Readonly<Record<string, string>> = {},
+): readonly Shape[] {
   const source: DiagramSource = {
-    data: parseXml(data(points, runs)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
+    data: parseXml(data(points, runs, looks)), layout: parseXml(`<dgm:layoutDef>${definition}</dgm:layoutDef>`), context: { package: parts, source: 'data', media: new MediaReader(parts) },
   };
   return layOutDiagram(source, width, height, environment);
 }
@@ -242,6 +244,13 @@ test('boxes have the colors of their label one after the other, lines without wh
   expect([first, second].map((look) => look.style?.fill)).toEqual([{ index: 1, color: { theme: 'accent2' } }, { index: 1, color: { theme: 'accent3' } }]);
   expect(first.line).toEqual({ fill: { type: 'solid', color: { theme: 'accent5' } } });
   expect(readLooks(colors, undefined, environment.colors).of('node1', 0, 1).line).toBeUndefined();
+});
+
+test('what somebody gave a point is the look of the box that shows it first, and not of one beside it', () => {
+  const definition = box('row', algorithm('lin'), each('ch', 'node', text('one'), box('beside', algorithm('sp'), RECT)));
+  const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:ln w="38100"/>', shapes = layOut(definition, 'A B', 400, 200, {}, { A: red });
+  expect(shapes.map(({ fill }) => fill)).toEqual([{ type: 'solid', color: { rgb: 'FF0000' } }, undefined, undefined, undefined]);
+  expect(shapes[0]!.line).toMatchObject({ width: 3 });
 });
 
 test('colors spread over all boxes are mixed between the two that are nearest', () => {

@@ -1,5 +1,5 @@
-// Cuts outlines into edges that meet only at their ends, and says for each edge how often what is on either side of it is
-// surrounded by each outline. Everything that merging shapes does is reading this off.
+// Cuts outlines into edges that meet only at their ends, and says for each edge which areas there are on either side of it.
+// Everything that merging shapes does is reading this off.
 //
 // Curves are followed in steps too short to be seen, and each step remembers which stretch of which curve it is, so that the
 // curves can be put together again. What makes it hold when edges touch, lie on each other or cross in one point: points
@@ -13,6 +13,10 @@ export interface OutlineCurve {
   readonly outline: number;                // which outline it is a part of
 }
 
+export interface Outline {
+  readonly area: number;                   // an area is where any of its outlines goes around, by the nonzero rule
+}
+
 // A stretch of a curve, from one place on it to another.
 export interface Stretch {
   readonly curve: number;
@@ -20,17 +24,17 @@ export interface Stretch {
   readonly to: number;
 }
 
-export interface Edge {
+export interface Edge<T> {
   readonly from: number;                   // points
   readonly to: number;
   readonly stretches: readonly Stretch[];  // all curves that run here, in the direction of the edge
-  readonly left: Int32Array;               // how often each outline goes around what is at its left hand
-  readonly right: Int32Array;              // and at its right hand: below an edge that goes to the right
+  readonly left: T;                        // what is made of the areas at its left hand
+  readonly right: T;                       // and at its right hand: below an edge that goes to the right
 }
 
-export interface Arrangement {
+export interface Arrangement<T> {
   readonly points: readonly Point[];
-  readonly edges: readonly Edge[];
+  readonly edges: readonly Edge<T>[];
 }
 
 const TOGETHER = 1 / 256;                  // of a point
@@ -45,7 +49,8 @@ interface Piece extends Stretch {
   readonly isNew: boolean;
 }
 
-export function arrange(curves: readonly OutlineCurve[], outlines: number): Arrangement {
+// `read` is asked what to make of the areas that a place is in.
+export function arrange<T>(curves: readonly OutlineCurve[], outlines: readonly Outline[], read: (inside: ReadonlySet<number>) => T): Arrangement<T> {
   const points = new Points(curves);
   let pieces = polylines(curves, points);
   for (let round = 0; round < 40; round++) {
@@ -56,7 +61,7 @@ export function arrange(curves: readonly OutlineCurve[], outlines: number): Arra
       return own ? divided(piece, own) : [piece.isNew ? { ...piece, isNew: false } : piece];
     });
   }
-  return { points: points.exact, edges: surrounded(joined(pieces, outlines), points, outlines) };
+  return { points: points.exact, edges: surrounded(joined(pieces), points, outlines, read) };
 }
 
 // ---- points ----
@@ -239,41 +244,92 @@ interface Joined {
   readonly from: number;
   readonly to: number;
   readonly stretches: Stretch[];
-  readonly times: Int32Array;              // how often each outline goes along here, less how often it goes back
+  readonly times: Map<number, number>;     // how often outlines go along here, less how often they go back
 }
 
 // Edges between the same points are one. Where an outline goes there and back again there is none.
-function joined(pieces: readonly Piece[], outlines: number): Joined[] {
+function joined(pieces: readonly Piece[]): Joined[] {
   const edges = new Map<number, Joined>();
   for (const { a, b, curve, from, to, outline } of pieces) {
     const forwards = a < b, key = Math.min(a, b) * 2 ** 26 + Math.max(a, b);
     let edge = edges.get(key);
-    if (!edge) edges.set(key, edge = { from: Math.min(a, b), to: Math.max(a, b), stretches: [], times: new Int32Array(outlines) });
-    edge.times[outline]! += forwards ? 1 : -1;
+    if (!edge) edges.set(key, edge = { from: Math.min(a, b), to: Math.max(a, b), stretches: [], times: new Map() });
+    const times = (edge.times.get(outline) ?? 0) + (forwards ? 1 : -1);
+    if (times) edge.times.set(outline, times);
+    else edge.times.delete(outline);
     edge.stretches.push(forwards ? { curve, from, to } : { curve, from: to, to: from });
   }
-  return [...edges.values()].filter(({ times }) => times.some(Boolean));
+  return [...edges.values()].filter(({ times }) => times.size);
 }
 
-// Looks from the middle of each edge to the left and counts what is crossed. Edges are found by the rows they are in.
-function surrounded(edges: readonly Joined[], { x, y }: Points, outlines: number): Edge[] {
+// The areas that a place is in, while it is found out what goes around it.
+class Around {
+  readonly inside = new Set<number>();
+  readonly #outlines: readonly Outline[];
+  readonly #times = new Map<number, number>();
+  readonly #within = new Map<number, number>(); // for each area, how many of its outlines go around the place
+
+  constructor(outlines: readonly Outline[]) {
+    this.#outlines = outlines;
+  }
+
+  add({ times }: Joined, sign: 1 | -1): void {
+    for (const [outline, more] of times) {
+      const old = this.#times.get(outline) ?? 0, now = old + sign * more;
+      this.#times.set(outline, now);
+      if (!old === !now) continue;
+      const { area } = this.#outlines[outline]!, within = (this.#within.get(area) ?? 0) + (now ? 1 : -1);
+      this.#within.set(area, within);
+      if (within) this.inside.add(area);
+      else this.inside.delete(area);
+    }
+  }
+}
+
+// Looks from the middle of an edge to the left and counts what is crossed. Edges are found by the rows they are in. Those
+// that follow it without any others going off between them have the same on either side.
+function surrounded<T>(edges: readonly Joined[], { x, y }: Points, outlines: readonly Outline[], read: (inside: ReadonlySet<number>) => T): Edge<T>[] {
   if (!edges.length) return [];
   let top = Infinity, bottom = -Infinity;
   for (const { from, to } of edges) [top, bottom] = [Math.min(top, y[from]!, y[to]!), Math.max(bottom, y[from]!, y[to]!)];
   const count = Math.min(4096, edges.length), height = (bottom - top + 1) / count, rowOf = (at: number): number => Math.floor((at - top) / height);
-  const rows: number[][] = Array.from({ length: count }, () => []);
-  for (const [i, { from, to }] of edges.entries()) for (let row = rowOf(Math.min(y[from]!, y[to]!)); row <= rowOf(Math.max(y[from]!, y[to]!)); row++) rows[row]!.push(i);
-  return edges.map(({ from, to, stretches, times }, own): Edge => {
-    const atX = (x[from]! + x[to]!) / 2, atY = (y[from]! + y[to]!) / 2, seen = new Int32Array(outlines);
+  const rows: number[][] = Array.from({ length: count }, () => []), meeting = new Map<number, number[]>();
+  for (const [i, { from, to }] of edges.entries()) {
+    for (let row = rowOf(Math.min(y[from]!, y[to]!)); row <= rowOf(Math.max(y[from]!, y[to]!)); row++) rows[row]!.push(i);
+    for (const point of [from, to]) {
+      const others = meeting.get(point);
+      if (others) others.push(i);
+      else meeting.set(point, [i]);
+    }
+  }
+  const sides = (own: Joined): readonly [left: T, right: T] => {
+    const { from, to } = own, atX = (x[from]! + x[to]!) / 2, atY = (y[from]! + y[to]!) / 2, around = new Around(outlines);
     for (const i of rows[rowOf(atY)]!) {
-      if (i === own) continue;
       const edge = edges[i]!, ay = y[edge.from]!, by = y[edge.to]!;
-      if (ay > atY === by > atY) continue;
+      if (edge === own || ay > atY === by > atY) continue;
       const ax = x[edge.from]!, aside = (atX - ax) * (by - ay) - (atY - ay) * (x[edge.to]! - ax);
-      if (aside > 0 === by > ay) for (let k = 0; k < outlines; k++) seen[k]! += by > ay ? edge.times[k]! : -edge.times[k]!;
+      if (aside > 0 === by > ay) around.add(edge, by > ay ? 1 : -1);
     }
     // What was counted is so just left of the middle, or just below it for a level edge.
-    const dx = x[to]! - x[from]!, dy = y[to]! - y[from]!, isLeft = dy < 0 || (dy === 0 && dx < 0);
-    return { from, to, stretches, left: isLeft ? seen : seen.map((value, k) => value + times[k]!), right: isLeft ? seen.map((value, k) => value - times[k]!) : seen };
-  });
+    const dx = x[to]! - x[from]!, dy = y[to]! - y[from]!, isLeft = dy < 0 || (dy === 0 && dx < 0), one = read(around.inside);
+    around.add(own, isLeft ? -1 : 1);
+    const other = read(around.inside);
+    return isLeft ? [one, other] : [other, one];
+  };
+  const found: (readonly [left: T, right: T] | undefined)[] = edges.map(() => undefined);
+  for (const [i, edge] of edges.entries()) {
+    if (found[i]) continue;
+    const [left, right] = found[i] = sides(edge);
+    for (const start of [edge.to, edge.from]) {
+      let point = start, last = i;
+      for (let both = meeting.get(point)!; both.length === 2; both = meeting.get(point)!) {
+        const next = both[0] === last ? both[1]! : both[0]!, { from, to } = edges[next]!;
+        if (found[next]) break;
+        // In the direction of the first edge from its end on, and against it from its start.
+        found[next] = (from === point) === (start === edge.to) ? [left, right] : [right, left];
+        [point, last] = [from === point ? to : from, next];
+      }
+    }
+  }
+  return edges.map(({ from, to, stretches }, i) => ({ from, to, stretches, left: found[i]![0], right: found[i]![1] }));
 }

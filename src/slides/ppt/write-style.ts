@@ -87,6 +87,26 @@ export const writeCharacterFields = (fields: Fields): Uint8Array => write(fields
 // What one says otherwise than the other.
 export const differing = (fields: Fields, from: Fields): Fields => Object.fromEntries(Object.entries(fields).filter(([name, value]) => String(value) !== String(from[name])));
 
+// The fields in which properties are that the text says itself: they are written though its master says the same.
+const SAID_BY: Readonly<Record<string, readonly string[]>> = {
+  bold: ['bold'], italic: ['italic'], underline: ['underline'], emboss: ['emboss'], shadow: ['shadow'], effects: ['shadow'], size: ['size'], color: ['color'], fill: ['color'],
+  baseline: ['position'], script: ['position'], latin: ['font'], eastAsian: ['eastAsianFont'], symbol: ['symbolFont'],
+  align: ['align'], lineSpacing: ['lineSpacing'], spaceBefore: ['spaceBefore'], spaceAfter: ['spaceAfter'], verticalAlign: ['fontAlign'], rtl: ['direction'],
+  eastAsianLineBreak: ['charWrap'], wordWrap: ['wordWrap'], hangingPunctuation: ['overflow'],
+  indentStart: ['leftMargin', 'indent'], indentFirst: ['leftMargin', 'indent'], defaultTabSize: ['defaultTabSize'], tabs: ['tabStops'],
+};
+const SAID_BY_BULLET: Readonly<Record<string, readonly string[]>> = {
+  type: ['hasBullet'], text: ['bulletChar'], font: ['bulletHasFont', 'bulletFont'], color: ['bulletHasColor', 'bulletColor'], size: ['bulletHasSize', 'bulletSize'],
+};
+const said = (props: object | undefined, by: Readonly<Record<string, readonly string[]>>): readonly string[] =>
+  Object.entries(props ?? {}).flatMap(([name, value]) => (value === undefined ? [] : by[name] ?? []));
+
+export const ownFields = (props: CharacterProps & ParagraphProps): ReadonlySet<string> => new Set([...said(props, SAID_BY), ...said(props.font, SAID_BY), ...said(props.bullet, SAID_BY_BULLET)]);
+
+// Those that differ, and those that are said anyway.
+export const needed = (fields: Fields, from: Fields, own: ReadonlySet<string>): Fields =>
+  Object.fromEntries(Object.entries(fields).filter(([name, value]) => own.has(name) || String(value) !== String(from[name])));
+
 // ---- from our properties ----
 
 const clamped = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, Math.round(value)));

@@ -1,21 +1,21 @@
 // Merging shapes: PowerPoint's union, combine, fragment, intersect and subtract. The first that was selected gives the
 // result its looks and its text, and is what the others are taken from. An entry point of its own, for it is seldom needed.
-import type { Drawing, ImageFill, Picture, Shape } from '../model.ts';
-import { samePath, type Edit } from '../../document/op.ts';
-import { invertMatrix, type PathData, type Rect } from '../../paint/scene.ts';
-import { isParagraph } from '../../text/text.ts';
-import { resolveGeometry } from '../geometry/shape.ts';
-import { transformPath } from '../geometry/path.ts';
-import { frameMatrix } from '../geometry/transform.ts';
-import { refit, settle } from './arrange.ts';
-import { Draft } from './draft.ts';
-import { newNumber } from './ids.ts';
-import { letGo, removeAt } from './lists.ts';
-import { mergeOutlines, type Merging } from './merge/outlines.ts';
-import { cropToPart } from './picture.ts';
-import { listAround, placedIn, setFrame, slotOf, type DrawingOptions, type DrawingSelection, type Placed } from './places.ts';
-import { contoursIn, drawn, moved } from './points.ts';
-import { groupsAround } from './transform.ts';
+import type { Drawing, ImageFill, Picture, Shape } from '../../model.ts';
+import { samePath, type Edit } from '../../../document/op.ts';
+import { invertMatrix, type PathData, type Rect } from '../../../paint/scene.ts';
+import { isParagraph } from '../../../text/text.ts';
+import { resolveGeometry } from '../../geometry/shape.ts';
+import { transformPath } from '../../geometry/path.ts';
+import { frameMatrix } from '../../geometry/transform.ts';
+import { refit, settle } from '../arrange.ts';
+import { Draft } from '../draft.ts';
+import { newNumber } from '../ids.ts';
+import { letGo, removeAt } from '../lists.ts';
+import { mergeOutlines, type Merging } from './outlines.ts';
+import { cropToPart } from '../picture.ts';
+import { listAround, placedIn, setFrame, slotOf, type DrawingOptions, type DrawingSelection, type Placed } from '../places.ts';
+import { contoursIn, drawn, moved } from '../points.ts';
+import { groupsAround } from '../transform.ts';
 
 export type { Merging };
 

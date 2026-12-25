@@ -21,6 +21,10 @@ test('charts are found in groups, and diagrams need shapes of all kinds unless t
   expect(await loaded([{ type: 'diagram', shapes: [shape('rect')] }])).toEqual([]);
 });
 
+test('equations are found in the text of shapes', async () => {
+  expect(await loaded([{ type: 'shape', text: { blocks: [{ content: [{ embed: { type: 'math', omml: '<m:oMath/>' }, props: {} }] }] } }])).toEqual(['equations']);
+});
+
 test('what is kept of a file as it was is not shown, and not looked at', async () => {
   expect(await loaded({ kept: [{ type: 'chart' }], media: { a: shape('star5') } })).toEqual([]);
 });

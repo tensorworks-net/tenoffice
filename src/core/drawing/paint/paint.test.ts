@@ -60,6 +60,14 @@ test('text in a shape that is upside down is turned around', () => {
   expect(matrix.map((value) => Math.round(value * 10) / 10 || 0)).toEqual([-1, 0, 0, -1, 92.8, 46.4]);
 });
 
+test('text in a diagram is no text of the application, unlike that of other shapes', () => {
+  const box = shape({ text: richText('a'), style: { line: { index: 0 }, fill: { index: 0 }, effect: { index: 0 }, font: { role: 'minor', color: { theme: 'lt1' } } } });
+  const word: DrawingEnvironment = { ...environment, shapeText: () => [] };
+  const letters = (drawing: Drawing) => paint(drawing, word).filter((item) => item.type === 'text');
+  expect(letters(box)).toEqual([]);
+  expect(letters({ type: 'diagram', id: 'd', name: '', frame: box.frame!, parts: {}, shapes: [box] } as Drawing)).toMatchObject([{ text: 'a', fill: { type: 'solid' } }]);
+});
+
 test('text shrinks until it fits, or the shape grows', () => {
   const long = shape({ text: richText('one two three four five six seven eight nine ten eleven twelve thirteen'), body: { anchor: 'bottom' } });
   const fit = shrinkToFit(long, environment);

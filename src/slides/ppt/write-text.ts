@@ -10,7 +10,7 @@ import { plainOf } from './plain.ts';
 import { T } from './names.ts';
 import { LEVELS } from './styles.ts';
 import {
-  characterFields, differing, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type Fields, type LevelFields, type StyleLook,
+  characterFields, needed, ownFields, paragraphFields, writeCharacterFields, writeNineFields, writeParagraphFields, type Fields, type LevelFields, type StyleLook,
 } from './write-style.ts';
 
 export interface TextLook extends StyleLook {
@@ -54,14 +54,14 @@ export function writeText(text: RichText, look: TextLook): WrittenText {
     if (!isParagraph(block)) continue;
     if (i > 0) characters += '\r';
     const own = block.props.level ?? 0, level = Math.min(own, LEVELS - 1), base = look.base(level), from = characters.length;
-    const fields = paragraphFields(cascadeParagraph(styles, own, block.props), look), changed = Object.entries(differing(fields.paragraph, base.paragraph));
+    const fields = paragraphFields(cascadeParagraph(styles, own, block.props), look), says = ownFields(block.props), changed = Object.entries(needed(fields.paragraph, base.paragraph, says));
     ruler[level] ??= Object.fromEntries(changed.filter(([name]) => RULED.has(name)));
-    const nine = writeNineFields(differing(fields.nine, base.nine));
+    const nine = writeNineFields(needed(fields.nine, base.nine, says));
     if (nines.at(-1)?.key !== nine.join()) nines.push({ key: nine.join(), data: nine });
     const turn = (nines.length - 1) % TURNS;
     const add = (length: number, props: CharacterProps): void => {
       const all = cascadeCharacter([...styles, asListStyle(props)], own);
-      runs.add(length, writeCharacterFields({ ...differing(characterFields(all, look), base.character), ...(turn && { run9: turn }) }));
+      runs.add(length, writeCharacterFields({ ...needed(characterFields(all, look), base.character, ownFields(props)), ...(turn && { run9: turn }) }));
       languages.add(length, writeLanguage(all));
     };
     for (const { text: words, embed, props } of block.content) {

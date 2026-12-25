@@ -481,6 +481,7 @@ export interface Settings {
   readonly math?: string;
   readonly variables?: Readonly<Record<string, string>>;
   readonly latentStyles?: string;          // XML: what Word shows of its built-in styles that are not in the document
+  readonly shrinkSpaces?: boolean;         // of justified lines, where one more word would nearly fit. Absent: as Word does by `compatibilityMode`
   readonly compatibility: Readonly<Record<string, string | boolean>>; // compatibilityMode and the flags of w:compat
   readonly extra?: string;
 }

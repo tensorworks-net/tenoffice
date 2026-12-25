@@ -8,7 +8,7 @@ import { colorOf, recolored } from './colors.ts';
 import { nextIndex } from './context.ts';
 import { canStand, newId } from './kind.ts';
 
-const AXES: Readonly<Partial<Record<PlotType, number>>> = { pie: 0, doughnut: 0, ofPie: 0, treemap: 0, sunburst: 0, map: 0, funnel: 0 };
+const AXES: Readonly<Partial<Record<PlotType, number>>> = { pie: 0, doughnut: 0, ofPie: 0, treemap: 0, sunburst: 0, map: 0, funnel: 0, waterfall: 0, histogram: 0, boxWhisker: 0 };
 const EXTRAS: ReadonlySet<PlotType> = new Set<PlotType>(['bar', 'line', 'area', 'scatter', 'bubble', 'stock']); // that may have trendlines and error bars
 
 const isDone = ({ type, axes = [] }: Plot, all: readonly Axis[]): boolean => axes.length >= (AXES[type] ?? 2) && axes.every((id) => all.some((axis) => axis.id === id));

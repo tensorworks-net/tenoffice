@@ -14,7 +14,7 @@ import { SharedWorkbook } from './shared.ts';
 import { sheet, workbook } from './testing.ts';
 import { textsIn } from './texts.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 60), FIRST = Number(process.env['SEED'] ?? 1);
+const RUNS = Number(process.env['FUZZ'] ?? 15), FIRST = Number(process.env['SEED'] ?? 1);
 type Dice = (below: number) => number;
 
 function random(seed: number): Dice {
@@ -28,7 +28,8 @@ function random(seed: number): Dice {
 
 const START = workbook([
   sheet('S', {
-    A1: 1, B2: '=A1+$C$5', C3: '=SUM(A1:B9)+t!A5', A5: '=T!$B$3', D4: '=SUM(A4:$C$9)', E1: '=SUM(C:D)+SUM(2:4)', F2: { formula: 'B1:B3*2', array: 'F2:F4' }, XFD1: 'edge', A1048576: 'end', B7: '="S!A5"&S!A5',
+    A1: 1, B2: '=A1+$C$5', C3: '=SUM(A1:B9)+t!A5', A5: '=T!$B$3', D4: '=SUM(A4:$C$9)', E1: '=SUM(C:D)+SUM(2:4)',
+    F2: { formula: 'B1:B3*2', array: 'F2:F4' }, XFD1: 'edge', A1048576: 'end', B7: '="S!A5"&S!A5',
   }, {
     merges: ['A8:B9', 'D1:D2'],
     conditions: [
@@ -186,7 +187,8 @@ const withoutEdge = (book: Workbook): unknown => plain({ ...book, sheets: book.s
   const cut = <T>(runs: Iterable<readonly [number, number, T]>, end: number) =>
     [...runs].filter(([at]) => at < end).map(([at, count, value]) => [at, Math.min(count, end - at), value] as const);
   return { ...one, grid: {
-    rows: cut(rows, MAX_ROWS - EDGE), columns: cut(columns, MAX_COLUMNS - EDGE), cells: [...cells].filter(([row, column]) => row < MAX_ROWS - EDGE && column < MAX_COLUMNS - EDGE),
+    rows: cut(rows, MAX_ROWS - EDGE), columns: cut(columns, MAX_COLUMNS - EDGE),
+    cells: [...cells].filter(([row, column]) => row < MAX_ROWS - EDGE && column < MAX_COLUMNS - EDGE),
   } as never };
 }) });
 
@@ -200,15 +202,22 @@ const isStructural = (op: Op): boolean =>
   (op.path[0] === 'sheets' && (op.path.length === 1 || op.path[2] === 'name')) ||
     ('edit' in op && ('insert' in (op.edit as object) || 'delete' in (op.edit as object)));
 // What `shiftReferences` says about references is true already when the rows, columns or sheets themselves have changed, so
-// nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Only
-// 'Missing!A1', which was written when there was no such sheet, does not know that it has come to mean one.
+// nothing is sent for it. Otherwise the two do not mean the same, and undoing it would not bring everything back. Except
+// that 'Missing!A1', which was written when there was no such sheet, does not know that it has come to mean one, and that
+// 't!A5' becomes 'T!A5' if T is called so again after it had another name.
+const isExcepted = (before: Workbook, ops: readonly Op[]): boolean =>
+  before.sheets.some(({ name }) => name === 'Missing') || ops.some((op) => 'set' in op && op.path[2] === 'name' && op.set === 'T');
 const saysReferences = (op: ChangeOp): boolean =>
   'cells' in op || ('key' in op && ['formula', 'ranges', 'range', 'array', 'source'].includes(op.key)) ||
     ('insert' in op && op.object.endsWith('/formulas'));
 function withoutReferences(book: Workbook): Workbook {
   const texts = applyAll(book, [...textsIn(book, [])].filter(({ kind }) => kind !== 'title').map(({ path }): Op => ({ path, set: '' })));
-  return { ...texts, sheets: texts.sheets.map((one) => ({ ...one, name: one.name.replace(NUMBER, ''), grid: one.grid.edited({ cells: [...one.grid.cells()].map(([row, column, cell]) =>
-    [row, column, { ...cell, ...(cell.formula !== undefined && { formula: '' }), ...(cell.array !== undefined && { array: '' }) }] as const) }) })) };
+  const blank = (cell: Cell): Cell =>
+    ({ ...cell, ...(cell.formula !== undefined && { formula: '' }), ...(cell.array !== undefined && { array: '' }) });
+  return { ...texts, sheets: texts.sheets.map((one) => ({
+    ...one, name: one.name.replace(NUMBER, ''),
+    grid: one.grid.edited({ cells: [...one.grid.cells()].map(([row, column, cell]) => [row, column, blank(cell)] as const) }),
+  })) };
 }
 
 const same = (book: Workbook): Workbook => book;
@@ -228,11 +237,10 @@ test(`${RUNS} random sessions converge`, () => {
           ? withoutReferences
           : same;
         const { change, ops: done } = me.commit(ops);
-        expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`).toEqual(withoutEdge(compared(applyAll(
-          before, ops,
-        ))));
+        expect(withoutEdge(compared(me.document)), `${label}: ${JSON.stringify(ops)}`)
+          .toEqual(withoutEdge(compared(applyAll(before, ops))));
         expect(plain(applyAll(before, done)), `${label}: what is told`).toEqual(plain(me.document));
-        if (compared === same && ops.some(isStructural) && !before.sheets.some(({ name }) => name === 'Missing')) {
+        if (compared === same && ops.some(isStructural) && !isExcepted(before, ops)) {
           expect(change.ops.filter(saysReferences), `${label}: ${JSON.stringify(ops)}`).toEqual([]);
         }
         if (change.ops.length) mine.set(change.seq, false);

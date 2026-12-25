@@ -61,7 +61,8 @@ export function editDrawings(
   const held = (drawing: Drawing): SheetDrawing =>
     ({ anchor: anchorOf(drawing.frame ?? { x: 0, y: 0, width: 0, height: 0 }, geometry), drawing });
   // The commands change parts of frames, which have to be there.
-  const framed = new Set(made.flatMap(({ path }) => (path[2] === 'frame' && !drawings[path[1] as number]!.drawing.frame ? [path[1] as number] : [])));
+  const framed = new Set(made.filter(({ path }) => path[2] === 'frame' && !drawings[path[1] as number]!.drawing.frame)
+    .map(({ path }) => path[1] as number));
   const ops: Op[] = [
     ...[...framed].map((i) => ({ path: [...home, i, 'drawing', 'frame'], set: page.drawings[i]!.frame })),
     ...made.map((op): Op => ({

@@ -155,3 +155,8 @@ test('the selected series is the same after others were moved', () => {
   expect(mapChartSelection(at({ element: 'series', series: 0 }), { path: ['shapes', 0, 'chart', 'series'], at: 0, remove: 1, insert: [] })).toEqual(at());
   expect(chartAfter(document, { ops: [op], selection: undefined })).toEqual(applyAll(document, [op]).shapes[0]!.chart);
 });
+
+test('an axis without units has no name for them to be placed', () => {
+  const box = { x: 0, y: 0, width: 50, height: 20 }, next = edited(chart(), (document, selection) => placePart(document, selection, box, { ...box, x: 30 }, { width: 400, height: 300 }), { element: 'axisUnits', axis: '2' });
+  expect(next.axes[1]!.displayUnits).toBeUndefined();
+});

@@ -25,6 +25,14 @@ test('only the selected rows, and none with merged cells', () => {
   expect(sort(merged, at(merged, '|x'), [{ column: 1 }]).ops).toEqual([]);
 });
 
+test('the same cells are selected afterwards, and what is in one stays so', () => {
+  const start = document([table([['long'], ['b'], ['a']])]), cells = done(start, sort(start, at(start, '[long', 'a]'), [{}]));
+  expect([cells.selection.anchor, cells.selection.focus]).toEqual([{ path: ['body', 0, 'rows', 0, 'cells', 0, 'content'], offset: 0 }, { path: ['body', 0, 'rows', 2, 'cells', 0, 'content'], offset: 5 }]);
+  const inner = document([table([[{ blocks: [table([['z']]), paragraph('')] }], ['a']])]), deep = ['body', 0, 'rows', 0, 'cells', 0, 'content', 0, 'rows', 0, 'cells', 0, 'content'];
+  const after = done(inner, sort(inner, { anchor: { path: ['body'], offset: 0 }, focus: { path: deep, offset: 1 } }, [{}]));
+  expect(after.selection.focus).toEqual({ path: deep.with(3, 1), offset: 1 });
+});
+
 test('paragraphs, by what is between tabs too', () => {
   const start = document('one\t3\ntwo\t1\nthree\t2');
   expect(done(start, sort(start, at(start, '[one\t3\ntwo\t1\nthree\t2]'), [{}])).text).toBe('one\t3\nthree\t2\ntwo\t1');

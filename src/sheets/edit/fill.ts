@@ -14,7 +14,7 @@ import {
   type EditContext, type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { continued, later, type DateUnit, type SeriesCell, type SeriesOptions } from './series.ts';
-import { withHeaders } from './table-cells.ts';
+import { withTables } from './table-cells.ts';
 
 export type Side = 'down' | 'right' | 'up' | 'left';
 
@@ -111,7 +111,7 @@ export function fillTo(workbook: Workbook, selection: SheetSelection, to: CellRa
   const { ops } = chain(workbook, selection,
     () => ({ ops: [...infos, ...putCells(index, target, cells)], selection }),
     (book) => ({ ops: options.only === 'contents' ? [] : attach(book, index, clip, places, [area], FILL), selection }));
-  return { ...withHeaders(workbook, index, { ops, selection }), selection: { ...now, active: selection.active } };
+  return { ...withTables(workbook, index, { ops, selection }), selection: { ...now, active: selection.active } };
 }
 
 function fillBack(workbook: Workbook, selection: SheetSelection, source: CellRange, to: CellRange): SheetCommand {
@@ -123,7 +123,7 @@ function fillBack(workbook: Workbook, selection: SheetSelection, source: CellRan
     ([row, column, { format }]): CellChange => [row, column, cellWith(sheet, row, column, {}, format)],
   );
   return {
-    ...withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection }),
+    ...withTables(workbook, index, { ops: putCells(index, sheet, cells), selection }),
     selection: { ...select(index, to), active: selection.active },
   };
 }
@@ -174,5 +174,5 @@ export function fillSeries(
       }
     }
   }
-  return withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection });
+  return withTables(workbook, index, { ops: putCells(index, sheet, cells), selection });
 }

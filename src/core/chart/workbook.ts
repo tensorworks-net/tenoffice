@@ -141,8 +141,10 @@ class Grid {
 
   // Each where it was, or else behind everything there is.
   apart(blocks: readonly Block[]): Place[] {
-    const { row, column } = this.#sheet.end, starts = blocks.flatMap((block) => this.#old(block)?.start ?? []), start = Math.max(1, starts[0] ?? 1), isNew = row === 0;
-    let free = isNew ? (blocks.some(({ role }) => role === 'categories') ? 0 : 1) : (this.#turned ? row : column) + (starts.length ? 0 : 1);
+    const { row, column } = this.#sheet.end, olds = blocks.flatMap((block) => this.#old(block) ?? []), start = Math.max(1, olds[0]?.start ?? 1);
+    // The cells that data are said to be in may be empty in the workbook.
+    const isEmpty = row === 0, behind = Math.max(0, ...olds.map(({ line, lines }) => line + lines));
+    let free = Math.max(behind, isEmpty ? (blocks.some(({ role }) => role === 'categories') ? 0 : 1) : (this.#turned ? row : column) + (olds.length ? 0 : 1));
     return blocks.map((block) => {
       const old = this.#old(block), length = Math.max(0, ...block.lines.map((line) => line.length));
       const isFree = old && (length <= old.length || this.#isEmpty({ ...old, start: old.start + old.length, length: length - old.length }));

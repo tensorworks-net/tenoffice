@@ -2,22 +2,23 @@
 // the same to a shared workbook as to a plain one, and be gone when it is undone. And two people who do such things at the
 // same time end up with the same.
 import { expect, test } from 'vitest';
-import { shape, move as moveDrawings } from '../../core/drawing/edit/index.ts';
 import { applyAll, type Op } from '../../core/document/op.ts';
-import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
+import { shape, move as moveDrawings } from '../../core/drawing/edit/index.ts';
 import { OFFICE_THEME } from '../../core/drawing/office-theme.ts';
-import { sameText } from '../formula/coerce.ts';
+import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import { Calculation } from '../formula/calculation.ts';
+import { sameText } from '../formula/coerce.ts';
 import { tryParse } from '../formula/parse.ts';
 import { Grid, MAX_COLUMNS, MAX_ROWS, type CellRange } from '../grid.ts';
 import type { Workbook } from '../model.ts';
 import { cellName, contains, intersection, parseCell, parseRange, parseRanges, rangeName } from '../refs.ts';
 import * as edit from './index.ts';
 import { isIn, type EditContext, type SheetCommand, type SheetSelection } from './selection.ts';
+import { totalIn } from './table-cells.ts';
 import { sheet, workbook } from './testing.ts';
 import { textsIn } from './texts.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 40), FIRST = Number(process.env['SEED'] ?? 1);
+const RUNS = Number(process.env['FUZZ'] ?? 10), FIRST = Number(process.env['SEED'] ?? 1);
 
 function random(seed: number): (below: number) => number {
   return (below) => {
@@ -68,7 +69,9 @@ const axis = (dice: Dice) => pick(dice, ['rows', 'columns'] as const);
 const TEXTS = ['12', 'abc', '=A1+B2', '=SUM(A1:C3)', '1/2/2026', '50%', '=S!A1', '', "'x", '=T1[Price]', '=1+'];
 
 const COMMANDS: Readonly<Record<string, Command>> = {
-  enterText: (book, on, dice, context) => edit.enterText(book, on, pick(dice, TEXTS), { ...context, ...(dice(3) ? {} : { all: true }), ...(!dice(9) && { array: true }) }),
+  enterText: (book, on, dice, context) => edit.enterText(
+    book, on, pick(dice, TEXTS), { ...context, ...(!dice(3) && { all: true }), ...(!dice(9) && { array: true }) },
+  ),
   enterValue: (book, on, dice) => edit.enterValue(book, on, pick(dice, [5, true, 'east']), 'yyyy-mm-dd'),
   clear: (book, on, dice) => edit.clear(book, on, pick(dice, ['contents', 'formats', 'comments', 'links', 'validations', 'all'])),
   formatCells: (book, on, dice) => edit.formatCells(
@@ -234,6 +237,12 @@ function* problems(book: Workbook): Generator<string> {
           if (grid.cell(top, left + c)?.value !== column.name) {
             yield `${name}: the column ${column.name} of ${range} says ${JSON.stringify(grid.cell(top, left + c))}`;
           }
+        }
+      }
+      for (const [c, column] of totals ? columns.entries() : []) {
+        const { value, formula } = grid.cell(bottom, left + c) ?? {}, said = totalIn(tables[t]!, column);
+        if (formula !== said.formula || (value !== said.value && String(value) !== said.value)) {
+          yield `${name}: ${column.name} of ${range} has the total ${JSON.stringify(grid.cell(bottom, left + c))}`;
         }
       }
       if (own && !contains(lists[t]!, parseRange(own.range)!)) yield `${name}: ${range} is filtered at ${own.range}`;

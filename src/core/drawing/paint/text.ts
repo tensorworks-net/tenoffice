@@ -3,7 +3,7 @@
 import type { Frame, Shape, TextBody } from '../model.ts';
 import { isNowhere, NOWHERE, transformRect, union } from '../../paint/bounds.ts';
 import { IDENTITY, invertMatrix, multiply, rectPath, rotation, translation, type Matrix, type Rect, type Scene } from '../../paint/scene.ts';
-import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type TextStyle } from '../../text/layout.ts';
+import { layoutBlock, paintBlock, type BlockLayout, type BlockOptions, type BlockParagraph, type LayoutInline, type ObjectPiece, type TextStyle } from '../../text/layout.ts';
 import type { LineSpacing, Spacing } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
 import { resolveGeometry } from '../geometry/shape.ts';
@@ -76,18 +76,20 @@ export function layoutText(
   const { left, top, right, bottom } = insetsOf(body);
   const [startX, width] = within(box.width, left, right), [startY, height] = box.height === undefined ? [top] : within(box.height, top, bottom);
   const room = { x: 0, y: 0, width, height: height ?? 0 };
-  let paragraphs = environment.paragraphs?.(text, { ...owner, box: room, ...(environment.colors && { colors: environment.colors }) });
+  const direction = DIRECTIONS[body.direction ?? ''], { columns = 1, columnGap = 0 } = body;
+  // In a shape without any width there is nothing to wrap into: the text stands about the place.
+  const isNarrow = ((direction ? box.height : box.width) ?? 1) < 0.01, wraps = body.wrap !== false && !isNarrow;
+  const length = direction ? height : width, line = length === undefined ? undefined : (length - columnGap * (columns - 1)) / columns / fit.scale;
+  let paragraphs = environment.paragraphs?.(text,
+    { ...owner, box: room, ...(wraps && line !== undefined && { width: line }), ...(environment.colors && { colors: environment.colors }) });
   if (!paragraphs?.length) return undefined;
   if (fit.scale !== 1 || fit.spacing !== 1) paragraphs = paragraphs.map((paragraph) => shrink(paragraph, fit));
-  const direction = DIRECTIONS[body.direction ?? ''];
-  // In a shape without any width there is nothing to wrap into: the text stands about the place.
-  const isNarrow = ((direction ? box.height : box.width) ?? 1) < 0.01;
-  if (body.wrap === false || isNarrow) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
+  if (!wraps) paragraphs = paragraphs.map(({ paragraph, ...space }) => ({ ...space, paragraph: { ...paragraph, wrap: false } }));
 
   const first = body.spaceFirstLast ? paragraphs[0]!.before : undefined, above = typeof first === 'number' ? first : 0;
   const lay = (align = ANCHORS[body.anchor ?? '']): BlockLayout => layoutBlock(paragraphs!, {
     fonts: environment.fonts, width: Math.max(1, width), ...(height !== undefined && { height: Math.max(0, height - above) }), ...(align && { align }),
-    ...(direction && { direction }), ...(body.columns && body.columns > 1 && { columns: { count: body.columns, gap: body.columnGap ?? 0 } }),
+    ...(direction && { direction }), ...(columns > 1 && { columns: { count: columns, gap: columnGap } }),
   });
   let block = lay();
   // Of a text that is cut off one sees the beginning, wherever it is anchored.
@@ -146,12 +148,13 @@ function shrink({ paragraph, before, after }: BlockParagraph, fit: Fit): BlockPa
   };
   const inline = (own: LayoutInline): LayoutInline => {
     if (!('width' in own)) return { ...own, style: style(own.style) };
-    const { scene } = own;
-    return {
-      ...own, style: style(own.style), width: own.width * scale, ascent: own.ascent * scale, descent: own.descent * scale,
-      ...(scene && { scene: [{ type: 'group', items: scene, transform: [scale, 0, 0, scale, 0, 0] }] }),
-    };
+    const { pieces } = own;
+    return { ...own, style: style(own.style), ...smaller(own), ...(pieces && { pieces: pieces.map((piece) => ({ ...piece, ...smaller(piece) })) }) };
   };
+  const smaller = ({ width, ascent, descent, gap, scene }: ObjectPiece): ObjectPiece => ({
+    width: width * scale, ascent: ascent * scale, descent: descent * scale, ...(gap !== undefined && { gap: gap * scale }),
+    ...(scene && { scene: [{ type: 'group', items: scene, transform: [scale, 0, 0, scale, 0, 0] }] }),
+  });
   const { label, lineSpacing } = paragraph;
   return {
     paragraph: {

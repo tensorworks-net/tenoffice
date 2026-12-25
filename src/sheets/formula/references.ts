@@ -42,7 +42,9 @@ export function carefully(formula: string): readonly Reference[] {
   for (const { type, text, at } of tokenize(formula)) {
     const prefix = hasSheets && type !== 'text' ? scanPrefix(text, 0) : undefined;
     const area = type === 'area' ? parseArea(prefix ? text.slice(prefix.end) : text) : undefined;
-    if (area || prefix) found.push({ at, end: at + text.length, behind: at + (prefix?.end ?? 0), ...(prefix && { prefix: prefix.sheet }), ...(area && { area }) });
+    if (!area && !prefix) continue;
+    const behind = at + (prefix?.end ?? 0);
+    found.push({ at, end: at + text.length, behind, ...(prefix && { prefix: prefix.sheet }), ...(area && { area }) });
   }
   return found;
 }
@@ -53,7 +55,8 @@ export function carefully(formula: string): readonly Reference[] {
 const OTHER = 0, PLAIN = 1, LETTER = 2, DIGIT = 3, NAME = 4, DOLLAR = 5;
 const CLASSES = new Uint8Array(128);
 for (const [type, characters] of [
-  [PLAIN, ' \t\r\n+-*/^&=<>%@(){},;:'], [LETTER, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'], [DIGIT, '0123456789'], [NAME, '_.'], [DOLLAR, '$'],
+  [PLAIN, ' \t\r\n+-*/^&=<>%@(){},;:'], [LETTER, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'],
+  [DIGIT, '0123456789'], [NAME, '_.'], [DOLLAR, '$'],
 ] as const) for (const character of characters) CLASSES[character.charCodeAt(0)] = type;
 const QUOTE = 34, APOSTROPHE = 39, COLON = 58, EXCLAMATION = 33, PARENTHESIS = 40;
 

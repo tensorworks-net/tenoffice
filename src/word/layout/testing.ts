@@ -13,9 +13,11 @@ export const SECTION: SectionProps = {
 export type Parts = Omit<Partial<WordDocument>, 'body' | 'section' | 'settings'> & { readonly section?: Partial<SectionProps>;
   readonly settings?: Partial<Settings> };
 
+const STYLES = { TableNormal: { type: 'table', name: 'Normal Table', default: true } }; // Without one Word has tables of its own kind.
+
 export function wordDocument(body: string | readonly Block[], { section, settings, ...parts }: Parts = {}): WordDocument {
   return {
-    kind: 'word', body: richText(body), headers: {}, styles: {}, listDefinitions: {}, lists: {}, comments: {}, theme: {},
+    kind: 'word', body: richText(body), headers: {}, styles: STYLES, listDefinitions: {}, lists: {}, comments: {}, theme: {},
     media: {}, properties: {},
     defaults: { character: { size: 10, font: { latin: 'Test' } }, paragraph: {} },
     settings: { defaultTabSize: 36, compatibility: { compatibilityMode: '15' }, ...settings },

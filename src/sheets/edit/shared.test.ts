@@ -289,6 +289,7 @@ test('references that make no sense are #REF!', () => {
   bob!.commit([put({ B1: 2 })]);
   const [change] = bob!.changes(), sent = JSON.parse(JSON.stringify(change).replace('{"value":2}', JSON.stringify({ formula })));
   ann!.merge([sent]);
-  expect(cellsOf(ann!.document.sheets[0]!)['B2']).toBe(`=${['#REF!', '#REF!', '#REF!', '#REF!A1', '#REF!', '#REF!', '#REF!', '#REF!', '#REF!', 'A2'].join('+')}`);
+  const texts = ['#REF!', '#REF!', '#REF!', '#REF!A1', '#REF!', '#REF!', '#REF!', '#REF!', '#REF!', 'A2'];
+  expect(cellsOf(ann!.document.sheets[0]!)['B2']).toBe(`=${texts.join('+')}`);
   expect(() => ann!.commit([put({ C1: '=B2' })])).not.toThrow();
 });

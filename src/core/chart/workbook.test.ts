@@ -127,3 +127,9 @@ test('a chart that was edited is written with its workbook', () => {
   expect(sheetOf(Object.values(second.media)[0]!.data, 2, 2)).toEqual([[null, 'one'], ['a', 100]]);
   expect(second.xml).toContain('<c:f>Sheet1!$B$2:$B$4</c:f>');
 });
+
+test('where the cells of the data are empty, what is new does not go there', () => {
+  const rows = [[1, 2, 3], [4, 5, 6]].map((values, i) => ({ values: { values, formula: `Sheet1!$A$${i + 1}:$C$${i + 1}` } })), blank = updateWorkbook(newChart('column', { series: [] }), undefined).data;
+  const { series } = after((document, selection) => addSeries(document, selection, { name: data('new'), values: data(7, 8, 9) }, 1), { chart: newChart('column', { series: rows }), data: blank, isNew: false }).chart;
+  expect(series.map(({ values }) => values!.formula)).toEqual(['Sheet1!$A$1:$C$1', 'Sheet1!$B$3:$D$3', 'Sheet1!$A$2:$C$2']);
+});

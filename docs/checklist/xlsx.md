@@ -32,8 +32,9 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions
   that this library does not know keep their prefix
 - [~] Trimmed ranges (`A1:.A9`) are read, and written, as the `TRIMRANGE` that they stand for
-- [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, or as themselves in cells without a formula
+- [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, which is made if the file had none, or as themselves in cells without a formula
 - [-] Errors that no version of Excel knows become `#VALUE!`
+- [x] Spaces at the ends of texts, formulas, headers and values of other workbooks are marked, for some readers drop them; a cell that comes twice keeps the value it had
 - [x] Rich values (linked data types, pictures in cells): the number that refers to them is kept as long as the cell is
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
@@ -44,7 +45,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Number formats, fonts, fills (patterns, gradients), borders with diagonals, alignment, protection
 - [x] Named styles with what they apply, built-in and own; cells hold only what differs from their style
 - [x] Differential formats, table styles and pivot styles, the default ones, own palettes of indexed colors, tints
-- [x] Check boxes (2024), `quotePrefix`, buttons of pivot tables
+- [x] Check boxes (2024), of cells and of columns of tables, by the bags of properties they are said with; `quotePrefix`, buttons of pivot tables
 - [ ] `relativeIndent`: a dialog's setting that no file of the corpus uses
 
 ## Sheets
@@ -60,13 +61,14 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML; OLE objects kept
 - [x] Sparklines
 - [x] Protection of the sheet and of ranges, with the passwords' hashes (kept); ignored errors; scenarios, custom views, smart tags and web publishing (kept)
-- [x] Pages: paper, scale, fitting, margins, order, breaks, headers and footers with pictures, what is printed
+- [x] Pages: paper, scale, fitting, margins, order, breaks, what is printed; headers and footers, with their pictures and how these are cropped or paled
 - [-] Automatic page breaks: whoever prints works them out
 
 ## Pivot tables (§18.10)
 
 - [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed
-- [ ] Computing them again
+- [x] Pivot tables that have no XML, from xls or made here: written with their fields, for Excel and LibreOffice to work out when they open the file. One whose data is not in the workbook is written as plain cells, with a warning
+- [ ] Computing them again here
 
 ## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
 
@@ -80,5 +82,5 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] SYLK: values, formulas, number formats, alignment, bold, italic, borders, fonts, widths and heights, formats of rows and columns, names
 - [x] DIF: values and their types
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
-- [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other; MHT archives of several sheets
+- [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other, texts that look like numbers or have more spaces than one; MHT archives of several sheets
 - [ ] HTML: notes that Excel hides in its own HTML, and drawings in VML

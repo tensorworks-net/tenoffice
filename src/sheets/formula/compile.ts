@@ -56,6 +56,7 @@ export function compile(node: Node, base: { readonly row: number; readonly colum
   const compiler = new Compiler(base, sheet, context);
   let run: Run;
   try {
+    if (!array) compiler.crosses(node);
     run = node.type === 'binary' && (node.operator === '+' || node.operator === '-') ? compiler.sum(node, array) : compiler.compile(node, array);
   } catch (problem) {
     if (!isTooMuch(problem)) throw problem;
@@ -110,11 +111,31 @@ class Compiler {
       const column = node.from.fixedColumn ? node.from.column : node.from.column - this.#base.column, fixedColumn = node.from.fixedColumn;
       return (at) => at.book.read(at.sheet, wrap(fixedRow ? row : at.row + row, MAX_ROWS), wrap(fixedColumn ? column : at.column + column, MAX_COLUMNS));
     }
+    if (!array) this.crosses(node);
     const run = this.compile(node, array);
     if (node.type === 'number' || node.type === 'text' || node.type === 'logical' || node.type === 'array' || node.type === 'missing') return run;
     return array
       ? (at) => { const result = run(at); return result instanceof Reference ? dereference(result, at) : result; }
       : (at) => { const result = run(at); return result instanceof Reference ? crossing(result, at) : result; };
+  }
+
+  // If only that value of a range counts that is in the formula's row or column, the result depends on where the formula is.
+  crosses(node: Node): void {
+    this.position ||= this.#isRange(node);
+  }
+  #isRange(node: Node, depth = 0): boolean {
+    switch (node.type) {
+      case 'area': return node.to !== undefined;
+      case 'table': return !node.parts.includes('#This Row');
+      case 'binary': return joinsPlaces(node.operator);
+      case 'parentheses': return this.#isRange(node.inner, depth);
+      case 'call': return BRANCHES.has((node.name ?? '').toUpperCase()) && node.args.some((arg) => this.#isRange(arg, depth));
+      case 'name': {
+        const found = depth < 9 && node.sheet === undefined ? this.#context.findName(node.name, this.#sheet) : undefined;
+        return found !== undefined && this.#isRange(found.node, depth + 1);
+      }
+      default: return false;
+    }
   }
 
   // The last thing that a formula does.
@@ -241,6 +262,7 @@ class Compiler {
   #unary(operator: '-' | '+' | '@', operand: Node, array: boolean): Run {
     if (operator === '+') return this.compile(operand, array);
     if (operator === '@') {
+      this.crosses(operand);
       const run = this.compile(operand, true); // the first of all values, unless they are in a range
       return (at) => {
         const result = run({ ...at, array: true });
@@ -437,6 +459,8 @@ export function crossing(result: Reference, at: At): Value {
   const row = area.top === area.bottom ? area.top : at.row, column = area.left === area.right ? area.left : at.column;
   return contains(area, area.sheet, row, column) ? at.book.read(area.sheet, row, column) : VALUE;
 }
+
+const BRANCHES = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'CHOOSE', 'SWITCH']); // they give a range as it is
 
 const ARITHMETIC: Partial<Record<BinaryOperator, (a: number, b: number) => Value>> = {
   '+': (a, b) => a + b,

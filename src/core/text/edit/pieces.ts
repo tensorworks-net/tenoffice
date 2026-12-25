@@ -1,5 +1,5 @@
 // Going through a stretch of text piece by piece, and putting together the edit that changes some of them.
-import type { Op, Path } from '../../document/op.ts';
+import type { Path, TextOp } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
 import type { Delta, DeltaItem, Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
@@ -142,7 +142,7 @@ function join(a: DeltaItem, b: DeltaItem): DeltaItem | undefined {
 }
 
 // The operation for these parts, if there is anything to do.
-export function edited(path: Path, splices: readonly Splice[]): Op[] {
+export function edited(path: Path, splices: readonly Splice[]): TextOp[] {
   const delta = deltaOf(splices);
   const idle = delta.every((item) => 'retain' in item && !item.props && !item.paragraph);
   return idle ? [] : [{ path, delta }];

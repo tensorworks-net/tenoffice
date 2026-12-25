@@ -172,3 +172,10 @@ test('one shape alone, with its picture behind it', () => {
   expect(pictures.media[pictures.add(entry!)!]).toEqual(media['image3.emf']);
   expect(more).toEqual([]);
 });
+test('a GIF is kept as PNG, and pictures of a kind that there is no place for are told', () => {
+  const gif: Media = { type: 'image/gif', data: Uint8Array.from(atob('R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs='), (character) => character.charCodeAt(0)) }, lost: string[] = [];
+  const store = new ArtPictureStore({ gif, svg: { type: 'image/svg+xml', data: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>') } }, (type) => lost.push(type));
+  expect([store.add('gif'), store.add('svg'), store.add('gif'), store.size, lost]).toEqual([1, undefined, 1, 1, ['image/svg+xml']]);
+  const kept = new ArtPictures(recordAt(concat([writeRecord(0xf000, concat([store.write().store!]), { version: 15 })]), 0));
+  expect(kept.media[kept.id(1)!]).toMatchObject({ type: 'image/png' });
+});

@@ -20,8 +20,8 @@ import {
 } from './selection.ts';
 import { insertCells } from './structure.ts';
 import {
-  calculatedCells, escaped, freeTableName, headerCells, Names, namesFrom, rewriteFormulas, setTableRange, tableAt, tablesOf,
-  type TableHere,
+  calculatedCells, freeTableName, headerCells, Names, namesFrom, rewriteFormulas, setTableRange, tableAt, tablesOf, totalIn,
+  withTables, type TableHere, type TableTotal,
 } from './table-cells.ts';
 
 export interface NewTable {
@@ -121,18 +121,10 @@ export function resizeTable(workbook: Workbook, selection: SheetSelection, range
 
 // ---- totals ----
 
-const TOTALS = { average: 101, countNums: 102, count: 103, max: 104, min: 105, stdDev: 107, sum: 109, var: 110 } as const;
-export type TableTotal = keyof typeof TOTALS | 'none' | 'custom';
-
-function totalsCells(sheet: Sheet, { table, range }: TableHere, row: number): CellChange[] {
-  return table.columns.map(({ name, totalsFunction: what, totalsLabel, totalsFormula }, i) => {
-    const column = range.left + i, formula = what === 'custom' ? totalsFormula
-      : what && what !== 'none' ? `SUBTOTAL(${TOTALS[what as keyof typeof TOTALS]},${table.name}[${escaped(name)}])`
-      : undefined;
-    const content = formula !== undefined ? { formula } : totalsLabel !== undefined ? { value: totalsLabel } : {};
-    return [row, column, cellWith(sheet, row, column, content, sheet.grid.cell(row, column)?.format)];
-  });
-}
+const totalsCells = (sheet: Sheet, { table, range }: TableHere, row: number): CellChange[] => table.columns.map((column, i) => {
+  const at = range.left + i;
+  return [row, at, cellWith(sheet, row, at, totalIn(table, column), sheet.grid.cell(row, at)?.format)];
+});
 
 // A row at the end of the table for sums. What a column had there before comes back.
 export function toggleTotals(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): SheetCommand {
@@ -189,21 +181,13 @@ export function setTotal(
   } catch {
     return nothing(selection);
   }
-  const item = active.column - here.range.left, old = here.table.columns[item]!;
-  const said = {
-    totalsFunction: formula !== undefined ? 'custom' : 'function' in total && total.function !== 'none' ? total.function : undefined,
-    totalsLabel: 'label' in total ? total.label : undefined, totalsFormula: formula,
-  };
-  const now = Object.fromEntries(Object.entries(said).filter(([, one]) => one !== undefined));
-  const columns = here.table.columns.with(item, { name: old.name, ...now });
-  return {
-    ops: [
-      ...Object.entries(said).filter(([key, set]) => set !== old[key as keyof typeof old])
-        .map(([key, set]) => ({ path: tablePath(index, here, 'columns', item, key), set })),
-      ...putCells(index, sheet, totalsCells(sheet, { ...here, table: { ...here.table, columns } }, active.row).slice(item, item + 1)),
-    ],
-    selection,
-  };
+  const { name } = here.table.columns[active.column - here.range.left]!;
+  const content = formula !== undefined ? { formula }
+    : 'label' in total ? { value: total.label }
+    : 'function' in total ? totalIn(here.table, { name, totalsFunction: total.function })
+    : {};
+  const cell = cellWith(sheet, active.row, active.column, content, sheet.grid.cell(active.row, active.column)?.format);
+  return withTables(workbook, index, { ops: putCells(index, sheet, [[active.row, active.column, cell]]), selection });
 }
 
 // ---- the rest of it ----

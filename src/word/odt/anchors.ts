@@ -19,6 +19,9 @@ const WRAPS: Readonly<Record<string, Pick<Anchor, 'wrap' | 'wrapSide'>>> = {
   'run-through': { wrap: 'none' },
 };
 
+// What is anchored to a page has no paragraph that its place could go by.
+const onPageOnly = (relation: Relation | undefined): Relation => (relation === undefined || /^(column|character|paragraph|line)$/.test(relation) ? 'page' : relation);
+
 export interface Place { readonly x: number; readonly y: number }
 
 // `style` are the graphic properties that hold for the drawing. A drawing without an anchor stands in the line.
@@ -29,10 +32,10 @@ export function readAnchor(attributes: Attributes, style: Attributes, { x, y }: 
   if (type === 'as-char') return kept;
   const across = style['style:horizontal-pos'] ?? 'from-left', down = style['style:vertical-pos'] ?? 'from-top', onPage = type === 'page';
   const horizontal: AnchorPosition = {
-    relativeTo: across.endsWith('-inside') ? 'insideMargin' : ACROSS.read(style['style:horizontal-rel']) ?? (onPage ? 'page' : 'column'),
+    relativeTo: across.endsWith('-inside') ? 'insideMargin' : onPage ? onPageOnly(ACROSS.read(style['style:horizontal-rel'])) : ACROSS.read(style['style:horizontal-rel']) ?? 'column',
     ...(SIDES.includes(across) ? { align: across as NonNullable<AnchorPosition['align']> } : { offset: x }),
   };
-  const align = HEIGHTS.read(down), vertical: AnchorPosition = { relativeTo: DOWN.read(style['style:vertical-rel']) ?? (onPage ? 'page' : 'paragraph'), ...(align ? { align } : { offset: y }) };
+  const align = HEIGHTS.read(down), vertical: AnchorPosition = { relativeTo: onPage ? onPageOnly(DOWN.read(style['style:vertical-rel'])) : DOWN.read(style['style:vertical-rel']) ?? 'paragraph', ...(align ? { align } : { offset: y }) };
   const { wrap, wrapSide } = WRAPS[style['style:wrap'] ?? (isShape ? 'run-through' : 'parallel')] ?? WRAPS['parallel']!, close = wrap === 'square' && style['style:wrap-contour'] === 'true';
   const wide = percent(attributes['style:rel-width']), high = percent(attributes['style:rel-height']);
   return {

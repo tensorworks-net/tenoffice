@@ -15,7 +15,7 @@ export function pathOf(chart: Chart, part: ChartPart): Path | undefined {
   switch (part.element) {
     case 'axis': case 'axisTitle': case 'axisUnits': case 'majorGridlines': case 'minorGridlines': {
       const at = chart.axes.findIndex(({ id }) => id === part.axis);
-      return at < 0 ? undefined : ['axes', at, ...ON_AXES[part.element]];
+      return at < 0 || (part.element === 'axisUnits' && !chart.axes[at]!.displayUnits) ? undefined : ['axes', at, ...ON_AXES[part.element]];
     }
     case 'dropLines': case 'highLowLines': case 'upBars': case 'downBars': case 'seriesLines': {
       const at = chart.plots.findIndex(({ id }) => id === part.plot);

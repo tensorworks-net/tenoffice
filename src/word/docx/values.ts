@@ -211,9 +211,10 @@ export function writeWidth(width: TableWidth, name: string): XmlElement {
 
 // Their ids are only there to be different from each other, and are given anew when writing.
 export function readRevision({ attributes }: XmlElement): Revision {
-  const { 'w:author': author, 'w:date': date, 'w16du:dateUtc': utc } = attributes;
+  const { 'w:author': author, 'w:date': day, 'w16du:dateUtc': utc } = attributes, date = day && fullDate(day);
   return { ...(author !== undefined && { author }), ...(isDate(date) && { date }), ...(isDate(utc) && { utc }) };
 }
+export const fullDate = (value: string): string => (/^\d{4}-\d\d-\d\d$/.test(value) ? `${value}T00:00:00Z` : value);
 // Word refuses a file for a day that never was.
 export const isDate = (text: string | undefined): text is string => text !== undefined && /^\d{4}-\d\d-\d\dT/.test(text) && !Number.isNaN(Date.parse(text));
 

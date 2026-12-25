@@ -32,6 +32,14 @@ test('results take the place of old ones and look like them', () => {
   expect(updateFields(after).ops).toEqual([]);
 });
 
+test('what went wrong is said in bold, until it goes well', () => {
+  const look = (instruction: string, old: string, props: CharacterProps, more: Partial<WordDocument> = {}): CharacterProps | undefined =>
+    (updateFields(documentOf([p(field(instruction, old, props))], more)).document.body.blocks[0] as Paragraph).content[1]?.props;
+  expect(look('REF gone', 'old', { italic: true })).toEqual({ italic: true, bold: true, boldComplex: true });
+  expect(look('=1/0', 'old', {})).toEqual({ bold: true });
+  expect(look('AUTHOR', 'Error! Of some kind.', { bold: true, boldComplex: true }, { properties: { author: 'Me' } })).toEqual({});
+});
+
 test('fields that nothing is known about, or that are locked, stay as they are', () => {
   const document = documentOf([p(field('PAGE', '4'), field('INCLUDEPICTURE "x"', 'pic'), field('DATE', 'then'), field('AUTHOR', 'old', {}, { locked: true }))], { properties: { author: 'Me' } });
   expect(updateFields(document).ops).toEqual([]);

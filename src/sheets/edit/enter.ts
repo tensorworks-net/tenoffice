@@ -19,7 +19,7 @@ import {
   cellRange, cellWith, contentOf, cutsArray, nothing, placesIn, putCells, selected, type CellChange, type EditContext,
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
-import { followEntry, followHeaders, tablesOf, withHeaders } from './table-cells.ts';
+import { followEntry, followTables, tablesOf, withTables } from './table-cells.ts';
 
 export interface EnterOptions extends EditContext {
   readonly all?: boolean;                  // into all cells that are selected: Ctrl+Enter
@@ -70,7 +70,7 @@ export function enterText(workbook: Workbook, selection: SheetSelection, text: s
   });
   return chain(workbook, selection,
     () => ({ ops: putCells(index, sheet, cells), selection }),
-    (book) => ({ ops: tables && !all ? followEntry(book, index, active) : followHeaders(book, index), selection }),
+    (book) => ({ ops: tables && !all ? followEntry(book, index, active) : followTables(book, index), selection }),
     (book) => {
       const { value } = input, isLink = options.links && typeof value === 'string' && ADDRESS.test(value);
       return isLink ? setLink(book, selection, linkFor(value)) : nothing(selection);
@@ -87,7 +87,7 @@ export function enterValue(workbook: Workbook, selection: SheetSelection, value:
   if (cutsArray(sheet, [cellRange({ row, column })])) return nothing(selection);
   const plain = isRichText(value) && isPlain(value) ? plainText(value) : value;
   const format = formatFrom(workbook, formatOf(sheet, row, column), { ...(!isRichText(plain) && { value: plain }) }, number);
-  return withHeaders(
+  return withTables(
     workbook, index,
     { ops: putCells(index, sheet, [[row, column, cellWith(sheet, row, column, { value: plain }, format)]]), selection },
   );

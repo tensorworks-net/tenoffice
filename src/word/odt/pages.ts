@@ -7,7 +7,7 @@ import type { OdfFile } from '../../core/odf/package.ts';
 import type { OdfStyles } from '../../core/odf/styles.ts';
 import { boolean, defined, integer, length, round, type Attributes, type Mutable } from '../../core/odf/values.ts';
 import { child, elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
-import { isParagraph, richText, type Block, type RichText } from '../../core/text/text.ts';
+import { isParagraph, type Block, type RichText } from '../../core/text/text.ts';
 import type { PageVariants, SectionProps, WordDocument } from '../model.ts';
 import { roomFor, type Kind } from './areas.ts';
 import { END } from './ends.ts';
@@ -150,7 +150,7 @@ export class PageBook {
 
   // A header that is there but empty: for sections without one after some that have.
   empty(): string {
-    this.headers[EMPTY] ??= richText();
+    this.headers[EMPTY] ??= { blocks: [END] };
     this.#empty.add(EMPTY);
     return EMPTY;
   }
@@ -161,10 +161,13 @@ export class PageBook {
   }
 
   // The size of a page and where the text begins on it: below the header, which stands at the margin.
-  #frame({ layout: { page, areas } }: MasterPage, { stories }: MasterPage): Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance'> & Record<string, number> {
+  #frame({ layout: { page, areas } }: MasterPage, { stories }: MasterPage, first?: MasterPage): Pick<SectionProps, 'width' | 'height' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'headerDistance' | 'footerDistance'> & Record<string, number> {
     const area = (kind: Kind, margin: number): readonly [margin: number, distance: number] => {
       const ids = Object.values(stories[kind]) as string[], attributes = areas[kind];
       if (!ids.length) return [margin, Math.min(margin, INCH / 2)];
+      // Where the first page has none, its text begins at the margin. A header makes room for itself, but for what is below it.
+      const said = roomFor(kind, attributes, [], this.#looks);
+      if (first && said < CLOSE && !Object.keys(first.stories[kind]).length) return [round(margin + said, 2), margin];
       return [round(margin + roomFor(kind, attributes, ids.map((id) => this.headers[id]!), this.#looks), 2), margin];
     };
     const [marginTop, headerDistance] = area('header', page.marginTop), [marginBottom, footerDistance] = area('footer', page.marginBottom);
@@ -190,7 +193,7 @@ export class PageBook {
     };
     const headers = variants('header'), footers = variants('footer');
     return defined<SectionProps>({
-      ...page, ...this.#frame(shown, main), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: next && !turns && !same || headers?.first || footers?.first ? true : undefined,
+      ...page, ...this.#frame(shown, main, turns || same ? undefined : next && master), columns: fitColumns(page.columns, page.width - page.marginLeft - page.marginRight), headers, footers, firstPageDiffers: next && !turns && !same || headers?.first || footers?.first ? true : undefined,
       pageNumbers: format ? { format } : undefined, extra: serialize(name) + extra.filter((element) => !(element.name === 'style:header-style' && !headers) && !(element.name === 'style:footer-style' && !footers)).map((element) => serialize(element)).join(''),
     });
   }
@@ -206,6 +209,8 @@ export class PageBook {
     return this.#file;
   }
 }
+
+const CLOSE = 4;                           // points between a header and the text that nobody misses
 
 const roomOn = ({ width, marginLeft, marginRight }: Pick<SectionProps, 'width' | 'marginLeft' | 'marginRight'>): number => round(width - marginLeft - marginRight);
 

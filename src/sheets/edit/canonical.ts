@@ -393,7 +393,8 @@ type Packed = readonly [row: Coordinate, column: Coordinate, fixed: number];
 
 const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
 const isCoordinate = (value: unknown): boolean =>
-  isCount(value) || (typeof value === 'string' && /^-?\d+$/.test(value)) || (Array.isArray(value) && value.length === 2 && value.every(isCount));
+  isCount(value) || (typeof value === 'string' && /^-?\d+$/.test(value)) ||
+    (Array.isArray(value) && value.length === 2 && value.every(isCount));
 const isPacked = (value: unknown): value is Packed => Array.isArray(value) && value.slice(0, 2).every(isCoordinate);
 
 // Undefined if it is not what `pack` makes: it comes from someone else.

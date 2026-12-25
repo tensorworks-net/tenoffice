@@ -5,7 +5,7 @@ import { sectionOf, type ListDefinition, type ListLevel, type Table, type WordDo
 import { formatNumber } from './number-format.ts';
 import { AutoNumbers, numberFields, placeOf, type NumberField, type Place } from './number-fields.ts';
 import { listOf } from './paragraph.ts';
-import { definitionOf, styleSheet, type StyleSheet } from './styles.ts';
+import { definitionOf, ownStart, styleSheet, type StyleSheet } from './styles.ts';
 
 export interface Label {
   readonly text: string;                   // '1.2)', or the bullet. Empty if the level shows nothing
@@ -148,7 +148,7 @@ class Numbering {
     const known = this.#counters.get(definition), counters: (number | undefined)[] = [...known?.numbers ?? []], labels = (known?.labels ?? []).slice(0, list.level);
 
     // A list with a start of its own begins anew when it is first met, each level when the list first gets there.
-    const start = `${list.id} ${list.level}`, own = this.#document.lists[list.id]?.overrides?.[list.level]?.start;
+    const start = `${list.id} ${list.level}`, own = ownStart(this.#document, list.id, list.level);
     if (own !== undefined && !this.#started.has(start)) counters[list.level] = undefined;
     this.#started.add(start);
 

@@ -14,7 +14,8 @@ import { parseArgs } from 'node:util';
 import { equal } from '../src/core/equal.ts';
 import { isZip, readZip } from '../src/core/package/zip.ts';
 import { isParagraph, paragraph, richText, run, type Block, type RichText } from '../src/core/text/text.ts';
-import { layoutDocument, type WordLayout } from '../src/word/layout/index.ts';
+import { layoutDocument, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
+import { loadPainters } from '../src/core/drawing/paint/load.ts';
 import type { Cursor } from '../src/word/layout/types.ts';
 import type { Table, WordDocument } from '../src/word/model.ts';
 
@@ -58,7 +59,8 @@ async function check(path: string, { all, marked, edits }: Options): Promise<Res
   const strange = all ? undefined : fontsOf(word.xml).find((name) => !sameMetrics(name));
   if (strange) return { path, skipped: 'other fonts' };
 
-  const start = process.threadCpuUsage(), layout = layoutDocument(document, { fonts, markup: 'final' }).finish(),
+  const options = { fonts, markup: 'final' as const, ...await loadPainters(document) };
+  const start = process.threadCpuUsage(), layout = layoutDocument(document, options).finish(),
     { user, system } = process.threadCpuUsage(start), time = (user + system) / 1000;
   const text = textOf(document.body), ours = startsOf(layout);
   let right = 0, first: string | undefined;
@@ -68,7 +70,7 @@ async function check(path: string, { all, marked, edits }: Options): Promise<Res
     else first ??= `page ${i + 2} begins with "${found ?? 'nothing'}", not "${wanted}"`;
   }
   if (layout.pages.at(-1)!.stuck) throw new Error(`page ${layout.pages.length} makes no headway`);
-  const update = edits && layout.pages.length <= 60 ? followsEdits(layout) : undefined;
+  const update = edits && layout.pages.length <= 60 ? followsEdits(layout, options) : undefined;
   return { path, pages: layout.pages.length, expected: word.expected, breaks: word.starts.length, right, time,
     ...(first && { first }), ...(update && { update }) };
 }
@@ -179,7 +181,7 @@ function lengthBefore(block: Block, at: Cursor): number {
 
 // ---- following edits ----
 
-function followsEdits(from: WordLayout): string | undefined {
+function followsEdits(from: WordLayout, options: WordLayoutOptions): string | undefined {
   let seed = 7, layout = from;
   const random = (below: number): number => (seed = (seed * 16807) % 2147483647) % below;
   for (let i = 0; i < 6; i++) {
@@ -193,7 +195,7 @@ function followsEdits(from: WordLayout): string | undefined {
     if (next === blocks) continue;
     const edited: WordDocument = { ...document, body: richText(next) }, what = `${kind} at ${at} of ${blocks.length}`;
     layout = layout.update(edited).finish();
-    const anew = layoutDocument(edited, { fonts: layout.context.fonts, markup: 'final' }).finish();
+    const anew = layoutDocument(edited, options).finish();
     if (anew.pages.length !== layout.pages.length) return `${what}: ${layout.pages.length} pages, anew ${anew.pages.length}`;
     const differs = anew.pages.findIndex((page, p) => !equal(page.next, layout.pages[p]!.next)
       || page.bands.length !== layout.pages[p]!.bands.length);

@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
-import type { Drawing, Picture, Shape } from '../model.ts';
-import { loadPresets } from '../geometry/presets.ts';
-import { resolveGeometry } from '../geometry/shape.ts';
-import { frameMatrix } from '../geometry/transform.ts';
-import { transformPath } from '../geometry/path.ts';
-import { applyAll } from '../../document/op.ts';
-import { pathBounds, union } from '../../paint/bounds.ts';
-import { richText } from '../../text/text.ts';
-import { mergeShapes, type MergeOptions } from './merge.ts';
-import { areaOf, box } from './merge/testing.ts';
-import type { Merging } from './merge/outlines.ts';
+import type { Drawing, Picture, Shape } from '../../model.ts';
+import { loadPresets } from '../../geometry/presets.ts';
+import { resolveGeometry } from '../../geometry/shape.ts';
+import { frameMatrix } from '../../geometry/transform.ts';
+import { transformPath } from '../../geometry/path.ts';
+import { applyAll } from '../../../document/op.ts';
+import { pathBounds, union } from '../../../paint/bounds.ts';
+import { richText } from '../../../text/text.ts';
+import { mergeShapes, type MergeOptions } from './index.ts';
+import { areaOf, box } from './testing.ts';
+import type { Merging } from './outlines.ts';
 
 const presets = await loadPresets();
 const shape = (id: string, x: number, y: number, more: Partial<Shape> = {}): Shape => ({ type: 'shape', id, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { theme: 'accent1' } }, frame: { x, y, width: 100, height: 60 }, ...more });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
+import { writeCfb } from '../../src/core/package/cfb.ts';
 import { indexCorpus } from './index.ts';
 import type { Memory } from './index.ts';
 import { sniff } from './sniff.ts';
@@ -90,6 +91,13 @@ test('text formats', () => {
   assert.equal(sniff(Buffer.from('a,b\n1,2\n'), 'csv')?.format, 'csv');
   assert.equal(sniff(Buffer.from('digraph { a -> b }'), 'dot'), undefined);
   assert.equal(sniff(Buffer.from('<html><table></table></html>'), 'xls'), undefined);
+});
+
+test('a workbook with a text document inside is a workbook', () => {
+  const inside = { entries: Object.entries({ WordDocument: new Uint8Array(32) }) };
+  const file = writeCfb({ entries: [['MBD0001', inside], ['Workbook', new Uint8Array(4096)]] });
+  assert.equal(sniff(Buffer.from(file), 'xls')?.format, 'xls');
+  assert.equal(sniff(Buffer.from(writeCfb({ entries: [['Broken', inside]] })))?.format, 'doc');
 });
 
 test('a second index reads only what changed and says the same', async () => {

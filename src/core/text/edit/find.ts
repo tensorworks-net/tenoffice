@@ -1,9 +1,9 @@
 // Finding and replacing: letters across runs and markers, whole words, regular expressions, formatting.
-import { get, type Op, type Path, type TextOp } from '../../document/op.ts';
+import { get, type Op, type Path } from '../../document/op.ts';
 import { equal } from '../../equal.ts';
-import { applyDelta, patch, type Patch } from '../delta.ts';
+import { applyDelta, mapOffset, patch, type Patch } from '../delta.ts';
 import type { CharacterProps, ParagraphProps } from '../properties.ts';
-import type { RichText } from '../text.ts';
+import { locate, type RichText } from '../text.ts';
 import type { TextContext } from './context.ts';
 import { deletion } from './delete.ts';
 import { allLetters, BLOCK, MARKER } from './letters.ts';
@@ -118,15 +118,26 @@ export function replace(document: unknown, selection: TextSelection, matches: re
   return { ops, selection: mapSelection(selection, ops) };
 }
 
+// Where paragraphs are joined, what one replacement does depends on those beside it. So they go in rounds, each with those
+// that share no paragraph: if every one joins two, that leaves half of them for the next.
 function replaceIn(text: RichText, matches: readonly Match[], replacement: Replacement): Op[] {
-  const { path } = matches[0]!;
-  if (matches.every(({ groups }) => !groups[0]!.includes('\n'))) return edited(path, matches.flatMap((match) => replaced(text, match, replacement)));
-  // Where paragraphs are joined, what one replacement does depends on the next: one by one, from the end.
-  return matches.toReversed().flatMap((match) => {
-    const ops = edited(path, replaced(text, match, replacement));
-    text = ops.reduce((result, op) => applyDelta(result, (op as TextOp).delta), text);
-    return ops;
-  });
+  const { path } = matches[0]!, ops: Op[] = [];
+  while (matches.length) {
+    const now: Match[] = [], later: Match[] = [];
+    let last = -1, joined = false; // the last paragraph of those that go now, and whether it is joined to another
+    for (const match of matches) {
+      const joins = match.groups[0]!.includes('\n'), { index } = locate(text, match.from);
+      if (index < last || (index === last && (joins || joined))) later.push(match);
+      else (now.push(match), last = locate(text, match.to).index, joined = joins);
+    }
+    matches = later;
+    for (const op of edited(path, now.flatMap((match) => replaced(text, match, replacement)))) {
+      ops.push(op);
+      text = applyDelta(text, op.delta);
+      matches = matches.map((match) => ({ ...match, from: mapOffset(op.delta, match.from, 1)!, to: mapOffset(op.delta, match.to, -1)! }));
+    }
+  }
+  return ops;
 }
 
 // Finds the next match after the selection, going round at the end.

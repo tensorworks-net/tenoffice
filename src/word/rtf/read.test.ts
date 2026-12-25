@@ -28,6 +28,12 @@ test('a document from right to left, or from top to bottom', () => {
   expect([rtl, direction]).toEqual([false, undefined]);
 });
 
+test('names in a document of two-byte characters, which are not in the code page of a font', () => {
+  const level = "{\\listlevel\\levelnfc0{\\leveltext\\'03\\'ab\\'65\\'00\\'a1B;}{\\levelnumbers\\'02;}}", header = "{\\fonttbl{\\f0\\froman\\fcharset0 @\\'b7s\\'b2\\'d3\\'a9\\'fa\\'c5\\'e9 Western;}}{\\stylesheet{\\s1\\f0 \\'ad\\'b6\\'ad\\'ba;}}{\\info{\\author \\'a4\\'fd}}";
+  const document = readFile(bytes(`{\\rtf1\\ansi\\ansicpg950\\deff0${header}{\\*\\listtable{\\list${level}\\listid5}}{\\*\\listoverridetable{\\listoverride\\listid5\\listoverridecount0\\ls1}}\\pard\\f0\\ls1 a\\par}`));
+  expect([Object.keys(document.fonts ?? {})[0], Object.values(document.styles).some(({ name }) => name === '頁首'), document.properties.author, labels(document)[0]]).toEqual(['@新細明體', true, '王', '前1、']);
+});
+
 test('text in the code pages of its fonts', () => {
   expect(first("caf\\'e9 {\\f1\\'cf\\'f0}{\\f2\\'82\\'a0\\'83\\\\}{\\f4\\'f9}").content.map(({ text }) => text).join('')).toBe('café Прあソש');
 });

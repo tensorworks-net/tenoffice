@@ -1,11 +1,11 @@
 // Content controls: w:sdtPr (§17.5.2) with Microsoft's additions (w14, w15), and the properties of custom XML and smart tags.
 import { child, elements, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { ControlStart, ControlSymbol } from '../model.ts';
-import { fill, fullDate, store } from './bindings.ts';
+import { fill, store } from './bindings.ts';
 import { readCharacter, writeCharacter } from './character.ts';
 import { flag, isOn, property, readProps, single, text, value, words, writeChildren, type Codec, type Codecs } from './codec.ts';
 import { keepRaw, restoreRaw, type ReadContext, type WriteContext } from './context.ts';
-import { isDate, readColor, writeColor } from './values.ts';
+import { fullDate, isDate, readColor, writeColor } from './values.ts';
 
 type Control = ControlStart;
 

@@ -77,8 +77,8 @@ const makeEnvironment = memoize((theme: Workbook['theme'], media: Workbook['medi
   const { fonts, images = (id: string) => sizeOf(media[id]) } = environment;
   const own: DrawingEnvironment = {
     fonts, theme, colors, images, ...paintingWith(environment, media),
-    paragraphs: (text, { defaults, box, colors }) =>
-      shapeParagraphs(text, { styles: [FORMAT_TEXTS, asListStyle(defaults)], box }, colors ? { ...own, colors } : own),
+    paragraphs: (text, { defaults, box, width, colors }) => shapeParagraphs(text,
+      { styles: [FORMAT_TEXTS, asListStyle(defaults)], box, ...(width !== undefined && { width }) }, colors ? { ...own, colors } : own),
   };
   return own;
 });

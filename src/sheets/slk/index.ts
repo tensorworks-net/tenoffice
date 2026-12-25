@@ -2,10 +2,10 @@
 // semicolons ('C;Y2;X1;K"text"'). Formulas are in R1C1. It holds values, formulas, number formats and a little of looks.
 import type { Format, ReadOptions } from '../../core/document/document.ts';
 import { equal } from '../../core/equal.ts';
-import { DocumentError } from '../../core/error.ts';
 import { decodeFile } from '../../core/package/encoding.ts';
 import { isRichText, plainText } from '../../core/text/text.ts';
 import { createWorkbook } from '../create.ts';
+import { readCsv } from '../csv/index.ts';
 import { formatAt, internFormat, mergeFormat, NORMAL, resolveFormat } from '../format.ts';
 import { fromR1C1, toR1C1 } from '../formula/rewrite.ts';
 import { GridBuilder, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
@@ -40,7 +40,7 @@ const ALIGN: Readonly<Record<string, NonNullable<CellFormat['align']>['horizonta
 
 export function readSlk(data: Uint8Array | string, options: ReadOptions = {}): Workbook {
   const text = typeof data === 'string' ? data : decodeFile(data).text;
-  if (!/^\s*(?:ID|[A-Z]{1,2};)/.test(text)) throw new DocumentError('damaged', 'This is not a SYLK file');
+  if (!/^\s*ID\b/.test(text)) return readCsv(text, options, '\t'); // as Excel does with text that only has the name of one
   const cells = new Map<number, Mutable<Cell>>(), codes: string[] = [], fonts: CellFormat[] = [], names: DefinedName[] = [], grid = new GridBuilder();
   const ofRows = new Map<number, CellFormat>(), ofColumns = new Map<number, CellFormat>(); // for cells that say nothing of their own
   const widths: (readonly [at: number, count: number, info: ColumnInfo])[] = [];

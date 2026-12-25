@@ -2,6 +2,7 @@
 import type { Rgba, ColorContext } from '../../color.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Fonts } from '../../fonts/fonts.ts';
+import type { SetEquations } from '../../math/in-text.ts';
 import type { Rect, Scene } from '../../paint/scene.ts';
 import type { BlockParagraph } from '../../text/layout.ts';
 import type { CharacterProps } from '../../text/properties.ts';
@@ -29,6 +30,7 @@ export interface DrawingEnvironment extends PaintEnvironment {
   readonly tableStyle?: (id: string) => DrawingTableStyle | undefined; // the document's own; those every PowerPoint knows are known here
   readonly chart?: (chart: Chart, width: number, height: number, environment: DrawingEnvironment) => Scene;
   readonly diagram?: (diagram: DiagramFrame, environment: DrawingEnvironment) => readonly Shape[]; // of one whose file has no drawing of it: see ../diagram/
+  readonly equations?: SetEquations;       // in the text of shapes. Absent: their letters in a line
   readonly background?: SharedFill;        // the slide's, for shapes that are filled with it
   readonly group?: SharedFill;             // that of the group being painted: set on the way
 }
@@ -41,6 +43,7 @@ export interface TextOwner {
   readonly defaults: CharacterProps;
   readonly colors?: ColorContext;
   readonly box: Rect;                      // where the text goes, in the shape: gradients in letters span it
+  readonly width?: number;                 // of its lines, before the letters are shrunk to fit. Absent: they have no end
 }
 
 export const withPlaceholder = <E extends PaintEnvironment>(environment: E, placeholder: Rgba | undefined): E =>

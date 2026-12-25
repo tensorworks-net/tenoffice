@@ -13,6 +13,7 @@ export interface Destination {
   readonly close?: (group: Group) => void;                                     // when the group has been left
   readonly data?: ByteBuffer;                                                  // its text is bytes in hexadecimal digits
   readonly codepage?: () => number | undefined;                                // of its text, if not that of the font
+  readonly isName?: boolean;                                                   // its text is in no font: a name, or what the document says of itself
   readonly symbols?: boolean;                                                  // its text is shown: that in a font of symbols is no words
 }
 
@@ -31,7 +32,7 @@ export interface Group {
 // A destination whose text is one string.
 export const capture = (done: (text: string, group: Group) => void, codepage?: () => number | undefined): Destination => {
   let all = '';
-  return { text: (text) => { all += text; }, word: () => false, close: (group) => done(all, group), ...(codepage && { codepage }) };
+  return { text: (text) => { all += text; }, word: () => false, close: (group) => done(all, group), isName: true, ...(codepage && { codepage }) };
 };
 export const captureData = (done: (bytes: Uint8Array<ArrayBuffer>) => void): Destination => {
   const data = new ByteBuffer();

@@ -137,12 +137,11 @@ export class TextReader {
     else this.flow.text(text, props);
   }
 
-  // Text, in which there may be a break, or more text.
+  // Text, in which there may be a break, or more text, but nothing else.
   written(element: XmlElement, props: CharacterProps): void {
     const space = element.attributes['xml:space'], trimmed = space === undefined ? !this.#preserve : space !== 'preserve';
     for (const node of element.children) {
-      if (isElement(node)) entry(CONTENTS, node.name)?.(this, node, props);
-      else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
+      if (isElement(node)) { if (IN_TEXT.has(node.name)) CONTENTS[node.name]!(this, node, props); } else if (typeof node === 'string') this.characters((trimmed ? node.replace(/^[ \n\t]+|[ \n\t]+$/g, '') : node).replace(/[\n\v\f\x0e\r]/g, ' '), props);
     }
   }
 
@@ -150,8 +149,7 @@ export class TextReader {
   code(element: XmlElement, props: CharacterProps): void {
     if (this.outline.hasFields && !this.inCode) return;
     for (const node of element.children) {
-      if (isElement(node)) entry(CONTENTS, node.name)?.(this, node, props);
-      else if (typeof node === 'string') this.flow.text(node.replace(/[\n\r]/g, ' '), props);
+      if (isElement(node)) { if (IN_TEXT.has(node.name)) CONTENTS[node.name]!(this, node, props); } else if (typeof node === 'string') this.flow.text(node.replace(/[\n\r]/g, ' '), props);
     }
   }
 
@@ -411,6 +409,8 @@ const drawing: Handler = (reader, element, props) => {
   for (const one of read) reader.embed(one, props);
   if (!read.length) reader.raw(element, props);
 };
+
+const IN_TEXT: ReadonlySet<string> = new Set(['w:t', 'w:br', 'w:cr']);
 
 const CONTENTS: Handlers = {
   'w:t': (reader, element, props) => reader.written(element, props),

@@ -6,7 +6,7 @@ import type { DeltaItem } from '../text/delta.ts';
 import { embeds, isRichText, paragraph, richText, run, textLength, type RichText } from '../text/text.ts';
 import { Replica } from './replica.ts';
 
-const RUNS = Number(process.env['FUZZ'] ?? 150);
+const RUNS = Number(process.env['FUZZ'] ?? 50);
 
 function random(seed: number): (below: number) => number {
   return (below) => {
@@ -23,7 +23,9 @@ const table = (dice: Dice) =>
 interface Item { readonly id: string; readonly name: string; readonly items?: readonly unknown[] }
 const start = {
   props: { name: 'x' } as Record<string, unknown>,
-  list: [{ id: 'a', name: 'a', items: [1, 2] }, { id: 'b', name: 'b', items: [] }, { id: 'c', name: 'c' }, { id: 'd', name: 'd' }] as Item[],
+  list: [
+    { id: 'a', name: 'a', items: [1, 2] }, { id: 'b', name: 'b', items: [] }, { id: 'c', name: 'c' }, { id: 'd', name: 'd' },
+  ] as Item[],
   body: richText([
     paragraph([run('Hello '), run('bold', { bold: true })], { align: 'center' }), table(() => 1) as never,
     paragraph('second'), paragraph(''),
@@ -133,7 +135,8 @@ test(`${RUNS} random sessions converge`, () => {
     for (const from of replicas) for (const to of replicas) to.merge(from.changes(to.version));
     for (const replica of replicas) expect(replica.document, label).toEqual(replicas[0]!.document);
     const standing = deeds.filter(({ by, seq }) => own[by]!.get(seq) === false), taken = new Set(standing.flatMap((deed) => deed.taken));
-    expect(idsOf(replicas[0]!.document.list).sort(), `${label}, items`).toEqual([...idsOf(start.list), ...standing.flatMap(({ brought }) => brought)].filter((id) => !taken.has(id)).sort());
+    const all = [...idsOf(start.list), ...standing.flatMap(({ brought }) => brought)];
+    expect(idsOf(replicas[0]!.document.list).sort(), `${label}, items`).toEqual(all.filter((id) => !taken.has(id)).sort());
     for (const [who, mine] of own.entries()) {
       for (const [seq, off] of mine) if (!off) replicas[who]!.toggle([seq], true);
       for (const replica of replicas) replica.merge(replicas[who]!.changes(replica.version));

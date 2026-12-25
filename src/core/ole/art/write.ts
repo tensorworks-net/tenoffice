@@ -7,6 +7,7 @@ import type { Theme } from '../../drawing/theme.ts';
 import { fromEmu } from '../../units.ts';
 import { bytes, concat, writeContainer, writeRecord } from '../records.ts';
 import type { ArtPictureStore } from './blips.ts';
+import { isEnough } from './enough.ts';
 import { writeMetro } from './metro-write.ts';
 import { propertiesOf } from './properties-of.ts';
 import { TERTIARY, writeProperties, type ArtProps } from './properties.ts';
@@ -25,6 +26,9 @@ export interface ArtWriteHost {
   props?(drawing: Drawing): ArtProps | undefined;              // more properties
   readonly theme?: Theme;                                      // for the looks that styles take from it
   metro?(drawing: Drawing): Drawing;                           // puts DrawingML beside the shapes, and says of what
+  // With this only beside those of which the old properties do not say everything: what the numbers of the scheme mean,
+  // and whether the application's records say all of a shape's text and, if it is no child, its place.
+  readonly enough?: { scheme(index: number): Color | undefined; text(drawing: Drawing, child: boolean): boolean };
 }
 
 // ---- numbers of shapes ----
@@ -141,10 +145,12 @@ function writeOne(given: Drawing, writing: Writing, child: boolean): Uint8Array 
   const flipV = upsideDown ? !frame.flipV : frame.flipV, anchor = toAnchor(frame);
   const connector = drawing.type === 'shape' ? drawing.connector : undefined;
   if (connector) writing.joined.push({ connector: id, ...connector });
-  const metro = host.metro && writeMetro(filled(host.metro(given), writing.groupFill), host.pictures.media);
+  const flags = ([child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole'] as const).filter((flag) => flag !== false && flag !== undefined);
+  const all = { ...turn(frame, flipV), ...props, ...host.props?.(given) };
+  const needed = host.metro && !(host.enough?.text(given, child) && isEnough(given, { type, flags, props: all, box: anchor }, host.enough.scheme));
+  const metro = needed && writeMetro(filled(host.metro!(given), writing.groupFill), host.pictures.media);
   return writeContainer(SP_CONTAINER, [
-    shapeRecord(id, type, [child && 'child', frame.flipH && 'flipH', flipV && 'flipV', connector && 'connector', 'anchored', 'typed', drawing.type === 'object' && 'ole']),
-    ...writeTables({ ...turn(frame, flipV), ...props, ...host.props?.(given), ...(metro && { metroBlob: metro }) }),
+    shapeRecord(id, type, flags), ...writeTables({ ...all, ...(metro && { metroBlob: metro }) }),
     child && writeAnchor(anchor), ...host.records(given, anchor, child),
   ]);
 }

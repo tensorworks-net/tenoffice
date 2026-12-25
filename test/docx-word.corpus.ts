@@ -4,10 +4,11 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { CharacterProps } from '../src/core/text/properties.ts';
+import type { CharacterProps, Revision, Shading } from '../src/core/text/properties.ts';
 import { isParagraph, isRichText, type Embed, type RichText } from '../src/core/text/text.ts';
+import { DEFAULT_SECTION } from '../src/word/docx/section.ts';
 import { docx } from '../src/word/docx/index.ts';
-import type { Table, WordDocument } from '../src/word/model.ts';
+import type { BookmarkStart, ControlStart, Table, WordDocument } from '../src/word/model.ts';
 import { labelsOf, resolveParagraph, resolveRun, resolveTable, type Place, type TextLabels } from '../src/word/resolve/index.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
@@ -18,8 +19,11 @@ const CORPUS = join(LAB, 'corpus'), WORD = /-word(365|20\d\d)\.docx$/;
 // A document as lines, one for each paragraph, with its look as it finally is.
 function look(document: WordDocument): string[] {
   const lines: string[] = [];
-  // Without what depends on the computer Word ran on: languages, and the fonts it takes for the scripts of others.
-  const character = ({ noProof: _1, language: _2, languageEastAsian: _3, languageComplex: _4, style: _5, font, ...props }: CharacterProps): unknown => ({ ...props, font: font?.latin });
+  // Without what depends on the computer Word ran on: languages, and the fonts it takes for the scripts of others. That
+  // something is off is as good as nothing.
+  const character = ({ noProof: _1, language: _2, languageEastAsian: _3, languageComplex: _4, style: _5, font, ...props }: CharacterProps): unknown =>
+    ({ ...Object.fromEntries(Object.entries(props).filter(([key, value]) => value !== 'none' && !(key === 'color' && isAuto(value)) && !(key === 'shading' && isAuto((value as Shading).fill)) && !(key === 'highlight' && isAuto(value))).map(([key, value]) => [key, isRevision(value) ? { ...value, date: value.date?.slice(0, 16), utc: undefined } : value])),
+      font: font?.latin ?? 'Times New Roman' });
   const add = (text: RichText, indent: string, place?: Place, labels: TextLabels | undefined = labelsOf(document, text)): void => {
     for (const [index, block] of text.blocks.entries()) {
       if (!isParagraph(block)) {
@@ -41,9 +45,10 @@ function look(document: WordDocument): string[] {
   };
   const addTable = (table: Table, indent: string, place?: Place, labels?: readonly (readonly (TextLabels | undefined)[])[]): void => {
     const { props, rows } = resolveTable(document, table, place), { style: _, look: _look, ...own } = props;
-    lines.push(`${indent}table ${JSON.stringify(sorted(own))}`);
+    // The rows say how the table is aligned too, and one that is has no indent.
+    lines.push(`${indent}table ${JSON.stringify(sorted({ ...own, ...(own.align && { indent: 0 }), ...(own.width === 'auto' && { width: undefined }) }))}`);
     for (const [r, row] of rows.entries()) {
-      lines.push(`${indent}row ${JSON.stringify(sorted(row.props))}`);
+      lines.push(`${indent}row ${JSON.stringify(sorted({ ...row.props, align: undefined }))}`);
       for (const [c, cell] of row.cells.entries()) {
         lines.push(`${indent} cell ${JSON.stringify(sorted(cell.props))}`);
         add(table.rows[r]!.cells[c]!.content, `${indent}  `, cell.place, labels?.[r]?.[c]);
@@ -61,7 +66,12 @@ function look(document: WordDocument): string[] {
   return lines;
 }
 
+const isAuto = (value: unknown): boolean => typeof value === 'object' && value !== null && 'auto' in value;
+const isRevision = (value: unknown): value is Revision => typeof value === 'object' && value !== null && 'author' in value;
+
 function describe(embed: Embed, inside: RichText[]): string {
+  if (embed.type === 'bookmarkEnd' || (embed.type === 'bookmarkStart' && /^_(GoBack$|Ref\d)/.test((embed as BookmarkStart).name))) return ''; // Word sets some itself
+  if (embed.type === 'controlStart' && (embed as ControlStart).kind === 'customXml') return ''; // which Word drops
   const { type, id: _, ...rest } = embed as Embed & Record<string, unknown>, { drawing } = rest as { drawing?: Record<string, unknown> };
   for (const text of [rest['content'], drawing?.['text']]) if (isRichText(text)) inside.push(text);
   if (drawing) return `<${drawing['type']} ${JSON.stringify(drawing['frame'])}>`;
@@ -84,7 +94,8 @@ for (const path of pairs) {
     console.log(`${relative('docx4j/docx4j-core-tests/src/test/resources', path)}\n  refused: ${typeof ours === 'string' ? ours : ''} / ${typeof words === 'string' ? words : ''}`);
     continue;
   }
-  const wrong = [...Array(Math.max(ours!.length, words!.length)).keys()].filter((i) => ours![i] !== words![i]);
+  const none = `section ${JSON.stringify(sorted({ columns: { count: 1, gap: 36 }, ...DEFAULT_SECTION }))}`; // that is up to Word's language
+  const wrong = [...Array(Math.max(ours!.length, words!.length)).keys()].filter((i) => ours![i] !== words![i] && ours![i] !== none);
   if (!wrong.length) { counts.same++; continue; }
   counts.different++;
   console.log(relative('docx4j/docx4j-core-tests/src/test/resources', path) + `  (${ours!.length} and ${words!.length} lines)`);

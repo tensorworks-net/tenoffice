@@ -135,6 +135,13 @@ test('what cannot be calculated here keeps its result when sheets and rows move'
   expect([bench.at('B4', 1), bench.at('C4', 1)]).toEqual([7, 14]);
 });
 
+test('what a formula takes from a range changes with its row', async () => {
+  const bench = await Bench.of([sheetOf('Sheet1', { A2: '=Sheet2!A:A', B2: '=IF(TRUE,Column,0)+1', C2: '=@Column', D2: '=SUM(Sheet2!A:A)' }), sheetOf('Sheet2', { A1: 1, A2: 2, A3: 3 })], { names: [{ name: 'Column', formula: 'Sheet2!$A$1:$A$3' }] });
+  expect(bench.range('A2', 'D2')).toEqual([[2, 3, 2, 6]]);
+  await bench.apply({ path: ['sheets', 0, 'grid'], edit: { insert: 'rows', at: 0, count: 1 } });
+  expect(bench.range('A3', 'D3')).toEqual([[3, 4, 3, 6]]);
+});
+
 test('long formulas, and some that are nested too deep', async () => {
   const long = Array.from({ length: 4000 }, () => 'A1').join('+'), deep = (depth: number) => `=${'IF(A1,'.repeat(depth)}7${')'.repeat(depth)}`;
   const bench = await Bench.of({ Sheet1: { A1: 1, B1: `=${long}`, C1: deep(64), D1: deep(100_000) } });

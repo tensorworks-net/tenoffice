@@ -131,3 +131,8 @@ test('AUTONUM and its kin count by headings', () => {
   expect(fieldsOf([heading(1, 'AUTONUMLGL'), heading(2, 'AUTONUMLGL'), heading(2, 'AUTONUMLGL'), '{AUTONUMLGL}', heading(1, 'AUTONUMLGL')])).toEqual(['1.', '1.1.', '1.2.', '1.2.1.', '2.']);
   expect(fieldsOf([heading(1, 'AUTONUMOUT'), heading(2, 'AUTONUMOUT'), heading(2, 'AUTONUMOUT'), heading(1, 'AUTONUMOUT')])).toEqual(['I.', 'A.', 'B.', 'II.']);
 });
+
+test('a document that defines no lists gets numbers all the same, each of its lists beginning anew', () => {
+  expect(numbers([at('2', 0), at('1', 0), at('1', 0), at('2', 0), at('1', 1)], {})).toEqual(['1.', '1.', '2.', '3.', '1.']);
+  expect(numbers([at('2', 0)], { a: { definition: 'legal' } })).toEqual([undefined]);
+});

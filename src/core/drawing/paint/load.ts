@@ -1,9 +1,10 @@
-// What only some documents need in order to be shown: charts, SmartArt, the shapes that have names. Layout waits for
+// What only some documents need in order to be shown: charts, SmartArt, the shapes that have names, equations. Layout waits for
 // nothing, so they are loaded before it, and again after an edit, which may have brought in the first chart. That costs
 // next to nothing: only what is new in a document is looked at.
 import type { ChartEnvironment } from '../../chart/paint/environment.ts';
 import type { Chart } from '../../chart/model.ts';
 import type { Media, OfficeDocument } from '../../document/document.ts';
+import type { SetEquations } from '../../math/in-text.ts';
 import type { Scene } from '../../paint/scene.ts';
 import { loadPresets, type Presets } from '../geometry/presets.ts';
 import type { DiagramFrame, Shape } from '../model.ts';
@@ -17,26 +18,28 @@ export interface Painters {
   readonly presets?: Presets;              // absent: shapes are rectangles
   readonly charts?: PaintChart;            // absent: nothing is where a chart is
   readonly diagrams?: LayOutDiagram;       // for those without a drawing in the file, as from Office 2007. Absent: they are not shown
+  readonly equations?: SetEquations;       // absent: their letters in a line
 }
 
 export async function loadPainters(document: OfficeDocument): Promise<Painters> {
   const needs = needsOf(document);
-  const [presets, charts, diagrams] = await Promise.all([
+  const [presets, charts, diagrams, equations] = await Promise.all([
     needs & SHAPES ? loadPresets() : undefined,
     needs & CHARTS ? import('../../chart/paint/paint.ts').then(({ paintChart }) => paintChart) : undefined,
     needs & DIAGRAMS ? import('../diagram/index.ts').then(({ diagramShapes }) => diagramShapes) : undefined,
+    needs & EQUATIONS ? import('../../math/in-text.ts').then(({ setEquations }) => setEquations) : undefined,
   ]);
-  return { ...(presets && { presets }), ...(charts && { charts }), ...(diagrams && { diagrams }) };
+  return { ...(presets && { presets }), ...(charts && { charts }), ...(diagrams && { diagrams }), ...(equations && { equations }) };
 }
 
 // For the environment that the drawings of a document are painted in. Charts that say nothing of their background have
 // none on slides and in Word documents, and a white one in sheets. A diagram is laid out once.
 export function paintingWith(
-  { presets, charts, diagrams }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
-): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram'> {
+  { presets, charts, diagrams, equations }: Painters, media: Readonly<Record<string, Media>>, { transparentCharts = false } = {},
+): Pick<DrawingEnvironment, 'presets' | 'chart' | 'diagram' | 'equations'> {
   const laidOut = new WeakMap<DiagramFrame, readonly Shape[]>();
   return {
-    ...(presets && { presets }),
+    ...(presets && { presets }), ...(equations && { equations }),
     ...(charts && { chart: (chart, width, height, environment) => charts(chart, width, height, { ...environment, transparentCharts }) }),
     ...(diagrams && { diagram: (diagram, environment) => {
       const shapes = laidOut.get(diagram) ?? diagrams(diagram, media, environment);
@@ -48,7 +51,7 @@ export function paintingWith(
 
 // ---- what is in a document ----
 
-const SHAPES = 1, CHARTS = 2, DIAGRAMS = 4, ALL = SHAPES | CHARTS | DIAGRAMS;
+const SHAPES = 1, CHARTS = 2, DIAGRAMS = 4, EQUATIONS = 8, ALL = SHAPES | CHARTS | DIAGRAMS | EQUATIONS;
 const PLAIN = new Set(['rect', 'line']);   // known without their definitions
 const ELSEWHERE = new Set(['media', 'kept', 'grid', 'extra']);
 
@@ -71,6 +74,7 @@ function needsOf(value: unknown): number {
 
 function ownNeeds({ type, preset, shapes }: Readonly<Record<string, unknown>>): number {
   if (type === 'chart') return CHARTS;
+  if (type === 'math') return EQUATIONS;
   if (type === 'diagram') return Array.isArray(shapes) && shapes.length ? 0 : DIAGRAMS | SHAPES;
   return typeof preset === 'string' && !PLAIN.has(preset) ? SHAPES : 0;
 }

@@ -34,7 +34,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Smart tags with their properties
 - [~] Custom XML around text (Word 2003): the marks are left out, the text stays. What element it was is not read
 - [-] Content controls: the format has none, Word writes their text
-- [~] Equations: objects of the Equation Editor are kept as objects with their picture. Those of newer documents are written as plain text
+- [~] Equations: objects of the Equation Editor are kept as objects with their picture. Those of newer documents are written in one line, as one types them in Word: x^2/(a+b)
 
 ## Notes, headers, comments (2.8.9–2.8.24, 2.9.13)
 

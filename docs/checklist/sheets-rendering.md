@@ -16,12 +16,18 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - **Orientation** holds even with `usePrinterDefaults`
 - **Text beside the edge of a cell** has 2 pixels of room on the left and 3 on the right
 - **Manual page breaks** do not count when a sheet is fitted to pages
+- **The font of a run in rich text** is complete, so what it does not say is plain, even in a bold cell. Automatic color is black;
+  LibreOffice makes it white on dark cells
+
+OpenDocument files are shown by the rules of OpenDocument (`Workbook.dialect`), and not by Excel's: widths of columns are the lengths in the
+file, a line break shows without wrapping, `TRUE` is 1 in conditions, the thinnest line has no gaps, the lines around merged cells are those of
+the first of them, and a sheet can say that it is not to be printed. Row heights are those in the file here too.
 
 ## Geometry (`axis.ts`, `geometry.ts`, `sizes.ts`, `heights.ts`)
 
 - [x] Places of a million rows by index or by coordinate in logarithmic time; only stretches that differ take memory
 - [x] Hidden rows and columns, heights of zero, `zeroHeight`, default and custom sizes, `baseColWidth`
-- [x] Widths in characters ↔ pixels ↔ points, by the widest digit of the default font
+- [x] Widths in characters ↔ pixels ↔ points, by the widest digit of the default font; exact lengths where the file has those
 - [x] Automatic row heights: wrapped and rich text, large fonts, turned and stacked text. Measured when rows come into sight, kept over edits
 - [~] A row far down that nobody has seen counts as an ordinary one, so the scroll bar may still move a little when it is reached
 - [x] AutoFit of rows and columns. Merged cells do not count, as in Excel
@@ -54,7 +60,7 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Pivot table styles: 84 built-in ones, custom ones; headings, subheadings, subtotals, grand totals, stripes, filters above
 - [~] Pivot tables whose definition is missing or damaged have only a heading and a body
 - [x] Built-in cell styles come from the file; the usual style lies under tables, the cell's own format over them
-- [~] Checkboxes in cells: painted and found under the pointer, but no reader sets `checkbox` yet
+- [x] Checkboxes in cells: painted, found under the pointer
 - [ ] Pictures in cells (`IMAGE()`, "Place in Cell"), data types with icons: `#VALUE!` or the text
 
 ## Conditional formats (`conditions/`)
@@ -104,16 +110,17 @@ A comparison with LibreOffice's pages finds these again and again. They are mean
 - [x] Paper by number or size, orientation, margins, scale, fit to pages, breaks, print areas, repeated rows and columns, order, centering
 - [x] Headings, grid lines, black and white, draft, errors as something else, first page number
 - [x] Headers and footers: all codes, fonts, colors, first and even pages, scaled or not, aligned with the margins or not
-- [~] Pictures in them (`&G`): laid out if the model has them, which no reader fills yet
+- [x] Pictures in them (`&G`)
 - [~] `&Z` gives nothing: the environment knows a name, but no path
 - [x] Notes at the end of the sheet, or where they show
 - [x] Sheets that are charts; links in PDF
+- [x] Sheets that are not to be printed, unless they are asked for
 - [-] Dialog and macro sheets are not printed
 - [x] Without a print area (`contents.ts`): up to the last cell that shows something, also what text, merged cells and drawings reach. Pages
   without anything are left out, without painting them: one cell at the end of the sheet costs nothing
 - [~] Every row of a sheet is measured before its first page is there, to know how many pages there are. That is quick unless tens of
-  thousands of wrapped cells come without the heights of their rows: 67,000 took 18 s, nearly all of it for long web addresses
-  (`divide` in `core/text/layout/fill.ts` measures half of what is left of a word for each line). A million rows of plain numbers take 84 s
+  thousands of wrapped cells come without the heights of their rows: 67,000 with long web addresses took 18 s, before words were divided in
+  half the time. What is left of a word is still measured anew for each line. A million rows of plain numbers take 82 s
 
 ## Speed
 

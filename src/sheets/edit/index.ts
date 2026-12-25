@@ -56,9 +56,8 @@ export { removeDuplicates, splitText, textToColumns, type DuplicateOptions, type
 export { findCells, replaceInCells, type CellQuery, type FoundCell, type Replacement } from './find.ts';
 export {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals, type NewTable,
-  type TableTotal,
 } from './tables.ts';
-export { tableAt } from './table-cells.ts';
+export { tableAt, type TableTotal } from './table-cells.ts';
 
 // ---- what belongs to cells ----
 

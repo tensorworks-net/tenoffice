@@ -109,6 +109,10 @@ it('writes tables that have a style as Word does, without saying about lines wha
   expect([has(0x08, 0xd6), has(0x21, 0x76, 0, 2)]).toEqual([false, true]);
   expect(has(0x12, 0xd6, 20, 0, 0, 0, 255, 0x12, 0x34, 0x56, 0)).toBe(true); // what it looks like, for old applications
 });
+it('writes equations in one line', () => {
+  const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';
+  expect(words(trip([paragraph([run('a '), embed({ type: 'math', omml })])]).body)).toEqual(['a (x+y)/z^2']);
+});
 it('writes a section first of all as it is, and that it was changed', () => {
   const now = { width: 500, height: 700 }, formatChange = { author: 'Ann', before: { width: 300, height: 400 } }, data = write(createDocument(text('a'), { section: { ...now, formatChange } as never }));
   expect(read(data).section).toMatchObject({ ...now, formatChange: { author: 'Ann' } });

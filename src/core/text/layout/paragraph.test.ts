@@ -30,6 +30,12 @@ describe('breaking lines', () => {
   test('any number of spaces hangs', () => expect(texts(layout('one two          three', 35))).toEqual(['one two', 'three']));
   test('a word longer than a line is broken anywhere',
     () => expect(texts(layout('ab abcdefghijk', 25))).toEqual(['ab', 'abcde', 'fghij', 'k']));
+  test('a word of many lines fills each of them, however many letters that takes', () => {
+    for (const letters of [1, 31, 32, 33, 64, 70, 200]) {
+      const lines = texts(layout('x'.repeat(500), letters * 5));
+      expect(lines.map(({ length }) => length)).toEqual([...Array.from({ length: Math.ceil(500 / letters) - 1 }, () => letters), 500 % letters || letters]);
+    }
+  });
   test('a word of several styles stays together', () => {
     expect(texts(layout([{ text: 'one tw', style }, { text: 'oo', style: { ...style, bold: true } }], 35))).toEqual(['one',
       'twoo']);

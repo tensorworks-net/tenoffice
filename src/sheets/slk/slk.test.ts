@@ -28,8 +28,8 @@ test('what is written is read again', () => {
   expect(again.toJSON()).toEqual(grid.toJSON());
 });
 
-test('what is no SYLK is refused', () => {
-  expect(() => readSlk('hello')).toThrow('not a SYLK');
+test('a file without the ID of SYLK is read as text, as Excel does', () => {
+  expect(readSlk('P;Pone\ttwo').sheets[0]!.grid.cell(0, 1)?.value).toBe('two');
 });
 
 test('fonts, borders and the formats of columns come back', () => {

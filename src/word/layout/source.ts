@@ -7,8 +7,8 @@ import type { Painters } from '../../core/drawing/paint/load.ts';
 import type { Shape } from '../../core/drawing/model.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
 import { solid } from '../../core/paint/scene.ts';
-import type { LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
-import type { ParagraphProps, Spacing } from '../../core/text/properties.ts';
+import type { LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../core/text/layout.ts';
+import type { CharacterProps, ParagraphProps, Spacing } from '../../core/text/properties.ts';
 import { blockLength, isParagraph, type Block, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { frameOf, type Note, type SectionProps, type Table, type WordDocument } from '../model.ts';
 import {
@@ -231,11 +231,15 @@ class Formatter {
   #paragraph(group: readonly Paragraph[], index: number, { place, ownNumber, labels }: Around, pitch: number | undefined): ParagraphFormat {
     const last = group.at(-1)!, label = labels?.paragraphs.get(index + group.length - 1), { sheet, options } = this, { document } = sheet;
     const resolved = resolveParagraph(document, last.props, place), { props } = resolved;
+    const styleOf = (own: CharacterProps): TextStyle => resolveRun(document, own, resolved).style;
+    const { equations, fonts } = options, math = document.settings.math;
     const context: InlineContext = {
       markup: options.markup, fieldCodes: options.fieldCodes, ...(ownNumber !== undefined && { ownNumber }),
       ...(labels?.fields.size && { numbers: (paragraph: number) => labels.fields.get(index + paragraph) }),
         indents: (props.indentStart ?? 0) + (props.indentEnd ?? 0),
       style: (own) => { const run = resolveRun(document, own, resolved); return { style: run.style, hidden: run.props.hidden === true }; },
+      ...(equations && { equations: (inlines: readonly LayoutInline[], width: number | undefined) =>
+        equations(inlines, { fonts, styleOf, ...(math !== undefined && { settings: math }), ...(width !== undefined && { width }) }) }),
     };
     const mark = resolveRun(document, last.mark ?? NONE, resolved).style;
     const base = baseOf(props, document, mark, label && this.#label(last, label, resolved), props.snapToGrid === false ? undefined
@@ -245,7 +249,7 @@ class Formatter {
     const text = (facts: PageFacts, width: number): LayoutParagraph => {
       const known = made.find((entry) => entry.key === keyOf(depends, facts, width));
       if (known) return known.text;
-      const built = buildInlines(group, context, facts, width), result = { ...base, inlines: built.inlines };
+      const built = buildInlines(group, context, facts, width), result = { ...base, inlines: built.inlines, ...(built.noIndent && { indentFirst: 0 }) };
       depends = built.depends;
       if (made.length >= REMEMBERED) made.shift();
       made.push({ key: keyOf(depends, facts, width), text: result });
@@ -366,7 +370,7 @@ function baseOf(
       hyphenate: hyphenation.caps === false ? butCapitals(hyphenate) : hyphenate,
       hyphenation: { zone: hyphenation.zone ?? ZONE, ...(hyphenation.consecutive && { consecutive: hyphenation.consecutive }) },
     }),
-    compatibility: { lineHeight: 'word', shrinkSpaces: modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
+    compatibility: { lineHeight: 'word', shrinkSpaces: settings.shrinkSpaces ?? modern, expandBrokenLines: compatibility.doNotExpandShiftReturn !== true,
       tabsPastMargin: !modern },
   };
 }

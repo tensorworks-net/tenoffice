@@ -138,6 +138,8 @@ export interface CfbEntry {
   name: string;
   /** 1 storage, 2 stream, 5 root. */
   type: number;
+  /** It is in no storage, such as that of a document inside this one. */
+  isTop: boolean;
   /** The first bytes of a stream, up to `limit`. */
   head: (limit: number) => Buffer;
 }
@@ -177,6 +179,12 @@ export function readCfb(data: Buffer): CfbEntry[] | undefined {
     const miniFat = read(data.readUInt32LE(60), 1 << 26);
     const miniTable = Array.from({ length: Math.floor(miniFat.length / 4) }, (_, i) => miniFat.readUInt32LE(i * 4));
     const miniStream = read(directory.readUInt32LE(116), 1 << 28);
+    const tops = new Set<number>(), waiting = [directory.readUInt32LE(76)];
+    for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+      if (tops.has(id) || (id + 1) * 128 > directory.length) continue;
+      tops.add(id);
+      waiting.push(directory.readUInt32LE(id * 128 + 68), directory.readUInt32LE(id * 128 + 72));
+    }
     const entries: CfbEntry[] = [];
     for (let at = 0; at + 128 <= directory.length; at += 128) {
       const length = directory.readUInt16LE(at + 64);
@@ -188,6 +196,7 @@ export function readCfb(data: Buffer): CfbEntry[] | undefined {
       entries.push({
         name,
         type,
+        isTop: tops.has(at / 128),
         head: (limit) => {
           const wanted = Math.min(size, limit);
           if (size >= cutoff) return read(start, wanted).subarray(0, wanted);
@@ -255,14 +264,20 @@ function sniffBiff(stream: Buffer): { encrypted: boolean; template: boolean } {
   return found;
 }
 
+const MAIN_STREAMS = ['EncryptedPackage', 'WordDocument', 'PowerPoint Document', 'PP97_DUALSTORAGE', 'PP40', 'Workbook', 'Book'];
+
 function sniffCfb(data: Buffer, extension: string): Sniffed | undefined {
   const entries = readCfb(data);
   if (!entries) {
     const format = { doc: 'doc', dot: 'dot', xls: 'xls', xlt: 'xlt', ppt: 'ppt', pps: 'pps', pot: 'pot' }[extension];
     return format ? sniffed(format, 'corrupt') : undefined;
   }
-  const find = (name: string) => entries.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
-  const macro = ['Macros', '_VBA_PROJECT_CUR', 'VBA'].some((name) => find(name)?.type === 1) && 'macro';
+  const named = (from: readonly CfbEntry[], name: string) => from.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+  // Not what a document inside it is, unless there is nothing else.
+  const tops = entries.filter(({ isTop }) => isTop);
+  const among = MAIN_STREAMS.some((name) => named(tops, name)) ? tops : entries;
+  const find = (name: string) => named(among, name);
+  const macro = ['Macros', '_VBA_PROJECT_CUR', 'VBA'].some((name) => named(entries, name)?.type === 1) && 'macro';
 
   if (find('EncryptedPackage')) {
     const ooxml = /^(doc|dot)[xm]$|^(xls|xlt)[xmb]$|^(ppt|pot|pps)[xm]$/.test(extension);

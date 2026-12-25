@@ -2,6 +2,7 @@
 // defaults and theme are the same objects, so an edit of the text costs nothing here.
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import type { ColorContext } from '../../core/color.ts';
+import { isEmpty } from '../../core/text/text.ts';
 import type { List, ListDefinition, ListLevel, Style, StyleCondition, TableCondition, WordDocument } from '../model.ts';
 import { mergeCell, mergeCharacter, mergeParagraph, mergeRow, mergeTable, NONE } from './merge.ts';
 
@@ -65,7 +66,7 @@ function makeSheet(document: WordDocument): StyleSheet {
     chain,
     character(id) {
       let props = characters.get(id);
-      if (!props) characters.set(id, (props = chain(id).reduce((below, { character }) => mergeCharacter(below, character), NONE as CharacterProps)));
+      if (!props) characters.set(id, (props = withoutHighlight(chain(id).reduce((below, { character }) => mergeCharacter(below, character), NONE as CharacterProps))));
       return props;
     },
     table(id) {
@@ -82,6 +83,13 @@ function makeSheet(document: WordDocument): StyleSheet {
     },
     memo: new Map(),
   };
+}
+
+// Word takes no highlighting from a character style, though it does from one for paragraphs.
+function withoutHighlight(props: CharacterProps): CharacterProps {
+  if (!props.highlight) return props;
+  const { highlight: _, ...others } = props;
+  return others;
 }
 
 const mergeCondition = (below: StyleCondition, above: StyleCondition): StyleCondition => ({
@@ -106,7 +114,7 @@ function mergeTableStyle(below: TableStyle, style: Style): TableStyle {
 // The definition a list goes by. One may leave it to a list style, which has the list with the definition.
 export function definitionOf(document: WordDocument, id: string): ListDefinition | undefined {
   const { lists, listDefinitions, styles } = document;
-  if (!lists[id]) return STANDING_LISTS[id];
+  if (!lists[id]) return STANDING_LISTS[id] ?? (isEmpty(lists) ? PLAIN_LIST : undefined);
   const seen = new Set<string>();
   for (let list: List | undefined = lists[id]; list && !seen.has(list.definition); ) {
     seen.add(list.definition);
@@ -120,6 +128,17 @@ export function definitionOf(document: WordDocument, id: string): ListDefinition
   }
   return undefined;
 }
+
+// Where the list starts anew when it is first met, if it does.
+export const ownStart = ({ lists }: WordDocument, id: string, level: number): number | undefined =>
+  (isEmpty(lists) && !STANDING_LISTS[id] ? 1 : lists[id]?.overrides?.[level]?.start);
+
+// In a document that defines no lists at all, all that it asks for are this one.
+const PLAIN_LIST: ListDefinition = {
+  levels: Array.from({ length: 9 }, (_, level) => ({
+    start: 1, format: 'decimal', text: `%${level + 1}.`, paragraph: { indentStart: 36 * (level + 1), indentFirst: -36, tabs: [{ at: 36 * (level + 1) }] },
+  })),
+};
 
 // A level as a list has it. An override replaces it whole, but for where to start and restart: Word keeps to the definition's
 // ([MS-OI29500] 2.1.282, 2.1.292).

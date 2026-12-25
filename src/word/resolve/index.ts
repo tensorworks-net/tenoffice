@@ -5,9 +5,12 @@
 //   const paragraph = resolveParagraph(document, block.props, cell.place);  `place` for paragraphs in a table's cell
 //   const { style, props } = resolveRun(document, inline.props, paragraph); a TextStyle for layout, and all properties
 //   const mark = resolveRun(document, block.mark ?? {}, paragraph);
+//   const links = plainLinksOf(document, document.body);                  which contents of its paragraphs do not look like the
+//                                                                        links they are: resolveRun(document, withoutStyle(props), …)
 //   const labels = labelsOf(document, document.body);                     the numbers and bullets of its paragraphs
 export { shadingColor } from './color.ts';
 export { formatNumber } from './number-format.ts';
+export { plainLinksOf, withoutStyle, type PlainLinks } from './links.ts';
 export { labelsOf, writeLabel, type Label, type TextLabels } from './numbering.ts';
 export { listOf, resolveParagraph, type Place, type ResolvedParagraph } from './paragraph.ts';
 export { resolveNumber, resolveRun, themeFont, type ResolvedRun } from './run.ts';

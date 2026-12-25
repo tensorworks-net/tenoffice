@@ -2,8 +2,10 @@
 // and theme fonts looked up. For slides, sheets and charts; Word has styles of its own.
 import { resolveColor, type Color } from '../../color.ts';
 import { mergeCharacter, mergeParagraph } from '../list-style.ts';
-import type { Line, ListStyle, TextField } from '../model.ts';
+import type { Line, ListStyle, TextField, TextMath } from '../model.ts';
 import { themeFace, type ThemeFont } from '../theme.ts';
+import type { EquationsSet } from '../../math/in-text.ts';
+import { equationLetters } from '../../math/letters.ts';
 import { solid, type Paint, type Rect } from '../../paint/scene.ts';
 import type { BlockParagraph, LayoutInline, LayoutLabel, LayoutParagraph, TextStyle } from '../../text/layout.ts';
 import type { Bullet, CharacterProps, FontNames, ParagraphProps } from '../../text/properties.ts';
@@ -19,7 +21,7 @@ export interface ParagraphOptions {
   readonly styles: readonly (ListStyle | undefined)[]; // the weakest first
   readonly box?: Rect;                     // what gradients and pictures in letters span
   readonly field?: (field: TextField) => string; // what it shows now; absent: what it showed when saved
-  readonly embed?: (embed: Embed, style: TextStyle) => LayoutInline | undefined; // formulas, and what else is not known here
+  readonly width?: number;                 // of the lines, for equations that are placed in them. Absent: they have no end
 }
 
 // What holds where no style says anything.
@@ -36,13 +38,14 @@ export function shapeParagraphs({ blocks }: RichText, options: ParagraphOptions,
     const level = paragraph.props.level ?? 0, props = cascadeParagraph(options.styles, level, paragraph.props);
     const inherited = cascadeCharacter(options.styles, level);
     const style = (own: CharacterProps | undefined): TextStyle => textStyle(mergeCharacter(inherited, own), options.box, environment);
-    const inlines = paragraph.content.map((inline): LayoutInline => {
+    const content = paragraph.content.map((inline): LayoutInline => {
       const look = style(inline.props);
       return inline.embed ? embedInline(inline.embed, look, options) : { text: inline.text ?? '', style: directed(look, inline.text ?? '') };
     });
+    const { inlines, alone = false } = withEquations(content, props, style, options, environment);
     const mark = style(paragraph.mark), label = labelOf(props, level, paragraph, inlines[0]?.style ?? mark, count, environment);
     return {
-      paragraph: layoutProps(props, inlines, mark, label),
+      paragraph: layoutProps(alone ? { ...props, indentFirst: 0 } : props, inlines, mark, label),
       ...(props.spaceBefore !== undefined && { before: props.spaceBefore }),
       ...(props.spaceAfter !== undefined && { after: props.spaceAfter }),
     };
@@ -116,9 +119,17 @@ export function themeFonts(names: FontNames, theme: DrawingEnvironment['theme'],
   return { latin: named(names.latin) ?? 'Calibri', ...(eastAsian && { eastAsian }), ...(complex && { complex }), ...(symbol && { symbol }) };
 }
 
-function embedInline(embed: Embed, style: TextStyle, { field, embed: other }: ParagraphOptions): LayoutInline {
+function embedInline(embed: Embed, style: TextStyle, { field }: ParagraphOptions): LayoutInline {
   if (embed.type === 'field') return { embed, style, shows: field ? field(embed as TextField) : (embed as TextField).text };
-  return other?.(embed, style) ?? { embed, style };
+  return embed.type === 'math' ? { embed, style, shows: equationLetters((embed as TextMath).omml) } : { embed, style };
+}
+
+function withEquations(
+  inlines: readonly LayoutInline[], { indentStart = 0, indentEnd = 0 }: ParagraphProps, styleOf: (own: CharacterProps) => TextStyle,
+  { width }: ParagraphOptions, { equations, fonts }: DrawingEnvironment,
+): EquationsSet {
+  if (!equations || !inlines.some((inline) => 'embed' in inline && inline.embed.type === 'math')) return { inlines };
+  return equations(inlines, { fonts, styleOf, ...(width !== undefined && { width: Math.max(0, width - indentStart - indentEnd) }) });
 }
 
 // ---- paragraphs ----

@@ -4,6 +4,8 @@ import type { CharacterProps, Hyperlink, ParagraphProps } from '../../core/text/
 import { isParagraph, type Embed, type Inline, type RichText } from '../../core/text/text.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { equal } from '../../core/equal.ts';
+import { toLinear } from '../../core/math/linear/write.ts';
+import { equationIn } from '../../core/math/omml.ts';
 import type {
   BookmarkStart, ClearingBreak, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, PermissionStart, Ruby, SectionProps, Separator, Table, WordDocument,
 } from '../model.ts';
@@ -322,9 +324,9 @@ export class TextWriter {
         story.endField(this.#special(props));
         return;
       case 'math':
-        // Equations came with Word 2007. Their letters are better than nothing.
-        this.context.lost('Equations, but for their letters,');
-        story.put((embed as MathEmbed).omml.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot);/g, (_, entity: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[entity]!), this.look(props));
+        // Equations came with Word 2007. This is how one types them there: x^2/(a+b).
+        this.context.lost('What equations look like, which are written in one line,');
+        this.#text(story, toLinear(equationIn(embed as MathEmbed)), props);
         return;
       case 'raw':
         this.context.lost('XML that is not understood');

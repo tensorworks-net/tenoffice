@@ -94,7 +94,8 @@ describe('borders', () => {
     const result = after(book, setBorders(book, at('B2:C4'), { ...outline({ style: 'thick' }), insideHorizontal: thin }));
     const thick = { style: 'thick' };
     expect(looks(result, 'B2', 'B3', 'C4', 'A1')).toEqual([
-      { borders: { top: thick, left: thick, bottom: thin } }, { borders: { top: thin, left: thick, bottom: thin } }, { borders: { top: thin, right: thick, bottom: thick } }, undefined,
+      { borders: { top: thick, left: thick, bottom: thin } }, { borders: { top: thin, left: thick, bottom: thin } },
+      { borders: { top: thin, right: thick, bottom: thick } }, undefined,
     ]);
   });
   test('the cell beside gives up its line', () => {

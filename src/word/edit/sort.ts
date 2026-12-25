@@ -1,10 +1,10 @@
 // Sorting the rows of a table, or paragraphs.
-import type { Op, Path } from '../../core/document/op.ts';
+import { applyAll, type Op, type Path } from '../../core/document/op.ts';
 import { sliceText, toDelta } from '../../core/text/delta.ts';
 import { edited, isMarker, mapSelection, paragraphsIn, select, textOf, type Insertion, type TextEdit, type TextSelection } from '../../core/text/edit/index.ts';
 import { isParagraph, plainText } from '../../core/text/text.ts';
 import type { WordDocument } from '../model.ts';
-import { rangesOf, selectedCells } from './cells.ts';
+import { rangesOf, selectCells, selectedCells } from './cells.ts';
 
 export interface SortKey {
   readonly column?: number;                // of the table; in text, of what tabs separate. Default 0
@@ -30,7 +30,9 @@ export function sort(document: WordDocument, selection: TextSelection, keys: rea
     return cell < 0 ? '' : plainText(row.cells[cell]!.content);
   }));
   const ops = moves([...path, 'rows'], first, order(values, keys, options));
-  return { ops, selection: cells.several ? selection : mapSelection(selection, ops) };
+  // Selected cells are the same places afterwards, with others in them. What is selected otherwise goes with its row.
+  const areCells = cells.several && [selection.anchor, selection.focus].every((end) => end.path.length > path.length);
+  return { ops, selection: (areCells && selectCells(applyAll(document, ops), path, rect)) || mapSelection(selection, ops) };
 }
 
 function sortParagraphs(document: WordDocument, selection: TextSelection, keys: readonly SortKey[], options: SortOptions): TextEdit {

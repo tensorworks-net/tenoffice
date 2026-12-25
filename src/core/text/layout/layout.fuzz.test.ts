@@ -27,12 +27,17 @@ const styleOf = (roll: Dice): TextStyle => ({
 const textOf = (roll: Dice): string => Array.from({ length: roll(8) }, () => pick(roll, WORDS) + pick(roll, GAPS)).join('');
 function inlineOf(roll: Dice): LayoutInline {
   const style = styleOf(roll), embed = { type: 'bookmark' } as never;
-  switch (roll(9)) {
+  switch (roll(10)) {
     case 0: return { embed, style };
     case 1: return { embed, style, width: pick(roll, [0, 15, 400]), ascent: pick(roll, [5, 60]), descent: 2 };
     case 2: return { embed, style, shows: pick(roll, ['12', 'a field', 'שלום']) };
     case 3: return { embed, style, tab: { at: pick(roll, [0, 50, 300]), align: pick(roll, ['start', 'center', 'end']) } };
     case 4: return { text: textOf(roll), style, hidden: true };
+    case 5: {
+      const pieces = Array.from({ length: 1 + roll(5) }, (_, i) => ({ width: pick(roll, [5, 30, 90]), ascent: 8, descent: 2, gap: i && roll(3),
+        ...maybe(roll, () => ({ breaks: true })) }));
+      return { embed, style, width: 300, ascent: 8, descent: 2, pieces, ...maybe(roll, () => ({ rtl: true })) };
+    }
     default: return { text: textOf(roll), style };
   }
 }
@@ -90,7 +95,10 @@ function problems(paragraph: LayoutParagraph, options: LayoutOptions): string[] 
       if (![caret.x, caret.y, caret.height].every(Number.isFinite)) { found.push(`no caret at ${offset}`); continue; }
       const back = offsetAt(layout, caret.x, lines[caret.line]!.top + 0.001, fonts),
         again = caretAt(layout, back.offset, fonts, back.side);
-      if (!paragraph.compressPunctuation && Math.abs(again.x - caret.x) > 0.02)
+      // Beside text of the other direction there may be the inner edge of an object in pieces, where the caret never is.
+      const { fragments } = lines[caret.line]!, isInner = fragments.some(({ start, end }) => !Number.isInteger(start + end))
+        && new Set(fragments.map(({ rtl = false }) => rtl)).size > 1;
+      if (!paragraph.compressPunctuation && !isInner && Math.abs(again.x - caret.x) > 0.02)
         found.push(`the caret at ${offset} (${side}), at ${caret.x}, is found at ${back.offset} (${back.side}), at ${again.x}`);
     }
   }

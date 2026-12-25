@@ -99,7 +99,7 @@ async function inStep(chart: Chart, data: Uint8Array | undefined, where: string)
   const check = (what: string, a: ChartData | undefined, b: ChartData | undefined): boolean => {
     if (!a) return true;
     if (a.formula === undefined && a.values.some((value) => value !== null && value !== '')) { note(`${what} without cells`, where); return false; }
-    if (row(a.values) === row(b?.values)) return true;
+    if (row(a.values) === row(b?.values) || (what === 'names' && !row(a.values) && /^Column\d+$/.test(row(b?.values)))) return true; // a list has no columns without names
     note(`${what} are others in the cells`, `${where}\n${a.formula} ${row(a.values).slice(0, 300)}\n${row(b?.values).slice(0, 300)}`);
     return false;
   };

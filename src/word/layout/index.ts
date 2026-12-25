@@ -15,8 +15,8 @@ export { caret, lineEdges, moveLine, movePage, positionAt, selectionRects, type 
 export { commentAnchors, commentRects, drawingAt, drawingsOn, tableEdgeAt, tablesOn, type CommentAnchor, type TableHit } from './hits.ts';
 
 // Page by page, except that a page that says how many there are has to wait for the last.
-export const pages: Pages<WordDocument> = function* (document, { fonts, presets, charts, diagrams }) {
-  const layout = layoutDocument(document, { fonts, ...(presets && { presets }), ...(charts && { charts }), ...(diagrams && { diagrams }) });
+export const pages: Pages<WordDocument> = function* (document, environment) {
+  const layout = layoutDocument(document, environment);
   for (let i = 0; layout.pageAt(i); i++) {
     if (layout.pages[i]!.usesTotals && !layout.complete) layout.finish();
     yield paintPage(layout.context, layout.pages[i]!);

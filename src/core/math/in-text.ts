@@ -1,0 +1,157 @@
+// Equations among the text of a paragraph, for the applications: where the content of a paragraph has them, `setEquations`
+// puts how they look. Equations next to each other are one formula, as in Word, and one that has a line to itself and says
+// so is set as large as it needs and placed in the column.
+import type { Fonts } from '../fonts/fonts.ts';
+import type { Rect, Scene } from '../paint/scene.ts';
+import type { Fragment, LayoutInline, ParagraphLayout, TextStyle } from '../text/layout.ts';
+import type { CharacterProps } from '../text/properties.ts';
+import type { Embed } from '../text/text.ts';
+import { caretAt, placeAt, selectionRects, type MathSelection } from './caret.ts';
+import { layoutEquation, type EquationPiece } from './layout.ts';
+import type { Equation, Justify, MathPlace } from './model.ts';
+import { equationIn } from './omml.ts';
+import { readMathSettings } from './settings.ts';
+
+export interface EquationsAround {
+  readonly fonts: Fonts;
+  readonly width?: number;                 // of the column between the indents. Absent: not known, and nothing is placed in it
+  readonly settings?: string;              // the document's m:mathPr
+  readonly styleOf?: (look: CharacterProps) => TextStyle; // for parts that have a look of their own
+}
+export interface EquationsSet {
+  readonly inlines: readonly LayoutInline[]; // as many as there were
+  readonly placed?: boolean;               // some look depends on the width
+  readonly alone?: boolean;                // there is nothing else in the paragraph: its first line has no indent
+}
+
+// Equations are the inlines that show something and whose embed is of type 'math'. Others stay as they are.
+export type SetEquations = (inlines: readonly LayoutInline[], around: EquationsAround) => EquationsSet;
+
+interface MathEmbed extends Embed {
+  readonly omml: string;
+  readonly display?: Justify | boolean;
+}
+const mathOf = (inline: LayoutInline | undefined): MathEmbed | undefined =>
+  (inline && 'shows' in inline && inline.embed.type === 'math' ? inline.embed as MathEmbed : undefined);
+const isNothing = (inline: LayoutInline): boolean =>
+  ('text' in inline ? inline.hidden === true || !inline.text : !('shows' in inline || 'width' in inline || 'tab' in inline));
+
+export const setEquations: SetEquations = (inlines, { fonts, width, settings: source, styleOf }) => {
+  const result = [...inlines], settings = readMathSettings(source);
+  let placed = false, others = false;
+  for (let from = 0; from < inlines.length; from++) {
+    if (!mathOf(inlines[from])) {
+      others ||= !isNothing(inlines[from]!);
+      continue;
+    }
+    let to = from;                         // the last that belongs to it
+    for (let i = from + 1; i < inlines.length && (mathOf(inlines[i]) || isNothing(inlines[i]!)); i++) if (mathOf(inlines[i])) to = i;
+    const members = inlines.slice(from, to + 1).flatMap((inline) => mathOf(inline) ?? []);
+    const display = hasOwnLine(inlines, from, to) ? members.find((member) => member.display)?.display : undefined;
+    const equation = together(members), { style } = inlines[from]!;
+    const laid = layoutEquation(equation, {
+      fonts, style, settings, ...(styleOf && { styleOf }),
+      ...(display && { display: true, ...(width !== undefined && { width }), ...(typeof display === 'string' && { justify: display }) }),
+    });
+    for (const piece of laid.pieces ?? [laid as EquationPiece]) shown.set(piece.scene, { equation, members, piece });
+    for (let i = from; i <= to; i++) if (mathOf(inlines[i])) result[i] = { embed: mathOf(inlines[i])!, style };
+    const { ascent, descent, scene, pieces, rtl } = laid;
+    result[from] = { embed: members[0]!, style, width: laid.width, ascent, descent, scene, ...(pieces && { pieces }), ...(rtl && { rtl }) };
+    if (display) placed = true;
+    else others = true;
+    from = to;
+  }
+  return { inlines: result, ...(placed && { placed, ...(!others && { alone: true }) }) };
+};
+
+// Whether there is nothing beside it up to a break of the line on either side.
+function hasOwnLine(inlines: readonly LayoutInline[], from: number, to: number): boolean {
+  const before = inlines.slice(0, from).findLast((inline) => !isNothing(inline)), after = inlines.slice(to + 1).find((inline) => !isNothing(inline));
+  return (!before || ('text' in before && /[\v\n\f\x0e]$/.test(before.text))) && (!after || ('text' in after && /^[\v\n\f\x0e]/.test(after.text)));
+}
+
+const merged = new WeakMap<MathEmbed, { readonly members: readonly MathEmbed[]; readonly equation: Equation }>();
+
+function together(members: readonly MathEmbed[]): Equation {
+  const [first, ...others] = members, own = equationIn(first!);
+  if (!others.length) return own;
+  const known = merged.get(first!);
+  if (known && known.members.length === members.length && known.members.every((member, i) => member === members[i])) return known.equation;
+  const { paragraph } = own, equation = { lines: members.flatMap((member) => equationIn(member).lines), ...(paragraph && { paragraph }) };
+  merged.set(first!, { members, equation });
+  return equation;
+}
+
+// ---- where the caret can be in them ----
+
+interface Shown {
+  readonly equation: Equation;
+  readonly members: readonly MathEmbed[];
+  readonly piece: EquationPiece;
+}
+const shown = new WeakMap<Scene, Shown>();
+
+// A place in one of the equations of a paragraph.
+export interface EquationPlace {
+  readonly embed: Embed;
+  readonly place: MathPlace;
+}
+
+interface Spot extends Shown {
+  readonly x: number;                      // from the paragraph's top left to the piece's
+  readonly y: number;
+  readonly scale: number;                  // text that is shrunk to fit its shape
+}
+
+function spotOf(fragment: Fragment, top: number): Spot | undefined {
+  const { scene, x, y } = fragment, known = scene && shown.get(scene);
+  if (known) return { ...known, x, y: top + y, scale: 1 };
+  const [group] = scene ?? [], inner = group?.type === 'group' ? shown.get(group.items) : undefined;
+  return inner && { ...inner, x, y: top + y, scale: (group as { transform?: readonly number[] }).transform?.[0] ?? 1 };
+}
+const spotsOf = ({ lines }: Pick<ParagraphLayout, 'lines'>): Spot[] => lines.flatMap(({ fragments, top }) => fragments.flatMap((fragment) => spotOf(fragment, top) ?? []));
+
+// Which embed a line of the formula is of, and which line of it that is; and back.
+function memberAt({ members }: Shown, [line = 0, ...rest]: MathPlace['row'], offset: number): EquationPlace {
+  let first = 0;
+  for (const embed of members) {
+    const { length } = equationIn(embed).lines;
+    if (line < first + length) return { embed, place: { row: [line - first, ...rest], offset } };
+    first += length;
+  }
+  return { embed: members[0]!, place: { row: [line, ...rest], offset } };
+}
+function placeIn({ members }: Shown, { embed, place: { row: [line = 0, ...rest], offset } }: EquationPlace): MathPlace | undefined {
+  const index = members.indexOf(embed as MathEmbed);
+  return index < 0 ? undefined : { row: [members.slice(0, index).reduce((sum, member) => sum + equationIn(member).lines.length, line), ...rest], offset };
+}
+
+// The place at a point of a paragraph, if there is an equation.
+export function equationPlaceAt(layout: Pick<ParagraphLayout, 'lines'>, x: number, y: number): EquationPlace | undefined {
+  for (const spot of spotsOf(layout)) {
+    const { piece, scale } = spot, left = (x - spot.x) / scale, top = (y - spot.y) / scale;
+    const [first, ...others] = piece.rows, from = first && (first.rtl ? first.x - first.width : first.x); // the room beside it is of the line
+    const start = Math.min(...others.map((row) => row.x), from ?? 0), end = Math.max(...piece.rows.map((row) => (row.rtl ? row.x : row.x + row.width)));
+    if (left < start - 1 || left > end + 1 || top < 0 || top > piece.ascent + piece.descent) continue;
+    const place = placeAt(piece, left, top);
+    if (place) return memberAt(spot, place.row, place.offset);
+  }
+  return undefined;
+}
+
+const placedRect = ({ x, y, scale }: Spot, rect: Rect): Rect => ({ x: x + rect.x * scale, y: y + rect.y * scale, width: rect.width * scale, height: rect.height * scale });
+
+export function equationCaret(layout: Pick<ParagraphLayout, 'lines'>, at: EquationPlace): Rect | undefined {
+  for (const spot of spotsOf(layout).reverse()) { // where a row goes on in another line, at the start of that
+    const place = placeIn(spot, at), rect = place && caretAt(spot.piece, place);
+    if (rect) return placedRect(spot, rect);
+  }
+  return undefined;
+}
+
+export function equationSelection(layout: Pick<ParagraphLayout, 'lines'>, embed: Embed, { anchor, focus }: MathSelection): Rect[] {
+  return spotsOf(layout).flatMap((spot) => {
+    const [from, to] = [anchor, focus].map((place) => placeIn(spot, { embed, place }));
+    return from && to ? selectionRects(spot.piece, { anchor: from, focus: to }).map((rect) => placedRect(spot, rect)) : [];
+  });
+}

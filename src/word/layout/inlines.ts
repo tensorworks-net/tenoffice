@@ -1,6 +1,8 @@
 // The content of a paragraph as the text engine takes it: runs with their styles resolved, objects with their sizes,
 // fields with what they say on this page, and nothing of what is hidden, or deleted when the final text is wanted.
 import type { Rgba } from '../../core/color.ts';
+import type { EquationsSet } from '../../core/math/in-text.ts';
+import { equationLetters } from '../../core/math/letters.ts';
 import { solid } from '../../core/paint/scene.ts';
 import type { LayoutInline, TextStyle } from '../../core/text/layout.ts';
 import type { CharacterProps, Revision, TabStop } from '../../core/text/properties.ts';
@@ -21,6 +23,8 @@ export interface InlineContext {
   // what fields that number say, by where they start in its content
   readonly numbers?: (paragraph: number) => ReadonlyMap<number, string> | undefined;
   readonly indents: number;                // what they take off the width of the column
+  // puts equations where their letters are, if there is what it takes
+  readonly equations?: (inlines: readonly LayoutInline[], width: number | undefined) => EquationsSet;
 }
 
 // What the content of a paragraph depends on beside itself: the page it is on and the width it has, or the number of
@@ -30,6 +34,7 @@ export type Dependence = 'nothing' | 'page' | 'totals' | 'text';
 export interface BuiltInlines {
   readonly inlines: readonly LayoutInline[];
   readonly depends: Dependence;
+  readonly noIndent?: boolean;             // nothing but equations in lines of their own, whose first is not indented
 }
 
 type Changes = Pick<CharacterProps, 'inserted' | 'deleted' | 'movedFrom' | 'movedTo'>;
@@ -79,7 +84,10 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
     // The hidden mark between two paragraphs shown as one keeps its place in the count.
     if (index < paragraphs.length - 1) inlines.push({ text: ' ', style: context.style(mark ?? {}).style, hidden: true });
   }
-  return { inlines, depends };
+  if (!context.equations || !inlines.some((inline) => 'shows' in inline && inline.embed.type === 'math')) return { inlines, depends };
+  // Without a width the question is how wide a column has to be.
+  const set = context.equations(inlines, width > 0 ? Math.max(0, width - context.indents) : undefined);
+  return { inlines: set.inlines, depends: set.placed && depends === 'nothing' ? 'page' : depends, ...(set.alone && { noIndent: true }) };
 }
 
 function object(embed: WordEmbed, style: TextStyle, context: InlineContext, facts: PageFacts, width: number): LayoutInline {
@@ -88,7 +96,7 @@ function object(embed: WordEmbed, style: TextStyle, context: InlineContext, fact
     case 'noteMark': return context.ownNumber ? { embed, style, shows: context.ownNumber } : { embed, style };
     case 'positionedTab': return { embed, style, tab: { at: embed.align === 'left' ? 0 : embed.align === 'center' ? width / 2
       : width, align: ALIGN[embed.align], ...(embed.leader && { leader: embed.leader as NonNullable<TabStop['leader']> }) } };
-    case 'math': return { embed, style, shows: mathText(embed.omml) };
+    case 'math': return { embed, style, shows: equationLetters(embed.omml) };
     case 'clearingBreak': return { text: '\v', style };
     default: {
       const size = facts.sizeOf(embed, style, width - context.indents);
@@ -97,11 +105,6 @@ function object(embed: WordEmbed, style: TextStyle, context: InlineContext, fact
   }
 }
 const ALIGN = { left: 'start', center: 'center', right: 'end' } as const;
-
-// An equation in a line of plain letters, for as long as nothing sets it properly.
-const mathText = (omml: string): string => [...omml.matchAll(/<m:t(?:\s[^>]*)?>([^<]*)<\/m:t>/g)].map(([, text]) =>
-  text!.replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ENTITIES[name]!)).join('') || '\u25a1';
-const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
 // ---- fields ----
 

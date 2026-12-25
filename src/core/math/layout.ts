@@ -37,8 +37,9 @@ export interface EquationLayout {
   readonly rows: readonly PlacedRow[];     // for the caret, from the top left too (caret.ts)
   // If there are several: the lines of one in lines of its own, or what a line of text may be broken between.
   readonly pieces?: readonly EquationPiece[];
+  readonly rtl?: boolean;                  // which way they go
 }
-export interface EquationPiece extends Omit<EquationLayout, 'pieces'> {
+export interface EquationPiece extends Omit<EquationLayout, 'pieces' | 'rtl'> {
   readonly gap: number;                    // before it, unless a line begins with it
   readonly breaks?: boolean;               // the line ends after it
 }
@@ -51,7 +52,8 @@ export function layoutEquation(equation: Equation, options: EquationOptions): Eq
     .map((box, i, all) => ({ box, gap: 0, breaks: i < all.length - 1 }))
     : inlinePieces(equation, setting).map(({ box, ...rest }) => ({ ...rest, box: { ...box, ...lineExtent(box, env.face, style.size) } }));
   const pieces = cut.map(({ box, gap, breaks }, i) => ({ ...finished(box, rtl, i ? undefined : alt), gap, ...(breaks && { breaks }) }));
-  return pieces.length === 1 ? pieces[0]! : { ...(display ? below : beside)(pieces, rtl), pieces };
+  if (pieces.length === 1 && !pieces[0]!.breaks) return pieces[0]!;
+  return { ...(display ? below : beside)(pieces, rtl), pieces, ...(rtl && { rtl }) };
 }
 
 function finished(box: Box, rtl: boolean, alt?: string): Omit<EquationLayout, 'pieces'> {

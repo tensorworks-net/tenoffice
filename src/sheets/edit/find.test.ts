@@ -25,7 +25,8 @@ describe('finding', () => {
     ['a part, whatever the case', { text: 'APPLE' }, ['A1', 'B2']], ['the case', { text: 'apple', matchCase: true }, ['B2']], [
       'all of a cell', { text: 'apple', whole: true }, ['B2'],
     ],
-    ['with * and ?', { text: 'a*e p?e' }, ['A1']], ['in formulas', { text: 'sum' }, ['A2']], ['in what is shown', { text: '11', lookIn: 'values' }, ['C1', 'A2']], ['percent as typed', { text: '50%' }, ['B1']],
+    ['with * and ?', { text: 'a*e p?e' }, ['A1']], ['in formulas', { text: 'sum' }, ['A2']],
+    ['in what is shown', { text: '11', lookIn: 'values' }, ['C1', 'A2']], ['percent as typed', { text: '50%' }, ['B1']],
     ['regular expressions', { text: '^a\\w+$', regex: true }, ['B2']], ['a format', { format: bold }, ['B2']], [
       'comments', { text: 'apple', lookIn: 'comments' }, ['D4'],
     ],
@@ -52,7 +53,8 @@ describe('replacing', () => {
       'S', { A1: { value: richText([paragraph([run('one ', {}), run('two', { bold: true }), run(' three', {})])]) } },
     )]);
     const query = { text: 'two' };
-    const { value } = after(rich, replaceInCells(rich, at('A1'), findCells(rich, at('A1'), query), query, { text: '2' })).sheets[0]!.grid.cell(0, 0)!;
+    const edit = replaceInCells(rich, at('A1'), findCells(rich, at('A1'), query), query, { text: '2' });
+    const { value } = after(rich, edit).sheets[0]!.grid.cell(0, 0)!;
     expect(value).toEqual(richText([paragraph([run('one ', {}), run('2', { bold: true }), run(' three', {})])]));
   });
 });
@@ -66,8 +68,10 @@ describe('text to columns', () => {
   });
   test('each as its kind says', () => {
     const list = workbook([sheet('S', { A1: '1,007,3.4.24,x,5%', A2: 7, A3: '2' })]);
-    expect(cellsOf(after(list, textToColumns(list, at('A1:A3'), { delimiters: [','], kinds: ['general', 'text', 'DMY', 'skip'] })).sheets[0]!)).toEqual({
-      A1: 1, B1: { value: '007', format: { number: '@' } }, C1: { value: 45385, format: { number: 'm/d/yyyy' } }, D1: { value: 0.05, format: { number: '0%' } }, A2: 7, A3: 2,
+    const edit = textToColumns(list, at('A1:A3'), { delimiters: [','], kinds: ['general', 'text', 'DMY', 'skip'] });
+    expect(cellsOf(after(list, edit).sheets[0]!)).toEqual({
+      A1: 1, B1: { value: '007', format: { number: '@' } }, C1: { value: 45385, format: { number: 'm/d/yyyy' } },
+      D1: { value: 0.05, format: { number: '0%' } }, A2: 7, A3: 2,
     });
   });
 });

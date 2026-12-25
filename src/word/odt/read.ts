@@ -10,8 +10,8 @@ import { OdfStyles } from '../../core/odf/styles.ts';
 import { readTheme } from '../../core/odf/theme.ts';
 import { color, defined, length } from '../../core/odf/values.ts';
 import { child, elements, isElement, xml, type XmlElement } from '../../core/package/xml.ts';
-import { isParagraph, type Block, type Embed } from '../../core/text/text.ts';
-import type { Comment, SectionProps, Settings, WordDocument } from '../model.ts';
+import { isParagraph, type Block, type Embed, type Paragraph } from '../../core/text/text.ts';
+import type { Comment, SectionProps, Settings, Table, WordDocument } from '../model.ts';
 import { readChanges } from './changes.ts';
 import type { OdtInput, OdtShared } from './context.ts';
 import { readFonts } from './fonts.ts';
@@ -70,12 +70,14 @@ export function readFile(file: OdfFile, options: ReadOptions = {}): WordDocument
   const variables = Object.fromEntries([...declarations(root, 'text:user-field-decls')].map(({ attributes }) => [attributes['text:name'] ?? '', attributes['office:string-value'] ?? attributes['office:value'] ?? attributes['office:date-value'] ?? attributes['office:boolean-value'] ?? '']));
   const layout = pages.master(pages.first).layout, page = layout.extra.find(({ name }) => name === 'style:page-layout-properties'), background = page && color(page.attributes['fo:background-color']);
   const fill = page && page.attributes['draw:fill'] !== undefined && page.attributes['draw:fill'] !== 'none' && page.attributes['draw:fill'] !== 'solid' ? readFill(page.attributes, page, input('master')) : undefined;
+  // The room between two paragraphs is that of both, not the larger one's. Files that say other things and not this are old.
+  const addsSpacing = configuration.size ? configuration.get('AddParaTableSpacing') === true : true;
   const settings: Settings = defined<Settings>({
     defaultTabSize: length(child(content.default('paragraph'), 'style:paragraph-properties')?.attributes['style:tab-stop-distance']) ?? 35.45,
     evenAndOddHeaders: pages.hasLeft(sections) || undefined, mirrorMargins: pages.isMirrored() || undefined, gutterAtTop: configuration.get('GutterAtTop') === true || undefined,
     trackChanges: changes && changes.attributes['text:track-changes'] !== 'false' && configuration.get('ShowRedlineChanges') !== false ? true : undefined, zoom: zoomOf(readView(file).get('ZoomFactor')),
     hyphenation: hyphenates ? { auto: true } : undefined, footnotes: noteProps(notes, 'footnote'), endnotes: noteProps(notes, 'endnote'), showBackground: background || fill ? true : undefined,
-    variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15' },
+    shrinkSpaces: configuration.get('JustifyLinesWithShrinking') === true, variables: Object.keys(variables).length ? variables : undefined, compatibility: { compatibilityMode: '15', ...(addsSpacing && { doNotUseHTMLParagraphAutoSpacing: true }) },
   });
   const used = new Set([...complete.values()].flatMap(({ headers = {}, footers = {} }) => [...Object.values(headers), ...Object.values(footers)]));
   const properties = readOdfProperties(file.section('meta.xml', 'office:meta')), fonts = readFonts(content.fonts, file, media);
@@ -124,20 +126,37 @@ function referencesIn(root: XmlElement): Pick<OdtShared, 'referred' | 'notes'> {
 function placeOnPages(blocks: readonly Block[], drawings: readonly { readonly page: number; readonly embed: Embed }[]): readonly Block[] {
   if (!drawings.length) return blocks;
   const result = [...blocks], left = [...drawings].sort((a, b) => a.page - b.page);
-  let page = 1, next = false, last = -1;
+  let page = 1, next = false, table: number | undefined, last = -1;
   const place = (at: number, count: number): void => {
-    const block = result[at];
-    if (count && isParagraph(block)) result[at] = { ...block, content: [...left.splice(0, count).map(({ embed }) => ({ embed, props: {} })), ...block.content] };
+    if (count > 0) result[at] = atStart(result[at]!, (first) => ({ ...first, content: [...left.splice(0, count).map(({ embed }) => ({ embed, props: {} })), ...first.content] }));
   };
   for (let i = 0; i < blocks.length && left.length; i++) {
-    const block = blocks[i]!;
-    if (!isParagraph(block)) continue;
-    if (next || (last >= 0 && block.props.pageBreakBefore)) page++;
-    next = block.props.section !== undefined;
+    let first: Paragraph | undefined;
+    atStart(blocks[i]!, (found) => (first = found));
+    if (!first) continue;
+    if (next || (last >= 0 && first.props.pageBreakBefore)) {
+      // Nothing but a table was on that page.
+      if (table !== undefined) place(table, left.filter((drawing) => drawing.page <= page).length);
+      table = undefined;
+      page++;
+    }
+    next = first.props.section !== undefined;
     last = i;
-    place(i, left.filter((drawing) => drawing.page <= page).length);
+    if (!isParagraph(blocks[i])) table ??= i;
+    else {
+      place(i, left.filter((drawing) => drawing.page <= page).length);
+      table = undefined;
+    }
   }
-  if (last >= 0) place(last, left.length);
+  if (last >= 0) place(table ?? last, left.length);
   return result;
+}
+
+// A block with its first paragraph changed, which may be in a table.
+function atStart(block: Block, change: (first: Paragraph) => Paragraph): Block {
+  if (isParagraph(block)) return change(block);
+  if (block.type !== 'table') return block;
+  const table = block as unknown as Table, [row, ...rows] = table.rows, [cell, ...cells] = row?.cells ?? [], [first, ...others] = cell?.content.blocks ?? [];
+  return row && cell && first ? { ...table, rows: [{ ...row, cells: [{ ...cell, content: { blocks: [atStart(first, change), ...others] } }, ...cells] }, ...rows] } as Block : block;
 }
 

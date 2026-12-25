@@ -2,44 +2,46 @@
 // they cut each other. Curves stay curves, and pieces that are next to each other have the same points between them.
 import type { PathCommand, PathData } from '../../../paint/scene.ts';
 import { distance, isInside, subpaths, type Point, type Segment } from '../../geometry/path.ts';
-import { arrange, type Arrangement, type OutlineCurve, type Stretch } from './arrange.ts';
+import { arrange, type Edge, type Outline, type OutlineCurve, type Stretch } from './arrange.ts';
 import { isLine, straightened, stretch } from './curves.ts';
 
 export type Merging = 'union' | 'combine' | 'fragment' | 'intersect' | 'subtract';
 
-const RULES: Readonly<Record<Exclude<Merging, 'fragment'>, (isIn: readonly boolean[]) => boolean>> = {
-  union: (isIn) => isIn.includes(true),
-  intersect: (isIn) => !isIn.includes(false),
-  combine: (isIn) => isIn.filter(Boolean).length % 2 === 1,
-  subtract: ([first, ...others]) => first! && !others.includes(true),
+// Whether a place that is in these areas, of so many, is in what they are merged into.
+const RULES: Readonly<Record<Exclude<Merging, 'fragment'>, (inside: ReadonlySet<number>, count: number) => boolean>> = {
+  union: ({ size }) => size > 0,
+  intersect: ({ size }, count) => size === count,
+  combine: ({ size }) => size % 2 === 1,
+  subtract: (inside) => inside.size === 1 && inside.has(0),
 };
 
 // Each area is what one or more paths fill, each by the nonzero rule. Gives the paths of the areas there are now: at most
 // one, but for fragments, which come from the top left to the bottom right.
 export function mergeOutlines(areas: readonly (readonly PathData[])[], how: Merging): PathData[] {
-  const curves: OutlineCurve[] = [], owners: number[] = [];
+  const curves: OutlineCurve[] = [], outlines: Outline[] = [];
   for (const [area, paths] of areas.entries()) {
     for (const path of paths) {
-      for (const segment of closedSegments(path)) curves.push({ segment, outline: owners.length });
-      owners.push(area);
+      for (const segment of closedSegments(path)) curves.push({ segment, outline: outlines.length });
+      outlines.push({ area });
     }
   }
-  if (!curves.length) return [];
-  const map = arrange(curves, owners.length);
-  const isIn = (times: Int32Array): boolean[] => {
-    const inside = areas.map(() => false);
-    for (const [outline, area] of owners.entries()) if (times[outline]) inside[area] = true;
-    return inside;
-  };
-  const sides = map.edges.map(({ left, right }) => ({ left: isIn(left), right: isIn(right) }));
   if (how !== 'fragment') {
-    const rule = RULES[how], loops = loopsOf(map, sides.map(({ left, right }): Sides => [rule(left), rule(right)]));
-    return loops.length ? [loops.flatMap((loop) => pathOf(loop, map, curves))] : [];
+    const rule = RULES[how], { points, edges } = arrange(curves, outlines, (inside) => rule(inside, areas.length));
+    const loops = loopsOf(edges.flatMap((edge) => (edge.left === edge.right ? [] : [stepOf(edge, edge.right)])), points);
+    return loops.length ? [loops.flatMap((loop) => pathOf(loop, points, curves))] : [];
   }
-  const keys = sides.map(({ left, right }) => [left, right].map((side) => side.map(Number).join('')) as [string, string]), none = '0'.repeat(areas.length);
-  const pieces = [...new Set(keys.flat())].filter((key) => key !== none).flatMap((key) => separated(loopsOf(map, keys.map(([left, right]): Sides => [left === key, right === key]))));
+  const { points, edges } = arrange(curves, outlines, (inside) => [...inside].sort((a, b) => a - b).join()), around = new Map<string, Step[]>();
+  for (const edge of edges) {
+    if (edge.left === edge.right) continue;
+    for (const key of [edge.left, edge.right]) {
+      const steps = around.get(key), step = stepOf(edge, key === edge.right);
+      if (steps) steps.push(step);
+      else if (key) around.set(key, [step]);
+    }
+  }
+  const pieces = [...around.values()].flatMap((steps) => separated(loopsOf(steps, points)));
   const corner = (loops: readonly Loop[]): Point => loops[0]!.places.reduce(([x, y], place) => [Math.min(x, place[0]), Math.min(y, place[1])]);
-  return pieces.map((loops) => ({ loops, at: corner(loops) })).sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]).map(({ loops }) => loops.flatMap((loop) => pathOf(loop, map, curves)));
+  return pieces.map((loops) => ({ loops, at: corner(loops) })).sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]).map(({ loops }) => loops.flatMap((loop) => pathOf(loop, points, curves)));
 }
 
 function closedSegments(path: PathData): Segment[] {
@@ -50,8 +52,6 @@ function closedSegments(path: PathData): Segment[] {
 }
 
 // ---- around an area ----
-
-type Sides = readonly [left: boolean, right: boolean]; // whether the area is there
 
 interface Step {
   readonly from: number;
@@ -65,15 +65,15 @@ interface Loop {
   readonly area: number;                   // negative for a hole
 }
 
+const stepOf = ({ from, to, stretches }: Omit<Edge<unknown>, 'left' | 'right'>, forwards: boolean): Step =>
+  (forwards ? { from, to, stretches } : { from: to, to: from, stretches: stretches.map(({ curve, from: start, to: end }) => ({ curve, from: end, to: start })) });
+
 const THIN = 0.01;                         // a loop is left out if its area is less than this times its length: rounding made it
 
 // The loops around what is inside, which is to their right: clockwise, and holes the other way.
-function loopsOf({ points, edges }: Arrangement, sides: readonly Sides[]): Loop[] {
+function loopsOf(all: readonly Step[], points: readonly Point[]): Loop[] {
   const leaving = new Map<number, Step[]>();
-  for (const [i, { from, to, stretches }] of edges.entries()) {
-    const [left, right] = sides[i]!;
-    if (left === right) continue;
-    const step = right ? { from, to, stretches } : { from: to, to: from, stretches: stretches.map(({ curve, from: start, to: end }) => ({ curve, from: end, to: start })) };
+  for (const step of all) {
     const others = leaving.get(step.from);
     if (others) others.push(step);
     else leaving.set(step.from, [step]);
@@ -87,7 +87,7 @@ function loopsOf({ points, edges }: Arrangement, sides: readonly Sides[]): Loop[
     return ways[turns.indexOf(Math.min(...turns))]!;
   };
   const loops: Loop[] = [], seen = new Set<Step>();
-  for (const first of [...leaving.values()].flat()) {
+  for (const first of all) {
     const steps: Step[] = [];
     for (let step = first; !seen.has(step); step = next(step)) {
       seen.add(step);
@@ -143,7 +143,7 @@ function runsOf(steps: readonly Step[]): Run[] {
 
 const STRAIGHT = 0.002;
 
-function pathOf({ steps }: Loop, { points }: Arrangement, curves: readonly OutlineCurve[]): PathCommand[] {
+function pathOf({ steps }: Loop, points: readonly Point[], curves: readonly OutlineCurve[]): PathCommand[] {
   const pieces = runsOf(steps).map(({ from, to, along }): Segment => {
     const a = points[from]!, b = points[to]!, { segment } = curves[along.curve]!;
     if (isLine(segment)) return [a, b];

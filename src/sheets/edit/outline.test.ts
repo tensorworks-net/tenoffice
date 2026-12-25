@@ -42,7 +42,8 @@ describe('subtotals', () => {
 
   test('behind each group and at the end', () => {
     expect(cellsOf(result.sheets[0]!)).toMatchObject({
-      A3: 'East', A4: { value: 'East Total', format: bold }, B4: { formula: 'SUBTOTAL(9,B2:B3)', format: bold }, A6: { value: 'West Total' }, B6: { formula: 'SUBTOTAL(9,B5:B5)' },
+      A3: 'East', A4: { value: 'East Total', format: bold }, B4: { formula: 'SUBTOTAL(9,B2:B3)', format: bold },
+      A6: { value: 'West Total' }, B6: { formula: 'SUBTOTAL(9,B5:B5)' },
       A7: { value: 'Grand Total' }, B7: { formula: 'SUBTOTAL(9,B2:B6)' }, A9: 'below',
     });
     expect(added.selection.ranges).toBe('A1:B7');
@@ -52,7 +53,10 @@ describe('subtotals', () => {
     const back = after(result, removeSubtotals(result, added.selection)).sheets[0]!;
     expect(cellsOf(back)).toEqual(cellsOf(book.sheets[0]!));
     expect(back.grid.rowInfos).toEqual([]);
-    expect(cellsOf(after(result, addSubtotals(result, added.selection, { by: 0, columns: [1], function: 'max' })).sheets[0]!)).toMatchObject({ A4: { value: 'East Total' }, B4: { formula: 'SUBTOTAL(4,B2:B3)' }, A7: { value: 'Grand Total' } });
+    const again = after(result, addSubtotals(result, added.selection, { by: 0, columns: [1], function: 'max' }));
+    expect(cellsOf(again.sheets[0]!)).toMatchObject({
+      A4: { value: 'East Total' }, B4: { formula: 'SUBTOTAL(4,B2:B3)' }, A7: { value: 'Grand Total' },
+    });
   });
   test('not where cells are merged, or of columns outside', () => {
     const merged = workbook([{ ...book.sheets[0]!, merges: ['A2:A3'] }]);

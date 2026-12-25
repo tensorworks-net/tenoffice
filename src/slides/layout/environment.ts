@@ -5,7 +5,7 @@ import { sizeOf } from '../../core/drawing/edit/media.ts';
 import type { Drawing, Fill, TextField } from '../../core/drawing/model.ts';
 import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts';
 import { paintingWith } from '../../core/drawing/paint/load.ts';
-import { shapeParagraphs, type ParagraphOptions } from '../../core/drawing/paint/paragraphs.ts';
+import { shapeParagraphs } from '../../core/drawing/paint/paragraphs.ts';
 import type { PageEnvironment } from '../../core/paint/pages.ts';
 import { embeds, type RichText } from '../../core/text/text.ts';
 import { Memory, remember } from '../resolve/remember.ts';
@@ -17,7 +17,6 @@ import { fieldText } from './fields.ts';
 // Keep one and use it again: for another one everything is painted anew.
 export interface SlideEnvironment extends PageEnvironment {
   readonly images?: DrawingEnvironment['images']; // the sizes of pictures, if better known than from the first bytes of their files
-  readonly equation?: ParagraphOptions['embed'];  // lays out formulas
   readonly prompts?: boolean;                     // for editing: empty placeholders say what they are for
 }
 
@@ -29,14 +28,14 @@ export function environmentFor(sheet: Sheet, environment: SlideEnvironment, numb
   const background = backgroundOf(sheet), { width, height } = sizeOfSheet(sheet);
   const keys = [layout, master, theme, colorMap, background, defaultText, tableStyles, media, width, height, slide === undefined, environment, number];
   return environments.get([notesMaster ?? layout ?? master ?? theme, ...keys], () => {
-    const { fonts, equation, now } = environment, fill = background && backgroundFill(background, theme);
+    const { fonts, now } = environment, fill = background && backgroundFill(background, theme);
     const own: DrawingEnvironment = {
       fonts, theme, colors: { theme: theme.colors, map: colorMap }, images: environment.images ?? ((id) => sizeOf(media[id])),
       ...paintingWith(environment, media, { transparentCharts: true }),
       ...(fill && { background: { fill, box: { x: 0, y: 0, width, height } } }),
       tableStyle: (id) => tableStyles[id],
-      paragraphs: (text, { drawing, defaults, box, colors }) => shapeParagraphs(text, {
-        styles: stylesOf(drawing, sheet, defaults), box, field: (field) => fieldText(field, number, now), ...(equation && { embed: equation }),
+      paragraphs: (text, { drawing, defaults, box, width, colors }) => shapeParagraphs(text, {
+        styles: stylesOf(drawing, sheet, defaults), box, field: (field) => fieldText(field, number, now), ...(width !== undefined && { width }),
       }, colors ? { ...own, colors } : own),
     };
     return own;

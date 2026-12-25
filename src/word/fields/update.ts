@@ -86,7 +86,7 @@ function updateRound(document: WordDocument, facts: FieldFacts, pagination: Pagi
     replaced.add(place);
     if (field.dirty) first.push({ path: [...at.path, start, 'dirty'], set: undefined });
     if (isSame(place, result)) continue;
-    const insert = typeof result === 'string' ? [insertion(result, lookOf(place))] : result;
+    const insert = typeof result === 'string' ? [insertion(result, { ...lookOf(place), ...errorLook(result, field.instruction) })] : result;
     splicesOf(at.path).push({ at: start + 1, delete: end - start - 1 }, { at: start + 1, insert: insert.filter((item) => item.insert !== '') });
   }
   for (const { name, at, from, to } of memory.marks) {
@@ -110,11 +110,15 @@ function isSame({ at: { text }, start, end }: FieldPlace, result: Result): boole
 }
 const NOTHING: RichText = { blocks: [{ type: 'paragraph', props: {}, content: [], open: true }] };
 
-// The new result looks like the old one. By \* CHARFORMAT, and if there was none, like the field itself.
+// What went wrong is said in bold.
+const errorLook = (text: string, instruction: string): CharacterProps | undefined =>
+  (text.startsWith('Error! ') ? { bold: true, boldComplex: true } : text.startsWith('!') && parseInstruction(instruction).name === '=' ? { bold: true } : undefined);
+
+// The new result looks like the old one. By \* CHARFORMAT, and if there was none or an error, like the field itself.
 function lookOf({ field, props, at: { text }, start, end }: FieldPlace): CharacterProps {
   const own = parseInstruction(field.instruction).formats.some((format) => format.toUpperCase() === 'CHARFORMAT');
   const old = own ? undefined : toDelta(sliceText(text, start + 1, end)).find((item): item is Insertion => 'insert' in item && typeof item.insert === 'string' && item.insert !== '\n');
-  return newText(old ? old.props ?? {} : props);
+  return newText(old && !errorLook(old.insert as string, field.instruction) ? old.props ?? {} : props);
 }
 
 function localeOf({ settings, defaults }: WordDocument, props: CharacterProps): Locale {

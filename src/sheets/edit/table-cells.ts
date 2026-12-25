@@ -1,5 +1,5 @@
 // Tables and the cells they lie over: the names of the columns are in the header, calculated columns have their formula in
-// every row, and a table grows with what is typed beside it.
+// every row, what sums a column up is in the row of totals, and a table grows with what is typed beside it.
 import { applyAll, type Op } from '../../core/document/op.ts';
 import { compareText, sameText } from '../formula/coerce.ts';
 import { parseTable } from '../formula/parse.ts';
@@ -7,7 +7,7 @@ import { copyFormula } from '../formula/rewrite.ts';
 import { rewrite } from '../formula/tokens.ts';
 import type { CellRange } from '../grid.ts';
 import { plainValue } from '../layout/environment.ts';
-import type { Sheet, SheetTable, Workbook } from '../model.ts';
+import type { Cell, Sheet, SheetTable, Workbook } from '../model.ts';
 import { formatValue } from '../number/format.ts';
 import { intersection, parseRange, rangeName, sameName } from '../refs.ts';
 import { cellWith, isIn, putCells, type CellChange, type Place, type SheetCommand } from './selection.ts';
@@ -102,6 +102,40 @@ export function calculatedCells(sheet: Sheet, here: TableHere, top: number, bott
   });
 }
 
+// ---- totals ----
+
+const TOTALS = { average: 101, countNums: 102, count: 103, max: 104, min: 105, stdDev: 107, sum: 109, var: 110 } as const;
+export type TableTotal = keyof typeof TOTALS | 'none' | 'custom';
+type Column = SheetTable['columns'][number];
+
+const isTotal = (name: string | undefined): name is keyof typeof TOTALS => name !== undefined && Object.hasOwn(TOTALS, name);
+
+// What a column has in the row of totals.
+export const totalIn = ({ name: table }: Pick<SheetTable, 'name'>, column: Omit<Column, 'formats'>): Pick<Cell, 'value' | 'formula'> => {
+  const { name, totalsFunction: what, totalsLabel, totalsFormula } = column;
+  const formula = isTotal(what) ? `SUBTOTAL(${TOTALS[what]},${table}[${escaped(name)}])` : what === 'custom' ? totalsFormula : undefined;
+  return formula !== undefined ? { formula } : totalsLabel !== undefined ? { value: totalsLabel } : {};
+};
+
+// And the other way round: what a column says of it, as it is there now. So it comes back when the row does.
+function followTotals(index: number, sheet: Sheet, here: TableHere): Op[] {
+  const { table, range } = here, row = range.bottom;
+  if (!table.totals) return [];
+  return table.columns.flatMap((column, i) => {
+    const { formula, value } = sheet.grid.cell(row, range.left + i) ?? {}, said = totalIn(table, column);
+    if (formula === said.formula && (formula !== undefined || value === said.value)) return [];
+    const known = formula === undefined ? undefined : (Object.keys(TOTALS) as (keyof typeof TOTALS)[])
+      .find((name) => sameText(formula, totalIn(table, { name: column.name, totalsFunction: name }).formula!));
+    const label = formula === undefined ? textAt(sheet, row, range.left + i) : '';
+    const now = {
+      totalsFunction: known ?? (formula === undefined ? undefined : 'custom'), totalsLabel: label || undefined,
+      totalsFormula: known ? undefined : formula,
+    };
+    return (Object.keys(now) as (keyof typeof now)[]).filter((key) => now[key] !== column[key])
+      .map((key) => ({ path: [...pathOf(index, here), 'columns', i, key], set: now[key] }));
+  });
+}
+
 // ---- after typing ----
 
 // What follows from an entry in a cell: a header renames its column, a table takes in the row or column beside it, and a
@@ -109,8 +143,8 @@ export function calculatedCells(sheet: Sheet, here: TableHere, top: number, bott
 export function followEntry(workbook: Workbook, index: number, { row, column }: Place): Op[] {
   const sheet = workbook.sheets[index]!, cell = sheet.grid.cell(row, column), here = tableAt(sheet, { row, column });
   if (here) {
-    if (row < here.data.top) return renameColumn(workbook, index, here, column - here.range.left, textAt(sheet, row, column));
-    return cell?.formula !== undefined && row <= here.data.bottom ? fillColumn(index, sheet, here, column, row) : [];
+    if (row < here.data.top || row > here.data.bottom) return followTables(workbook, index);
+    return cell?.formula !== undefined ? fillColumn(index, sheet, here, column, row) : [];
   }
   if (!cell || (cell.value === undefined && cell.formula === undefined)) return [];
   const below = row > 0 ? tableAt(sheet, { row: row - 1, column }) : undefined;
@@ -123,26 +157,31 @@ export function followEntry(workbook: Workbook, index: number, { row, column }: 
   return [];
 }
 
-// After anything else that may have written over headers: the columns are called what is there now.
-export function followHeaders(workbook: Workbook, index: number): Op[] {
+// After anything else that may have written over headers and totals: the columns are called what is there now, and say what
+// sums them up now.
+export function followTables(workbook: Workbook, index: number): Op[] {
   const ops: Op[] = [];
   let book = workbook;
+  const here = (item: number): TableHere => tablesOf(book.sheets[index]!).find((one) => one.item === item)!;
+  const follow = (next: readonly Op[]): void => {
+    ops.push(...next);
+    book = applyAll(book, next);
+  };
   for (const { item, table, range } of tablesOf(workbook.sheets[index]!)) {
-    if (table.header === false) continue;
-    for (const [i, { name }] of table.columns.entries()) {
+    for (const [i, { name }] of table.header === false ? [] : table.columns.entries()) {
       const now = book.sheets[index]!, cell = now.grid.cell(range.top, range.left + i);
-      if (cell?.value === name && cell.formula === undefined) continue;
-      const next = renameColumn(book, index, tablesOf(now).find((here) => here.item === item)!, i, textAt(now, range.top, range.left + i));
-      ops.push(...next);
-      book = applyAll(book, next);
+      if (cell?.value !== name || cell.formula !== undefined) {
+        follow(renameColumn(book, index, here(item), i, textAt(now, range.top, range.left + i)));
+      }
     }
+    follow(followTotals(index, book.sheets[index]!, here(item)));
   }
   return ops;
 }
 
 // What a command has done, with what follows from it for tables.
-export const withHeaders = (workbook: Workbook, index: number, { ops, selection }: SheetCommand): SheetCommand => ({
-  ops: ops.length && workbook.sheets[index]!.tables?.length ? [...ops, ...followHeaders(applyAll(workbook, ops), index)] : ops,
+export const withTables = (workbook: Workbook, index: number, { ops, selection }: SheetCommand): SheetCommand => ({
+  ops: ops.length && workbook.sheets[index]!.tables?.length ? [...ops, ...followTables(applyAll(workbook, ops), index)] : ops,
   selection,
 });
 
@@ -155,7 +194,7 @@ export function followPaste(workbook: Workbook, index: number, area: CellRange):
   if (above && !above.table.totals && isFree(sheet, { ...above.range, top: area.top, bottom: area.bottom }, area)) {
     return growDown(index, sheet, above, area.bottom);
   }
-  return followHeaders(workbook, index);
+  return followTables(workbook, index);
 }
 
 const isFree = (sheet: Sheet, range: CellRange, except: CellRange): boolean => {

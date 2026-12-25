@@ -1,0 +1,134 @@
+# Editing spreadsheets (`sheets/edit`, and `core/edit` for what all documents share)
+
+What the ribbon, menus, dialogs, keys and mouse of Excel and Calc do to a workbook, as functions `(workbook, selection, …) =>
+{ ops, selection }` ("Editing" in architecture.md), and how several people edit one workbook (collaboration.md). No operations
+means that there is nothing to do, or that it cannot be done there: over the end of the sheet, into a part of an array formula, into
+a table.
+
+`commands.fuzz.test.ts` does all commands at random on small workbooks and looks afterwards whether the workbook is right (references
+that can be read, no overlaps, tables that say what their headers say…), whether a shared workbook comes to the same, and whether
+undo gives back what was there. A second part has two people do them at once. `shared.fuzz.test.ts` does the same for several people
+and single operations.
+
+## Together (`shared.ts`, `canonical.ts`, `axis.ts`, `cells.ts`, `texts.ts`)
+
+- [x] Rows, columns and sheets that come, go and move, cells, sizes, and everything else of a workbook, by several people in any order
+- [x] Cells are found by their row and column, whoever inserted what. Two people's value and color for one cell are both there
+- [x] References in all places that `shift.ts` knows: formulas, names, conditions, validations, merges, tables, charts, print areas…
+- [x] What is lost with a deleted row, column or sheet, or pushed over the end of the sheet, is there again when that is undone, whatever
+  others did meanwhile
+- [x] Relative references of names, conditions and validations, whole rows and columns, ranges over several sheets
+- [x] Two sheets that get the same name at once: the newer one is `Name (2)` for all
+- [x] What makes no sense in others' changes is refused, or is `#REF!`
+- [x] Changes as bytes with pictures (`core/edit/binary`), a byte or two for a letter typed
+- [~] Moving rows between others is an insertion, a move of the cells and a deletion. What someone else writes in those rows at the same
+  time is lost with the rows it was written in
+- [~] Moving and pasting cells carries over what is there. What someone else writes at the same time in the place they came from stays there
+- [~] Page breaks, frozen rows and columns and the columns of a filter are plain numbers. Who inserts a row sets them right, but two people who
+  insert at once may leave them one off
+- [~] Two people who make a table or a name `Sales` at once have two of them, and merged cells, tables and arrays may overlap, for each was
+  right where it was made
+- [~] Two people who each delete one of the last two sheets have none left
+- [ ] Taking back what an editor has forgotten: the log grows until the document is written out and started over from
+
+## Typing (`enter.ts`, `formulas.ts`)
+
+- [x] Numbers, percentages, currencies, fractions, dates, times, truth values, errors, text after `'`, each with the number format Excel gives it
+- [x] In the language of a country, formulas too: separators, names of months
+- [x] Formulas: brackets left open, small letters, spaces; the format of what they refer to; refused with the place of the mistake
+- [x] Into all selected cells, relative references moving along; array formulas; formulas that spill
+- [x] What a cell has to say when it is edited again
+- [x] Line breaks turn on wrapping; web and mail addresses become links (if wanted)
+- [x] Below or beside a table: it grows, its formulas go on, a formula in an empty column fills it; headers name columns, in formulas too
+- [x] Checkboxes
+- [~] A cell under a merge stands for the merged one, wherever it is typed
+- [ ] Formats and formulas that go on by themselves below a list ("extend data range formats")
+- [-] Suggestions while typing, AutoCorrect: for the interface. `regionOf` and the values of a column are there for it
+- [ ] Phonetic text, handwriting, pictures in cells
+
+## Formats (`formats.ts`, `borders.ts`, `clear.ts`)
+
+- [x] Fonts, fills, alignment, number formats, protection, of cells, whole rows, whole columns and the whole sheet, which keep them themselves
+- [x] Bold and its like: on for all if the active cell has it not
+- [x] Named styles; more and fewer decimals; what the selected cells have in common, for the buttons
+- [x] Borders: outline, inside, single sides, diagonals, none. The cell beside gives up its line
+- [x] Clearing contents, formats, comments, links, validations or all, where a column's own format does not show through
+- [~] Making and changing named styles, themes: plain properties of the workbook, with no commands
+- [x] The format painter: `copy`, then `paste` with `what: 'formats'`
+
+## Copying, moving, filling (`clip.ts`, `paste.ts`, `exchange.ts`, `move.ts`, `fill.ts`, `series.ts`)
+
+- [x] Copying cells next to each other, several ranges in line, without what a filter hides; from another workbook with its styles
+- [x] Pasting: all, formulas, values, formats, with number formats or widths, without borders, comments, validations, conditions; adding,
+  subtracting, multiplying, dividing; without blanks; turned; as links; as often as it fits
+- [x] What hangs on cells comes along: merges, links, conditions, validations, comments, whole tables under a new name
+- [x] Cutting and dragging: whatever refers to the cells follows, also to other sheets. Rows and columns between others
+- [x] Text with tabs and HTML tables (Excel, Calc, Google Sheets, web pages) in, with looks, merges and links; text and HTML out
+- [x] The fill handle down, right, up and left, and back into the selection to clear; double click; Ctrl+D and Ctrl+R
+- [x] Series: linear trends, growth, dates by day, weekday, month (the end of a month stays), year, times, weekdays and months in any
+  language, lists of one's own, texts with numbers (`Item 1`, `1st`), several kinds beside each other
+- [x] Only formats, or without them
+- [~] Pasting whole columns turned: only their used part. More than a million cells at once: only the used part
+- [~] Moving cells to another sheet: names and conditions of the sheet they leave go as Excel has it, charts follow
+- [ ] Flash Fill; pasting as a picture; inserting copied cells is `insertCells` and `paste` one after the other
+
+## Rows, columns, cells (`structure.ts`, `sizes.ts`, `outline.ts`, `merges.ts`)
+
+- [x] Rows and columns: insert several at several places, looking like those before; delete. All references follow
+- [x] Cells: insert and delete, the others moving down, right, up or left. In tables these are whole rows of the table
+- [x] Nothing is pushed over the end of the sheet; merges, tables and arrays are not torn apart
+- [x] Heights and widths, hidden and shown; AutoFit of rows and columns, or for selected cells only
+- [x] Groups in groups: made, taken away, folded by their button or by level, all removed
+- [x] Subtotals: 11 functions, several beside each other, page breaks, replaced and removed without a trace
+- [x] Merging all, across, centered; apart again
+- [ ] Groups made from formulas ("Auto Outline"); settings of the outline (sums above) are plain properties
+
+## Lists (`sort.ts`, `filter.ts`, `lists.ts`, `find.ts`, `tables.ts`, `region.ts`)
+
+- [x] What a single cell stands for: the table, the filtered list, the cells around it, and whether it has a header
+- [x] Sorting by several keys: values, colors, icons, lists of one's own, case; rows or columns. Hidden rows stay
+- [x] Formulas are as if copied, links and comments go along
+- [~] Conditions and validations stay where they are when rows are sorted, as in Excel
+- [x] Filters of a sheet and of tables: chosen values, dates by year to second, two comparisons with `*` and `?`, top and bottom, above and
+  below average, periods (today, last quarter…), colors, icons; by the active cell; applied again, with rows added below
+- [x] What a filter's menu shows: values with counts, dates, blanks, colors, icons, what kind the column is
+- [x] Text to columns: delimiters, quotes, fixed widths, orders of dates, columns left out
+- [x] Duplicates removed, by some columns or all
+- [x] Find: in formulas, values or comments, by format, whole cells, wildcards, regular expressions, sheet, selection or workbook. Replace, with
+  formats, keeping the look of rich text
+- [x] Tables: made, resized, renamed, styled, header and totals on and off, any function or formula for totals, calculated columns, back to cells
+- [~] Tables only grow or shrink by `resizeTable` at the bottom and the sides; there must be no totals row then, as in Excel
+- [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
+- [ ] Data tables, scenarios, goal seek, forecasts
+- [ ] Pivot tables: kept, moved along with their cells and shown, not edited or refreshed
+
+## What belongs to cells (`names.ts`, `conditions.ts`, `comments.ts`, `links.ts`, `drawings.ts`)
+
+- [x] Names for the workbook or a sheet, relative ones, from the edges of a list; formulas follow a new name; what is wrong with a name
+- [x] Conditional formats and validations: formulas are typed for the active cell; add, change, other cells, order, off some cells or all. Ranges
+  are split and joined, and formulas stay right for each cell
+- [x] Choices of a list, whether a value is valid, all cells with invalid values
+- [x] Notes, and comments with answers, done or not, with their people
+- [x] Links to the web and to places
+- [x] Charts from a selection or the list around a cell, with series by rows or columns as Excel guesses
+- [x] Pictures and shapes: all commands of `core/drawing/edit`, hanging on cells in any of the three ways
+- [x] Sparklines; [~] their settings are plain properties
+- [~] Form controls: kept, moved and copied, not made
+
+## Sheets, window and page (`sheets.ts`, `page.ts`)
+
+- [x] New, renamed, moved, hidden (never the last), deleted, colored. Formulas follow, and are `#REF!` where a sheet is gone
+- [x] A copy stands on its own: its formulas mean the copy, tables and names of its own
+- [~] A copy into another workbook: only by copying its cells
+- [x] Frozen panes, print areas, titles, page breaks, page setup, headers and footers, settings of the view
+- [~] Panes that are split but not frozen: a plain property
+- [x] Protection with what is still allowed, and whether cells may be changed. Commands do not ask; the interface does before calling them
+- [~] Passwords of protection are kept, not checked and not made. Protecting the workbook is a plain property
+
+## Speed
+
+`test/edit.speed.ts`, processor time on a busy server: a value in a sheet of a million cells 0.07 ms, 0.12 ms after rows were inserted;
+opening a million cells costs nothing; a row inserted there 16 ms.
+
+- [~] A row inserted above 100,000 formulas that all have to be written anew takes about 400 to 600 ms, not the 200 ms that were wanted.
+  Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better

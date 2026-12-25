@@ -215,7 +215,7 @@ export class Reader implements ReadContext {
   enter(destination: Destination): void {
     this.group.destination = destination;
     this.group.own = true;
-    if (destination.codepage) this.#syncBytes();
+    if (destination.codepage || destination.isName) this.#syncBytes();
   }
 
   #syncBytes(): void { this.scanner.twoByte = isTwoByte(this.#codepage()); }
@@ -240,8 +240,9 @@ export class Reader implements ReadContext {
   }
 
   #codepage(): number {
-    const { destination: { codepage, symbols }, character: { charset } } = this.group, number = codepage ? undefined : this.fontNumber;
-    const page = codepage?.() ?? (charset === undefined ? undefined : codepageOf(charset, '', this.codepage)) ?? (number === undefined ? undefined : this.fonts.get(number)?.codepage) ?? this.codepage;
+    const { destination: { codepage, symbols, isName }, character: { charset } } = this.group, own = codepage?.();
+    if (own === undefined && isName && isTwoByte(this.codepage)) return this.codepage;
+    const page = own ?? (charset === undefined ? undefined : codepageOf(charset, '', this.codepage)) ?? this.fonts.get(this.fontNumber ?? NaN)?.codepage ?? this.codepage;
     return page === SYMBOL_PAGE && !symbols ? this.codepage : page;
   }
   get codepage(): number { return this.document.ansiCodepage ?? 1252; }

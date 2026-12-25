@@ -191,7 +191,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
       const before = seen.cell(row, column), kept = own.cell(row, column);
       if (before && cell.formula === before.formula && cell.array === before.array && cell.table === before.table) {
         const { formula, array, table } = kept ?? {};
-        return [row, column, { ...cell, ...(formula !== undefined && { formula }), ...(array && { array }), ...(table && { table }) }] as const;
+        const texts = { ...(formula !== undefined && { formula }), ...(array && { array }), ...(table && { table }) };
+        return [row, column, { ...cell, ...texts }] as const;
       }
       return [row, column, inCell(cell, (text, kind) => this.#canonical(text, kind, { sheet }))] as const;
     }) } satisfies GridEdit };

@@ -14,7 +14,7 @@ import {
   type Place, type SheetCommand, type SheetSelection,
 } from './selection.ts';
 import { movedLines } from './sort.ts';
-import { setTableRange, tablesOf, withHeaders } from './table-cells.ts';
+import { setTableRange, tablesOf, withTables } from './table-cells.ts';
 
 export type FieldKind = 'general' | 'text' | 'skip' | 'DMY' | 'MDY' | 'YMD' | 'YDM' | 'DYM' | 'MYD'; // the last six: dates in this order
 
@@ -73,7 +73,7 @@ export function textToColumns(workbook: Workbook, selection: SheetSelection, opt
   }
   const area: CellRange = { top: to.row, left: to.column, bottom: to.row + heightOf(part) - 1, right: to.column + widest - 1 };
   if (area.right >= MAX_COLUMNS || cutsArray(sheet, [area])) return nothing(selection);
-  return withHeaders(workbook, index, { ops: putCells(index, sheet, cells), selection: select(index, area) });
+  return withTables(workbook, index, { ops: putCells(index, sheet, cells), selection: select(index, area) });
 }
 
 function fieldCell(

@@ -125,3 +125,15 @@ test('margins of the table count for cells that have none', () => {
   const document = documentWith({ Grid: GRID }), own = table({ style: 'Grid', cellMargins: { end: 7 } }, 1, 1);
   expect(resolveTable(document, own).rows[0]!.cells[0]!.props.margins).toMatchObject({ start: 5, end: 7 });
 });
+
+test('the highlighter counts in styles of paragraphs, not of characters', () => {
+  const highlight = { rgb: 'FFFF00' }, document = documentWith({ marked: style('character', { character: { bold: true, highlight } }), all: style('paragraph', { character: { highlight } }) });
+  expect(look(document, { style: 'marked' }).props).toMatchObject({ bold: true });
+  expect(look(document, { style: 'marked' }).props.highlight).toBeUndefined();
+  expect(look(document, { style: 'marked' }, { style: 'all' }).props.highlight).toEqual(highlight);
+});
+
+test('tables of a document without a style for them have hardly any margins', () => {
+  const bare = documentWith({});
+  expect(resolveTable(bare, table({}, 1, 1)).rows[0]!.cells[0]!.props.margins).toMatchObject({ start: 0.5, end: 0.5 });
+});

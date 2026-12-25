@@ -3,7 +3,7 @@ import type { Cell, FilterColumn, Sheet, Workbook } from '../model.ts';
 import { clearFilter, filterByCell, filterChoices, filterColumn, reapplyFilter, toggleFilter } from './filter.ts';
 import { regionOf } from './region.ts';
 import type { SheetCommand } from './selection.ts';
-import { sortByColumn, sortCells } from './sort.ts';
+import { sortByColumn, sortCells, type SortKey, type SortOptions } from './sort.ts';
 import { after, at, cellsOf, sheet, workbook, type Cells } from './testing.ts';
 
 const red = { type: 'pattern', pattern: 'solid', color: { rgb: 'FF0000' } } as const;
@@ -16,7 +16,8 @@ const list = (values: readonly Cells[string][], more: Partial<Sheet> = {}): Work
   );
 
 describe('sorting', () => {
-  const sorted = (values: readonly Cells[string][], options: Parameters<typeof sortCells>[3] & { readonly descending?: boolean; readonly list?: string[] } = {}): unknown[] => {
+  type Options = SortOptions & Pick<SortKey, 'descending' | 'list'>;
+  const sorted = (values: readonly Cells[string][], options: Options = {}): unknown[] => {
     const book = list(values), { descending = false, list: order, ...rest } = options;
     return column(after(book, sortCells(book, at(`A1:A${values.length}`), [{ at: 0, descending, ...(order && { list: order }) }], rest)));
   };

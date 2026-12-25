@@ -69,6 +69,7 @@ function styleEntry(reader: Reader, done: (style: RawStyle) => void, property: L
       return true;
     },
     text: (text) => { name += text; },
+    isName: true,
     close({ character, paragraph }) {
       const [main = '', ...aliases] = name.replace(/;\s*$/, '').split(',');
       done({

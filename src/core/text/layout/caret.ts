@@ -28,8 +28,11 @@ export function lineAt(layout: ParagraphLayout, offset: number, side: -1 | 1 = 1
     if (lines[middle]!.start <= offset) low = middle;
     else high = middle - 1;
   }
-  return side < 0 && low > 0 && lines[low]!.start === offset && !lines[low - 1]!.ends ? low - 1 : low;
+  return side < 0 && low > 0 && lines[low]!.start === offset && !hasBreak(lines[low - 1]!) ? low - 1 : low;
 }
+
+// Whether the last character of a line is a break. A line may also end after an object that says so.
+const hasBreak = ({ ends, fragments }: Line): boolean => ends !== undefined && fragments.some(({ kind }) => kind === 'break');
 
 const isText = ({ kind, start, end }: Fragment): boolean => kind !== 'label' && end > start;
 
@@ -168,8 +171,7 @@ export function moveVisually(layout: ParagraphLayout, point: TextPoint, directio
 // The last place of a line that the caret can be at: before the break it ends with, and before an object that goes on in the
 // next line.
 export function endOf(line: Line): TextPoint {
-  const broken = line.fragments.some(({ kind }) => kind === 'break');
-  return broken ? { offset: line.end - 1, side: 1 } : { offset: Math.floor(line.end), side: -1 };
+  return hasBreak(line) ? { offset: line.end - 1, side: 1 } : { offset: Math.floor(line.end), side: -1 };
 }
 
 function stopsOf(line: Line, fonts: Fonts): { readonly x: number; readonly point: TextPoint }[] {

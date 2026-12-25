@@ -35,7 +35,8 @@ describe('to other applications', () => {
 describe('from other applications', () => {
   test('text is as if it was typed', () => {
     expect(cellsOf(after(book, pasteText(book, at('D1'), '1/2/2024\t=D1+1\n"two\nlines"\t007')).sheets[0]!)).toMatchObject({
-      D1: { value: 45293, format: { number: 'm/d/yyyy' } }, E1: '=D1+1', D2: { value: 'two\nlines', format: { align: { wrap: true } } }, E2: 7,
+      D1: { value: 45293, format: { number: 'm/d/yyyy' } }, E1: '=D1+1',
+      D2: { value: 'two\nlines', format: { align: { wrap: true } } }, E2: 7,
     });
     expect(cellsOf(after(book, pasteText(book, at('D1'), '1,5', { locale: 'de-DE' })).sheets[0]!)).toMatchObject({ D1: 1.5 });
   });

@@ -83,9 +83,10 @@ function frameOf(box: Box, turn: number): Frame {
   };
 }
 
-// What somebody gave a single box stands with it. Lines have their ends besides.
-function changedLook({ written, connection }: Box, isVisible: boolean, context: DiagramSource['context']): ShapeLook {
-  const { geometry: _, ...own } = readLook(child(written?.element, 'dgm:spPr'), context), style = readStyle(child(written?.element, 'dgm:style'));
+// What somebody gave a single box stands with it, or with the first point that it shows. Lines have their ends besides.
+function changedLook({ texts: [shown], written, connection }: Box, isVisible: boolean, context: DiagramSource['context']): ShapeLook {
+  const [ofPoint, ofBox] = [shown, written].map((point) => readLook(child(point?.element, 'dgm:spPr'), context)) as [ShapeLook, ShapeLook];
+  const { geometry: _, ...own } = { ...ofPoint, ...ofBox }, style = readStyle(child(written?.element, 'dgm:style'));
   const ends = connection?.ends && Object.keys(connection.ends).length ? connection.ends : undefined;
   return { ...(style && { style }), ...own, ...(ends && { line: { ...ends, ...own.line } }), ...(!isVisible && NOTHING) };
 }

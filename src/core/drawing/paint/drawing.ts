@@ -1,8 +1,7 @@
 // Drawings as items to paint. `paintDrawing` gives a drawing where its frame says, in the coordinates of what it is in.
-import type { Rgba } from '../../color.ts';
 import type { DiagramFrame, Effects, Fill, Frame, Drawing, GradientFill, Group, ImageFill, Line, Shape, ShapeLook } from '../model.ts';
 import { transformRect } from '../../paint/bounds.ts';
-import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type Rect, type Scene } from '../../paint/scene.ts';
+import { invertMatrix, multiply, rectPath, solid, translation, type Effect, type GroupItem, type Item, type Paint, type PathData, type PathItem, type Rect, type Scene } from '../../paint/scene.ts';
 import { resolveGeometry, type ResolvedGeometry } from '../geometry/shape.ts';
 import { frameInParent, frameMatrix } from '../geometry/transform.ts';
 import { cameraMatrix } from './camera.ts';
@@ -11,6 +10,7 @@ import type { DrawingEnvironment, SharedFill } from './environment.ts';
 import { fillItem, imageItem } from './fill.ts';
 import { resolveLook, shadeColor, type ResolvedLook } from './look.ts';
 import { lineItems } from './outline.ts';
+import { asListStyle, shapeParagraphs } from './paragraphs.ts';
 import { paintTable } from './table.ts';
 import { paintText, textBox, textLayout } from './text.ts';
 import { paintWarped } from './warp.ts';
@@ -55,11 +55,23 @@ function contentOf(drawing: Drawing, environment: DrawingEnvironment, frame: Fra
     case 'diagram': {
       const { fill, line, effects } = drawing.background ?? {};
       const behind = drawing.background ? paintLook({ ...(fill && { fill }), ...(line && { line }), ...(effects && { effects }) }, frame, environment) : [];
-      const shapes = paintDrawings(shapesIn(drawing, environment), environment);
+      const inside = withOwnText(environment), shapes = paintDrawings(shapesIn(drawing, inside), inside);
       return [...behind, ...(shapes.length ? [{ type: 'group', items: shapes, transform: translation(frame.x, frame.y) } as const] : [])];
     }
   }
 }
+
+// The text in a diagram is DrawingML's in a Word document too, where that of other shapes is Word's.
+function withOwnText(environment: DrawingEnvironment): DrawingEnvironment {
+  const { shapeText, ...rest } = environment;
+  if (!shapeText) return environment;
+  const own: DrawingEnvironment = {
+    ...rest,
+    paragraphs: (text, { defaults, box, colors }) => shapeParagraphs(text, { styles: [USUAL_TEXT, asListStyle(defaults)], box }, colors ? { ...own, colors } : own),
+  };
+  return own;
+}
+const USUAL_TEXT = asListStyle({ font: { latin: '+mn-lt', eastAsian: '+mn-ea', complex: '+mn-cs' }, size: 18 });
 
 // ---- groups ----
 
@@ -118,12 +130,11 @@ function paintLook(look: ShapeLook, frame: Frame, environment: DrawingEnvironmen
 
 // What has beveled edges is a body whose light and shade are those of an opaque one, however transparent it is.
 function solidBody(items: Scene, effects: readonly Effect[]): GroupItem {
-  const [first] = items, opacity = first?.type === 'path' && first.fill?.type === 'solid' ? first.fill.color[3] : 1;
-  const opaque = items.map((item) => (item.type === 'path' && item.fill?.type === 'solid' && item.fill.color[3] === opacity ? { ...item, fill: solid(opaqueOf(item.fill.color)) } : item));
-  return opacity > 0 && opacity < 1 && opaque.every((item, i) => item !== items[i]) ? { type: 'group', items: opaque, effects, opacity } : { type: 'group', items, effects };
+  const colors = items.map((item) => (item.type === 'path' && item.fill?.type === 'solid' ? item.fill.color : undefined)), opacity = colors[0]?.[3] ?? 1;
+  if (!(opacity > 0 && opacity < 1) || colors.some((color) => color?.[3] !== opacity)) return { type: 'group', items, effects };
+  const opaque = items.map((item, i): Item => ({ ...(item as PathItem), fill: solid([colors[i]![0], colors[i]![1], colors[i]![2], 1]) }));
+  return { type: 'group', items: opaque, effects, opacity };
 }
-
-const opaqueOf = ([red, green, blue]: Rgba): Rgba => [red, green, blue, 1];
 
 const overlaid = ({ fill, blend }: NonNullable<Effects['overlay']>, { paths }: ResolvedGeometry, frame: Frame, box: Rect, environment: DrawingEnvironment): GroupItem[] =>
   paths.filter((path) => path.fill !== 'none').flatMap(({ path }) => {

@@ -13,8 +13,10 @@ import { writeBackground as writeBackgroundElement } from '../pptx/write.ts';
 import type { ColorMap } from '../../core/drawing/theme.ts';
 import { environmentFor } from '../layout/environment.ts';
 import { ancestorsOf, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
+import { isTextEnough } from './enough.ts';
 import { SCHEME, T, TEXT, units } from './names.ts';
 import { MASTER, ON_SLIDE, SIZES } from './placeholders.ts';
+import { schemeColor } from './text-style.ts';
 import type { ObjectWriter } from './write-objects.ts';
 import type { Fonts, LevelFields } from './write-style.ts';
 import { tableGroup, tableProps } from './write-tables.ts';
@@ -71,7 +73,7 @@ export function writePageShapes(drawings: readonly Drawing[], page: WritePage, d
       }
     },
     props: (drawing) => (drawing.type === 'table' ? tableProps(drawing) : undefined),
-    metro: blotted,
+    metro: blotted, enough: { scheme: schemeColor, text: isTextEnough },
     records: (drawing, frame, child) => {
       const written = textOf(drawing), data = clientData(drawing, written?.nine);
       return [

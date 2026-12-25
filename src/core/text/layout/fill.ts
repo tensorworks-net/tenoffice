@@ -33,8 +33,10 @@ export interface Filled {
 // For what is lost in adding up.
 export const TOLERANCE = 0.02;
 const DEFAULT_TAB = 36;
+const FEW_LETTERS = 32;                    // a power of two
 // Justified lines take in one more word if their spaces become no more than a quarter narrower for it, and without the word
-// they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word.
+// they would have to become wider by about twice as much. Found by trying it out in LibreOffice, which imitates Word. No
+// other limits agree better with where Word's own lines begin (test/text-against-word.corpus.ts).
 const MOST_SQUEEZED = 0.25, PREFER_SQUEEZED = 1.9;
 
 export interface FillOptions {
@@ -231,13 +233,20 @@ export class Filler {
 
   // The longest beginning of a piece that fits into a width. `force`: one letter, though it does not.
   private divide(piece: Piece, room: number, force: boolean): Piece | undefined {
-    const ends: number[] = [];
-    let at = piece.start;
-    for (const letter of graphemes(this.analysis.text.slice(piece.start, piece.end))) ends.push((at += letter.length));
-    let low = -1, high = ends.length - 1;                     // `low` fits, what is beyond `high` does not
+    const ends: number[] = [], fits = (index: number): boolean =>
+      this.analysis.measure(piece.item, piece.start, ends[index]!) <= room + TOLERANCE;
+    let at = piece.start, low = -1;                           // `low` fits, what is beyond `high` does not
+    // A word can go on for pages, so no more of it is looked at than twice what fits
+    for (const letter of graphemes(this.analysis.text.slice(piece.start, piece.end))) {
+      ends.push((at += letter.length));
+      if (ends.length < FEW_LETTERS || (ends.length & (ends.length - 1)) !== 0) continue;
+      if (!fits(ends.length - 1)) break;
+      low = ends.length - 1;
+    }
+    let high = ends.length - 1;
     while (low < high) {
       const middle = (low + high + 1) >> 1;
-      if (this.analysis.measure(piece.item, piece.start, ends[middle]!) <= room + TOLERANCE) low = middle;
+      if (fits(middle)) low = middle;
       else high = middle - 1;
     }
     if (low < 0 && !force) return undefined;

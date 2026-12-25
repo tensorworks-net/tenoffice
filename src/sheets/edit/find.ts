@@ -15,7 +15,7 @@ import {
   cellRange, cutsArray, isIn, isOneCell, nothing, putCells, selected, valuesOf, type CellChange, type EditContext, type Place,
   type SheetCommand, type SheetSelection,
 } from './selection.ts';
-import { withHeaders } from './table-cells.ts';
+import { withTables } from './table-cells.ts';
 
 export interface CellQuery {
   readonly text?: string;                  // with * and ?, and ~ before one that is meant itself. Absent: any cell with the format
@@ -106,7 +106,7 @@ export function replaceInCells(
         const old = textOfCell(book, cell, locale), now = old.replace(pattern, insert);
         return now === old ? [] : [[row, column, keepSpill(cell, cellFrom(book, sheet, row, column, now, locale))]];
       });
-      return withHeaders(book, index, { ops: putCells(index, sheet, changes), selection });
+      return withTables(book, index, { ops: putCells(index, sheet, changes), selection });
     },
     (book: Workbook) => ({
       ops: format ? restyle(index, book.sheets[index]!, cells.map(cellRange), (own) => changedFormat(own, format)) : [],

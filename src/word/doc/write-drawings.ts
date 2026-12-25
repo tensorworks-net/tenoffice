@@ -65,7 +65,11 @@ export class DrawingWriter implements DrawingsWriter {
     this.#document = document;
     this.#colors = colors;
     this.#environment = { fonts: writtenFonts, theme, colors, images: (id) => sizeOf(media[id]), chart: paintChart };
-    this.#pictures = new ArtPictureStore(media);
+    this.#pictures = this.#store();
+  }
+
+  #store(): ArtPictureStore {
+    return new ArtPictureStore(this.#document.media, (type) => this.writer?.context.lost(`Pictures of the type ${type}`));
   }
 
   // Where in the Data stream a picture is. Other drawings are not possible in a line.
@@ -74,7 +78,7 @@ export class DrawingWriter implements DrawingsWriter {
     if (picture.type !== 'picture' || !picture.image.media || !frame) return undefined;
     const { media, theme } = this.#document, beside = besideShape(drawing, media, () => undefined);
     const host: ArtWriteHost = {
-      pictures: new ArtPictureStore(media), numbers: new ArtNumbers(), colors: this.#colors, theme, props: () => beside && { metroBlob: beside }, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))],
+      pictures: this.#store(), numbers: new ArtNumbers(), colors: this.#colors, theme, props: () => beside && { metroBlob: beside }, records: () => [writeRecord(CLIENT_ANCHOR, bytes('u4', 0x80000000))],
     };
     const shape = writeSingle(picture, host, 1025 + this.#inline++), to = this.writer!.data, at = to.length;
     const size = [frame.width, frame.height].map((length) => Math.min(LARGEST, Math.round(length * TWIPS))) as [number, number];
@@ -172,7 +176,7 @@ export class DrawingWriter implements DrawingsWriter {
   #following(): ReadonlyMap<Drawing, number> {
     const chains = [...new Set(this.#flowOf.values())].filter(({ length }) => length > 1), following = new Map<Drawing, number>();
     if (!chains.length) return following;
-    const shared = { pictures: new ArtPictureStore(this.#document.media), numbers: new ArtNumbers(), following };
+    const shared = { pictures: this.#store(), numbers: new ArtNumbers(), following };
     const ids = this.#parts.flatMap((part) => [...this.#draw(part, shared).ids]), numbers = new Map(ids);
     for (const chain of chains) chain.forEach((shape, part) => { const next = chain[part + 1]; if (next) following.set(shape, numbers.get(next.id) ?? 0); });
     return following;
