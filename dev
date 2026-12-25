@@ -66,7 +66,7 @@ esac
 case ${1:-help} in
   check)
     shift; sync
-    code=0; output=$(reach flock "/tmp/tenoffice.check" tsc -p tsconfig.json --incremental --tsBuildInfoFile .tsbuildinfo) || code=$?
+    code=0; output=$(reach tools/check.sh) || code=$?
     # Silence means success only if the compiler has said so, or has found errors and they are all elsewhere.
     if [ "$code" != 0 ] && ! grep -q 'error TS' <<<"$output"; then
       printf '%s\n' "$output" "NOT CHECKED: the compiler did not finish (exit code $code)" >&2; exit 3
