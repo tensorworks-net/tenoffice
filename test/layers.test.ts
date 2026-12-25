@@ -35,3 +35,15 @@ test('no part imports a later layer, and no application another', () => {
   });
   expect(wrong).toEqual([]);
 });
+
+// Files that an application gets, by whatever way: helpers for tests lie among them, but nothing may lead there.
+test('what can be reached from the entry points runs in a browser', () => {
+  const reached = new Set(files.filter((file) => file.endsWith('index.ts')));
+  for (const file of reached) for (const { target } of imports.filter((entry) => entry.file === file && !entry.typeOnly)) {
+    if (target.startsWith('.')) reached.add(relative(source, resolve(source, dirname(file), target)));
+  }
+  const ofNode = /\bprocess\s*\.\s*(?:env|std|argv|cwd|platform|version|exit|hrtime|memoryUsage|nextTick)|\bBuffer\s*\.\s*(?:from|alloc|concat)|\brequire\(|\b__dirname\b|\bimport\.meta\.(?:dirname|filename)|\bsetImmediate\(/;
+  const wrong = [...reached].filter((file) => ofNode.test(readFileSync(join(source, file), 'utf8').replace(/\/\/.*|\/\*[^]*?\*\//g, '')));
+  expect(wrong).toEqual([]);
+  expect(reached.size).toBeGreaterThan(400);
+});

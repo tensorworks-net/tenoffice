@@ -50,7 +50,7 @@ const PARTS: Readonly<Partial<Record<SourceType, (source: Source) => Parts>>> = 
   Art: (source) => [work(source), ended(list(', ', source.institution, source.publicationTitle, placeOf(source)))],
   SoundRecording: (source) => {
     const performer = othersIn(source, 'performer');
-    return [ended(words(source.title, performer?.length && `[Recorded by ${inText(performer)}]`)), words(source.albumTitle && ended(`On ${words(italic(source.albumTitle), source.medium && `[${source.medium}]`)}`), ended(imprint(source)))];
+    return [ended(words(source.title, !!performer?.length && `[Recorded by ${inText(performer)}]`)), words(source.albumTitle && ended(`On ${words(italic(source.albumTitle), source.medium && `[${source.medium}]`)}`), ended(imprint(source)))];
   },
   Performance: (source) => [work(source), words(helpers(source, 'director', 'performer', 'producer'), ended(list(', ', source.theater, placeOf(source))))],
   Film: (source) => [ended(`${italic(source.title)} [${source.medium || 'Motion Picture'}]`), ended(imprint(source))],

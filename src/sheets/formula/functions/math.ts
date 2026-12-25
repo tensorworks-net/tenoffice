@@ -178,7 +178,7 @@ const pairs = (add: (x: number, y: number) => number) => fn([matrix, matrix], (x
 // The functions that SUBTOTAL and AGGREGATE know by number.
 const SUMMARIES: readonly ((list: readonly number[], values: number) => number | CellError)[] = [
   series.mean, (list) => list.length, (_, values) => values, series.largest, series.smallest, series.product,
-  (list) => series.deviation(list), (list) => series.deviation(list, false), series.sum, (list) => series.variance(list), (list) => series.variance(list, false),
+  (list) => series.deviation(list), (list) => series.deviation(list, false), (list) => orNothing(series.sum(list), list.at(-1) ?? 0), (list) => series.variance(list), (list) => series.variance(list, false),
   series.median, series.mode,
 ];
 const BY_RANK: readonly ((list: readonly number[], k: number) => number | CellError)[] = [

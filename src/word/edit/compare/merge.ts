@@ -51,7 +51,10 @@ export function mergeAll(merger: Merger, a: RichText, b: RichText): RichText {
   while (i < before.all.length || j < after.all.length) {
     const same = found.subarray(i).find((j) => j >= 0) ?? after.all.length;
     // What goes comes first, unless something new is put between paragraphs: it might get in between two that belong together.
-    if (i === 0 || !isInLine(before.all[i - 1]!)) {
+    // Not so a table that goes: the start of a bookmark that comes before it would have no paragraph to be in without the new ones.
+    let rest = i;
+    while (rest < before.all.length && found[rest]! < 0) rest++;
+    if ((i === 0 || !isInLine(before.all[i - 1]!)) && before.all[rest - 1]?.block?.type !== 'table') {
       let end = after.all.slice(j, same).findLastIndex(({ block }) => block) + j + 1;
       for (let k = j; k < end; k++) if (after.all[k]!.inline) end = Math.max(end, (others.get(k) ?? -1) + 1);
       come(end);

@@ -114,7 +114,8 @@ const compatibleIds = (drawing: Drawing): string[] =>
   [compatibleId(drawing) ?? [], drawing.type === 'group' ? drawing.children.flatMap(compatibleIds) : []].flat();
 
 // The number of a shape in the VML and those of the shapes in it.
-const idsIn = (shape: XmlElement): string[] => [idOf(shape) ?? [], shape.name === GROUP ? [...elements(shape)].flatMap(idsIn) : []].flat();
+const idsIn = (shape: XmlElement): string[] =>
+  [idOf(shape) ?? [], shape.name === GROUP ? [...elements(shape)].flatMap(idsIn) : []].flat();
 
 const numberOf = (id: string): string => /\d+$/.exec(id)![0];
 
@@ -178,7 +179,8 @@ export function splitDrawings(
   const added: XmlElement[] = [], drawn: SheetDrawing[] = [];
   let next = sheet * 1024;
   for (const item of drawings) {
-    const { drawing, control, image } = item, isOld = (drawing.type === 'shape' || drawing.type === 'group') && old.has(drawing.id);
+    const { drawing, control, image } = item, { type } = drawing;
+    const isOld = (type === 'shape' || type === 'group') && old.has(drawing.id);
     const id = isOld ? drawing.id : compatibleId(drawing);
     for (const drawnToo of compatibleIds(drawing)) kept.add(drawnToo);
     const shape = id === undefined ? undefined : old.get(id);
@@ -262,11 +264,13 @@ function withGroupPlace(group: XmlElement, anchor: SheetAnchor): XmlElement {
     const data = xml(CLIENT, { ObjectType: 'Group' }, xml('xvml:Anchor', null, writeAnchor(anchor, 0, 0)));
     return { ...group, children: [...group.children, data] };
   }
-  const known = readStyle(attribute(group, 'style')), now = placeIn(known), { left: _, top: __, ...style } = Object.fromEntries(known);
+  const known = readStyle(attribute(group, 'style')), now = placeIn(known);
+  const { left: _, top: __, ...style } = Object.fromEntries(known);
   if (now.x === anchor.x && now.y === anchor.y && now.width === anchor.width && now.height === anchor.height) return group;
   const place = { 'margin-left': anchor.x, 'margin-top': anchor.y, width: anchor.width, height: anchor.height };
   const all = { ...style, ...Object.fromEntries(Object.entries(place).map(([name, value]) => [name, `${round(value)}pt`])) };
-  return { ...group, attributes: { ...group.attributes, style: Object.entries(all).map(([name, value]) => `${name}:${value}`).join(';') } };
+  const text = Object.entries(all).map(([name, value]) => `${name}:${value}`).join(';');
+  return { ...group, attributes: { ...group.attributes, style: text } };
 }
 
 // With the text and the settings of now, if others are there.

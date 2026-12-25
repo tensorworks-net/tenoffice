@@ -2,7 +2,7 @@
 // writes report.docx here.
 import { readFile, writeFile } from 'node:fs/promises';
 import {
-  bullets, caption, contents, createDocument, field, footnote, heading, LETTER, numbers, PAGE_BREAK, paragraph, picture, pictureFrom, pictureSize, run, table, updateFields, write,
+  bibliography, bullets, caption, citation, contents, createDocument, field, footnote, heading, LETTER, numbers, PAGE_BREAK, paragraph, picture, pictureFrom, pictureSize, run, table, updateFields, write,
   type UpdateOptions,
 } from '../../src/word/index.ts';
 
@@ -39,14 +39,23 @@ const draft = createDocument([
   heading(1, 'Next year'),
   'In the order in which we want to do it:',
   numbers(['Move the varnishing into the old boathouse.', 'Train a third weaver.', 'Offer the bench that visitors keep asking for.']),
+  paragraph(['The boathouse has the even climate that varnish needs ', citation({ tag: 'Hoadley', pages: '231-240' }), ', and demand for benches is expected to grow ', citation('Trade'), '.'], { spaceBefore: 12 }),
+  bibliography(),
 ], {
   section: { ...LETTER, firstPageDiffers: true },
   footer: paragraph(['Page ', field('PAGE'), ' of ', field('NUMPAGES')], { align: 'center' }),
   media: { chart },
+  bibliography: {
+    style: 'APA',
+    sources: [
+      { tag: 'Hoadley', type: 'Book', people: { author: [{ last: 'Hoadley', first: 'Bruce' }] }, title: 'Understanding Wood', year: '2000', city: 'Newtown', publisher: 'Taunton Press' },
+      { tag: 'Trade', type: 'Report', people: { author: 'Furniture Makers of the Coast' }, title: 'The Market for Garden Furniture', year: '2026' },
+    ],
+  },
   properties: { title: 'The Workshop in 2026', author: 'Lindqvist & Daughters' },
 });
 
-// Numbers the caption and lists the headings. Their pages are known to whoever has laid the document out,
+// Numbers the caption, writes the citations and lists the headings. Their pages are known to whoever has laid the document out,
 // `report({ paginate: paginate(fonts) })` with that of word/layout; otherwise Word finds them when it opens the file.
 export const report = (options?: UpdateOptions) => updateFields(draft, options).document;
 

@@ -16,7 +16,7 @@ import { isElement, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { Background, Layout, SlideBase } from '../model.ts';
 import { backgroundOf, behind, resolveDrawing, sheetAt, sheetOfLayout, sheetOfMaster, stylesOf, type Sheet } from '../resolve/index.ts';
 import { arrange, isEdge, PAGE_LAYOUT, signature, usualFor, type Edge, type Ground } from './arrangements.ts';
-import { asPattern, edgesOf, withStands } from './write-footers.ts';
+import { edgesOf, patternText, withStands } from './write-footers.ts';
 import { BODY, idsFor, isEmptyShape, NO_LINE, NONE, PageWriter, useColors, wholeLook, type PageStyles, type Shared } from './write-pages.ts';
 import { outlineStyles, plainStyle } from './write-texts.ts';
 
@@ -178,7 +178,7 @@ function unionOf(frames: readonly Frame[]): Frame | undefined {
 function writeOnMaster(drawing: Drawing, writer: PageWriter, fromOdf: boolean): XmlElement | undefined {
   const { placeholder } = drawing;
   if (!placeholder || drawing.type !== 'shape') return writer.write(drawing);
-  if (isEdge(placeholder.type)) return withStands(writer.write(asPattern(drawing, placeholder.type, fromOdf)), placeholder.type);
+  if (isEdge(placeholder.type)) return withStands(writer.write({ ...drawing, text: patternText(drawing.text, placeholder.type, fromOdf) }), placeholder.type);
   if (fromOdf || isEmptyShape(drawing)) return writer.write(drawing);
   const { text: _, ...prompt } = drawing;
   return writer.write(prompt);

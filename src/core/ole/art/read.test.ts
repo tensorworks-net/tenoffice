@@ -201,6 +201,17 @@ test('WordArt: the look of the shape is that of its letters', () => {
     { text: line, props: { font: { latin: 'Impact', eastAsian: 'Impact' }, size: 40, bold: true, color: { rgb: 'FF0000' }, outline: expect.anything() } }]));
 });
 
+test('WordArt: the depth is that of the letters, not of a box around them', () => {
+  const { scene3d, body } = read({ type: 144, props: { gtextUNICODE: 'One', f3D: true } });
+  expect(scene3d).toBeUndefined();
+  expect(body?.scene3d).toContain('legacyObliqueTopRight');
+});
+
+test('the color that is transparent is one of the picture before it is made lighter', () => {
+  const picture = readDrawings(readShapes(drawing(shape({ type: 75, anchor: [0, 0, 9, 9], props: { pib: 1, pictureTransparent: 0xffffff, pictureBrightness: -0.06 } }))), host())[0];
+  expect(picture?.type === 'picture' && picture.image.changes?.map(({ type }) => type)).toEqual(['recolor', 'luminance']);
+});
+
 test('connectors know what they join', () => {
   const rule = writeContainer(0xf005, [writeRecord(0xf012, bytes('u4', 2, 1025, 1026, 1027, 3, 1), { version: 1 })]);
   const inside = group([0, 0, 0, 0], GROUP | PATRIARCH, {}, shape({ id: 1025, anchor: [0, 0, 9, 9] }), shape({ id: 1026, anchor: [20, 0, 9, 9] }), shape({ id: 1027, type: 32, anchor: [9, 4, 9, 0] }));

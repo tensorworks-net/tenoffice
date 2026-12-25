@@ -29,7 +29,9 @@ export function subsetCff(cff: CffTable, keep: ReadonlySet<number>): Uint8Array<
   const matrix = top.get(TOP.fontMatrix), bounds = top.get(BOUNDS);
   const topDict = (places: readonly number[]): Uint8Array => concat([
     entry(TOP.registry, [STANDARD_STRINGS, STANDARD_STRINGS + 1, 0], true),
-    ...(bounds ? [entry(BOUNDS, bounds)] : []), ...(matrix ? [entry(TOP.fontMatrix, matrix)] : []), entry(CID_COUNT, [glyphs.at(-1)! + 1]),
+    ...(bounds ? [entry(BOUNDS, bounds)] : []), ...(matrix ? [entry(TOP.fontMatrix, matrix)] : []), entry(
+      CID_COUNT, [glyphs.at(-1)! + 1],
+    ),
     entry(TOP.charset, [places[0]!], true), entry(TOP.fdSelect, [places[1]!], true), entry(TOP.charStrings, [places[2]!], true),
     entry(TOP.fdArray, [places[3]!], true),
   ]);
@@ -53,13 +55,18 @@ export function subsetCff(cff: CffTable, keep: ReadonlySet<number>): Uint8Array<
 }
 
 // The private dictionary of a font with its subroutines behind it.
-function privateOf(data: Uint8Array, font: Dict, called: ReadonlySet<number>): { readonly dict: number; readonly block: Uint8Array } {
+function privateOf(
+  data: Uint8Array, font: Dict, called: ReadonlySet<number>,
+): { readonly dict: number; readonly block: Uint8Array } {
   const [size = 0, start = 0] = font.get(TOP.private) ?? [], old = readDict(data.subarray(start, start + size)),
     subroutines = old.get(SUBROUTINES)?.[0];
   const kept = concat(PRIVATE_KEPT.flatMap((key) => { const value = old.get(key); return value ? [entry(key, value)] : []; }));
   if (!subroutines || !called.size) return { dict: kept.length, block: kept };
   const length = kept.length + entry(SUBROUTINES, [0], true).length;
-  return { dict: length, block: concat([kept, entry(SUBROUTINES, [length], true), index(only(readIndex(data, start + subroutines).items, called))]) };
+  return {
+    dict: length,
+    block: concat([kept, entry(SUBROUTINES, [length], true), index(only(readIndex(data, start + subroutines).items, called))]),
+  };
 }
 
 // The subroutines that are called, under the numbers they have, and nothing in place of the others. Those at the end are
@@ -78,7 +85,8 @@ const uint16 = (value: number): Uint8Array => Uint8Array.of(value >> 8, value & 
 
 function index(items: readonly Uint8Array[]): Uint8Array {
   if (!items.length) return uint16(0);
-  const end = 1 + items.reduce((sum, { length }) => sum + length, 0), size = end < 0x100 ? 1 : end < 0x10000 ? 2 : end < 0x1000000 ? 3 : 4;
+  const end = 1 + items.reduce((sum, { length }) => sum + length, 0);
+  const size = end < 0x100 ? 1 : end < 0x10000 ? 2 : end < 0x1000000 ? 3 : 4;
   const offsets = new Uint8Array(size * (items.length + 1));
   let at = 1;
   for (let i = 0; i <= items.length; i++) {

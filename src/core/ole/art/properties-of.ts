@@ -295,7 +295,7 @@ export function bodyOf(body: TextBody = {}): ArtProps {
 const TEXT_ALIGN: Readonly<Record<string, number>> = { justify: 0, center: 1, left: 2, start: 2, right: 3, end: 3, distribute: 4 };
 
 function wordArtOf(shape: Shape, host: Host): { readonly type: number; readonly props: ArtProps } | undefined {
-  const { warp } = shape.body ?? {}, paragraphs = shape.text?.blocks.filter(isParagraph) ?? [];
+  const { warp, scene3d = shape.scene3d } = shape.body ?? {}, paragraphs = shape.text?.blocks.filter(isParagraph) ?? [];
   if (!warp || warp.preset === 'textNoShape' || !paragraphs.length) return undefined;
   const old = writeOldWarp(warp, shape.frame), first = paragraphs.flatMap(({ content }) => content).find(({ text }) => text)?.props ?? {};
   if (!old) return undefined;
@@ -308,7 +308,7 @@ function wordArtOf(shape: Shape, host: Host): { readonly type: number; readonly 
       gtextFont: first.font?.latin && !first.font.latin.startsWith('+') ? first.font.latin : 'Arial', gtextSize: first.size ?? 36, fGtext: true,
       ...(first.bold && { gtextFBold: true }), ...(first.italic && { gtextFItalic: true }), ...(first.underline && first.underline !== 'none' && { gtextFUnderline: true }),
       gtextAlign: TEXT_ALIGN[paragraphs[0]!.props.align ?? 'center'] ?? 1, ...(shape.body?.direction === 'stacked' && { gtextFVertical: true }),
-      ...lookOf({ ...(fill && { fill }), ...(line && { line }), ...((first.effects ?? shape.effects) && { effects: first.effects ?? shape.effects! }) }, host, undefined, { fill: true, line: false }),
+      ...lookOf({ ...(fill && { fill }), ...(line && { line }), ...((first.effects ?? shape.effects) && { effects: first.effects ?? shape.effects! }), ...(scene3d && { scene3d }) }, host, undefined, { fill: true, line: false }),
     },
   };
 }

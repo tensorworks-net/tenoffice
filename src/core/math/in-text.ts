@@ -149,6 +149,16 @@ export function equationCaret(layout: Pick<ParagraphLayout, 'lines'>, at: Equati
   return undefined;
 }
 
+// Where an arrow key leads from a place, which may be into the formula next to it. Nothing where the caret leaves them all.
+export function equationMove(layout: Pick<ParagraphLayout, 'lines'>, at: EquationPlace, direction: MathDirection): EquationPlace | undefined {
+  const all = spotsOf(layout), own = all.find((spot) => placeIn(spot, at));
+  if (!own) return undefined;
+  // One that is broken over lines has a piece in each of them.
+  const rows = all.filter(({ equation }) => equation === own.equation).flatMap(({ piece, x, y, scale }) => piece.rows.map((row) => ({ ...row, x: row.x + x / scale, y: row.y + y / scale })));
+  const next = movePlace(own.equation, { rows }, placeIn(own, at)!, direction);
+  return next && memberAt(own, next.row, next.offset);
+}
+
 export function equationSelection(layout: Pick<ParagraphLayout, 'lines'>, embed: Embed, { anchor, focus }: MathSelection): Rect[] {
   return spotsOf(layout).flatMap((spot) => {
     const [from, to] = [anchor, focus].map((place) => placeIn(spot, { embed, place }));

@@ -94,10 +94,13 @@ export const field = (instruction: string, result: Content = '', props: Characte
 // What `mailMerge` fills in from this column. `format` is for numbers, '#,##0.00', or for dates, 'd MMMM yyyy'; what is
 // before and after it is only there with it.
 export function mergeField(column: string, { format, before, after, props }: { readonly format?: string; readonly before?: string; readonly after?: string; readonly props?: CharacterProps } = {}): Inline[] {
-  const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
   const switches = [format !== undefined && `${/[#0]/.test(format) ? '\\#' : '\\@'} ${quoted(format)}`, before !== undefined && `\\b ${quoted(before)}`, after !== undefined && `\\f ${quoted(after)}`].filter(Boolean);
-  return field(['MERGEFIELD', /^\w+$/.test(column) ? column : quoted(column), ...switches].join(' '), `\u00ab${column}\u00bb`, props);
+  return field(['MERGEFIELD', word(column), ...switches].join(' '), `\u00ab${column}\u00bb`, props);
 }
+
+// As an argument in the code of a field.
+const quoted = (text: string): string => `"${text.replace(/["\\]/g, '\\$&')}"`;
+const word = (text: string): string => (/^\w+$/.test(text) ? text : quoted(text));
 
 export const footnote = (content: Blocks): Inline => note('footnote', content);
 export const endnote = (content: Blocks): Inline => note('endnote', content);
@@ -144,10 +147,38 @@ export function caption(label: string, content: Content, name?: string): Paragra
 
 // A table of contents from the headings, to be filled in by `updateFields`, or by Word when it opens the document.
 export function contents({ title = 'Contents', levels = 3 }: { readonly title?: string; readonly levels?: number } = {}): Block[] {
-  const start: ControlStart = { type: 'controlStart', block: true, kind: 'gallery' }, end: ControlEnd = { type: 'controlEnd', block: true };
-  const list = [object({ type: 'fieldStart', instruction: `TOC \\o "1-${levels}" \\h \\z \\u`, dirty: true }), 'Update this field to see the contents.', object({ type: 'fieldEnd' })];
-  return [start as Block, ...(title ? [paragraph(title, { style: 'TOCHeading' })] : []), paragraph(list), end as Block];
+  return inGallery('Table of Contents', [...(title ? [paragraph(title, { style: 'TOCHeading' })] : []), paragraph(unfinished(`TOC \\o "1-${levels}" \\h \\z \\u`, 'Update this field to see the contents.'))]);
 }
+
+// Word brings a field that is `dirty` up to date by itself when it opens the document.
+const unfinished = (instruction: string, result: string): Inline[] => [object({ type: 'fieldStart', instruction, dirty: true }), ...inlinesOf(result), object({ type: 'fieldEnd' })];
+
+// Blocks that Word offers to update, by the name of the gallery it has them in.
+const around = (control: Partial<ControlStart>, blocks: readonly Block[]): Block[] =>
+  [{ type: 'controlStart', block: true, kind: 'gallery', ...control } as ControlStart as Block, ...blocks, { type: 'controlEnd', block: true } as ControlEnd as Block];
+const inGallery = (name: string, blocks: readonly Block[]): Block[] => around({ extra: `<w:docPartObj><w:docPartGallery w:val="${name}"/><w:docPartUnique/></w:docPartObj>` }, blocks);
+
+// ---- sources ----
+
+export interface Cited {
+  readonly tag: string;                    // of the source, in the document's `bibliography`
+  readonly pages?: string;
+  readonly volume?: string;
+  readonly before?: string;                // 'see'
+  readonly after?: string;
+}
+
+// '(Kramer & Chen, 2006, p. 5; John, 1995)', or whatever the style of the document's `bibliography` makes of it. This and the
+// list of the sources are filled in by `updateFields`, or by Word.
+export function citation(...sources: readonly (string | Cited)[]): Inline[] {
+  const all = sources.map((source) => (typeof source === 'string' ? { tag: source } : source));
+  const instruction = all.map(({ tag, pages, volume, before, after }, i) =>
+    [i ? '\\m' : 'CITATION', word(tag), ...[['p', pages], ['v', volume], ['f', before], ['s', after]].flatMap(([letter, text]) => (text === undefined ? [] : [`\\${letter} ${word(text)}`]))].join(' ')).join(' ');
+  return control('citation', {}, unfinished(instruction, `[${all.map(({ tag }) => tag).join(', ')}]`));
+}
+
+export const bibliography = ({ title = 'References' }: { readonly title?: string } = {}): Block[] =>
+  inGallery('Bibliographies', [...(title ? [heading(1, title)] : []), ...around({ kind: 'bibliography' }, [paragraph(unfinished('BIBLIOGRAPHY', 'Update this field to see the sources.'))])]);
 
 // ---- tables ----
 

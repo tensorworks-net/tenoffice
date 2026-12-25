@@ -1,5 +1,6 @@
 // How the slides are shown, <presentation:settings> (§16.4) ↔ `ShowSettings` and custom shows. Slides go by their names there.
-import { duration } from '../../core/odf/values.ts';
+import { parseKept } from '../../core/odf/kept.ts';
+import { duration, toDuration } from '../../core/odf/values.ts';
 import { elements, serialize, xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CustomShow, Presentation, ShowSettings } from '../model.ts';
 
@@ -19,4 +20,14 @@ export function readShow(element: XmlElement | undefined, ids: ReadonlyMap<strin
     ...(Object.keys(rest).length && { extra: serialize(xml('presentation:settings', rest)) }),
   };
   return { ...(Object.keys(show).length && { show }), ...(customShows.length && { customShows }) };
+}
+
+export function writeShow({ show, customShows = [], slides }: Pick<Presentation, 'show' | 'customShows' | 'slides'>, nameOf: (slide: string) => string): XmlElement | undefined {
+  const range = show?.slides, first = range && 'from' in range ? slides[range.from - 1] : undefined, chosen = range && 'show' in range ? customShows.find(({ id }) => id === range.show) : undefined;
+  const element = xml('presentation:settings', {
+    ...parseKept(show?.extra ?? '').find(({ name }) => name === 'presentation:settings')?.attributes, 'presentation:start-page': first && nameOf(first.id), 'presentation:show': chosen?.name, 'presentation:full-screen': show?.type === 'window' ? 'false' : undefined,
+    'presentation:endless': show?.loop || show?.type === 'kiosk' ? 'true' : undefined, 'presentation:pause': show?.restartAfter === undefined ? undefined : toDuration(show.restartAfter), 'presentation:force-manual': show?.useTimings === false ? 'true' : undefined,
+    'presentation:animations': show?.animation === false ? 'disabled' : undefined,
+  }, customShows.map(({ name, slides: ids }) => xml('presentation:show', { 'presentation:name': name, 'presentation:pages': ids.map(nameOf).join(',') })));
+  return Object.keys(element.attributes).length || element.children.length ? element : undefined;
 }

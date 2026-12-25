@@ -1,8 +1,9 @@
-// Comments: an <office:annotation> at a place of the slide ↔ `SlideComment`. Who wrote one is said by name.
-import { length } from '../../core/odf/values.ts';
-import { child, elements, textContent, type XmlElement } from '../../core/package/xml.ts';
-import { paragraph } from '../../core/text/text.ts';
-import type { CommentAuthor, SlideComment } from '../model.ts';
+// Comments: an <officeooo:annotation> at a place of the slide ↔ `SlideComment`. Who wrote one is said by name.
+import { writeText } from '../../core/odf/inline.ts';
+import { length, toLength } from '../../core/odf/values.ts';
+import { child, elements, textContent, xml, type XmlElement } from '../../core/package/xml.ts';
+import { isParagraph, paragraph } from '../../core/text/text.ts';
+import type { CommentAuthor, Presentation, SlideComment } from '../model.ts';
 import { paragraphsIn } from './texts.ts';
 
 export class CommentReader {
@@ -34,4 +35,17 @@ export class CommentReader {
     }
     return id;
   }
+}
+
+const [WIDTH, HEIGHT] = ['0.826cm', '0.496cm']; // of its mark, in LibreOffice
+
+export function writeComments(comments: readonly SlideComment[] = [], authors: Presentation['commentAuthors']): XmlElement[] {
+  const answered = new Set(comments.flatMap(({ parent }) => parent ?? [])), nameOf = (id: string): string => `comment_${id.replace(/[^\w.-]/g, '')}`, places = new Map(comments.map(({ id, x = 0, y = 0 }) => [id, [x, y]] as const));
+  return comments.map(({ id, author, date, x, y, text, parent, resolved }) => {
+    const { name = '', initials } = authors?.[author] ?? {}, [left, top] = [x, y].map((at, i) => at ?? places.get(parent ?? '')?.[i] ?? 0);
+    return xml('officeooo:annotation', {
+      'office:name': answered.has(id) ? nameOf(id) : undefined, 'loext:parent-name': parent === undefined ? undefined : nameOf(parent), 'loext:resolved': resolved ? 'true' : undefined,
+      'svg:x': toLength(left!), 'svg:y': toLength(top!), 'svg:width': WIDTH, 'svg:height': HEIGHT,
+    }, xml('dc:creator', null, name), initials && xml('meta:creator-initials', null, initials), date && xml('dc:date', null, date.replace(/Z$/, '')), text.blocks.filter(isParagraph).map(({ content }) => xml('text:p', null, content.flatMap(({ text: letters }) => writeText(letters ?? '')))));
+  });
 }

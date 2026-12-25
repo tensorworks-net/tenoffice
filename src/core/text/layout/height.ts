@@ -50,6 +50,5 @@ export function lineBox({ ascent, descent }: Extent, { lineSpacing, compatibilit
   const { multiple } = lineSpacing;
   if (mode === 'slides' || (mode === 'cells' && multiple > 1)) return { height: height * multiple, baseline: ascent + height * (multiple - 1) };
   if (objects > 0) return { height: height + text * (multiple - 1), baseline: ascent };
-  const whole = mode === 'word' && process.env.TWIPS && multiple !== 1 ? Math.floor(height * multiple * 20 + 0.001) / 20 : height * multiple;
-  return { height: whole, baseline: multiple < 1 ? ABOVE * height * multiple : ascent };
+  return { height: height * multiple, baseline: multiple < 1 ? ABOVE * height * multiple : ascent };
 }

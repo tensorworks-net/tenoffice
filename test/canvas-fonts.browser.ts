@@ -46,8 +46,10 @@ for (const family of FAMILIES) {
 const documents = (await Promise.all(['BoldonseFontEmbedded.pptx', '729/729601.pptx', 'transformer-msoffice-word/src/test/resources/valid.docx']
   .flatMap(async (name) => Promise.all((await findDocuments(name)).slice(0, 1).map(async (file) => (await readDocument(file)).document))))).flat();
 const embedded = documents.map(({ fonts = {}, media }) => {
-  const own = Object.fromEntries(Object.entries(fonts).filter(([, info]) => info.embedded)), needed = Object.values(own).flatMap((info) => Object.values(info.embedded!));
-  const all = fontsFor({ fonts: own, media }, files), font = (family: string, bold: boolean): Font => ({ family, size: 11, bold });
+  const own = Object.fromEntries(Object.entries(fonts).filter(([, info]) => info.embedded));
+  const needed = Object.values(own).flatMap((info) => Object.values(info.embedded!));
+  const all = fontsFor({ fonts: own, media }, files);
+  const font = (family: string, bold: boolean): Font => ({ family, size: 11, bold });
   return {
     fonts: own, media: Object.fromEntries(needed.map((id) => [id, Buffer.from(media[id]!.data).toString('base64')])),
     jobs: Object.keys(own).flatMap((family) => [false, true].filter((bold) => !bold || own[family]!.embedded!.bold).flatMap((bold) => ['office', 'Wolves,', '1,234.56'].map((word) =>
@@ -63,22 +65,38 @@ globalThis.measure = async (faces, jobs) => {
   await Promise.all(faces.map(async ({ family, url, weight, italic }) => { const face = new FontFace(family, 'url(' + url + ')', { weight: String(weight), style: italic ? 'italic' : 'normal' }); await face.load(); set.add(face); }));
   const fonts = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d'), { likeOffice: false });
   const start = performance.now(), widths = jobs.map(({ font, word, options }) => fonts.width(word, font, options));
-  return { widths, time: performance.now() - start, resolved: ['Calibri', 'Times New Roman', 'Georgia', 'Nothing At All'].map((name) => fonts.resolve(name)), metrics: fonts.metrics({ family: 'Carlito', size: 100 }) };
+  return {
+    widths, time: performance.now() - start,
+    resolved: ['Calibri', 'Times New Roman', 'Georgia', 'Nothing At All'].map((name) => fonts.resolve(name)),
+    metrics: fonts.metrics({ family: 'Carlito', size: 100 }),
+  };
 };
 globalThis.measureEmbedded = async (documents) => {
   const all = canvasFonts(new OffscreenCanvas(1, 1).getContext('2d'), { likeOffice: false }), results = [];
   for (const { fonts, media, jobs } of documents) {
-    const opened = { fonts, media: Object.fromEntries(Object.entries(media).map(([id, data]) => [id, { type: '', data: Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)) }])) };
+    const opened = {
+      fonts,
+      media: Object.fromEntries(Object.entries(media).map(([id, data]) => [
+        id, { type: '', data: Uint8Array.from(atob(data), (byte) => byte.charCodeAt(0)) },
+      ])),
+    };
     const refused = [];
     for (const faces of documentFonts(opened).embedded.values()) for (const { family, data, weight, style } of faces) {
       try { document.fonts.add(await new FontFace(family, data, { weight, style }).load()); } catch (error) { refused.push(family + ' ' + weight + ': ' + error); }
     }
     const own = fontsFor(opened, all);
-    results.push({ refused, widths: jobs.map(({ font, word, options }) => own.width(word, font, options)), families: jobs.map(({ font }) => own.resolve(font.family)), same: own === fontsFor(opened, all) });
+    results.push({
+      refused, widths: jobs.map(({ font, word, options }) => own.width(word, font, options)),
+      families: jobs.map(({ font }) => own.resolve(font.family)), same: own === fontsFor(opened, all),
+    });
   }
   return results;
 };
-if (!globalThis.document) globalThis.onmessage = async ({ data }) => { try { postMessage(await measure(data.faces, data.jobs)); } catch (error) { postMessage({ error: String(error) }); } };
+if (!globalThis.document) {
+  globalThis.onmessage = async ({ data }) => {
+    try { postMessage(await measure(data.faces, data.jobs)); } catch (error) { postMessage({ error: String(error) }); },
+  };
+}
 `;
 const { outputFiles } = await build({ stdin: { contents: PAGE, resolveDir: import.meta.dirname, loader: 'ts' }, bundle: true,
   format: 'esm', write: false });
@@ -117,12 +135,18 @@ for (const [where, { widths, time, resolved, metrics, error }] of Object.entries
   if (bad.length) console.log(`   ${bad.slice(0, 20).join('\n   ')}`);
   failed ||= bad.length > 0 || resolved[2] !== 'Gelasio' || resolved[3] === 'Nothing At All';
 }
-interface Brought { readonly refused: readonly string[]; readonly widths: readonly number[]; readonly families: readonly string[]; readonly same: boolean }
-const brought = await tab.evaluate((data) => (globalThis as unknown as { measureEmbedded(data: unknown): Promise<Brought[]> }).measureEmbedded(data), embedded);
+interface Brought {
+  readonly refused: readonly string[]; readonly widths: readonly number[]; readonly families: readonly string[]; readonly same: boolean,
+}
+const brought = await tab.evaluate(
+  (data) => (globalThis as unknown as { measureEmbedded(data: unknown): Promise<Brought[]> }).measureEmbedded(data), embedded,
+);
 for (const [i, { refused, widths, families, same }] of brought.entries()) {
   const bad = embedded[i]!.jobs.filter(({ expected, family }, k) => Math.abs(widths[k]! - expected) >= 0.02 || families[k] !== family);
   console.log(`a document with ${Object.keys(embedded[i]!.fonts).length} fonts: ${widths.length - bad.length} of ${widths.length} widths the same, ${refused.length} fonts refused`);
-  for (const { font, word, expected, family } of bad.slice(0, 10)) console.log(`   ${family}${font.bold ? ' bold' : ''} ${word}, not ${expected.toFixed(3)}`);
+  for (const { font, word, expected, family } of bad.slice(0, 10)) {
+    console.log(`   ${family}${font.bold ? ' bold' : ''} ${word}, not ${expected.toFixed(3)}`);
+  }
   if (refused.length) console.log(`   ${refused.join('\n   ')}`);
   failed ||= bad.length > 0 || refused.length > 0 || !same || !widths.length;
 }

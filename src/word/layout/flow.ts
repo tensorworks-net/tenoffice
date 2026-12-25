@@ -373,6 +373,7 @@ class Flow {
 
   // Finds places for the drawings anchored in a paragraph. True if its lines have to go around one.
   #floating(index: number, floats: ParagraphFormat['floats'], lines: Lines, paragraph: Rect, textTop: number): boolean | 'again' {
+    if (!floats.length) return false;
     const { context, facts, obstacles } = this.#room;
     const sized = floats.map((float) => ({ ...float, own: context.drawingSize(float.drawing, facts, this.#room.width) }));
     const page = pageAround(sized.map(({ drawing, own }) => ({ y: drawing.anchor!.y, height: own.height })), this.#surroundings(paragraph));

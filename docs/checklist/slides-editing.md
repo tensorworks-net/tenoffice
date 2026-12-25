@@ -15,7 +15,8 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Freeforms drawn point by point or by hand (`drawn`)
 - [x] Duplicate, with ids of their own, connectors and animations among the copies
 - [x] Delete: groups left empty go, connectors let go of what is gone, animations and comments forget it
-- [~] Charts: put in, placed and deleted. Their data and looks are properties of the model, with no commands of their own
+- [x] Charts: put in, placed and deleted; everything else about them is in charts-editing.md
+- [x] SmartArt, from nothing or from a text; see below
 - [ ] Objects of other programs, equations, 3D models and ink: kept, placed and copied, not made
 - [-] Icons, stock pictures, screenshots: for the application to get, and then pictures
 
@@ -24,7 +25,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Move, nudge, resize by any of eight handles: in proportion, about the middle, several as one, turned, mirrored when dragged past the other side
 - [x] Exact place and size, rotation about each middle or that of all, mirrored
 - [x] In groups all distances are those of the page, and groups close around what is in them
-- [x] Group, ungroup. SmartArt becomes a group of its shapes
+- [x] Group, ungroup. SmartArt becomes a group of its shapes, as it looks now
 - [x] To the front, to the back, one step either way, several keeping their order
 - [x] Align and distribute, to each other or to the slide
 - [x] Snapping to edges, middles, guides, the grid, equal gaps, with the lines to show
@@ -32,7 +33,6 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Handles of the presets (all of them tried), points of shapes: move, add, take away, lines and curves, smooth and corner, open and closed
 - [x] Connectors: glued to sites, following their shapes, bent as the sides they leave and arrive on ask for
 - [~] Connectors do not go around shapes in their way, only around the two they join
-- [ ] Merging shapes: union, combine, fragment, intersect, subtract
 
 ## Looks
 
@@ -57,8 +57,26 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 - [x] Levels in and out, bullets and numbers on and off as the level has them, larger and smaller in PowerPoint's steps, formatting cleared
 - [x] Fitting after every edit: text that shrinks, shapes that grow, with the connectors that follow
 - [x] Find and replace on slides, in groups, tables and notes, and in layouts and masters if wanted; next and previous
-- [~] Not found: text in SmartArt and charts. SmartArt is written as its files say, so text changed in its picture would be lost
-- [ ] SmartArt: its text and layout (ungroup it to edit its shapes)
+- [~] Not found: text in charts
+
+## Merging shapes (`core/drawing/edit/merge`, an entry point of its own)
+
+- [x] Union, combine, fragment, intersect, subtract, on shapes, texts and pictures, with the look of the first
+- [x] Curves stay curves; outlines that touch, coincide or cross themselves; areas add up in random tests
+- [x] More than 5000 fragments or 20,000 curves are refused at once (`tooMuch`), before they take time or memory
+
+## SmartArt (`core/drawing/edit/diagram`, an entry point of its own)
+
+- [x] Texts edited in place or as an outline: Enter and Backspace make and join points; found and replaced with all others
+- [x] Points added after, before, above, below, as an assistant; removed alone or with what is below; promoted, demoted, moved, dragged
+- [x] 17 layouts of our own making, laid out as PowerPoint does; all 38 sets of colors; 12 of the 14 styles
+- [ ] The other layouts of PowerPoint's gallery: laid out and kept if a file has them, but not to be chosen
+- [-] "Brick Scene" and "Metallic Scene": no file that we have says what is in them
+- [x] Right to left, how branches of an organization chart hang, looks of single points, all changes reset
+- [x] From a text to a diagram and back; to shapes
+- [x] Written as Office does: points, the boxes the layout made of them, a drawing of them for other programs. In files of slides, texts and sheets
+- [x] Two people in one diagram: levels and points are put right again
+- [ ] Moving or resizing a single box by hand, texts on arrows, pictures in points: kept if a file has them, no commands
 
 ## Slides
 
@@ -97,7 +115,7 @@ with `fitting(environment)` of `slides/layout` it also fits text.
 
 - [x] Slides and shapes with their pictures, files, table styles, layouts, masters, themes, links between slides, comments and authors
 - [x] Into the same presentation, another, one of another size; with the design there or their own
-- [~] Their own design: SmartArt still takes the colors of the theme it comes to
+- [~] Their own design: SmartArt keeps its own colors until it is edited there, then takes those of the theme it came to
 - [x] Out: PNG, SVG, HTML with pictures in it, plain text
 - [x] In: text as a text box, lists with their levels, HTML with or without its looks, tables, pictures; into a text at the caret
 - [~] Pictures that HTML only links to come along if the application fetches them (`resource`)

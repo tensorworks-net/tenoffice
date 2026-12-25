@@ -36,9 +36,9 @@ const ALIGNMENTS = ['justify', 'center', 'left', 'right', 'distribute', 'justify
 
 export const isWordArt = (type: number, props: ArtProps): boolean => isOldWordArt(type) || (props.fGtext === true && props.gtextUNICODE !== undefined);
 
-// In the old drawings the shape is the letters: its fill, line and shadow are theirs. In DrawingML they are the text's.
+// In the old drawings the shape is the letters: its fill, line, shadow and depth are theirs. In DrawingML they are the text's.
 export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { readonly width: number; readonly height: number }): Shape {
-  const { fill, line, effects, ...rest } = shape;
+  const { fill, line, effects, scene3d, ...rest } = shape;
   const warp = readOldWarp(type, ADJUSTMENTS.map((name) => props[name]), size) ?? { preset: 'textPlain' };
   const font = props.gtextFont, spacing = props.gtextSpacing ?? 1, sizeOfText = props.gtextSize ?? 36;
   const character: CharacterProps = {
@@ -55,7 +55,7 @@ export function toWordArt(shape: Shape, type: number, props: ArtProps, size?: { 
     text: rest.text ?? richText(lines.map((line) => paragraph([run(line, character)], { align }))),
     body: {
       insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0, ...rest.body, wrap: false, fit: { type: 'none' }, warp, fromWordArt: true,
-      ...(props.gtextFVertical && { direction: 'stacked' }),
+      ...(props.gtextFVertical && { direction: 'stacked' }), ...(scene3d && { scene3d }),
     },
   };
 }

@@ -79,8 +79,9 @@ export function buildInlines(paragraphs: readonly Paragraph[], context: InlineCo
       }
       if (hidden) { inlines.push({ embed, style }); continue; }
       const made = object(embed, style, context, facts, width);
-      if (depends === 'nothing' && (embed.type === 'positionedTab' || (embed.type === 'drawing' && (facts.endless || embed.rule !== undefined))
-        || (embed.type === 'footnote' && facts.notesByPage))) depends = 'page';
+      const byPage = embed.type === 'positionedTab' || (embed.type === 'footnote' && facts.notesByPage)
+        || (embed.type === 'drawing' && (facts.endless || embed.rule !== undefined));
+      if (depends === 'nothing' && byPage) depends = 'page';
       inlines.push(made);
     }
     // The hidden mark between two paragraphs shown as one keeps its place in the count.

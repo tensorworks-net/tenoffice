@@ -30,6 +30,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 - [x] Page and column breaks within paragraphs; the empty rest after one stays on the page unless `splitPgBreakAndParaMark`. A line with nothing but a break needs no room
 - [x] Words divided at the ends of lines (`autoHyphenation`), if the application says where they may be (`hyphenate`); the zone, the most lines in a row, no capitals
 - [x] Room between letters of East Asia and Latin ones or digits, and punctuation that hangs in the margin, unless the paragraph wants none
+- [~] Indents given in characters go by the size of the paragraph's style. Of about 70 paragraphs that also give the points Word made of it, 30 agree with that and 28 with the next best rule, so this may be wrong for some
 - [~] Full-width punctuation gives up some of its empty half when a letter more fits into the line for it (`characterSpacingControl`), unless the document's own East Asian language is not one (seen in one file). No document says how Word decides this; the rule was found by comparing with the 42 lines in 8 files that Word marked, of which 26 begin right, 13 without it. Those that are wrong have many digits or Latin letters
 - [x] Superscript makes no line higher: three text boxes Word had fitted to their text (all in one document) have exactly the height without it. Subscript does; nothing says whether that is right
 - [x] Heights of plain lines are not rounded: text boxes of two to six lines show that Word only rounds their sum
@@ -88,7 +89,7 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 ## Views
 
-- [x] Tracked changes: all marked (colors by author, underlined, struck, moved in green, bars beside the lines), marked only by bars, as accepted, as before
+- [x] Tracked changes: all marked (colors by author, underlined, struck, moved in green, bars beside the lines, also those in tables), marked only by bars, as accepted, as before
 - [x] Rows of tables that were inserted or deleted: colored, or left out of the view they do not belong to. [~] Single cells are only colored
 - [x] What comments are on, as ranges and rectangles. The balloons are the application's
 - [x] Equations, set by `core/math` (`math.md`): in lines, displayed, broken over lines and pages, with their tracked changes. Without it, their letters
@@ -96,6 +97,8 @@ ECMA-376 part 1 §17, as Word does it according to [MS-OI29500], and where those
 
 - [x] Without pages, as Word's web layout (`pageless`): one column as wide as the window, no headers; notes, footnotes first, at the end. Pictures, shapes, frames and tables are no wider than the room, indents take a third of it at most, and exact row heights are only the least. It comes in stretches of about 1000 points, to be put below each other, that end between blocks or rows, and where a page would begin: what floats at the foot of a page stays above the text of the next. Carets, selections and hits are the same functions
 - [x] In it text goes around what floats before it, too, for the text there is another than on the page; one that would cover the line it is anchored in goes below that. Not so what is behind the text, an outline without filling, and paragraphs with nothing in them
+- [x] What one paragraph places on its page, as on a cover, keeps its distances there; a single thing goes where its paragraph is
+- [~] In it things that float can lie over each other when the window is narrower than their page: only text goes out of their way
 - [~] In it a word or an equation that is wider than a cell can be still reaches over it (6 of 1188 files), and a page further up or down (`movePage`) is a stretch, not a window: how high that is only the application knows
 
 ## For the editor

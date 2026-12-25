@@ -13,16 +13,24 @@ import { toPdf } from '../src/core/paint/pdf.ts';
 import { solid, type TextItem } from '../src/core/paint/scene.ts';
 import { index, root } from '../tools/lab-fonts.ts';
 
+// At 200 dots an inch, for Poppler sets small letters at quarters of a pixel in a font whose glyphs have names, and at whole
+// ones in a CID font, which our parts always are: the same shapes, up to 3/4 of a pixel apart.
 const COUNT = 240, ACROSS = 20, SIZE = 24, READERS: Readonly<Record<string, (pdf: string, picture: string) => void>> = {
-  pdftoppm: (pdf, picture) => void execFileSync('pdftoppm', ['-r', '200', '-singlefile', pdf, picture.slice(0, -4)], { stdio: ['ignore', 'ignore', 'pipe'] }),
-  mutool: (pdf, picture) => void execFileSync('mutool', ['draw', '-q', '-r', '200', '-o', picture, pdf], { stdio: ['ignore', 'ignore', 'pipe'] }),
+  pdftoppm: (pdf, picture) => void execFileSync(
+    'pdftoppm', ['-r', '200', '-singlefile', pdf, picture.slice(0, -4)], { stdio: ['ignore', 'ignore', 'pipe'] },
+  ),
+  mutool: (pdf, picture) => void execFileSync(
+    'mutool', ['draw', '-q', '-r', '200', '-o', picture, pdf], { stdio: ['ignore', 'ignore', 'pipe'] },
+  ),
 };
 const [only = ''] = process.argv.slice(2), directory = join(homedir(), 'tenoffice/tmp/text/drawn');
 
 // Characters from all over the font, always the same ones.
 function sample(font: FontFile): string[] {
   const all: string[] = [];
-  for (let code = 0x21; code < 0x30000; code++) if (font.glyph(code) > 0 && (code < 0xd800 || code > 0xf8ff)) all.push(String.fromCodePoint(code));
+  for (let code = 0x21; code < 0x30000; code++) {
+    if (font.glyph(code) > 0 && (code < 0xd800 || code > 0xf8ff)) all.push(String.fromCodePoint(code));
+  }
   return all.length <= COUNT ? all : Array.from({ length: COUNT }, (_, i) => all[Math.floor((i * all.length) / COUNT)]!);
 }
 
@@ -58,7 +66,9 @@ try {
       }) as [Buffer, Buffer];
       const ink = all.reduce((sum, value) => sum + (value < 128 ? 1 : 0), 0);
       if (ink < 1000) return [`${reader} draws nothing`];
-      return part.equals(all) ? [] : [`${reader} draws ${part.reduce((sum, value, i) => sum + (value === all[i] ? 0 : 1), 0)} of ${all.length} values otherwise`];
+      return part.equals(all)
+        ? []
+        : [`${reader} draws ${part.reduce((sum, value, i) => sum + (value === all[i] ? 0 : 1), 0)} of ${all.length} values otherwise`];
     });
     if (wrong.length) console.log(`${file}#${at}: ${wrong.join(', ')}`);
     else same++;

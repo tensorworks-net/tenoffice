@@ -154,12 +154,11 @@ it('gives columns without a width what a cell asks for, or what is left', () => 
   expect(written([50, 60, 70])).toEqual([50, 60, 70]);
 });
 it('keeps the room for a shape in a line with a picture, and the room around the children of a group with a shape', () => {
-  const shape = { type: 'shape', id: 's', frame: { x: 10, y: 10, width: 20, height: 20 }, geometry: { preset: 'rect' } }, group = { type: 'group', id: 'g', frame: { x: 0, y: 0, width: 60, height: 40 }, inner: { x: 0, y: 0, width: 60, height: 40 }, children: [shape] };
-  const file = write(createDocument(text(paragraph([embed({ type: 'drawing', drawing: group })])))), [found] = read(file).body.blocks as Paragraph[], { streams: { main } } = open(file, {});
-  expect(Buffer.from(main).includes(Buffer.from('\x14\x08\x01\x15', 'utf16le'))).toBe(true);
-  expect(found!.content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
-  // Three shapes in the drawing, and the picture.
-  expect(Buffer.from(file).toString('latin1').split('\x04\xf0').length - 1).toBe(4);
+  const file = (frame: object): Uint8Array => write(createDocument(text(paragraph([embed({ type: 'drawing', drawing: { type: 'group', id: 'g', frame: box, inner: box, children: [{ type: 'shape', id: 's', frame, geometry: { preset: 'rect' } }] } })]))));
+  const box = { x: 0, y: 0, width: 60, height: 40 }, loose = file({ x: 10, y: 10, width: 20, height: 20 }), shapes = (data: Uint8Array): number => Buffer.from(data).toString('latin1').split('\x04\xf0').length;
+  expect(Buffer.from(open(loose, {}).streams.main).includes(Buffer.from('\x14\x08\x01\x15', 'utf16le'))).toBe(true);
+  expect(shapes(loose) - shapes(file(box))).toBe(1);
+  expect((read(loose).body.blocks[0] as Paragraph).content).toMatchObject([{ embed: { drawing: { type: 'group', frame: { width: 60, height: 40 }, children: [{ frame: { width: 20, height: 20 } }] } } }]);
 });
 it('writes equations in one line', () => {
   const omml = '<m:oMath><m:f><m:num><m:r><m:t>x+y</m:t></m:r></m:num><m:den><m:sSup><m:e><m:r><m:t>z</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:den></m:f></m:oMath>';

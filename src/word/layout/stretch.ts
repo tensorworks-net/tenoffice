@@ -51,7 +51,7 @@ export function layStretch(context: Context, section: Section, start: PageStart,
     while (!(flowed = flow({
       context, facts, ...column, height: Infinity, spaceAbove: true, breaks: true, obstacles,
       enough: { height: known.size ? 2 * ENOUGH : ENOUGH, least: ENOUGH / 4, known },
-      surroundings: { page: { ...column, x: 0, width }, margin: column, column, paper: section.props }, ...(above && { above }),
+      surroundings: { page: { ...column, x: 0, width }, margin: column, column, paper: context.document.section }, ...(above && { above }),
     }, source.body, start.at, to))) obstacles.again();
     const next = flowed.next ?? (to < count ? { block: to } : undefined);
     if (next) {

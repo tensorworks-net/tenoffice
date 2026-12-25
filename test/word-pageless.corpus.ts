@@ -53,7 +53,8 @@ function* tooWide({ pages }: WordLayout, room: number): Generator<string> {
         if (from < -1 || to > room + 1) yield `${block.type} from ${from.toFixed()} to ${to.toFixed()} in ${index}`;
       }
       for (const { x, width, drawing } of floats) {
-        if (x < -MARGIN - 1 || x + width > room + MARGIN + 1) yield `${drawing ? 'drawing' : 'frame'} from ${x.toFixed()} to ${(x + width).toFixed()} in ${index}`;
+        if (x < -MARGIN - 1 || x + width > room + MARGIN + 1)
+          yield `${drawing ? 'drawing' : 'frame'} from ${x.toFixed()} to ${(x + width).toFixed()} in ${index}`;
       }
     }
   }
@@ -81,8 +82,10 @@ else {
     if ('error' in result) failed.push(`${result.error}   ${path}`);
     else results.push({ ...result, path });
   });
-  const show = (title: string, lines: readonly string[]): void => console.log([`${lines.length} ${title}`, ...lines.slice(0, Number(worst))].join('\n    '));
-  const times = results.map(({ longest }) => longest).toSorted((a, b) => a - b), at = (part: number): string => `${(times[Math.floor(times.length * part)] ?? 0).toFixed()} ms`;
+  const show = (title: string, lines: readonly string[]): void =>
+    console.log([`${lines.length} ${title}`, ...lines.slice(0, Number(worst))].join('\n    '));
+  const times = results.map(({ longest }) => longest).toSorted((a, b) => a - b);
+  const at = (part: number): string => `${(times[Math.floor(times.length * part)] ?? 0).toFixed()} ms`;
   console.log(`${results.length} files; the longest step takes ${at(0.5)}, for 95% at most ${at(0.95)}, for 99% ${at(0.99)}`);
   show('have a step over 50 ms', results.filter(({ longest }) => longest > 50).toSorted((a, b) => b.longest - a.longest)
     .map(({ longest, time, stretches, path }) => `${longest.toFixed()} of ${time.toFixed()} ms, ${stretches} stretches   ${path}`));

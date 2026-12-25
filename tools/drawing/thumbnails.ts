@@ -5,7 +5,7 @@
 // may be older than its file: programs that change a file later leave it as it was.
 //
 // `--app word` and `--app sheets` do it with the first pages of theirs. There are fewer, but many of them are metafiles,
-// in which every line of text stands where Word has put it.
+// in which every line of text stands where Word has put it. `--app ppt`, `doc` and `xls` do it with the old formats.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -13,6 +13,7 @@ import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadImage } from '@napi-rs/canvas';
 import type { Media } from '../../src/core/document/document.ts';
+import { isCfb, readCfb, readStream } from '../../src/core/package/cfb.ts';
 import { Package } from '../../src/core/package/opc.ts';
 import { textContent } from '../../src/core/package/xml.ts';
 import { isZip } from '../../src/core/package/zip.ts';
@@ -39,12 +40,36 @@ interface Pair {
 
 const FILES: Readonly<Record<string, RegExp>> = {
   slides: /\.(pptx|potx|ppsx|pptm)$/i, word: /\.(docx|dotx|docm|dotm)$/i, sheets: /\.(xlsx|xltx|xlsm|xltm|xlsb)$/i,
+  ppt: /\.(ppt|pps|pot)$/i, doc: /\.(doc|dot)$/i, xls: /\.(xls|xlt)$/i,
 };
 const OFFICE = /Microsoft (Office |Macintosh )?(PowerPoint|Word|Excel)/;
 
 function thumbnailOf(data: Uint8Array): Media | undefined {
+  if (isCfb(data)) return oldThumbnail(readStream(readCfb(data), '\x05SummaryInformation'));
   const source = Package.read(data), name = source.names.find((part) => /thumbnail\.(jpe?g|[ew]mf)$/i.test(part)), picture = name && source.data(name);
   return picture && OFFICE.test(textContent(source.xml('/docProps/app.xml'))) ? { type: source.type(name), data: picture } : undefined;
+}
+
+// Property 17 of the summary (MS-OLEPS): a type (71), the size, -1 for a format of the Windows clipboard, and 3 for a
+// METAFILEPICT with its metafile. That has its size before it, which a file of its own has in a header.
+function oldThumbnail(summary: Uint8Array | undefined): Media | undefined {
+  if (!summary || summary.length < 56) return undefined;
+  const view = new DataView(summary.buffer, summary.byteOffset, summary.byteLength), set = view.getUint32(44, true), count = Math.min(100, view.getUint32(set + 4, true));
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(set + 8 + i * 8, true) !== 17) continue;
+    const at = set + view.getUint32(set + 12 + i * 8, true);
+    if (view.getUint32(at, true) !== 71 || view.getInt32(at + 8, true) !== -1 || view.getUint32(at + 12, true) !== 3) return undefined;
+    const size = view.getUint32(at + 4, true) - 8, header = new DataView(new ArrayBuffer(22));
+    header.setUint32(0, 0x9ac6cdd7, true);
+    header.setInt16(10, view.getInt16(at + 18, true), true);
+    header.setInt16(12, view.getInt16(at + 20, true), true);
+    header.setUint16(14, 2540, true);
+    let sum = 0;
+    for (let k = 0; k < 20; k += 2) sum ^= header.getUint16(k, true);
+    header.setUint16(20, sum, true);
+    return { type: 'image/x-wmf', data: new Uint8Array([...new Uint8Array(header.buffer), ...summary.subarray(at + 24, at + 16 + size)]) };
+  }
+  return undefined;
 }
 
 async function firstPage(data: Uint8Array, name: string): Promise<Drawable | undefined> {
@@ -63,7 +88,7 @@ async function painted({ width, height, scene }: Page, media: Readonly<Record<st
 const seen = new Set<string>();            // the corpus has some files several times
 async function pairOf(name: string): Promise<Pair | undefined> {
   const data = new Uint8Array(readFileSync(join(root, name))), hash = createHash('sha1').update(data).digest('hex');
-  if (!isZip(data) || seen.has(hash)) return undefined;
+  if ((!isZip(data) && !isCfb(data)) || seen.has(hash)) return undefined;
   seen.add(hash);
   const thumbnail = thumbnailOf(data), ours = thumbnail && await firstPage(data, name);
   if (!ours) return undefined;

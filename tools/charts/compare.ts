@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Chart } from '../../src/core/chart/model.ts';
 import type { Drawing } from '../../src/core/drawing/model.ts';
-import { sceneBounds, transformRect } from '../../src/core/paint/bounds.ts';
+import { intersection, pathBounds, sceneBounds, transformRect } from '../../src/core/paint/bounds.ts';
 import { readZip } from '../../src/core/package/zip.ts';
 import { IDENTITY, multiply, type Matrix, type Page, type Rect, type Scene } from '../../src/core/paint/scene.ts';
 import { layOut, pdfOf, picturesOf, rasterized } from '../compare/ours.ts';
@@ -50,15 +50,20 @@ async function rendered(documents: readonly CorpusDocument[]): Promise<CorpusDoc
   return documents.filter(({ sha256 }) => hasReference(sha256));
 }
 
-function* chartsOn(scene: Scene, outer: Matrix = IDENTITY): Generator<{ readonly chart: Chart; readonly place: Rect }> {
+// Those that are on the page as a whole: what a sheet's page cuts off may be cut off elsewhere in LibreOffice's.
+function* chartsOn(scene: Scene, outer: Matrix = IDENTITY, seen?: Rect): Generator<{ readonly chart: Chart; readonly place: Rect }> {
   for (const item of scene) {
     if (item.type !== 'group') continue;
     const matrix = item.transform ? multiply(outer, item.transform) : outer, drawing = item.source as Drawing | undefined;
     const [inner] = item.items;
     if (drawing?.type === 'chart' && inner?.type === 'group' && inner.transform) {
       const { width = 0, height = 0 } = drawing.frame ?? sceneBounds(inner.items.slice(0, 1)) ?? {}; // a sheet's anchor holds it, then its area is first
-      yield { chart: drawing.chart, place: transformRect(multiply(matrix, inner.transform), { x: 0, y: 0, width, height }) };
-    } else yield* chartsOn(item.items, matrix);
+      const place = transformRect(multiply(matrix, inner.transform), { x: 0, y: 0, width, height }), left = seen ? intersection(seen, place) : place;
+      if (left.width > place.width - 3 && left.height > place.height - 3) yield { chart: drawing.chart, place };
+    } else {
+      const own = item.clip && transformRect(matrix, pathBounds(item.clip));
+      yield* chartsOn(item.items, matrix, own && seen ? intersection(own, seen) : own ?? seen);
+    }
   }
 }
 

@@ -9,7 +9,8 @@ const FACES = ['regular', 'bold', 'italic', 'boldItalic'] as const;
 
 export function readEmbeddedFonts(presentation: XmlElement, fonts: Record<string, FontInfo>, context: ReadContext): void {
   for (const element of elements(child(presentation, 'p:embeddedFontLst'), 'p:embeddedFont')) {
-    const font = child(element, 'p:font'), name = font?.attributes['typeface'], embedded: Partial<Record<(typeof FACES)[number], string>> = {};
+    const font = child(element, 'p:font'), name = font?.attributes['typeface'];
+    const embedded: Partial<Record<(typeof FACES)[number], string>> = {};
     for (const face of FACES) {
       const { media } = readTarget(child(element, `p:${face}`)?.attributes['r:id'], context);
       if (media !== undefined) embedded[face] = media;
@@ -19,7 +20,9 @@ export function readEmbeddedFonts(presentation: XmlElement, fonts: Record<string
   }
 }
 
-export function writeEmbeddedFonts({ fonts = {}, ...context }: WriteContext, failed: (name: string) => void): XmlElement | undefined {
+export function writeEmbeddedFonts(
+  { fonts = {}, ...context }: WriteContext, failed: (name: string) => void,
+): XmlElement | undefined {
   const { package: file, source } = context, list: XmlElement[] = [];
   for (const [name, info] of Object.entries(fonts)) {
     const faces = FACES.flatMap((face) => {

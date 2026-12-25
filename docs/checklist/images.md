@@ -17,7 +17,8 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 
 - Icons drawn with a mask and an XOR have a hole around them, not a black square
 - Text stands where the spacing in the record puts it, with the letters as wide as they were, in whatever font there is
-- Lines thinner than a pixel are as thin as the device can, not fainter
+- Lines thinner than a pixel are as thin as the device can, not fainter. A WMF has no pixels: there it is those below 0.375 pt, and the
+  others, such as the bars of fractions, are as wide on paper as they were made
 - What is in the Symbol font is drawn in Times, whose letters and widths go with it
 - Patterns have the size of screen pixels, and patterns of one bit the colors of the time they are used
 
@@ -76,7 +77,7 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Every shape: rectangles, polygons, ellipses, pies, arcs, cardinal splines open and closed, Béziers, paths, regions
 - [x] Points as numbers, short integers, or distances from the last
 - [x] Images: files, raw pixels in every format, metafiles in metafiles to a depth of three; parts of them, on parallelograms
-- [-] Image effects (SerializableObject), StrokeFillPath: in none of 1000 files. Of the image attributes, the wrap mode only matters for
+- [-] Image effects (SerializableObject), StrokeFillPath: in no file of the corpus. Of the image attributes, the wrap mode only matters for
   what lies outside of the picture, and is ignored
 - [x] DrawString: wrapped, aligned both ways, margins, tracking, vertical; DrawDriverString with a place for each character
 - [~] String formats: `&` is left out, but does not underline; no tab stops, no trimming with an ellipsis
@@ -88,6 +89,8 @@ Where LibreOffice and Windows differ, Windows is followed, as far as the specifi
 - [x] Placeable or not; without a header the size is that of the window, or of what is drawn
 - [x] An EMF that was put into comments is played instead
 - [x] Every drawing record; objects in the first free slot, also those that cannot be read
+- [x] Long arrows of formulas, made of a head and shafts in the Symbol font: they are at one height
+- [-] The arcs that MT Extra puts over letters are too wide: in three files, all made for tests
 - [x] Text in the code page of its font, one or two bytes a character; the Symbol character set
 - [x] Bitmaps of either kind: device independent ones in all depths, device dependent ones of 1, 24 and 32 bits
 - [x] The window is stretched to the picture's size, whatever the map mode
@@ -141,9 +144,8 @@ The previews of objects and charts in old OpenDocument files: 2800 in the corpus
 
 - [x] PNG: an encoder that takes the smallest layout; chunks, palette, transparency, 16 bits, interlaced; a decoder
 - [x] JPEG: size, depth, components, Adobe's transform, whether CMYK is inverted, dpi, orientation
-
-- [x] CMYK JPEG that stands in a document: all 44 in the corpus have Adobe's marker, 35 are YCCK and 9 plain. They come out right in canvases,
-  in browsers and in our PDF
+- [x] CMYK JPEG that stands in a document: all 44 in the corpus have Adobe's marker, 35 are YCCK and 9 plain. The plain ones and four of the
+  others were looked at in Chromium, Firefox, canvases and our PDF: none is a negative, only the shades differ
 - [x] JPEGs that say both JFIF and "RGB": programs go by the first, readers of PDF by the second, so our PDF leaves the second out
 
 ## Speed

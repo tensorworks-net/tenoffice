@@ -8,8 +8,8 @@ import type { WordDocument } from './model.ts';
 export * from './model.ts';
 export { A4, createDocument, LETTER, WORD_THEME, wordStyles, type NewDocument } from './create.ts';
 export {
-  bookmark, bullets, caption, cell, contents, control, endnote, field, font, footnote, heading, link, mergeField, numbers, paragraph, picture, pictureSize, row, run, section, table,
-  type Blocks, type Content, type PictureOptions, type TableOptions,
+  bibliography, bookmark, bullets, caption, cell, citation, contents, control, endnote, field, font, footnote, heading, link, mergeField, numbers, paragraph, picture, pictureSize, row, run, section, table,
+  type Blocks, type Cited, type Content, type PictureOptions, type TableOptions,
 } from './content.ts';
 export { COLUMN_BREAK, LINE_BREAK, PAGE_BREAK, plainText, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
 export { pictureFrom } from '../core/drawing/edit/media.ts';

@@ -35,7 +35,8 @@ test('Excel 2: references between the marks of another sheet are to that one', a
 });
 
 test('Excel 3: links to cells go through names that nobody gave', async () => {
-  const link = (name: number) => [0x1a, 0, 0, 0, 0, 1, 0, name < 2 ? 1 : 2, 0, 0, 0, 0x43, name % 2 + 1, ...Array<number>(9).fill(0), 0x1b, 0, 0, 0, 0];
+  const link = (name: number): number[] =>
+    [0x1a, 0, 0, 0, 0, 1, 0, name < 2 ? 1 : 2, 0, 0, 0, 0x43, name % 2 + 1, ...Array<number>(9).fill(0), 0x1b, 0, 0, 0, 0];
   const formula = (row: number, tokens: readonly number[]): TestRecord =>
     [0x206, (out) => out.u16(row).u16(0).u16(0).f64(1).u16(0).u16(tokens.length).bytes(tokens)];
   const { sheets: [sheet], names, externals } = await read(
@@ -105,6 +106,8 @@ test('Excel 95: a long note goes on in more records, which have no place', async
 });
 
 test('Excel 95: a pane begins in a column that there is', async () => {
-  const { sheets: [sheet] } = await five([0x23e, (out) => out.u16(0x0e).u16(0).u16(0).u32(0)], [0x41, (out) => out.u16(0).u16(2).u16(2).u16(0x4000).u16(2)]);
+  const { sheets: [sheet] } = await five(
+    [0x23e, (out) => out.u16(0x0e).u16(0).u16(0).u32(0)], [0x41, (out) => out.u16(0).u16(2).u16(2).u16(0x4000).u16(2)],
+  );
   expect(sheet!.view).toMatchObject({ frozenRows: 2, paneTopLeft: 'A3' });
 });

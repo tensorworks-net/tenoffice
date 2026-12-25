@@ -5,7 +5,7 @@ import { formatCode } from '../../core/odf/data-styles.ts';
 import { fieldOfCode } from '../../core/odf/date-fields.ts';
 import type { OdfStyle, OdfStyles } from '../../core/odf/styles.ts';
 import type { Attributes } from '../../core/odf/values.ts';
-import { elements, textContent, type XmlElement } from '../../core/package/xml.ts';
+import { elements, isElement, textContent, type XmlElement } from '../../core/package/xml.ts';
 import type { RichText } from '../../core/text/text.ts';
 import { EDGES, type Edge } from './arrangements.ts';
 
@@ -55,13 +55,15 @@ export function* readFooters(page: XmlElement, look: Attributes, declarations: D
     const [attribute, usual] = SHOWN[edge], isShown = look[attribute] === undefined ? usual : look[attribute] === 'true';
     const said = USE[edge] && page.attributes[USE[edge]] !== undefined ? declarations.get(`${edge} ${page.attributes[USE[edge]]}`) : undefined;
     // A master may say all of it itself, and leave nothing to the pages.
-    if (!isShown || (edge !== 'slideNumber' && !said && (edgeIn(element) === edge || !textContent(element).trim()))) continue;
+    if (!isShown || (edge !== 'slideNumber' && !said && !ownText(element).trim())) continue;
     yield {
       type: 'shape', id: newId(), ...(drawing.name && { name: drawing.name }), placeholder: { type: edge, ...(indexed && { index: EDGES[edge] }) },
-      text: text(edge, ({ name }) => (STANDS[name] === edge ? said : STANDS[name] ? '' : undefined)), body: {},
+      text: text(edge, ({ name }) => (STANDS[name] === edge ? said ?? '' : STANDS[name] ? '' : undefined)), body: {},
     };
   }
 }
+
+const ownText = (element: XmlElement): string => element.children.map((node) => (typeof node === 'string' ? node : !isElement(node) || STANDS[node.name] ? '' : ownText(node))).join('');
 
 // How a page looks, and what of its master it shows.
 export const pageLook = (element: XmlElement, styles: OdfStyles): { readonly style: OdfStyle | undefined; readonly look: Attributes } => {

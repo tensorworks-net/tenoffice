@@ -175,7 +175,8 @@ export class WordLayout {
       else if (page.start.at.block >= rest) ahead.push(shiftedPage(page, shift));
     }
     // A linked box may show something else without an edit on its page. That page has to be drawn again: it is another one.
-    const boxes = source.linkedAnew(old).flatMap(({ path }) => (path[0] === 'body' ? [locate(document.body, path[1] as number).index] : []));
+    const boxes = source.linkedAnew(old).filter(({ path }) => path[0] === 'body')
+      .map(({ path }) => locate(document.body, path[1] as number).index);
     const again = (page: LaidPage): LaidPage =>
       (boxes.some((block) => block >= page.start.at.block && block <= (page.next?.at.block ?? Infinity)) ? { ...page } : page);
     return new WordLayout(context, pages.map(again), ahead.map(again), this.#totals);

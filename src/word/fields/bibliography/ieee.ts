@@ -12,7 +12,7 @@ const ROLES: Readonly<Partial<Record<Role, readonly [one: string, several: strin
   performer: ['Performer', 'Performers'],
 };
 const named = (source: Source, role: Role | undefined, people = role && othersIn(source, role)): string =>
-  list(', ', Array.isArray(people) && people.length >= MANY ? `${NAMES.short(people[0])} et al.` : namesOf(people, NAMES.short, NAMES.short, AND), people?.length && ROLES[role!]?.[isSeveral(people) ? 1 : 0]);
+  list(', ', Array.isArray(people) && people.length >= MANY ? `${NAMES.short(people[0])} et al.` : namesOf(people, NAMES.short, NAMES.short, AND), !!people?.length && ROLES[role!]?.[isSeveral(people) ? 1 : 0]);
 
 const comma = (...pieces: readonly (string | undefined | false)[]): string => ended(list(', ', ...pieces));
 // A title in quotes has the comma behind it within them.

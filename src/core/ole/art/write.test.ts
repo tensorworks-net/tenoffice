@@ -63,6 +63,8 @@ test('the depth of old shapes comes back', () => {
     { fc3DParallel: false }, { fc3DParallel: false, c3DXViewpoint: 0, c3DYViewpoint: 1_250_000, fc3DUseExtrusionColor: true, c3DExtrusionColor: color, c3DSpecularAmt: 1 }]) {
     const scene3d = readDepth({ f3D: true, fillColor: color, ...props }, () => undefined);
     expect(again([{ ...full, scene3d }]).drawings[0]).toMatchObject({ scene3d });
+    const letters: Shape = { ...full, geometry: { preset: 'rect' }, body: { warp: { preset: 'textArchUp' }, wrap: false, fromWordArt: true, ...(scene3d && { scene3d }) }, text: richText('a') };
+    expect(again([letters]).drawings[0]).toMatchObject({ body: { scene3d } });
   }
 });
 

@@ -12,10 +12,15 @@ const lines = (length: number): number[] => [...push(length), 6, ...push(length)
 // Seven glyphs. The fifth calls the second subroutine, and that one the 1251st of those that all fonts share.
 const MOVE = [...push(100), ...push(50), 21], globals = Array.from({ length: 1300 }, (_, i) => [...lines(i), RETURN]);
 const locals = [[...lines(1), RETURN], [...push(1250 - MANY), GLOBAL, RETURN], [...lines(2), RETURN]];
-const glyphs = Array.from({ length: 7 }, (_, i) => (i === 0 ? [END] : [...MOVE, ...(i === 5 ? push(1 - FEW) : push(2 - FEW)), LOCAL, END]));
+const glyphs = Array.from(
+  { length: 7 }, (_, i) => (i === 0 ? [END] : [...MOVE, ...(i === 5 ? push(1 - FEW) : push(2 - FEW)), LOCAL, END]),
+);
 function whole(): Uint8Array {
   const own = [...push(500), 20, ...push(8), 19], start = (at: number): number[] =>
-    [1, 0, 4, 2, ...list([[65]]), ...list([[...long(at), 17, ...long(own.length), ...long(at + list(glyphs).length), 18]]), ...list([]), ...list(globals)];
+    [
+      1, 0, 4, 2, ...list([[65]]), ...list([[...long(at), 17, ...long(own.length), ...long(at + list(glyphs).length), 18]]),
+      ...list([]), ...list(globals),
+    ];
   return Uint8Array.from([...start(start(0).length), ...list(glyphs), ...own, ...list(locals)]);
 }
 

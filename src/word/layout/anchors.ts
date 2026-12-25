@@ -12,7 +12,7 @@ export interface Surroundings {
   readonly character?: number;             // and where in it
   readonly mirrored?: boolean;             // the inside is on the right, as on the left page of a book
   readonly endless?: boolean;              // there is no page: what is placed on one goes where its anchor is, and stays inside
-  readonly paper?: Pick<SectionProps, 'height' | 'marginTop' | 'marginBottom'>; // the page there would be then
+  readonly paper?: Pick<SectionProps, 'height' | 'marginTop' | 'marginBottom'>; // what it would be, by the last section
 }
 
 type Stretch = readonly [start: number, length: number];
@@ -78,7 +78,6 @@ export function placeAnchored({ x, y }: Positions, size: { readonly width: numbe
 // The topmost is where the paragraph begins, and the others are as far below that as they would be.
 export function pageAround(floats: readonly { readonly y: AnchorPosition; readonly height: number }[], at: Surroundings): Surroundings {
   const placed = floats.filter(({ y }) => !followsText(y));
-  if (floats.length > 1) throw new Error(JSON.stringify({ floats, paper: at.paper?.height ?? null, page: at.page, paragraph: at.paragraph, endless: at.endless }));
   if (!at.paper || placed.length < 2) return at;
   const { height, marginTop, marginBottom } = at.paper, above = Math.abs(marginTop), below = Math.abs(marginBottom);
   const page = (top: number): Surroundings => ({ ...at, page: { ...at.page, y: top, height },

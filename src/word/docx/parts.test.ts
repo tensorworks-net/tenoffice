@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import { paragraph, richText, run, type Paragraph } from '../../core/text/text.ts';
 import { createDocument, LETTER } from '../create.ts';
-import type { ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
+import type { Bibliography, ListDefinition, SectionProps, Settings, Style, WordDocument } from '../model.ts';
 import { readPackage } from './read.ts';
 import { documentOf, partOf, written } from './testing.ts';
 
@@ -143,4 +143,17 @@ test('fonts in the file are scrambled there, and plain in the document', () => {
 test('parts that nothing here knows of stay, with what they lead to', () => {
   const document = documentOf(P, { customXml: '<data/>', glossaryDocument: '<w:glossaryDocument/>' });
   expect(written(document).names).toEqual(expect.arrayContaining(['/word/customXml.xml', '/word/glossaryDocument.xml']));
+});
+
+test('the sources of citations, and their style', () => {
+  const bibliography: Bibliography = {
+    style: 'MLA',
+    sources: [
+      { tag: 'Kra06', type: 'Book', people: { author: [{ last: 'Kramer', first: 'James', middle: 'D' }], producer: [{ last: 'Chen' }] }, title: 'Bibliographies', year: '2006', url: 'http://example.com', doi: '10.1/2' },
+      { tag: 'ABC', type: 'Patent', people: { author: 'ABC' }, kind: 'utility', language: 'en-US', extra: '<b:More>1</b:More>' },
+    ],
+  };
+  expect(again({ bibliography }).bibliography).toEqual(bibliography);
+  const other: Bibliography = { style: { name: 'GB7714', file: '\\GB.XSL' }, sources: [] };
+  expect(again({ bibliography: other }).bibliography).toEqual(other);
 });

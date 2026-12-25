@@ -138,7 +138,10 @@ test('room between letters of East Asia and Latin ones, unless the paragraph wan
 });
 
 test('punctuation of East Asia gives up room for a letter more if the document wants it', () => {
-  const first = (characterSpacing: 'none' | 'punctuation') =>
-    textsOf(lay(wordDocument([paragraph('aa日、本，日本日本日本')], { settings: { characterSpacing } })))[0]![0];
+  const first = (characterSpacing: 'none' | 'punctuation', languageEastAsian?: string) =>
+    textsOf(lay(wordDocument([paragraph('aa日、本，日本日本日本')], { settings: { characterSpacing },
+      defaults: { character: { size: 10, font: { latin: 'Test' }, ...(languageEastAsian && { languageEastAsian }) }, paragraph: {} } })))[0]![0];
   expect([first('none'), first('punctuation')]).toEqual(['aa日、本，日本日本', 'aa日、本，日本日本日']);  // that is 102.5 of 100
+  expect(first('punctuation', 'ja-JP')).toBe(first('punctuation'));
+  expect(first('punctuation', 'en-US')).toBe(first('none')); // the document's own language is not East Asian
 });

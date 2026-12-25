@@ -137,4 +137,11 @@ const CLASSES: Readonly<Partial<Record<NonNullable<Drawing['placeholder']>['type
 };
 const OBJECTS: Readonly<Partial<Record<Drawing['type'], string>>> = { picture: 'graphic', table: 'table', chart: 'chart', object: 'object' };
 
+// Names for the drawings that connectors are joined to and, by `more`, for whatever else refers to them.
+export function idsFor(drawings: readonly Drawing[], newId: () => string, more: Iterable<string> = []): ReadonlyMap<string, string> {
+  const wanted = new Set(more);
+  for (const drawing of allOf(drawings)) if (drawing.type === 'shape') for (const end of [drawing.connector?.start, drawing.connector?.end]) if (end) wanted.add(end.shape);
+  return new Map([...wanted].map((id) => [id, newId()]));
+}
+
 export const allOf = (drawings: readonly Drawing[]): readonly Drawing[] => drawings.flatMap((drawing) => (drawing.type === 'group' ? [drawing, ...allOf(drawing.children)] : [drawing]));

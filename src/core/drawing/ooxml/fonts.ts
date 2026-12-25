@@ -16,13 +16,17 @@ const SYMBOLS = { pitchFamily: 2, charset: 2 };
 // The look that this place gives the font; undefined if it is what `writeFace` writes without one.
 export function readFace(element: XmlElement | undefined, { fonts }: Pick<ReadContext, 'fonts'>): FontLook | undefined {
   if (!element) return undefined;
-  const { typeface: name = '', panose, pitchFamily: look, charset: characters } = element.attributes, isSymbol = SYMBOL_FONT.test(name);
+  const { typeface: name = '', panose, pitchFamily: look, charset: characters } = element.attributes;
+  const isSymbol = SYMBOL_FONT.test(name);
   const pitchFamily = number(look), charset = number(characters);
   if (isSymbol && !panose && pitchFamily === SYMBOLS.pitchFamily && charset === SYMBOLS.charset) return undefined;
   const isKnown = panose !== undefined && /^[\da-f]{20}$/i.test(panose) && !/^0+$/.test(panose);
   if (fonts) noteFont(fonts, name, { ...(isKnown && { panose: panose.toUpperCase() }), ...readLook(pitchFamily, charset) });
   if (!panose && pitchFamily === undefined && charset === undefined) return isSymbol ? { name } : undefined;
-  return { name, ...(panose && { panose }), ...(pitchFamily !== undefined && { pitchFamily }), ...(charset !== undefined && { charset }) };
+  return {
+    name, ...(panose && { panose }), ...(pitchFamily !== undefined && { pitchFamily }),
+    ...(charset !== undefined && { charset }),
+  };
 }
 
 export function writeFace(element: string, typeface: string, look?: FontLook): XmlElement {

@@ -15,7 +15,8 @@ import { corpus, readDocument } from '../tools/documents.ts';
 function boxes(data: Uint8Array): readonly [found: number[], said: number[]] | undefined {
   const [sfnt] = openFonts(data), head = sfnt!.table('head'), loca = sfnt!.table('loca'), glyf = sfnt!.table('glyf');
   if (!head || !loca || !glyf) return undefined;
-  const places = viewOf(loca), glyphs = viewOf(glyf), isLong = viewOf(head).getInt16(50) === 1, found = [Infinity, Infinity, -Infinity, -Infinity];
+  const places = viewOf(loca), glyphs = viewOf(glyf), isLong = viewOf(head).getInt16(50) === 1;
+  const found = [Infinity, Infinity, -Infinity, -Infinity];
   const place = (i: number): number => (isLong ? places.getUint32(4 * i) : 2 * places.getUint16(2 * i));
   for (let i = 0; i + 1 < loca.length / (isLong ? 4 : 2); i++) {
     const at = place(i);

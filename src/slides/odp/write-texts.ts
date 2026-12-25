@@ -114,11 +114,11 @@ const over = <T extends object>(all: T, before: T, said: T): T => {
 export function sharedLook(drawing: Drawing, sheet: Sheet, defaults: CharacterProps, parent: NamedStyle, texts: TextWriter): { readonly level: TextLevel; readonly said: (level: number) => Look; readonly styles: readonly (ListStyle | undefined)[] } {
   const styles = [texts.base, ...stylesOf(drawing, sheet, defaults)], looks = Array.from({ length: LEVELS }, (_item, level) => texts.look(styles, level));
   const shared = (part: 'character' | 'paragraph'): Record<string, unknown> => {
-    const [first, ...others] = looks.map((look) => look[part] as Record<string, unknown>), found: Record<string, unknown> = {}, taken = parent.said(0)[part] as Record<string, unknown>;
+    const [first, ...others] = looks.map((look) => look[part] as Record<string, unknown>), found: Record<string, unknown> = {}, taken = parent.said(0)[part] as Record<string, unknown>, usual: Record<string, unknown> = { ...(part === 'character' ? PLAIN : PLAIN_LINES) };
     // Indents of an outline are the room for its bullets.
-    for (const key of new Set([...Object.keys(first!), ...Object.keys(takenBack(taken, part === 'character' ? PLAIN : PLAIN_LINES))])) {
+    for (const key of new Set([...Object.keys(first!), ...Object.keys(takenBack(taken, usual))])) {
       if (key === 'bullet' || (part === 'paragraph' && key.startsWith('indent') && looks.some(({ paragraph }) => paragraph.bullet?.type !== 'none'))) continue;
-      const value = first![key] ?? (PLAIN as Record<string, unknown>)[key];
+      const value = first![key] ?? usual[key];
       if (value === undefined || !others.every((look) => equal(look[key], first![key]))) continue;
       if (looks.some((_look, level) => !equal((parent.said(level)[part] as Record<string, unknown>)[key], value))) found[key] = value;
     }

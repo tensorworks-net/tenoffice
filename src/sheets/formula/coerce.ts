@@ -40,9 +40,15 @@ export function toLogical(value: Value): boolean | CellError {
 // A number with the 15 digits that Excel keeps of it.
 export const round15 = (value: number): number => Number(value.toPrecision(15));
 
-// Where the last thing a formula does is to add or subtract, Excel takes a result that is next to nothing for 0. SUM does
-// so with the last number it adds.
-export const orNothing = (sum: number, last: number): number => (Math.abs(sum) < Math.abs(last) * 1e-15 ? 0 : sum);
+// Where the last thing a formula does is to add or subtract, Excel takes a result for 0 that is 50 powers of two or more
+// below the last number: only its last three bits are left then. SUM does so with the last number it adds.
+export const orNothing = (sum: number, last: number): number =>
+  (Math.abs(sum) < Math.abs(last) * 2 ** -49 && exponentOf(last) - exponentOf(sum) >= 50 ? 0 : sum);
+const view = new DataView(new ArrayBuffer(8));
+const exponentOf = (value: number): number => {
+  view.setFloat64(0, value);
+  return (view.getUint16(0) >> 4) & 0x7ff;
+};
 
 // As it is joined to text: up to 20 digits are written out, beyond that it takes an exponent.
 export function numberText(value: number): string {

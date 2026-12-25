@@ -13,7 +13,8 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 - [x] Pages of formatting (CHPX, PAPX, BTE), also for text that was saved fast, and `sprmPHugePapx` for what is too long
 - [x] Damaged files: `test/doc.fuzz.ts` damages the streams of real ones at random. They are read or refused, never with a crash or a long wait
 - [x] Files with a password (2.2.6): RC4, RC4 with CryptoAPI, encrypted properties, objects in the Data stream `[r]`. Written with CryptoAPI and a key of 128 bits,
-  the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns
+  the best that the format has, which is little today. Macros cannot be encrypted in it, of which the writer warns. LibreOffice opens them with the password and
+  refuses a wrong one; it shows of embedded objects in them only the picture
 - [x] XOR obfuscation (Word 95 and 97) `[r]`. No file of the corpus has it: tested with one made after the specification, its key worked out apart from our code
 - [x] Properties (summary streams, custom ones), and from the associated strings where an older file has no streams
 - [x] Macros are kept as a storage, and those of a `.docm` become one
@@ -56,7 +57,7 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 ## Paragraphs, lists (2.6.2, 2.9.147–2.9.151)
 
 - [x] Indents, spacing (in points, lines and automatic), tabs that a style has and a paragraph clears, borders, shading, frames and drop caps, East Asian settings
-- [x] Lists: definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
+- [x] Lists (their tab, "list tab", is read as one to the left): definitions with nine levels, their text, picture bullets, single, multilevel and hybrid ones, overrides of start and level, names, levels with styles
 - [x] The automatic numbers of Word 6 and 95 (ANLD) become lists that number the same `[r]`
 - [-] Old numbering (ANLD) that is left in documents of Word 97 and later without a list: in 500 real files it never says a number
 
@@ -64,31 +65,37 @@ reading and writing (`character.ts`, `paragraph.ts`, `section.ts`, `row.ts`). `[
 
 - [x] Cells, merged across and down, tables in cells, position, width, alignment, height of rows, repeated headings, rows that may break, direction of text
 - [x] Borders of tables and cells, diagonal ones, none at all, shading, padding, space between cells, colors of all versions
-- [x] Where a table begins: by the edge of its first cell or by its text, and the padding of cells that files from before Word 2000 only say with the gap between them
-- [x] Table styles with their conditional formatting
+- [x] Where a table begins: the format has the edge of a row, the model the text of the first cell of the first row, or since Word 2013 the edge of the table, and in a
+  table within a cell the edge of its line. Checked on 27 of Word's tables with padding of their own
+- [x] The padding of cells that files from before Word 2000 only say with the gap between them, and whether a row may break as versions before and since Word 2002 say it
+- [x] Table styles with their conditional formatting. Rows of a table with a style are written twice, as Word does: with the style for those that know such styles,
+  and with all that it says for the others. What it says of the text that the defaults of the document would undo is written into the cells
+- [x] Columns without a width, as other programs leave them, are written with what a cell asks for or a share of what is left
 - [x] Rows that were inserted or deleted, properties of tables that were changed
 - [~] More than 63 columns: the format has no room for them, the others are left out
 
 ## Sections (2.6.4)
 
 - [x] Page, margins, gutter, columns of any width, page and line numbers, borders of pages, vertical alignment, grid, direction, kind of break, paper source,
-  numbering of notes, and what was there before a tracked change
+  numbering of notes, and what was there before a tracked change; where a file says only that there was one, that is as it is now
 
 ## Styles, fonts, settings (2.9.271, 2.9.90, 2.7)
 
 - [x] Paragraph, character, table and list styles with what they are based on, the next and the linked one; the names Word knows by number; how unused ones are listed
 - [x] What a document says about all text is written into the styles that are based on nothing; fonts of a theme by their names
-- [x] Fonts with their other name, family, pitch and character set. Embedded ones are not possible in this format
+- [x] Fonts with their other name, family, pitch, character set and signature, by which a program without the font chooses another one. Embedded ones are not possible in this format
 - [x] Settings of all versions of the DOP that our model has, and the compatibility switches of w:compat; document variables
+- [x] The compatibility switches that newer versions of Word turn on in documents of older ones, by the size of the DOP; counted in the files of the corpus
 - [-] The theme that Word 2007 adds: everything in the text has its color and font as well
 
 ## Drawings (2.9.190, 2.9.253, [MS-ODRAW])
 
-- [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; those before Word 97 with their picture in the Data stream `[r]`
+- [x] Pictures in the line: metafiles, PNG, JPEG, TIFF, DIB, PICT; GIF is written as PNG, of others such as SVG the writer warns; those before Word 97 with their picture in the Data stream `[r]`
 - [x] Drawings beside the text, in the text and in headers: position, wrapping, order. What shapes can be is the Office Art reader's and writer's (`core/ole/art`)
-- [x] Shapes in the line: their field with a drawing in it
+- [x] Shapes in the line: their field with a drawing in it, and a picture with nothing in it that keeps the room
+- [x] Groups with room around their children, which old groups cannot have: a shape that is not seen keeps it, and is left out again when read
 - [x] Text in shapes, and shapes that share a text
-- [x] OLE objects with their data, picture and program, as package too, in the text and beside it
+- [x] OLE objects with their data, picture and program, as package too, in the text and beside it. Those of Microsoft Graph are read as charts as well
 - [~] ActiveX controls: their picture
 - [x] What Word 2007 and later put beside a shape (the DrawingML in metroBlob): effects, themes, newer shapes, also for the shapes in a group
 - [x] Charts and diagrams of newer documents are written as shapes, with the chart or diagram itself beside them, as Word does. No Word was there to open one

@@ -10,6 +10,7 @@ import type { MathChange } from './rows.ts';
 
 export { breakLine, deleteText, insertRow, insertStructure, insertText, typeText } from './typing.ts';
 export * from './structures.ts';
+export { tracking } from './tracking.ts';
 export { buildDown, buildUp, formatMath, formattingAt, type MathFormatting } from './format.ts';
 export type { MathChange, MathState } from './rows.ts';
 

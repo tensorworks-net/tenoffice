@@ -98,7 +98,8 @@ export const contentOf = (context: Context, format: TableFormat, grid: TableGrid
     format.rows[row]!.cells[cell]!.vertical);
 
 // A height a row has "at least" leaves out the border above it, an exact one is all there is.
-export const leastHeight = ({ height }: TableFormat['rows'][number]['props'], above: number): number => (height ? height.points + above : 0);
+export const leastHeight = ({ height }: TableFormat['rows'][number]['props'], above: number): number =>
+  (height ? height.points + above : 0);
 
 function* rowHeights(context: Context, format: TableFormat, grid: TableGrid, edges: readonly number[],
   facts: PageFacts): Generator<void, number[]> {

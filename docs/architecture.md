@@ -131,6 +131,36 @@ of one text alone, such as that of a spreadsheet's cell, the document is the tex
 - Objects whose type ends in `Start` or `End` are markers: they take up no room and come in pairs, by `id` if they have one, else
   nested. Deleting never leaves half of a pair.
 
+**Drawings** are edited alike on slides, on sheets and in texts, by `core/drawing/edit`, with `{ drawings: [{ path }] }` as the
+selection. What only the application knows it says in the options: `onSlides(presentation, presets)` for slides, for there the
+layout has a say in where a placeholder is and what it looks like; `editDrawings` for sheets, where drawings are at cells.
+Shapes are merged by an entry point of its own, `core/drawing/edit/merge`, a text as its letters if it is given `lettersOf` of
+`slides/layout`. Where that would come to more pieces than anybody
+could use, the edit has no operations and says `tooMuch`.
+
+**On slides** two things come after every command. Both are functions of `slides/edit`:
+
+- `settled(presentation, edit, fitting)` adds to an edit what has to follow from it: connectors let go of shapes that are gone,
+  animations and comments forget them and go on with the paragraphs they were for, and, if it is given `fitting(environment)` of
+  `slides/layout`, text shrinks or its shape grows as the shape says. An editor applies `settled(document, command(…), fitting(…))`, never the
+  bare edit of a command.
+- `repair(presentation)`, as for every document: before a file is edited, and after changes of others have been merged.
+
+**Charts** are edited by `core/chart/edit`, the same in all three applications. The selection is `{ path, element? }`: which
+chart, and which part of it, as `hitTest` of `core/chart/paint` finds it. A chart has its numbers either in a small workbook
+inside the file, on slides and in texts, or from cells of the workbook that it is in: `isFromCells(chart)` tells. The former is
+edited as a table (`tableOf`, `setCells`, `insertCategories`…), and what Office shows for "Edit data" is brought in step when the
+file is written; the latter by its references (`setSource`, `addSeries`, `setSeriesData` with formulas), and the values follow
+from the cells.
+
+**SmartArt** is its outline: `diagram.content.points`, each with a text and a level. Texts in it are edited with the commands for
+texts at `[...diagram, 'content', 'points', 3, 'text']`, the rest by `core/drawing/edit/diagram`, an entry point of its own.
+`diagram.shapes` is only how it was drawn last: `drawnShapes(diagram)` gives them if they are still right, and otherwise layout and
+writers draw it anew. For that they need the layout engine, so `loadPainters(document)` is called again after an edit, as for
+the first chart. A click finds a shape that shows the diagram, `[...diagram, 'shapes', 2, 'text']`; `toPoint` and `toShape` of
+`slides/layout/diagram-text.ts` lead from there to the text of a point and back, and `inDiagrams(environment)` tells commands on
+formatting what the letters look like.
+
 **Tracked changes** (Word) are not the commands' concern. `tracked(document, selection, edit, revision)` turns what any
 command came to into the same with deletions marked and insertions signed. A command that only says the same in another form,
 such as text into a table, has `untracked` in its edit, and is done as it is.

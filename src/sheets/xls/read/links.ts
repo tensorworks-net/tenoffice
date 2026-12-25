@@ -99,9 +99,11 @@ export class LinkReader {
     [RECORD.ExternName]: (reader) => {
       const book = this.#context.biff < 8 ? this.#targets.at(-1)?.book : this.#books.at(-1);
       if (!book) return;
-      const name = this.#readOuterName(reader, book), known = book.number === undefined ? undefined : this.#externals[book.number - 1]?.names;
+      const name = this.#readOuterName(reader, book);
       book.names.push(name);
-      if (name.reference === undefined && !known?.some((one) => one.name === name.name && one.sheet === name.sheet)) known?.push(name);
+      if (book.number === undefined || name.reference !== undefined) return;
+      const { names } = this.#externals[book.number - 1]!;
+      if (!names.some((one) => one.name === name.name && one.sheet === name.sheet)) names.push(name);
     },
     [RECORD.XCT]: (reader) => {
       reader.skip(2);
@@ -188,9 +190,11 @@ export class LinkReader {
       const { name, flags, comment, reader } = record, number = isBound ? reader.#home + 1 : record.sheet;
       const sheet = sheets[number - 1]?.id;
       if (!name || name.startsWith(LINK) || (number > 0 && sheet === undefined)) return [];
-      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => record.formula(reader.links(number - 1)));
+      const links = reader.links(number - 1);
+      const formula = attempt(this.#context, 'The formula of a name is damaged', name, () => record.formula(links));
       return [{
-        name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'), ...(sheet !== undefined && { sheet }),
+        name, formula: formula || (formula === undefined || flags & BUILTIN ? LOST : '#NAME?'),
+        ...(sheet !== undefined && { sheet }),
         ...(flags & HIDDEN && { hidden: true }), ...(comment && { comment }),
         ...(flags & (FUNCTION | PROCEDURE) && { macro: true }),
       }];
@@ -249,7 +253,8 @@ export class LinkReader {
       // A workbook from before Excel 5 is one sheet, which now goes by the name of the file
       const { target, sheet = biff < 5 ? baseName(target) : '' } = readPath(path);
       const at = this.#externals.findIndex((book) => book.target === target && !book.kind), found = this.#externals[at];
-      const book: Book = found ? { kind: 'outer', number: at + 1, sheets: found.sheets, names: [] } : this.#outer('outer', target, []);
+      const book: Book = found ? { kind: 'outer', number: at + 1, sheets: found.sheets, names: [] }
+        : this.#outer('outer', target, []);
       let index = book.sheets.findIndex(({ name }) => name === sheet);
       if (index < 0) index = book.sheets.push({ name: sheet, cells: {} }) - 1;
       this.#targets.push({ book, first: index, last: index });
@@ -287,7 +292,8 @@ export class LinkReader {
   #ownName(id: number, sheet: number): string {
     const name = this.#names[this.#before + id - 1];
     if (!name) return '#NAME?';
-    const isHidden = sheet >= 0 && name.sheet === 0 && this.#names.some((one) => one.sheet === sheet + 1 && sameName(one.name, name.name));
+    const isHidden = sheet >= 0 && name.sheet === 0
+      && this.#names.some((one) => one.sheet === sheet + 1 && sameName(one.name, name.name));
     return isHidden ? OWN_BOOK + plainName(name.name) : this.#nameText(name, sheet);
   }
 
@@ -353,6 +359,7 @@ function outerReference(reader: Reader, book: Book): string | undefined {
     ...NOTHING, sheet: () => prefixName({ sheet, ...(end !== undefined && last !== first && { last: end }) }),
   });
 }
-const baseName = (path: string): string => path.replace(/%(?:20|25|23)/g, decodeURIComponent).replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '');
+const baseName = (path: string): string =>
+  path.replace(/%(?:20|25|23)/g, decodeURIComponent).replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '');
 const withToken = (token: number, rest: Reader): Reader => new Reader(Uint8Array.of(token, ...rest.bytes(rest.left)));
 const NOTHING: Links = { biff: 8, sheet: () => LOST, name: () => '#NAME?', externalName: () => '#NAME?', text: () => '' };

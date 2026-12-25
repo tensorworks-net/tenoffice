@@ -9,7 +9,8 @@ import {
 import type { CharacterProps, ParagraphProps, Revision } from '../../core/text/properties.ts';
 import { embedAt, isParagraph, locate, textLength, type Block, type Embed, type Paragraph, type RichText } from '../../core/text/text.ts';
 import { gridCells } from '../layout/grid.ts';
-import { sectionOf, type CellProps, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
+import { mathRevisions, settleMath, type MathRevisionKind } from '../../core/math/revisions.ts';
+import { sectionOf, type CellProps, type MathEmbed, type RowProps, type SectionProps, type Table, type TableProps, type WordDocument } from '../model.ts';
 import { isNested } from './check.ts';
 import { cellsIn, rangesOf, selectCells, selectedCells } from './cells.ts';
 import { compare, type Place } from './order.ts';
@@ -22,7 +23,7 @@ export const REVISIONS: readonly RevisionKind[] = ['inserted', 'deleted', 'moved
 // A stretch of text, or a table by where it is in the text around it. The last section is behind the end of the body.
 export interface RevisionAt extends TextRange {
   readonly kind: RevisionKind;
-  readonly of: 'text' | 'paragraph' | 'section' | 'table' | 'row' | 'cell';
+  readonly of: 'text' | 'paragraph' | 'section' | 'table' | 'row' | 'cell' | 'equation'; // the last: within one
   readonly row?: number;
   readonly cell?: number;
   readonly revision: Revision;
@@ -52,6 +53,7 @@ export function revisionsIn(document: WordDocument): RevisionAt[] {
       if (mark) add('paragraph', paragraph!.props as Marked, piece);
       if (mark && sectionOf(paragraph!.props)) add('section', sectionOf(paragraph!.props) as Marked, piece);
       if (embed?.type === 'table') found.push(...inTable(path, offset, embed as Table));
+      if (embed?.type === 'math') found.push(...mathRevisions((embed as MathEmbed).omml).map((one): RevisionAt => ({ path, from: offset, to: offset + 1, of: 'equation', ...one })));
     }
   }
   if (document.section.formatChange) {
@@ -151,15 +153,22 @@ function inText(document: WordDocument, path: Path, list: readonly RevisionAt[],
     return delta;
   };
 
-  const tables = new Map<number, RevisionAt[]>();
+  const tables = new Map<number, RevisionAt[]>(), equations = new Map<number, RevisionAt[]>();
   for (const one of list) {
-    if (one.of === 'table' || one.of === 'row' || one.of === 'cell') tables.set(one.from, [...(tables.get(one.from) ?? []), one]);
+    const holders = one.of === 'equation' ? equations : one.of === 'table' || one.of === 'row' || one.of === 'cell' ? tables : undefined;
+    if (holders) holders.set(one.from, [...(holders.get(one.from) ?? []), one]);
     else if (one.of === 'section' && one.from === end) ops.push(...lastSection(document, accept));
   }
   for (const [offset, its] of tables) {
     const done = inOneTable(embedAt(text, offset) as Table, its, accept);
     if (done) ops.push(...done.map((op) => ({ ...op, path: [...path, offset, ...op.path] })));
     else gone.push({ path, from: offset, to: offset + 1 });
+  }
+
+  for (const [offset, its] of equations) {
+    const omml = settleMath((embedAt(text, offset) as MathEmbed).omml, accept, its.map(({ kind, revision }) => ({ kind: kind as MathRevisionKind, revision })));
+    if (omml === undefined) gone.push({ path, from: offset, to: offset + 1 });
+    else ops.push(...setProps<MathEmbed>(document, [...path, offset], { omml }));
   }
 
   // One kind after the other, for they may overlap. Offsets stay the same until something goes.

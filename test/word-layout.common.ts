@@ -12,7 +12,8 @@ type Failed = { readonly error: string };
 
 // Gives every task to a process that runs `file` and calls `answer` there.
 export async function ask<Task extends object, Result extends object>(file: string, tasks: readonly Task[],
-  { jobs, seconds }: { readonly jobs: number; readonly seconds: number }, done: (task: Task, result: Result | Failed) => void): Promise<void> {
+  { jobs, seconds }: { readonly jobs: number; readonly seconds: number },
+  done: (task: Task, result: Result | Failed) => void): Promise<void> {
   const waiting = tasks.values();
   await Promise.all(Array.from({ length: jobs }, async () => {
     let child: ChildProcess | undefined;
