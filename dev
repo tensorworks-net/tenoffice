@@ -17,7 +17,8 @@
 # by a file that says why, after the commands that may still run there: ~/.cache/tenoffice/closed-server2 (check test light: …).
 set -euo pipefail
 cd "$(dirname "$0")"
-case ${1:-} in check|test|light) host=server2 ;; *) host=server1 ;; esac
+host=server1
+case ${1:-} in check|test|light) [ -e ~/.cache/tenoffice/closed-server2 ] || host=server2 ;; esac
 host=${TENOFFICE_HOST:-$host}
 tree=${TENOFFICE_TREE:-repo}
 mkdir -p ~/.cache/tenoffice
@@ -64,7 +65,7 @@ closed=~/.cache/tenoffice/closed-$host
 case ${1:-help} in
   help|pull|queue) ;;
   *) if [ -e "$closed" ] && [[ " $(cut -d: -f1 "$closed") " != *" $1 "* ]]; then
-      echo "NOT RUN: $host is closed for now, but for $(cat "$closed")" >&2; exit 75
+      echo "NOT RUN: $host is closed for now. Open there: $(cat "$closed")" >&2; exit 75
     fi ;;
 esac
 
