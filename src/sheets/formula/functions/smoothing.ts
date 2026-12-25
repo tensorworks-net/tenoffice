@@ -1,20 +1,42 @@
-// Forecasts by exponential smoothing (Holt and Winters): a level, a trend and seasons, each updated a little by every new
-// value. How much, is found by trying what would have forecast the known values best. And Fourier's transform.
+// Forecasts by exponential smoothing: a level, a trend and seasons, each moved by a part of every error that is made on the
+// way through the known values. And Fourier's transform.
+//
+// Nobody has written down what Excel does. From its results it is known, to the last digit, how the three are moved, how
+// far off a forecast may be, what the statistics are of, and without seasons also where it starts from. The seasons that it
+// starts with and its way to the weights are not, so that forecasts with seasons are near Excel's, not the same.
 import type { CellError } from '../../model.ts';
+import { fromSerial, daysInMonth } from '../dates.ts';
 import { normalQuantile } from '../numeric/special.ts';
-import { type Functions, fn, integer, logical, matrix, number, omittable, optional } from '../signature.ts';
+import { type Functions, fnAt, fn, integer, logical, matrix, number, omittable, optional } from '../signature.ts';
 import { DIV0, isError, Matrix, NUM, VALUE, type Value } from '../values.ts';
 import { numbersOf } from './linear.ts';
 import * as series from './series.ts';
 
-interface Timeline { readonly values: readonly number[]; readonly start: number; readonly step: number }
+interface Timeline {
+  readonly values: readonly number[];
+  readonly step: number;                   // the first one, as the timeline has it
+  readonly year?: number;                  // the steps of a year, if they are months
+  stepsTo(time: number): number;           // from the last value
+}
 
 const AGGREGATES: Readonly<Record<number, (list: readonly number[]) => number>> = {
   1: (list) => series.sum(list) / list.length, 2: (list) => list.length, 3: (list) => list.length, 4: series.largest, 5: (list) => series.median(list) as number, 6: series.smallest, 7: series.sum,
 };
 
+// Months, and years, are not all as long. If all days are the same one of their months, or all the last, they are counted.
+function monthOf(times: readonly number[], date1904: boolean): ((time: number) => number) | undefined {
+  const parts = times.map((time) => ({ ...fromSerial(time, date1904), time }));
+  const isLast = parts.every(({ year, month, day }) => day === daysInMonth(year, month));
+  if (times.some((time) => time < 0 || !Number.isInteger(time)) || !(isLast || parts.every(({ day }) => day === parts[0]!.day))) return undefined;
+  const from = isLast ? 1 : 0;             // the end of a month is the beginning of the next
+  return (time) => {
+    const { year, month, day } = fromSerial(time + from, date1904);
+    return year * 12 + month + (day - (isLast ? 1 : parts[0]!.day)) / daysInMonth(year, month);
+  };
+}
+
 // Evenly spaced values: several of one time become one, and gaps are filled with 0 or what is halfway.
-function timelineOf(values: Matrix, times: Matrix, fill: number, aggregate: number): Timeline | CellError {
+function timelineOf(values: Matrix, times: Matrix, date1904: boolean, fill: number, aggregate: number): Timeline | CellError {
   const ys = numbersOf(values), xs = numbersOf(times);
   if (isError(ys)) return ys;
   if (isError(xs)) return xs;
@@ -25,137 +47,156 @@ function timelineOf(values: Matrix, times: Matrix, fill: number, aggregate: numb
   for (const [i, time] of x.entries()) byTime.set(time, [...byTime.get(time) ?? [], y[i]!]);
   const known = [...byTime].sort((a, b) => a[0] - b[0]).map(([time, list]) => [time, list.length > 1 ? combine(list) : list[0]!] as const);
   if (known.length < 2) return NUM;
-  const step = Math.min(...known.slice(1).map(([time], i) => time - known[i]![0]));
+  const first = known[1]![0] - known[0]![0], month = first >= 28 ? monthOf(known.map(([time]) => time), date1904) : undefined;
+  const place = month ?? ((time: number) => time);
+  const step = Math.min(...known.slice(1).map(([time], i) => place(time) - place(known[i]![0])));
   const result: number[] = [known[0]![1]];
   for (let i = 1; i < known.length; i++) {
-    const [before, from] = known[i - 1]!, [time, to] = known[i]!, steps = (time - before) / step;
-    // Months are not all as long, but they are one step each.
-    const count = Math.abs(steps - Math.round(steps)) < 1e-6 || step >= 28 ? Math.round(steps) : NaN;
-    if (Number.isNaN(count)) return NUM;
+    const [before, from] = known[i - 1]!, [time, to] = known[i]!, steps = (place(time) - place(before)) / step, count = Math.round(steps);
+    if (Math.abs(steps - count) > 1e-6) return NUM;
     for (let k = 1; k < count; k++) result.push(fill ? from + ((to - from) * k) / count : 0);
     result.push(to);
   }
   if (result.length - known.length > 0.3 * result.length + 1) return NUM;
-  return { values: result, start: known[0]![0], step };
+  const last = place(known.at(-1)![0]);
+  return { values: result, step: first, ...(month && { year: Math.round(12 / step) }), stepsTo: (time) => (place(time) - last) / step };
 }
 
-// The length of a season: where the values, without their trend, look most like themselves some steps later.
-function seasonOf(values: readonly number[]): number {
-  let best = 1, least = Infinity;
-  for (let length = Math.floor(values.length / 2); length >= 1; length--) {
-    let total = 0, count = 0;
-    for (let i = length; i + length < values.length; i++) {
-      total += Math.abs(values[i]! - values[i - length]! - (values[i + length]! - values[i]!));
-      count++;
+// The length of a season: how many steps on the values, off their line, are most like themselves, compared with one step more
+// or less. Where the timeline has months a year is preferred, as in Excel.
+function seasonOf({ values, year }: Timeline): number {
+  const { trend, level } = startOf(values, 1, false), rest = values.map((value, i) => value - level - trend * (i + 1));
+  const most = Math.min(Math.floor(values.length / 2), 8760), alike: number[] = [];
+  for (let by = 1; by <= most + 1; by++) {
+    let total = 0;
+    for (let i = by; i < rest.length; i++) total += rest[i]! * rest[i - by]!;
+    alike.push(total);
+  }
+  const least = 1e-9 * series.sum(values.map((value) => value * value)), at = (by: number): number => alike[by - 1]!;
+  let best = 1;
+  for (let by = 2; by <= most; by++)
+    if (at(by) > least && at(by) > at(by - 1) && at(by) >= at(by + 1) && (best === 1 || at(by) > at(best))) best = by;
+  return best > 1 && year && year <= most && at(year) > at(best) / 2 ? year : best;
+}
+
+interface Start { readonly level: number; readonly trend: number; readonly seasons: readonly number[] }
+interface Model extends Start { readonly alpha: number; readonly beta: number; readonly gamma: number; readonly errors: readonly number[] }
+
+// A line through the values, with a height of its own for each time of the season, that is moved to begin at the first value.
+function startOf(values: readonly number[], length: number, multiply: boolean): Start {
+  const count = Math.max(1, length), groups = Array.from({ length: count }, () => ({ time: 0, value: 0, count: 0 }));
+  for (const [i, value] of values.entries()) {
+    const group = groups[i % count]!;
+    group.time += i;
+    group.value += value;
+    group.count++;
+  }
+  let up = 0, along = 0;
+  for (const [i, value] of values.entries()) {
+    const group = groups[i % count]!, time = i - group.time / group.count;
+    up += time * (value - group.value / group.count);
+    along += time * time;
+  }
+  const trend = up / along, heights = groups.map((group) => (group.value - trend * group.time) / group.count), middle = series.sum(heights) / count;
+  const seasons = heights.map((height) => (multiply ? height / middle : height - middle));
+  return { level: (multiply ? values[0]! / seasons[0]! : values[0]! - seasons[0]!) - trend, trend, seasons };
+}
+
+// Goes through the values, moving the level, the trend and the seasons by these parts of each error.
+function smooth(values: readonly number[], start: Start, multiply: boolean, alpha: number, beta: number, gamma: number): Model {
+  const seasons = [...start.seasons], isSeasonal = seasons.length > 1, errors: number[] = [];
+  let { level, trend } = start;
+  for (const [i, value] of values.entries()) {
+    const at = i % seasons.length, season = seasons[at]!, base = level + trend, error = value - (multiply ? base * season : base + season);
+    errors.push(error);
+    level = base + (alpha * error) / (multiply ? season : 1);
+    trend += (beta * error) / (multiply ? season : 1);
+    if (isSeasonal) seasons[at] = season + (gamma * error) / (multiply ? base : 1);
+  }
+  return { alpha, beta, gamma, level, trend, seasons, errors };
+}
+
+const squares = ({ errors }: Model): number => series.sum(errors.map((error) => error * error));
+const distance = ({ errors }: Model): number => series.sum(errors.map(Math.abs));
+
+// Of a few weights the ones that are off least, and then the one of their neighbors that is better in squares. Excel's
+// weights look like that: 0.126, 0.501, 0.998.
+const WEIGHTS = [0.001, 0.125, 0.25, 0.5, 0.75, 0.9, 0.999], NEAR = [0, -0.001, 0.001];
+function bestModel(values: readonly number[], length: number, multiply: boolean): Model {
+  const start = startOf(values, length, multiply);
+  const best = (weights: readonly (readonly [number, number, number])[], measure: (model: Model) => number): Model => {
+    let found: Model | undefined, least = Infinity;
+    for (const [alpha, beta, gamma] of weights) {
+      if (beta > alpha || gamma > 1.001 - alpha || Math.min(alpha, beta, gamma) < 0.001 || alpha > 0.999) continue;
+      const model = smooth(values, start, multiply, alpha, beta, gamma), size = measure(model);
+      if (found && !(size < least)) continue;
+      [found, least] = [model, size];
     }
-    if (count && total / count <= least * 1.0000001) [best, least] = [length, total / count];
-  }
-  return least < Infinity ? best : 1;
+    return found!;
+  };
+  const all = (a: readonly number[], b: readonly number[], c: readonly number[]) => a.flatMap((x) => b.flatMap((y) => c.map((z) => [x, y, z] as const)));
+  const { alpha, beta, gamma } = best(all(WEIGHTS, WEIGHTS, length > 1 ? WEIGHTS : [0.001]), distance);
+  return best(all(NEAR.map((by) => alpha + by), NEAR.map((by) => beta + by), length > 1 ? NEAR.map((by) => gamma + by) : [0.001]), squares);
 }
-
-interface Model { readonly alpha: number; readonly beta: number; readonly gamma: number; readonly level: number; readonly trend: number; readonly seasons: readonly number[]; readonly error: number; readonly fitted: readonly number[] }
-
-const average = (values: readonly number[]): number => series.sum(values) / values.length;
-
-// Goes through the values with these weights of what is new for the level, the trend and the seasons.
-function smooth(values: readonly number[], length: number, multiply: boolean, alpha: number, beta: number, gamma: number): Model {
-  const seasonal = length > 1, last = values.length - 1;
-  const seasons = seasonal ? seasonsOf(values, length, multiply) : [multiply ? 1 : 0];
-  let trend = seasonal ? average(values.slice(length, 2 * length).map((value, i) => value - values[i]!)) / length : (values[last]! - values[0]!) / last;
-  let level = multiply ? values[0]! / seasons[0]! : values[0]! - seasons[0]!;
-  const fitted: number[] = [values[0]!];
-  let error = 0;
-  for (let i = 1; i < values.length; i++) {
-    const at = i % length, season = seasons[at]!, base = level + trend, value = values[i]!;
-    const forecast = multiply ? base * season : base + season;
-    fitted.push(forecast);
-    error += (value - forecast) ** 2;
-    const next = alpha * (multiply ? value / season : value - season) + (1 - alpha) * base;
-    trend = beta * (next - level) + (1 - beta) * trend;
-    if (seasonal) seasons[at] = gamma * (multiply ? value / next : value - next) + (1 - gamma) * season;
-    level = next;
-  }
-  return { alpha, beta, gamma, level, trend, seasons, error: error / last, fitted };
-}
-
-// How far each time of a season is off the average of its season.
-function seasonsOf(values: readonly number[], length: number, multiply: boolean): number[] {
-  const averages = Array.from({ length: Math.floor(values.length / length) }, (_, k) => average(values.slice(k * length, (k + 1) * length)));
-  return Array.from({ length }, (_, i) => average(averages.map((middle, k) => (multiply ? values[k * length + i]! / middle : values[k * length + i]! - middle))));
-}
-
-// The best model with a weight from 0 to 1, by halving to the better side until the weight is known to a thousandth. Others
-// do it like this as well, and what is found depends on the way there.
-function best(modelWith: (weight: number) => Model): Model {
-  let low = { at: 0, model: modelWith(0) }, high = { at: 1, model: modelWith(1) }, middle = { at: 0.5, model: modelWith(0.5) };
-  while (high.at - middle.at > 0.001) {
-    if (high.model.error > low.model.error) high = middle;
-    else low = middle;
-    const at = (low.at + high.at) / 2;
-    middle = { at, model: modelWith(at) };
-  }
-  return [low, high].reduce((least, one) => (one.model.error < least.error ? one.model : least), middle.model);
-}
-const bestModel = (values: readonly number[], length: number, multiply: boolean): Model =>
-  best((alpha) => best((beta) => (length > 1 ? best((gamma) => smooth(values, length, multiply, alpha, beta, gamma)) : smooth(values, length, multiply, alpha, beta, 0))));
 
 interface Forecast { readonly timeline: Timeline; readonly model: Model; readonly length: number; at(steps: number): number }
-function forecastOf(values: Matrix, times: Matrix, season = 1, fill = 1, aggregate = 1, multiply = false): Forecast | CellError {
-  const timeline = timelineOf(values, times, fill, aggregate);
+interface Wishes { readonly date1904: boolean; readonly multiply: boolean; readonly season?: number | undefined; readonly fill?: number | undefined; readonly aggregate?: number | undefined }
+
+function forecastOf(values: Matrix, times: Matrix, { date1904, multiply, season = 1, fill = 1, aggregate = 1 }: Wishes): Forecast | CellError {
+  const timeline = timelineOf(values, times, date1904, fill, aggregate);
   if (isError(timeline)) return timeline;
   if (season < 0 || season > 8760) return NUM;
-  const length = season === 1 ? seasonOf(timeline.values) : Math.max(1, season); // 1 means: find out. 0: there are none
-  if (timeline.values.length < 2 * length && length > 1) return NUM;
-  if (multiply && timeline.values.some((value) => value <= 0)) return NUM;
-  const model = bestModel(timeline.values, length, multiply), last = timeline.values.length - 1;
+  const known = timeline.values, length = season === 1 ? seasonOf(timeline) : Math.max(1, season); // 1 means: find out. 0: there are none
+  if (known.length < 2 * length && length > 1) return NUM;
+  if (multiply && known.some((value) => value <= 0)) return NUM;
+  const model = bestModel(known, length, multiply), last = known.length - 1;
   const at = (steps: number): number => {
     const whole = Math.floor(steps), part = steps - whole;
     const ahead = (k: number): number => {
-      if (k <= 0) return timeline.values[last + k]!;
-      const one = model.seasons[(last + k) % length]!;
-      return multiply ? (model.level + k * model.trend) * one : model.level + k * model.trend + one;
+      if (k <= 0) return known[last + k]!;
+      const season = model.seasons[(last + k) % length]!, base = model.level + k * model.trend;
+      return multiply ? base * season : base + season;
     };
     return part ? ahead(whole) * (1 - part) + ahead(whole + 1) * part : ahead(whole);
   };
   return { timeline, model, length, at };
 }
 
-const stepsTo = ({ timeline: { start, step, values } }: Forecast, target: number): number => (target - start) / step - (values.length - 1);
-
-const ets = (multiply: boolean) => fn([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], (targets, values, times, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, season, fill, aggregate, multiply);
+const ets = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], ({ book: { date1904 } }, targets, values, times, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
   return onlyValue(targets.map((target) => {
     if (typeof target !== 'number') return isError(target) ? target : VALUE;
-    const steps = stepsTo(forecast, target);
+    const steps = forecast.timeline.stepsTo(target);
     return steps < 1 - forecast.timeline.values.length ? NUM : forecast.at(steps);
   }));
 });
 // How far off a forecast may be with this confidence, growing with every step ahead.
-const interval = (multiply: boolean) => fn([matrix, matrix, matrix, omittable(number), omittable(integer), omittable(integer), omittable(integer)],
-  (targets, values, times, confidence = 0.95, season, fill, aggregate) => {
+const interval = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(number), omittable(integer), omittable(integer), omittable(integer)],
+  ({ book: { date1904 } }, targets, values, times, confidence = 0.95, season, fill, aggregate) => {
     if (confidence <= 0 || confidence >= 1) return NUM;
-    const forecast = forecastOf(values, times, season, fill, aggregate, multiply);
+    const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
     if (isError(forecast)) return forecast;
-    const { model: { alpha, beta, gamma, error }, length } = forecast;
+    const { model, length } = forecast, { alpha, beta, gamma } = model, usual = squares(model) / model.errors.length;
     return onlyValue(targets.map((target) => {
       if (typeof target !== 'number') return isError(target) ? target : VALUE;
-      const steps = Math.ceil(stepsTo(forecast, target));
+      const steps = Math.ceil(forecast.timeline.stepsTo(target));
       if (steps < 1) return NUM;
       let variance = 1;
-      for (let j = 1; j < steps; j++) variance += (alpha * (1 + j * beta) + (length > 1 && j % length === 0 ? gamma * (1 - alpha) : 0)) ** 2;
-      return normalQuantile((1 + confidence) / 2) * Math.sqrt(error * variance);
+      for (let k = 1; k < steps; k++) variance += (alpha + k * beta + (length > 1 && k % length === 0 ? gamma : 0)) ** 2;
+      return normalQuantile((1 + confidence) / 2) * Math.sqrt(usual * variance);
     }));
   });
-const statistic = (multiply: boolean) => fn([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], (values, times, kinds, season, fill, aggregate) => {
-  const forecast = forecastOf(values, times, season, fill, aggregate, multiply);
+// The weights, and how well the last season was forecast: its errors against the steps from value to value before it.
+const statistic = (multiply: boolean) => fnAt([matrix, matrix, matrix, omittable(integer), omittable(integer), omittable(integer)], ({ book: { date1904 } }, values, times, kinds, season, fill, aggregate) => {
+  const forecast = forecastOf(values, times, { date1904, multiply, season, fill, aggregate });
   if (isError(forecast)) return forecast;
-  const { timeline: { values: ys, step }, model } = forecast;
-  const count = ys.length, errors = ys.slice(1).map((value, i) => value - model.fitted[i + 1]!);
-  const naive = series.sum(ys.slice(1).map((value, i) => Math.abs(value - ys[i]!))) / (count - 1);
-  const absolute = series.sum(errors.map(Math.abs)) / errors.length;
-  const relative = series.sum(errors.map((error, i) => Math.abs(error) / ((Math.abs(ys[i + 1]!) + Math.abs(model.fitted[i + 1]!)) / 2 || 1))) / errors.length;
-  const statistics: readonly Value[] = [model.alpha, model.beta, model.gamma, naive ? absolute / naive : DIV0, relative, absolute, Math.sqrt(model.error), step, forecast.length];
+  const { timeline: { values: known, step }, model: { alpha, beta, gamma, errors }, length } = forecast;
+  const from = length > 1 ? known.length - length : 1, average = (list: readonly number[]): number => series.sum(list) / list.length;
+  const before = length > 1 ? known.slice(0, from) : known, last = errors.slice(from), sizes = last.map(Math.abs), absolute = average(sizes);
+  const usual = average(before.slice(1).map((value, i) => Math.abs(value - before[i]!)));
+  const relative = average(sizes.map((size, i) => size / ((Math.abs(known[from + i]!) + Math.abs(known[from + i]! - last[i]!)) / 2 || 1)));
+  const statistics: readonly Value[] = [alpha, beta, gamma, usual ? absolute / usual : DIV0, relative, absolute, Math.sqrt(average(last.map((error) => error * error))), step, length];
   return onlyValue(kinds.map((kind) => statistics[Math.trunc(Number(kind)) - 1] ?? NUM));
 });
 const onlyValue = (values: Matrix): Matrix | Value => (values.size === 1 ? values.at(0, 0) : values);
@@ -202,9 +243,9 @@ export const functions: Functions = {
   'FORECAST.ETS.STAT': statistic(false),
   'FORECAST.ETS.STAT.ADD': statistic(false),
   'FORECAST.ETS.STAT.MULT': statistic(true),
-  'FORECAST.ETS.SEASONALITY': fn([matrix, matrix, omittable(integer), omittable(integer)], (values, times, fill = 1, aggregate = 1) => {
-    const timeline = timelineOf(values, times, fill, aggregate);
-    return isError(timeline) ? timeline : seasonOf(timeline.values);
+  'FORECAST.ETS.SEASONALITY': fnAt([matrix, matrix, omittable(integer), omittable(integer)], ({ book: { date1904 } }, values, times, fill = 1, aggregate = 1) => {
+    const timeline = timelineOf(values, times, date1904, fill, aggregate);
+    return isError(timeline) ? timeline : seasonOf(timeline);
   }),
   // LibreOffice's: one or two rows or columns (the second is imaginary), as parts or as size and angle.
   FOURIER: fn([matrix, logical, optional(logical), optional(logical), optional(number)], (values, byColumn, inverse = false, asPolar = false, least = 0) => {

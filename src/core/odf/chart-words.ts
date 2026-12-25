@@ -1,11 +1,12 @@
 // The words of charts (§11, §20.8 to §20.67) for what the model says in others.
-import type { BarShape, ErrorBars, LabelPosition, MarkerSymbol, PlotType, Trendline } from '../chart/model.ts';
+import type { BarShape, BuiltInUnit, ErrorBars, LabelPosition, MarkerSymbol, PlotType, TimeUnit, Trendline } from '../chart/model.ts';
 import { words } from './values.ts';
 
 export const CLASSES = words<PlotType>({
   'chart:bar': 'bar', 'chart:line': 'line', 'chart:area': 'area', 'chart:circle': 'pie', 'chart:ring': 'doughnut', 'chart:scatter': 'scatter', 'chart:radar': 'radar', 'chart:filled-radar': 'radar',
   'chart:bubble': 'bubble', 'chart:stock': 'stock', 'chart:surface': 'surface', 'chart:gantt': 'bar', 'loext:ofpie': 'ofPie', 'loext:histogram': 'histogram', 'loext:funnel': 'funnel',
 });
+export const PIES: ReadonlySet<PlotType> = new Set<PlotType>(['pie', 'doughnut', 'ofPie']);
 export const SYMBOLS = words<MarkerSymbol>({
   square: 'square', diamond: 'diamond', 'arrow-up': 'triangle', circle: 'circle', star: 'star', x: 'x', plus: 'plus', asterisk: 'star', 'horizontal-bar': 'dash', 'vertical-bar': 'dot', 'arrow-down': 'triangle',
   'arrow-right': 'triangle', 'arrow-left': 'triangle', 'bow-tie': 'diamond', hourglass: 'diamond',
@@ -19,3 +20,11 @@ export const POSITIONS = words<LabelPosition>({
 });
 export const TRENDS = words<Trendline['type']>({ linear: 'linear', logarithmic: 'logarithmic', 'moving-average': 'movingAverage', exponential: 'exponential', power: 'power', polynomial: 'polynomial' });
 export const ERRORS = words<ErrorBars['amount']>({ 'standard-deviation': 'deviation', variance: 'deviation', percentage: 'percentage', 'error-margin': 'percentage', constant: 'fixed', 'standard-error': 'error', 'cell-range': 'custom' });
+
+export const MOST_ROWS = 100_000, MOST_CELLS = 2 ** 21; // of a chart's own table, read and written
+export const TIME_UNITS = words<TimeUnit>({ days: 'days', months: 'months', years: 'years' });
+// These it has from ChartML.
+export const UNITS = words<BuiltInUnit>({
+  hundreds: 'hundreds', thousands: 'thousands', tenThousands: 'tenThousands', hundredThousands: 'hundredThousands', millions: 'millions', tenMillions: 'tenMillions',
+  hundredMillions: 'hundredMillions', billions: 'billions', trillions: 'trillions',
+});

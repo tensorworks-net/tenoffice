@@ -28,7 +28,7 @@ export interface SheetsInput {
   readonly books: Books;
   readonly date1904: boolean;
   readonly warn: NonNullable<ReadOptions['onWarning']>;
-  readonly budget: { cells: number };      // how many cells repetition may still make, in all sheets
+  readonly budget: { cells: number; isShort?: boolean }; // how many cells repetition may still make, in all sheets
 }
 
 const MOST_BLANKS = 100_000;               // cells that are only formatted, from one row of the file
@@ -242,14 +242,15 @@ export class SheetReader {
     const runs = [...filled.map(({ from, to, what }) => ({ from, to, cell: what })), ...shown.map(({ from, to, what }): { from: number; to: number; cell: Cell } => ({ from, to, cell: { format: what } }))].sort((a, b) => a.from - b.from);
     const cells = size(runs.map(({ from, to }) => ({ from, to, what: undefined })));
     let rows = count;
-    if (cells * count > cells) {
-      const { budget } = this.#input;
-      if (cells * count > budget.cells) {
-        this.#input.warn({ message: 'Cells repeat too often; not all of them are read', where: this.#where });
-        rows = Math.max(1, Math.floor(budget.cells / cells));
-      }
-      budget.cells -= cells * rows;
+    const { budget } = this.#input, repeated = cells * count - runs.length;
+    if (repeated > budget.cells) {
+      if (!budget.isShort) this.#input.warn({ message: 'Cells repeat too often; not all of them are read', where: this.#where });
+      budget.isShort = true;
+      rows = Math.floor(budget.cells / cells);
+      if (!rows) for (const run of runs) run.to = run.from;
     }
+    if (rows) budget.cells -= cells * rows - runs.length;
+    else rows = 1;
     for (let row = at; row < at + rows; row++) {
       for (const { from, to, cell } of runs) for (let column = from; column <= to; column++) this.#grid.cell(row, column, cell);
     }

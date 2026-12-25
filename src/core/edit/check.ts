@@ -7,6 +7,9 @@ import { birthOf, isObjectId, isPlainObject, opLength, type Change, type ChangeO
 import type { History } from './history.ts';
 import { BASE, type Id } from './sequence.ts';
 import type { CellsOp, ItemRun, Order } from './state.ts';
+import { areLetters, writingOf } from './typing.ts';
+
+type UndoOp = Extract<ChangeOp, { undo: unknown }>;
 
 export interface Refused {
   readonly change: Change;
@@ -93,6 +96,7 @@ const INSERTION: Shape = [
   ['insert', (value) => (typeof value === 'string' ? value !== '' : isEmbed(value))], ['props', isMaybe(isRecord)], ['paragraph', isMaybe(isRecord)],
 ];
 const isEnds: Test = (value) => Array.isArray(value) && value.length === 2 && isId(value[0]) && isId(value[1]);
+const isChangeRange: Test = (value) => Array.isArray(value) && value.length === 3 && isCount(value[0]) && isCount(value[1]) && isCount(value[2]);
 const isCellChange: Test = (value) => Array.isArray(value) && value.length === 3 && isId(value[0]) && isId(value[1]) && isRecord(value[2]);
 const isName: Test = (value) => isObjectId(value) && (value.length < DEEPEST || value.split(/[/#]/).length < DEEPEST);
 const OBJECT = ['object', isName] as const, GAP = [OBJECT, ['after', isIdOrEnd], ['before', isIdOrEnd]] as const;
@@ -106,7 +110,7 @@ const SHAPES: readonly (readonly [own: string, test: Test, others: Shape])[] = [
   ['format', isEnds, [OBJECT, ['props', isMaybe(isLook)], ['paragraph', isMaybe(isLook)]]],
   ['cells', isSome(isCellChange), [OBJECT]],
   ['key', isString, [OBJECT, ['set', (value) => isData(value)]]],
-  ['undo', isCount, [['off', (value) => typeof value === 'boolean']]],
+  ['undo', isSome(isChangeRange), [['off', (value) => typeof value === 'boolean']]],
 ];
 const OPERATIONS = SHAPES.map(([own, test, others]) => ({ own, shape: [[own, test], ...others] satisfies Shape }));
 function isOp(op: unknown): boolean {
@@ -118,12 +122,38 @@ function isOp(op: unknown): boolean {
 // What is wrong with it, whatever it is about.
 export function malformed(change: unknown): string | undefined {
   if (!isPlainObject(change)) return 'This is no change';
-  const { client, seq, start, time, after, ops } = change as Partial<Change>;
-  if (![client, seq, start, time].every(isCount)) return 'It does not say whose it is, or which';
+  const { client, seq, after, ops, typed, heard } = change as Partial<Change>;
+  if (!isCount(client) || !isCount(seq)) return 'It does not say whose it is, or which';
   if (!isPlainObject(after) || !isVersion(after, client!)) return 'It does not say what it builds on';
   if (!Array.isArray(ops)) return 'There is nothing in it';
   const wrong = ops.findIndex((op) => !isOp(op));
-  return wrong < 0 ? undefined : `Operation ${wrong + 1} is damaged`;
+  if (wrong >= 0) return `Operation ${wrong + 1} is damaged`;
+  if (typed !== undefined && !(isString(typed) && areLetters(typed) && writingOf(ops))) return 'Nobody can have typed that after it';
+  return heard === undefined || (typed && isHeard(heard, typed.length, change as Change)) ? undefined : 'It does not say what its letters build on';
+}
+
+// News come in the order of the letters, and there is always something new about them.
+function isHeard(heard: unknown, letters: number, { client: own, after }: Change): boolean {
+  const counts = new Map<number, number>();
+  let last: readonly [letter: number, client: number] = [0, 0];
+  return isSome((news) => {
+    if (!Array.isArray(news) || news.length !== 3 || !isWhole(news[0]) || !isCount(news[1]) || !isCount(news[2])) return false;
+    const [letter, client, count] = news as [number, number, number], isNews = count > (counts.get(client) ?? after[client] ?? 0);
+    if (letter >= letters || client === own || !isNews || letter < last[0] || (letter === last[0] && client <= last[1])) return false;
+    counts.set(client, count);
+    last = [letter, client];
+    return true;
+  })(heard);
+}
+
+// Nobody forgets what they knew. Within a stretch that has been seen to; this is about what its maker knew before that
+// part of it which begins with a letter (0 is the change itself).
+export function forgets({ client, after, heard = [] }: Change, from: number, history: History): string | undefined {
+  const looked = new Set<number>(), old = (other: number, count: number): boolean =>
+    !looked.has(other) && (looked.add(other), count <= history.knownTo(client, other));
+  const isOld = (!from && Object.entries(after).some(([other, count]) => old(Number(other), count))) ||
+    heard.some(([letter, other, count]) => letter >= from - 1 && old(other, count));
+  return isOld ? 'Whoever made it knew more before' : undefined;
 }
 
 function isVersion(after: Version, own: number): boolean {
@@ -149,6 +179,7 @@ export interface Past {
   misfitCells(op: CellsOp): string | undefined;
   placeOf(object: ObjectId): Place;
   fits(place: Place, value: unknown): boolean;                         // what the application says to it
+  mayUndo(who: number, whose: number): boolean;                        // and to that
 }
 
 const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
@@ -159,27 +190,24 @@ const GOES_INTO: readonly (readonly [own: string, kinds: readonly Kind[]])[] = [
 // Whether a change that is not malformed says what its maker could say, knowing what they did. Everything it builds on is
 // there. What refers to something that it brings in itself cannot be told before that is there: `misfitOp` can then.
 export function misfit(change: Change, past: Past): string | undefined {
-  const { client, seq, start, time, after } = change, history = past.history(), end = history.endOf(client, seq - 1);
-  if (start !== end + 1) return `It counts from ${start}, but whoever made it was at ${end}`;
-  let latest = history.of(client, seq - 1)?.change.time ?? 0;
-  for (const other in after) latest = Math.max(latest, history.of(Number(other), after[other]!)?.change.time ?? 0);
-  if (time !== latest + 1) return `Its time is ${time}, but whoever made it was at ${latest}`;
+  const start = past.history().endOf(change.client, change.seq - 1) + 1;
   let counter = start;
   for (const op of change.ops) {
-    const reason = misfitOp(op, counter, change, past, true);
+    const reason = misfitOp(op, counter, change, past, start);
     if (reason) return reason;
     counter += opLength(op);
   }
   return undefined;
 }
 
-// `first`: the counter of the operation. `isAhead`: the ones before it in the same change have not been done yet.
-export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, isAhead = false): string | undefined {
-  if ('undo' in op) return op.undo < change.seq ? undefined : 'It undoes what has not been done';
-  const history = past.history(), { client, start } = change;
+// `first`: the counter of the operation. `ahead`: that of the first one of the change, if those before this one have not
+// been done yet.
+export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past, ahead = Infinity): string | undefined {
+  if ('undo' in op) return misfitUndo(op, change, past);
+  const history = past.history(), { client } = change, isAhead = ahead < Infinity;
   const knows = ([other, counter]: Id): boolean =>
     other === BASE || counter <= (other === client ? first - 1 : history.endOf(other, history.knownBy(change, other)));
-  const isYetToCome = ([other, counter]: Id): boolean => isAhead && other === client && counter >= start;
+  const isYetToCome = ([other, counter]: Id): boolean => other === client && counter >= ahead;
 
   const birth = birthOf(op.object);
   if (birth && !knows(birth)) return `Whoever made it could not know of ${op.object}`;
@@ -190,7 +218,7 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
     return !kind || kind === 'nothing' ? `${op.object} is not there` : `${op.object || 'The document'} is of another kind (${kind})`;
   }
 
-  const strange = misfitValue(op, past);
+  const strange = misfitValue(op, kind, past);
   if (strange) return strange;
   if ('key' in op) return misfitKey(op, kind, past);
   if ('cells' in op) {
@@ -221,19 +249,36 @@ export function misfitOp(op: ChangeOp, first: number, change: Change, past: Past
   return [after, before].every((id) => !id || sequence.has([...id, 1])) ? undefined : 'It goes to something that is not there';
 }
 
-function misfitValue(op: Exclude<ChangeOp, { undo: number }>, past: Past): string | undefined {
+// Whoever undoes an undoing undoes that too, and so on. That has an end, or a change could be on its way for ever.
+const MOST_UNDOINGS = 100;
+
+function misfitUndo(op: UndoOp, change: Change, past: Past): string | undefined {
+  const history = past.history();
+  for (const [client, seq, count] of op.undo) {
+    const isOwn = client === change.client, last = seq + count - 1;
+    if (last > (isOwn ? change.seq - 1 : history.knownBy(change, client)) || !history.of(client, last)) return 'It undoes what has not been done';
+    if (!isOwn && !past.mayUndo(change.client, client)) return `It undoes what ${client} has done`;
+  }
+  return history.depthOf(op.undo) > MOST_UNDOINGS ? 'It undoes too much undoing' : undefined;
+}
+
+function misfitValue(op: Exclude<ChangeOp, UndoOp>, kind: Kind, past: Past): string | undefined {
   if ('write' in op || 'format' in op) {
     const strange = misfitLook('write' in op ? op.write : [op], past.placeOf(op.object), past);
     if (strange) return strange;
   }
-  const values = 'key' in op ? [op.set]
+  // Undefined is for taking something away, or elsewhere: a list may have to have so many elements.
+  const isTaken = kind === 'list' && ('delete' in op || 'move' in op);
+  const values = isTaken ? [undefined]
+    : 'key' in op ? [op.set]
     : 'insert' in op ? op.insert
     : 'write' in op ? op.write.flatMap(({ insert }) => (typeof insert === 'string' ? [] : [insert]))
     : [];
   if (!values.length) return undefined;
   const place = [...past.placeOf(op.object), 'key' in op ? op.key : '*'];
   if (place.length > DEEPEST) return 'It is too deep inside of the document';
-  return values.every((value) => past.fits(place, value)) ? undefined : `What it puts at ${place.join('/')} does not belong there`;
+  if (values.every((value) => past.fits(place, value))) return undefined;
+  return isTaken ? `None of ${place.join('/')} can be missing` : `What it puts at ${place.join('/')} does not belong there`;
 }
 
 // What letters and paragraphs look like: each property is a value of its own, at `props` or `paragraph` of the text. Null

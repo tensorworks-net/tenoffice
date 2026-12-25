@@ -42,6 +42,20 @@ describe('light', () => {
     expect(lit(placed('orthographicFront', BEVEL, 'rig="flat" dir="t"'), [0, 0, 1])).toEqual(BLUE);
   });
 
+  test('on a material with dark edges is weaker the more a side turns away, and not on what looks at the viewer', () => {
+    const share = (material: string, normal: readonly [number, number, number]) => spaceOf(placed('orthographicFront', body(`prstMaterial="${material}"`, '<a:bevelT/>')), box)!.light(normal).share;
+    expect(share('dkEdge', [0, 0, 1])).toBeCloseTo(share('warmMatte', [0, 0, 1]));
+    expect(share('dkEdge', [0, -0.8, 0.6]) / share('warmMatte', [0, -0.8, 0.6])).toBeCloseTo(0.9, 1);
+    expect(share('dkEdge', [0, -0.98, 0.2]) / share('warmMatte', [0, -0.98, 0.2])).toBeCloseTo(0.43, 1);
+  });
+
+  test('from both sides leaves a face as it is and makes the edges at the sides bright', () => {
+    const space = spaceOf(placed('orthographicFront', body('prstMaterial="metal"', '<a:bevelT/>'), 'rig="contrasting" dir="t"'), box)!, [face, left, right, above] = ([[0, 0, 1], [-0.7, 0, 0.7], [0.7, 0, 0.7], [0, -0.7, 0.7]] as const).map((normal) => space.light(normal).share);
+    expect(face).toBeCloseTo(1, 1);
+    expect(left).toBeCloseTo(right!);
+    expect(left).toBeGreaterThan(above! + 0.2);
+  });
+
   test('comes from where it is said to', () => {
     const above = (from: string): number => lit(placed('orthographicFront', BEVEL, `rig="threePt" dir="${from}"`), [0, -0.7, 0.7])[0]!;
     expect(above('t')).toBeGreaterThan(above('b'));

@@ -69,6 +69,7 @@ export class Calculation implements Book, Context, WhatIfHost {
   #isSameElsewhere = false;                // names, tables and sheets are as they were when the programs were made
   #touched: CellAddress[] = [];            // edits from before everything was set up
   #last: LastResults | undefined;          // of before the workbook was rearranged, until everything is set up again
+  #until = Infinity;                       // when to leave the rest of the work for later
   #work: Generator<void, void> | undefined;
   #placed = false;                         // all formulas are there, but may still wait for their functions
   #built = false;
@@ -108,8 +109,8 @@ export class Calculation implements Book, Context, WhatIfHost {
   // that are not loaded nothing is calculated, and values stay as they are: ask `load` after this.
   calculate(milliseconds = Infinity): boolean {
     this.#work ??= this.#run();
-    const end = performance.now() + milliseconds;
-    while (!this.#work.next().done) if (performance.now() >= end) return false;
+    this.#until = performance.now() + milliseconds;
+    while (!this.#work.next().done) if (performance.now() >= this.#until) return false;
     this.#work = undefined;
     return true;
   }
@@ -368,6 +369,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     for (const set of [this.#blocked, this.circular]) set.delete(formula);
     eachCell(formula.area, (row, column) => this.#release(formula, row, column));
     this.#noteArea(formula.area);
+    this.#formulas.spread(formula, { sheet: formula.sheet, top: formula.row, left: formula.column, bottom: formula.row, right: formula.column });
   }
 
   // A cell that a formula no longer fills is empty again.
@@ -452,7 +454,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     const filled = kind === 'spill' ? this.#last.areaAt(sheet, row, column) : undefined;
     if (filled && filled.top === row && filled.left === column) {
       if (!this.#isFree(formula, filled)) return false;
-      formula.area = filled;
+      this.#formulas.spread(formula, filled);
       eachCell(filled, (r, c) => this.#formulas.fill(formula, r, c));
     }
     eachCell(formula.area, (r, c) => {
@@ -502,7 +504,7 @@ export class Calculation implements Book, Context, WhatIfHost {
       const result = this.#calculate(formula);
       if (result instanceof NotYet) this.#schedule.wait(formula, this.#unknownIn(result.area));
       else this.#finish(formula, result);
-      if (count % 32 === 0) yield;
+      if (count % 32 === 0 || performance.now() >= this.#until) yield;
     }
   }
 
@@ -563,7 +565,7 @@ export class Calculation implements Book, Context, WhatIfHost {
           stack.length = bottom;
         }
       }
-      if (count % 32 === 0) yield;
+      if (count % 32 === 0 || performance.now() >= this.#until) yield;
     }
   }
 
@@ -638,7 +640,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     this.#blocked.delete(formula);
     formula.wanted = undefined;
     if (matrix.size === 0) [area, value] = [{ ...area, bottom: row, right: column }, () => CALC];
-    else if (area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || areaSize(area) > LARGEST_SPILL || !this.#isFree(formula, area)) {
+    else if (area.bottom >= MAX_ROWS || area.right >= MAX_COLUMNS || areaSize(area) > LARGEST_SPILL || !this.#formulas.mayFill(formula, area) || !this.#isFree(formula, area)) {
       formula.wanted = area;
       this.#blocked.add(formula);
       [area, value] = [{ ...area, bottom: row, right: column }, () => SPILL];
@@ -646,7 +648,7 @@ export class Calculation implements Book, Context, WhatIfHost {
     // Those who use the cells it had are told first, then the ones it no longer has are emptied and the new ones filled.
     this.#schedule.complete(formula);
     this.#schedule.newRound();
-    formula.area = area;
+    this.#formulas.spread(formula, area);
     eachCell(old, (r, c) => {
       if (!contains(area, sheet, r, c)) this.#release(formula, r, c);
     });

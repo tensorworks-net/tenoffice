@@ -1,7 +1,7 @@
-// The theme of a document that brings none, and of new ones: Office's own of 2013 to 2022.
+// Office's own themes, of 2013 to 2022, which a document has that brings none, and of today. And new ones made from them.
 import type { Color, ColorChange } from '../color.ts';
 import type { Fill, Line } from './model.ts';
-import type { Theme } from './theme.ts';
+import type { Theme, ThemeSlot } from './theme.ts';
 
 const color = (...changes: ColorChange[]): Color => ({ theme: 'phClr', ...(changes.length && { changes }) });
 const plain: Fill = { type: 'solid', color: color() };
@@ -35,3 +35,29 @@ export const OFFICE_THEME: Theme = {
     gradient([0, ['tint', 0.93], ['satMod', 1.5], ['shade', 0.98], ['lumMod', 1.02]], [0.5, ['tint', 0.98], ['satMod', 1.3], ['shade', 0.9], ['lumMod', 1.03]], [1, ['shade', 0.63], ['satMod', 1.2]]),
   ],
 };
+
+export const OFFICE_THEME_2023: Theme = {
+  ...OFFICE_THEME,
+  colors: {
+    ...OFFICE_THEME.colors, dk2: { rgb: '0E2841' }, lt2: { rgb: 'E8E8E8' }, accent1: { rgb: '156082' }, accent2: { rgb: 'E97132' }, accent3: { rgb: '196B24' },
+    accent4: { rgb: '0F9ED5' }, accent5: { rgb: 'A02B93' }, accent6: { rgb: '4EA72E' }, hlink: { rgb: '467886' }, folHlink: { rgb: '96607D' },
+  },
+  major: { latin: 'Aptos Display', eastAsian: '', complex: '' },
+  minor: { latin: 'Aptos', eastAsian: '', complex: '' },
+  lines: [line(1), line(1.5), line(2)],
+};
+
+export interface NewTheme {
+  readonly name: string;
+  readonly colors?: Readonly<Partial<Record<ThemeSlot, Color | string>>>; // { dk2: '12343B', accent1: 'A63D1E' }. Those that are not named are Office's
+  readonly headings?: string;              // the font
+  readonly text?: string;
+}
+
+export function createTheme({ name, colors = {}, headings, text = headings }: NewTheme): Theme {
+  const own = Object.fromEntries(Object.entries(colors).map(([slot, color]) => [slot, typeof color === 'string' ? { rgb: color.replace('#', '').toUpperCase() } : color]));
+  return {
+    ...OFFICE_THEME_2023, name, colorsName: name, fontsName: name, colors: { ...OFFICE_THEME_2023.colors, ...own },
+    ...(headings !== undefined && { major: { latin: headings, eastAsian: '', complex: '' } }), ...(text !== undefined && { minor: { latin: text, eastAsian: '', complex: '' } }),
+  };
+}

@@ -1,18 +1,20 @@
 // What is put on slides, copied there and taken away. Moving, resizing, coloring and the like are the commands of
 // core/drawing/edit, with `onSlides(presentation)` for their options; only here do placeholders matter.
 import {
-  addMedia, copies, Draft, drawingAt, duplicate, insert, insertPicture, isConnector, newNumber, picture, remove, slotOf, type DrawingSelection, type NewDrawing,
+  addMedia, copies, cropToFit, Draft, drawingAt, duplicate, insert, insertPicture, isConnector, newNumber, picture, remove, sizeOf, slotOf, type DrawingSelection, type NewDrawing,
 } from '../../core/drawing/edit/index.ts';
-import type { Drawing, ListStyle, Placeholder, Shape } from '../../core/drawing/model.ts';
+import type { Drawing, Frame, ListStyle, Picture, Placeholder, Shape } from '../../core/drawing/model.ts';
 import type { Media } from '../../core/document/document.ts';
 import { mapPath, type Edit, type Path } from '../../core/document/op.ts';
 import { fontOf } from '../../core/drawing/paint/look.ts';
+import { entryOf } from '../../core/entries.ts';
+import type { PictureOf } from '../content.ts';
 import type { Presentation, Slide } from '../model.ts';
 import { ancestorsOf, frameOf, isEmptyPlaceholder, resolveDrawing, stylesOf, type Sheet } from '../resolve/index.ts';
 import { addPlayer, copyAnimations, playerFor } from './animations.ts';
 import { sheetOfDrawing } from './timing-check.ts';
 import { onSlides, sheetAt } from './context.ts';
-import { fill, holderLike, isEdge, isHolder, isTitle, type Holder } from './placeholders.ts';
+import { fill, holderLike, isEdge, isHolder, isTitle, within, type Holder } from './placeholders.ts';
 import { flat, type Styles } from './styles.ts';
 
 // ---- out of their placeholders ----
@@ -99,11 +101,27 @@ function vacancy(document: Presentation, list: Path, type: Drawing['type'], sele
   return undefined;
 }
 
-// Puts a table, a chart, a shape on a slide, into an empty placeholder for such things if there is one.
-export function insertDrawing(document: Presentation, list: Path, drawing: NewDrawing, selection?: DrawingSelection): Edit<DrawingSelection> {
-  const place = vacancy(document, list, drawing.type, selection);
-  if (!place) return insert(document, list, [drawing]);
-  return settleIn(new Draft(document), place, drawing);
+// Puts a table, a chart, a shape on a slide, into an empty placeholder for such things if there is one. What has no frame
+// goes where the text of the slide would be.
+export function insertDrawing(document: Presentation, list: Path, given: NewDrawing | PictureOf, selection?: DrawingSelection): Edit<DrawingSelection> {
+  const draft = new Draft(document), place = vacancy(document, list, given.type, selection), drawing = isPictureOf(given) ? pictureOf(draft, given) : given;
+  if (place) return settleIn(draft, place, drawing);
+  const { ops, selection: made } = insert(draft.document, list, [drawing]);
+  draft.add(...ops);
+  if (!drawing.frame) for (const { path } of made.drawings) fill(draft, path, draft.get<Drawing>(path)!, usualRoom(document), 'object');
+  return { ops: draft.ops, selection: made };
+}
+const usualRoom = ({ width, height }: Presentation): Frame => ({ x: width * 0.06875, y: height * 0.2662, width: width * 0.8625, height: height * 0.6345 });
+
+// A picture as content.ts has it, its file being put in.
+export const isPictureOf = (drawing: NewDrawing | PictureOf): drawing is PictureOf => drawing.type === 'picture' && 'file' in drawing;
+export function pictureOf(draft: Draft<Presentation>, { file, crop = false, frame: place, image, ...more }: PictureOf): Omit<Picture, 'id'> {
+  const media = typeof file === 'string' ? file : addMedia(draft, file), size = sizeOf(entryOf(draft.document.media, media)) ?? { width: 72, height: 72 };
+  const drawing: Omit<Picture, 'id'> = { name: 'Picture', locks: ['aspect'], ...more, type: 'picture', image: { ...image, type: 'image', media } };
+  if (!place) return drawing;
+  const { width = place.height === undefined ? size.width : (place.height * size.width) / size.height, height = (width * size.height) / size.width } = place, room = { ...place, width, height };
+  const cut = crop ? cropToFit(size, room, 'fill') : undefined;
+  return { ...drawing, frame: crop ? room : within(size, room), image: { ...drawing.image, ...(cut && { crop: cut }) } };
 }
 
 export function insertPictureOn(document: Presentation, list: Path, media: Media, options: { readonly selection?: DrawingSelection; readonly at?: readonly [x: number, y: number]; readonly description?: string } = {}): Edit<DrawingSelection> {
@@ -127,7 +145,7 @@ export function insertMedia(document: Presentation, list: Path, file: Media, pos
   return { ops: whole.ops, selection };
 }
 
-function settleIn(draft: Draft<Presentation>, { path, holder }: { readonly path: Path; readonly holder: Holder }, drawing: NewDrawing): Edit<DrawingSelection> {
+export function settleIn(draft: Draft<Presentation>, { path, holder }: { readonly path: Path; readonly holder: Holder }, drawing: NewDrawing): Edit<DrawingSelection> {
   occupy(draft, path, holder, { ...copies([{ ...drawing, id: newNumber() } as Drawing]).drawings[0]!, name: `${drawing.name ?? 'Object'} ${slotOf(path)!.index + 1}` });
   return { ops: draft.ops, selection: { drawings: [{ path }] } };
 }

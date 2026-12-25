@@ -1,9 +1,9 @@
 // What the style of a pivot table gives to its cells. What kind of row or column each is, a heading, a subtotal, a grand
-// total, is in the table's definition: `rowItems` and `colItems` have an entry for each.
-import { attribute, child, elements, parseXml, type XmlElement } from '../../../core/package/xml.ts';
+// total, is in the table's body, which has an entry for each.
 import type { CellRange } from '../../grid.ts';
-import type { CellFormat, PivotTable, Sheet, TableStyle, Workbook } from '../../model.ts';
-import { parseRange } from '../../refs.ts';
+import type { CellFormat, PivotLine, PivotTable, Sheet, TableStyle, Workbook } from '../../model.ts';
+import { areasOf } from '../../pivots/areas.ts';
+import { VALUES } from '../../pivots/values.ts';
 import { memoize } from '../memo.ts';
 import { RangeIndex } from '../ranges.ts';
 import { formatOfParts, type PartPlace, stripeAt, stripeSizes } from './parts.ts';
@@ -41,29 +41,26 @@ const sourceOf = memoize((pivots: readonly PivotTable[], tableStyles: NonNullabl
   return (row, column) => index.at(row, column)[0]?.value(row, column);
 });
 
+// A table that has never been worked out has one row above, and one column to the left.
 function shapeOf(pivot: PivotTable): Shape | undefined {
-  const range = parseRange(pivot.range);
+  const [range, pages] = areasOf(pivot), { rowFields = [], columnFields = [], body } = pivot;
   if (!range) return undefined;
-  let root: XmlElement | undefined;
-  try {
-    root = pivot.xml === undefined ? undefined : parseXml(pivot.xml);
-  } catch { /* damaged: the simplest shape will do */ }
-  const location = child(root, 'x:location'), count = (name: string, usual: number): number => Number(attribute(location, name) ?? usual);
-  const headerRows = Math.max(1, count('firstDataRow', 1)), pageRows = count('rowPageCount', 0), pageColumns = count('colPageCount', 1);
   return {
-    range, headerRows, labelColumns: Math.max(1, count('firstDataCol', 1)),
-    rows: itemsOf(child(root, 'x:rowItems')), columns: itemsOf(child(root, 'x:colItems')),
-    rowFields: pivot.rowFields?.length ?? 0, columnFields: pivot.columnFields?.length ?? 0,
-    pages: pageRows > 0 && range.top > pageRows
-      ? { top: range.top - 1 - pageRows, bottom: range.top - 2, left: range.left, right: range.left + pageColumns * 3 - 2 } : undefined,
+    range, pages,
+    headerRows: Math.max(1, body?.top ?? 1), labelColumns: Math.max(1, body?.left ?? 1),
+    rows: itemsOf(body?.rows, rowFields), columns: itemsOf(body?.columns, columnFields),
+    rowFields: rowFields.length, columnFields: columnFields.length,
   };
 }
 
-const itemsOf = (list: XmlElement | undefined): Item[] => [...elements(list, 'x:i')].map((item) => {
-  const type = attribute(item, 't') ?? 'data';
-  const depth = Number(attribute(item, 'r') ?? 0) + Math.max(0, [...elements(item, 'x:x')].length - 1);
-  return { kind: type === 'data' ? 'data' : type === 'grand' ? 'grand' : type === 'blank' ? 'blank' : 'subtotal', depth };
-});
+// Where there are several values their names are one of the fields.
+function itemsOf(lines: readonly PivotLine[] = [], fields: readonly number[]): Item[] {
+  const names = fields.indexOf(VALUES);
+  return lines.map(({ items = [], kind, data }) => {
+    const isNamed = names >= 0 && data !== undefined && (kind ? names < items.length : names <= items.length);
+    return { kind: kind ?? 'data', depth: Math.max(0, items.length - 1 + Number(isNamed)) };
+  });
+}
 
 const ORDINALS = ['first', 'second', 'third'];
 const ordinal = (depth: number): string => ORDINALS[Math.min(depth, 2)]!;

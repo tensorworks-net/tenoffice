@@ -1,0 +1,132 @@
+import { expect, test } from 'vitest';
+import type { Chart, View3D } from '../chart/model.ts';
+import { namespaces } from '../package/namespaces.ts';
+import { parseXml, serialize, xml } from '../package/xml.ts';
+import { paragraph, richText, run } from '../text/text.ts';
+import { readView, writeView } from './chart-view.ts';
+import { readChart } from './charts.ts';
+import { writeChart } from './charts-write.ts';
+import type { OdfInput, OdfTarget } from './context.ts';
+import { OdfMediaReader } from './media.ts';
+import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
+import { OdfFile } from './package.ts';
+import { OdfStyles } from './styles.ts';
+
+const encoder = new TextEncoder(), NAMESPACES = ['office', 'style', 'chart', 'table', 'text', 'draw', 'svg', 'fo', 'dr3d', 'loext', 'chartooo', 'xlink', 'number'].map((prefix) => `xmlns:${prefix}="${namespaces[prefix]}"`).join(' ');
+
+function read(root: string): Chart {
+  const file = OdfFile.flat(parseXml(encoder.encode(root)));
+  const input: OdfInput = { file, styles: OdfStyles.read(file).content, media: new OdfMediaReader(), warn: () => {}, id: () => '1', text: () => ({ text: { blocks: [] }, body: {} }) };
+  return readChart(file, input);
+}
+const style = (name: string, properties: string, more = ''): string => `<style:style style:name="${name}" style:family="chart"><style:chart-properties ${properties}/>${more}</style:style>`;
+const cells = (...texts: (string | number)[]): string => `<table:table-row>${texts.map((text) => (typeof text === 'number' ? `<table:table-cell office:value-type="float" office:value="${text}"/>` : `<table:table-cell office:value-type="string"><text:p>${text}</text:p></table:table-cell>`)).join('')}</table:table-row>`;
+interface Parts { readonly type?: string; readonly styles?: string; readonly axes?: string; readonly series?: string; readonly inside?: string; readonly before?: string; readonly after?: string; readonly area?: string; readonly table?: string; readonly rows?: string }
+const SERIES = 'chart:values-cell-range-address="local-table.$B$2:.$B$3" chart:label-cell-address="local-table.$B$1"';
+const chartWith = ({ type = 'bar', styles = '', axes = '', series = SERIES, inside = '', before = '', after = '', area = '', table = 'local-table', rows = cells('', 'S') + cells('a', 1) + cells('b', 2) }: Parts): Chart =>
+  read(`<office:document ${NAMESPACES}><office:automatic-styles>${styles}</office:automatic-styles><office:body><office:chart><chart:chart chart:class="chart:${type}" svg:width="400pt" svg:height="200pt">${before
+  }<chart:plot-area ${area}>${axes}<chart:series ${series}>${inside}</chart:series></chart:plot-area>${after}<table:table table:name="${table}"><table:table-rows>${rows}</table:table-rows></table:table></chart:chart></office:chart></office:body></office:document>`);
+
+function again(chart: Chart): Chart {
+  const out = new OdfOutput({ media: {} }), target: OdfTarget = { out, book: new StyleBook(), text: () => [], idOf: () => undefined };
+  const { content, styles }: InnerDocument = writeChart(chart, { width: 400, height: 200 }, target);
+  return read(serialize(xml('office:document', null, [...(styles?.children ?? []), ...content.children])).replace('<office:document', `<office:document ${NAMESPACES}`));
+}
+const AXES: Chart['axes'] = [{ id: 'primary-x', type: 'category', position: 'bottom', crosses: 'primary-y' }, { id: 'primary-y', type: 'value', position: 'left', crosses: 'primary-x', betweenCategories: true }];
+const barChart = (more: Partial<Chart>, series: object = {}): Chart => ({
+  plots: [{ id: 'chart:bar', type: 'bar', axes: ['primary-x', 'primary-y'], grouping: 'clustered' }], axes: AXES, series: [{ plot: 'chart:bar', index: 0, name: { values: ['S'] }, categories: { values: ['a', 'b'] }, values: { values: [1, 2] }, ...series }], ...more,
+});
+
+test('the table of a chart can have another name', () => {
+  const { series } = chartWith({ table: 'local-data', series: SERIES.replaceAll('local-table', 'local-data'), axes: '<chart:axis chart:dimension="x"><chart:categories table:cell-range-address="local-data.$A$2:.$A$3"/></chart:axis>' });
+  expect(series[0]).toMatchObject({ name: { values: ['S'] }, values: { values: [1, 2] }, categories: { values: ['a', 'b'] } });
+});
+
+test('the axis of the amounts says which way a pie goes around, and the other one does not', () => {
+  const directionOf = (x: string, y: string): boolean | undefined => chartWith({
+    type: 'circle', styles: style('x', x && `chart:reverse-direction="${x}"`) + style('y', y && `chart:reverse-direction="${y}"`),
+    axes: '<chart:axis chart:dimension="x" chart:style-name="x"/><chart:axis chart:dimension="y" chart:style-name="y"/>',
+  }).plots[0]!.counterclockwise;
+  expect([directionOf('', ''), directionOf('true', 'false'), directionOf('false', ''), directionOf('false', 'true')]).toEqual([true, true, true, undefined]);
+});
+
+test('pies come back with their direction', () => {
+  const pie = (counterclockwise?: true): Chart => ({ plots: [{ id: 'p', type: 'pie', firstAngle: 30, ...(counterclockwise && { counterclockwise }) }], axes: [], series: [{ plot: 'p', index: 0, values: { values: [1, 2] } }] });
+  expect(again(pie()).plots[0]).toMatchObject({ firstAngle: 30 });
+  expect(again(pie()).plots[0]!.counterclockwise).toBeUndefined();
+  expect(again(pie(true)).plots[0]!.counterclockwise).toBe(true);
+});
+
+test('bars grow from zero when the line of the categories is at the end of the scale', () => {
+  const at = (rows: string): Partial<Chart['axes'][number]> => {
+    const { crossesAt, labels } = chartWith({ rows, styles: style('x', 'chart:axis-position="start" chart:display-label="true"'), axes: '<chart:axis chart:dimension="x" chart:style-name="x"/><chart:axis chart:dimension="y"/>' }).axes[0]!;
+    return { ...(crossesAt !== undefined && { crossesAt }), ...(labels && { labels }) };
+  };
+  expect(at(cells('', 'S') + cells('a', 1) + cells('b', 2))).toEqual({ crossesAt: 'min' });
+  expect(at(cells('', 'S') + cells('a', 1) + cells('b', -2))).toEqual({ labels: 'low' });
+});
+
+test('a trend line is what its series says, else straight', () => {
+  const typeOf = (properties: string): string | undefined => chartWith({ series: `${SERIES} chart:style-name="s"`, styles: style('s', properties), inside: '<chart:regression-curve/>' }).series[0]!.trendlines?.[0]?.type;
+  expect([typeOf(''), typeOf('chart:regression-type="power"'), typeOf('chart:regression-type="none"')]).toEqual(['linear', 'power', undefined]);
+});
+
+test('markers are solid on lines that are not', () => {
+  const { series } = chartWith({
+    type: 'line', series: `${SERIES} chart:style-name="s"`,
+    styles: style('s', 'chart:symbol-type="named-symbol" chart:symbol-name="circle"', '<style:graphic-properties svg:stroke-width="1pt" svg:stroke-color="#ff0000" svg:stroke-opacity="35%"/>'),
+  });
+  expect(series[0]).toMatchObject({ line: { fill: { color: { rgb: 'FF0000', changes: [['alpha', 0.35]] } } }, marker: { fill: { type: 'solid', color: { rgb: 'FF0000' } } } });
+  expect(series[0]!.marker!.fill).toEqual({ type: 'solid', color: { rgb: 'FF0000' } });
+});
+
+test('a second title is more lines of the first', () => {
+  const { title } = chartWith({ before: '<chart:title><text:p>Big</text:p></chart:title><chart:subtitle><text:p>small</text:p></chart:subtitle>' });
+  expect(title!.text!.blocks).toMatchObject([{ content: [{ text: 'Big' }] }, { content: [{ text: 'small', props: { size: 11 } }] }]);
+});
+
+test('what is drawn on a chart comes back at its place', () => {
+  const chart = barChart({ shapes: [{ from: [0.25, 0.5], size: [80, 20], drawing: { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 80, height: 20 }, geometry: { preset: 'rect' } } }] });
+  expect(again(chart).shapes).toMatchObject([{ from: [0.25, 0.5], size: [80, 20], drawing: { type: 'shape', geometry: { preset: 'rect' } } }]);
+});
+
+test('the table below a chart comes back', () => {
+  expect(again(barChart({ dataTable: { horizontalBorder: true, outline: true, keys: true } })).dataTable).toMatchObject({ horizontalBorder: true, verticalBorder: false, outline: true, keys: true });
+});
+
+test.each<[View3D, boolean]>([
+  [{ rotationX: 15, rotationY: 20, rightAngles: true }, false], [{ rotationX: 30, rotationY: 340, rightAngles: false }, false], [{ rotationX: -20, rotationY: 300, rightAngles: false }, false], [{ rotationX: 45, rightAngles: false }, true],
+])('a chart is seen from the same side after writing: %o', (view, pie) => {
+  expect(readView(writeView(view, pie), view.rightAngles!, pie)).toEqual(view);
+});
+
+test('the scene of a pie from OpenOffice, which has no camera of its own', () => {
+  const area = { 'dr3d:transform': 'matrix (0.996194698091746 0.087155742747658 0 -0.0754790873051732 0.862729915662821 -0.5 -0.043577871373829 0.498097349045873 0.866025403784439 0cm 0cm 0cm)', 'dr3d:vrp': '(0 0 87591.2408759124)' };
+  expect(readView(area, true, true)).toMatchObject({ rotationX: 60.1 });
+});
+
+test('labels of points come back with their own words, places and boxes', () => {
+  const text = richText([paragraph([run('78', { bold: true }), run('\vBulgaria')])]);
+  const back = again(barChart({}, { labels: { showValue: true, fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { showValue: true, text, layout: { x: 0.1, y: -0.05 } }, 1: { hidden: true } } } })).series[0]!.labels!;
+  expect(back).toMatchObject({ showValue: true, fill: { type: 'solid', color: { rgb: 'FFFF00' } }, points: { 0: { layout: { x: 0.1, y: -0.05 } }, 1: { showValue: false } } });
+  const [first] = back.points![0]!.text!.blocks;
+  expect(first).toMatchObject({ content: [{ text: '78', props: { bold: true } }, { text: '\vBulgaria' }] });
+});
+
+test('steps of dates, units and entries that the legend leaves out come back', () => {
+  const [x, y] = AXES as [Chart['axes'][number], Chart['axes'][number]];
+  const chart = barChart({ legend: { entries: { 0: { hidden: true } } }, axes: [{ ...x, type: 'date', baseTimeUnit: 'days', majorUnit: 2, majorTimeUnit: 'months' }, { ...y, displayUnits: { unit: 'thousands', label: {} } }] });
+  const back = again(chart);
+  expect(back.legend!.entries).toEqual({ 0: { hidden: true } });
+  expect(back.axes).toMatchObject([{ type: 'date', baseTimeUnit: 'days', majorUnit: 2, majorTimeUnit: 'months' }, { displayUnits: { unit: 'thousands' }, betweenCategories: true }]);
+});
+
+test('what a filter hides is not written', () => {
+  expect(again({ ...barChart({ hiddenCategories: [0] }) }).series[0]).toMatchObject({ categories: { values: ['b'] }, values: { values: [2] } });
+});
+
+test('a point that only has another label looks like its series', () => {
+  const back = again(barChart({}, { line: { fill: { type: 'solid', color: { rgb: '00FF00' } }, width: 1 }, labels: { showValue: true, points: { 1: { hidden: true } } } }));
+  expect(back.series[0]).toMatchObject({ line: { fill: { color: { rgb: '00FF00' } } } });
+  expect(back.series[0]!.points?.[1]).toBeUndefined();
+});

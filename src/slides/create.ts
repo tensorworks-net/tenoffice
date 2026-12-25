@@ -1,192 +1,108 @@
-// A new presentation: the master, the eleven layouts and the theme that PowerPoint starts with today, and a title slide.
-import { entryOf } from '../core/entries.ts';
-import type { Layout, Master, NotesMaster, Presentation } from './model.ts';
-import type { Color } from '../core/color.ts';
-import type { Frame, ListStyle, Placeholder, Shape, TextBody, TextField, TextLevel } from '../core/drawing/model.ts';
-import { OFFICE_THEME } from '../core/drawing/office-theme.ts';
+// New presentations: what stands on the slides is in content.ts, what they start from in blank.ts.
+import { Draft, insert, type NewDrawing } from '../core/drawing/edit/index.ts';
+import type { Frame, ListStyle, Shape, TextBody, TextLevel } from '../core/drawing/model.ts';
 import type { ColorMap, Theme } from '../core/drawing/theme.ts';
-import type { CharacterProps, ParagraphProps } from '../core/text/properties.ts';
-import { embedded, paragraph, richText, type RichText } from '../core/text/text.ts';
-import { emu } from '../core/units.ts';
+import { blankPresentation } from './blank.ts';
+import type { NewBackground, NewSlide, PictureOf } from './content.ts';
+import { backgroundOf, insertSlides } from './edit/compose.ts';
+import { isPictureOf, pictureOf } from './edit/drawings.ts';
+import { setFooters, type FooterChange } from './edit/footers.ts';
+import { isEdge, isHolder, isTitle, shapesFor } from './edit/placeholders.ts';
+import type { Layout, Master, Presentation } from './model.ts';
 
-export const DEFAULT_THEME: Theme = {
-  ...OFFICE_THEME,
-  colors: {
-    ...OFFICE_THEME.colors, dk2: { rgb: '0E2841' }, lt2: { rgb: 'E8E8E8' }, accent1: { rgb: '156082' }, accent2: { rgb: 'E97132' }, accent3: { rgb: '196B24' },
-    accent4: { rgb: '0F9ED5' }, accent5: { rgb: 'A02B93' }, accent6: { rgb: '4EA72E' }, hlink: { rgb: '467886' }, folHlink: { rgb: '96607D' },
-  },
-  major: { latin: 'Aptos Display', eastAsian: '', complex: '' },
-  minor: { latin: 'Aptos', eastAsian: '', complex: '' },
-  lines: OFFICE_THEME.lines.map((line, i) => ({ ...line, width: [1, 1.5, 2][i]! })),
-};
-
-const COLOR_MAP: ColorMap = {
-  bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2', accent1: 'accent1', accent2: 'accent2', accent3: 'accent3', accent4: 'accent4', accent5: 'accent5', accent6: 'accent6',
-  hlink: 'hlink', folHlink: 'folHlink',
-};
-const TEXT: Color = { theme: 'tx1' }, MUTED: Color = { theme: 'tx1', changes: [['tint', 0.82]] };
-
-// ---- text styles ----
-
-const levels = (make: (level: number) => TextLevel): ListStyle => ({ levels: Array.from({ length: 9 }, (_, level) => make(level)) });
-const font = (role: 'mj' | 'mn') => ({ latin: `+${role}-lt`, eastAsian: `+${role}-ea`, complex: `+${role}-cs` });
-const character = (size: number, role: 'mj' | 'mn' = 'mn'): CharacterProps => ({ size, kerning: 12, color: TEXT, font: font(role) });
-const common: ParagraphProps = { align: 'left', defaultTabSize: 72, rtl: false, eastAsianLineBreak: true, wordWrap: true, hangingPunctuation: true };
-
-const plainText = levels((level) => ({ paragraph: { indentStart: level * 36, ...common }, character: character(18) }));
-const LANGUAGE = '<a:defPPr><a:defRPr lang="en-US"/></a:defPPr>'; // PowerPoint always writes it, and takes nothing from there
-const defaultText: ListStyle = { ...plainText, extra: LANGUAGE };
-const titleStyle: ListStyle = {
-  levels: [{ paragraph: { ...common, lineSpacing: { multiple: 0.9 }, spaceBefore: 0, bullet: { type: 'none' } }, character: character(44, 'mj') }],
-};
-const bodyStyle = levels((level) => ({
-  paragraph: {
-    ...common, indentStart: 18 + level * 36, indentFirst: -18, lineSpacing: { multiple: 0.9 }, spaceBefore: level ? 5 : 10,
-    bullet: { type: 'character', text: '•', font: 'Arial' },
-  },
-  character: character([28, 24, 20][level] ?? 18),
-}));
-
-// Text without bullets, each level in its size.
-const unmarked = (sizes: readonly number[], paragraphs: ParagraphProps = {}, look: CharacterProps = {}): ListStyle => levels((level) => ({
-  paragraph: { indentStart: level * 36, indentFirst: 0, ...paragraphs, bullet: { type: 'none' } },
-  character: { size: sizes[level] ?? sizes.at(-1)!, ...look },
-}));
-const sized = (...sizes: number[]): ListStyle => levels((level) => ({ character: { size: sizes[level] ?? sizes.at(-1)! } }));
-
-// ---- shapes ----
-
-const frame = (x: number, y: number, width: number, height: number): Frame => ({ x: emu(x), y: emu(y), width: emu(width), height: emu(height) });
-
-type Kind = Placeholder['type'];
-type Look = Partial<Pick<Shape, 'frame' | 'body' | 'listStyle' | 'text' | 'name'>>;
-
-// Shapes numbered from 2 on, for the tree that holds them is 1.
-const place = (...shapes: readonly (Omit<Shape, 'id' | 'type'>)[]): Shape[] => shapes.map((shape, i) => ({ type: 'shape', id: String(i + 2), ...shape }));
-
-const PROMPTS: RichText = richText(['Click to edit Master text styles', 'Second level', 'Third level', 'Fourth level', 'Fifth level'].map((text, level) => paragraph(text, level ? { level } : {})));
-const FIRST_PROMPT = richText('Click to edit Master text styles');
-
-function holder(type: Kind, name: string, place: Omit<Placeholder, 'type'> = {}, look: Look = {}): Omit<Shape, 'id' | 'type'> {
-  const text = type === 'title' || type === 'centeredTitle' ? richText('Click to edit Master title style') : type === 'subtitle' ? richText('Click to edit Master subtitle style')
-    : type === 'picture' ? richText('Click icon to add picture') : PROMPTS;
-  return { name, placeholder: { type, ...place }, locks: ['group'], text, body: {}, ...look };
+export interface NewPresentation extends Partial<Omit<Presentation, 'kind' | 'slides' | 'sections'>>, Pick<FooterChange, 'date' | 'footer' | 'slideNumber'> {
+  readonly slides?: readonly NewSlide[];   // default: one with nothing on it but room for titles
+  readonly theme?: Theme;                  // colors and fonts: see `createTheme`
+  readonly design?: Design;
 }
 
-const slideNumber: TextField = { type: 'field', id: '{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}', field: 'slidenum', text: '‹#›' };
-const NUMBER = richText([paragraph([embedded(slideNumber)])]);
-const title = (look?: Look, place?: Omit<Placeholder, 'type'>) => holder('title', 'Title 1', place, look);
-const footers = (first: number) => [
-  holder('date', `Date Placeholder ${first}`, { size: 'half', index: 10 }, { text: richText() }),
-  holder('footer', `Footer Placeholder ${first + 1}`, { size: 'quarter', index: 11 }, { text: richText() }),
-  holder('slideNumber', `Slide Number Placeholder ${first + 2}`, { size: 'quarter', index: 12 }, { text: NUMBER }),
-];
-
-// ---- the master and its layouts, for slides of 13⅓ by 7½ inches ----
-
-const rectangle = { geometry: { preset: 'rect' } } as const;
-const small = (align: 'left' | 'center' | 'right'): ListStyle => ({ levels: [{ paragraph: { align }, character: { size: 12, color: MUTED } }] });
-const insets: TextBody = { direction: 'horizontal', insetLeft: 7.2, insetTop: 3.6, insetRight: 7.2, insetBottom: 3.6, columnsRtl: false };
-const masterShapes = place(
-  { ...holder('title', 'Title Placeholder 1', {}, { frame: frame(838200, 365125, 10515600, 1325563), body: { ...insets, anchor: 'center', fit: { type: 'text' } } }), ...rectangle },
-  { ...holder('body', 'Text Placeholder 2', { index: 1 }, { frame: frame(838200, 1825625, 10515600, 4351338), body: { ...insets, fit: { type: 'text' } } }), ...rectangle },
-  { ...holder('date', 'Date Placeholder 3', { size: 'half', index: 2 }, { frame: frame(838200, 6356350, 2743200, 365125), body: { ...insets, anchor: 'center' }, listStyle: small('left'), text: richText() }), ...rectangle },
-  { ...holder('footer', 'Footer Placeholder 4', { size: 'quarter', index: 3 }, { frame: frame(4038600, 6356350, 4114800, 365125), body: { ...insets, anchor: 'center' }, listStyle: small('center'), text: richText() }), ...rectangle },
-  { ...holder('slideNumber', 'Slide Number Placeholder 5', { size: 'quarter', index: 4 }, { frame: frame(8610600, 6356350, 2743200, 365125), body: { ...insets, anchor: 'center' }, listStyle: small('right'), text: NUMBER }), ...rectangle },
-);
-
-const caption = {
-  title: title({ frame: frame(839788, 457200, 3932237, 1600200), body: { anchor: 'bottom' }, listStyle: { levels: [{ character: { size: 32 } }] } }),
-  text: holder('body', 'Text Placeholder 3', { size: 'half', index: 2 }, { frame: frame(839788, 2057400, 3932237, 3811588), listStyle: unmarked([16, 14, 12, 10]), text: FIRST_PROMPT }),
-};
-const heading = unmarked([24, 20, 18, 16], {}, { bold: true });
-const vertical: TextBody = { direction: 'eastAsian' };
-
-const LAYOUTS: readonly (readonly [type: string, name: string, shapes: Shape[]])[] = [
-  ['title', 'Title Slide', place(
-    holder('centeredTitle', 'Title 1', {}, { frame: frame(1524000, 1122363, 9144000, 2387600), body: { anchor: 'bottom' }, listStyle: { levels: [{ paragraph: { align: 'center' }, character: { size: 60 } }] } }),
-    holder('subtitle', 'Subtitle 2', { index: 1 }, { frame: frame(1524000, 3602038, 9144000, 1655762), listStyle: unmarked([24, 20, 18, 16], { align: 'center' }) }),
-    ...footers(3))],
-  ['obj', 'Title and Content', place(title(), holder('object', 'Content Placeholder 2', { index: 1 }), ...footers(3))],
-  ['secHead', 'Section Header', place(
-    title({ frame: frame(831850, 1709738, 10515600, 2852737), body: { anchor: 'bottom' }, listStyle: { levels: [{ character: { size: 60 } }] } }),
-    holder('body', 'Text Placeholder 2', { index: 1 }, { frame: frame(831850, 4589463, 10515600, 1500187), listStyle: unmarked([24, 20, 18, 16], {}, { color: MUTED }), text: FIRST_PROMPT }),
-    ...footers(3))],
-  ['twoObj', 'Two Content', place(
-    title(),
-    holder('object', 'Content Placeholder 2', { size: 'half', index: 1 }, { frame: frame(838200, 1825625, 5181600, 4351338) }),
-    holder('object', 'Content Placeholder 3', { size: 'half', index: 2 }, { frame: frame(6172200, 1825625, 5181600, 4351338) }),
-    ...footers(4))],
-  ['twoTxTwoObj', 'Comparison', place(
-    title({ frame: frame(839788, 365125, 10515600, 1325563) }),
-    holder('body', 'Text Placeholder 2', { index: 1 }, { frame: frame(839788, 1681163, 5157787, 823912), body: { anchor: 'bottom' }, listStyle: heading, text: FIRST_PROMPT }),
-    holder('object', 'Content Placeholder 3', { size: 'half', index: 2 }, { frame: frame(839788, 2505075, 5157787, 3684588) }),
-    holder('body', 'Text Placeholder 4', { size: 'quarter', index: 3 }, { frame: frame(6172200, 1681163, 5183188, 823912), body: { anchor: 'bottom' }, listStyle: heading, text: FIRST_PROMPT }),
-    holder('object', 'Content Placeholder 5', { size: 'quarter', index: 4 }, { frame: frame(6172200, 2505075, 5183188, 3684588) }),
-    ...footers(6))],
-  ['titleOnly', 'Title Only', place(title(), ...footers(2))],
-  ['blank', 'Blank', place(...footers(1))],
-  ['objTx', 'Content with Caption', place(
-    caption.title, holder('object', 'Content Placeholder 2', { index: 1 }, { frame: frame(5183188, 987425, 6172200, 4873625), listStyle: sized(32, 28, 24, 20) }), caption.text, ...footers(4))],
-  ['picTx', 'Picture with Caption', place(
-    caption.title, holder('picture', 'Picture Placeholder 2', { index: 1 }, { frame: frame(5183188, 987425, 6172200, 4873625), listStyle: unmarked([32, 28, 24, 20]) }), caption.text, ...footers(4))],
-  ['vertTx', 'Title and Vertical Text', place(title(), holder('body', 'Vertical Text Placeholder 2', { vertical: true, index: 1 }, { body: vertical }), ...footers(3))],
-  ['vertTitleAndTx', 'Vertical Title and Text', place(
-    title({ name: 'Vertical Title 1', frame: frame(8724900, 365125, 2628900, 5811838), body: vertical }, { vertical: true }),
-    holder('body', 'Vertical Text Placeholder 2', { vertical: true, index: 1 }, { frame: frame(838200, 365125, 7734300, 5811838), body: vertical }), ...footers(3))],
-];
-
-// ---- notes ----
-
-// A master for notes pages, which a presentation gets with its first notes.
-export function defaultNotesMaster(presentation: Pick<Presentation, 'notesWidth' | 'notesHeight' | 'width' | 'height' | 'themes' | 'masters' | 'masterOrder'>): NotesMaster {
-  const { notesWidth: width = 540, notesHeight: height = 720 } = presentation;
-  const image = Math.min(width * 0.8, (height * 0.3375 * presentation.width) / presentation.height), high = (image * presentation.height) / presentation.width;
-  const edge = (x: number, y: number): Frame => ({ x: x * width, y: y * height, width: width * 0.4333, height: height * 0.0502 });
-  const tiny = (align: 'left' | 'right'): ListStyle => ({ levels: [{ paragraph: { align }, character: { size: 12 } }] });
-  return {
-    theme: entryOf(presentation.masters, presentation.masterOrder[0] ?? '')?.theme ?? Object.keys(presentation.themes)[0] ?? 'theme1',
-    colorMap: COLOR_MAP,
-    background: { style: { index: 1001, color: { theme: 'bg1' } } },
-    shapes: place(
-      { ...holder('header', 'Header Placeholder 1', { size: 'quarter' }, { frame: edge(0, 0), listStyle: tiny('left'), text: richText() }), ...rectangle },
-      { ...holder('date', 'Date Placeholder 2', { index: 1 }, { frame: edge(0.5662, 0), listStyle: tiny('right'), text: richText() }), ...rectangle },
-      { ...holder('slideImage', 'Slide Image Placeholder 3', { index: 2 }, { frame: { x: (width - image) / 2, y: height * 0.125, width: image, height: high } }), ...rectangle, line: { width: 1, fill: { type: 'solid', color: { preset: 'black' } } } },
-      { ...holder('body', 'Notes Placeholder 4', { size: 'quarter', index: 3 }, { frame: { x: width * 0.1, y: height * 0.4813, width: width * 0.8, height: height * 0.3938 } }), ...rectangle },
-      { ...holder('footer', 'Footer Placeholder 5', { size: 'quarter', index: 4 }, { frame: edge(0, 0.9498), body: { anchor: 'bottom' }, listStyle: tiny('left'), text: richText() }), ...rectangle },
-      { ...holder('slideNumber', 'Slide Number Placeholder 6', { size: 'quarter', index: 5 }, { frame: edge(0.5662, 0.9498), body: { anchor: 'bottom' }, listStyle: tiny('right'), text: NUMBER }), ...rectangle },
-    ).map(({ text, ...shape }) => (shape.placeholder?.type === 'slideImage' ? shape : { ...shape, text: text! })),
-    textStyle: levels((level) => ({ paragraph: { indentStart: level * 36, ...common }, character: character(12) })),
-  };
+// How a design of one's own is different from Office's: on the master, which all layouts follow in what they do not say
+// themselves, and on layouts, by their names.
+export interface Design extends SheetDesign {
+  readonly layouts?: Readonly<Record<string, SheetDesign>>;
+}
+export interface SheetDesign {
+  readonly background?: NewBackground;
+  readonly dark?: boolean;                 // light text on a dark background
+  readonly drawings?: readonly (NewDrawing | PictureOf)[]; // behind what is on the slides: a logo, a line
+  readonly showMasterShapes?: boolean;     // on a layout: with those of the master, which is usual
+  readonly title?: PlaceDesign;
+  readonly body?: PlaceDesign;             // of all places but the title. A frame is for the first
+}
+export interface PlaceDesign extends TextLevel {
+  readonly frame?: Frame;
+  readonly anchor?: TextBody['anchor'];
+  readonly levels?: readonly TextLevel[];  // what is different from level to level
 }
 
-// ---- the whole ----
-
-export interface CreateOptions {
-  readonly width?: number;                 // default 960 by 540: 16 to 9
-  readonly height?: number;
-  readonly theme?: Theme;
+// A presentation with these slides that otherwise is like a new one in PowerPoint. What else is given replaces that, so for
+// slides in the design of a template: createPresentation({ ...(await read(template)), slides }).
+export function createPresentation({ slides, theme, design, date, footer, slideNumber, ...parts }: NewPresentation = {}): Presentation {
+  const { width, height } = parts, blank = blankPresentation({ ...(width !== undefined && { width }), ...(height !== undefined && { height }), ...(theme && { theme }) });
+  const start = { ...blank, ...parts, slides: [] }, { sections: _, ...empty }: Presentation = start; // those of a template have its slides
+  const draft = new Draft<Presentation>({ ...empty, ...(theme && parts.masters && { themes: { ...empty.themes, [parts.masters[empty.masterOrder[0]!]!.theme]: theme } }) });
+  if (design) redesign(draft, design);
+  if (slides) draft.add(...insertSlides(draft.document, 0, slides, (i) => String(256 + i)).ops);
+  else { const layout = draft.document.masters[draft.document.masterOrder[0]!]!.layouts[0]!; draft.insert(['slides'], 0, [{ id: '256', layout, shapes: shapesFor(draft.document, layout) }]); }
+  const edges = { ...(date !== undefined && { date }), ...(footer !== undefined && { footer }), ...(slideNumber !== undefined && { slideNumber }) };
+  if (Object.keys(edges).length) draft.add(...setFooters(draft.document, { slides: [] }, { date: null, footer: null, slideNumber: false, ...edges }, { all: true, notOnTitle: parts.hideTitleFooters ?? false }).ops);
+  return draft.document;
 }
 
-export function createPresentation({ width = 960, height = 540, theme = DEFAULT_THEME }: CreateOptions = {}): Presentation {
-  const scaleX = width / 960, scaleY = height / 540;
-  const fitted = (shapes: readonly Shape[]): Shape[] => shapes.map((shape) => (shape.frame && (scaleX !== 1 || scaleY !== 1)
-    ? { ...shape, frame: { x: shape.frame.x * scaleX, y: shape.frame.y * scaleY, width: shape.frame.width * scaleX, height: shape.frame.height * scaleY } } : shape));
-  const master = '2147483648', layoutId = (i: number): string => String(2147483649 + i);
-  const layouts: Record<string, Layout> = Object.fromEntries(LAYOUTS.map(([type, name, shapes], i) => [layoutId(i), { master, type, name, shapes: fitted(shapes) }]));
-  const only: Master = {
-    theme: 'theme1', colorMap: COLOR_MAP, layouts: LAYOUTS.map((_, i) => layoutId(i)), background: { style: { index: 1001, color: { theme: 'bg1' } } },
-    shapes: fitted(masterShapes), titleStyle, bodyStyle, otherStyle: defaultText,
-  };
-  return {
-    kind: 'slides', width, height, notesWidth: 540, notesHeight: 720,
-    slides: [{
-      id: '256', layout: layoutId(0),
-      shapes: place({ name: 'Title 1', placeholder: { type: 'centeredTitle' }, locks: ['group'], text: richText(), body: {} },
-        { name: 'Subtitle 2', placeholder: { type: 'subtitle', index: 1 }, locks: ['group'], text: richText(), body: {} }),
-    }],
-    layouts, masters: { [master]: only }, masterOrder: [master], themes: { theme1: theme },
-    defaultText, tableStyles: {}, defaultTableStyle: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
-    media: {}, properties: {},
-  };
+// ---- designs ----
+
+function redesign(draft: Draft<Presentation>, { layouts = {}, ...own }: Design): void {
+  const master = draft.document.masterOrder[0]!, ids = draft.document.masters[master]!.layouts, old = bodyFrame(draft, master);
+  change(draft, ['masters', master], own);
+  const body = bodyFrame(draft, master);
+  if (old && body && own.body?.frame) for (const id of ids) moveHalves(draft, id, old, body);
+  for (const [name, design] of Object.entries(layouts)) {
+    const id = ids.find((id) => draft.document.layouts[id]?.name === name);
+    if (id === undefined) throw new RangeError(`There is no layout '${name}', only ${ids.map((id) => `'${draft.document.layouts[id]?.name}'`).join(', ')}`);
+    change(draft, ['layouts', id], design);
+  }
 }
+
+const bodyFrame = ({ document }: Draft<Presentation>, master: string): Frame | undefined => document.masters[master]!.shapes.find(({ placeholder }) => placeholder?.type === 'body')?.frame;
+const DARK: Partial<ColorMap> = { bg1: 'dk1', tx1: 'lt1', bg2: 'dk2', tx2: 'lt2' }, LIGHT: Partial<ColorMap> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
+
+function change(draft: Draft<Presentation>, path: readonly ['masters' | 'layouts', string], { background, dark, drawings = [], showMasterShapes, title, body }: SheetDesign): void {
+  const [list, id] = path, sheet = draft.get<Master | Layout>(path)!, shapes = [...path, 'shapes'];
+  if (background !== undefined) draft.set([...path, 'background'], backgroundOf(draft, background));
+  if (dark !== undefined) draft.set([...path, 'colorMap'], { ...draft.document.masters['master' in sheet ? sheet.master : id]!.colorMap, ...(dark ? DARK : LIGHT) });
+  if (showMasterShapes !== undefined && list === 'layouts') draft.set([...path, 'showMasterShapes'], showMasterShapes);
+  if (list === 'masters') {
+    if (title) draft.set([...path, 'titleStyle'], restyled((sheet as Master).titleStyle, title));
+    if (body) draft.set([...path, 'bodyStyle'], restyled((sheet as Master).bodyStyle, body));
+  }
+  let isFirst = true;
+  for (const [i, holder] of sheet.shapes.entries()) {
+    if (!isHolder(holder) || holder.type !== 'shape' || isEdge(holder.placeholder.type)) continue;
+    const own = isTitle(holder.placeholder) ? title : body, frame = own?.frame && (own === title || isFirst) ? own.frame : undefined;
+    if (own === body) isFirst = false;
+    if (frame) draft.set([...shapes, i, 'frame'], frame);
+    if (own?.anchor) draft.set([...shapes, i, 'body', 'anchor'], own.anchor);
+    if (own && list === 'layouts' && (own.character || own.paragraph || own.levels)) draft.set([...shapes, i, 'listStyle'], restyled((holder as Shape).listStyle, own));
+  }
+  draft.add(...insert(draft.document, shapes, drawings.map((drawing) => (isPictureOf(drawing) ? pictureOf(draft, drawing) : drawing)), 0).ops);
+}
+
+const restyled = (style: ListStyle | undefined, { character, paragraph, levels = [] }: PlaceDesign): ListStyle => ({
+  ...style,
+  levels: Array.from({ length: Math.max(style?.levels.length ?? 0, levels.length, 1) }, (_, i): TextLevel => {
+    const old = style?.levels[i], own = levels[i];
+    return { ...old, paragraph: { ...old?.paragraph, ...paragraph, ...own?.paragraph }, character: { ...old?.character, ...character, ...own?.character } };
+  }),
+});
+
+// Places that share the master's room between them, side by side, go on doing that when it is another.
+function moveHalves(draft: Draft<Presentation>, layout: string, from: Frame, to: Frame): void {
+  const { type = '', shapes } = draft.document.layouts[layout]!;
+  if (!SHARED.has(type)) return;
+  const scaleX = to.width / from.width, scaleY = to.height / from.height;
+  for (const [i, { placeholder, frame }] of shapes.entries()) {
+    if (!frame || !placeholder || isTitle(placeholder)) continue;
+    draft.set(['layouts', layout, 'shapes', i, 'frame'], { ...frame, x: to.x + (frame.x - from.x) * scaleX, y: to.y + (frame.y - from.y) * scaleY, width: frame.width * scaleX, height: frame.height * scaleY });
+  }
+}
+const SHARED: ReadonlySet<string> = new Set(['twoObj', 'twoTxTwoObj']);

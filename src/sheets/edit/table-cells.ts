@@ -258,7 +258,8 @@ function renameColumn(workbook: Workbook, index: number, here: TableHere, item: 
         if (called === undefined ? !isInside : !sameName(called, table.name)) return text;
         const start = text.indexOf('['), now = escaped(name), before = escaped(old).toLowerCase();
         // Between brackets, or behind an @ without them if it is a simple name.
-        return text.slice(0, start) + text.slice(start).replace(/(?<!')([[@])((?:[^[\]'@]|'.)+)(?=\])/g, (all, mark: string, part: string) =>
+        const parts = /(?<!')([[@])((?:[^[\]'@]|'.)+)(?=\])/g;
+        return text.slice(0, start) + text.slice(start).replace(parts, (all, mark: string, part: string) =>
           (part.toLowerCase() !== before ? all : mark === '@' && !/^[\p{L}\p{N}_.]+$/u.test(name) ? `@[${now}]` : mark + now));
       });
     })),

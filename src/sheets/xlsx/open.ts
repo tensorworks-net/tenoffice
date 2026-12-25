@@ -2,6 +2,8 @@
 import type { ReadOptions } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
 import type { Workbook } from '../model.ts';
+import { withPivotsLeft } from './pivots-left.ts';
 import { readPackage } from './read.ts';
 
-export const read = (data: Uint8Array, options: ReadOptions = {}): Workbook => readPackage(Package.read(data), options);
+export const read = (data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> =>
+  withPivotsLeft(readPackage(Package.read(data), options));

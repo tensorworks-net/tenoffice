@@ -36,7 +36,7 @@ test(`${RUNS} random sessions converge`, () => {
         }
       } else if (action < 8 && mine.size) {
         const seq = [...mine.keys()][dice(mine.size)]!, off = !mine.get(seq);
-        me.toggle([seq], off);
+        me.toggle([[me.client, seq, 1]], off);
         mine.set(seq, off);
       } else {
         const other = replicas[dice(replicas.length)]!;
@@ -53,7 +53,7 @@ test(`${RUNS} random sessions converge`, () => {
     const all = [...idsOf(START.list), ...standing.flatMap(({ brought }) => brought)];
     expect(idsOf(replicas[0]!.document.list).sort(), `${label}, items`).toEqual(all.filter((id) => !taken.has(id)).sort());
     for (const [who, mine] of own.entries()) {
-      for (const [seq, off] of mine) if (!off) replicas[who]!.toggle([seq], true);
+      for (const [seq, off] of mine) if (!off) replicas[who]!.toggle([[replicas[who]!.client, seq, 1]], true);
       for (const replica of replicas) replica.merge(replicas[who]!.changes(replica.version));
     }
     for (const replica of replicas) expect(replica.document, `${label}, all undone`).toEqual(START);

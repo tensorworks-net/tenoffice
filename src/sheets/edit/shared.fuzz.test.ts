@@ -283,7 +283,7 @@ test(`${RUNS} random sessions converge`, () => {
         if (change.ops.length) mine.set(change.seq, false);
       } else if (action < 8 && mine.size) {
         const seq = [...mine.keys()][dice(mine.size)]!, off = !mine.get(seq);
-        const { ops: done } = me.toggle([seq], off);
+        const { ops: done } = me.toggle([[me.client, seq, 1]], off);
         expect(plain(applyAll(before, done)), `${label}: undone`).toEqual(plain(me.document));
         mine.set(seq, off);
       } else {
@@ -299,7 +299,7 @@ test(`${RUNS} random sessions converge`, () => {
     late.merge(JSON.parse(JSON.stringify(people[0]!.changes())));
     expect(plain(late.document), `seed ${seed}, someone new`).toEqual(plain(people[0]!.document));
     for (const [who, mine] of own.entries()) {
-      for (const [seq, off] of mine) if (!off) people[who]!.toggle([seq], true);
+      for (const [seq, off] of mine) if (!off) people[who]!.toggle([[people[who]!.client, seq, 1]], true);
       for (const person of people) person.merge(people[who]!.changes(person.version));
     }
     for (const person of people) expect(plain(person.document), `seed ${seed}, all undone`).toEqual(start);

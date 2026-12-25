@@ -8,7 +8,7 @@ import { ArtNumbers, ArtPictureStore, writeGroupContainer, writtenFonts } from '
 import { bytes, concat, recordAt, utf16, writeContainer, writeRecord } from '../../core/ole/records.ts';
 import { languageId } from '../../core/text/languages.ts';
 import type { Background, NotesMaster, Presentation, Slide } from '../model.ts';
-import { defaultNotesMaster } from '../create.ts';
+import { defaultNotesMaster } from '../blank.ts';
 import { backgroundOf, sheetOf, sheetOfMaster, sheetOfNotes, type Sheet } from '../resolve/index.ts';
 import { lossesOf } from './losses.ts';
 import { writeAnimations } from './write-animation.ts';

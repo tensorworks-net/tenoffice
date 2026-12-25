@@ -4,7 +4,8 @@ import type { Color } from '../../color.ts';
 import type { Media } from '../../document/document.ts';
 import type { Edit, Op, Path } from '../../document/op.ts';
 import { entryOf } from '../../entries.ts';
-import { paragraph, richText, type RichText } from '../../text/text.ts';
+import { textOf, type Blocks } from '../../text/content.ts';
+import { isParagraph, richText, type RichText } from '../../text/text.ts';
 import type { ChartFrame, DiagramFrame, Drawing, DrawingTable, Frame, Geometry, LineEnd, Picture, Shape, ShapeStyle, TableFrame } from '../model.ts';
 import { refit, settle } from './arrange.ts';
 import { endsOf, lead, route, siteAt, type ConnectorEnd, type SitePlace } from './connect.ts';
@@ -36,15 +37,18 @@ export const nameOf = (geometry: Geometry | undefined): string => {
   return entryOf(NAMES, geometry.preset) ?? words[0]!.toUpperCase() + words.slice(1);
 };
 
-export const shape = (geometry: string | Geometry, frame: Frame, more: Partial<New<Shape>> = {}): New<Shape> => ({
-  type: 'shape', frame, geometry: typeof geometry === 'string' ? { preset: geometry } : geometry,
-  text: { blocks: [paragraph('', { align: 'center' })] }, body: { anchor: 'center' }, style: SHAPE_STYLE, ...more,
+export type NewShape = Partial<Omit<Shape, 'id' | 'text'>> & { readonly text?: Blocks };
+
+// Its text is in the middle, but for paragraphs that say something else.
+export const shape = (geometry: string | Geometry, frame: Frame, { text = '', body, ...more }: NewShape = {}): New<Shape> => ({
+  type: 'shape', frame, geometry: typeof geometry === 'string' ? { preset: geometry } : geometry, text: centered(textOf(text)), body: { anchor: 'center', ...body }, style: SHAPE_STYLE, ...more,
 });
+const centered = ({ blocks }: RichText): RichText => ({ blocks: blocks.map((block) => (isParagraph(block) ? { ...block, props: { align: 'center', ...block.props } } : block)) });
 
 // It grows with its text. One that is only clicked, not drawn out, does not break lines.
-export const textBox = (frame: Frame, text: string | RichText = '', more: Partial<New<Shape>> = {}): New<Shape> => ({
-  type: 'shape', name: 'TextBox', textBox: true, frame, geometry: { preset: 'rect' }, fill: { type: 'none' },
-  text: typeof text === 'string' ? richText(text) : text, body: { wrap: frame.width > 0, fit: { type: 'shape' } }, ...more,
+export const textBox = (frame: Frame, text: Blocks = '', { body, ...more }: Omit<NewShape, 'text'> = {}): New<Shape> => ({
+  type: 'shape', name: 'TextBox', textBox: true, frame, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: textOf(text),
+  body: { wrap: frame.width > 0, fit: { type: 'shape' }, ...body }, ...more,
 });
 
 const ARROW: LineEnd = { type: 'triangle' };

@@ -123,13 +123,19 @@ export function fill(draft: Draft<Presentation>, path: Path, drawing: Drawing, r
       return draft.set([...path, 'image', 'crop'], cropToFit(size, room, 'fill'));
     }
     const { crop = { left: 0, top: 0, right: 0, bottom: 0 } } = drawing.image;
-    const wide = size.width * (1 - crop.left - crop.right), high = size.height * (1 - crop.top - crop.bottom), scale = wide > 0 && high > 0 ? Math.min(width / wide, height / high) : 0;
-    if (scale) draft.set([...path, 'frame'], { ...drawing.frame, x: x + (width - wide * scale) / 2, y: y + (height - high * scale) / 2, width: wide * scale, height: high * scale });
+    const shown = { width: size.width * (1 - crop.left - crop.right), height: size.height * (1 - crop.top - crop.bottom) };
+    if (shown.width > 0 && shown.height > 0) draft.set([...path, 'frame'], { ...drawing.frame, ...within(shown, room) });
   } else if (drawing.type === 'table') {
     const total = drawing.table.columns.reduce((sum, column) => sum + column.width, 0);
     if (total > 0) for (const [i, column] of drawing.table.columns.entries()) draft.set([...path, 'table', 'columns', i, 'width'], (column.width * width) / total);
-    draft.set([...path, 'frame'], { ...drawing.frame, x, y, width, height: drawing.frame?.height ?? height });
+    draft.set([...path, 'frame'], { ...drawing.frame, x, y, width, height: drawing.frame?.height ?? drawing.table.rows.reduce((sum, row) => sum + row.height, 0) });
   } else draft.set([...path, 'frame'], { x, y, width, height });
+}
+
+// As large as fits, in the middle.
+export function within({ width, height }: { readonly width: number; readonly height: number }, room: Frame): Frame {
+  const scale = Math.min(room.width / width, room.height / height);
+  return { ...room, x: room.x + (room.width - width * scale) / 2, y: room.y + (room.height - height * scale) / 2, width: width * scale, height: height * scale };
 }
 
 // Takes all from the placeholders of a slide that they say of their looks, down to the text, and puts them in their places.

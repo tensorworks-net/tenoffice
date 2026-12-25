@@ -6,10 +6,10 @@ import type {
 import type { ColorChange } from '../../color.ts';
 import type { Drawing, ShapeLook } from '../../drawing/model.ts';
 import { BODY, COLOR_MAP, LOOK, PART_THEMED, STYLED, type Texts } from './drawing.ts';
-import { either, listOf, objectOf, only, recordOf, TEXT, type Shape } from './shape.ts';
+import { either, listOf, objectOf, only, recordOf, TEXT, XML, type Shape } from './shape.ts';
 import { COLOR, COUNT, NUMBER } from './text.ts';
 
-const EXTRA = recordOf(TEXT), PLAIN = { ...LOOK, extra: EXTRA }, SURFACE = objectOf<ChartLook>({}, PLAIN);
+const EXTRA = recordOf(XML), PLAIN = { ...LOOK, extra: EXTRA }, SURFACE = objectOf<ChartLook>({}, PLAIN);
 const VALUES = listOf<number | string | null>(either(NUMBER, TEXT, only(null))), AUTOMATIC = either(NUMBER, only('auto')), NAMES = listOf(TEXT), NUMBERS = listOf(NUMBER);
 const byNumber = <T>(item: Shape<T>): Shape<Readonly<Record<number, T>>> => recordOf(item);
 
@@ -36,7 +36,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
     errorBars: listOf(objectOf<ErrorBars>({ type: TEXT, amount: TEXT }, { ...PLAIN, direction: TEXT, value: NUMBER, plus: DATA, minus: DATA })),
     shape: TEXT, id: TEXT, owner: NUMBER, axes: NAMES, parentLabels: TEXT, subtotals: NUMBERS, quartiles: TEXT, bins: objectOf<Bins>({}, { size: NUMBER, count: COUNT, underflow: AUTOMATIC, overflow: AUTOMATIC, closed: TEXT }),
     regions: objectOf<Regions>({}, {
-      entities: DATA, colorNames: DATA, labels: TEXT, extra: TEXT,
+      entities: DATA, colorNames: DATA, labels: TEXT, extra: XML,
       colors: listOf(objectOf<Exclude<Regions['colors'], undefined>[number]>({}, { color: COLOR, at: either(TEXT, recordOf(NUMBER)) })),
     }),
   });
@@ -51,7 +51,7 @@ export const chartsOf = ({ characters, paragraphs, text }: Texts) => (drawings: 
     legend: objectOf<Legend>({}, { ...labelled, position: TEXT, align: TEXT, layout: LAYOUT, entries: byNumber(objectOf<LegendEntry>({}, { ...letters, extra: EXTRA })) }),
     dataTable: objectOf<DataTable>({}, labelled), view: objectOf<View3D>({}, { rotationX: NUMBER, rotationY: NUMBER, perspective: NUMBER, height: NUMBER, depth: NUMBER }), colorMap: COLOR_MAP,
     workbook: objectOf<ChartWorkbook>({}, { media: TEXT, url: TEXT, dropped: NAMES }), shapes: listOf(objectOf<ChartShape>({ from: pair, drawing: drawings }, { to: pair, size: pair })), theme: PART_THEMED,
-    parts: recordOf(TEXT), pivot: objectOf<Exclude<Chart['pivot'], undefined>>({ name: TEXT, format: NUMBER }, { extra: TEXT }), extra: EXTRA,
+    parts: recordOf(TEXT), pivot: objectOf<Exclude<Chart['pivot'], undefined>>({ name: TEXT, format: NUMBER }, { extra: XML }), extra: EXTRA,
     styleSheet: objectOf<StyleSheet>({
       looks: recordOf(objectOf<ChartLook & TextLook & Pick<ShapeLook, 'style'>>({}, { ...STYLED, ...letters, extra: EXTRA })), colors: listOf(COLOR),
       variations: listOf(listOf(listOf(either(NUMBER, TEXT)))),

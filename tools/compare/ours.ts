@@ -9,11 +9,12 @@ import type { Fonts } from '../../src/core/fonts/fonts.ts';
 import type { PageEnvironment } from '../../src/core/paint/pages.ts';
 import { toPdf } from '../../src/core/paint/pdf.ts';
 import type { Page } from '../../src/core/paint/scene.ts';
-import { asInLibreOffice, SCREEN } from '../../src/sheets/layout/sizes.ts';
+import { SCREEN } from '../../src/sheets/layout/sizes.ts';
 import type { Workbook } from '../../src/sheets/model.ts';
 import { type OpenedDocument, pagesOf } from '../documents.ts';
 import { canvas, decodeImage, fonts, fontsOf, newCanvas, paintOptions } from '../environment.ts';
 import type { Pixels } from './pictures.ts';
+import { asInLibreOffice } from './as-in-libreoffice.ts';
 
 // A page is painted with the fonts it was laid out with, which know what its document says about them.
 const ofPages = new WeakMap<Page, Fonts>();

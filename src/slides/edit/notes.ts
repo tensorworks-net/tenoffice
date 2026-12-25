@@ -3,7 +3,7 @@ import { Draft } from '../../core/drawing/edit/index.ts';
 import type { Edit, Path } from '../../core/document/op.ts';
 import { caret, type TextSelection } from '../../core/text/edit/index.ts';
 import { plainText, richText, type RichText } from '../../core/text/text.ts';
-import { defaultNotesMaster } from '../create.ts';
+import { defaultNotesMaster } from '../blank.ts';
 import type { Notes, Presentation, Slide } from '../model.ts';
 import { holderLike, isEdge, isHolder } from './placeholders.ts';
 import { rewrite } from './rewrite.ts';

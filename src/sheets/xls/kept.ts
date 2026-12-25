@@ -14,7 +14,7 @@ import { readFont, writeFont } from '../xlsx/font.ts';
 export const FORMAT = 'xls';
 
 // Where records are in the file decides where they go again; each group has one place there.
-export type SheetGroup = 'scenarios' | 'pivots' | 'views' | 'queries' | 'phonetics' | 'web';
+export type SheetGroup = 'scenarios' | 'pivots' | 'consolidation' | 'views' | 'queries' | 'phonetics' | 'web';
 export type BookGroup = 'sharing' | 'macros' | 'caches' | 'bookViews' | 'links';
 export type Group = SheetGroup | BookGroup;
 
@@ -32,8 +32,8 @@ export const IN_SHEET = groupsOf<SheetGroup>({
     RECORD.SxView, RECORD.Sxvd, RECORD.SXVI, RECORD.SXVDEx, RECORD.SxIvd, RECORD.SXPI, RECORD.SXDI, RECORD.SXLI, RECORD.SXEx,
     RECORD.SxSelect, RECORD.SxRule, RECORD.SxFilt,
     RECORD.SxItm, RECORD.SxFormat, RECORD.SxDXF, RECORD.SXViewEx, RECORD.SXTH, RECORD.SXPIEx, RECORD.SXVDTEx, RECORD.SXViewEx9,
-    DCon, DConRef, DConName, DConBin,
   ],
+  consolidation: [DCon, DConRef, DConName, DConBin],
   views: [RECORD.UserSViewBegin],
   queries: [RECORD.Qsi],
   phonetics: [RECORD.PhoneticInfo],

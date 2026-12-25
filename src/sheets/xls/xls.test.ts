@@ -4,14 +4,16 @@ import type { Chart } from '../../core/chart/model.ts';
 import { readCfb, readStream, writeCfb } from '../../core/package/cfb.ts';
 import type { Drawing } from '../../core/drawing/model.ts';
 import { encodePng } from '../../core/image/png.ts';
-import { isRichText, paragraph, richText, run } from '../../core/text/text.ts';
+import { isRichText, paragraph, plainText, richText, run } from '../../core/text/text.ts';
+import { readChartObject } from '../../core/ole/chart/object.ts';
 import { DocumentError } from '../../core/error.ts';
 import { createWorkbook } from '../create.ts';
 import { GridBuilder } from '../grid.ts';
-import type { ConditionalFormat, Sheet, Workbook } from '../model.ts';
+import type { CellFont, ConditionalFormat, Sheet, Workbook } from '../model.ts';
 import { xls } from './index.ts';
+import { keptRecords, renumberFont, withFont } from './kept.ts';
 import { shortNames } from './write/workbook.ts';
-import { RECORD, Records } from '../../core/ole/biff/records.ts';
+import { RECORD, Records, RecordWriter } from '../../core/ole/biff/records.ts';
 
 const again = async (workbook: Workbook): Promise<Workbook> =>
   xls.read!(await xls.write!(workbook), { onWarning: ({ message }) => { throw new Error(message); } });
@@ -261,11 +263,90 @@ test('a chart, on a sheet and as one', async () => {
   expect(sheets[1]!.type).toBe('chartsheet');
 });
 
+test('a legend that is put somewhere is still of its side, and the data under a chart has its own font and lines', async () => {
+  const layout = { x: 0.4, y: 0.1, width: 0.2, height: 0.05, xEdge: true, yEdge: true };
+  const line = { fill: { type: 'solid', color: { rgb: 'FF0000' } }, width: 1.5 } as const, font = { size: 7 };
+  const chart: Chart = { ...CHART, legend: { position: 'top', layout, font: { size: 12 } }, dataTable: { outline: true, font, line } };
+  const { drawings } = await sheetAgain(() => {}, {
+    drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart } }],
+  });
+  const found = drawings![0]!.drawing as Extract<Drawing, { type: 'chart' }>;
+  expect(found.chart.legend).toMatchObject({ position: 'top', font: { size: 12 } });
+  expect(found.chart.legend!.layout!.x).toBeCloseTo(0.4, 3);
+  expect(found.chart.dataTable).toMatchObject({ outline: true, font, line: { fill: line.fill } });
+});
+
+const chartAgain = async (chart: Chart): Promise<Chart> => {
+  const { drawings } = await sheetAgain(() => {}, { drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart } }] });
+  return (drawings![0]!.drawing as Extract<Drawing, { type: 'chart' }>).chart;
+};
+
+test('what the records of a chart have no place for is said behind them', async () => {
+  const [plot] = CHART.plots, [across, up] = CHART.axes;
+  const { axes, title, legend, view } = await chartAgain({
+    ...CHART, plots: [{ ...plot!, threeD: true }], view: { rotationX: 10, rotationY: 30, rightAngles: true }, title: { ...CHART.title, overlay: true },
+    legend: { position: 'right', overlay: true }, axes: [{ ...across!, singleLevel: true }, { ...up!, min: 1, max: 64, logBase: 2 }],
+  });
+  expect(axes).toMatchObject([{ singleLevel: true }, { logBase: 2 }]);
+  expect(axes[1]!.max).toBeCloseTo(64);
+  expect([title!.overlay, legend!.overlay]).toEqual([true, true]);
+  expect(view).toEqual({ rotationX: 10, rotationY: 30, rightAngles: true });
+  expect((await chartAgain({ ...CHART, plots: [{ ...plot!, threeD: true }], view: { height: 70 } })).view!.height).toBe(70);
+});
+
+test('axes of months cross at a day', async () => {
+  const [across, up] = CHART.axes, first = 40_269; // the first of April 2010
+  const { axes } = await chartAgain({ ...CHART, axes: [{ ...across!, type: 'date', baseTimeUnit: 'months', min: first }, { ...up!, crossesAt: first + 30 }] });
+  expect(axes).toMatchObject([{ type: 'date', baseTimeUnit: 'months', min: first }, { crossesAt: first + 30 }]);
+});
+
+test('slices that were moved to the second pie, and names around a radar', async () => {
+  const ofPie = { id: 'a', type: 'ofPie', second: 'bar', splitBy: 'custom', splitPoints: [0, 2] } as const, [series] = CHART.series;
+  expect((await chartAgain({ ...CHART, plots: [ofPie], series: [series!], axes: [] })).plots[0]).toMatchObject({ splitBy: 'custom', splitPoints: [0, 2] });
+  const radar = async (labels: 'none' | 'nextTo') =>
+    (await chartAgain({ ...CHART, plots: [{ id: 'a', type: 'radar', axes: ['1', '2'] }], axes: [{ ...CHART.axes[0]!, labels }, CHART.axes[1]!] })).axes[0]!.labels;
+  expect([await radar('none'), await radar('nextTo')]).toEqual(['none', 'nextTo']);
+});
+
+test('a chart in the file of an embedded object has what is drawn on it', async () => {
+  const note: Drawing = { type: 'shape', id: '5', geometry: { preset: 'rect' }, text: richText('Here') };
+  const chart = { ...CHART, shapes: [{ from: [0.25, 0.5], to: [0.5, 0.75], drawing: note }] } as const;
+  const file = await xls.write!(book(() => {}, { drawings: [{ anchor: { x: 0, y: 0, width: 600, height: 400 }, drawing: { type: 'chart', id: '1', chart } }] }));
+  const [shape, ...others] = readChartObject(file)!.chart.shapes!;
+  expect(others).toEqual([]);
+  expect(shape).toMatchObject({ from: [0.25, 0.5], to: [0.5, 0.75], drawing: { type: 'shape', geometry: { preset: 'rect' } } });
+  expect(plainText((shape!.drawing as Extract<Drawing, { type: 'shape' }>).text!)).toBe('Here');
+});
+
+test('how a sheet sums up others is kept, also without a pivot table', async () => {
+  const out = new RecordWriter();
+  out.record(RECORD.DCon, (to) => to.u16(8).u16(1).u16(0).u16(0));
+  const workbook = book(() => {}), part = `sheet ${workbook.sheets[0]!.id}/consolidation`;
+  const { kept } = await again({ ...workbook, kept: { format: 'xls', parts: { [part]: keptRecords(out.out.copy()) } } });
+  expect(Object.entries(kept!.parts).find(([name]) => name.endsWith('/consolidation'))?.[1].data).toEqual(out.out.copy());
+});
+
 test('what the model has no place for goes back where it was', async () => {
   const data = new Uint8Array([1, 2, 3]);
   const kept = { format: 'xls', parts: { '_VBA_PROJECT_CUR/VBA/dir': { type: 'application/vnd.ms-office.vbaProject', data } } };
   const { kept: found } = await again(book(() => {}, {}, { kept }));
   expect(found?.parts['_VBA_PROJECT_CUR/VBA/dir']?.data).toEqual(data);
+});
+
+test('the font of what is above the characters of a sheet has another number in the next file, and is the same', async () => {
+  const kana = { font: { latin: 'MS PGothic' }, size: 6 }, out = new RecordWriter();
+  out.record(RECORD.PhoneticInfo, (to) => to.u16(40).u16(0x37).u16(1).u16(2).u16(3).u16(0).u16(0));
+  const workbook = book((grid) => grid.cell(0, 0, { value: 1 })), { id } = workbook.sheets[0]!, name = `sheet ${id}/phonetics`;
+  const data = withFont(out.out.copy(), (number) => (number === 40 ? kana : undefined));
+  const found = await again({ ...workbook, kept: { format: 'xls', parts: { [name]: keptRecords(data) } } });
+  const part = Object.entries(found.kept!.parts).find(([key]) => key.endsWith('/phonetics'))![1].data;
+  let font: CellFont | undefined;
+  const rest = renumberFont(part, (one) => { font = one; return 40; });
+  expect(font).toMatchObject(kana);
+  expect(rest).toEqual(out.out.copy());
+  const records = new Records(part);
+  while (records.type !== RECORD.PhoneticInfo) records.move();
+  expect(records.reader().u16()).toBeLessThan(10);
 });
 
 test('a file that is cut off gives what is there', async () => {

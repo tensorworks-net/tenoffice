@@ -3,7 +3,10 @@ import type { Cell, Workbook } from '../model.ts';
 import { Blocks, PENDING, SheetValues } from './cells.ts';
 import type { Program } from './compile.ts';
 import { Formula, Graph } from './graph.ts';
-import { type Area, isCell, type Value } from './values.ts';
+import { type Area, areaSize, isCell, type Value } from './values.ts';
+
+const MOST_FILLED = 2 ** 22;               // cells, by all formulas that fill several: a few words of a file can ask for any number
+const sizeOf = (area: Area): number => (isCell(area) ? 0 : areaSize(area));
 
 export class Formulas {
   readonly sheets: SheetValues[];          // the values of all cells; those of other workbooks come after the sheets
@@ -11,6 +14,7 @@ export class Formulas {
   readonly volatile = new Set<Formula>();
   readonly #cells: Blocks<Formula>[];      // of each sheet, also in the cells they fill
   readonly #compile: (formula: Formula) => Program;
+  #filled = 0;
 
   constructor(workbook: Workbook, compile: (formula: Formula) => Program) {
     this.sheets = workbook.sheets.map(() => new SheetValues());
@@ -47,6 +51,11 @@ export class Formulas {
   place(sheet: number, row: number, column: number, cell: Cell): Formula {
     const formula = new Formula(sheet, row, column, cell);
     this.#cells[sheet]!.set(row, column, formula);
+    const { area } = formula;
+    if (!isCell(area)) {                   // without room the others keep the values that the file has for them
+      formula.area = { sheet, top: row, left: column, bottom: row, right: column };
+      if (this.mayFill(formula, area)) this.spread(formula, area);
+    }
     if (formula.kind !== 'cell') eachCell(formula.area, (r, c) => this.fill(formula, r, c));
     return formula;
   }
@@ -54,6 +63,14 @@ export class Formulas {
   fill(formula: Formula, row: number, column: number): void {
     const cells = this.#cells[formula.sheet]!;
     if (!cells.get(row, column)) cells.set(row, column, formula);
+  }
+  mayFill(formula: Formula, area: Area): boolean {
+    return this.#filled - sizeOf(formula.area) + sizeOf(area) <= MOST_FILLED;
+  }
+  // From now on it is this area that the formula fills. Which cells are free for it is for others to say.
+  spread(formula: Formula, area: Area): void {
+    this.#filled += sizeOf(area) - sizeOf(formula.area);
+    formula.area = area;
   }
   free(sheet: number, row: number, column: number): void {
     this.#cells[sheet]!.set(row, column, undefined);

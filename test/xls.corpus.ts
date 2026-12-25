@@ -345,9 +345,9 @@ for (const { path, sha256, password } of documents) {
     if (options.compare) {
       count('compared');
       const against = options.against && join(options.against, `${id}.xlsx`);
-      if (!against) compare(book, readXlsx(new Uint8Array(readFileSync(converted))), path);
+      if (!against) compare(book, await readXlsx(new Uint8Array(readFileSync(converted))), path);
       else if (existsSync(against)) {
-        compare(readXlsx(new Uint8Array(readFileSync(against))), readXlsx(new Uint8Array(readFileSync(converted))), path);
+        compare(await readXlsx(new Uint8Array(readFileSync(against))), await readXlsx(new Uint8Array(readFileSync(converted))), path);
       }
     }
   } catch (error) {

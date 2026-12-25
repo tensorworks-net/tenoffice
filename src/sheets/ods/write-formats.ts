@@ -11,7 +11,8 @@ import { xml, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { NORMAL, styleFormat } from '../format.ts';
 import type { CellAlign, CellBorder, CellFill, CellFont, CellFormat, Workbook } from '../model.ts';
-import { DEFAULT, HORIZONTAL, indentStep, LINES, READING, VERTICAL } from './formats.ts';
+import { DEFAULT, HORIZONTAL, LINES, READING, VERTICAL } from './formats.ts';
+import { indentStep } from './indent.ts';
 
 const FAMILY = 'table-cell';
 // How much of a pattern is its own color; the rest is the background's. OpenDocument only has plain fills.

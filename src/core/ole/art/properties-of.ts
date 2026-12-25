@@ -303,7 +303,8 @@ function wordArtOf(shape: Shape, host: Host): { readonly type: number; readonly 
   if (!warp || warp.preset === 'textNoShape' || !paragraphs.length) return undefined;
   const old = writeOldWarp(warp, shape.frame), first = paragraphs.flatMap(({ content }) => content).find(({ text }) => text)?.props ?? {};
   if (!old) return undefined;
-  const fill = first.fill ?? (first.color ? { type: 'solid' as const, color: first.color } : undefined), line = first.outline === true ? {} : first.outline;
+  // Letters that say no color are black, unlike a shape that says none.
+  const fill = first.fill ?? { type: 'solid' as const, color: first.color ?? { theme: 'tx1' as const } }, line = first.outline === true ? {} : first.outline;
   return {
     type: old.type,
     props: {
@@ -312,7 +313,7 @@ function wordArtOf(shape: Shape, host: Host): { readonly type: number; readonly 
       gtextFont: first.font?.latin && !first.font.latin.startsWith('+') ? first.font.latin : 'Arial', gtextSize: first.size ?? 36, fGtext: true, gtextFShrinkFit: !shape.body?.fullLines,
       ...(first.bold && { gtextFBold: true }), ...(first.italic && { gtextFItalic: true }), ...(first.underline && first.underline !== 'none' && { gtextFUnderline: true }),
       gtextAlign: TEXT_ALIGN[paragraphs[0]!.props.align ?? 'center'] ?? 1, ...(shape.body?.direction === 'stacked' && { gtextFVertical: true }),
-      ...lookOf({ ...(fill && { fill }), ...(line && { line }), ...((first.effects ?? shape.effects) && { effects: first.effects ?? shape.effects! }), ...(scene3d && { scene3d }) }, host, undefined, { fill: true, line: false }),
+      ...lookOf({ fill, ...(line && { line }), ...((first.effects ?? shape.effects) && { effects: first.effects ?? shape.effects! }), ...(scene3d && { scene3d }) }, host, undefined, { fill: true, line: false }),
     },
   };
 }

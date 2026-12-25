@@ -47,20 +47,20 @@ describe('one person', () => {
     me!.commit([body({ retain: 4, props: { bold: true } }, { delete: 3 })]);
     const after = me!.document;
     me!.commit([{ path: ['slides'], at: 0, remove: 2, insert: [] }]);
-    me!.toggle([1], true);
+    me!.toggle([[me!.client, 1, 1]], true);
     expect(me!.document).toEqual({ ...START, slides: [{ name: 'c' }] });
-    me!.toggle([2], true);
+    me!.toggle([[me!.client, 2, 1]], true);
     expect(me!.document).toEqual(START);
-    me!.toggle([1], false);
+    me!.toggle([[me!.client, 1, 1]], false);
     expect(me!.document).toEqual(after);
   });
 
   test('typing is one run, however many changes it came in', () => {
     const [me] = people();
     for (let i = 0; i < 200; i++) me!.commit([body({ retain: i }, { insert: 'x' })]);
-    me!.toggle([50, 51], true);
+    me!.toggle([[me!.client, 50, 2]], true);
     expect(text(me!.document)).toBe(`${'x'.repeat(198)}one\ntwo`);
-    me!.toggle([50, 51], false);
+    me!.toggle([[me!.client, 50, 2]], false);
     expect(text(me!.document)).toBe(`${'x'.repeat(200)}one\ntwo`);
   });
 });
@@ -107,7 +107,7 @@ describe('several people', () => {
     ann!.commit([{ path: ['slides'], at: 1, remove: 1, insert: [] }]);
     bob!.commit([{ path: ['slides', 1, 'name'], set: 'B' }]);
     expect(sync(ann!, bob!).slides).toEqual([{ name: 'a' }, { name: 'c' }]);
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(sync(ann!, bob!).slides).toEqual([{ name: 'a' }, { name: 'B' }, { name: 'c' }]);
   });
 
@@ -117,7 +117,7 @@ describe('several people', () => {
     sync(ann!, bob!);
     bob!.commit([body({ retain: 2 }, { insert: 'BOB' }), { path: ['title'], set: 'bob' }]);
     sync(ann!, bob!);
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(sync(ann!, bob!)).toMatchObject({ title: 'bob', body: richText('BOBone\ntwo') });
   });
 
@@ -154,9 +154,9 @@ describe('moving', () => {
     expect(names(me!.document)).toBe('cdeab');
     me!.commit([move(3, 1, 2)]);
     expect(names(me!.document)).toBe('cabde');
-    me!.toggle([1], true);
+    me!.toggle([[me!.client, 1, 1]], true);
     expect(names(me!.document)).toBe('cabde');
-    me!.toggle([2], true);
+    me!.toggle([[me!.client, 2, 1]], true);
     expect(names(me!.document)).toBe('abcde');
   });
 
@@ -165,7 +165,7 @@ describe('moving', () => {
     ann!.commit([move(0, 2)]);
     bob!.commit([move(0, 1)]);
     expect(names(sync(ann!, bob!))).toBe('bac');
-    bob!.toggle([1], true);
+    bob!.toggle([[bob!.client, 1, 1]], true);
     expect(names(sync(ann!, bob!))).toBe('bca');
   });
 
@@ -182,7 +182,7 @@ describe('moving', () => {
     ann!.commit([move(0, 2)]);
     bob!.commit([{ path: ['slides'], at: 0, remove: 1, insert: [] }]);
     expect(names(sync(ann!, bob!))).toBe('bc');
-    bob!.toggle([1], true);
+    bob!.toggle([[bob!.client, 1, 1]], true);
     expect(names(sync(ann!, bob!))).toBe('bca');
   });
 
@@ -201,9 +201,9 @@ test('a list that was not there is not there when all that was put in it is undo
   ann!.commit([{ path: ['slides', 0, 'shapes'], at: 0, remove: 0, insert: ['x'] }]);
   bob!.commit([{ path: ['slides', 0, 'shapes'], at: 0, remove: 0, insert: ['y'] }]);
   expect(sync(ann!, bob!).slides[0]!.shapes).toEqual(['x', 'y']);
-  ann!.toggle([1], true);
+  ann!.toggle([[ann!.client, 1, 1]], true);
   bob!.commit([{ path: ['slides', 0, 'shapes'], at: 1, remove: 1, insert: [] }]);
-  bob!.toggle([1], true);
+  bob!.toggle([[bob!.client, 1, 1]], true);
   expect('shapes' in sync(ann!, bob!).slides[0]!).toBe(false);
 });
 
@@ -215,8 +215,8 @@ test('letters that belong together again do not forget who else wrote behind the
   bob!.commit([body({ retain: 1 }, { insert: 'x' })]);
   eve!.commit([body({ retain: 1 }, { insert: 'y' })]);
   ann!.merge(bob!.changes());
-  ann!.toggle([2], true);
-  ann!.toggle([2], false);
+  ann!.toggle([[ann!.client, 2, 1]], true);
+  ann!.toggle([[ann!.client, 2, 1]], false);
   ann!.merge(eve!.changes());
   late.merge(ann!.changes());
   expect(plainText(ann!.document.body)).toMatch(/^abxy/);
@@ -246,7 +246,7 @@ test('a change that makes no sense is refused, and what came with it is taken', 
   ann!.commit([{ path: ['title'], set: 'mine' }]);
   bob!.commit([body({ insert: 'xyz' })]);
   const good = bob!.changes();
-  const bad: Change = { client: 9, seq: 1, start: 1, time: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
+  const bad: Change = { client: 9, seq: 1, after: {}, ops: [{ object: '/body', delete: [[7, 1, 5]] }] };
   expect(ann!.merge([bad, ...good]).refused).toEqual([{ change: bad, reason: expect.any(String) }]);
   expect([ann!.version, ann!.incomplete]).toEqual([{ 1: 1, 2: 1 }, false]);
   expect(sync(ann!, bob!).title).toBe('mine');

@@ -103,7 +103,8 @@ function saidBy(look: DataLabel, all: DataLabels, view: SeriesView, point: Point
     look.showValue && valueOf(look, view, point, kit), look.showPercent && share !== undefined && percentOf(look, share, kit),
     look.showSize && point.size !== undefined && valueText(view.series.sizes, point.index, look.formatLinked ? undefined : look.format, kit.environment),
   ].filter((part): part is string => typeof part === 'string' && part !== '');
-  return parts.length ? parts.join(look.separator ?? ', ') : look.showLegendKey ? ' ' : undefined;
+  const isPart = look.showCategory && look.showPercent && parts.length === 2 && share !== undefined;
+  return parts.length ? parts.join(look.separator ?? (isPart ? '\n' : ', ')) : look.showLegendKey ? ' ' : undefined;
 }
 
 const rangeText = ({ range }: DataLabels, { index }: PointView): string => String(range?.values[index] ?? '');

@@ -7,6 +7,7 @@ import type { CellFont, Sheet, SheetTable, Workbook } from '../../model.ts';
 import { writeBackground } from '../bitmap.ts';
 import type { HeaderPictureWriter } from '../header-pictures.ts';
 import { writeHyperlink } from '../hyperlink.ts';
+import { partName, renumberFont } from '../kept.ts';
 import { MACRO_SHEET, RECORD, RecordWriter, WORKSHEET, writeBof } from '../../../core/ole/biff/records.ts';
 import { writeLong } from '../../../core/ole/biff/text.ts';
 import { CellWriter } from './cells.ts';
@@ -81,6 +82,7 @@ export function writeSheet(target: SheetTarget, sheet: Sheet, index: number): vo
 
   writeSheetDrawings(target, sheet, index, () => headerPictures.writeSheet(records, page.headerFooter?.pictures ?? {}));
   pivots.writeTables(records, sheet);
+  kept.write(records, 'consolidation', id);
   writeView(records, view, index === (workbook.activeSheet ?? 0), false);
   kept.write(records, 'views', id);
   if (defaults.columnWidth !== undefined) records.value(RECORD.DxGCol, Math.round(defaults.columnWidth * 256));

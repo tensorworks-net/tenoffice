@@ -98,9 +98,10 @@ function toChart(
     return reader.u16() & 1 ? code(reader.u16()) : undefined;
   };
   const data = (node: Node): ChartData | undefined => {
-    const reader = node.data(), of = reader.u8(), kind = reader.u8(), format = formatOf(node);
+    const reader = node.data(), of = reader.u8(), kind = reader.u8(), number = node.data().skip(4).u16();
+    const format = number ? code(number) : undefined; // also if it is that of the cells
     const size = reader.skip(4).u16(), own = kind ? sheet?.(of, size) : undefined;
-    if (own) return { ...own, ...(format && { format }) };
+    if (own) return { ...(format && { format }), ...own };
     const text = kind === LINKED && size ? formula(reader, size) : '';
     return text ? { formula: text.replace(/^\((.*)\)$/, '$1'), values: [], ...(format && { format }) } : undefined;
   };

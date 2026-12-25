@@ -16,14 +16,13 @@
 // to date with all of them at once, however many there were.
 import { equal } from '../equal.ts';
 import { apply, get, type Op, type Path } from '../document/op.ts';
-import { applyDelta } from '../text/delta.ts';
-import { isRichText, richText, textLength, type RichText } from '../text/text.ts';
-import { opLength, parseId, propertyId, type Change, type ChangeOp, type ObjectId, type Version } from './change.ts';
+import { isRichText, textLength, type RichText } from '../text/text.ts';
+import { opLength, parseId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version } from './change.ts';
 import { isId, malformedOp, misfit, misfitOp, type Past, type Place, type Refused } from './check.ts';
-import { LIST, TEXT, type Piece, type Step } from './elements.ts';
+import { LIST, TEXT, written, type Piece as Look, type Step } from './elements.ts';
 import type { Grids, Host, Location } from './grids.ts';
 import { History, type Applied } from './history.ts';
-import { Inbox } from './inbox.ts';
+import { Inbox, type Piece } from './inbox.ts';
 import { Names } from './names.ts';
 import { BASE, type Id, type IdRange, type Sequence } from './sequence.ts';
 import {
@@ -32,6 +31,7 @@ import {
   type Order, type Register, type RunState, type SetOp, type SlotOp,
 } from './state.ts';
 import { translate, type Source } from './translate.ts';
+import { typing, writingOf } from './typing.ts';
 
 export interface ReplicaOptions {
   readonly client?: number;              // default: a random one. Never one that has been used, but for going on with its changes
@@ -41,10 +41,11 @@ export interface ReplicaOptions {
   // Whether a value may be put somewhere, for what an application cannot do without: a number where it needs a list is a
   // good change to a replica. It may go by nothing but what it is given, or people will not refuse the same changes.
   readonly fits?: (place: Place, value: unknown) => boolean;
+  // Whether somebody may undo what somebody else has done, by their client numbers: a server that puts back what a stranger
+  // did, say. Default: nobody. Like `fits`, it has to be the same for everyone, and at all times.
+  readonly mayUndo?: (who: number, whose: number) => boolean;
   readonly grids?: (host: Host) => Grids;
 }
-
-const NO_TEXT: RichText = richText([]);
 
 export class Replica<D> {
   readonly client: number;
@@ -64,6 +65,7 @@ export class Replica<D> {
     misfitCells: (op) => this.#grids!.misfit(op),
     placeOf: (object) => this.#names.placeOf(object),
     fits: (place, value) => this.#options.fits?.(place, value) ?? true,
+    mayUndo: (who, whose) => this.#options.mayUndo?.(who, whose) ?? false,
   };
   readonly #source: Source = {
     document: () => this.document,
@@ -105,9 +107,9 @@ export class Replica<D> {
     return this.#history.version;
   }
 
-  // The changes someone who has only those of `since` is missing, in an order that can be applied.
-  changes(since: Version = {}): Change[] {
-    return this.#history.since(since);
+  // The changes that someone who has only those of `since` is missing, or only some of them: up to another version.
+  changes(since: Version = {}, upTo?: Version): Change[] {
+    return this.#history.between(since, upTo);
   }
 
   // ---- making changes ----
@@ -123,22 +125,19 @@ export class Replica<D> {
     }));
   }
 
-  // Switches changes of this client off or back on.
-  toggle(changes: readonly number[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
-    const known = changes.filter((seq) => seq <= this.#history.known(this.client));
+  // Switches changes off or back on.
+  toggle(undo: readonly ChangeRange[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
     return this.#record((perform) => {
-      for (const seq of off ? known.toReversed() : known) perform({ undo: seq, off });
+      if (undo.length) perform({ undo, off });
       this.#update();
     });
   }
 
   // A change in which nothing happened is not kept.
   #record(make: (perform: (op: ChangeOp) => void) => void): { change: Change; ops: Op[] } {
-    const history = this.#history, start = this.nextCounter, ops: ChangeOp[] = [];
-    const change: Change = {
-      client: this.client, seq: history.known(this.client) + 1, start, time: history.time + 1, after: history.newsFor(this.client), ops,
-    };
-    let applied: Applied | undefined, counter = start;
+    const history = this.#history, { client } = this, ops: ChangeOp[] = [];
+    const change: Change = { client, seq: history.known(client) + 1, after: history.newsFor(client), ops };
+    let applied: Applied | undefined, counter = this.nextCounter;
     make((op) => {
       // Nobody else would take it, nor anything that is done after it.
       if (malformedOp(op)) throw new TypeError(`${'object' in op ? op.object : 'Undoing'} would get something that cannot be sent to others`);
@@ -146,26 +145,22 @@ export class Replica<D> {
       if (reason) throw new TypeError(reason);
       applied ??= history.add(change);
       ops.push(op);
-      this.#perform(applied, [this.client, counter], op);
+      this.#perform(applied, [client, counter], op);
       counter += opLength(op);
     });
+    if (applied) history.fold(client);
     return { change, ops: this.done() };
   }
 
   // If something goes wrong halfway, everything is made from the beginning again without it.
   #whole<T>(act: () => T): T {
-    const { document } = this, { length } = this.#history, done = [...this.#done];
+    const { document } = this, done = [...this.#done];
+    this.#history.mark();
     try {
       return act();
     } catch (error) {
-      if (this.#history.length > length) {
-        const changes = this.#history.first(length);
-        for (const part of [this.#orders, this.#registers, this.#behind]) part.clear();
-        this.#history = new History(this.#options.epoch);
-        this.#root.value = this.#origin;
-        this.#begin();
-        for (const change of changes) this.#take(change);
-        this.#update();
+      if (this.#history.marked) {
+        this.#beginAgain(this.#history.between({}, this.#history.marked));
         this.#root.value = document; // equal, and what was made from it can go on being used
       }
       this.#done = done;
@@ -173,26 +168,38 @@ export class Replica<D> {
     }
   }
 
+  #beginAgain(changes: readonly Change[]): void {
+    for (const part of [this.#orders, this.#registers, this.#behind]) part.clear();
+    this.#history = new History(this.#options.epoch);
+    this.#root.value = this.#origin;
+    this.#begin();
+    const inbox = new Inbox(this.#options.epoch);
+    inbox.hold(changes);
+    for (let piece; (piece = inbox.next(this.#history, [])); ) this.#take(piece);
+    this.#update();
+  }
+
   // Takes in the changes of others, which wait until those they build on have come. Returns what they did to the document,
   // and those that make no sense, with nothing of them taken over. Everybody refuses the same ones.
   merge(changes: Iterable<Change>): { readonly ops: readonly Op[]; readonly refused: readonly Refused[] } {
-    const { length } = this.#history, refused = this.#inbox.receive(changes, this.#history);
+    const refused = this.#inbox.receive(changes, this.#history);
     try {
       this.#whole(() => {
         try {
-          for (const change of this.#ready(refused)) this.#take(change);
+          for (let piece; (piece = this.#next(refused)); ) this.#take(piece);
           this.#update();
         } catch (error) {
-          this.#inbox.hold(this.#history.first(Infinity).slice(length));
+          this.#inbox.hold(this.#history.between(this.#history.marked ?? this.version));
           throw error;
         }
       });
     } catch {
       // Something is wrong with one of them that shows only when it is done. Taken one by one, it shows with which.
-      for (const change of this.#ready(refused)) {
+      for (let piece: Piece | undefined; (piece = this.#next(refused)); ) {
+        const { change } = piece, take = piece;
         try {
           this.#whole(() => {
-            this.#take(change);
+            this.#take(take);
             this.#update();
           });
         } catch (error) {
@@ -203,21 +210,36 @@ export class Replica<D> {
     return { ops: this.done(), refused };
   }
 
-  *#ready(refused: Refused[]): Generator<Change> {
-    for (const change of this.#inbox.ready(() => this.#history)) {
-      const reason = misfit(change, this.#past);
-      if (reason) refused.push({ change, reason });
-      else yield change;
+  // What has come and can be taken in now.
+  #next(refused: Refused[]): Piece | undefined {
+    for (let piece; (piece = this.#inbox.next(this.#history, refused)); ) {
+      const reason = piece.from ? undefined : misfit(piece.change, this.#past);
+      if (!reason) return piece;
+      refused.push({ change: piece.change, reason });
     }
+    return undefined;
   }
 
-  #take(change: Change): void {
-    const applied = this.#history.add(change), starts = this.#history.startsOf(change);
+  #take(piece: Piece): void {
+    if (piece.from) return this.#type(piece);
+    const { change } = piece, applied = this.#history.add(change), starts = this.#history.startsOf(applied);
     for (const [i, op] of change.ops.entries()) {
       const reason = i ? misfitOp(op, starts[i]!, change, this.#past) : undefined; // for what the ones before it have brought in
       if (reason) throw new TypeError(reason);
       this.#perform(applied, [change.client, starts[i]!], op);
     }
+    this.#history.fold(change.client);
+  }
+
+  // Letters behind the last one that somebody typed.
+  #type({ change: { client, ops, typed }, from, to, news }: Piece): void {
+    const op = writingOf(ops)!, letters = typed!.slice(from - 1, to - 1), { counter, isNew } = this.#history.type(client, letters, news);
+    const order = this.#order(op.object), { sequence, elements, marks } = order, last: Id = [client, counter - 1];
+    this.#behind.add(order);
+    const isFormatted = marks.size > 0 && [...marks].some(([other, theirs]) => theirs.at(-1)!.by.seq > this.#history.knownTo(client, other) && other !== client);
+    const run = isNew || isFormatted ? undefined : sequence.growing(last), value = run && elements.typed?.(run.value, letters);
+    if (value) sequence.grow(run, letters.length, value);
+    else this.#insert([client, counter], order, typing(op, last, letters) as InsertOp);
   }
 
   // Whether changes have come that build on others that have not.
@@ -321,7 +343,7 @@ export class Replica<D> {
   }
 
   #perform(by: Applied, id: Id, op: ChangeOp): void {
-    if ('undo' in op) this.#switch(by.change.client, op.undo, op.off);
+    if ('undo' in op) for (const changed of this.#history.switch(by, op)) this.#settleAll(changed);
     else if ('key' in op) this.#set(by, id, op);
     else if ('cells' in op) this.#grids!.write(by, id, op);
     else {
@@ -330,7 +352,7 @@ export class Replica<D> {
       if ('delete' in op) this.#delete(by, order, op);
       else if ('format' in op) this.#format(by, id, order, op);
       else if ('move' in op) this.#move(by, id, order, op);
-      else this.#insert(by, id, order, op);
+      else this.#insert(id, order, op);
     }
   }
 
@@ -356,11 +378,11 @@ export class Replica<D> {
     winner.value = undefined;
   }
 
-  #insert(by: Applied, [client, counter]: Id, order: Order, op: InsertOp): void {
+  #insert([client, counter]: Id, order: Order, op: InsertOp): void {
     const { sequence, elements, marks } = order;
     const run = sequence.integrate(client, counter, opLength(op), op.after, op.before);
     run.value = 'insert' in op ? (this.#grids ? op.insert.map(this.#grids.unpack) : op.insert)
-      : 'write' in op ? applyDelta(NO_TEXT, op.write)
+      : 'write' in op ? written(op.write)
       : elements.blank!(op.add);
     order.insertions++;
     sequence.touch(run);
@@ -368,8 +390,8 @@ export class Replica<D> {
     let place: number | undefined;
     for (const [other, theirs] of marks) {
       if (other === client) continue;
-      const known = this.#history.knownBy(by.change, other);
-      for (let i = theirs.length - 1; i >= 0 && theirs[i]!.by.change.seq > known; i--) {
+      const known = this.#history.knownTo(client, other);
+      for (let i = theirs.length - 1; i >= 0 && theirs[i]!.by.seq > known; i--) {
         const mark = theirs[i]!, [from, to] = mark.op.format;
         place ??= sequence.orderOf([client, counter]);
         if (sequence.orderOf(from) < place && place < sequence.orderOf(to)) {
@@ -413,9 +435,9 @@ export class Replica<D> {
   }
 
   #format(by: Applied, id: Id, order: Order, op: FormatOp): void {
-    const mark: Mark = { by, id, op }, marks = order.marks.get(by.change.client);
+    const mark: Mark = { by, id, op }, marks = order.marks.get(by.client);
     if (marks) marks.push(mark);
-    else order.marks.set(by.change.client, [mark]);
+    else order.marks.set(by.client, [mark]);
     for (const run of order.sequence.between(...op.format)) this.#addFormat(order, run, mark);
   }
 
@@ -424,9 +446,9 @@ export class Replica<D> {
     // What it looked like before anyone formatted it has to be remembered for each property, so a run is divided where
     // that differs, and where only a part of it is paragraph marks.
     const pieces = order.elements.pieces(run.value ?? this.#contentOf(order, run));
-    const keysOf = (piece: Piece): string[] =>
+    const keysOf = (piece: Look): string[] =>
       [...Object.keys(props), ...(piece.paragraph ? Object.keys(paragraph).map((key) => `¶${key}`) : [])];
-    const birth = (piece: Piece): unknown[] => keysOf(piece).map((key) => (known?.has(key) ? null : [key, valueIn(piece, key)]));
+    const birth = (piece: Look): unknown[] => keysOf(piece).map((key) => (known?.has(key) ? null : [key, valueIn(piece, key)]));
     let rest = run;
     for (let i = 0; i < pieces.length; ) {
       const piece = pieces[i]!, before = birth(piece);
@@ -454,12 +476,9 @@ export class Replica<D> {
 
   // ---- undo ----
 
-  // Only one's own changes, whose undoing and redoing arrive everywhere in the order they were done.
-  #switch(client: number, seq: number, off: boolean): void {
-    const target = this.#history.of(client, seq);
-    if (!target || target.off === off) return;
-    target.off = off;
-    for (const [i, op] of target.change.ops.entries()) {
+  // Everything that a change, or a stretch of them, is about, now that it is on or off.
+  #settleAll(target: Applied): void {
+    for (const [i, op] of target.ops.entries()) {
       if ('undo' in op) continue;
       if ('key' in op) this.#settle(op.object, op.key, this.#registers.get(propertyId(op.object, op.key))!);
       else if ('cells' in op) this.#grids!.settle(op);
@@ -478,10 +497,10 @@ export class Replica<D> {
           continue;
         }
         const isInsertion = !('delete' in op || 'move' in op);
-        if (isInsertion) order.insertions += off ? -1 : 1;
+        if (isInsertion) order.insertions += target.off ? -1 : 1;
         const ranges: readonly IdRange[] = 'delete' in op ? op.delete
           : 'move' in op ? op.move
-          : [[client, this.#history.startsOf(target.change)[i]!, opLength(op)]];
+          : [[target.client, this.#history.startsOf(target)[i]!, opLength(op) + target.count - 1]];
         for (const range of ranges) for (const run of sequence.covering(range)) this.#touch(sequence, moved, run);
       }
     }

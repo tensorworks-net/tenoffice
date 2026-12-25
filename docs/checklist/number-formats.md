@@ -27,7 +27,7 @@ what Excel shows that Apache POI and SheetJS have collected.
 
 - [x] `y m d h s`, `mmmmm`, `m` as minutes beside hours or seconds, `AM/PM`, `A/P`, fractions of seconds, `[h]` `[m]` `[s]`
 - [x] The 1900 system with its 29 February 1900, and the 1904 system
-- [~] `[$-F800]` and `[$-F400]`, the long date and the time as the system has them: shown by the code behind them, which is the writer's system's
+- [x] `[$-F800]` and `[$-F400]` (`[$-x-sysdate]`, `[$-x-systime]`), the long date and the time as the system has them: by the reader's `locale`, or by the code behind them if none is given. The same goes for the short date `m/d/yyyy`, alone or with a time
 - [~] Names of months and days, and halves of the day, in other languages: from the browser's `Intl`. A few are abbreviated differently from Windows
 - [x] Calendars: Thai (`b`, `[$-107041E]`), Japanese eras (`g`, `e`), Taiwan (`[$-404]e`)
 - [x] The Korean, Hebrew and Persian calendars, and the lunar ones of China and Korea (`[$-130000]`), where leap months count as months. Japan's lunar one is taken from China's
@@ -36,7 +36,7 @@ what Excel shows that Apache POI and SheetJS have collected.
 ## Languages (`locale.ts`, `builtin.ts`)
 
 - [x] Separators of the `locale` that the caller asks for: also Swiss and Indian ones. Groups of three digits, or of two in India
-- [x] Languages by number (`[$-409]`) and by name (`[$-en-US]`, `[$-th-TH,D07]`, `[$-ja-JP-x-gannen]`); `[$-x-sysdate]`
+- [x] Languages by number (`[$-409]`) and by name (`[$-en-US]`, `[$-th-TH,D07]`, `[$-ja-JP-x-gannen]`)
 - [x] Digits: Arabic, Persian, Devanagari, Thai and so on (`[$-2000000]`), `[DBNum1]` to `[DBNum3]` in Chinese, Japanese and Korean
 - [~] `[NatNum1]` to `[NatNum8]`, which only LibreOffice writes. Those in Hangul and in words (9 to 12) are left out of what is shown
 - [x] The formats that files name by a number (0 to 49), with those of Chinese, Japanese, Korean and Thai files (27 to 36, 50 to 81), known by the character set of their usual font. In other files these are plain dates, times and numbers, as in Excel outside of Asia

@@ -10,7 +10,7 @@ import type { Path } from '../../core/document/op.ts';
 import { entryOf } from '../../core/entries.ts';
 import type { CharacterProps, ParagraphProps } from '../../core/text/properties.ts';
 import { textLength } from '../../core/text/text.ts';
-import { defaultNotesMaster } from '../create.ts';
+import { defaultNotesMaster } from '../blank.ts';
 import type { Background, Layout, Master, Notes, NotesMaster, Presentation, Slide } from '../model.ts';
 import { remember } from './remember.ts';
 

@@ -4,7 +4,7 @@ import type { Chart, ChartLook, Plot } from '../../../core/chart/model.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 import { SPLITS } from '../../../core/ole/chart/read.ts';
 import type { AxisTarget } from './write-axes.ts';
-import { over, spelled, writeArea, writeLine, writeNode } from './write-looks.ts';
+import { over, PROPERTY_OF, spelled, writeArea, writeLine, writeNewer, writeNode } from './write-looks.ts';
 import { writeLegend } from './write-titles.ts';
 
 const stacked = ({ grouping }: Plot): number => (grouping === 'percentStacked' ? 3 : grouping === 'stacked' ? 1 : 0);
@@ -56,11 +56,11 @@ const WRITERS: Readonly<Partial<Record<Plot['type'], WritePlot>>> = {
 export function writePlot(target: AxisTarget, plot: Plot, number: number, chart: Chart, withLegend: boolean): void {
   const { records, automatic } = target;
   const { type, varyColors, threeD, grouping, gapDepth = 150, dropLines, highLowLines, seriesLines, upDownBars } = plot;
-  const isPie = type === 'pie' || type === 'ofPie';
+  const isPie = type === 'pie' || type === 'ofPie', isThick = threeD || type === 'surface';
   writeNode(records, C.ChartFormat, (out) => out.zeros(16).u16(varyColors ? 1 : 0).u16(number), () => {
     (WRITERS[type] ?? writeBar)(target, plot, chart);
     records.record(C.CrtLink, (out) => out.zeros(10));
-    if (threeD || type === 'surface') {
+    if (isThick) {
       const { rotationX = 15, rotationY = isPie ? 0 : 20, perspective = 30, rightAngles, height, depth = 100 } = chart.view ?? {};
       records.record(C.Chart3d, (out) => {
         out.u16(limited(rotationY, 0, 360)).u16(limited(rotationX, -90, 90) & 0xffff).u16(limited(perspective, 0, 100))
@@ -84,5 +84,7 @@ export function writePlot(target: AxisTarget, plot: Plot, number: number, chart:
       records.record(C.CrtLine, (out) => out.u16(i));
       writeLine(target, over(spelled(automatic.lines), look).line);
     });
+    // The one above does not count where it is automatic
+    if (isThick && !isPie && chart.view?.height === undefined) writeNewer(records, PROPERTY_OF.view, { automaticHeight: 100 });
   });
 }

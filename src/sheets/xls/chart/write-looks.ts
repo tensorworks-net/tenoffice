@@ -6,11 +6,13 @@ import type { Fill, Line, ShapeLook } from '../../../core/drawing/model.ts';
 import { entryOf } from '../../../core/entries.ts';
 import { fillOf, writeProperties, type ArtPictureStore } from '../../../core/ole/art/index.ts';
 import { concat } from '../../../core/ole/records.ts';
-import type { Writer } from '../../../core/ole/biff/bytes.ts';
+import { Writer } from '../../../core/ole/biff/bytes.ts';
 import type { RecordWriter } from '../../../core/ole/biff/records.ts';
 import type { Palette } from '../write/palette.ts';
+import { future } from '../write/styles.ts';
 import { placeOfLine } from '../../../core/ole/chart/automatic.ts';
 import { EDGE, GRAYS, NO_LINE, PATTERNS, PICTURE_FORMATS, SYMBOLS } from '../../../core/ole/chart/looks.ts';
+import { PROPERTIES } from '../../../core/ole/chart/newer.ts';
 import { C } from '../../../core/ole/chart/records.ts';
 
 export interface LookTarget {
@@ -31,6 +33,19 @@ export function writeNode(
   records.record(C.Begin);
   inside();
   records.record(C.End);
+}
+
+// The opposite of `newerProperties`: what the records have no place for, all of a kind of thing. Excel writes four bytes more.
+export const PROPERTY_OF = { valueAxis: 0x01, categoryAxis: 0x04, legend: 0x0f, text: 0x19, view: 0x37 } as const;
+const SWITCH = 2, DOUBLE = 3;
+export function writeNewer(records: RecordWriter, of: number, values: Partial<Record<keyof typeof PROPERTIES, boolean | number | undefined>>): void {
+  const chain = new Writer().u16(0).u16(of), known = Object.entries(values).filter(([, value]) => value !== undefined && value !== false);
+  for (const [name, value] of known) {
+    chain.u8(typeof value === 'number' ? DOUBLE : SWITCH).u8(0).u16(PROPERTIES[name as keyof typeof PROPERTIES]);
+    if (typeof value === 'number') chain.u32(0).f64(value);
+    else chain.u16(1);
+  }
+  if (known.length) future(records, C.CrtMlFrt, (out) => out.u32(chain.length).bytes(chain.copy()).u32(0));
 }
 
 export const rgbNumber = (color: Color, { palette }: Pick<LookTarget, 'palette'>): number => {

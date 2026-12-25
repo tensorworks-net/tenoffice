@@ -3,30 +3,19 @@
 // for each text.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ChartElement } from '../../src/core/chart/paint/elements.ts';
 import { layoutChart } from '../../src/core/chart/paint/paint.ts';
-import { IDENTITY, multiply, type Matrix, type Scene } from '../../src/core/paint/scene.ts';
 import { chartsIn } from './find.ts';
 import { officeData, readJson } from './office-data.ts';
 import { chartEnvironment } from './show.ts';
+import { textsIn } from './texts.ts';
 
 interface Drawn { readonly box: readonly [x: number, y: number, width: number, height: number]; readonly texts: readonly { readonly text: string; readonly x: number; readonly y: number }[] }
-interface Placed { readonly text: string; readonly x: number; readonly y: number; readonly part: string }
 
 // Where the drawings are, and the files they were made of.
 const DRAWINGS = [
   { of: 'word-pdf', files: 'probes', endings: ['-styled.xlsx', '.xlsx'] }, { of: 'powerpoint-pdf', files: 'probes', endings: ['.pptx'] },
   { of: 'office/word-pdf', files: 'office', endings: ['.docx'] }, { of: 'office/powerpoint-pdf', files: 'office', endings: ['.pptx'] },
 ];
-
-function* textsIn(scene: Scene, outer: Matrix = IDENTITY, part = 'other'): Generator<Placed> {
-  for (const item of scene) {
-    if (item.type === 'group') yield* textsIn(item.items, item.transform ? multiply(outer, item.transform) : outer, (item.source as ChartElement | undefined)?.element ?? part);
-    if (item.type !== 'text') continue;
-    const [a, b, c, d, e, f] = outer;
-    yield { text: item.text.trim(), x: a * item.x + c * item.y + e, y: b * item.x + d * item.y + f, part: Math.abs(b) > 0.01 ? `${part}, turned` : part };
-  }
-}
 
 const names = process.argv.slice(2), folder = officeData();
 for (const { of, files, endings } of DRAWINGS) {

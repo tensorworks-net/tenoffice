@@ -9,6 +9,7 @@ import type { DrawingEnvironment } from '../../core/drawing/paint/environment.ts
 import { entryOf } from '../../core/entries.ts';
 import { isEnough, withoutStyle, writtenFonts, type ArtProps } from '../../core/ole/art/index.ts';
 import type { RichText } from '../../core/text/text.ts';
+import { withLetters } from '../resolve/index.ts';
 import { asOlder, besideShape, withStyleColor } from '../doc/write-newer.ts';
 import type { Numbers } from './numbers.ts';
 
@@ -31,7 +32,7 @@ export class Newer {
   }
 
   // Charts and diagrams as their picture, or else drawn as shapes.
-  shapes(drawing: Drawing): Drawing { return asPicture(asOlder(drawing, this.#environment, this.#document.media, () => {})); }
+  shapes(drawing: Drawing): Drawing { return asPicture(asOlder(withLetters(this.#document, drawing), this.#environment, this.#document.media, () => {})); }
 
   // A shape with all of its looks, and its text with the color it has from them.
   own<D extends Drawing>(drawing: D): D { return withoutStyle(drawing, this.#document.theme); }

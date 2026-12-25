@@ -188,7 +188,7 @@ export class TextReader {
     const { sections, numbers } = this.#attached, section = sections.get(line.mark)?.props, { list, room = 0 } = numbers?.next(line.prls, line.style) ?? {}, { props } = this.#lookAt(line);
     // Without its number, text begins where that of the others does. With a tab in it, it may have one that was typed.
     const { indentFirst = 0 } = line.props, isMoved = room > 0 && indentFirst < 0 && !this.#characters.text.slice(line.start, line.mark).includes('\t');
-    const own = list ? { ...line.props, list } : isMoved ? { ...line.props, indentFirst: Math.min(0, indentFirst + room) } : line.props;
+    const own = list === undefined && !isMoved ? line.props : { ...line.props, ...(list !== undefined && { list }), ...(isMoved && { indentFirst: Math.min(0, indentFirst + room) }) };
     flow.end(section && line.end > line.mark ? { ...own, section } as ParagraphProps : own, props);
   }
 

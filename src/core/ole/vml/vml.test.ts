@@ -153,3 +153,8 @@ test('horizontal rules say how wide they are', () => {
   expect(rule).toEqual({ percent: 0.5, align: 'right' });
   expect(attribute(element, 'o:hr')).toBe('t');
 });
+
+test('an object without a picture names none', () => {
+  const target = new Package(), written = writeVmlObject({ type: 'object', id: 'a' }, 2, { package: target, source: PART, media: new MediaWriter(target, {}, '/word') });
+  expect(written.map(({ name, children }) => [name, children])).toEqual([['v:shape', []]]);
+});

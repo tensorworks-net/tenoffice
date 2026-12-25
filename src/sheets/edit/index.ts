@@ -66,7 +66,8 @@ export { tableAt, type TableTotal } from './table-cells.ts';
 // ---- pivot tables ----
 
 export {
-  changePivot, createPivot, pivotAt, refreshAllPivots, refreshPivot, type PivotCommand, type PivotEditContext, type PivotHere, type PivotProblem,
+  changePivot, createPivot, pivotAt, refreshAllPivots, refreshPivot, type PivotCommand, type PivotEditContext, type PivotHere,
+  type PivotProblem,
 } from '../pivots/edit.ts';
 export type { NewPivot, PivotItemOf, PivotLevel, PivotMeasure, PivotSteps } from '../pivots/create.ts';
 export { WORDS as PIVOT_WORDS, type PivotWords } from '../pivots/cells.ts';

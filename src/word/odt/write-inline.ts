@@ -10,7 +10,7 @@ import { equal } from '../../core/equal.ts';
 import type { CharacterProps, Hyperlink } from '../../core/text/properties.ts';
 import { isParagraph, type Inline, type RichText } from '../../core/text/text.ts';
 import type { ClearingBreak, Comment, CommentStart, ControlStart, FieldStart, InlineDrawing, MathEmbed, Note, RawEmbed, Ruby, WordEmbed } from '../model.ts';
-import { formatNumber, resolveRun } from '../resolve/index.ts';
+import { formatNumber, resolveRun, withLetters } from '../resolve/index.ts';
 import { linkOf } from '../fields/instruction.ts';
 import { writeAnchor } from './anchors.ts';
 import { toOdfDate } from './changes.ts';
@@ -191,7 +191,7 @@ export class InlineWriter {
 
   #drawing(embed: InlineDrawing, raise?: number): XmlNode[] {
     const { drawing } = embed, { attributes, style, place } = writeAnchor(embed, embed.anchor?.z, raise, drawing.frame?.height);
-    const element = writeDrawing({ ...drawing, ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
+    const element = writeDrawing({ ...withLetters(this.#target.shared.document, drawing), ...(drawing.frame && { frame: { ...drawing.frame, x: place.x, y: place.y } }) }, this.#target, { attributes, style, inFlow: true });
     return element ? [element] : [];
   }
 

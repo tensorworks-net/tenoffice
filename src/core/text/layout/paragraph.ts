@@ -135,9 +135,9 @@ class ParagraphLayouter {
   private placeLabel(start: number, limit: number): readonly Placement[] {
     const { label, compatibility } = this.paragraph, { fonts } = this.options;
     if (!label || (!label.text && label.width === undefined)) return [];
-    const { style } = label, symbols = symbolFamily(style, fonts), 
+    const { style } = label, symbols = symbolFamily(style, fonts),
       text = label.text && symbols ? symbolText(symbols, label.text) : label.text;
-    const { font, options: features } = settingOf(style), 
+    const { font, options: features } = settingOf(style),
       shape = symbols && label.text ? symbolShape(symbols, label.text) : undefined;
     const width = label.width ?? (shape ? shape.width * font.size : text ? fonts.width(text, font, features) * (style.scale ?? 1)
       + (style.spacing ?? 0) * letterCount(text) : 0);

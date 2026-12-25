@@ -4,8 +4,10 @@ import type { Op, Path, TextOp } from '../document/op.ts';
 import { equal } from '../equal.ts';
 import { applyDelta, sliceText, toDelta, type DeltaItem, type Patch } from '../text/delta.ts';
 import type { ParagraphProps } from '../text/properties.ts';
-import { isEmpty, isParagraph, textLength, type RichText } from '../text/text.ts';
+import { isEmpty, isParagraph, richText, textLength, type RichText } from '../text/text.ts';
+import type { Insertion } from './change.ts';
 import type { Run } from './sequence.ts';
+import type { Letters } from './typing.ts';
 
 // `C` is the content of some elements in a row, as it is kept while they are not in the document.
 export interface Elements<C = unknown> {
@@ -19,6 +21,8 @@ export interface Elements<C = unknown> {
   // Relative to where the value is. The steps are in order, and count as `value`, which is before all of them. The runs
   // are already as they will be.
   ops(steps: readonly Step<C>[], value: unknown): Op[];
+  // What letters come to that were typed behind some content, if that is easily said.
+  typed?(content: C, letters: string): C | undefined;
 }
 
 export interface Formatting {
@@ -59,30 +63,45 @@ export const LIST: Elements<readonly unknown[]> = {
   },
 };
 
-export const TEXT: Elements<RichText> = {
+// What someone types is one piece of text for as long as it is not in the document.
+type Written = RichText | Letters;
+const NO_TEXT: RichText = richText([]);
+const isPlainText = (content: Written): content is Letters => 'insert' in content;
+const plain = ({ insert, props }: Letters, from: number, to?: number): Letters => ({ insert: insert.slice(from, to), ...(props && { props }) });
+
+export const TEXT: Elements<Written> = {
   length: (value) => textLength(value as RichText),
   slice: (value, from, to) => sliceText(value as RichText, from, to),
-  split: (content, offset) => [sliceText(content, 0, offset), sliceText(content, offset, textLength(content))],
-  pieces: (content) => content.blocks.flatMap((block): Piece[] =>
-    isParagraph(block)
+  split: (content, offset) => (isPlainText(content)
+    ? [plain(content, 0, offset), plain(content, offset)]
+    : [sliceText(content, 0, offset), sliceText(content, offset, textLength(content))]),
+  pieces: (content) => (isPlainText(content) ? [{ length: content.insert.length, props: content.props ?? {} }]
+    : content.blocks.flatMap((block): Piece[] => (isParagraph(block)
       ? [
         ...block.content.map((inline) => ({ length: inline.text?.length ?? 1, props: inline.props })),
         ...(block.open ? [] : [{ length: 1, props: block.mark ?? {}, paragraph: block.props }]),
       ]
-      : [{ length: 1, props: {} }]),
-  format: (content, count, formats) => applyDelta(content, [retain(count, formats)]),
+      : [{ length: 1, props: {} }]))),
+  format: (content, count, formats) => applyDelta(isPlainText(content) ? applyDelta(NO_TEXT, [content]) : content, [retain(count, formats)]),
+  typed: (content, letters) => (isPlainText(content) ? { ...content, insert: content.insert + letters } : undefined),
   ops(steps): TextOp[] {
     const delta: DeltaItem[] = [];
     let at = 0;
     for (const step of steps) {
       if (step.at > at) delta.push({ retain: step.at - at });
-      if ('insert' in step) for (const item of toDelta(step.insert)) append(delta, item);
+      if ('insert' in step) for (const item of isPlainText(step.insert) ? [step.insert] : toDelta(step.insert)) append(delta, item);
       else append(delta, 'remove' in step ? { delete: step.count } : retain(step.count, step.format));
       at = step.at + ('insert' in step ? 0 : step.count);
     }
     return delta.length ? [{ path: [], delta }] : [];
   },
 };
+
+export function written(items: readonly Insertion[]): Written {
+  const [item] = items;
+  if (items.length > 1 || !item || typeof item.insert !== 'string' || item.insert.includes('\n')) return applyDelta(NO_TEXT, items);
+  return { insert: item.insert, ...(item.props && !isEmpty(item.props) && { props: item.props }) };
+}
 
 const retain = (count: number, { props = {}, paragraph = {} }: Formatting): DeltaItem =>
   ({ retain: count, ...(!isEmpty(props) && { props }), ...(!isEmpty(paragraph) && { paragraph }) });

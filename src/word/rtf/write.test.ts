@@ -304,3 +304,12 @@ test('letters in the form of a shape keep the line around them', () => {
   const { text } = (content.find(({ embed }) => embed?.type === 'drawing')!.embed as InlineDrawing).drawing as Shape;
   expect(text!.blocks.filter(isParagraph)[0]!.content[0]).toMatchObject({ text: 'A', props: { outline } });
 });
+
+test('a gradient of several colors of the theme has those colors, for in a list they cannot be the theme\'s', () => {
+  const stops = [{ at: 0, color: { theme: 'accent1' } }, { at: 0.3, color: { theme: 'accent2' } }, { at: 1, color: { theme: 'accent3' } }], fill = { type: 'gradient', stops, angle: 90 };
+  const letters = { type: 'shape', id: '1', frame: { x: 0, y: 0, width: 100, height: 50 }, geometry: { preset: 'rect' }, body: { warp: { preset: 'textPlain' } }, text: { blocks: [paragraph([{ text: 'A', props: { fill } } as Inline])] } };
+  const document = createDocument([paragraph([{ embed: { type: 'drawing', drawing: letters, anchor: { x: { relativeTo: 'column', offset: 0 }, y: { relativeTo: 'paragraph', offset: 0 }, wrap: 'none' } }, props: {} } as never])]);
+  const { content } = again(document).body.blocks[0] as Paragraph, { text } = (content.find(({ embed }) => embed?.type === 'drawing')!.embed as InlineDrawing).drawing as Shape;
+  const read = text!.blocks.filter(isParagraph)[0]!.content[0]!.props.fill as unknown as { stops: typeof stops };
+  expect(read.stops.map(({ color }) => color)).toEqual(['accent1', 'accent2', 'accent3'].map((name) => document.theme.colors[name as 'accent1']));
+});

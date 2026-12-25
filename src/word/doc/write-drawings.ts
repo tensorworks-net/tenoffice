@@ -16,6 +16,7 @@ import { ArtNumbers, ArtPictureStore, CLIENT_ANCHOR, CLIENT_DATA, CLIENT_TEXT, f
 import { bytes, writeRecord } from '../../core/ole/records.ts';
 import type { RichText } from '../../core/text/text.ts';
 import type { InlineDrawing, WordDocument } from '../model.ts';
+import { withLetters } from '../resolve/index.ts';
 import { Bytes } from './bytes.ts';
 import { ACROSS, AT_X, AT_Y, DOWN, lineOf, polygonOf, SIDES, SIZES_X, SIZES_Y, TO_X, TO_Y, WRAPS } from './drawings.ts';
 import type { Story } from './fib.ts';
@@ -118,7 +119,7 @@ export class DrawingWriter implements DrawingsWriter {
   floating(inline: InlineDrawing, { story, at }: Place): void {
     const part = this.#parts.find(({ name }) => name === story)!, { id } = inline.drawing;
     // A header may be that of several sections, and is written for each of them.
-    const own = this.#ids.has(id) ? { ...structuredClone(inline.drawing), id: `${id} ${this.#ids.size}` } : inline.drawing, drawing = asOlder(own, this.#environment, this.#document.media, this.writer!.context.lost);
+    const own = this.#ids.has(id) ? { ...structuredClone(inline.drawing), id: `${id} ${this.#ids.size}` } : inline.drawing, drawing = asOlder(withLetters(this.#document, own), this.#environment, this.#document.media, this.writer!.context.lost);
     this.#ids.add(drawing.id);
     if (drawing !== own) this.#newer.set(drawing, own);
     part.placed.push({ at, drawing: { ...inline, drawing } });

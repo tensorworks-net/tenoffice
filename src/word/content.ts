@@ -9,24 +9,20 @@
 // Content goes into paragraphs, and blocks into whatever holds paragraphs: a document, a cell, a note, a header. Styles are
 // named by the ids they have in Word's own files, and need not be given: see BUILT_IN_STYLES.
 import type { Media } from '../core/document/document.ts';
-import { equal } from '../core/equal.ts';
 import type { Picture } from '../core/drawing/model.ts';
 import { newNumber } from '../core/drawing/edit/ids.ts';
 import { sizeOf } from '../core/drawing/edit/media.ts';
 import type { CharacterProps, FontNames, Hyperlink, ParagraphProps } from '../core/text/properties.ts';
-import { embedded, isParagraph, LINE_BREAK, paragraph as plainParagraph, run as plainRun, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
+import { inlinesOf, paragraph, run, textOf, type Blocks, type Content } from '../core/text/content.ts';
+import { embedded, isParagraph, type Block, type Inline, type Paragraph } from '../core/text/text.ts';
 import type {
   Anchor, CellProps, ControlEnd, ControlStart, ControlSymbol, Note, RowProps, SectionProps, Table, TableCell, TableProps, TableRow, WordEmbed,
 } from './model.ts';
 
-// Text and objects of a line. A new line in a string is a line break.
-export type Content = string | Inline | readonly Content[];
-// Paragraphs and tables. A string is a paragraph, or several if it has several lines.
-export type Blocks = string | Block | RichText | readonly Blocks[];
+export { paragraph, run, textOf, type Blocks, type Content };
 
 // ---- paragraphs ----
 
-export const paragraph = (content: Content = '', props: ParagraphProps = {}): Paragraph => plainParagraph(joined(inlinesOf(content)), props);
 export const heading = (level: number, content: Content, props: ParagraphProps = {}): Paragraph => paragraph(content, { style: `Heading${level}`, ...props });
 
 // Every list of numbers counts from its beginning, unless one before it had the same name.
@@ -41,38 +37,9 @@ export function section(content: Blocks, props: SectionProps): Block[] {
   return isParagraph(last) ? [...blocks.slice(0, -1), { ...last, props: { ...last.props, section: props } }] : [...blocks, paragraph('', { section: props })];
 }
 
-// Text that looks the same is one run, as everywhere.
-function joined(inlines: readonly Inline[]): Inline[] {
-  const result: Inline[] = [];
-  for (const inline of inlines) {
-    const last = result.at(-1);
-    if (last?.text !== undefined && inline.text !== undefined && equal(last.props, inline.props)) result[result.length - 1] = { ...last, text: last.text + inline.text };
-    else result.push(inline);
-  }
-  return result;
-}
-
-export function inlinesOf(content: Content): Inline[] {
-  if (typeof content === 'string') return content ? [plainRun(content.replaceAll('\n', LINE_BREAK))] : [];
-  return 'props' in content ? [content] : content.flatMap(inlinesOf);
-}
-export function blocksOf(content: Blocks): readonly Block[] {
-  if (typeof content === 'string') return content.split('\n').map((line) => paragraph(line));
-  return 'blocks' in content ? content.blocks : 'type' in content ? [content] : content.flatMap(blocksOf);
-}
-// As a text of its own, which has to end with a paragraph, or with the ends of controls after one. What is one is taken as it is.
-export function textOf(content: Blocks): RichText {
-  if (typeof content === 'object' && 'blocks' in content) return content;
-  const blocks = blocksOf(content);
-  return { blocks: isParagraph(blocks.findLast(({ type }) => type !== 'controlEnd')) ? blocks : [...blocks, paragraph()] };
-}
-
 // ---- in the line ----
 
 const object = (embed: WordEmbed, props?: CharacterProps): Inline => embedded(embed, props);
-
-// Text that looks like this, but for what parts of it say themselves.
-export const run = (content: Content, props: CharacterProps): Inline[] => inlinesOf(content).map((inline) => ({ ...inline, props: { ...props, ...inline.props } }));
 
 // One font for all scripts.
 export const font = (name: string): FontNames => ({ latin: name, other: name, eastAsian: name, complex: name });

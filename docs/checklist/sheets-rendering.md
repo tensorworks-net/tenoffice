@@ -18,6 +18,14 @@ heights and widths that Excel saved, and the scales it saved for sheets fitted t
 - Automatic heights: 85 of 133 combinations of font, size and weight are right. Most of the others are in fonts that are not here
 - [~] Excel cuts a height of 14.45 points to 19 pixels; here it stays as it is, for a sheet to be as long at every zoom
 
+## Compared with LibreOffice's pages
+
+- 100 xlsx files, after the comparison took LibreOffice's own widths of columns and words by their lines: 77.7 points of 100 (70.8 before), as
+  many pages in 97 %, 23 as good as the same, 51 near, 26 clearly wrong. Of the worst that were looked at most differ for a reason
+  below, or because LibreOffice computes a formula anew
+- 15 ods files: 86.4 points, as many pages in all. 15 xls files: 66.1 points, as many pages in 87 %
+- [x] Pivot tables that Excel computes when it opens the file (`refreshOnLoad`), whose cells are not in it: the readers work them out
+
 ## Where Excel and LibreOffice differ, and this follows Excel
 
 A comparison with LibreOffice's pages finds these again and again. They are meant to be so.

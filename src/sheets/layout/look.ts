@@ -66,7 +66,8 @@ const makeLooks = memoize((
   fonts: Fonts, styles: Workbook['styles'], theme: Theme, palette: readonly string[], rules: CellRules, { rows }: Paper,
 ): Looks => {
   const colors: ColorContext = { theme: theme.colors, ...(palette.length && { palette }) };
-  const font = normalFont({ styles }), digit = digitOf(fonts, font), space = Math.round(fonts.width(' ', font) / pixels(1));
+  const font = normalFont({ styles }), digit = digitOf(fonts, font), space = pixels(Math.round(fonts.width(' ', font) / pixels(1)));
+  const step = rules.indentStep(styles[NORMAL]?.format.font, space);
   const looks = new Map<CellFormat, Look>(), normal = styleFormat(styles);
   const paints = new Map<string, Paint>();
   const line = (font: Font): LineSize => {
@@ -107,7 +108,7 @@ const makeLooks = memoize((
       format, code: format.number ?? 'General', text, font: text.shift ? { ...own, size: own.size * text.shift.scale } : own, line: line(own),
       fill: fillPaintOf(format.fill, colors), borders: Object.keys(all).length ? all : undefined,
       horizontal, vertical, wrap: breaks, shrink: align.shrink === true && !breaks,
-      rotation, room: rules.room(align.padding, digit.pixels), indent: pixels((align.indent ?? 0) * 3 * space),
+      rotation, room: rules.room(align.padding, digit.pixels), indent: (align.indent ?? 0) * step,
       rtl: align.readingOrder === 'rtl' ? true : align.readingOrder === 'ltr' ? false : undefined,
       lines: new Map(),
     };

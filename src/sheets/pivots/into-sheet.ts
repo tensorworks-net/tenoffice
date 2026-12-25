@@ -6,6 +6,7 @@ import { internFormat, mergeFormat } from '../format.ts';
 import { type CellRange, MAX_COLUMNS, MAX_ROWS } from '../grid.ts';
 import type { Cell, CellFormat, PivotCacheField, PivotLine, PivotTable, Sheet, Workbook } from '../model.ts';
 import { intersection, parseRange, rangeName } from '../refs.ts';
+import { areasOf } from './areas.ts';
 import type { PivotCell } from './cells.ts';
 import { mergedLabels } from './merges.ts';
 import { itemKey } from './values.ts';
@@ -23,17 +24,6 @@ export interface NewPlace {
   readonly cells: readonly PivotCell[];
   readonly range: CellRange;               // where it was
   readonly place: CellRange;               // where it is now
-}
-
-// The cells of a table, and those of the filters above it.
-export function areasOf({ range, body }: Pick<PivotTable, 'range' | 'body'>): CellRange[] {
-  const area = parseRange(range), { pages } = body ?? {};
-  if (!area) return [];
-  if (!pages || area.top <= pages.rows) return [area];
-  return [
-    area,
-    { top: area.top - pages.rows - 1, bottom: area.top - 2, left: area.left, right: area.left + pages.columns * 3 - 2 },
-  ];
 }
 
 // What keeps tables from being put where they would go: together, for one may make room for another.

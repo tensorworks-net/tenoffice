@@ -118,9 +118,15 @@ export type ChartKind = keyof typeof CHART_KINDS;
 
 export interface CreateOptions {
   readonly title?: string;                 // absent: the name of the series if there is only one
+  readonly onSlide?: boolean;              // in larger letters, and the slide is seen behind it
 }
 
-export function createChart(name: ChartKind, source: ChartSource, { title }: CreateOptions = {}): Chart {
+interface Surroundings { readonly small: CharacterProps; readonly title: CharacterProps; readonly rest: CharacterProps; readonly area: ShapeLook }
+const ON_PAPER: Surroundings = { small: SMALL, title: TITLE, rest: { size: 10 }, area: { fill: WHITE, ...FAINT } };
+const ON_SLIDE: Surroundings = { small: { ...SMALL, size: 12 }, title: { ...TITLE, size: 18.6 }, rest: { size: 12 }, area: { fill: { type: 'none' }, line: NO_LINE } };
+
+export function createChart(name: ChartKind, source: ChartSource, { title, onSlide = false }: CreateOptions = {}): Chart {
+  const { small, title: large, rest, area } = onSlide ? ON_SLIDE : ON_PAPER;
   const kind: Kind = CHART_KINDS[name], all = source.series.length, first = kind.before ? Math.min(kind.before.count(all), Math.max(all - 1, 1)) : 0;
   const front: Plot = { id: '1', ...kind.plot, ...axesOf(kind, kind.secondary) }, back: Plot | undefined = kind.before && { id: '2', ...kind.before.plot, ...axesOf(kind) };
   const only = all === 1, isRound = kind.plot.varyColors === true, format = source.series[0]?.values.format;
@@ -130,16 +136,16 @@ export function createChart(name: ChartKind, source: ChartSource, { title }: Cre
   }));
   const cumulated: Series[] = name === 'pareto' ? series.map(({ index }) => ({ plot: '2', index: index + all, owner: index, axes: ['3'], line: lineOf(seriesColor(index + all)) })) : [];
   const heading = title ?? (kind.newer && only ? source.series[0]!.name?.values.join(' ') : undefined); // the newer kinds do not take it from there
-  const said: ChartTitle = { ...(!kind.newer && { font: TITLE }), ...(heading !== undefined && { text: { blocks: [paragraph(heading)] } }) };
+  const said: ChartTitle = { ...(!kind.newer && { font: large }), ...(heading !== undefined && { text: { blocks: [paragraph(heading)] } }) };
   const listed = !only || isRound || name === 'treemap' || name === 'waterfall' || name === 'map' || kind.plot.type === 'surface';
   return {
     plots: [...(back ? [back] : []), front, ...(cumulated.length ? [{ id: '2', type: 'paretoLine', axes: ['1', '3'] } satisfies Plot] : [])],
     series: [...series, ...cumulated],
-    axes: axesFor(name, kind, format),
+    axes: axesFor(name, kind, format, small),
     ...(title !== undefined || only ? { title: said } : { noAutoTitle: true }),
-    ...(listed && { legend: kind.newer ? { position: name === 'map' ? 'right' : 'top' } : { position: 'bottom', font: SMALL } }),
+    ...(listed && { legend: kind.newer ? { position: name === 'map' ? 'right' : 'top' } : { position: 'bottom', font: small } }),
     ...(kind.view && { view: kind.view }),
-    ...(!kind.newer && { area: { fill: WHITE, ...FAINT }, blanks: 'gap', font: { size: 10 } }),
+    ...(!kind.newer && { area, blanks: 'gap', font: rest }),
   };
 }
 
@@ -156,11 +162,11 @@ const slices = ({ values: { values } }: SourceSeries): Readonly<Record<number, D
 const axesOf = ({ axes: which, plot }: Kind, secondary = false): Pick<Plot, 'axes'> =>
   (which === 'none' ? {} : plot.type === 'funnel' ? { axes: ['1'] } : { axes: secondary ? ['3', '4'] : which === 'depth' ? ['1', '2', '3'] : ['1', '2'] });
 
-function axesFor(name: ChartKind, kind: Kind, format: string | undefined): Axis[] {
+function axesFor(name: ChartKind, kind: Kind, format: string | undefined, font: CharacterProps): Axis[] {
   if (kind.axes === 'none') return [];
   if (kind.newer) return newerAxes(kind, name === 'pareto');
   const { type, horizontal, grouping } = kind.plot, number = grouping === 'percentStacked' ? '0%' : format ?? 'General';
-  const quiet = { font: SMALL, majorTicks: 'none', minorTicks: 'none', labels: 'nextTo' } as const, linked = { format: number, formatLinked: true };
+  const quiet = { font, majorTicks: 'none', minorTicks: 'none', labels: 'nextTo' } as const, linked = { format: number, formatLinked: true };
   const below = horizontal ? 'left' : 'bottom', beside = horizontal ? 'bottom' : 'left';
   const plainValues: Axis = { id: '2', type: 'value', position: beside, crosses: '1', ...quiet, ...linked, line: NO_LINE, ...(kind.axes !== 'xy' && { betweenCategories: type !== 'area' }) };
   const values: Axis = { ...plainValues, majorGridlines: FAINT };

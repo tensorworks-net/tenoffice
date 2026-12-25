@@ -1,18 +1,22 @@
 // A chart: the document in a frame whose body is <office:chart> (§11) → `Chart`. How it is drawn is in attributes of
 // styles; its data are cells of the sheet, or of a table inside the chart.
-import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabels, DataPoint, DataValue, ErrorBars, LabelLook, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline } from '../chart/model.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartShape, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, DisplayUnits, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook, Trendline } from '../chart/model.ts';
 import { child, elements, textContent, type XmlElement } from '../package/xml.ts';
+import { entriesOf } from '../chart/paint/elements.ts';
 import type { CharacterProps } from '../text/properties.ts';
 import type { Line } from '../drawing/model.ts';
 import { isEmpty, type RichText } from '../text/text.ts';
 import { parseAddress, splitAddresses, toFormula } from './addresses.ts';
 import { columnOf, sourcesOf, type ChartSources } from './chart-sources.ts';
 import { readCharacter } from './character.ts';
-import { AUTOMATIC, CLASSES, ERRORS, POSITIONS, SHAPES, SYMBOLS, TRENDS } from './chart-words.ts';
+import { labelBox, labelText, opaque, withFont } from './chart-looks.ts';
+import { readView } from './chart-view.ts';
+import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfInput } from './context.ts';
 import { formatCode } from './data-styles.ts';
 import { fillOf, graphicOf, lineOf } from './look.ts';
 import { MIME, type OdfFile } from './package.ts';
+import { DRAWINGS, readDrawing } from './shapes.ts';
 import { OdfStyles, type OdfStyle } from './styles.ts';
 import { characterReader, ShapeTextReader } from './text.ts';
 import { angle, boolean, defined, integer, length, number, percent, round, type Attributes, type Mutable } from './values.ts';
@@ -20,7 +24,7 @@ import { angle, boolean, defined, integer, length, number, percent, round, type 
 const PROPERTIES = 'style:chart-properties';
 const hairline = (rgb: string): Line => ({ fill: { type: 'solid', color: { rgb } }, width: 0 });
 const NO_LINE = { fill: { type: 'none' } } as const satisfies Line, LINES: ChartLook = { line: hairline('B3B3B3') }, OUTLINED: ChartLook = { line: hairline('000000') }, AREA: ChartLook = { fill: { type: 'solid', color: { rgb: 'FFFFFF' } }, line: NO_LINE };
-const LABEL: CharacterProps = { size: 10, color: { theme: 'dk1' } }, TITLE: CharacterProps = { ...LABEL, size: 13, bold: false }, AXIS_TITLE: CharacterProps = { ...TITLE, size: 9 };
+const LABEL: CharacterProps = { size: 10, color: { theme: 'dk1' } }, TITLE: CharacterProps = { ...LABEL, size: 13, bold: false }, AXIS_TITLE: CharacterProps = { ...TITLE, size: 9 }, SUBTITLE: CharacterProps = { ...TITLE, size: 11 };
 
 export function readChart(file: OdfFile, input: OdfInput): Chart {
   const chart = child(file.section('content.xml', 'office:body'), 'office:chart', 'chart:chart');
@@ -39,10 +43,11 @@ interface Cells {
 
 function readTable(table: XmlElement | undefined): Cells {
   const rows: DataValue[][] = [], from = new Map<string, { row: number; column: number }>(), groups = new Map<number, DataValue[]>();
+  let left = MOST_CELLS;
   const read = (parent: XmlElement): void => {
     for (const element of elements(parent)) {
       if (element.name === 'table:table-header-rows' || element.name === 'table:table-rows') read(element);
-      else if (element.name === 'table:table-row' && rows.length < 100_000) {
+      else if (element.name === 'table:table-row' && rows.length < MOST_ROWS) {
         const row: DataValue[] = [];
         for (const cell of elements(element)) {
           const { attributes } = cell, type = attributes['office:value-type'], text = textContent(child(cell, 'text:p')), described = toFormula(textContent(child(cell, 'draw:g', 'svg:desc')));
@@ -50,7 +55,7 @@ function readTable(table: XmlElement | undefined): Cells {
           if (names) groups.set(rows.length, [...elements(names, 'text:list-item')].map((item) => textContent(child(item, 'text:p')) || null));
           if (described) from.set(described, { row: rows.length, column: row.length });
           const value = type === undefined || type === 'string' ? text || null : number(attributes['office:value']) ?? null;
-          for (let i = Math.min(integer(attributes['table:number-columns-repeated']) ?? 1, 1000); i > 0; i--) row.push(typeof value === 'number' && Number.isNaN(value) ? null : value);
+          for (let i = Math.min(integer(attributes['table:number-columns-repeated']) ?? 1, 1000); i > 0 && left > 0; i--, left--) row.push(typeof value === 'number' && Number.isNaN(value) ? null : value);
         }
         rows.push(row);
       }
@@ -60,10 +65,24 @@ function readTable(table: XmlElement | undefined): Cells {
   return { rows, from, groups };
 }
 
+// A name that is in no cell: "\"Women\""
+const nameOf = (text: string | undefined): ChartData | undefined => (text === undefined ? undefined : { values: [text.replace(/^"(.*)"$/s, '$1').replaceAll('""', '"')] });
+
+// Bars and areas begin at zero here, also when the line of the categories is at the end of the scale. In the model they
+// begin at that line. So below zero the line goes to zero, and only the names stay at the end.
+function standing(axis: Axis, { axes, plots, series }: Chart): Axis {
+  if (axis.crossesAt !== 'min' || axis.type === 'value') return axis;
+  const on = new Set(plots.filter((plot) => (plot.type === 'bar' || plot.type === 'area') && plot.axes?.[0] === axis.id).map(({ id }) => id)), scale = axes.find(({ id }) => id === axis.crosses);
+  if ((scale?.min ?? -1) >= 0 || !series.some(({ plot, values }) => on.has(plot) && values?.values.some((value) => typeof value === 'number' && value < 0))) return axis;
+  const { crossesAt: _, ...rest } = axis;
+  return { ...rest, labels: axis.labels ?? 'low' };
+}
+
 class ChartReader {
   readonly #chart: XmlElement;
   readonly #input: OdfInput;
   readonly #area: XmlElement | undefined;
+  readonly #own: string;                       // the name of the chart's own table, which most call 'local-table'
   readonly #cells: Cells;
   readonly #sources: ChartSources | undefined; // of a chart whose series do not say it
   readonly #size: { readonly width: number; readonly height: number };
@@ -72,11 +91,17 @@ class ChartReader {
     this.#chart = chart;
     this.#input = input;
     this.#area = child(chart, 'chart:plot-area');
-    this.#cells = readTable(child(chart, 'table:table'));
+    const table = child(chart, 'table:table');
+    this.#own = table?.attributes['table:name'] ?? 'local-table';
+    this.#cells = readTable(table);
     const all = [...elements(this.#area, 'chart:series')], isOld = this.#cells.rows.length > 1 && all.length > 0 && all.every(({ attributes }) => attributes['chart:values-cell-range-address'] === undefined);
     this.#sources = !isOld ? undefined
       : sourcesOf(this.#area!.attributes, this.#properties(this.#area)['chart:series-source'] === 'rows', { rows: this.#cells.rows.length, columns: Math.max(...this.#cells.rows.map((row) => row.length)) }, input.cells !== undefined);
     this.#size = { width: length(chart.attributes['svg:width']) || 1, height: length(chart.attributes['svg:height']) || 1 };
+  }
+
+  #isOwn(sheet: string | undefined): boolean {
+    return sheet === undefined || sheet === 'local-table' || sheet === this.#own;
   }
 
   #style(element: XmlElement | undefined): OdfStyle | undefined {
@@ -116,9 +141,11 @@ class ChartReader {
     return defined<ManualLayout>({ x, y, xEdge: true, yEdge: true, ...(sized && { width: share('width', this.#size.width), height: share('height', this.#size.height) }) });
   }
 
-  #title(element: XmlElement | undefined, usual: CharacterProps): ChartTitle | undefined {
+  #title(element: XmlElement | undefined, usual: CharacterProps, below?: XmlElement): ChartTitle | undefined {
     if (!element) return undefined;
-    const address = element.attributes['table:cell-range'], text: RichText = new ShapeTextReader(this.#input).read(element);
+    const address = element.attributes['table:cell-range'], own: RichText = new ShapeTextReader(this.#input).read(element);
+    // The model has no second title. It is more lines of the first.
+    const text = below ? { blocks: [...own.blocks, ...withFont(new ShapeTextReader(this.#input).read(below), this.#text(below, SUBTITLE).font).blocks] } : own;
     return defined<ChartTitle>({ text, source: address ? this.#data(address) : undefined, layout: this.#layout(element), ...this.#look(element), ...this.#text(element, usual) });
   }
 
@@ -131,7 +158,7 @@ class ChartReader {
     for (const part of splitAddresses(address)) {
       const range = parseAddress(part);
       if (!range) continue;
-      if (range.sheet !== undefined && range.sheet !== 'local-table') local = false;
+      if (!this.#isOwn(range.sheet)) local = false;
       else values.push(...this.#local(range.cells));
     }
     if (local) return values.length ? { values } : undefined;
@@ -172,20 +199,37 @@ class ChartReader {
       series.push(this.#series(element, index, plot, categories));
     });
     if (!plots.length) plots.push(this.#plot(main, main, false, properties, axes));
-    const legend = child(this.#chart, 'chart:legend'), title = child(this.#chart, 'chart:title'), region = child(area, 'chart:coordinate-region');
+    const legend = child(this.#chart, 'chart:legend'), title = child(this.#chart, 'chart:title'), subtitle = child(this.#chart, 'chart:subtitle'), table = child(this.#chart, 'loext:data-table'), region = child(area, 'chart:coordinate-region');
     const automatic = properties['chart:auto-size'] === 'true' || (properties['chart:auto-position'] === 'true' && properties['chart:auto-size'] !== 'false');
-    const threeD = properties['chart:three-dimensional'] === 'true', stock = this.#stock(area);
+    const threeD = area !== undefined && properties['chart:three-dimensional'] === 'true', pie = PIES.has(plots[0]!.type), stock = this.#stock(area);
     const wall = child(area, 'chart:wall'), floor = child(area, 'chart:floor');
     const layout = !area || automatic ? undefined : region ? { ...this.#layout(region, true), inner: true } : this.#layout(area, true);
-    return defined<Chart>({
+    const all = defined<Chart>({
       plots: stock ? plots.map((plot) => (plot.type === 'stock' ? { ...plot, ...stock } : plot)) : plots, series, axes: axes.map(({ axis }) => axis),
       area: this.#look(this.#chart, { look: AREA }), plotArea: defined({ ...this.#look(wall ?? area, { look: { line: NO_LINE } }), layout }),
-      title: this.#title(title, TITLE), noAutoTitle: title ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart),
-      view: threeD ? { rightAngles: properties['chart:right-angled-axes'] === 'true' } : undefined,
+      title: title ? this.#title(title, TITLE, subtitle) : this.#title(subtitle, SUBTITLE), noAutoTitle: title || subtitle ? undefined : true, legend: legend && this.#legend(legend), ...this.#text(this.#chart, { font: { latin: 'Liberation Sans' }, ...LABEL }),
+      view: threeD ? { ...readView(area!.attributes, properties['chart:right-angled-axes'] === 'true', pie), ...(pie && { rotationY: plots[0]!.firstAngle ?? 0 }) } : undefined,
       floor: threeD && floor ? this.#look(floor) : undefined, backWall: threeD && wall ? this.#look(wall) : undefined, sideWall: threeD && wall ? this.#look(wall) : undefined,
       blanks: ({ 'use-zero': 'zero', 'leave-gap': 'gap', ignore: 'span' } as const)[properties['chart:treat-empty-cells'] ?? ''] ?? 'gap',
-      visibleOnly: properties['chart:include-hidden-cells'] === 'true' ? false : undefined,
+      visibleOnly: properties['chart:include-hidden-cells'] === 'true' ? false : undefined, dataTable: table && this.#dataTable(table), shapes: this.#shapes(),
     });
+    // Entries that the legend leaves out are said of their series.
+    const names = entriesOf(all), hidden = found.flatMap(({ attributes }, i) => (attributes['loext:hide-legend'] === 'true' ? names.indexOf(String(i)) : [])).filter((entry) => entry >= 0);
+    return { ...all, axes: all.axes.map((axis) => standing(axis, all)), ...(all.legend && hidden.length > 0 && { legend: { ...all.legend, entries: Object.fromEntries(hidden.map((entry) => [entry, { hidden: true }])) } }) };
+  }
+
+  #dataTable(element: XmlElement): DataTable {
+    const properties = this.#properties(element), shown = (name: string): boolean => (properties[`loext:show-${name}`] ?? properties[`chart:show-${name}`]) === 'true';
+    return defined<DataTable>({ horizontalBorder: shown('horizontal-border'), verticalBorder: shown('vertical-border'), outline: shown('outline'), keys: shown('keys'), ...this.#look(element), ...this.#text(element) });
+  }
+
+  // What was drawn on it, beside the plot area.
+  #shapes(): readonly ChartShape[] | undefined {
+    const shapes = [...elements(this.#chart)].flatMap((element): ChartShape[] => {
+      const drawing = DRAWINGS.has(element.name) ? readDrawing(element, this.#input) : undefined, { x = 0, y = 0, width = 0, height = 0 } = drawing?.frame ?? {};
+      return drawing ? [{ from: [round(x / this.#size.width, 6), round(y / this.#size.height, 6)], size: [width, height], drawing }] : [];
+    });
+    return shapes.length ? shapes : undefined;
   }
 
   #legend(element: XmlElement): Legend {
@@ -208,7 +252,7 @@ class ChartReader {
     const [x, y, z] = [(secondary ? find('secondary-x') : undefined) ?? find('primary-x'), (secondary ? find('secondary-y') : undefined) ?? find('primary-y'), find('primary-z')];
     const stacked = properties['chart:percentage'] === 'true' ? 'percentStacked' : properties['chart:stacked'] === 'true' ? 'stacked' : undefined, y_ = this.#axisElement(secondary ? 'secondary-y' : 'primary-y') ?? this.#axisElement('primary-y');
     const threeD = properties['chart:three-dimensional'] === 'true', scale = this.#properties(y_), offset = angle(properties['chart:angle-offset']);
-    const canStack = kind === 'bar' || kind === 'line' || kind === 'area', pie = kind === 'pie' || kind === 'doughnut' || kind === 'ofPie';
+    const canStack = kind === 'bar' || kind === 'line' || kind === 'area', pie = PIES.has(kind);
     return defined<Plot>({
       id, type: kind, axes: pie ? undefined : [x, y, z].filter((axis) => axis !== undefined), threeD: threeD ? true : undefined,
       grouping: canStack ? stacked ?? (kind === 'bar' && !(properties['chart:deep'] === 'true') ? 'clustered' : 'standard') : undefined,
@@ -217,7 +261,8 @@ class ChartReader {
       shape: kind === 'bar' && threeD ? SHAPES.read(properties['chart:solid-type']) : undefined,
       markers: kind === 'line' ? true : undefined, scatterStyle: kind === 'scatter' ? 'lineMarker' : undefined,
       radarStyle: kind === 'radar' ? (type === 'chart:filled-radar' ? 'filled' : 'marker') : undefined,
-      firstAngle: pie ? round((90 + (offset ?? 270)) % 360, 2) : undefined, counterclockwise: pie && (this.#properties(this.#axisElement('primary-x'))['chart:reverse-direction'] ?? String(this.#sources !== undefined)) === 'true' ? true : undefined,
+      firstAngle: pie ? round((90 + (offset ?? 270)) % 360, 2) : undefined, // The amounts go around, and it is their axis that says which way.
+      counterclockwise: pie && scale['chart:reverse-direction'] !== 'true' ? true : undefined,
       holeSize: kind === 'doughnut' ? Math.round((percent(properties['chart:hole-size']) ?? 0.5) * 100) : undefined,
       sizeRepresents: undefined,
     });
@@ -236,7 +281,7 @@ class ChartReader {
 
   #axes(main: string): { readonly name: string; readonly axis: Axis }[] {
     const kind = CLASSES.read(main), numeric = kind === 'scatter' || kind === 'bubble', turned = this.#properties(this.#area)['chart:vertical'] === 'true';
-    const axes: { name: string; axis: Mutable<Axis> }[] = [];
+    const axes: { name: string; axis: Mutable<Axis> }[] = [], origin = number(this.#properties(this.#axisElement('primary-x'))['loext:major-origin']);
     for (const element of elements(this.#area, 'chart:axis')) {
       const name = this.#axisName(element), dimension = name.at(-1), secondary = name.startsWith('secondary'), properties = this.#properties(element);
       if (axes.some((axis) => axis.name === name)) continue;
@@ -251,7 +296,7 @@ class ChartReader {
       };
       const position = properties['chart:axis-position'], major = number(properties['chart:interval-major']), parts = integer(properties['chart:interval-minor-divisor']);
       const { fill: _, ...look } = this.#look(element, { line: 'solid', look: LINES });
-      const labels = properties['chart:display-label'] === 'false' ? 'none' : ({ 'outside-start': 'low', 'outside-end': 'high' } as const)[properties['chart:axis-label-position'] ?? ''];
+      const labels = properties['chart:display-label'] === 'false' ? 'none' : ({ 'outside-start': 'low', 'outside-minimum': 'low', 'outside-end': 'high', 'outside-maximum': 'high' } as const)[properties['chart:axis-label-position'] ?? ''];
       const flat = dimension === 'x' ? !turned : turned;
       axes.push({ name, axis: defined<Axis>({
         id: name, type: dimension === 'z' ? 'series' : dimension === 'y' || numeric ? 'value' : kindOf === 'date' ? 'date' : 'category',
@@ -260,7 +305,7 @@ class ChartReader {
         logBase: properties['chart:logarithmic'] === 'true' ? 10 : undefined, reversed: properties['chart:reverse-direction'] === 'true' ? true : undefined, majorUnit: major,
         minorUnit: major !== undefined && parts ? round(major / parts, 9) : undefined, majorGridlines: grid('major'), minorGridlines: grid('minor'), majorTicks: tick('major'), minorTicks: tick('minor'), labels,
         format, formatLinked: boolean(properties['chart:link-data-style-to-source']) ?? (format ? undefined : true), title: this.#title(child(element, 'chart:title'), AXIS_TITLE), ...look, ...this.#text(element),
-        labelEvery: undefined, betweenCategories: dimension === 'y' && !numeric && kind !== 'area' ? true : undefined,
+        auto: kindOf === 'auto' ? true : undefined, displayUnits: this.#displayUnits(properties), ...this.#dates(element), betweenCategories: dimension !== 'y' || numeric ? undefined : origin === undefined ? kind !== 'area' || undefined : origin !== 0,
       }) });
     }
     for (const one of axes) {
@@ -270,6 +315,17 @@ class ChartReader {
       if (one.name === 'secondary-y' && one.axis.crossesAt === undefined) one.axis.crossesAt = 'max';
     }
     return axes;
+  }
+
+  #displayUnits(properties: Attributes): DisplayUnits | undefined {
+    const unit = properties['loext:display-units'] === 'true' ? UNITS.read(properties['loext:display-units-built-in-unit']) : undefined;
+    return unit && { unit, label: {} };
+  }
+  // Steps in days, months and years
+  #dates(element: XmlElement): Partial<Axis> {
+    const said = child(element, 'chartooo:date-scale')?.attributes ?? {}, get = (name: string): string | undefined => said[`chart:${name}`];
+    const [base, major, minor] = ['base-time-unit', 'major-interval-unit', 'minor-interval-unit'].map((name) => TIME_UNITS.read(get(name)));
+    return defined<Partial<Axis>>({ baseTimeUnit: base, majorTimeUnit: major, minorTimeUnit: minor, majorUnit: number(get('major-interval-value')), minorUnit: number(get('minor-interval-value')) });
   }
 
   #dataStyle(style: OdfStyle | undefined): string | undefined {
@@ -285,7 +341,7 @@ class ChartReader {
   }
   // Categories in groups: the outer ones are in the columns before, or all of them are in a list in the cell.
   #leveled(address: string): ChartData | undefined {
-    const match = /^local-table\.\$?([A-Z]+)\$?(\d+):\.?\$?([A-Z]+)\$?(\d+)$/i.exec(address), [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0], { groups } = this.#cells;
+    const range = parseAddress(address), match = this.#isOwn(range?.sheet) ? /^\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$/i.exec(range?.cells ?? '') : null, [from, to] = match ? [columnOf(match[1]!), columnOf(match[3]!)] : [0, 0], { groups } = this.#cells;
     if (!match || to - from > 20) return undefined;
     const top = Number(match[2]) - 1, rows = this.#cells.rows.slice(top, Number(match[4])), depth = Math.max(0, ...rows.map((_, i) => groups.get(top + i)?.length ?? 0));
     if (from === 0 && to === 0 && depth > 1) {
@@ -305,12 +361,12 @@ class ChartReader {
     // The first series may have the x values that all share.
     const shared = [...elements(this.#area, 'chart:series')].map((one) => child(one, 'chart:domain')?.attributes['table:cell-range-address']).find((address) => address !== undefined);
     const x = type === 'bubble' ? domains[1] ?? undefined : domains[0] ?? this.#data(shared ?? this.#sources?.series(0).values);
-    const points: Record<number, DataPoint> = {}, pointLabels: Record<number, LabelLook> = {};
+    const points: Record<number, DataPoint> = {}, pointLabels: Record<number, DataLabel> = {};
     let at = 0;
     for (const point of elements(element, 'chart:data-point')) {
-      const count = integer(point.attributes['chart:repeated']) ?? 1, style = this.#style(point);
-      if (style) {
-        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { fill: undefined }), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#labels(point);
+      const count = integer(point.attributes['chart:repeated']) ?? 1;
+      if (this.#style(point) || point.children.length) {
+        const own = this.#properties(point), changed = defined<DataPoint>({ ...this.#look(point), ...(isLine && { fill: undefined }), ...(isLine && { marker: this.#marker(point, own, index) }), explosion: integer(own['chart:pie-offset']) }), labels = this.#pointLabel(point);
         for (let i = at; i < Math.min(at + count, at + 1000); i++) {
           if (!isEmpty(changed)) points[i] = changed;
           if (labels) pointLabels[i] = labels;
@@ -321,7 +377,7 @@ class ChartReader {
     const labels = this.#labels(element), step = properties['chart:interpolation'];
     const { fill, ...lineOnly } = look, lines = !(type === 'scatter' && properties['chart:lines'] === 'false');
     return defined<Series>({
-      plot: plot.id, index, name: this.#data(attributes['chart:label-cell-address']), categories: xy ? x ?? categories : categories, values: this.#data(type === 'bubble' ? attributes['chart:values-cell-range-address'] === undefined ? undefined : shared && domains[0] ? undefined : attributes['chart:values-cell-range-address'] : attributes['chart:values-cell-range-address']) ?? domains[0],
+      plot: plot.id, index, name: this.#data(attributes['chart:label-cell-address']) ?? nameOf(element.attributes['loext:label-string']), categories: xy ? x ?? categories : categories, values: this.#data(type === 'bubble' ? attributes['chart:values-cell-range-address'] === undefined ? undefined : shared && domains[0] ? undefined : attributes['chart:values-cell-range-address'] : attributes['chart:values-cell-range-address']) ?? domains[0],
       sizes: type === 'bubble' ? this.#data(attributes['chart:values-cell-range-address']) : undefined,
       ...(isLine ? (lines ? lineOnly : { line: { fill: { type: 'none' } } as const }) : look), points: isEmpty(points) ? undefined : points, marker: isLine ? this.#marker(element, properties, index, fill) : undefined,
       labels: labels || !isEmpty(pointLabels) ? { ...(labels ?? { showValue: false }), ...(!isEmpty(pointLabels) && { points: pointLabels }) } : undefined,
@@ -335,40 +391,56 @@ class ChartReader {
     if (type === undefined) return undefined;
     if (type === 'none') return { symbol: 'none' };
     const symbol = type === 'automatic' ? AUTOMATIC[index % AUTOMATIC.length]! : type === 'image' ? 'picture' : SYMBOLS.read(properties['chart:symbol-name']) ?? 'square';
-    return defined<Marker>({ symbol, size: size ? Math.max(2, Math.round(size)) : undefined, fill: fill ?? this.#symbolFill(element) });
+    return defined<Marker>({ symbol, size: size ? Math.max(2, Math.round(size)) : undefined, fill: opaque(fill) ?? this.#symbolFill(element) });
   }
 
-  // Without a fill it has the color of the line.
+  // Without a fill it has the color of the line. It is not seen through, even if the line is.
   #symbolFill(element: XmlElement): ChartLook['fill'] {
     const { attributes } = graphicOf(this.#style(element), this.#input) ?? {}, { fill, line } = this.#look(element, { fill: 'solid', line: 'solid' });
-    if (attributes?.['draw:fill'] !== undefined || attributes?.['draw:fill-color'] !== undefined) return fill;
-    return attributes?.['svg:stroke-color'] !== undefined ? line?.fill : undefined;
+    if (attributes?.['draw:fill'] !== undefined || attributes?.['draw:fill-color'] !== undefined) return opaque(fill);
+    return attributes?.['svg:stroke-color'] !== undefined ? opaque(line?.fill) : undefined;
   }
 
+  #pointLabel(point: XmlElement): DataLabel | undefined {
+    const [x, y] = ['x', 'y'].map((axis) => number(point.attributes[`loext:custom-label-pos-${axis}`]) ?? 0), text = labelText(child(point, 'chart:data-label'));
+    const label = defined<DataLabel>({
+      ...this.#labels(point), layout: x || y ? { x: round(x!, 5), y: round(y!, 5) } : undefined, text: text && new ShapeTextReader(this.#input).read(text),
+    });
+    return isEmpty(label) ? undefined : label;
+  }
+
+  // The look of the box is in the style of the series or the point, or of the label itself.
   #labels(element: XmlElement): DataLabels | undefined {
-    const properties = this.#properties(element), shown = properties['chart:data-label-number'], text = properties['chart:data-label-text'] === 'true', series = properties['chart:data-label-series'] === 'true';
-    if (shown === undefined && !text && !series) return undefined;
+    const properties = this.#properties(element), own = child(element, 'chart:data-label'), look = own?.attributes['chart:style-name'] ? this.#look(own) : labelBox(properties);
+    const shown = properties['chart:data-label-number'], text = properties['chart:data-label-text'] === 'true', series = properties['chart:data-label-series'] === 'true';
+    if (shown === undefined && !text && !series) return isEmpty(look) ? undefined : look;
     const separator = this.#input.styles.properties(this.#style(element), PROPERTIES).map((layer) => child(layer, 'chart:label-separator')).findLast((one) => one !== undefined);
     const format = formatCode(this.#dataStyle(this.#style(element)), this.#input.styles), { font, body } = this.#text(element);
     return defined<DataLabels>({
       showValue: shown === 'value' || shown === 'value-and-percentage', showPercent: shown?.includes('percentage') ? true : undefined, showCategory: text ? true : undefined, showSeries: series ? true : undefined,
       showLegendKey: properties['chart:data-label-symbol'] === 'true' ? true : undefined, position: POSITIONS.read(properties['chart:label-position']),
-      separator: textContent(child(separator, 'text:p')) || ' ', format: format === 'General' ? undefined : format, font, body,
+      separator: textContent(child(separator, 'text:p')) || ' ', format: format === 'General' ? undefined : format, font, body, ...look,
     });
   }
 
   #trends(element: XmlElement): readonly Trendline[] | undefined {
     const found = [...elements(element, 'chart:regression-curve')].flatMap((curve): Trendline[] => {
-      const properties = this.#properties(curve), type = TRENDS.read(properties['chart:regression-type']), equation = child(curve, 'chart:equation');
+      const properties = this.#properties(curve), type = TRENDS.read(properties['chart:regression-type'] ?? this.#properties(element)['chart:regression-type'] ?? 'linear'), equation = child(curve, 'chart:equation');
       if (!type) return [];
       return [defined<Trendline>({
         type, name: properties['chart:regression-name'], order: type === 'polynomial' ? integer(properties['chart:regression-max-degree']) ?? 2 : undefined, period: type === 'movingAverage' ? integer(properties['chart:regression-period']) ?? 2 : undefined,
         forward: number(properties['chart:regression-extrapolate-forward'] ?? properties['loext:regression-extrapolate-forward']) || undefined, backward: number(properties['chart:regression-extrapolate-backward'] ?? properties['loext:regression-extrapolate-backward']) || undefined,
         intercept: properties['chart:regression-force-intercept'] === 'true' ? number(properties['chart:regression-intercept-value']) ?? 0 : undefined,
-        showEquation: equation?.attributes['chart:display-equation'] === 'true' ? true : undefined, showRSquared: equation?.attributes['chart:display-r-square'] === 'true' ? true : undefined, ...this.#look(curve, { line: 'solid' }),
+        showEquation: equation?.attributes['chart:display-equation'] === 'true' ? true : undefined, showRSquared: equation?.attributes['chart:display-r-square'] === 'true' ? true : undefined, label: this.#equation(equation), ...this.#look(curve, { line: 'solid' }),
       })];
     });
     return found.length ? found : undefined;
+  }
+
+  #equation(element: XmlElement | undefined): ChartTitle | undefined {
+    if (!element || (!this.#style(element) && !element.attributes['svg:x'])) return undefined;
+    const format = formatCode(this.#dataStyle(this.#style(element)), this.#input.styles);
+    return defined<ChartTitle>({ layout: this.#layout(element), format: format === 'General' ? undefined : format, ...this.#look(element), ...this.#text(element) });
   }
 
   #errors(element: XmlElement, own: Attributes): readonly ErrorBars[] | undefined {

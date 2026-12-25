@@ -48,7 +48,7 @@ measure('replacing 10,000 matches in one operation, and undoing it', () => new R
   for (let i = 0; i < 10_000; i++) delta.push({ retain: 4 }, { delete: 5 }, { insert: 'slow' }, { retain: 142 });
   me.commit([body(...delta)]);
   if (!plainText(me.document.body).startsWith('The slow brown')) throw new Error('not replaced');
-  me.toggle([1], true);
+  me.toggle([[me.client, 1, 1]], true);
 });
 
 // Ten people who type 10,000 characters each, in ten places.
@@ -57,7 +57,7 @@ function crowd(): Change[] {
   for (let client = 1; client <= 10; client++) {
     for (let i = 0; i < 10_000; i++) {
       const at = client * 100_000;
-      changes.push({ client, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [{ object: '/body', after: i ? [client, i] : [0, at - 1], before: [0, at], write: [{ insert: 'x' }] }] });
+      changes.push({ client, seq: i + 1, after: {}, ops: [{ object: '/body', after: i ? [client, i] : [0, at - 1], before: [0, at], write: [{ insert: 'x' }] }] });
     }
   }
   return changes;
@@ -78,7 +78,7 @@ measure('two people typing 2,000 letters each, who hear of every one', () => [ne
 
 // Each letter before the one before it, as when lines are added at the top of a list.
 const backwards = (client: number): Change[] => Array.from({ length: 10_000 }, (_, i) =>
-  ({ client, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [{ object: '/body', after: [0, 9], before: i ? [client, i] : [0, 10], write: [{ insert: 'x' }] }] }));
+  ({ client, seq: i + 1, after: {}, ops: [{ object: '/body', after: [0, 9], before: i ? [client, i] : [0, 10], write: [{ insert: 'x' }] }] }));
 measure('merging 20,000 letters that two wrote backwards at the same place', () => [...backwards(1), ...backwards(2)], (changes) => {
   new Replica(pages(), 99).merge(changes);
   return changes.length;

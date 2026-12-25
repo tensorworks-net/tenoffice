@@ -16,18 +16,23 @@ export interface Described {
 
 // `old` is the table as it is so far: what is not said stays. `isNumeric` says whether a field has only numbers.
 export function describePivot(
-  known: readonly PivotCacheField[], wanted: Partial<NewPivot>, old: Table, isNumeric: (field: string) => boolean, date1904 = false,
+  known: readonly PivotCacheField[], wanted: Partial<NewPivot>, old: Table,
+  isNumeric: (field: string) => boolean,
+  date1904 = false,
 ): Described {
   const all = new Fields(known, old.fields, date1904);
   for (const [name, formula] of Object.entries(wanted.formulas ?? {})) all.calculate(name, formula);
   const axes = axesOf(wanted, old, all);
   const measures = wanted.values?.map((measure) => measureOf(measure, all, isNumeric)) ?? old.dataFields ?? [];
-  const names = dataNames({ dataFields: measures }, all.fields), dataFields = measures.map((field, i) => ({ ...field, name: names[i]! }));
+  const names = dataNames({ dataFields: measures }, all.fields),
+    dataFields = measures.map((field, i) => ({ ...field, name: names[i]! }));
   for (const [name, more] of Object.entries(wanted.fields ?? {})) all.set(all.find(name), more);
   // What is sorted or filtered by a sum stays so if the sum is still there.
-  const settings = wanted.values && !wanted.fields ? withDataAt(all.settings, placesIn(old.dataFields ?? [], dataFields)) : all.settings;
+  const settings =
+    wanted.values && !wanted.fields ? withDataAt(all.settings, placesIn(old.dataFields ?? [], dataFields)) : all.settings;
   const { rowFields: _r, columnFields: _c, pageFields: _p, dataFields: _d, fields: _f, options, style, ...rest } = old;
-  const nowOptions = defined({ ...options, ...wanted.options }), nowStyle = wanted.style ?? style;
+  const nowOptions = defined({ ...options, ...wanted.options }),
+    nowStyle = wanted.style ?? style;
   return {
     fields: all.fields,
     pivot: {
@@ -65,7 +70,8 @@ class Fields {
 
   find(name: string): number {
     const place = this.#place(name);
-    if (place < 0) throw new RangeError(`There is no field '${name}'. There are: ${this.fields.map((field) => field.name).join(', ')}`);
+    if (place < 0)
+      throw new RangeError(`There is no field '${name}'. There are: ${this.fields.map((field) => field.name).join(', ')}`);
     return place;
   }
 
@@ -86,7 +92,9 @@ class Fields {
   level(item: PivotItemOf): number[] {
     if (typeof item === 'string') return [this.find(item)];
     if ('values' in item) return [VALUES];
-    const { field: name, group, ...own } = item, field = this.find(name), places = group === undefined ? [field] : this.#grouped(field, group);
+    const { field: name, group, ...own } = item,
+      field = this.find(name),
+      places = group === undefined ? [field] : this.#grouped(field, group);
     if (Object.keys(own).length) for (const place of places) this.set(place, own);
     return places;
   }
@@ -97,7 +105,8 @@ class Fields {
       return group.map((by, i) => (i === group.length - 1 ? this.#regroup(field, { of: field, by }) : this.#derived(field, by)));
     }
     const { by = 'numbers', step, start, end } = group;
-    const number = (at: typeof start): number | undefined => (at === undefined || typeof at === 'number' ? at : dateNumber(at, this.#date1904));
+    const number = (at: typeof start): number | undefined =>
+      at === undefined || typeof at === 'number' ? at : dateNumber(at, this.#date1904);
     return [this.#regroup(field, { of: field, by, ...defined({ start: number(start), end: number(end), step }) } as PivotGroup)];
   }
 
@@ -115,7 +124,8 @@ class Fields {
   #derived(field: number, by: PivotStep): number {
     const there = this.fields.findIndex(({ group }, i) => group?.of === field && i !== field && group.by === by);
     if (there >= 0) return there;
-    return this.fields.push({ name: `${by[0]!.toUpperCase()}${by.slice(1)} (${this.fields[field]!.name})`, group: { of: field, by } }) - 1;
+    const name = `${by[0]!.toUpperCase()}${by.slice(1)} (${this.fields[field]!.name})`;
+    return this.fields.push({ name, group: { of: field, by } }) - 1;
   }
 }
 const isList = (group: NonNullable<PivotLevel['group']>): group is readonly PivotStep[] => Array.isArray(group);
@@ -141,24 +151,36 @@ function axesOf({ rows, columns, pages }: Partial<NewPivot>, old: Table, all: Fi
 function withValues({ rowFields = [], columnFields = [], pageFields = [] }: Axes, isSeveral: boolean): Axes {
   const own = (list: readonly number[]): readonly number[] => (isSeveral ? list : list.filter((field) => field !== VALUES));
   const isPlaced = !isSeveral || rowFields.includes(VALUES) || columnFields.includes(VALUES);
-  const axes = { rowFields: own(rowFields), columnFields: [...own(columnFields), ...(isPlaced ? [] : [VALUES])], pageFields: own(pageFields) };
+  const axes = {
+    rowFields: own(rowFields),
+    columnFields: [...own(columnFields), ...(isPlaced ? [] : [VALUES])],
+    pageFields: own(pageFields),
+  };
   return Object.fromEntries(Object.entries(axes).filter(([, list]) => list.length));
 }
 
 // ---- values ----
 
 function measureOf(measure: string | PivotMeasure, all: Fields, isNumeric: (field: string) => boolean): PivotDataField {
-  const { field: name, function: wanted, showAs, ...own }: PivotMeasure = typeof measure === 'string' ? { field: measure } : measure;
-  const field = all.find(name), usual = all.fields[field]!.formula !== undefined || isNumeric(name) ? 'sum' : 'count', summary = wanted ?? usual;
-  const { field: base, ...share } = typeof showAs === 'string' ? { as: showAs } : showAs ?? {} as PivotShare & { readonly field?: string };
+  const {
+    field: name, function: wanted, showAs,
+    ...own
+  }: PivotMeasure = typeof measure === 'string' ? { field: measure } : measure;
+  const field = all.find(name),
+    usual = all.fields[field]!.formula !== undefined || isNumeric(name) ? 'sum' : 'count',
+    summary = wanted ?? usual;
   return {
     ...own, field, ...(summary !== 'sum' && { function: summary }),
-    ...(showAs && { showAs: { ...share, ...(base !== undefined && { field: all.find(base) }) } }),
+    ...(showAs && { showAs: shareOf(typeof showAs === 'string' ? { as: showAs } : showAs, all) }),
   };
 }
 
+const shareOf = ({ field, ...share }: Exclude<PivotMeasure['showAs'], string | undefined>, all: Fields): PivotShare =>
+  ({ ...share, ...(field !== undefined && { field: all.find(field) }) });
+
 // Where each of the sums before is now.
 const placesIn = (before: readonly PivotDataField[], now: readonly PivotDataField[]) => (data: number): number | undefined => {
-  const was = before[data], place = was ? now.findIndex((one) => one.field === was.field && (one.function ?? 'sum') === (was.function ?? 'sum')) : data;
+  const was = before[data],
+    place = was ? now.findIndex((one) => one.field === was.field && (one.function ?? 'sum') === (was.function ?? 'sum')) : data;
   return place < 0 ? undefined : place;
 };

@@ -2,9 +2,10 @@
 import type { ReadOptions } from '../../core/document/document.ts';
 import { Package } from '../../core/package/opc.ts';
 import type { Workbook } from '../model.ts';
+import { withPivotsLeft } from '../xlsx/pivots-left.ts';
 import { readPackage } from '../xlsx/read.ts';
 import { binarySource } from './read/source.ts';
 
-export function read(data: Uint8Array, options: ReadOptions = {}): Workbook {
-  return readPackage(Package.read(data), options, binarySource(options.onWarning ?? (() => {})));
+export function read(data: Uint8Array, options: ReadOptions = {}): Promise<Workbook> {
+  return withPivotsLeft(readPackage(Package.read(data), options, binarySource(options.onWarning ?? (() => {}))));
 }

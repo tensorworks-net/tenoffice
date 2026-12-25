@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Style } from '../model.ts';
 import { AutoNumbers } from './auto-numbers.ts';
 import type { Prl } from './sprm.ts';
 import { upgradeBorder, upgradePrls } from './word6.ts';
@@ -73,9 +74,16 @@ describe('numbers that paragraphs have of their own', () => {
     skipped[0]!.value.set([0x68, 1], 12);
     expect([one, skipped, one].map((prls) => numbers.next(prls))).toEqual([{ list: { id: '1', level: 0 } }, { room: 18 }, { list: { id: '1', level: 0 } }]);
   });
-  it('go on in the headings of the document, whatever is between them', () => {
-    const outline = paragraph(1, '', '.', 8), numbers = new AutoNumbers([], new Map([['Heading1', outline]]));
-    expect([numbers.next([], 'Heading1'), numbers.next([]), numbers.next(outline), numbers.next([], 'Heading1')].map((made) => made?.list?.id)).toEqual(['1', undefined, '2', '1']);
+  it('are those of the styles for headings, which go on through the document, and for bullets', () => {
+    const [description, level] = paragraph(1, '', '.', 8), first = [description!, level!], second = paragraph(2, '.', '', 12), bullet = paragraph(11, '\xb7', '', 8, 11);
+    const none: Prl = { code: 0x2460, value: Uint8Array.of(0) }, skipped: Prl = { code: 0x2460, value: Uint8Array.of(12) };
+    const numbers = new AutoNumbers([], new Map([['One', first], ['Two', second], ['More', second], ['Bullet', bullet], ['Plain', [...bullet, none]]]));
+    const style = (name: string, basedOn?: string): Style => ({ type: 'paragraph', name, ...(basedOn && { basedOn }) });
+    const styles = numbers.withLists({ One: style('One'), Two: style('Two'), More: style('More', 'Two'), Bullet: style('Bullet'), Plain: style('Plain', 'Bullet'), Normal: style('Normal') });
+    expect(Object.values(styles).map(({ paragraph: props }) => props?.list)).toEqual([{ id: '1', level: 0 }, { id: '1', level: 1 }, undefined, { id: '2', level: 0 }, null, undefined]);
+    expect([numbers.next([], 'One'), numbers.next([]), numbers.next(first), numbers.next([], 'Two'), numbers.next([], 'Bullet')]).toEqual([undefined, undefined, { list: { id: '3', level: 0 } }, undefined, undefined]);
+    expect([numbers.next([none], 'One'), numbers.next([skipped], 'Bullet')]).toEqual([{ list: null }, { list: null, room: 0 }]);
+    expect(numbers.result().listDefinitions['0']!.levels.map(({ text, style: of }) => [text, of])).toEqual([['%1.', 'One'], ['%1.%2', 'Two']]);
   });
   it('are not ended by bullets', () => {
     const numbers = new AutoNumbers([]), one = paragraph(10, '', '.', 8), outline = paragraph(1, '', ')', 8), bullet = paragraph(11, '\xb7', '', 8, 11);

@@ -9,7 +9,9 @@ const START = {
   body: richText([paragraph([{ text: 'one', props: {} }, { embed: image, props: {} }]), paragraph('two')]),
 };
 const by = (client: number, ops: readonly unknown[], more: Partial<Change> = {}): Change =>
-  ({ client, seq: 1, start: 1, time: 1, after: {}, ops: ops as ChangeOp[], ...more });
+  ({ client, seq: 1, after: {}, ops: ops as ChangeOp[], ...more });
+
+const WRITING = { object: '/body', after: null, before: [0, 0], write: [{ insert: 'x' }] };
 
 // What a replica says to a change, which is to have done nothing if it is refused.
 function reason(change: unknown, options = {}): string | undefined {
@@ -30,9 +32,17 @@ describe('refused are', () => {
     ['what JSON makes null of', by(2, [{ object: '', key: 'title', set: Number.NaN }])],
     ['the same in a list', by(2, [{ object: '', key: 'title', set: [undefined] }])],
     ['a list with a hole in it', by(2, [{ object: '/list', delete: Object.assign([[0, 0, 1]], { length: 2 }) }])],
-    ['a counter that leaves some out', by(2, [{ object: '', key: 'title', set: 'x' }], { start: 5 })],
-    ['a time that would win over everybody', by(2, [{ object: '', key: 'title', set: 'x' }], { time: 2 ** 50 })],
-    ['undoing what is still to be done', by(2, [{ undo: 1, off: true }])],
+    ['undoing what is still to be done', by(2, [{ undo: [[2, 1, 1]], off: true }])],
+    ['undoing something of nobody', by(2, [{ undo: [[0, 1, 1]], off: true }])],
+    ['letters behind something that is no letter', by(2, [{ object: '', key: 'title', set: 'x' }], { typed: 'abc' })],
+    ['letters with the end of a paragraph among them', by(2, [WRITING], { typed: 'a\nb' })],
+    ['letters with half of one', by(2, [WRITING], { typed: 'a\ud83d' })],
+    ['no letters at all', by(2, [WRITING], { typed: '' })],
+    ['news without letters', by(2, [WRITING], { heard: [[0, 3, 1]] })],
+    ['news behind the last letter', by(2, [WRITING], { typed: 'ab', heard: [[2, 3, 1]] })],
+    ['news that are none', by(2, [WRITING], { typed: 'ab', after: { 3: 2 }, heard: [[1, 3, 2]] })],
+    ['news that come in the wrong order', by(2, [WRITING], { typed: 'ab', heard: [[1, 3, 1], [0, 4, 1]] })],
+    ['news of oneself', by(2, [WRITING], { typed: 'ab', heard: [[1, 2, 1]] })],
   ])('%s', (_, change) => expect(reason(change)).toEqual(expect.any(String)));
 
   test.each<[string, unknown]>([
@@ -66,7 +76,7 @@ test('what someone could not know of when they made a change is refused by all, 
   const bad = by(3, [{ object: '@1.1', key: 'name', set: 'stolen' }]);
   expect(ann.merge([bad]).refused).toHaveLength(1);
   expect(bob.merge([bad]).refused).toHaveLength(1);
-  expect(ann.merge([{ ...bad, time: 2, after: { 1: 1 } }]).refused).toEqual([]);
+  expect(ann.merge([{ ...bad, after: { 1: 1 } }]).refused).toEqual([]);
 });
 
 test('what cannot be sent to others is not done here either', () => {
@@ -97,7 +107,7 @@ test('nobody can go on putting things into each other until it is too much for s
   let deep: unknown[] = [];
   for (let i = 0; i < 480; i++) deep = [deep];
   // One list in the innermost of the first, and then each in the one before.
-  const nested = Array.from({ length: 60 }, (_, i): Change => ({ client: 2, seq: i + 1, start: i + 1, time: i + 1, after: {}, ops: [
+  const nested = Array.from({ length: 60 }, (_, i): Change => ({ client: 2, seq: i + 1, after: {}, ops: [
     { object: i > 1 ? `@2.${i}` : i ? `@2.1${'#0'.repeat(480)}` : '/list', after: null, before: i ? null : [0, 0], insert: [i ? [] : deep] },
   ] }));
   const [ann, bob] = [new Replica(START, 1), new Replica(START, 3)];
@@ -125,7 +135,7 @@ test('a change that was damaged on its way is taken when it comes again, with al
   ann.commit([{ path: ['list'], at: 0, remove: 0, insert: [{ name: 'new' }] }]);
   ann.commit([{ path: ['list', 0, 'name'], set: 'newer' }]);
   const [first, second] = ann.changes() as [Change, Change];
-  expect(bob.merge([{ ...first, start: 3 }, second]).refused).toHaveLength(1);
+  expect(bob.merge([{ ...first, ops: [{ object: '/lost', key: 'x', set: 1 }] }, second]).refused).toHaveLength(1);
   expect(bob.incomplete).toBe(true);
   bob.merge(ann.changes(bob.version));
   expect([bob.incomplete, bob.document]).toEqual([false, ann.document]);

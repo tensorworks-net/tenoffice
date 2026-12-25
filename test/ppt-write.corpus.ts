@@ -1,5 +1,6 @@
 // Writes presentations of the corpus as .ppt, reads what was written and shows what came out otherwise:
-//   ./dev node test/ppt-write.corpus.ts [part of the path] [--from ppt|pptx] [--sample 40] [--seed 1] [--most 20] [--show part.of.a.key]
+//   ./dev node test/ppt-write.corpus.ts [part of the path] [--from ppt|pptx] [--sample 40] [--seed 1] [--part 1/4] [--most 20] [--show part.of.a.key]
+// `--progress` names each file on stderr before it is its turn: the last one is where the program itself crashed.
 // Ids are not compared, for shapes get new numbers, but what refers to them is.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,9 +16,9 @@ import { read as readPptx } from '../src/slides/pptx/read.ts';
 import { corpus } from '../tools/documents.ts';
 import { LAB } from '../tools/corpus/source.ts';
 
-const { values: { from, sample, seed, most, show }, positionals: [wanted = ''] } = parseArgs({
+const { values: { from, sample, seed, part, progress, most, show }, positionals: [wanted = ''] } = parseArgs({
   allowPositionals: true,
-  options: { from: { type: 'string', default: 'ppt' }, sample: { type: 'string', default: '100000' }, seed: { type: 'string', default: '1' }, most: { type: 'string', default: '40' }, show: { type: 'string' } },
+  options: { from: { type: 'string', default: 'ppt' }, sample: { type: 'string', default: '100000' }, seed: { type: 'string', default: '1' }, part: { type: 'string', default: '1/1' }, progress: { type: 'boolean', default: false }, most: { type: 'string', default: '40' }, show: { type: 'string' } },
 });
 const pattern = from === 'ppt' ? /\.(ppt|pps|pot)$/i : /\.(pptx|pptm|potx|ppsx)$/i;
 let state = Number(seed);
@@ -113,7 +114,9 @@ function alike({ properties: _, kept: __, ...presentation }: Presentation): Valu
 
 const differences = new Differences(), outcomes = new Map<string, string[]>(), notes = new Map<string, string[]>(), same: string[] = [];
 const note = (map: Map<string, string[]>, key: string, path: string): void => void map.set(key, [...new Set([...map.get(key) ?? [], path])]);
-for (const { path, password } of documents) {
+const [turn = 1, turns = 1] = part.split('/').map(Number);
+for (const { path, password } of documents.filter((_, i) => i % turns === turn - 1)) {
+  if (progress) console.error(path);
   let first: Presentation;
   try {
     first = (from === 'ppt' ? read : readPptx)(new Uint8Array(readFileSync(join(LAB, 'corpus', path))), { ...(password !== undefined && { password }) });
@@ -133,6 +136,6 @@ for (const { path, password } of documents) {
   }
 }
 const list = (map: Map<string, string[]>): string => [...map].toSorted((a, b) => b[1].length - a[1].length).map(([key, paths]) => `${String(paths.length).padStart(5)} ${key}  ${paths.slice(0, 3).join(', ')}`).join('\n');
-console.log(`${documents.length} files, ${same.length} come out the same\n${list(outcomes)}\n\n${list(notes)}\n`);
+console.log(`${[...outcomes.values()].flat().length} files, ${same.length} come out the same\n${list(outcomes)}\n\n${list(notes)}\n`);
 const found = [...differences.found].filter(([key]) => !show || key.includes(show)).toSorted((a, b) => b[1].files.size - a[1].files.size || b[1].count - a[1].count);
 for (const [key, { count, files, example }] of found.slice(0, Number(most))) console.log(`${String(files.size).padStart(4)} files ${String(count).padStart(6)} times  ${key}${example}`);

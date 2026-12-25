@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest';
 import { fixedFonts } from '../../core/fonts/fixed-fonts.ts';
 import type { Fonts } from '../../core/fonts/fonts.ts';
-import { asInLibreOffice, columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
-import { workbookOf } from './testing.ts';
+import { columnPixels, columnWidth, digitOf, digitOfUnit, lineSize, paperOf, pointsToWidth, usualColumnPixels, widthToPoints } from './sizes.ts';
 
 // Calibri as it is, for the numbers everybody knows from Excel.
 const calibri: Fonts = {
@@ -49,15 +48,4 @@ test('widths that were lengths in the file are not rounded to pixels', () => {
   const digit = digitOfUnit(5.25);
   expect(widthToPoints(100 / 5.25, digit)).toBeCloseTo(100);
   expect(pointsToWidth(100, digit)).toBeCloseTo(100 / 5.25);
-});
-
-test('LibreOffice prints columns of whole twips a digit, and 5 pixels more if nothing is said about them', () => {
-  const { columnUnit, sheets: [sheet] } = asInLibreOffice(workbookOf(), calibri);
-  expect(columnUnit).toBe(111 / 20);
-  expect(sheet!.defaults!.columnWidth! * columnUnit!).toBeCloseTo((8 * 111) / 20 + 3.75);
-  const heightIn = (format: string, custom = false) =>
-    asInLibreOffice(workbookOf({ rows: { 2: { height: 16, ...(custom && { custom }) } } }), calibri, format).sheets[0]!.grid.row(1)!.height;
-  expect(heightIn('xlsx')).toBeCloseTo(15.73, 2);
-  expect(heightIn('xls')).toBeCloseTo(15.99, 2);
-  expect(heightIn('xlsx', true)).toBeCloseTo(15.99, 2);
 });

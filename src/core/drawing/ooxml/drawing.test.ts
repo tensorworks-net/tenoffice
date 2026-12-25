@@ -4,7 +4,7 @@ import { Package } from '../../package/opc.ts';
 import { namespaces } from '../../package/namespaces.ts';
 import { child, parseXml, serialize, type XmlElement } from '../../package/xml.ts';
 import type { Drawing, Group } from '../model.ts';
-import { MediaReader, MediaWriter, type ReadContext, type WriteContext } from './context.ts';
+import { MediaReader, MediaWriter, readTarget, type ReadContext, type WriteContext } from './context.ts';
 import { withTextColors } from './diagram-text.ts';
 import { readDrawing, readDrawings, readGraphic, writeDrawing, writeGraphic, type Vocabulary } from './drawing.ts';
 import { ShapeIds, ShapeNumbers } from './ids.ts';
@@ -278,4 +278,16 @@ test('what is on a canvas that was resized is written where it is now', () => {
   const graphic = element(`<a:graphic><a:graphicData uri="u"><wpc:wpc><wps:wsp><wps:cNvPr id="2" name="a"/><wps:cNvSpPr/><wps:spPr>${LOOK}</wps:spPr><wps:bodyPr/></wps:wsp></wpc:wpc></a:graphicData></a:graphic>`);
   const { read, write } = open(), canvas = readGraphic(graphic, read(graphic), { width: 10, height: 20 }) as Group, half = { ...canvas, frame: { x: 0, y: 0, width: 5, height: 10 } };
   expect(serialize(writeGraphic(half, write([half])).graphic)).toContain('<a:off x="6350" y="12700"/><a:ext cx="63500" cy="127000"/>');
+});
+
+test('a picture that is damaged is missing, and no reason to refuse the file', () => {
+  const pack = new Package();
+  pack.set(PART, 'application/xml', '<x/>');
+  pack.set('/ppt/media/image1.bmp', 'image/bmp', new Uint8Array(1000));
+  pack.relate(PART, 'image', '/ppt/media/image1.bmp');
+  const data = pack.write(), local = new TextDecoder('latin1').decode(data).indexOf('image1.bmp') + 'image1.bmp'.length;
+  const damaged = Package.read(data.with(local, 0xff).with(local + 1, 0xff)), warnings: string[] = [];
+  const context: ReadContext = { package: damaged, source: PART, media: new MediaReader(damaged), warn: ({ message }) => warnings.push(message) };
+  expect(readTarget(damaged.relationships(PART)[0]!.id, context)).toEqual({});
+  expect(warnings).toEqual(['/ppt/media/image1.bmp is damaged']);
 });

@@ -27,7 +27,7 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 ## Cells (§18.3)
 
 - [x] Numbers, shared, inline and formula strings, logical values, errors, ISO dates
-- [x] Rich text with all of its properties, phonetic text (kept with the cell)
+- [x] Rich text with all of its properties, phonetic text (kept with the cell, and its font instead of the number that the file has for it)
 - [x] Formulas: normal, shared (each cell gets its own), array, dynamic array (`metadata.xml`), what-if tables
 - [x] Prefixes of newer functions (`_xlfn.`, `_xlws.`, `_xlpm.`), `#` and `@` for spilled and single values, `[@Column]`, functions passed by name (`_xleta.`). Functions
   that this library does not know keep their prefix
@@ -35,7 +35,8 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Errors of newer functions (`#SPILL!`, `#CALC!`, `#FIELD!`, …), which stand beside the cell as rich values. Written as `#VALUE!` with that mark, which is made if the file had none, or as themselves in cells without a formula
 - [-] Errors that no version of Excel knows become `#VALUE!`
 - [x] Spaces at the ends of texts, formulas, headers and values of other workbooks are marked, for some readers drop them; a cell that comes twice keeps the value it had
-- [x] Rich values (linked data types, pictures in cells): the number that refers to them is kept as long as the cell is
+- [x] Rich values: the number that refers to them is kept as long as the cell is. Pictures in cells (`xl/richData`) are read, and written for cells that got one here
+- [ ] Linked data types (stocks, places): kept, not shown
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format
 - [-] `thickTop`, `thickBot`, `spans`, `dyDescent`: hints for drawing that Excel makes anew
 - [ ] `ca` and `aca` of formulas: whether to calculate always. The formula engine knows which functions need it
@@ -55,11 +56,13 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] Conditional formats: all rules of 2007 and 2010, data bars with axes, borders and negative colors, own sets of icons, priorities and stopping
 - [x] Validations, also those in the extension for lists on other sheets
 - [x] Filters: values, dates, custom, top, dynamic, color, icon; sorting, also by color, icon and own lists
-- [ ] Filters by icons of 2010 and `x14:customFilters`: kept as XML, not applied
+- [x] Filters and sorting of 2010 (`x14:iconFilter`, `x14:customFilters`, `x14:filter`, `x14:sortCondition`) in their alternate content, written with what older versions can show
 - [x] Tables: columns with formulas and totals, styles, filters; query tables kept
 - [x] Notes with author, rich text, box and visibility; threaded comments with replies, people, dates and whether they are resolved. The note that older versions show is written along
 - [x] Drawings with all anchors, through `core/drawing`; charts, through `core/chart`; form controls with their VML, whose places are brought in line with the DrawingML (files saved on a screen of another resolution have others there)
 - [x] Controls and pictures of objects that are only in the VML, as Excel 2007 wrote them, also in groups (`old-controls.ts`): they are drawings with their settings, and go back into the VML; OLE objects kept
+- [~] Form controls that Excel 2010 and later have grouped with others in the DrawingML: kept with their settings, but the model does not say these, so they are not shown
+- [~] Slicers and timelines: modeled as far as showing them needs. They are written as they were read; a changed `slicer` changes nothing in the file
 - [x] Sparklines
 - [x] Protection of the sheet and of ranges, with the passwords' hashes (kept); ignored errors; scenarios, custom views, smart tags and web publishing (kept)
 - [x] Pages: paper, scale, fitting, margins, order, breaks, what is printed; headers and footers, with their pictures and how these are cropped or paled
@@ -68,8 +71,14 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 ## Pivot tables (§18.10)
 
 - [x] Where they are, their fields and style, and their caches: modeled as far as showing them needs; the rest of the definition is kept and written with what changed. While it is kept, number formats stand in it as codes, for they get other numbers when the file is written
+- [x] Tables that ask for a refresh on opening, and have no lines or nothing in their cells, are worked out when they are read (`pivots-left.ts`)
 - [x] Pivot tables that have no XML, from xls or made here: written with their fields, for Excel and LibreOffice to work out when they open the file. One whose data is not in the workbook is written as plain cells, with a warning
-- [ ] Computing them again here
+- [x] Computing them again (`sheets/pivots/`), from a range, a table, a name, or the records alone: rows, columns, pages, several values; groups of dates and numbers; all functions and shares; subtotals above and below, grand totals; sorting by labels, lists and values; filters by hand, by label, by value and the first so many; calculated fields; compact, outline and tabular layout, repeated and merged labels, blank lines. `test/pivots.corpus.ts` compares with what Excel has saved
+- [x] Making them, changing their fields, refreshing (`createPivot`, `changePivot`, `refreshPivot` in `sheets/edit`, `pivots` of `createWorkbook`); cells keep the look they had
+- [x] What was changed is written from the model, with the attributes, formats and extensions of the XML it was read from. If the items of a slicer changed, Excel is told to refresh
+- [~] Calculated items: kept with what they last gave, and worked out where their formula names items of one field
+- [ ] Data from cubes and connections, several ranges as one source: shown and kept, not computed
+- [-] Slicers and timelines follow a refresh here only in what they show
 
 ## SpreadsheetML 2003 (`sheets/spreadsheetml/`)
 
@@ -84,4 +93,5 @@ and `test/sheets-values.corpus.ts` (LibreOffice's values and texts).
 - [x] DIF: values and their types
 - [x] dBASE III to 7, FoxPro (reading): all types of fields but memos, which are in another file; code pages; deleted records are left out
 - [x] HTML: tables with spans, tables in tables, text around them, styles, links, pictures, what Excel, Calc and Google Sheets add for each other, texts that look like numbers or have more spaces than one; MHT archives of several sheets
-- [ ] HTML: notes that Excel hides in its own HTML, and drawings in VML
+- [x] HTML: notes, as Excel hides them in its own HTML
+- [ ] HTML: drawings in VML

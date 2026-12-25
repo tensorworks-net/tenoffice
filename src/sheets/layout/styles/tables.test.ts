@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { SheetTable, Workbook } from '../../model.ts';
+import type { PivotTable, SheetTable, Workbook } from '../../model.ts';
 import { parseCell } from '../../refs.ts';
 import { sheetOf, type SheetInput, workbookOf } from '../testing.ts';
 import { pivotFormats } from './pivots.ts';
@@ -39,11 +39,20 @@ test('parts are only used if the table asks for them, and borders go around the 
   expect(at('A1')!.borders).toMatchObject({ top: { style: 'thick' } });
 });
 
-test('a pivot table has its headings, stripes and totals where its definition says', () => {
-  const xml = '<x:pivotTableDefinition xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:location ref="A3:C7" firstHeaderRow="1" firstDataRow="2" firstDataCol="1"/>'
-    + '<x:rowItems count="3"><x:i><x:x/></x:i><x:i><x:x v="1"/></x:i><x:i t="grand"><x:x/></x:i></x:rowItems><x:colItems count="2"><x:i><x:x/></x:i><x:i t="grand"><x:x/></x:i></x:colItems></x:pivotTableDefinition>';
-  const input: SheetInput = { pivots: [{ name: 'P', range: 'A3:C7', rowFields: [0], columnFields: [1], style: { name: 'Own', rowHeaders: true, columnHeaders: true }, xml }] };
-  const styles = { Own: { parts: { headerRow: fill('AAAAAA'), totalRow: fill('BBBBBB') } } };
-  const workbook = workbookOf(input, { tableStyles: styles }), source = pivotFormats(workbook, workbook.sheets[0]!)!;
-  expect([2, 3, 4, 5, 6].map((row) => colorOf(source(row, 1)))).toEqual(['AAAAAA', 'AAAAAA', undefined, undefined, 'BBBBBB']);
+test('a pivot table has its headings, stripes and totals where its body says', () => {
+  const style = { name: 'Own', rowHeaders: true, columnHeaders: true }, styles = {
+    Own: { parts: { headerRow: fill('AAAAAA'), totalRow: fill('BBBBBB'), firstRowSubheading: fill('CCCCCC') } },
+  };
+  const colors = (pivot: Partial<PivotTable>): (string | undefined)[] => {
+    const workbook = workbookOf({ pivots: [{ name: 'P', range: 'A3:C7', style, ...pivot }] }, { tableStyles: styles });
+    return [2, 3, 4, 5, 6].map((row) => colorOf(pivotFormats(workbook, workbook.sheets[0]!)!(row, 1)));
+  };
+  const columns = [{ items: ['a'] }, { kind: 'grand' }] as const, grand = { kind: 'grand' } as const;
+  expect(colors({ rowFields: [0], columnFields: [1], body: { top: 2, left: 1, rows: [{ items: ['x'] }, { items: ['y'] }, grand], columns } }))
+    .toEqual(['AAAAAA', 'AAAAAA', undefined, undefined, 'BBBBBB']);
+  expect(colors({ rowFields: [0, 1], body: { top: 1, left: 1, rows: [{ items: ['x'] }, { items: ['x', 1] }, { items: ['x', 2] }, grand], columns: [] } }))
+    .toEqual(['AAAAAA', 'CCCCCC', undefined, undefined, 'BBBBBB']);
+  // Values down the rows: their names are a field like others.
+  expect(colors({ rowFields: [0, -2], body: { top: 1, left: 1, rows: [{ items: ['x'] }, { items: ['x'], data: 0 }, { items: ['x'], data: 1 }, grand], columns: [] } }))
+    .toEqual(['AAAAAA', 'CCCCCC', undefined, undefined, 'BBBBBB']);
 });

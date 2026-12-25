@@ -13,7 +13,7 @@ import { writeFrame } from '../ooxml/geometry.ts';
 import { writeLook, writeStyle } from '../ooxml/look.ts';
 import { writeText } from '../ooxml/text.ts';
 import type { DrawingEnvironment } from '../paint/environment.ts';
-import { themeFill } from '../paint/look.ts';
+import { overStyle, themeFill } from '../paint/look.ts';
 import type { Box } from './boxes.ts';
 import { within } from './constraints.ts';
 import { DEFAULTS } from './data.ts';
@@ -102,7 +102,7 @@ function writeDrawing(shapes: readonly Shape[], modelId: (id: string) => string,
 // A shape there says itself what it takes from the theme: programs that show it do not all look that up.
 function withLooks(shape: Shape, environment: DrawingEnvironment): Shape {
   const { fill, line, style } = shape, { theme } = environment;
-  const own = fill ?? (style?.fill && colored(themeFill(style.fill, environment), style.fill.color)), themeLine = style?.line && colored(theme?.lines[style.line.index - 1], style.line.color);
+  const own = overStyle(fill, style?.fill && colored(themeFill(style.fill, environment), style.fill.color)), themeLine = style?.line && colored(theme?.lines[style.line.index - 1], style.line.color);
   return { ...shape, ...(own && { fill: own }), ...((themeLine || line) && { line: { ...themeLine, ...line } }) };
 }
 

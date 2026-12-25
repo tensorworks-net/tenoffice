@@ -103,7 +103,7 @@ export function read(data: Uint8Array, options: ReadOptions = {}): WordDocument 
   const macros = file && findStorage(file, MACROS), { theme = OFFICE_THEME, colorMap } = readThemeFiles(part('theme'), part('colorMap'), (medium) => drawings.pictures.put(medium), warn);
   if (colorMap) settings.colorMap = colorMap;
   return {
-    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme,
+    kind: 'word', body, section: sections.at(-1)!.props, headers, styles: numbers?.withLists(sheet.styles) ?? sheet.styles, defaults: sheet.defaults, listDefinitions, lists, comments, settings, theme,
     ...(fonts.length && { fonts: Object.fromEntries(fonts.filter(({ name }) => name).map(({ name, info: known }): [string, FontInfo] => [name, known])) }),
     ...(noteSeparators && { noteSeparators }), media: drawings.pictures.media, properties: { ...associated, ...dates, ...properties },
     ...(settings.showBackground && drawings.background()), ...(macros && { kept: { format: 'doc', parts: { [MACROS]: { type: VBA, data: writeCfb(macros) } } } }),

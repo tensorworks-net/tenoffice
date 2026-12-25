@@ -18,8 +18,8 @@ test('every kind of change comes back as it was', () => {
   ]);
   other.commit([{ path: ['more', 'x'], set: undefined }, { path: ['more', '__proto__'], set: 1 }]);
   me.merge(other.changes());
-  me.toggle([1], true);
-  me.toggle([1], false);
+  me.toggle([[me.client, 1, 1]], true);
+  me.toggle([[me.client, 1, 1]], false);
   const changes = me.changes();
   expect(both(changes)).toEqual(changes);
   const late = new Replica(START, 9);
@@ -28,7 +28,7 @@ test('every kind of change comes back as it was', () => {
 });
 
 test('rows and cells', () => {
-  const object = '/sheets#0/grid', change: Change = { client: 5, seq: 1, start: 1, time: 1, after: {}, ops: [
+  const object = '/sheets#0/grid', change: Change = { client: 5, seq: 1, after: {}, ops: [
     { object: `${object}/rows`, after: [0, 3], before: [0, 4], add: 2 },
     { object, cells: [[[5, 1], [0, 3], { content: { value: 1 } }], [[5, 2], [0, 3], { content: null, format: { bold: true } }]] },
     { object: `${object}/rows`, delete: [[0, 1, 3], [5, 1, 1]] },
@@ -58,7 +58,7 @@ test('and not many more when two hear of each other’s letters as they type', (
   }
   const changes = ann.changes(), bytes = encodeChanges(changes);
   expect(decodeChanges(bytes)).toEqual(changes);
-  expect(bytes.length / changes.length).toBeLessThan(9);
+  expect(bytes.length / (2 * [...text].length)).toBeLessThan(9);
 });
 
 test('letters after a pause in which others wrote are not taken for the same run', () => {
@@ -79,7 +79,7 @@ test('letters after a pause in which others wrote are not taken for the same run
 test('pictures are carried as they are, and half a character too', () => {
   const picture = Uint8Array.from({ length: 300 }, (_, i) => i % 256);
   const change = (set: unknown): Change =>
-    ({ client: 1, seq: 1, start: 1, time: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
+    ({ client: 1, seq: 1, after: { 3: 4 }, ops: [{ object: '/media', key: 'a.png', set }] });
   const bytes = encodeChanges([change(picture)]);
   expect(decodeChanges(bytes)).toEqual([change(picture)]);
   expect(bytes.length).toBeLessThan(340);

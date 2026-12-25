@@ -1,30 +1,38 @@
 // `Chart` → a document of its own whose body is <office:chart>. What is automatic in the model is said outright, as the
 // styles and the theme it comes from do not go along.
+import { withoutHidden } from '../chart/filter.ts';
+import { frameOf } from '../chart/paint/shapes.ts';
 import { automatic, type Automatic } from '../chart/paint/automatic.ts';
-import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabels, DataPoint, DataValue, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
-import type { Line, ShapeLook } from '../drawing/model.ts';
+import { entriesOf } from '../chart/paint/elements.ts';
+import type { Axis, Chart, ChartData, ChartLook, ChartTitle, DataLabel, DataLabels, DataPoint, DataTable, DataValue, ErrorBars, Legend, ManualLayout, Marker, Plot, PlotType, Series, TextLook } from '../chart/model.ts';
+import type { Line, ShapeLook, TextField } from '../drawing/model.ts';
 import { OFFICE_THEME } from '../drawing/office-theme.ts';
 import { xml, type XmlElement } from '../package/xml.ts';
 import type { CharacterProps } from '../text/properties.ts';
-import { paragraph } from '../text/text.ts';
+import { isParagraph, paragraph, type RichText } from '../text/text.ts';
 import { toAddresses } from './addresses.ts';
 import { writeCharacter } from './character.ts';
-import { AUTOMATIC, CLASSES, ERRORS, POSITIONS, SHAPES, SYMBOLS, TRENDS } from './chart-words.ts';
+import { writeLabelBox } from './chart-looks.ts';
+import { writeView } from './chart-view.ts';
+import { AUTOMATIC, CLASSES, ERRORS, MOST_CELLS, MOST_ROWS, PIES, POSITIONS, SHAPES, SYMBOLS, TIME_UNITS, TRENDS, UNITS } from './chart-words.ts';
 import type { OdfTarget } from './context.ts';
 import { writeDataStyle } from './data-styles.ts';
 import { writeGraphicStyle } from './look.ts';
 import { OdfOutput, StyleBook, type InnerDocument } from './output.ts';
 import { plainLook } from './resolve.ts';
+import { writeDrawing } from './shapes-write.ts';
 import { writeShapeText } from './text-write.ts';
 import { defined, round, toBoolean, toLength, toPercent } from './values.ts';
 
 type Attributes = Record<string, string | undefined>;
 interface Size { readonly width: number; readonly height: number }
 
-export const writeChart = (chart: Chart, size: Size, target: OdfTarget): InnerDocument => new ChartWriter(chart, size, target).write();
+// What a filter hides is not in the file: there is no word for it.
+export const writeChart = (chart: Chart, size: Size, target: OdfTarget): InnerDocument => new ChartWriter(withoutHidden(chart), size, target).write();
 
 const NONE = { type: 'none' } as const, NO_LINE = { fill: NONE } as const;
-const PIES: ReadonlySet<PlotType> = new Set<PlotType>(['pie', 'doughnut', 'ofPie']), XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
+const XY: ReadonlySet<PlotType> = new Set<PlotType>(['scatter', 'bubble']);
+const NO_LABEL: Attributes = { 'chart:data-label-number': 'none', 'chart:data-label-text': 'false', 'chart:data-label-series': 'false', 'chart:data-label-symbol': 'false' };
 const cellName = (column: number, row: number): string => `$${letters(column)}$${row + 1}`;
 const letters = (column: number): string => (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
 
@@ -41,9 +49,12 @@ class ChartWriter {
   readonly #columns: ChartData[] = [];                  // of the chart's own table
   readonly #headers: (string | undefined)[] = [];
   readonly #known = new Map<string, string>();          // where data went, by what it is
+  readonly #hidden: ReadonlySet<number>;                // the series that the legend leaves out
 
   constructor(chart: Chart, size: Size, target: OdfTarget) {
     this.#chart = chart;
+    const names = entriesOf(chart);
+    this.#hidden = new Set(Object.entries(chart.legend?.entries ?? {}).flatMap(([entry, { hidden }]) => (hidden && /^\d+$/.test(names[Number(entry)] ?? '') ? [Number(names[Number(entry)])] : [])));
     this.#size = size.width && size.height ? size : { width: 400, height: 300 };
     this.#target = target;
     this.#out = new OdfOutput({ media: target.out.media.all, colors: target.out.colors, themeFonts: target.out.themeFonts, flat: target.out.flat });
@@ -93,7 +104,7 @@ class ChartWriter {
       if (value === null || value === undefined) return xml('table:table-cell', { 'office:value-type': 'float', 'office:value': 'NaN' }, xml('text:p', null, 'NaN'));
       return xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p', null, value));
     };
-    const rows = Math.max(...this.#columns.map(({ values }) => values.length)), count = this.#columns.length;
+    const count = this.#columns.length, rows = Math.min(Math.max(...this.#columns.map(({ values }) => values.length)), MOST_ROWS, Math.ceil(MOST_CELLS / count));
     const columns = this.#columns.map(({ values, levels }) => {
       const words = values.some((value) => typeof value === 'string');
       return levels?.length ? inGroups(values, levels) : (row: number): XmlElement => (words && (values[row] ?? null) === null ? xml('table:table-cell', { 'office:value-type': 'string' }, xml('text:p')) : cell(values[row]));
@@ -114,14 +125,14 @@ class ChartWriter {
       'chart:stacked': toBoolean((stacked || percentage) || undefined), 'chart:percentage': toBoolean(percentage || undefined), 'chart:vertical': toBoolean(plots.some(({ horizontal }) => horizontal) || undefined),
       'chart:treat-empty-cells': { gap: 'leave-gap', zero: 'use-zero', span: 'ignore' }[chart.blanks ?? 'zero'], 'chart:include-hidden-cells': toBoolean(chart.visibleOnly === false), 'chart:auto-position': toBoolean(!layout), 'chart:auto-size': toBoolean(!layout),
       'chart:solid-type': threeD && main.shape ? SHAPES.write(main.shape === 'coneToMax' ? 'cone' : main.shape === 'pyramidToMax' ? 'pyramid' : main.shape) : undefined,
-      'chart:angle-offset': PIES.has(type) ? String(round((450 - (main.firstAngle ?? 0)) % 360, 2)) : undefined, 'chart:hole-size': type === 'doughnut' ? toPercent((main.holeSize ?? 50) / 100) : undefined,
+      'chart:angle-offset': PIES.has(type) ? String(round((450 - ((threeD ? chart.view?.rotationY : undefined) ?? main.firstAngle ?? 0)) % 360, 2)) : undefined, 'chart:hole-size': type === 'doughnut' ? toPercent((main.holeSize ?? 50) / 100) : undefined,
       'chart:japanese-candle-stick': stock ? toBoolean(Boolean(stock.upDownBars)) : undefined,
     };
     const place = layout && !layout.inner ? this.#place(layout) : {}, region = layout?.inner ? xml('chart:coordinate-region', this.#place(layout)) : undefined;
     const base = { size: chart.font?.size ?? 10 }, titled = this.#title(chart.title ?? this.#automaticTitle(), { bold: true, size: chart.font?.size ? round(chart.font.size * 1.2, 1) : 18 });
     const axes = this.#axes(plots), series = chart.series.filter(({ hidden }) => !hidden).map((one) => this.#series(one, plots.find(({ id }) => id === one.plot) ?? main, primaryOf(chart, plots)));
     const wall = this.#style({}, threeD ? this.#auto.walls : this.#auto.plotArea, threeD ? chart.backWall : chart.plotArea);
-    const area = xml('chart:plot-area', { 'chart:style-name': this.#style(properties, undefined, undefined), ...(region ? this.#place(layout!) : place) }, region, axes, series,
+    const area = xml('chart:plot-area', { 'chart:style-name': this.#style(properties, undefined, undefined), ...(region ? this.#place(layout!) : place), ...(threeD && writeView(chart.view ?? {}, PIES.has(type))) }, region, axes, series,
       stock?.upDownBars && [xml('chart:stock-gain-marker', { 'chart:style-name': this.#style({}, this.#auto.upBars, stock.upDownBars.up) }), xml('chart:stock-loss-marker', { 'chart:style-name': this.#style({}, this.#auto.downBars, stock.upDownBars.down) })],
       stock?.highLowLines && xml('chart:stock-range-line', { 'chart:style-name': this.#style({}, this.#auto.lines, stock.highLowLines) }),
       xml('chart:wall', { 'chart:style-name': wall }), threeD && xml('chart:floor', { 'chart:style-name': this.#style({}, this.#auto.floor, chart.floor) }));
@@ -129,8 +140,22 @@ class ChartWriter {
     const body = xml('office:body', null, xml('office:chart', null, xml('chart:chart', {
       'svg:width': toLength(this.#size.width), 'svg:height': toLength(this.#size.height), 'xlink:href': this.#target.inSheets ? '..' : '.', 'xlink:type': 'simple', 'chart:class': this.#class(main),
       'chart:style-name': this.#style({}, this.#auto.area, chart.area, { look: chart, base }),
-    }, titled, legend, area, this.#table())));
+    }, titled, legend, chart.dataTable && this.#dataTable(chart.dataTable, base), area, this.#shapes(), this.#table())));
     return this.#out.document(this.#book, body);
+  }
+
+  #dataTable(table: DataTable, base: CharacterProps): XmlElement {
+    const shown = (value: boolean | undefined): string => toBoolean(value ?? false)!;
+    return xml('loext:data-table', { 'chart:style-name': this.#style({
+      'loext:show-horizontal-border': shown(table.horizontalBorder), 'loext:show-vertical-border': shown(table.verticalBorder), 'loext:show-outline': shown(table.outline), 'loext:show-keys': shown(table.keys),
+    }, {}, table, { look: table, base }) });
+  }
+
+  #shapes(): (XmlElement | undefined)[] {
+    return (this.#chart.shapes ?? []).map((shape) => writeDrawing({ ...shape.drawing, frame: frameOf(shape, this.#size) }, { ...this.#inside, inText: false, inSheets: false }));
+  }
+  get #inside(): OdfTarget {
+    return { ...this.#target, out: this.#out, book: this.#book };
   }
 
   #class({ type, radarStyle }: Plot): string {
@@ -155,9 +180,8 @@ class ChartWriter {
     if (!text) return undefined;
     const placed = title.layout?.x !== undefined && title.layout.xEdge ? this.#place({ x: title.layout.x, y: title.layout.y ?? 0 }) : {};
     const properties: Attributes = { 'chart:auto-position': toBoolean(!placed['svg:x']) };
-    const target: OdfTarget = { ...this.#target, out: this.#out, book: this.#book };
     return xml(name, { ...placed, 'chart:style-name': this.#style(properties, {}, title, { look: title, base }) },
-      writeShapeText(text, target, { styles: [] }).filter((element) => element.name === 'text:p'));
+      writeShapeText(text, this.#inside, { styles: [] }).filter((element) => element.name === 'text:p'));
   }
 
   #legend(legend: Legend, base: CharacterProps): XmlElement {
@@ -175,7 +199,10 @@ class ChartWriter {
     const { axes, series } = this.#chart, used = new Set<string>(), elements: XmlElement[] = [], categories = series.map((one) => one.categories).find((data) => data !== undefined);
     if (PIES.has(plots[0]!.type)) {
       const address = this.#cells(categories);
-      return address ? [xml('chart:axis', { 'chart:dimension': 'x', 'chart:name': 'primary-x', 'chart:style-name': this.#style({ 'chart:reverse-direction': toBoolean(plots[0]!.counterclockwise ?? false) }, {}, undefined) }, xml('chart:categories', { 'table:cell-range-address': address }))] : [];
+      // The amounts go around, and it is their axis that says which way. LibreOffice writes the opposite of the other one.
+      const around = plots[0]!.counterclockwise ?? false, axis = (dimension: string, reversed: boolean, inside?: XmlElement): XmlElement =>
+        xml('chart:axis', { 'chart:dimension': dimension, 'chart:name': `primary-${dimension}`, 'chart:style-name': this.#style({ 'chart:reverse-direction': toBoolean(reversed) }, {}, undefined) }, inside);
+      return [axis('x', around, address === undefined ? undefined : xml('chart:categories', { 'table:cell-range-address': address })), axis('y', !around)];
     }
     [primaryOf(this.#chart, plots), ...plots].forEach((plot) => plot.axes?.forEach((id, i) => {
       const axis = axes.find((one) => one.id === id), dimension = (['x', 'y', 'z'] as const)[i] ?? 'z';
@@ -192,13 +219,16 @@ class ChartWriter {
   #axis(axis: Axis, name: string, dimension: string, plot: Plot, categories: string | undefined): XmlElement {
     const ticks = (level: 'major' | 'minor', mark: Axis['majorTicks'] = level === 'major' ? 'cross' : 'none'): Attributes =>
       ({ [`chart:tick-marks-${level}-inner`]: toBoolean(mark === 'inside' || mark === 'cross'), [`chart:tick-marks-${level}-outer`]: toBoolean(mark === 'outside' || mark === 'cross') });
-    const at = axis.crossesAt, { majorUnit, minorUnit } = axis, bars = plot.type === 'bar';
+    const dates = axis.baseTimeUnit !== undefined || axis.majorTimeUnit !== undefined || axis.minorTimeUnit !== undefined, at = axis.crossesAt, [majorUnit, minorUnit] = dates ? [] : [axis.majorUnit, axis.minorUnit], bars = plot.type === 'bar';
     const properties: Attributes = {
       'chart:display-label': toBoolean(axis.labels !== 'none' && !axis.hidden), 'chart:logarithmic': toBoolean(axis.logBase !== undefined), 'chart:reverse-direction': toBoolean(axis.reversed ?? false),
       'chart:minimum': text(axis.min), 'chart:maximum': text(axis.max), 'chart:interval-major': text(majorUnit), 'chart:interval-minor-divisor': majorUnit && minorUnit ? String(Math.max(1, Math.round(majorUnit / minorUnit))) : undefined,
       ...ticks('major', axis.majorTicks), ...ticks('minor', axis.minorTicks), 'chart:axis-position': at === 'min' ? 'start' : at === 'max' ? 'end' : typeof at === 'number' ? String(at) : name === 'secondary-y' ? 'end' : '0',
       'chart:axis-label-position': axis.labels === 'low' ? 'outside-start' : axis.labels === 'high' ? 'outside-end' : 'near-axis', 'chart:visible': axis.hidden ? 'false' : 'true', 'chart:link-data-style-to-source': toBoolean(axis.formatLinked ?? axis.format === undefined),
       'chart:gap-width': dimension === 'y' && bars ? String(plot.gapWidth ?? 150) : undefined, 'chart:overlap': dimension === 'y' && bars ? String(plot.overlap ?? (plot.grouping === 'stacked' || plot.grouping === 'percentStacked' ? 100 : 0)) : undefined,
+      // The axis of the values says in the model where it crosses, between two categories or in the middle of one.
+      'loext:major-origin': dimension === 'x' && axis.type !== 'value' ? (this.#chart.axes.find(({ id }) => id === axis.crosses)?.betweenCategories ? '0.5' : '0') : undefined,
+      ...(axis.displayUnits && typeof axis.displayUnits.unit === 'string' && { 'loext:display-units': 'true', 'loext:display-units-built-in-unit': UNITS.write(axis.displayUnits.unit) }),
       'chart:tick-mark-position': dimension === 'x' ? 'at-axis' : undefined, 'text:line-break': dimension === 'x' ? 'true' : undefined,
     };
     const format = axis.format && axis.format !== 'General' ? axis.format : undefined;
@@ -207,7 +237,10 @@ class ChartWriter {
     return xml('chart:axis', {
       'chart:dimension': dimension, 'chart:name': name, 'chart:style-name': this.#style(properties, this.#auto.axis, axis, { look: axis, base: { size: this.#chart.font?.size ?? 10 } }, { format }),
       'chartooo:axis-type': dimension === 'x' && axis.type !== 'value' ? (axis.type === 'date' ? 'date' : axis.auto ? 'auto' : 'text') : undefined,
-    }, this.#title(axis.title, { bold: true, size: this.#chart.font?.size ?? 10 }), categories && xml('chart:categories', { 'table:cell-range-address': categories }), grid('major', axis.majorGridlines), grid('minor', axis.minorGridlines));
+    }, this.#title(axis.title, { bold: true, size: this.#chart.font?.size ?? 10 }), dates && xml('chartooo:date-scale', {
+      'chart:base-time-unit': TIME_UNITS.write(axis.baseTimeUnit), 'chart:major-interval-value': text(axis.majorUnit), 'chart:major-interval-unit': TIME_UNITS.write(axis.majorTimeUnit),
+      'chart:minor-interval-value': text(axis.minorUnit), 'chart:minor-interval-unit': TIME_UNITS.write(axis.minorTimeUnit),
+    }), categories && xml('chart:categories', { 'table:cell-range-address': categories }), grid('major', axis.majorGridlines), grid('minor', axis.minorGridlines));
   }
 
   // ---- series ----
@@ -233,29 +266,51 @@ class ChartWriter {
         'chart:regression-type': TRENDS.write(trend.type), 'chart:regression-name': trend.name, 'chart:regression-max-degree': text(trend.order), 'chart:regression-period': text(trend.period), 'loext:regression-extrapolate-forward': text(trend.forward),
         'loext:regression-extrapolate-backward': text(trend.backward), 'chart:regression-force-intercept': trend.intercept === undefined ? undefined : 'true', 'chart:regression-intercept-value': text(trend.intercept),
       }, this.#auto.lines, trend),
-    }, trend.showEquation || trend.showRSquared ? xml('chart:equation', { 'chart:display-equation': toBoolean(trend.showEquation ?? false), 'chart:display-r-square': toBoolean(trend.showRSquared ?? false) }) : undefined));
+    }, trend.showEquation || trend.showRSquared ? xml('chart:equation', { ...this.#equation(trend.label), 'chart:display-equation': toBoolean(trend.showEquation ?? false), 'chart:display-r-square': toBoolean(trend.showRSquared ?? false) }) : undefined));
     return xml('chart:series', {
-      'chart:style-name': style, 'chart:values-cell-range-address': values, 'chart:label-cell-address': label, 'chart:class': this.#class(plot), 'chart:attached-axis': secondary ? 'secondary-y' : axes.length ? 'primary-y' : undefined,
+      'chart:style-name': style, 'chart:values-cell-range-address': values, 'chart:label-cell-address': label, 'loext:label-string': label === undefined && header !== undefined ? `"${header.replaceAll('"', '""')}"` : undefined, 'loext:hide-legend': this.#hidden.has(series.index) ? 'true' : undefined, 'chart:class': this.#class(plot), 'chart:attached-axis': secondary ? 'secondary-y' : axes.length ? 'primary-y' : undefined,
     }, type === 'bubble' ? [this.#cells(series.values), x].map((address) => address && xml('chart:domain', { 'table:cell-range-address': address })) : x && xml('chart:domain', { 'table:cell-range-address': x }), curves, errors, this.#points(series, plot, isLine));
+  }
+
+  #equation(label: ChartTitle | undefined): Attributes {
+    if (!label) return {};
+    return {
+      ...(label.layout?.xEdge && this.#place({ x: label.layout.x, y: label.layout.y })), 'chart:style-name': this.#style({}, {}, label, { look: label, base: { size: this.#chart.font?.size ?? 10 } }, { format: label.format }),
+    };
   }
 
   #points(series: Series, plot: Plot, isLine: boolean): XmlElement[] {
     const { length } = series.values?.values ?? [], pie = PIES.has(plot.type), varied = plot.varyColors === true && (pie || this.#chart.series.filter((one) => one.plot === plot.id).length === 1);
-    const styles = Array.from({ length }, (_, i): string | undefined => {
+    const elements = Array.from({ length }, (_, i): XmlElement => {
       const point: DataPoint | undefined = series.points?.[i], labels = series.labels?.points?.[i];
-      if (!point && !varied && !labels) return undefined;
+      if (!point && !varied && !labels) return xml('chart:data-point');
       const look: ChartLook = varied ? (isLine ? this.#auto.line(i, length) : this.#auto.filled(i, length, plot.threeD)) : {}, shown = labels && this.#labels({ ...series.labels, ...labels }, pie), marker = point?.marker && this.#marker({ ...series.marker, ...point.marker }, plot, series, length);
-      const { extra: __, ...own } = point ?? {};
-      return this.#style({ ...marker?.properties, 'chart:pie-offset': pie ? text(point?.explosion) : undefined, ...shown?.properties }, look,
+      const { extra: __, ...own } = point ?? {}, { x, y, xEdge } = labels?.layout ?? {};
+      const style = this.#style({ ...marker?.properties, 'chart:pie-offset': pie ? text(point?.explosion) : undefined, ...(labels?.hidden ? NO_LABEL : shown?.properties) }, varied ? look : undefined,
         defined<ChartLook>({ fill: isLine ? point?.marker?.fill ?? own.fill ?? (varied ? look.line?.fill : undefined) : own.fill ?? (varied ? series.fill : undefined), line: own.line ?? (varied ? series.line : undefined), effects: own.effects }), shown && { look: shown.text, base: { size: this.#chart.font?.size ?? 10 } }, { format: shown?.format, ...(shown && { children: shown.children }) });
+      return xml('chart:data-point', { 'chart:style-name': style, ...((x || y) && !xEdge && { 'loext:custom-label-pos-x': String(x ?? 0), 'loext:custom-label-pos-y': String(y ?? 0) }) }, labels?.text && !labels.hidden && xml('chart:data-label', null, this.#labelText(labels.text, series, i)));
     });
-    const points: { readonly style: string | undefined; count: number }[] = [];
-    for (const style of styles) {
-      const last = points.at(-1);
-      if (last && last.style === style) last.count++;
-      else points.push({ style, count: 1 });
+    const points: { readonly key: string; readonly element: XmlElement; count: number }[] = [];
+    for (const element of elements) {
+      const key = JSON.stringify(element), last = points.at(-1);
+      if (last?.key === key) last.count++;
+      else points.push({ key, element, count: 1 });
     }
-    return points.map(({ style, count }) => xml('chart:data-point', { 'chart:style-name': style, 'chart:repeated': count > 1 ? count : undefined }));
+    return points.map(({ element, count }) => (count > 1 ? { ...element, attributes: { ...element.attributes, 'chart:repeated': String(count) } } : element));
+  }
+
+  // LibreOffice wants each piece of it in a span, and new lines alone in one.
+  #labelText({ blocks }: RichText, series: Series, index: number): XmlElement {
+    const known: Readonly<Record<string, DataValue | undefined>> = { VALUE: series.values?.values[index], YVALUE: series.values?.values[index], XVALUE: series.categories?.values[index], CATEGORYNAME: series.categories?.values[index], SERIESNAME: series.name?.values[0] };
+    const spans = blocks.filter(isParagraph).flatMap(({ content }, i) => [
+      ...(i ? [xml('text:span', null, '\n')] : []),
+      ...content.flatMap((inline) => {
+        const { field = '', text = '' } = inline as Partial<TextField>, said = String((Object.hasOwn(known, field) ? known[field] : undefined) ?? text), font = 'props' in inline ? this.#character(inline.props) : undefined;
+        const style = font && this.#book.style('text', [font]);
+        return said.split(/(\v)/).filter(Boolean).map((part) => (part === '\v' ? xml('text:span', null, '\n') : xml('text:span', { 'text:style-name': style }, part)));
+      }),
+    ]);
+    return xml('text:p', null, spans);
   }
 
   #marker(marker: Marker | undefined, plot: Plot, series: Series, count: number): { readonly properties: Attributes; readonly fill?: ChartLook['fill'] } {
@@ -267,7 +322,7 @@ class ChartWriter {
     return { properties: { 'chart:symbol-type': 'named-symbol', 'chart:symbol-name': SYMBOLS.write(symbol), 'chart:symbol-width': size, 'chart:symbol-height': size }, ...(fill && { fill }) };
   }
 
-  #labels(labels: DataLabels | undefined, pie: boolean): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
+  #labels(labels: DataLabel | undefined, pie: boolean): { readonly properties: Attributes; readonly children: readonly XmlElement[]; readonly text: TextLook; readonly format: string | undefined } | undefined {
     if (!labels || labels.hidden) return undefined;
     const { showValue, showPercent, showCategory, showSeries, showLegendKey, separator, position, format, formatLinked } = labels;
     if (!showValue && !showPercent && !showCategory && !showSeries) return undefined;
@@ -275,7 +330,7 @@ class ChartWriter {
     return {
       properties: {
         'chart:data-label-number': showValue && showPercent ? 'value-and-percentage' : showPercent ? 'percentage' : showValue ? 'value' : 'none', 'chart:data-label-text': toBoolean(showCategory ?? false), 'chart:data-label-series': toBoolean(showSeries ?? false),
-        'chart:data-label-symbol': toBoolean(showLegendKey ?? false), 'chart:label-position': POSITIONS.write(position), 'chart:link-data-style-to-source': toBoolean(formatLinked ?? format === undefined),
+        'chart:data-label-symbol': toBoolean(showLegendKey ?? false), 'chart:label-position': POSITIONS.write(position), 'chart:link-data-style-to-source': toBoolean(formatLinked ?? format === undefined), ...writeLabelBox(labels, this.#out.rgb.bind(this.#out)),
       },
       children: [xml('chart:label-separator', null, xml('text:p', null, between === '\n' ? xml('text:line-break') : between))], text: labels, format: format === 'General' ? undefined : format,
     };

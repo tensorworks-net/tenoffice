@@ -48,10 +48,10 @@ const sizeOf = ({ font, style }: Fragment): number => font?.size ?? style.size;
 const stroked = (path: readonly PathCommand[], stroke: Stroke): Item => ({ type: 'path', path, stroke });
 const line = (x1: number, x2: number, y: number): PathCommand[] => [['M', x1, y], ['L', x2, y]];
 
-// The bit of room between scripts does not part them.
 // A letter that lies on the next one takes no room, but is drawn as wide as ever.
 const isPiled = ({ width, spacing = 0 }: Fragment): boolean => !width && spacing < 0;
 const takesRoom = (one: Fragment): boolean => (one.width > 0 || isPiled(one)) && one.kind !== 'break' && one.kind !== 'mark';
+// The bit of room between scripts does not part them.
 const touches: Same = (a, b) => { const gap = b.x - a.x - a.width; return gap > -0.01 && gap < 0.35 * sizeOf(a); };
 
 // Neighbors that have something in common, so that it is drawn in one.

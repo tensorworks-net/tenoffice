@@ -15,10 +15,11 @@ import { cellName, parseRange, rangeName } from '../refs.ts';
 import { recordsReader } from '../xlsx/pivots.ts';
 import { calculateWith } from './calculated.ts';
 import { type PivotWords, wordsOf } from './cells.ts';
+import { areasOf } from './areas.ts';
 import type { PivotContext } from './compute.ts';
 import { isNumericIn, makePivot, type NewPivot } from './create.ts';
 import { describePivot } from './describe.ts';
-import { areasOf, type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
+import { type NewPlace, opsInto, type PivotProblem, problemOf } from './into-sheet.ts';
 import { refreshCache, refreshPivot as refreshTable } from './refresh.ts';
 import { readRecords, readSource, sourcePlace, type PivotData, type SourcePlace } from './source.ts';
 
@@ -218,13 +219,18 @@ export function tablesOf(workbook: Workbook, key: string): PivotHere[] {
   );
 }
 
-// From the cells it is in, or else the records that the file has.
+// From the cells it is in, or else the records that the file has. Where no column has a name there is no data any more.
 function dataOf(workbook: Workbook, cache: PivotCache, context: PivotEditContext): PivotData | undefined {
   const place = placeOf(workbook, cache.source, context);
-  if (place) return read(workbook, place, context);
+  if (place) return hasNames(workbook, place) ? read(workbook, place, context) : undefined;
   return cache.records === undefined || cache.xml === undefined
     ? undefined
     : readRecords(cache, recordsReader(parseXml(cache.xml), workbook.calculation.date1904));
+}
+
+function hasNames({ sheets }: Workbook, { sheet, range }: SourcePlace): boolean {
+  const names = sheets[sheet]!.grid.cells({ ...range, bottom: range.top });
+  return [...names].some(([, , { value, formula }]) => value !== undefined || formula !== undefined);
 }
 
 function read(workbook: Workbook, place: SourcePlace, context: EditContext): PivotData {

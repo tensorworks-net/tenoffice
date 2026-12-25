@@ -5,9 +5,9 @@ import type {
   BorderLine, Bullet, CharacterProps, EastAsianLayout, FontLook, FontLooks, FontNames, Hyperlink, LineSpacing, ParagraphProps, Revision, Shading, Spacing, TabStop,
 } from '../../text/properties.ts';
 import { isParagraph, type Embed, type Inline, type RichText } from '../../text/text.ts';
-import { between, either, later, listOf, objectOf, oneOf, only, TEXT, type Shape } from './shape.ts';
+import { between, either, later, listOf, objectOf, oneOf, only, TEXT, XML, type Shape } from './shape.ts';
 
-export const NUMBER = between(-1e9, 1e9), COUNT = between(0, 1e4);
+export const NUMBER = between(-1e10, 1e10), COUNT = between(0, 1e4);
 
 export const COLOR = oneOf<Color>(
   { rgb: TEXT, theme: TEXT, system: TEXT, preset: TEXT, indexed: NUMBER, auto: only(true) },
@@ -31,7 +31,7 @@ export const charactersOf = (fill: Shape<Fill>, line: Shape<Line>, effects: Shap
     highlight: COLOR, shading: SHADING, border: BORDER, caps: TEXT, script: TEXT, raise: NUMBER, baseline: NUMBER, spacing: NUMBER, scale: NUMBER, kerning: NUMBER, ligatures: TEXT, numberForm: TEXT,
     numberSpacing: TEXT, stylisticSets: listOf(NUMBER), fitText: objectOf<{ width: number; id?: string }>({ width: NUMBER }, { id: TEXT }), eastAsianLayout: objectOf<EastAsianLayout>({}, { id: TEXT, combine: TEXT }),
     emphasis: TEXT, language: TEXT, languageEastAsian: TEXT, languageComplex: TEXT, link: LINK, inserted: REVISION, deleted: REVISION, movedFrom: REVISION, movedTo: REVISION,
-    formatChange: changeOf(() => characters), extra: TEXT,
+    formatChange: changeOf(() => characters), extra: XML,
   });
   return characters;
 };
@@ -48,7 +48,7 @@ export const paragraphsOf = (frame: Shape, section: Shape): Shape<ParagraphProps
     lineSpacing: oneOf<LineSpacing>({ multiple: NUMBER, atLeast: NUMBER, exactly: NUMBER }, {}), lineHeight: TEXT, tabs: listOf(objectOf<TabStop>({ at: NUMBER }, { align: TEXT, leader: TEXT })),
     borderTop: BORDER, borderBottom: BORDER, borderStart: BORDER, borderEnd: BORDER, borderBetween: BORDER, borderBar: BORDER, shading: SHADING,
     list: either(objectOf<{ id: string; level: number }>({ id: TEXT, level: COUNT }, {}), only(null)), bullet: BULLET, level: COUNT, outlineLevel: COUNT, verticalAlign: TEXT, defaultTabSize: NUMBER,
-    frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: TEXT,
+    frame, section, conditional: TEXT, formatChange: changeOf(() => paragraphs), extra: XML,
   });
   return paragraphs;
 };

@@ -5,7 +5,7 @@ import type { Automatic } from '../../../core/chart/paint/automatic.ts';
 import type { StyleTable } from '../write/styles.ts';
 import { countOf, DISPLAY_UNITS, LABELS, LINES, TICKS, TIME_UNITS } from '../../../core/ole/chart/axes.ts';
 import { C, UNITS } from '../../../core/ole/chart/records.ts';
-import { over, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNode } from './write-looks.ts';
+import { over, PROPERTY_OF, rgbNumber, spelled, turnOf, writeArea, writeLine, writeNewer, writeNode } from './write-looks.ts';
 import { chartFont, writeText, type TextTarget } from './write-titles.ts';
 
 export interface AxisTarget extends TextTarget {
@@ -51,6 +51,8 @@ export function writeAxis(target: AxisTarget, axis: Axis, kind: number, other: A
       line('wall', { line: { fill: { type: 'none' } }, ...look });
       writeArea(target, look.fill)();
     }
+    if (axis.type === 'value') writeNewer(records, PROPERTY_OF.valueAxis, { logBase: axis.logBase === 10 ? undefined : axis.logBase });
+    else writeNewer(records, PROPERTY_OF.categoryAxis, { singleLevel: axis.singleLevel });
   });
 }
 
@@ -95,7 +97,7 @@ function writeCategories({ records }: AxisTarget, axis: Axis, kind: number, othe
   records.record(C.AxcExt, (out) => {
     out.u16(whole(dated(min))).u16(whole(dated(max))).u16(whole(majorUnit ?? 1)).u16(TIME_UNITS.indexOf(majorTimeUnit))
       .u16(whole(minorUnit ?? 1)).u16(TIME_UNITS.indexOf(minorTimeUnit));
-    out.u16(TIME_UNITS.indexOf(baseTimeUnit ?? 'days')).u16(whole(dated(cross)));
+    out.u16(TIME_UNITS.indexOf(baseTimeUnit ?? 'days')).u16(whole(cross));       // which is a day all the same
     out.u16((min === undefined ? 1 : 0) | (max === undefined ? 2 : 0) | (majorUnit === undefined ? 4 : 0)
       | (minorUnit === undefined ? 8 : 0) | (isDate ? 0x10 : 0) | (baseTimeUnit ? 0 : 0x20) | (cross === undefined ? 0x40 : 0)
       | (auto ? 0x80 : 0));

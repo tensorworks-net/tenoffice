@@ -12,16 +12,10 @@ import { child, type XmlElement } from '../../core/package/xml.ts';
 import type { CharacterProps } from '../../core/text/properties.ts';
 import { formatOver, internFormat, NORMAL } from '../format.ts';
 import type { CellAlign, CellBorder, CellBorders, CellFill, CellFont, CellFormat, NamedStyle } from '../model.ts';
+import { indentStep } from './indent.ts';
 
 export const DEFAULT = 'Default';
 const FAMILY = 'table-cell', CELL = 'style:table-cell-properties', TEXT = 'style:text-properties', PARAGRAPH = 'style:paragraph-properties';
-
-// The points that a step of the indentation is: 10 for LibreOffice. In files that were Excel's it has made them three
-// spaces of the usual font.
-export function indentStep({ font, size = 10 }: CellFont = {}, points?: number): number {
-  const isExcels = /^(Calibri|Carlito|Aptos)/.test(font?.latin ?? '');
-  return isExcels ? (7.5 * size) / 11 : points !== undefined && Math.abs(points / 10 - Math.round(points / 10)) > 0.02 ? 0.834 * size : 10;
-}
 
 // Styles made for conditions, by their names in LibreOffice's files and in ours.
 export const FOR_CONDITIONS = /^(Ext)?ConditionalStyle_\d+$/;

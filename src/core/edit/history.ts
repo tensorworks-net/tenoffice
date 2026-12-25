@@ -2,7 +2,7 @@
 // brought something in. Letters typed one behind the other are one entry, until some of them are undone.
 import { opLength, type Change, type ChangeOp, type ChangeRange, type Heard, type Version } from './change.ts';
 import type { Id } from './sequence.ts';
-import { lengthOf, nextLetter, NOTHING_NEW, partOf, typing, writingOf } from './typing.ts';
+import { lengthOf, nextLetter, NOTHING_NEW, partOf, typing, versionOf, writingOf } from './typing.ts';
 
 export interface Applied {
   readonly client: number;
@@ -19,12 +19,20 @@ export interface Applied {
   heard: number[];                         // before which letter, of whom, how many: one after the other
   starts?: number[];                       // the counter of each operation, if there are several
   off: boolean;                            // undone
+  switches?: Switch[];                     // what has been said about that, the latest at the end
+  depth: number;                           // 0 if it undoes nothing, else one more than any that it undoes
+}
+
+export interface Switch {
+  readonly by: Applied;
+  readonly off: boolean;
 }
 
 interface Person {
   readonly entries: Applied[];
   readonly knows: Map<number, number>;     // how many changes of each of the others
   knowsInAll: number;
+  known: number;                           // how many of theirs are here
 }
 
 // Then another entry begins, or the letters of a long session would be put together again for each one that is sent.
@@ -53,8 +61,7 @@ export class History {
 
   // How many changes of someone are here.
   known(client: number): number {
-    const last = this.#people.get(client)?.entries.at(-1);
-    return last ? last.seq + last.count - 1 : client === this.#epoch ? 1 : 0;
+    return this.#people.get(client)?.known ?? (client === this.#epoch ? 1 : 0);
   }
 
   // How many changes of `other` someone knew, by the last of theirs that is here.
@@ -83,28 +90,30 @@ export class History {
   add(change: Change): Applied {
     const { client, seq, after, ops } = change, start = this.endOf(client, seq - 1) + 1;
     let person = this.#people.get(client);
-    if (!person) this.#people.set(client, (person = { entries: [], knows: new Map(), knowsInAll: 0 }));
+    if (!person) this.#people.set(client, (person = { entries: [], knows: new Map(), knowsInAll: 0, known: 0 }));
     this.#stir(client);
+    person.known++;
     for (const other in after) this.#hear(person, Number(other), after[other]!);
     const applied: Applied = {
       client, seq, start, after, ops, time: seq + person.knowsInAll, at: this.#count++, count: 1, letters: NONE, heard: NONE, off: false,
+      depth: 0,
     };
     person.entries.push(applied);
     return applied;
   }
 
   // Letters behind the last change of someone. What is news to them, they heard before the first of these. Returns its
-  // counter.
-  type(client: number, letters: string, news: Iterable<readonly [other: number, count: number]>): number {
+  // counter, and whether they are an entry of their own.
+  type(client: number, letters: string, news: readonly Heard[]): { readonly counter: number; readonly isNew: boolean } {
     const person = this.#people.get(client)!, last = person.entries.at(-1)!, end = this.endOf(client, last.seq + last.count - 1);
-    if (last.count >= LONG) {
+    if (last.count >= LONG || last.switches) {
       const op = typing(writingOf(last.ops)!, [client, end], letters[0]!);
       this.add({ client, seq: last.seq + last.count, after: versionOf(news), ops: [op] });
       if (letters.length > 1) this.type(client, letters.slice(1), []);
-      return end + 1;
+      return { counter: end + 1, isNew: true };
     }
     this.#stir(client);
-    for (const [other, count] of news) {
+    for (const [, other, count] of news) {
       this.#hear(person, other, count);
       if (last.heard === NONE) last.heard = [];
       last.heard.push(last.count - 1, other, count);
@@ -112,22 +121,25 @@ export class History {
     if (last.letters === NONE) last.letters = [letters];
     else last.letters.push(letters);
     last.count += letters.length;
+    person.known += letters.length;
     // It will not get any more, and thousands of letters by themselves take up more room than a string of them.
     if (last.count >= LONG) {
       last.letters = [last.letters.join('')];
       last.heard = last.heard.slice();
     }
-    return end + 1;
+    return { counter: end + 1, isNew: false };
   }
 
   // Makes the last change of someone one stretch with the ones before, if it is one more letter behind them.
   fold(client: number): void {
     const { entries } = this.#people.get(client)!, last = entries.at(-1)!, before = entries.at(-2);
-    if (!before || before.off || before.count >= LONG) return;
+    if (!before || before.switches || before.count >= LONG) return;
     const letter = nextLetter(before.ops, [client, last.start - 1], last.ops);
     if (letter === undefined) return;
     entries.pop();
-    this.type(client, letter, Object.entries(last.after).map(([other, count]) => [Number(other), count]));
+    this.#people.get(client)!.known--;
+    const news = Object.entries(last.after).map(([other, count]): Heard => [0, Number(other), count]);
+    this.type(client, letter, news.sort(([, a], [, b]) => a - b));
   }
 
   #hear(person: Person, other: number, count: number): void {
@@ -165,7 +177,7 @@ export class History {
   }
 
   // The entries that make up a range of changes, divided so that they hold nothing else.
-  *covering([client, seq, count]: ChangeRange): Generator<Applied> {
+  *#covering([client, seq, count]: ChangeRange): Generator<Applied> {
     for (const end = seq + count; seq < end; ) {
       let entry = this.of(client, seq)!;
       if (entry.seq < seq) entry = this.#split(entry, seq - entry.seq);
@@ -176,15 +188,56 @@ export class History {
   }
 
   #split(entry: Applied, count: number): Applied {
-    const { client, start, at, time, off } = entry, { entries } = this.#people.get(client)!, change = changeOf(entry);
+    const { client, start, at, time, off, switches } = entry, { entries } = this.#people.get(client)!, change = changeOf(entry);
     const [kept, { seq, after, ops, ...rest }] = [partOf(change, start, 0, count), partOf(change, start, count)];
     const later: Applied = {
       client, seq, start: start + lengthOf(entry.ops) + count - 1, after, ops, time: time + count, at,
-      count: entry.count - count, letters: rest.typed ? [rest.typed] : NONE, heard: rest.heard?.flat() ?? NONE, off,
+      count: entry.count - count, letters: rest.typed ? [rest.typed] : NONE, heard: rest.heard?.flat() ?? NONE, off, depth: 0,
+      ...(switches && { switches: [...switches] }),
     };
     Object.assign(entry, { count, letters: kept.typed ? [kept.typed] : NONE, heard: kept.heard?.flat() ?? NONE });
     entries.splice(entries.indexOf(entry) + 1, 0, later);
     return later;
+  }
+
+  // ---- undoing ----
+
+  // Switches changes off, or on again, and returns all for which that makes a difference. The latest one to say something
+  // about a change is right, unless that was undone itself. So those that undo others are looked at first: each is
+  // settled when it is its turn, and need not be looked at twice.
+  switch(by: Applied, { undo, off }: Extract<ChangeOp, { undo: unknown }>): Applied[] {
+    for (const range of undo) for (const entry of this.#covering(range)) {
+      const switches = (entry.switches ??= []);
+      let at = switches.length;
+      while (at > 0 && isLater(switches[at - 1]!.by, by)) at--;
+      switches.splice(at, 0, { by, off });
+    }
+    by.depth = Math.max(by.depth, this.depthOf(undo));
+
+    const byDepth: Set<Applied>[] = [], changed: Applied[] = [];
+    const look = (ranges: readonly ChangeRange[]): void => {
+      for (const range of ranges) for (const entry of this.#within(range)) (byDepth[entry.depth] ??= new Set()).add(entry);
+    };
+    look(undo);
+    for (let depth = byDepth.length - 1; depth >= 0; depth--) for (const entry of byDepth[depth] ?? []) {
+      const now = entry.switches?.findLast((one) => !one.by.off)?.off ?? false;
+      if (now === entry.off) continue;
+      entry.off = now;
+      changed.push(entry);
+      for (const op of entry.ops) if ('undo' in op) look(op.undo);
+    }
+    return changed;
+  }
+
+  // Of a change that undoes these.
+  depthOf(undo: readonly ChangeRange[]): number {
+    let depth = 0;
+    for (const range of undo) for (const entry of this.#within(range)) depth = Math.max(depth, entry.depth + 1);
+    return depth;
+  }
+
+  *#within([client, seq, count]: ChangeRange): Generator<Applied> {
+    for (let next = seq, entry; next < seq + count && (entry = this.of(client, next)); next = entry.seq + entry.count) yield entry;
   }
 
   // The entry that an id is from, and the operation of it.
@@ -225,7 +278,7 @@ export class History {
   }
 
   #part(client: number, after: number, upTo: number): { readonly at: number; readonly change: Change }[] {
-    const { entries } = this.#people.get(client)!, last = Math.min(this.known(client), upTo), found = [];
+    const entries = this.#people.get(client)?.entries ?? [], last = Math.min(this.known(client), upTo), found = [];
     if (after >= last) return [];
     for (let i = lastWhere(entries, ({ seq }) => seq <= after + 1); i < entries.length && entries[i]!.seq <= last; i++) {
       const entry = entries[i]!, change = changeOf(entry), begin = Math.max(after + 1 - entry.seq, 0), end = Math.min(entry.count, last + 1 - entry.seq);
@@ -235,18 +288,15 @@ export class History {
   }
 }
 
-function versionOf(news: Iterable<readonly [other: number, count: number]>): Version {
-  let version: Record<number, number> | undefined;
-  for (const [other, count] of news) (version ??= {})[other] = count;
-  return version ?? NOTHING_NEW;
-}
-
 function changeOf(entry: Applied): Change {
   const { client, seq, after, ops, letters, heard: numbers } = entry, heard: Heard[] = [];
   if (letters.length > 1) entry.letters = [letters.join('')];
   for (let i = 0; i < numbers.length; i += 3) heard.push([numbers[i]!, numbers[i + 1]!, numbers[i + 2]!]);
   return { client, seq, after, ops, ...(letters.length && { typed: entry.letters[0]! }), ...(heard.length && { heard }) };
 }
+
+// Of two changes that did not know of each other it is anyone's guess, as long as all guess the same.
+export const isLater = (a: Applied, b: Applied): boolean => a.time > b.time || (a.time === b.time && a.client > b.client);
 
 // The last of these for which something holds that holds up to some point; -1 if it never does.
 function lastWhere<T>(items: readonly T[], holds: (item: T) => boolean): number {

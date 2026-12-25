@@ -8,12 +8,14 @@ import type { CharacterProps } from '../../text/properties.ts';
 import { isCfb, readCfb, readStream } from '../../package/cfb.ts';
 import { recordAt } from '../records.ts';
 import { ArtPictures } from '../art/index.ts';
+import { ArtRecords } from '../biff/art.ts';
 import { Reader } from '../biff/bytes.ts';
 import { CHART, isBof, RECORD, Records } from '../biff/records.ts';
 import { inCodePage, UNICODE, type Biff, type TextFormat } from '../biff/text.ts';
 import { readThemeRecord, THEME_OF_2007 } from '../biff/theme.ts';
 import { ChartReader, type ChartNeeds, type SizedChart } from './read.ts';
 import { savedByNewer } from './newer.ts';
+import { readChartShapes } from './shapes.ts';
 import { C } from './records.ts';
 import { NAME, VALUES } from './series.ts';
 
@@ -168,16 +170,19 @@ function readChart(records: Records, book: Book, { media, text: textColor, backg
     formula: (tokens, size) => readReference(tokens, size, book), sheet: (of, at) => sheet.data(of, at), window: outside,
   };
   records.move();                          // to the beginning of its own records
-  const isNewer = savedByNewer(records), reader = new ChartReader({ biff, text }, { ...needs, isNewer });
+  const isNewer = savedByNewer(records), reader = new ChartReader({ biff, text }, { ...needs, isNewer }), drawn = new ArtRecords();
   while (records.move() && records.type !== RECORD.EOF) {
     if (isBof(records.number)) records.leave();
     // Graph's is here
     else if (records.type === RECORD.Palette) attempt(() => { palette = readPalette(records.reader(), palette); });
     else if (records.type === C.ClrtClient) attempt(() => { window = { ...window, ...readWindow(records.reader()) }; });
-    else attempt(() => { if (!sheet.read(records)) reader.read(records); });
+    else if (records.type === RECORD.TxO) attempt(() => drawn.readText(records, needs.font));
+    else if (!drawn.read(records)) attempt(() => { if (!sheet.read(records)) reader.read(records); });
   }
   const found = finished(reader);
-  return found && isNewer ? { ...found, chart: { ...found.chart, theme: book.theme } } : found;
+  let shapes: Chart['shapes'];
+  attempt(() => { shapes = found && readChartShapes(drawn, found.width, found.height, needs.art); });
+  return found && { ...found, chart: { ...found.chart, ...(isNewer && { theme: book.theme }), ...(shapes?.length && { shapes }) } };
 }
 
 // What the colors of a window were for the document around: its text, its background, and one between.

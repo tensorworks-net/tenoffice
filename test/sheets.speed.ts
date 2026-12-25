@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { sheetOfSales } from '../examples/sheets/export.ts';
 import { Package } from '../src/core/package/opc.ts';
 import { scanXml } from '../src/core/package/xml.ts';
-import { read } from '../src/sheets/xlsx/open.ts';
+import { readPackage } from '../src/sheets/xlsx/read.ts';
 import { writePackage } from '../src/sheets/xlsx/write.ts';
 import { time } from '../tools/bench/time.ts';
 import { LAB } from '../tools/corpus/source.ts';
@@ -14,8 +14,8 @@ import { corpus } from '../tools/documents.ts';
 const TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', wanted = process.argv.slice(2);
 
 function measure(name: string, data: Uint8Array): void {
-  const workbook = read(data),
-    whole = Package.read(data),
+  const whole = Package.read(data),
+    workbook = readPackage(whole),
     { names } = whole,
     bytes = names.reduce((sum, part) => sum + (whole.data(part)?.length ?? 0), 0);
   const isXml = (file: Package, part: string): boolean => /xml$/.test(file.type(part));
@@ -28,7 +28,7 @@ function measure(name: string, data: Uint8Array): void {
       const file = Package.read(data);
       for (const part of names) if (isXml(file, part)) scanXml(file.text(part), { open() {}, close() {} });
     }, 3),
-    read: time(() => read(data), 3),
+    read: time(() => readPackage(Package.read(data)), 3),
     make: time(() => writePackage(workbook, { type: TYPE, macros: true }), 3),
     write: time(() => writePackage(workbook, { type: TYPE, macros: true }).write(), 3),
   };

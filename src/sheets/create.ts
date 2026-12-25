@@ -19,17 +19,17 @@ import { entryOf } from '../core/entries.ts';
 import { isRichText, plainText } from '../core/text/text.ts';
 import { BUILT_IN_STYLES, NORMAL_STYLE } from './built-in.ts';
 import { chartSource } from './chart-source.ts';
-import { SheetComposer, type CellContent, type NewColumn, type NewTable, type RowContent } from './content.ts';
+import { SheetComposer, type CellContent, type NewColumn, type NewTable, type RowContent, type TableToBe } from './content.ts';
 import { quoted } from './csv/fields.ts';
 import { internFormat, NORMAL } from './format.ts';
 import { EMPTY_GRID, type CellRange, type Grid } from './grid.ts';
 import type {
-  ConditionalFormat, ConditionalRule, DefinedName, NamedStyle, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable, Validation,
-  Workbook,
+  ConditionalFormat, ConditionalRule, DefinedName, NamedStyle, PageSetup, PivotTable, Scalar, Sheet, SheetDrawing, SheetTable,
+  Validation, Workbook,
 } from './model.ts';
 import { nameProblem } from './names.ts';
 import { makePivot, type NewPivot } from './pivots/create.ts';
-import { readSource, sourcePlace } from './pivots/source.ts';
+import { type PivotData, readSource, sourcePlace } from './pivots/source.ts';
 import { areaName, areaOf, cellName, parseArea, parseCell, rangeOf, rangesName, sameName } from './refs.ts';
 import { tablesOf } from './tables.ts';
 
@@ -37,7 +37,8 @@ export { NORMAL_STYLE };
 
 export interface NewWorkbook extends Partial<Omit<Workbook, 'kind' | 'sheets' | 'names'>> {
   readonly sheets?: readonly NewSheet[]; // default: one, 'Sheet1'
-  readonly names?: Readonly<Record<string, string>> | readonly DefinedName[]; // { Rate: 'Plan!B3', Tax: '0.2' }. For a cell, its `name` does as well
+  // { Rate: 'Plan!B3', Tax: '0.2' }. For a cell, its `name` does as well.
+  readonly names?: Readonly<Record<string, string>> | readonly DefinedName[];
 }
 
 export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validations' | 'page' | 'pivots'>> {
@@ -49,7 +50,8 @@ export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validation
   readonly conditions?: readonly NewCondition[];
   readonly validations?: readonly NewValidation[];
   readonly charts?: readonly NewChart[];
-  readonly pivots?: readonly (PivotTable | (NewPivot & { readonly at: string }))[]; // `at` is the first cell. New ones are worked out with the formulas
+  // `at` is the first cell. New ones are worked out with the formulas.
+  readonly pivots?: readonly (PivotTable | (NewPivot & { readonly at: string }))[];
   readonly page?: NewPage;
   readonly printArea?: string;
   readonly printTitles?: string; // rows, columns or both that are on every page: '1:2', 'A:A,1:2'
@@ -57,7 +59,8 @@ export interface NewSheet extends Partial<Omit<Sheet, 'conditions' | 'validation
 
 export interface NewCondition extends Omit<ConditionalFormat, 'priority' | 'rule'> {
   readonly priority?: number; // default: in the order they are given
-  readonly rule: ConditionalRule | ((row: number) => ConditionalRule); // the number of the first row, for formulas that name its cells
+  // A function gets the number of the first row, for formulas that name its cells.
+  readonly rule: ConditionalRule | ((row: number) => ConditionalRule);
 }
 
 // The value has to be right unless `error` says something else, and may be missing unless `allowBlank` is false.
@@ -69,7 +72,8 @@ export interface NewValidation extends Omit<Validation, 'type' | 'formulas'> {
 
 export interface NewChart {
   readonly kind: ChartKind; // 'column', 'lineMarkers', 'pie'…
-  readonly data: string; // with names in the first row and column, which are series and categories. Of a table, all but the totals
+  // With names in the first row and column, which are series and categories. Of a table, all but the totals.
+  readonly data: string;
   readonly at: string; // the cells it lies over, or the first of them
   readonly title?: string;
   readonly byRow?: boolean; // each row is a series. Default: as Excel guesses
@@ -85,7 +89,12 @@ export interface NewPage extends Omit<PageSetup, 'paper' | 'margins'> {
   readonly footer?: string;
 }
 
-export function createWorkbook({ sheets: given = [{ name: 'Sheet1' }], names = {}, styles, ...rest }: NewWorkbook = {}): Workbook {
+export function createWorkbook({
+  sheets: given = [{ name: 'Sheet1' }],
+  names = {},
+  styles,
+  ...rest
+}: NewWorkbook = {}): Workbook {
   if (!given.length) throw new RangeError('A workbook needs a sheet');
   given.forEach(({ name }, i) => {
     const others = given.slice(0, i).map((other) => other.name);
@@ -95,24 +104,38 @@ export function createWorkbook({ sheets: given = [{ name: 'Sheet1' }], names = {
   const idOf = freeIds(composed.map(({ sheet }) => sheet.id));
   const tableIdOf = freeIds(composed.flatMap(({ sheet }) => sheet.tables?.map(({ id }) => id) ?? []));
   const workbook: Workbook = {
-    kind: 'sheets', theme: OFFICE_THEME, calculation: {}, media: {}, properties: {}, ...rest, names: [],
+    kind: 'sheets', theme: OFFICE_THEME,
+    calculation: {},
+    media: {},
+    properties: {},
+    ...rest,
+    names: [],
     styles: stylesFor(new Set(composed.flatMap(({ cells }) => [...(cells?.styles ?? [])])), styles),
     sheets: composed.map(({ sheet, cells }) => {
-      const made: readonly (Omit<SheetTable, 'id'> & { readonly id?: string })[] = [...(sheet.tables ?? []), ...(cells?.tables ?? [])];
+      const made: readonly (TableToBe & { readonly id?: string })[] = [...(sheet.tables ?? []), ...(cells?.tables ?? [])];
       const tables = made.map((table) => ({ ...table, id: tableIdOf(table.id) }));
       return { ...sheet, id: idOf(sheet.id), ...(tables.length && { tables }) };
     }),
   };
   // From here on places can be found.
-  const whole = withPivots({ ...workbook, sheets: workbook.sheets.map((sheet, i) => withBelongings(workbook, sheet, i, given[i]!)) }, given);
-  return withNames(whole, given, composed.map(({ cells }) => cells?.names ?? []), names);
+  const whole = withPivots(
+    { ...workbook, sheets: workbook.sheets.map((sheet, i) => withBelongings(workbook, sheet, i, given[i]!)) },
+    given,
+  );
+  return withNames(
+    whole, given,
+    composed.map(({ cells }) => cells?.names ?? []),
+    names,
+  );
 }
 
 function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { conditions, validations, charts }: NewSheet): Sheet {
   const { drawings = [] } = sheet;
   return {
     ...sheet,
-    ...(charts?.length && { drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, drawings.length + i))] }),
+    ...(charts?.length && {
+      drawings: [...drawings, ...charts.map((chart, i) => drawingOf(workbook, index, chart, drawings.length + i))],
+    }),
     ...(conditions && { conditions: conditions.map((condition, i) => conditionOf(workbook, index, condition, i + 1)) }),
     ...(validations && { validations: validations.map((validation) => validationOf(workbook, index, validation)) }),
   };
@@ -120,7 +143,10 @@ function withBelongings(workbook: Workbook, sheet: Sheet, index: number, { condi
 
 // The styles that are used, of those that Excel offers, and those of the workbook.
 function stylesFor(used: ReadonlySet<string>, own: Workbook['styles'] = {}): Workbook['styles'] {
-  const usual = [...used].flatMap((name): [string, NamedStyle][] => { const style = entryOf(BUILT_IN_STYLES, name); return style ? [[name, style]] : []; });
+  const usual = [...used].flatMap((name): [string, NamedStyle][] => {
+    const style = entryOf(BUILT_IN_STYLES, name);
+    return style ? [[name, style]] : [];
+  });
   const all = { [NORMAL]: NORMAL_STYLE, ...Object.fromEntries(usual), ...own };
   for (const name of used) if (!Object.hasOwn(all, name)) throw new RangeError(`There is no style '${name}'`);
   return all;
@@ -255,7 +281,10 @@ function conditionOf(
 }
 
 // The choices of a list that are written out: a formula for a validation of the type 'list'.
-export const listOf = (items: readonly string[]): string => `"${items.map((item) => quoted(item, ',')).join(',').replaceAll('"', '""')}"`;
+export function listOf(items: readonly string[]): string {
+  const list = items.map((item) => quoted(item, ',')).join(',');
+  return `"${list.replaceAll('"', '""')}"`;
+}
 
 const LONGEST_LIST = 255;
 
@@ -319,11 +348,14 @@ function withPivots(workbook: Workbook, given: readonly NewSheet[]): Workbook {
       if ('range' in wanted) pivot = wanted;
       else {
         const place = sourcePlace(whole, wanted.source, index) ?? noPlace(wanted.source);
-        const { key, cache, fields, pivot: made } = makePivot(whole, wanted, place, () => readSource(whole, place), String(Object.keys(pivotCaches).length + 1));
+        const next = String(Object.keys(pivotCaches).length + 1), source = (): PivotData => readSource(whole, place);
+        const { key, cache, fields, pivot: made } = makePivot(whole, wanted, place, source, next);
         pivot = { ...made, range: wanted.at };
         caches = { ...pivotCaches, [key]: { ...cache, fields } };
       }
-      const sheets = whole.sheets.map((sheet, i) => (i === index ? { ...sheet, pivots: [...(sheet.pivots ?? []), pivot] } : sheet));
+      const sheets = whole.sheets.map((sheet, i) =>
+        i === index ? { ...sheet, pivots: [...(sheet.pivots ?? []), pivot] } : sheet,
+      );
       workbook = { ...whole, sheets, ...(caches !== pivotCaches && { pivotCaches: caches }) };
     }
   });
@@ -361,7 +393,8 @@ function withNames(
     names.push({ name, formula });
   };
   ofCells.forEach((list, sheet) => {
-    for (const { name, row, column } of list) add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
+    for (const { name, row, column } of list)
+      add(name, fixed(workbook, { sheet, ranges: [{ top: row, left: column, bottom: row, right: column }] }));
   });
   if (!isListOfNames(wanted)) for (const [name, formula] of Object.entries(wanted)) add(name, nameFormula(workbook, formula));
   given.forEach(({ printArea, printTitles }, sheet) => {

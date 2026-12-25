@@ -49,7 +49,7 @@ const TINOS = 'Times New Roman, Liberation Serif, Tinos, Times, Nimbus Roman',
   COUSINE = 'Courier New, Liberation Mono, Cousine, Courier, Nimbus Mono PS', THAI = 'Noto Sans Thai, Thonburi',
   NASKH = 'Noto Naskh Arabic, Amiri, Noto Sans Arabic';
 const GARAMOND = 'EB Garamond, Garamond, Apple Garamond, Adobe Garamond Pro', FRANKLIN = 'Libre Franklin, Source Sans 3',
-  HAND = 'Comic Neue, Comic Relief, Comic Sans MS', CARLITO = 'Carlito, Calibri, Lato', GEORGIA = 'Gelasio, Georgia';
+  HAND = 'Comic Relief, Comic Neue, Comic Sans MS', CARLITO = 'Carlito, Calibri, Lato', GEORGIA = 'Gelasio, Georgia';
 
 const TABLE: Readonly<Record<string, string>> = {
   Calibri: CARLITO, 'Calibri Light': `Calibri Light, ${CARLITO}`, Cambria: 'Caladea, Cambria',

@@ -11,7 +11,7 @@ import { Editor } from '../src/core/edit/index.ts';
 import { equal } from '../src/core/equal.ts';
 import { DocumentError } from '../src/core/error.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
-import { repair, validate } from '../src/slides/edit/index.ts';
+import { fits, repair, validate } from '../src/slides/edit/index.ts';
 import { randomEdit, seedIds } from '../src/slides/edit/testing.ts';
 import type { Presentation } from '../src/slides/model.ts';
 import * as formats from '../src/slides/pptx/index.ts';
@@ -54,7 +54,7 @@ for (const { path, format, sha256 } of documents) {
   try {
     const start = applyAll(read, repair(read)), left = [...validate(start)];
     for (const fault of new Set(left.map(general))) note(`repaired: ${fault}`, path);
-    const editor = new Editor<Presentation>(start, { client: 1 }), known = new Set(left);
+    const editor = new Editor<Presentation>(start, { client: 1, fits }), known = new Set(left);
     for (let step = 0; step < Number(values.steps); step++) {
       const before = performance.now(), made = randomEdit(editor.document, roll, environment), time = performance.now() - before;
       if (!made) continue;

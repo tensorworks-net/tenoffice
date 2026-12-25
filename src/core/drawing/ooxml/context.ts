@@ -2,6 +2,7 @@
 // meant, and the document's media. One context serves one part; `forPart` makes that of another part of the same file.
 import type { FontInfo, Media, Warning } from '../../document/document.ts';
 import { entryOf, setEntry } from '../../entries.ts';
+import { DamagedError } from '../../error.ts';
 import type { Package } from '../../package/opc.ts';
 import { keepReferences, restoreReferences } from '../../package/references.ts';
 import { serialize, type XmlElement } from '../../package/xml.ts';
@@ -46,6 +47,7 @@ export class MediaReader {
   readonly #package: Package;
   readonly #anchor: (part: string) => string | undefined;
   readonly #ids = new Map<string, string>();
+  readonly #damaged = new Set<string>();
 
   // `anchor` gives what the document calls a part that is no medium, such as a slide that a diagram has a link to.
   constructor(source: Package, anchor: (part: string) => string | undefined = () => undefined) {
@@ -53,12 +55,13 @@ export class MediaReader {
     this.#anchor = anchor;
   }
 
-  // The id of the medium that a part becomes, or undefined if there is no such part.
+  // The id of the medium that a part becomes, or undefined if there is no such part, or a damaged one: a document can do
+  // without a picture.
   add(part: string): string | undefined {
     const key = part.toLowerCase();
     const known = this.#ids.get(key);
     if (known !== undefined) return known;
-    const data = this.#package.data(part);
+    const data = this.#dataOf(part, key);
     if (!data) return undefined;
     const name = part.slice(part.lastIndexOf('/') + 1), dot = name.lastIndexOf('.');
     let id = name;
@@ -73,6 +76,18 @@ export class MediaReader {
     });
     if (relationships.length) setEntry(this.media, id, { ...medium, relationships });
     return id;
+  }
+
+  // Asked for once, for to find that a part is damaged may take as long as to read it.
+  #dataOf(part: string, key: string): Uint8Array | undefined {
+    if (this.#damaged.has(key)) return undefined;
+    try {
+      return this.#package.data(part);
+    } catch (error) {
+      if (!(error instanceof DamagedError)) throw error;
+      this.#damaged.add(key);
+      return undefined;
+    }
   }
 }
 
@@ -154,7 +169,7 @@ export function readTarget(id: string | undefined, context: ReadContext): { read
   if (!found) return {};
   if (found.external) return { url: found.target };
   const media = context.media.add(found.target);
-  if (media === undefined) context.warn?.({ message: `The file has no ${found.target}`, where: context.source });
+  if (media === undefined) context.warn?.({ message: context.package.has(found.target) ? `${found.target} is damaged` : `The file has no ${found.target}`, where: context.source });
   return media === undefined ? {} : { media };
 }
 

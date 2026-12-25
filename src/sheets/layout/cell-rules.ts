@@ -1,6 +1,7 @@
 // What room text has in its cell and how high that makes a row: by the rules of Excel, and for OpenDocument files by those of
 // LibreOffice, which measures every row again that was not set by hand, whatever height the file has for it.
-import type { Workbook } from '../model.ts';
+import type { CellFont, Workbook } from '../model.ts';
+import { indentStep } from '../ods/indent.ts';
 import { cut, HUNDREDTH, lineSize, type LineSizes, openLineSize, paddingPixels, PIXEL } from './sizes.ts';
 
 export interface Room {                    // points that are kept free
@@ -15,6 +16,7 @@ export interface CellRules {
   empty(size: number): number;             // the height of a row with nothing in it but formats with letters of a size, if it is measured again
   settled(height: number, inFile: number): number; // what becomes of a height that was measured
   room(padding: number | undefined, digit: number): Room; // `digit`: the pixels one of the default font takes
+  indentStep(normal: CellFont | undefined, space: number): number; // `space`: how wide one is in the default font
   forNumber(width: number): number;        // how wide a number may be in a column: into the room at its sides
   // The height of a row with one line in letters of a size, with several that are so high together, and with turned text.
   single(size: number, line: number, room: Room): number;
@@ -28,6 +30,7 @@ const EXCEL: CellRules = {
   empty: () => 0,
   settled: (height) => height,
   room: (_padding, digit) => ({ before: paddingPixels(digit) * PIXEL, after: (paddingPixels(digit) + 1) * PIXEL, above: 0 }),
+  indentStep: (_normal, space) => 3 * space,
   forNumber: (width) => width - 2 * PIXEL,
   single: (_size, line) => line,
   several: (lines) => lines,
@@ -46,6 +49,7 @@ const OPEN_DOCUMENT: CellRules = {
   // It stays as it was if that makes no difference on the screen.
   settled: (height, inFile) => (Math.trunc(height / PIXEL) === Math.trunc(inFile / PIXEL) ? cut(Math.round(inFile / TWIP) * TWIP, HUNDREDTH) : height),
   room: (padding = PADDING) => ({ before: padding, after: padding, above: padding }),
+  indentStep: (normal) => indentStep(normal),
   forNumber: (width) => width,
   single: (size, _line, room) => withPadding(single(size), room),
   several: (lines, room) => withPadding(lines + 1.43, room),

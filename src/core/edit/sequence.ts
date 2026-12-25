@@ -199,6 +199,22 @@ export class Sequence<S> {
     return run;
   }
 
+  // The run that ends with an element, if more can simply be added to it: it is not in the document yet, nobody has done
+  // anything to it, and nothing hangs on that element.
+  growing(last: Id): Run<S> | undefined {
+    const { run, offset } = this.find(last);
+    return offset + 1 === run.length && !run.visible && run.state === undefined && !run.after?.length ? run : undefined;
+  }
+
+  // What `integrate` and `join` would come to for elements that go on from such a run, with the same right neighbor.
+  grow(run: Run<S>, length: number, value: unknown): void {
+    this.revision++;
+    run.length += length;
+    run.chunk.length += length;
+    run.value = value;
+    this.touch(run);
+  }
+
   // Of two that hang on the same side of the same element. Any rule would do that is the same for all; with this one, what
   // two people write from the end to the beginning is not mixed either.
   #isBefore(a: Run<S>, b: Run<S>): boolean {

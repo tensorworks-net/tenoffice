@@ -23,6 +23,15 @@ test('sides, and indents from them', () => {
   expect(x(true, {})).toBeCloseTo((COLUMN - 4 * LETTER) / 2, 0);
 });
 
+test('a step of an indent in an OpenDocument is 10 points', () => {
+  const ARIAL: CellFormat = { font: { font: { latin: 'Arial' }, size: 10 } };
+  const x = (indent: number): number => {
+    const workbook = { ...workbookOf({ cells: { A1: { value: 'ab', format: { align: { horizontal: 'left', indent } } } } }), dialect: 'opendocument', styles: { Normal: { format: ARIAL } } } as const;
+    return textsIn(paintCells(workbook, 0, { top: 0, left: 0, bottom: 0, right: 0 }, environment, { gridLines: false }))[0]!.x;
+  };
+  expect(x(2) - x(0)).toBeCloseTo(20);
+});
+
 test('top, center and bottom', () => {
   const y = (vertical: CellAlign['vertical']): number => aligned('a', { ...(vertical && { vertical }) }, { rows: { 1: { height: 60 } } })[0]!.y;
   expect(y(undefined)).toBe(y('bottom'));

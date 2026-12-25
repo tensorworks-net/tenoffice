@@ -37,7 +37,8 @@ const isSheet: Test = (value) => {
 
 // The list of sheets and the grid of one are never exchanged as a whole: they have edits of their own.
 const PLACES: ReadonlyMap<string, Test> = new Map([
-  ['sheets', never], ['sheets/*', isSheet], ['sheets/*/grid', never], ['sheets/*/id', isText], ['sheets/*/name', isText],
+  ['sheets', never], ['sheets/*', (value) => value === undefined || isSheet(value)], // one can also be taken away
+  ['sheets/*/grid', never], ['sheets/*/id', isText], ['sheets/*/name', isText],
 ]);
 
 export const fits = (place: Place, value: unknown): boolean => place.length > 3 || (PLACES.get(place.join('/'))?.(value) ?? true);

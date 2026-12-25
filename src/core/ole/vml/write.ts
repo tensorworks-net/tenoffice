@@ -31,7 +31,7 @@ export function writeVmlObject(object: ObjectFrame, number: number, context: Wri
   const shape = xml('v:shape', {
     id, type: '#_x0000_t75', alt: object.description, style: `width:${points(width)};height:${points(height)}`, 'o:ole': '',
     ...(filled && { filled: 't', fillcolor: filled }), ...(lined && { stroked: 't', strokecolor: lined, strokeweight: points(line?.width ?? 0.75) }),
-  }, xml('v:imagedata', { 'r:id': picture ?? '', 'o:title': '', cropleft: crop(left), croptop: crop(top), cropright: crop(right), cropbottom: crop(bottom) }));
+  }, picture !== undefined && xml('v:imagedata', { 'r:id': picture, 'o:title': '', cropleft: crop(left), croptop: crop(top), cropright: crop(right), cropbottom: crop(bottom) }));
   const ole = target === undefined ? undefined : xml('o:OLEObject', {
     Type: linked ? 'Link' : 'Embed', ProgID: object.program ?? 'Package', ShapeID: id, DrawAspect: object.icon ? 'Icon' : 'Content', ObjectID: `_${1_400_000_000 + number}`,
     'r:id': target, ...(linked && { UpdateMode: 'Always' }),

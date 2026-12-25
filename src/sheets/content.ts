@@ -27,7 +27,8 @@ export interface NewCell extends Omit<Cell, 'value' | 'formula'> {
   readonly value?: CellValue | Date;
   readonly date?: string; // instead of a value: '2027-02-26' or '2027-02-26T09:30'
   readonly time?: string; // or only '09:30'
-  readonly formula?: string | ((row: number) => string); // for one that names cells of its own row, whose number it gets: (row) => `B${row}*C${row}`
+  // A function for one that names cells of its own row, whose number it gets: (row) => `B${row}*C${row}`.
+  readonly formula?: string | ((row: number) => string);
   readonly name?: string; // for formulas in the whole workbook to call the cell by
   readonly span?: number; // columns that are merged into it: what comes next in the row is after them
   readonly rowSpan?: number; // rows: those below have to leave a gap for it
@@ -50,7 +51,8 @@ export interface NewTable {
   readonly table: string; // its name, as formulas call it
   readonly columns: readonly (string | NewTableColumn)[];
   readonly rows: Iterable<readonly CellContent[]>; // columns with a formula can be left out, at the end or with null
-  readonly style?: string | SheetTable['style']; // 'TableStyleLight1' to 'TableStyleDark11', one of the workbook's, or '' for none. Default 'TableStyleMedium2'
+  // 'TableStyleLight1' to 'TableStyleDark11', one of the workbook's, or '' for none. Default 'TableStyleMedium2'.
+  readonly style?: string | SheetTable['style'];
   readonly filter?: boolean; // buttons in the header. Default true. `filterColumn` of `sheets/edit` shows only some rows
 }
 export interface NewTableColumn {
@@ -60,6 +62,8 @@ export interface NewTableColumn {
   readonly format?: CellFormat;            // of all but the header, which is aligned like the others
   readonly headerFormat?: CellFormat;
 }
+
+export type TableToBe = Omit<SheetTable, 'id'>; // the workbook numbers them
 
 // ---- dates ----
 
@@ -99,7 +103,7 @@ export class SheetComposer {
   readonly merges: string[] = [];
   readonly links: { readonly range: string; readonly link: Hyperlink }[] = [];
   readonly comments: CellComment[] = [];
-  readonly tables: Omit<SheetTable, 'id'>[] = [];
+  readonly tables: TableToBe[] = [];
   readonly names: (Place & { readonly name: string })[] = [];
   readonly styles = new Set<string>(); // the names of those that are used
   readonly #date1904: boolean;

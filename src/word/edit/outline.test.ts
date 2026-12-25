@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { paragraph } from '../../core/text/text.ts';
+import { select } from '../../core/text/edit/index.ts';
+import { paragraph, type Block } from '../../core/text/text.ts';
 import { chapterAt, moveChapter, moveParagraphs, outlineOf, shiftHeadings } from './outline.ts';
 import { at, caretIn, document, done, table } from './testing.ts';
 
@@ -45,6 +46,10 @@ test('paragraphs change places with the one before or after them, rows with rows
   expect(down.text).toBe('three\none\ntwo');
   expect(done(text, moveParagraphs(text, at(text, 't|wo'), -1)).text).toBe('two\none\nthree');
   expect(moveParagraphs(text, at(text, 'o|ne'), -1).ops).toEqual([]);
+  // The end of a control stays where its start is, and what comes after it is one place nearer.
+  const marker = (type: string): Block => ({ type, block: true, id: '1' } as unknown as Block), held = document([marker('controlStart'), paragraph('in'), marker('controlEnd'), paragraph('after')]);
+  const moved = done(held, moveParagraphs(held, select(['body'], 1, 6), -1));
+  expect([moved.text, moved.selection.focus.offset]).toEqual(['in\nafter\n<controlStart>\n\n<controlEnd>', 5]);
   const cells = document([table([['a'], ['b'], ['c']])]);
   expect(done(cells, moveParagraphs(cells, at(cells, 'a|'), 1)).text).toBe('[b / a / c]\n');
 });

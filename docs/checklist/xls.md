@@ -40,7 +40,7 @@ record.
 - [x] Numbers (RK, MulRk, Number), shared strings with their index, rich text, booleans, errors, blanks, formulas with results of every kind
 - [x] Cells, looks and column widths of BIFF2 to 4, where a cell has its look with it or by a number `[r]`
 - [x] Rows and columns: height, width, hidden, outline levels, collapsed, format, default sizes, the standard width
-- [~] Phonetic text of strings and cells: the readings, their places and alignment. The font they are in is lost
+- [x] Phonetic text of strings and cells: the readings, their places, alignment and font; the default of a sheet (`PhoneticInfo`) is put back
 - [x] Merged cells, in as many records as it takes
 - [x] Errors of newer versions (`#SPILL!`, `#CALC!`, …) are written as `#VALUE!`
 
@@ -88,7 +88,7 @@ record.
 - [~] Threaded comments become one note with all answers, with a warning
 - [x] Pictures behind a sheet. `[-]` As JPEG, which the format cannot say, with a warning
 - [x] Scenarios, custom views, watched cells, web publishing, query tables: kept
-- [x] Pivot tables (`SxView`, `Sxvd`, `SXVI`, `SXVDEx`, `SxIvd`, `SXPI`, `SXDI`, `SXLI`, `SXEx`, `QsiSXTag`, `SXViewEx9`; versions, style, captions, compact fields and filters of `SXAddl`): as xlsx has them. What was changed, and what comes from xlsx, xlsb or the model, is written anew; the rest is put back as it was
+- [x] Pivot tables (`SxView`, `Sxvd`, `SXVI`, `SXVDEx`, `SxIvd`, `SXPI`, `SXDI`, `SXLI`, `SXEx`, `QsiSXTag`, `SXViewEx9`; versions, style, captions, compact fields and filters of `SXAddl`): as xlsx has them. What was changed, and what comes from xlsx, xlsb or the model, is written anew; the rest is put back as it was. A table or a name as the source is written as Excel does it (`DConName`); LibreOffice shows the cells of such a pivot table but drops the table itself, from files of Excel too
 - [x] Their data (`SXStreamID`, `SXVS`, `DConRef`, `DConName`, `DConBin`; `SXDB`, `SXFDB`, its items, the rows `SXDBB`): with groups (`SXRng`, `SxIsxoper`), calculated fields and items (`SxFmla`, `SxName`, `SXPair`), also in files with a password
 - [r] Pivot tables of Excel 95 (`_SX_DB`), which are written as those of Excel 97
 - [x] Formats of parts of a pivot table (`SxFormat`, `SxDXF`, `SxRule`)

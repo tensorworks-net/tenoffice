@@ -16,7 +16,8 @@ export interface CsvReadOptions extends ReadOptions {
   readonly delimiter?: string;
   readonly encoding?: string; // a name that TextDecoder knows
   readonly locale?: string; // how numbers and dates are written. Default 'en-US'
-  readonly types?: 'typed' | 'numbers' | 'text'; // fields mean what they would if they were typed (the default), only numbers mean something, or all is text
+  // Fields mean what they would if they were typed (the default), only numbers mean something, or all is text.
+  readonly types?: 'typed' | 'numbers' | 'text';
   readonly formulas?: boolean; // what begins with = is a formula. Default false: a file may come from anyone
   readonly name?: string; // of the sheet
 }
@@ -24,7 +25,8 @@ export interface CsvReadOptions extends ReadOptions {
 export interface CsvWriteOptions extends WriteOptions {
   readonly sheet?: number; // default: the active one
   readonly delimiter?: string;
-  readonly values?: 'shown' | 'full'; // as formats show them (the default; General then has all digits), or numbers without their format
+  // As formats show them (the default; General then has all digits), or numbers without their format.
+  readonly values?: 'shown' | 'full';
   readonly locale?: string;
   readonly mark?: boolean; // a byte order mark, by which Excel knows UTF-8. Default: if there is more than ASCII
   readonly lineEnd?: string;

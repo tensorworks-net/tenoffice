@@ -19,7 +19,7 @@ export async function calculate(workbook: Workbook, options: { readonly all?: bo
   await calculation.finish();
   const isNew = workbook.sheets.some(({ pivots }) => pivots?.some(({ body, cache }) => !body && cache !== undefined));
   return isNew
-    ? withPivots(workbook, calculation, (await import('../pivots/results.ts')).workOut)
+    ? withPivots(workbook, calculation, (await import('../pivots/results.ts')).refreshNew)
     : withResults(workbook, calculation);
 }
 

@@ -5,7 +5,18 @@ import { openFile, saveFile, type OpenOptions } from '../core/document/files.ts'
 import type { Presentation } from './model.ts';
 
 export * from './model.ts';
-export { createPresentation, defaultNotesMaster, DEFAULT_THEME, type CreateOptions } from './create.ts';
+export { defaultNotesMaster, DEFAULT_THEME } from './blank.ts';
+export { createPresentation, type Design, type NewPresentation, type PlaceDesign, type SheetDesign } from './create.ts';
+export {
+  animate, bullets, cell, chart, font, link, numbers, picture, solidFill, table,
+  type Animated, type ChartOptions, type NewBackground, type NewCell, type NewSlide, type PictureOf, type PictureOptions, type SlideContent, type TableOptions,
+} from './content.ts';
+export { CHART_KINDS, type ChartKind } from '../core/chart/create.ts';
+export { line, shape, textBox, type NewDrawing, type NewShape } from '../core/drawing/edit/insert.ts';
+export { pictureFrom } from '../core/drawing/edit/media.ts';
+export { createTheme, type NewTheme } from '../core/drawing/office-theme.ts';
+export { paragraph, run, type Blocks, type Content } from '../core/text/content.ts';
+export { LINE_BREAK, plainText, type Block, type Inline, type Paragraph, type RichText } from '../core/text/text.ts';
 
 const FORMATS = {
   pptx: async () => (await import('./pptx/index.ts')).pptx,

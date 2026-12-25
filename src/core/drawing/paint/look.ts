@@ -24,13 +24,20 @@ export const themeFill = ({ index }: StyleReference, { theme }: Pick<DrawingEnvi
 export const forReference = <E extends PaintEnvironment>(reference: StyleReference | undefined, environment: E): E =>
   withPlaceholder(environment, reference?.color && resolveColor(reference.color, environment.colors));
 
+// A shape's own fill, or else its style's. A gradient that names no colors has those of the style, and goes its own way.
+export function overStyle(fill: Fill | undefined, styleFill: Fill | undefined): Fill | undefined {
+  if (fill?.type !== 'gradient' || fill.stops.length || !styleFill) return fill ?? styleFill;
+  return styleFill.type === 'gradient' ? { ...styleFill, ...fill, stops: styleFill.stops } : styleFill;
+}
+
 export function resolveLook({ style, fill, line, effects, scene3d }: ShapeLook, environment: DrawingEnvironment): ResolvedLook {
   const { theme } = environment;
   const styleFill = style?.fill && themeFill(style.fill, environment), styleLine = style?.line && theme?.lines[style.line.index - 1];
   const styleEffects = style?.effect && theme?.effects[style.effect.index - 1], depth = scene3d ?? styleEffects?.scene3d;
+  const filled = overStyle(fill, styleFill);
   const { extra: _, ...own } = line ?? {}, merged = styleLine || line ? { ...styleLine, ...own } : undefined;
   return {
-    ...(fill ? { fill: { value: fill, environment } } : styleFill && { fill: { value: styleFill, environment: forReference(style.fill, environment) } }),
+    ...(filled && { fill: { value: filled, environment: filled === fill ? environment : forReference(style?.fill, environment) } }),
     ...(merged && { line: { value: merged, environment: line?.fill ? environment : forReference(style?.line, environment) } }),
     ...(effects ? { effects: { value: effects, environment } } : styleEffects && { effects: { value: styleEffects, environment: forReference(style.effect, environment) } }),
     ...(depth && { scene3d: depth }),

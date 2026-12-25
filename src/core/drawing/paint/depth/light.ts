@@ -23,6 +23,7 @@ const RIGS: Readonly<Record<string, Rig>> = {
   threePt: { ambient: 0, lights: [[[-0.32, -0.76, 0.56], 0.97], [[0.23, 0.66, 0.72], 0.71, 0.34], [[-0.27, 0.52, -0.81], 1.17]] },
   twoPt: { ambient: 0.21, lights: [[[-0.43, 0.58, 0.69], 0.89], [[0.15, -0.96, 0.24], 0.68]] },
   harsh: { ambient: 0.44, lights: [[[-0.86, -0.33, 0.38], 1.01], [[-0.5, 0.81, -0.3], 0.52]] },
+  contrasting: { ambient: 0.7, lights: [[[-0.98, 0, 0.2], 0.5], [[0.98, 0, 0.2], 0.5]] }, // after a single picture, of a box
   flat: { ambient: 1, lights: [] },
   // Those of old files, whose names have a number after them. With their material a face is as bright as its color is, or
   // nearly. After the previews that old versions of PowerPoint left in their files; "normal" has not been seen.
@@ -36,6 +37,7 @@ interface Material {
   readonly diffuse: number;
   readonly shine: number;
   readonly power: number;                  // how small the shine is
+  readonly edge?: number;                  // darker the more a side turns away from the viewer: faster with less of this
 }
 
 const WARM: Material = { ambient: 1, diffuse: 1, shine: 0.29, power: 24 }, MATTE: Material = { ambient: 1.15, diffuse: 0.87, shine: 0, power: 1 };
@@ -43,7 +45,7 @@ const PLASTIC: Material = { ambient: 1.09, diffuse: 0.93, shine: 0.55, power: 26
 const MATERIALS: Readonly<Record<string, Material>> = {
   warmMatte: WARM, matte: MATTE, legacyMatte: MATTE, powder: MATTE, translucentPowder: MATTE,
   plastic: PLASTIC, legacyPlastic: PLASTIC, softEdge: PLASTIC, clear: PLASTIC,
-  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.68, diffuse: 0.64, shine: 0.71, power: 30 }, dkEdge: { ambient: 1.02, diffuse: 0.74, shine: 0.84, power: 55 },
+  metal: METAL, softmetal: METAL, legacyMetal: { ambient: 0.68, diffuse: 0.64, shine: 0.71, power: 30 }, dkEdge: { ambient: 1, diffuse: 1, shine: 0.84, power: 55, edge: 2.5 },
 };
 
 const FROM: Readonly<Record<string, number>> = { t: 0, tr: 45, r: 90, br: 135, b: 180, bl: 225, l: 270, tl: 315 };
@@ -58,9 +60,9 @@ export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, vie
   const [right, down, near] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const).map((one) => within(from, within(turned, view.toLight(one)))) as [Vector, Vector, Vector];
   const places: Axes = [[right[0], down[0], near[0]], [right[1], down[1], near[1]], [right[2], down[2], near[2]]]; // all of these at once
   // Where a light shines most is halfway between it and the viewer, who is in the same place for thousands of sides.
-  let viewer: Vector | undefined, halves: readonly Vector[] = [];
+  let viewer: Vector | undefined, eye: Vector = STRAIGHT, halves: readonly Vector[] = [];
   const watch = (toward: Vector): void => {
-    const [x, y, z] = within(places, unit(toward));
+    const [x, y, z] = eye = within(places, unit(toward));
     [viewer, halves] = [toward, lights.map(([[dx, dy, dz]]) => unit([dx + x, dy + y, dz + z]))];
   };
   return (normal, toward) => {
@@ -73,6 +75,7 @@ export function lightingOf({ light, lightFrom, lightTurn, material }: Depth, vie
       share += own.diffuse * strength * falls;
       if (own.shine) shine += own.shine * strength * gloss * Math.max(0, dot(facing, halves[i]!)) ** own.power;
     }
+    if (own.edge) share *= 1 - Math.max(0, 1 - Math.max(0, dot(facing, eye))) ** own.edge;
     return { share, shine: Math.min(1, shine) };
   };
 }

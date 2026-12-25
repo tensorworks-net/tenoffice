@@ -3,7 +3,7 @@
 import { entryOf, setEntry } from '../entries.ts';
 import type { ChangeOp, ObjectId } from './change.ts';
 import type { Elements, Formatting } from './elements.ts';
-import type { Applied } from './history.ts';
+import { isLater as isLaterChange, type Applied } from './history.ts';
 import { BASE, Sequence, type Id, type Run } from './sequence.ts';
 
 // Somewhere a value is: the document, or what is kept of a hidden or overruled part of it.
@@ -59,11 +59,8 @@ export type CellsOp = Extract<ChangeOp, { cells: unknown }>;
 // ---- what counts ----
 
 export const START: Id = [BASE, 0];
-// The later one of two that did not know of each other is anyone's guess, as long as all guess the same.
-export function isLater(a: Entry, b: Entry): boolean {
-  const difference = (a.by?.change.time ?? 0) - (b.by?.change.time ?? 0) || a.id[0] - b.id[0] || a.id[1] - b.id[1];
-  return difference > 0;
-}
+const isLater = (a: Entry, b: Entry): boolean =>
+  a.by !== undefined && (!b.by || (a.by === b.by ? a.id[1] > b.id[1] : isLaterChange(a.by, b.by)));
 
 export function addEntry(entries: Entry[], entry: Entry): void {
   let at = entries.length;

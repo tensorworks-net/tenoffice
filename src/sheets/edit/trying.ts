@@ -342,6 +342,6 @@ export function* mistakes(book: Workbook, { ops, selection }: ReturnType<Command
   if (hasMore(next, 100_000)) return;      // a filled column takes more memory to compare than there is
   const shared = new edit.SharedWorkbook(book, 1), { change } = shared.commit(ops);
   if (!isSame(shared.document, next)) yield `a shared workbook differs: ${difference(sorted(next), sorted(shared.document))}`;
-  if (change.ops.length) shared.toggle([1], true);
+  if (change.ops.length) shared.toggle([[1, 1, 1]], true);
   if (!isSame(shared.document, book)) yield `not undone: ${difference(sorted(book), sorted(shared.document))}`;
 }

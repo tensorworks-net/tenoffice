@@ -190,6 +190,16 @@ export class DrawingWriter {
     return chain && { id: chain.id + part, props: part + 1 < chain.count ? { hspNext: chain.id + part + 1 } : {} };
   }
 
+  // Only a color of its own may be one of the theme's, and not those in the list of a gradient.
+  #plainStops({ size, count, data }: ArtArray): ArtArray {
+    const plain = data.slice(), view = new DataView(plain.buffer);
+    for (let at = 0; at + size <= plain.length; at += size) {
+      const value = view.getUint32(at, true), scheme = value >>> 24 === 8 ? this.#schemes[value & 0xffffff] : undefined;
+      if (scheme) view.setUint32(at, this.#numbers.colorNumber(scheme), true);
+    }
+    return { size, count, data: plain };
+  }
+
   #write(props: Readonly<Record<string, unknown>>, link: Hyperlink | undefined, out: Output): void {
     for (const [name, value] of Object.entries(props)) {
       if (value === undefined) continue;
@@ -207,7 +217,7 @@ export class DrawingWriter {
         out.add('{\\sv {\\*\\svb ');
         out.hex(value);
         out.add('}}');
-      } else out.add(`{\\sv ${valueOf(name, value)}}`);
+      } else out.add(`{\\sv ${valueOf(name, name === 'fillShadeColors' ? this.#plainStops(value as ArtArray) : value)}}`);
       out.add('}');
     }
     if (link) {

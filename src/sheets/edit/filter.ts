@@ -2,7 +2,7 @@
 import { chain, type Op, type Path } from '../../core/document/op.ts';
 import { formatOf, resolveFormat } from '../format.ts';
 import { fromSerial, toSerial } from '../formula/dates.ts';
-import type { CellRange, GridEdit } from '../grid.ts';
+import type { CellRange } from '../grid.ts';
 import type { AutoFilter, CellFormat, FilterColumn, Scalar, Sheet, Workbook } from '../model.ts';
 import { isDateCode } from '../number/code.ts';
 import { formatValue } from '../number/format.ts';
@@ -15,6 +15,7 @@ import {
 } from './selection.ts';
 import { compareValues } from './sort.ts';
 import { tableAt, tablesOf } from './table-cells.ts';
+import { showRows, unfiltered } from './visible.ts';
 
 export interface FilterHere {
   readonly path: Path;
@@ -34,7 +35,7 @@ export function filterAt(workbook: Workbook, selection: SheetSelection): FilterH
 // Puts buttons on the list the selection is in, or takes them away and shows all of it.
 export function toggleFilter(workbook: Workbook, selection: SheetSelection, context: EditContext = {}): SheetCommand {
   const { index, sheet, active } = selected(workbook, selection), here = filterAt(workbook, selection), table = tableAt(sheet, active);
-  if (here) return { ops: [{ path: here.path, set: undefined }, ...showRows(index, sheet, here.range)], selection };
+  if (here) return { ops: [{ path: here.path, set: undefined }, ...unfiltered(index, sheet, here.filter)], selection };
   if (table) {
     if (table.table.header === false) return nothing(selection);
     return {
@@ -161,27 +162,6 @@ function rowTest(
     if (column !== except) tests.push([column, testOf(criteria, judged(column))]);
   }
   return (row) => tests.every(([column, test]) => test(cells(row, column)));
-}
-
-export function showRows(
-  index: number, { grid }: Pick<Sheet, 'grid'>, { top, bottom }: CellRange, isShown: (row: number) => boolean = () => true,
-): Op[] {
-  const { at, count } = grid.rowInfos.at(-1) ?? { at: 0, count: 1 };
-  const ops: Op[] = [], last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, at + count - 1));
-  let start = top + 1, change: boolean | undefined; // what the rows from `start` on are to be
-  const end = (row: number): void => {
-    if (change === undefined) return;
-    const edit: GridEdit = { rows: { hidden: change || null }, at: start, count: row - start };
-    ops.push({ path: ['sheets', index, 'grid'], edit });
-  };
-  for (let row = top + 1; row <= last; row++) {
-    const hidden = !isShown(row), next = hidden === (grid.row(row)?.hidden === true) ? undefined : hidden;
-    if (next === change) continue;
-    end(row);
-    [start, change] = [row, next];
-  }
-  end(last + 1);
-  return ops;
 }
 
 // ---- the menu ----

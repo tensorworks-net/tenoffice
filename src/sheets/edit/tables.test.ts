@@ -6,6 +6,7 @@ import { enterText } from './enter.ts';
 import { filterColumn } from './filter.ts';
 import { addName, changeName, nameFormula, nameProblem, namesFromEdges, removeName } from './names.ts';
 import type { SheetCommand } from './selection.ts';
+import { deleteLines } from './structure.ts';
 import {
   convertToRange, createTable, renameTable, resizeTable, setTableStyle, setTotal, toggleHeader, toggleTotals,
 } from './tables.ts';
@@ -130,6 +131,8 @@ describe('changing a table', () => {
     expect(hides(after(filtered, toggleHeader(filtered, at('A1'))))).toBe(false);
     expect(hides(after(filtered, convertToRange(filtered, at('A1'))))).toBe(false);
     expect(hides(after(hidden, createTable(hidden, at('A1'))))).toBe(false);
+    expect(hides(after(hidden, deleteLines(hidden, at('A:A', 'A1'), 'columns')))).toBe(true); // the filter is still there
+    for (const one of [filtered, hidden]) expect(hides(after(one, deleteLines(one, at('A:B', 'A1'), 'columns')))).toBe(false);
   });
   test('back to plain cells, which look and calculate the same', () => {
     const result = after(book, convertToRange(book, at('A2'))).sheets[0]!;

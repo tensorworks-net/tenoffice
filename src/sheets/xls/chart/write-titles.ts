@@ -14,7 +14,7 @@ import { LINKED } from '../../../core/ole/chart/read.ts';
 import {
   AUTO_COLOR, AUTO_TEXT, DELETED, FREE, LABEL, LABEL_AND_PERCENT, PERCENT, POSITIONS, SHOW_KEY, SHOW_VALUE, SIDES, SIZES,
 } from '../../../core/ole/chart/titles.ts';
-import { rgbNumber, turnOf, writeFrame, writeLayout, writeNode, type LookTarget } from './write-looks.ts';
+import { PROPERTY_OF, rgbNumber, turnOf, writeFrame, writeLayout, writeNewer, writeNode, type LookTarget } from './write-looks.ts';
 
 export interface TextTarget extends LookTarget {
   readonly styles: StyleTable;
@@ -97,6 +97,7 @@ export function writeText(
       future(records, C.CrtLayout12,
         (out) => writeLayout(out.u32((moved[0] ^ moved[1] ^ (isMoved ? 1 : 0)) >>> 0).u16(0), layout));
     }
+    writeNewer(records, PROPERTY_OF.text, { overlay: 'overlay' in look && look.overlay });
   });
 }
 
@@ -149,7 +150,8 @@ export function writeLegend(target: TextTarget, legend: Legend, inTable = false)
     if (isFree) {
       future(records, C.CrtLayout12,
         (out) => writeLayout(out.u32((place[0] ^ place[1] ^ pixels(target.size.width, place[2]) ^ pixels(target.size.height,
-          place[3])) >>> 0).u16(3 << 1), layout));
+          place[3])) >>> 0).u16(side << 1), layout));
     }
+    writeNewer(records, PROPERTY_OF.legend, { overlay: legend.overlay });
   });
 }

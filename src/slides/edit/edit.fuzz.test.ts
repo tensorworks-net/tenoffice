@@ -13,7 +13,7 @@ import { isRichText, plainText, richText, textLength } from '../../core/text/tex
 import { createPresentation } from '../create.ts';
 import type { SlideEnvironment } from '../layout/index.ts';
 import type { Presentation } from '../model.ts';
-import { moveSlides, removeSlides, repair, selectSlides, validate } from './index.ts';
+import { fits, moveSlides, removeSlides, repair, selectSlides, validate } from './index.ts';
 import { randomEdit, randomPresentation, seedIds } from './testing.ts';
 
 const RUNS = Number(process.env['FUZZ'] ?? 4), FIRST = Number(process.env['SEED'] ?? 1);
@@ -40,7 +40,7 @@ test(`${RUNS} random sessions leave valid presentations, and undo takes all of i
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed);
     restore = seedIds(roll);
-    const start = randomPresentation(roll), editor = new Editor<Presentation>(start, { client: 1 }), done: string[] = [];
+    const start = randomPresentation(roll), editor = new Editor<Presentation>(start, { client: 1, fits }), done: string[] = [];
     expect([...validate(start)], `seed ${seed}`).toEqual([]);
     for (let step = 0; step < 25; step++) {
       const { document } = editor;
@@ -65,7 +65,7 @@ test(`${RUNS} sessions of two people come to the same valid presentation`, () =>
   for (let seed = FIRST; seed < FIRST + RUNS; seed++) {
     const roll = dice(seed + 1e6);
     restore = seedIds(roll);
-    const start = randomPresentation(roll), people = [1, 2].map((client) => new Editor<Presentation>(start, { client })), done: string[] = [];
+    const start = randomPresentation(roll), people = [1, 2].map((client) => new Editor<Presentation>(start, { client, fits })), done: string[] = [];
     for (let round = 0; round < 6; round++) {
       for (const [who, editor] of people.entries()) for (let i = roll(4); i >= 0; i--) {
         if (roll(8) === 0) { editor.undo(); done.push(`${who}:undo`); continue; }
@@ -91,7 +91,7 @@ const blank = createPresentation(), box = (text: string): Shape => ({ type: 'sha
 const deck: Presentation = { ...blank, slides: ['a', 'b', 'c', 'd'].map((name, i) => ({ id: String(256 + i), layout: Object.keys(blank.layouts)[0]!, shapes: [box(name)] })) };
 const read = ({ slides }: Presentation): string => slides.map(({ shapes }) => plainText((shapes[0] as Shape).text!)).join(' ');
 function both(one: (editor: Editor<Presentation>) => void, two: (editor: Editor<Presentation>) => void, then?: (editor: Editor<Presentation>) => void): string {
-  const [a, b] = [new Editor<Presentation>(deck, { client: 1 }), new Editor<Presentation>(deck, { client: 2 })];
+  const [a, b] = [new Editor<Presentation>(deck, { client: 1, fits }), new Editor<Presentation>(deck, { client: 2, fits })];
   one(a);
   two(b);
   a.merge(b.changes(a.version));

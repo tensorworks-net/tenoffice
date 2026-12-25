@@ -235,6 +235,7 @@ test('nothing is overwritten, and the data has to be there', () => {
     ops: [], problem: 'occupied',
   });
   expect(createPivot(data, at, { source: 'Nowhere', rows: [] })).toMatchObject({ ops: [], problem: 'source' });
+  expect(createPivot(data, at, { source: 'Data!H1:J9', rows: [] })).toMatchObject({ ops: [], problem: 'source' }); // nothing there
   expect(() => createPivot(data, at, { source: 'Sales', rows: ['Color'] })).toThrow(/no field 'Color'.*Region, Item/);
 });
 

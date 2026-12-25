@@ -23,7 +23,7 @@ import { writeAttributes } from './attributes.ts';
 import { creationId, isNumbered, writeAuthors, writeComments, writeNumberedAuthors, writeNumberedComments } from './comments.ts';
 import { merge, writeExtensions } from './extra.ts';
 import { writeEmbeddedFonts } from './fonts.ts';
-import { defaultNotesMaster } from '../create.ts';
+import { defaultNotesMaster } from '../blank.ts';
 import { COMMENTS, HEADER_FOOTER, LAYOUT, LAYOUT_GUIDES, MASTER_GUIDES, NOTES, PRESENTATION_PART, SIZE, SLIDE, TEXT_STYLES } from './names.ts';
 import { NOTES_GUIDES, PRESENTATION, SECTIONS, SLIDE_GUIDES, writeCustomShows, writeGuides, writeSections, writeShow } from './settings.ts';
 import { writeTiming } from './timing.ts';

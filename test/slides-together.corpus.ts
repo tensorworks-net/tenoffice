@@ -15,7 +15,7 @@ import { applyAll } from '../src/core/document/op.ts';
 import { Editor } from '../src/core/edit/index.ts';
 import { equal } from '../src/core/equal.ts';
 import { fixedFonts } from '../src/core/fonts/fixed-fonts.ts';
-import { repair, validate } from '../src/slides/edit/index.ts';
+import { fits, repair, validate } from '../src/slides/edit/index.ts';
 import { COMMAND_NAMES, randomEdit, seedIds } from '../src/slides/edit/testing.ts';
 import type { Presentation } from '../src/slides/model.ts';
 import * as formats from '../src/slides/pptx/index.ts';
@@ -65,7 +65,7 @@ function beside(pictures: readonly (Picture | undefined)[]): Uint8Array {
 }
 
 function edited(start: Presentation, roll: Dice, done: string[]): Presentation | undefined {
-  const [a, b] = [1, 2].map((client) => new Editor<Presentation>(start, { client })) as [Editor<Presentation>, Editor<Presentation>];
+  const [a, b] = [1, 2].map((client) => new Editor<Presentation>(start, { client, fits })) as [Editor<Presentation>, Editor<Presentation>];
   const meet = (): void => { a.merge(b.changes(a.version)); b.merge(a.changes(b.version)); };
   for (let round = 0; round < Number(values.rounds); round++) {
     for (const [who, editor] of [a, b].entries()) for (let i = 1 + roll(5); i > 0; i--) {

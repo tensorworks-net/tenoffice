@@ -34,7 +34,11 @@ export function writePivotTable(pivot: PivotTable, cache: PivotCache, { cacheId,
 const SHOWN = { showRowHeaders: '0', showColHeaders: '0', showRowStripes: '0', showColStripes: '0' };
 function writeStyle({ style }: PivotTable, kept: XmlElement): XmlElement[] {
   if (!style) return [];
-  return [equal(style, readFields(kept, STYLE)) ? kept : xml(kept.name, { showLastColumn: attribute(kept, 'showLastColumn') ?? '1', ...SHOWN, ...writeFields(style, STYLE) })];
+  return [
+    equal(style, readFields(kept, STYLE))
+      ? kept
+      : xml(kept.name, { showLastColumn: attribute(kept, 'showLastColumn') ?? '1', ...SHOWN, ...writeFields(style, STYLE) }),
+  ];
 }
 
 // Whether the XML says the same as the model, but for what is put into it anyway.
@@ -283,7 +287,7 @@ class TableWriter {
       own = axis.filter((field) => field !== VALUES),
       item = (v: number): XmlElement => xml('x:x', { v: v || undefined });
     let before: readonly number[] = [];
-    return lines.map(({ items = [], kind, data = 0, function: summary }) => {
+    return lines.map(({ items = [], kind, data, function: summary }) => {
       const several = { i: data || undefined };
       if (kind === 'grand' || kind === 'blank')
         return xml(
@@ -292,7 +296,9 @@ class TableWriter {
           item(kind === 'grand' ? 0 : (before.at(-1) ?? 0)),
         );
       const path = items.map((value, level) => this.#places[own[level]!]?.get(itemKey(value)) ?? 0);
-      if (names >= 0 && names <= path.length && (kind === undefined || names < path.length)) path.splice(names, 0, data);
+      // One that heads the values of its items has no value itself.
+      if (names >= 0 && data !== undefined && names <= path.length && (kind === undefined || names < path.length))
+        path.splice(names, 0, data);
       let same = 0;
       while (kind === undefined && same < path.length - 1 && same < before.length && path[same] === before[same]) same++;
       if (kind !== undefined) while (same < path.length - 1 && path[same] === before[same]) same++;

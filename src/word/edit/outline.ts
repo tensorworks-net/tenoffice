@@ -88,7 +88,7 @@ function move(document: WordDocument, selection: TextSelection, path: Path, from
   const follow = (place: TextPosition, other: TextPosition): TextPosition => {
     const nested = place.path.length > path.length, offset = nested ? (place.path[path.length] as number) : place.offset;
     if (!path.every((key, i) => key === place.path[i]) || offset < from || offset >= to) return other;
-    const now = moved.from + Math.min(offset - from, moved.length - 1);
+    const now = moved.placeOf(offset);
     return nested ? { ...place, path: [...path, now, ...place.path.slice(path.length + 1)] } : { ...place, offset: now };
   };
   return whole(document, { ops, selection: { ...mapped, anchor: follow(selection.anchor, mapped.anchor), focus: follow(selection.focus, mapped.focus) } });

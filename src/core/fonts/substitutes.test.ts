@@ -22,6 +22,7 @@ describe('substitutes', () => {
     ['Noto Sans CJK SC Regular', 'Noto Sans CJK SC'], ['Times New Roman', 'Liberation Serif'], ['Light', 'Liberation Sans'],
     ['Calibri:palt&kern', 'Carlito'],
   ])('%s: %s', (family, expected) => expect(on(LINUX)(family)).toBe(expected));
+  test('the one whose letters are as wide goes first', () => expect(on(['Comic Neue', 'Comic Relief'])('Comic Sans MS')).toBe('Comic Relief'));
   test('a font that is there is itself', () => expect(on(['Calibri', 'Carlito'])('Calibri')).toBe('Calibri'));
   test('and one of which nothing is there too', () => expect(on([])('Calibri')).toBe('Calibri'));
   test('what a document says of a font goes before a guess by its name', () => {

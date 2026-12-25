@@ -8,16 +8,19 @@ import { applyAll } from '../../core/document/op.ts';
 import { Editor, type EditorOptions } from '../../core/edit/editor.ts';
 import type { Presentation } from '../model.ts';
 import { repair } from './check.ts';
+import { fits } from './fits.ts';
 
-// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone.
+// An editor that several people can share. What a file has got wrong is put right first, the same way for everyone. Changes
+// that nobody could lay out or write are refused.
 export const editPresentation = <S = unknown>(presentation: Presentation, options?: EditorOptions<Presentation>): Editor<Presentation, S> =>
-  new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), options);
+  new Editor<Presentation, S>(applyAll(presentation, repair(presentation)), { ...options, fits: (place, value) => fits(place, value) && (options?.fits?.(place, value) ?? true) });
 
 export {
   addAnimation, animationsOf, moveAnimations, paintAnimations, removeAnimations, setAnimations, setPieces, type Animation, type AnimationChange, type AnimationSelection, type NewAnimation,
 } from './animations.ts';
 export { repair, validate } from './check.ts';
 export { copyDrawings, copySlides, presentationOf, type Clip } from './clip.ts';
+export { insertSlides } from './compose.ts';
 export { addComment, commentText, removeComment, replyToComment, resolveComment, threadOf, type CommentSelection, type NewComment } from './comments.ts';
 export { PIECES, type Pieces, type PiecesBy } from './pieces.ts';
 export { lengthOf, type Trigger } from './timing.ts';
@@ -29,6 +32,7 @@ export {
 export { duplicateDrawings, insertDrawing, insertMedia, insertPictureOn, released, removeDrawings } from './drawings.ts';
 export { CLASSES, type Effect, type EffectClass, type EffectOptions, type Way } from './effect.ts';
 export { explicit } from './explicit.ts';
+export { fits } from './fits.ts';
 export { footersOf, setFooters, setNotesFooters, type FooterChange } from './footers.ts';
 export { notesOf, notesPath, openNotes, removeNotes, setNotes } from './notes.ts';
 export { insertOutline, joinSlide, outlineOf, outlineText, setOutline, slidesFromOutline, splitSlide, type OutlineSlide } from './outline.ts';

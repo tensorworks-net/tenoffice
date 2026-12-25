@@ -12,7 +12,7 @@ import { equal } from '../src/core/equal.ts';
 import { random } from '../src/sheets/edit/testing.ts';
 import { anyCommand, hasMore, isLarge, mistakes, problems } from '../src/sheets/edit/trying.ts';
 import { plainValue } from '../src/sheets/layout/environment.ts';
-import type { Workbook } from '../src/sheets/model.ts';
+import type { Cell, Workbook } from '../src/sheets/model.ts';
 import { cellName } from '../src/sheets/refs.ts';
 import { xls } from '../src/sheets/xls/index.ts';
 import { xlsx } from '../src/sheets/xlsx/index.ts';

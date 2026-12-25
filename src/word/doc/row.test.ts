@@ -6,7 +6,7 @@ import { readPrls } from './sprm.ts';
 
 const CONTEXT = { fonts: [], authors: [], styles: [], lists: [], warn: () => undefined };
 const row = (...grpprl: number[]): RawRow => readRow(readPrls(Uint8Array.from(grpprl)), CONTEXT);
-const props = (raw: RawRow, isBefore2000 = false): TableProps => withIndent(tableProps(raw, { isBefore2000 }), raw, firstEdge(raw));
+const props = (raw: RawRow, isBefore2000 = false): TableProps => withIndent(tableProps(raw, { isBefore2000 }), raw, firstEdge(raw), { isBefore2000 });
 const GAP = [0x02, 0x96, 108, 0], INSERT = [0x21, 0x76, 0, 2, 0xe8, 3], LEFT = [0x01, 0x96, 200, 0], DEFINE = [0x08, 0xd6, 26, 0, 1, 0, 0, 0xe8, 3, ...Array<number>(20).fill(0)];
 
 it('begins a row of cells that were put in where text begins, or where it is said', () => {
@@ -22,7 +22,11 @@ it('begins a table where the text in its cells does, with the margin that the ce
 it('begins a table with the margin that its first cell has of its own, and in another table with its edge', () => {
   const margin = [0x32, 0xd6, 6, 0, 1, 2, 3, 200, 0], line = [0x2f, 0xd6, 11, 0, 1, 2, 0, 0, 0, 0, 4, 1, 0, 0], raw = row(...DEFINE, ...margin, ...line);
   expect(props(raw).indent).toBe(10);
-  expect([5, 25].map((edge) => withIndent({}, raw, edge, true).indent)).toEqual([undefined, 1]);
+  expect([5, 25].map((edge) => withIndent({}, raw, edge, { isInner: true }).indent)).toEqual([undefined, 1]);
+});
+it('says of a table in an old file, where no style does, that it has no indent', () => {
+  const raw = row(...DEFINE.with(5, 0x94).with(6, 0xff), ...GAP);
+  expect([props(raw), props(raw, true)].map(({ indent }) => indent)).toEqual([undefined, 0]);
 });
 it('takes the gap between cells for their margin in old files only', () => {
   const narrow = row(...INSERT, ...LEFT.with(2, 0xda).with(3, 0xff), 0x02, 0x96, 70, 0);

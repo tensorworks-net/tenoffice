@@ -90,7 +90,7 @@ Checked by rendering all presets, at their defaults and with every handle at bot
 - [-] Another direction for a reflection to fade in than downward (`fadeDir`): in no file, and nothing in PowerPoint's window sets it
 - [x] Groups: fills and effects of the whole, mirrored and turned
 - [x] 3D (`paint/depth/`), measured in PowerPoint's thumbnails: the 62 cameras, those with a perspective too (what is nearer is larger, letters and pictures
-  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh` and `flat` with
+  included); extrusions in their color, contours, bevels above; materials by how much they shine; the light rigs `threePt`, `twoPt`, `harsh`, `contrasting` and `flat` with
   their direction and turning. For shapes, lines, pictures and text, WordArt too. Old files (`legacy…`) have the slant that new versions of PowerPoint give
   them, their two lights, and no lines around their bodies
 - [~] The other light rigs count as `threePt`, and `legacyNormal` is a guess: no thumbnail shows them. So are the profiles of bevels but `circle` and `relaxedInset`

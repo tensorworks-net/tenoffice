@@ -6,7 +6,7 @@
 //
 // It follows Svelte's store contract, with the document as its value.
 import { get, type Op } from '../document/op.ts';
-import type { Change, Version } from './change.ts';
+import type { Change, ChangeRange, Version } from './change.ts';
 import type { Refused } from './check.ts';
 import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from './replica.ts';
 
@@ -22,7 +22,7 @@ export interface EditorOptions<D = unknown> {
 // What an editor needs of a replica. An application whose documents say things that others' edits make read differently,
 // as the references of a workbook, puts its own around one: sheets/edit/shared.ts.
 export type SharedDocument<D> = Pick<
-  Replica<D>, 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'
+  Replica<D>, 'client' | 'document' | 'version' | 'changes' | 'commit' | 'toggle' | 'merge' | 'incomplete' | 'anchor' | 'place'
 >;
 
 export interface EditOptions<S> {
@@ -38,7 +38,7 @@ export interface EditEvent<D> {
 }
 
 interface Step {
-  readonly changes: number[];            // of this client, by seq
+  changes: readonly ChangeRange[];
   readonly before: unknown;              // selections, kept
   after: unknown;
   readonly join?: string;
@@ -96,10 +96,10 @@ export class Editor<D, S = unknown> {
     const now = Date.now(), last = this.#done.at(-1);
     const after = keep(this.#selection, this.#replica);
     if (join !== undefined && last?.join === join && !this.#undone.length && now - last.time <= this.#joinWithin) {
-      last.changes.push(change.seq);
+      last.changes = and(last.changes, change);
       last.after = after;
       last.time = now;
-    } else this.#done.push({ changes: [change.seq], before: kept, after, ...(join !== undefined && { join }), time: now });
+    } else this.#done.push({ changes: and([], change), before: kept, after, ...(join !== undefined && { join }), time: now });
     this.#undone.length = 0;
     this.#tell(before, done, 'edit');
   }
@@ -185,6 +185,12 @@ export class Editor<D, S = unknown> {
     const event: EditEvent<D> = { document: this.document, before, ops, origin };
     for (const listener of [...this.#listeners]) listener(event);
   }
+}
+
+// Some changes and one more.
+function and(changes: readonly ChangeRange[], { client, seq }: Change): ChangeRange[] {
+  const [whose, first, count] = changes.at(-1) ?? [];
+  return whose === client && first! + count! === seq ? changes.with(-1, [client, first!, count! + 1]) : [...changes, [client, seq, 1]];
 }
 
 const addsFile = (document: unknown, op: Op): boolean =>

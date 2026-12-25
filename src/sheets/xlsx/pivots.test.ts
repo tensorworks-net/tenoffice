@@ -3,7 +3,7 @@ import { applyAll } from '../../core/document/op.ts';
 import { Package } from '../../core/package/opc.ts';
 import { changePivot, enterValue, refreshPivot, select } from '../edit/index.ts';
 import { calculate } from '../formula/index.ts';
-import { createWorkbook, read, write, type NewPivot, type PivotTable, type Workbook } from '../index.ts';
+import { createWorkbook, EMPTY_GRID, read, write, type NewPivot, type PivotTable, type Workbook } from '../index.ts';
 
 const made = (wanted: Omit<NewPivot, 'source'>): Promise<Workbook> =>
   calculate(
@@ -39,6 +39,7 @@ const known = ({ sheets, pivotCaches = {} }: Workbook): object => ({
 });
 
 test.each<readonly [string, Omit<NewPivot, 'source'>]>([
+  ['values down the rows', { rows: ['Region', { values: true }], values: ['Price', { field: 'Price', function: 'count' }] }],
   [
     'fields everywhere, values in the columns',
     {
@@ -136,11 +137,35 @@ test('of a table that was read and then refreshed, what the model does not know 
 
 test('a slicer lists the items there were: whoever opens a file with others is to find them again', async () => {
   const book = await again(await made({ rows: ['Region'], values: ['Price'], fields: { Region: { sliced: true } } }));
-  const sliced = { ...book, sheets: book.sheets.map((sheet) => ({ ...sheet, ...(sheet.pivots && { pivots: sheet.pivots.map((pivot) => ({ ...pivot, fields: { Region: { sliced: true as const } } })) }) })) };
+  const sliced = {
+    ...book,
+    sheets: book.sheets.map((sheet) => ({
+      ...sheet,
+      ...(sheet.pivots && { pivots: sheet.pivots.map((pivot) => ({ ...pivot, fields: { Region: { sliced: true as const } } })) }),
+    })),
+  };
   const refreshed = async (cell: string, value: string): Promise<string> => {
-    const changed = applyAll(sliced, enterValue(sliced, select(0, cell), value).ops), done = applyAll(changed, refreshPivot(changed, select(1, 'A4')).ops);
+    const changed = applyAll(sliced, enterValue(sliced, select(0, cell), value).ops),
+      done = applyAll(changed, refreshPivot(changed, select(1, 'A4')).ops);
     return textOf(await fileOf(done), CACHE);
   };
   expect(await refreshed('C3', '21')).not.toContain('refreshOnLoad');
   expect(await refreshed('A3', 'West')).toContain('refreshOnLoad="1"');
+});
+
+test('a table that asks for a refresh and has nothing in its cells is worked out by the reader', async () => {
+  const book = await made({ rows: ['Region'], values: ['Price'] }),
+    [data, sheet] = book.sheets;
+  const file = await fileOf({ ...book, sheets: [data!, { ...sheet!, grid: EMPTY_GRID }] });
+  const opened = async (): Promise<Workbook> => read(file.write(), { name: 'a.xlsx' });
+  expect((await opened()).sheets[1]!.grid.cell(3, 1)?.value).toBeUndefined();
+  file.set(
+    CACHE,
+    file.type(CACHE),
+    textOf(file, CACHE).replace('<pivotCacheDefinition ', '<pivotCacheDefinition refreshOnLoad="1" '),
+  );
+  const { grid } = (await opened()).sheets[1]!;
+  expect([...grid.cells({ top: 2, left: 0, bottom: 6, right: 1 })].map(([, , { value }]) => value)).toEqual([
+    'Row Labels', 'Sum of Price', 'North', 10, 'South', 20, '(blank)', 30, 'Grand Total', 60,
+  ]);
 });

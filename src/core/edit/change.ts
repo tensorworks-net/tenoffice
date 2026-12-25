@@ -1,5 +1,6 @@
 // What people's editors send each other. A change is one step of one person: operations as in document/op.ts, but naming
 // what they touch by identity instead of by place, so that they mean the same wherever they arrive. Plain data.
+import { isPlainObject } from '../entries.ts';
 import type { DeltaItem, Patch } from '../text/delta.ts';
 import type { ParagraphProps } from '../text/properties.ts';
 import type { Id, IdRange } from './sequence.ts';
@@ -47,7 +48,7 @@ export interface Change {
   // Most changes are one more letter behind the one before. Those that follow this one are only their letters here; each is
   // a change of its own all the same, and can be told apart, known and undone by itself (typing.ts).
   readonly typed?: string;
-  readonly heard?: readonly Heard[];       // the `after` of those letters, in order
+  readonly heard?: readonly Heard[];       // the `after` of those letters, in order, and by client
 }
 // Before which letter of `typed` its maker heard of whose changes, and how many they knew then.
 export type Heard = readonly [letter: number, client: number, count: number];
@@ -63,7 +64,7 @@ export function opLength(op: ChangeOp): number {
   if ('insert' in op) return op.insert.length;
   if ('write' in op) return insertionLength(op.write);
   if ('add' in op) return op.add;
-  return 'move' in op ? idCount(op.move) : 1;
+  return 'move' in op ? idCount(op.move) : 'undo' in op ? 0 : 1;
 }
 
 const idCount = (ranges: readonly IdRange[]): number => ranges.reduce((sum, [, , length]) => sum + length, 0);
@@ -82,11 +83,7 @@ const NUMBER = '(?:0|[1-9][0-9]{0,15})', OBJECT = new RegExp(`^(?:@${NUMBER}[.]$
 // Nothing has two names, or it could be two things.
 export const isObjectId = (value: unknown): value is ObjectId => typeof value === 'string' && OBJECT.test(value);
 
-export function isPlainObject(value: unknown): value is object {
-  if (typeof value !== 'object' || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
+export { isPlainObject };
 
 // The operation that brought in what an id starts from. Nothing if that is the document.
 export function birthOf(object: ObjectId): Id | undefined {

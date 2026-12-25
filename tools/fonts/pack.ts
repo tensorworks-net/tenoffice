@@ -51,7 +51,7 @@ const FEATURES = ['ccmp', 'locl', 'rlig', 'rclt', 'calt', 'clig', 'liga', 'abvm'
 // The fonts for Chinese, Japanese and Korean have the characters of all of them: here each is for one language.
 const EAST_ASIAN_FEATURES = FEATURES.filter((name) => name !== 'locl');
 const COMMON = 25, RARE = 56;              // characters in a file: with twice as many a page is a fifth larger
-const EAST_ASIA = 0x3000;
+const EAST_ASIA = 0x3000, NORMAL_WIDTH = 5;
 const STYLES = ['r', 'b', 'i', 'z'] as const;
 
 const { values: options, positionals: [target] } = parseArgs({ allowPositionals: true, options: { only: { type: 'string' }, plan: { type: 'boolean' } } });
@@ -78,7 +78,7 @@ for (const file of [...files, ...readdirSync(more).filter((name) => name.endsWit
   let fonts: FontFile[];
   try { fonts = readFonts(readFileSync(file)); } catch (error) { if (error instanceof FontError) continue; throw error; }
   for (const [index, font] of fonts.entries()) {
-    const { names: { family }, measures: { bold, italic } } = font, style: FaceStyle = bold ? (italic ? 'z' : 'b') : italic ? 'i' : 'r';
+    const [family, style] = calledIn(font);
     if (LEFT_OUT.test(family) || (only && !only.includes(family))) continue;
     const { license, copyright, said, reserved } = noticeOf(family, font.table('name'));
     if (!license || !font.measures.embeddable) { refused.set(family, said.slice(0, 100)); continue; }
@@ -86,6 +86,14 @@ for (const file of [...files, ...readdirSync(more).filter((name) => name.endsWit
     if (!known) families.set(family, (known = { license, copyright, reserved, faces: new Map() }));
     if (!known.faces.has(style)) known.faces.set(style, { family, style, file, index, font });
   }
+}
+
+// The family and style of a font as the index has them. By its older names 'Inconsolata Bold' is a family, and 'TeXGyreSchola'
+// one without spaces; by the newer ones all weights are of one family, of which a document can only ask for two.
+function calledIn({ names: { family, typographicFamily }, measures: { weight, stretch, bold, italic } }: FontFile): readonly [family: string, style: FaceStyle] {
+  const isUsual = (weight === 400 || weight === 700) && stretch === NORMAL_WIDTH, isSame = family === typographicFamily.replaceAll(' ', '');
+  const isBold = bold || (isUsual && weight === 700), isItalic = italic || (isUsual && / Italic$/.test(family));
+  return [isUsual || isSame ? typographicFamily : family, isBold ? (isItalic ? 'z' : 'b') : isItalic ? 'i' : 'r'];
 }
 
 // ---- how they are divided ----

@@ -10,7 +10,7 @@ import {
 import { meets, unmerge } from './attached.ts';
 import { limitOf, linesIn, linesOf, wholeLines, type Axis, type Lines } from './lines.ts';
 import { calculatedCells, headerCells, setTableRange, tablesOf } from './table-cells.ts';
-import { seen } from './visible.ts';
+import { seen, unfiltered } from './visible.ts';
 
 // ---- whole rows and columns ----
 
@@ -103,9 +103,15 @@ export function deleteLines(workbook: Workbook, selection: SheetSelection, axis:
     return first <= to && last >= from && (first > from || last < to);
   }));
   if (isCut) return nothing(selection);
+  // A filter may go with all its columns.
+  const filters = axis === 'rows' ? [] : [sheet.filter, ...(sheet.tables ?? []).map(({ filter }) => filter)].filter((filter) => {
+    const range = filter && parseRange(filter.range);
+    return range && lines.some(([first, last]) => first <= range.left && last >= range.right);
+  });
   const { ops } = chain(workbook, selection,
     () => ({
       ops: [
+        ...filters.flatMap((filter) => unfiltered(index, sheet, filter)),
         ...lines.toReversed().map(([first, last]): Op => (
           { path: ['sheets', index, 'grid'], edit: { delete: axis, at: first, count: last - first + 1 } satisfies GridEdit }
         )),

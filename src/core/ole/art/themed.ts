@@ -1,7 +1,7 @@
 // The old formats know no themes: what a shape has from its style is laid into it before it is written.
 import { resolveColor, toHex, type Color, type ColorContext, type ThemeColorName } from '../../color.ts';
 import type { Drawing, ShapeLook } from '../../drawing/model.ts';
-import { themeFill } from '../../drawing/paint/look.ts';
+import { overStyle, themeFill } from '../../drawing/paint/look.ts';
 import type { Theme } from '../../drawing/theme.ts';
 
 type SchemeColor = Color & { readonly theme: ThemeColorName };
@@ -40,7 +40,7 @@ export function withoutStyle<D extends Drawing>(drawing: D, theme: Theme): D {
   const { style, fill, line, effects } = drawing satisfies ShapeLook;
   if (!style) return drawing;
   const { style: _, ...rest } = drawing;
-  const styleFill = fill ?? (style.fill && withColor(themeFill(style.fill, { theme }), style.fill.color));
+  const styleFill = overStyle(fill, style.fill && withColor(themeFill(style.fill, { theme }), style.fill.color));
   const styleLine = style.line && withColor(theme.lines[style.line.index - 1], style.line.color), whole = styleLine || line ? { ...styleLine, ...line } : undefined;
   const styleEffects = effects ?? (style.effect && withColor(theme.effects[style.effect.index - 1], style.effect.color));
   return { ...rest, ...(styleFill && { fill: styleFill }), ...(whole && { line: whole }), ...(styleEffects && { effects: styleEffects }) } as unknown as D;

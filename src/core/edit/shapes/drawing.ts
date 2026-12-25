@@ -7,7 +7,7 @@ import type {
 import type { ColorMap, EffectStyle, Theme, ThemeFont } from '../../drawing/theme.ts';
 import type { CharacterProps, ParagraphProps } from '../../text/properties.ts';
 import type { RichText } from '../../text/text.ts';
-import { byType, either, later, listOf, objectOf, oneOf, only, recordOf, TEXT, type OfType, type Shape } from './shape.ts';
+import { byType, either, later, listOf, objectOf, oneOf, only, recordOf, TEXT, XML, type OfType, type Shape } from './shape.ts';
 import { COLOR, COUNT, FONT_LOOKS, LINK, NUMBER } from './text.ts';
 
 // ---- fills and lines ----
@@ -15,7 +15,7 @@ import { COLOR, COUNT, FONT_LOOKS, LINK, NUMBER } from './text.ts';
 export const INSETS = objectOf<Insets>({ left: NUMBER, top: NUMBER, right: NUMBER, bottom: NUMBER }, {});
 const NOTHING = objectOf<object>({}, {});
 export const IMAGE = objectOf<Omit<ImageFill, 'type'>>({}, {
-  media: TEXT, url: TEXT, svg: TEXT, crop: INSETS, stretch: INSETS, opacity: NUMBER, dpi: NUMBER, extra: TEXT,
+  media: TEXT, url: TEXT, svg: TEXT, crop: INSETS, stretch: INSETS, opacity: NUMBER, dpi: NUMBER, extra: XML,
   tile: objectOf<Exclude<ImageFill['tile'], undefined>>({}, { x: NUMBER, y: NUMBER, scaleX: NUMBER, scaleY: NUMBER, align: TEXT, flip: TEXT }),
   changes: listOf(byType<ImageChange>({
     grayscale: NOTHING, threshold: objectOf<{ at: number }>({ at: NUMBER }, {}), duotone: objectOf<OfType<ImageChange, 'duotone'>>({ colors: listOf(COLOR) }, {}),
@@ -30,14 +30,14 @@ export const FILL = byType<Fill>({
 });
 const LINE_END = objectOf<LineEnd>({ type: TEXT }, { width: TEXT, length: TEXT });
 export const LINE = objectOf<Line>({}, {
-  fill: FILL, width: NUMBER, dash: either(TEXT, listOf(NUMBER)), cap: TEXT, join: TEXT, miterLimit: NUMBER, compound: TEXT, align: TEXT, head: LINE_END, tail: LINE_END, extra: TEXT,
+  fill: FILL, width: NUMBER, dash: either(TEXT, listOf(NUMBER)), cap: TEXT, join: TEXT, miterLimit: NUMBER, compound: TEXT, align: TEXT, head: LINE_END, tail: LINE_END, extra: XML,
 });
 
 const SHADE = { blur: NUMBER, distance: NUMBER, direction: NUMBER }, SKEW = { scaleX: NUMBER, scaleY: NUMBER, skewX: NUMBER, skewY: NUMBER, align: TEXT };
 const SHADOW = objectOf<Shadow>({ color: COLOR, ...SHADE }, SKEW);
 const EFFECT = {
   outerShadow: SHADOW, innerShadow: SHADOW, glow: objectOf<Exclude<Effects['glow'], undefined>>({ radius: NUMBER, color: COLOR }, {}), softEdge: objectOf<{ radius: number }>({ radius: NUMBER }, {}),
-  blur: objectOf<Exclude<Effects['blur'], undefined>>({ radius: NUMBER }, {}), overlay: objectOf<Exclude<Effects['overlay'], undefined>>({ fill: FILL }, { blend: TEXT }), extra: TEXT,
+  blur: objectOf<Exclude<Effects['blur'], undefined>>({ radius: NUMBER }, {}), overlay: objectOf<Exclude<Effects['overlay'], undefined>>({ fill: FILL }, { blend: TEXT }), extra: XML,
   reflection: objectOf<Reflection>({ ...SHADE, startOpacity: NUMBER, endOpacity: NUMBER, startAt: NUMBER, endAt: NUMBER, fadeDirection: NUMBER }, SKEW),
 };
 export const EFFECTS = objectOf<Effects>({}, EFFECT);
@@ -65,7 +65,7 @@ const GEOMETRY = oneOf<Geometry>({
   }),
 }, { adjust: ADJUST });
 
-export const LOOK = { geometry: GEOMETRY, fill: FILL, line: LINE, effects: EFFECTS, scene3d: TEXT, blackWhite: TEXT };
+export const LOOK = { geometry: GEOMETRY, fill: FILL, line: LINE, effects: EFFECTS, scene3d: XML, blackWhite: TEXT };
 export const STYLED = { ...LOOK, style: SHAPE_STYLE };
 
 // ---- themes ----
@@ -73,9 +73,9 @@ export const STYLED = { ...LOOK, style: SHAPE_STYLE };
 const THEME_FONT = objectOf<ThemeFont>({ latin: TEXT, eastAsian: TEXT, complex: TEXT }, { scripts: recordOf(TEXT), looks: FONT_LOOKS });
 const THEME = {
   name: TEXT, colors: recordOf(COLOR), major: THEME_FONT, minor: THEME_FONT, fills: listOf(FILL), lines: listOf(LINE),
-  effects: listOf(objectOf<EffectStyle>({}, { ...EFFECT, scene3d: TEXT })), backgrounds: listOf(FILL),
+  effects: listOf(objectOf<EffectStyle>({}, { ...EFFECT, scene3d: XML })), backgrounds: listOf(FILL),
 };
-const NAMES = { colorsName: TEXT, fontsName: TEXT, formatsName: TEXT, extra: TEXT };
+const NAMES = { colorsName: TEXT, fontsName: TEXT, formatsName: TEXT, extra: XML };
 export const THEMED = objectOf<Theme>(THEME, NAMES), PART_THEMED = objectOf<Partial<Theme>>({}, { ...THEME, ...NAMES });
 export const COLOR_MAP = recordOf(TEXT);
 
@@ -84,7 +84,7 @@ export const COLOR_MAP = recordOf(TEXT);
 export const BODY = objectOf<TextBody>({}, {
   insetLeft: NUMBER, insetTop: NUMBER, insetRight: NUMBER, insetBottom: NUMBER, anchor: TEXT, direction: TEXT, rotation: NUMBER, columns: COUNT, columnGap: NUMBER, horizontalOverflow: TEXT, verticalOverflow: TEXT,
   fit: byType<Exclude<TextBody['fit'], undefined>>({ none: NOTHING, shape: NOTHING, text: objectOf<{ scale?: number; spacing?: number }>({}, { scale: NUMBER, spacing: NUMBER }) }),
-  warp: objectOf<Exclude<TextBody['warp'], undefined>>({ preset: TEXT }, { adjust: ADJUST }), scene3d: TEXT, extra: TEXT,
+  warp: objectOf<Exclude<TextBody['warp'], undefined>>({ preset: TEXT }, { adjust: ADJUST }), scene3d: XML, extra: XML,
 });
 
 // ---- drawings ----
@@ -93,9 +93,9 @@ export interface Texts { readonly characters: Shape<CharacterProps>; readonly pa
 
 export function drawingsOf({ characters, paragraphs, text }: Texts, charts: (drawings: Shape<Drawing>) => Shape<Chart>): Shape<Drawing> {
   const level = objectOf<TextLevel>({}, { paragraph: paragraphs, character: characters });
-  const listStyle = objectOf<ListStyle>({ levels: listOf(either(level, only(undefined, null))) }, { base: level, extra: TEXT });
+  const listStyle = objectOf<ListStyle>({ levels: listOf(either(level, only(undefined, null))) }, { base: level, extra: XML });
   const borders = { left: LINE, right: LINE, top: LINE, bottom: LINE, insideHorizontal: LINE, insideVertical: LINE, diagonalDown: LINE, diagonalUp: LINE };
-  const cell = objectOf<DrawingTableCell>({ text }, { listStyle, body: BODY, fill: FILL, borders: objectOf<CellBorders>({}, borders), rowSpan: COUNT, columnSpan: COUNT, merged: TEXT, extra: TEXT });
+  const cell = objectOf<DrawingTableCell>({ text }, { listStyle, body: BODY, fill: FILL, borders: objectOf<CellBorders>({}, borders), rowSpan: COUNT, columnSpan: COUNT, merged: TEXT, extra: XML });
   const part = objectOf<Exclude<DrawingTableStyle['parts']['whole'], undefined>>({}, {
     text: characters, fontRole: TEXT, fill: FILL, fillStyle: REFERENCE, borders: objectOf<CellBorders>({}, borders), borderStyles: recordOf(REFERENCE),
   });
@@ -103,10 +103,10 @@ export function drawingsOf({ characters, paragraphs, text }: Texts, charts: (dra
   const table = objectOf<DrawingTable>({
     columns: listOf(objectOf<DrawingTable['columns'][number]>({ id: TEXT, width: NUMBER }, {})),
     rows: listOf(objectOf<DrawingTableRow>({ id: TEXT, height: NUMBER, cells: listOf(cell) }, {})),
-  }, { style: TEXT, ownStyle: objectOf<Exclude<DrawingTable['ownStyle'], undefined>>({ ...style, id: TEXT }, { background }), parts: NOTHING, fill: FILL, effects: EFFECTS, extra: TEXT });
+  }, { style: TEXT, ownStyle: objectOf<Exclude<DrawingTable['ownStyle'], undefined>>({ ...style, id: TEXT }, { background }), parts: NOTHING, fill: FILL, effects: EFFECTS, extra: XML });
 
   const BASE = {
-    name: TEXT, title: TEXT, description: TEXT, frame: FRAME, link: LINK, hoverLink: LINK, locks: listOf(TEXT), extra: TEXT,
+    name: TEXT, title: TEXT, description: TEXT, frame: FRAME, link: LINK, hoverLink: LINK, locks: listOf(TEXT), extra: XML,
     placeholder: objectOf<Placeholder>({ type: TEXT }, { index: NUMBER, size: TEXT }),
   };
   const id = { id: TEXT }, site = objectOf<{ shape: string; site: number }>({ shape: TEXT, site: COUNT }, {}), backdrop = objectOf<Backdrop>({}, { fill: FILL, line: LINE, effects: EFFECTS });
@@ -121,7 +121,7 @@ export function drawingsOf({ characters, paragraphs, text }: Texts, charts: (dra
     shape: plain,
     picture: objectOf<Of<'picture'>>({ ...id, image: IMAGE }, {
       ...BASE, ...STYLED, media: objectOf<MediaPlayback>({ kind: TEXT }, {
-        media: TEXT, url: TEXT, start: NUMBER, end: NUMBER, fadeIn: NUMBER, fadeOut: NUMBER, bookmarks: listOf(objectOf<{ name: string; at: number }>({ name: TEXT, at: NUMBER }, {})), extra: TEXT,
+        media: TEXT, url: TEXT, start: NUMBER, end: NUMBER, fadeIn: NUMBER, fadeOut: NUMBER, bookmarks: listOf(objectOf<{ name: string; at: number }>({ name: TEXT, at: NUMBER }, {})), extra: XML,
       }),
     }),
     group: objectOf<Of<'group'>>({ ...id, inner: FRAME, children: list }, { ...BASE, fill: FILL, effects: EFFECTS, background: backdrop }),

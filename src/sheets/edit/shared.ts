@@ -6,7 +6,9 @@
 // Operations go in and come out in terms of the workbook that is seen, and are translated here. As long as no row,
 // column or sheet has come, gone or got another name, both forms are the same and there is nothing to do.
 import { apply, get, mapPath, type Op, type Path } from '../../core/document/op.ts';
-import { elementId, propertyId, type Change, type ChangeOp, type ObjectId, type Version } from '../../core/edit/change.ts';
+import {
+  elementId, propertyId, type Change, type ChangeOp, type ChangeRange, type ObjectId, type Version,
+} from '../../core/edit/change.ts';
 import type { Refused } from '../../core/edit/check.ts';
 import type { SharedDocument } from '../../core/edit/editor.ts';
 import { Replica, type Anchor, type PlaceIn, type ReplicaOptions } from '../../core/edit/replica.ts';
@@ -48,6 +50,10 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     return this.#shown;
   }
 
+  get client(): number {
+    return this.#replica.client;
+  }
+
   get version(): Version {
     return this.#replica.version;
   }
@@ -56,8 +62,8 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     return this.#replica.incomplete;
   }
 
-  changes(since?: Version): Change[] {
-    return this.#replica.changes(since);
+  changes(since?: Version, upTo?: Version): Change[] {
+    return this.#replica.changes(since, upTo);
   }
 
   commit(ops: Iterable<Op>): { readonly change: Change; readonly ops: readonly Op[] } {
@@ -81,7 +87,7 @@ export class SharedWorkbook implements SharedDocument<Workbook> {
     }
   }
 
-  toggle(changes: readonly number[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
+  toggle(changes: readonly ChangeRange[], off: boolean): { readonly change: Change; readonly ops: readonly Op[] } {
     const { change, ops } = this.#replica.toggle(changes, off);
     return { change, ops: this.#follow(ops) };
   }

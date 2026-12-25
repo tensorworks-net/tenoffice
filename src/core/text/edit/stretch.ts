@@ -1,5 +1,5 @@
 // Whole paragraphs, and what stands between paragraphs, put elsewhere in their text.
-import { applyDelta, sliceText, toDelta, type Delta } from '../delta.ts';
+import { applyDelta, mapOffset, sliceText, toDelta, type Delta } from '../delta.ts';
 import { blockStarts, isParagraph, locate, textLength, type Block, type RichText } from '../text.ts';
 import { textProblems } from './check.ts';
 import { isMarker, markersIn } from './markers.ts';
@@ -7,8 +7,7 @@ import { deltaOf, type Insertion, type Splice } from './pieces.ts';
 
 export interface Moved {
   readonly deltas: readonly Delta[];       // one after the other
-  readonly from: number;                   // where it begins now
-  readonly length: number;
+  readonly placeOf: (offset: number) => number; // where something that was in the stretch is now
 }
 
 // Moves what is between two offsets before a third, all of them where a paragraph or an object between paragraphs begins. If
@@ -33,8 +32,9 @@ export function moveStretch(text: RichText, from: number, to: number, at: number
   if (isObject(before(from)) && isObject(after(to))) splices.push({ at: from, insert: [mark] });
   splices.push({ at, insert: [...(first ? [mark] : []), ...insert, ...(last ? [mark] : [])] });
   const delta = deltaOf(splices), moved = applyDelta(text, delta), mended = deltaOf([...textProblems(moved)].flatMap(({ fix }) => fix));
-  const length = to - from - stay.length, gone = at > from ? length - (isObject(before(from)) && isObject(after(to)) ? 1 : 0) : 0;
-  return { deltas: mended.length ? [delta, mended] : [delta], from: Math.min(at - gone + (first ? 1 : 0), textLength(moved)), length };
+  const length = to - from - stay.length, gone = at > from ? length - (isObject(before(from)) && isObject(after(to)) ? 1 : 0) : 0, start = Math.min(at - gone + (first ? 1 : 0), textLength(moved));
+  const placeOf = (offset: number): number => mapOffset(mended, start + Math.min(offset - from - stay.filter((one) => one < offset).length, length - 1), 1) ?? start;
+  return { deltas: mended.length ? [delta, mended] : [delta], placeOf };
 }
 
 const isObject = (block: Block | undefined): boolean => block !== undefined && !isParagraph(block) && !isMarker(block);

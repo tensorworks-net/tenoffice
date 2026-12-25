@@ -111,7 +111,7 @@ and single operations. `test/sheets-editing.corpus.ts` does all commands (`tryin
 - [~] `resizeTable` does nothing while there is a totals row: take it off and put it on again, it comes back as it was
 - [ ] Advanced filter with a range of criteria, consolidating several ranges, slicers and timelines
 - [ ] Data tables, scenarios, goal seek, forecasts
-- [ ] Pivot tables: kept, moved along with their cells and shown, not edited or refreshed. Like array formulas they are not torn apart
+- [x] Pivot tables are moved along with their cells, and like array formulas not torn apart. Making and refreshing them: `sheets/pivots`
 
 ## What belongs to cells (`names.ts`, `conditions.ts`, `comments.ts`, `links.ts`, `drawings.ts`)
 
@@ -144,5 +144,6 @@ opening a million cells costs nothing; a row inserted there 16 ms.
 
 - [x] Commands in a filtered list of 10,000 rows with every other one hidden: 0.05 to 0.6 s
 - [~] Deleting its 5,000 visible rows, all separate, takes 12 s in a shared workbook (1,000 of 2,000: 0.7 s), as each is a deletion of its own
+- [~] A row inserted above 20,000 links takes 0.3 s, in a shared workbook 1.3 s more (40,000: 6 s), as each link has a range of its own
 - [~] A row inserted above 100,000 formulas that all have to be written anew takes 400 to 750 ms, not the 200 ms that were wanted.
   Reading and writing the texts is most of it. Formulas would have to be kept as something else than text to do better

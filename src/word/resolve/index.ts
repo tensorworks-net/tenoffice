@@ -9,6 +9,7 @@
 //                                                                        links they are: resolveRun(document, withoutStyle(props), …)
 //   const labels = labelsOf(document, document.body);                     the numbers and bullets of its paragraphs
 export { shadingColor } from './color.ts';
+export { withLetters } from './letters.ts';
 export { NOTHING } from './nothing.ts';
 export { formatNumber } from './number-format.ts';
 export { plainLinksOf, withoutStyle, type PlainLinks } from './links.ts';

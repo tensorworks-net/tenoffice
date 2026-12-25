@@ -27,6 +27,22 @@ export const NEVER = shape<never>(() => false); // it cannot be set by itself
 export const between = (low: number, high: number): Shape<number> => shape((value) => typeof value === 'number' && value >= low && value <= high);
 export const only = <const T>(...values: readonly T[]): Shape<T> => shape((value) => values.includes(value as T));
 
+// XML that is kept for writing back, and has to be whole, for it is put into files as it is: elements, with nothing between
+// them that is none. Without the parser (package/xml.ts), which who only edits does not need.
+const NAME = '[\\w:.\\x80-\\uffff-]+', DEEPEST = 200;
+const PIECE = new RegExp(`<(?:/(${NAME})|(${NAME})(?:\\s+${NAME}\\s*=\\s*(?:"[^<"]*"|'[^<']*'))*)\\s*(/?)>|([^<]+)`, 'gy');
+export const XML = shape<string>((value) => {
+  // characters that XML has no way to say, and an & that begins nothing
+  if (typeof value !== 'string' || /[\0-\x08\v\f\x0e-\x1f]|&(?!#?\w+;)/.test(value)) return false;
+  const open: string[] = [];
+  let end = 0;
+  for (const [all, closing, name, empty, text] of value.matchAll(PIECE)) {
+    end += all.length;
+    if (closing ? open.pop() !== closing : text ? !open.length && text.trim() : !empty && open.push(name!) > DEEPEST) return false;
+  }
+  return !open.length && end === value.length;
+});
+
 // ---- of parts ----
 
 // Whichever of several it is.

@@ -7,6 +7,7 @@ import { embeds, isRichText, paragraph, richText, run, textLength, type RichText
 import { bornId, elementId, isPlainObject, opLength, propertyId, type Change, type ObjectId, type Version } from './change.ts';
 import type { Replica } from './replica.ts';
 import type { Id } from './sequence.ts';
+import { countOf, lengthOf, partOf } from './typing.ts';
 
 export type Dice = (below: number) => number;
 
@@ -115,7 +116,7 @@ const JUNK: readonly unknown[] = [
 export function damaged(change: Change, others: readonly Change[], dice: Dice): Change {
   const copy = structuredClone(change) as unknown as Record<string, unknown>;
   for (let times = 1 + dice(2); times; times--) {
-    let holder = copy, key = dice(8) ? 'ops' : ['client', 'seq', 'start', 'time', 'after', 'ops'][dice(6)]!;
+    let holder = copy, key = dice(8) ? 'ops' : ['client', 'seq', 'after', 'ops', 'typed', 'heard'][dice(6)]!;
     // Down into it, to anywhere.
     for (let inner = holder[key]; typeof inner === 'object' && inner !== null && Object.keys(inner).length && dice(6); inner = holder[key]) {
       holder = inner as Record<string, unknown>;
@@ -186,9 +187,27 @@ export function strangers<D>({ dice, make, edit, same }: Session<D>): { readonly
 
 // ---- what a set of changes comes to ----
 
+// Each letter as the change of its own that it is, with what is not said but follows: the counter it begins at, and how many
+// changes its maker knew.
+export interface Single extends Change { readonly start: number; readonly time: number; readonly knows: Version }
+export function singles(changes: Iterable<Change>): Single[] {
+  const people = new Map<number, Change[]>();
+  for (const change of changes) people.set(change.client, [...(people.get(change.client) ?? []), change]);
+  return [...people].flatMap(([client, all]) => {
+    let start = 1, knows: Record<number, number> = {};
+    return all.sort((a, b) => a.seq - b.seq).flatMap((change) => Array.from({ length: countOf(change) }, (_, i): Single => {
+      const one = partOf(change, start, i, i + 1), first = i ? start + lengthOf(change.ops) + i - 1 : start;
+      knows = { ...knows, ...one.after, [client]: one.seq };
+      if (i === countOf(change) - 1) start += lengthOf(change.ops) + i;
+      return { ...one, start: first, knows, time: Object.values(knows).reduce((sum, count) => sum + count, 0) };
+    }));
+  }).sort((a, b) => a.time - b.time || a.client - b.client);
+}
+
 interface Deed {
-  readonly change: Change;
+  readonly change: Single;
   readonly knows: Version;
+  readonly switches: { readonly by: Deed; readonly off: boolean }[];
   off: boolean;
 }
 interface Value { readonly id: Id; readonly by: Deed; readonly value: unknown }
@@ -243,16 +262,16 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
     slots.splice(place, 0, slot);
   };
 
-  const known = new Map<number, Version>();
-  for (const change of [...changes].sort((a, b) => a.time - b.time || a.client - b.client)) {
-    const knows: Version = { ...known.get(change.client), ...change.after, [change.client]: change.seq }, by: Deed = { change, knows, off: false };
-    known.set(change.client, knows);
+  for (const change of singles(changes)) {
+    const by: Deed = { change, knows: change.knows, switches: [], off: false };
     deeds.set(`${change.client}.${change.seq}`, by);
     let counter = change.start;
     for (const op of change.ops) {
       const id: Id = [change.client, counter];
       counter += opLength(op);
-      if ('undo' in op) deeds.get(`${change.client}.${op.undo}`)!.off = op.off;
+      if ('undo' in op) {
+        for (const [client, seq, count] of op.undo) for (let i = 0; i < count; i++) deeds.get(`${client}.${seq + i}`)!.switches.push({ by, off: op.off });
+      }
       else if ('key' in op) {
         const property = propertyId(op.object, op.key);
         beginnings.set(bornId(id), op.set);
@@ -274,6 +293,9 @@ export function outcome(start: unknown, changes: Iterable<Change>): unknown {
       }
     }
   }
+
+  // Whoever undoes something comes after it.
+  for (const deed of [...deeds.values()].reverse()) deed.off = latest(deed.switches.filter(isOn))?.off ?? false;
 
   // The value of an object, from what it was at first.
   const read = (object: ObjectId, value: unknown): unknown => {

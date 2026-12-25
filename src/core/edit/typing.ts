@@ -1,11 +1,16 @@
 // Changes that are only one more letter behind the one before, as nearly all are. They are kept, sent and taken in as a
 // stretch: a change with the letters that follow it. Nobody can tell from what comes of them how they were cut.
 import { equal } from '../equal.ts';
-import { opLength, type Change, type ChangeOp, type Heard, type Insertion, type Version } from './change.ts';
+import type { CharacterProps, ParagraphProps } from '../text/properties.ts';
+import { opLength, type Change, type ChangeOp, type Heard, type Version } from './change.ts';
 import type { Id } from './sequence.ts';
 
 export type WriteOp = Extract<ChangeOp, { write: unknown }>;
-export type Letters = Extract<Insertion, { insert: string }>;
+export interface Letters {
+  readonly insert: string;
+  readonly props?: CharacterProps;
+  readonly paragraph?: ParagraphProps;
+}
 
 export const NOTHING_NEW: Version = Object.freeze({});
 
@@ -39,6 +44,9 @@ export function nextLetter(before: readonly ChangeOp[], last: Id, ops: readonly 
   return insert.length === 1 && areLetters(insert) && equal(next, typing(op, last, insert)) ? insert : undefined;
 }
 
+export const versionOf = (news: readonly Heard[]): Version =>
+  (news.length ? Object.fromEntries(news.map(([, client, count]) => [client, count])) : NOTHING_NEW);
+
 // Some of the changes in a stretch: from one of them, counted from 0, up to another. `start` is the counter of the first
 // letter of all.
 export function partOf(change: Change, start: number, from: number, to = countOf(change)): Change {
@@ -50,7 +58,7 @@ export function partOf(change: Change, start: number, from: number, to = countOf
   if (!from) return { client, seq, after, ops, ...rest };
   const op = writingOf(ops)!, first = start + opLength(op) + from - 1, news = heard.filter(([at]) => at === from - 1);
   return {
-    client, seq: seq + from, after: news.length ? Object.fromEntries(news.map(([, other, count]) => [other, count])) : NOTHING_NEW,
+    client, seq: seq + from, after: versionOf(news),
     ops: [typing(op, [client, first - 1], typed[from - 1]!)], ...rest,
   };
 }

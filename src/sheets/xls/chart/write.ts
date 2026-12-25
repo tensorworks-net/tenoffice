@@ -77,10 +77,10 @@ export function writeChart(
     });
     if (layout) future(records, C.CrtLayout12A, (out) => writeLayout(out.u32(1).u16(layout.inner ? 1 : 0).zeros(8), layout));
     if (dataTable) {
-      const { horizontalBorder, verticalBorder, outline, keys } = dataTable;
+      const { horizontalBorder, verticalBorder, outline, keys, font, line } = dataTable;
       writeNode(records, C.Dat,
         (out) => out.u16((horizontalBorder ? 1 : 0) | (verticalBorder ? 2 : 0) | (outline ? 4 : 0) | (keys ? 8 : 0)),
-        () => writeLegend(target, legend ?? {}, true));
+        () => writeLegend(target, { ...(font && { font }), ...(line && { line }) }, true));
     }
     const shown = title ?? automaticTitle(chart);
     if (shown) {

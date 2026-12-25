@@ -1,7 +1,7 @@
 // What shapes take from the theme by their style is said outright here, for OpenDocument has no such styles.
 import type { Color } from '../color.ts';
 import type { Effects, Fill, Line, ShapeLook } from '../drawing/model.ts';
-import { fontOf } from '../drawing/paint/look.ts';
+import { fontOf, overStyle } from '../drawing/paint/look.ts';
 import type { Theme } from '../drawing/theme.ts';
 import type { CharacterProps } from '../text/properties.ts';
 
@@ -25,7 +25,7 @@ export function plainLook({ style, fill, line, effects }: ShapeLook, theme: Them
   const from = style?.fill && (style.fill.index > 1000 ? theme?.backgrounds[style.fill.index - 1001] : theme?.fills[style.fill.index - 1]);
   const styleFill = taken(from, style?.fill?.color), styleLine = taken(style?.line && theme?.lines[style.line.index - 1], style?.line?.color);
   const styleEffects = taken(style?.effect && theme?.effects[style.effect.index - 1], style?.effect?.color);
-  const shown = { fill: fill ?? styleFill, line: styleLine || line ? { ...styleLine, ...line } : undefined, effects: effects ?? styleEffects };
+  const shown = { fill: overStyle(fill, styleFill), line: styleLine || line ? { ...styleLine, ...line } : undefined, effects: effects ?? styleEffects };
   return {
     ...(shown.fill && { fill: shown.fill }), ...(shown.line && { line: shown.line }), ...(shown.effects && { effects: shown.effects }),
     text: style?.font ? { ...fontOf(style.font.role), ...(style.font.color && { color: style.font.color }) } : {},

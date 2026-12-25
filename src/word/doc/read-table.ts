@@ -81,19 +81,20 @@ export function tableProps({ table, anchors, x, y, gap, isLogical }: RawRow, { i
   return props;
 }
 
-// `edge`: where the leftmost of its rows begins. Older files say no more than that.
-export function withIndent(props: TableProps, { cells: [cell], gap }: RawRow, edge: number, isInner = false): TableProps {
-  if (props.indent !== undefined || props.align) return props;
+// `edge`: where the leftmost of its rows begins. Older files say no more than that. They have no styles for tables, and in a
+// document without any a table that says nothing has an indent.
+export function withIndent(props: TableProps, { cells: [cell], gap }: RawRow, edge: number, { isInner = false, isBefore2000 = false } = {}): TableProps {
+  if (props.indent !== undefined) return props;
   const inset = insetOf(props.style && !props.cellMargins ? { ...props, cellMargins: { start: gap / 20 } } : props, cell, isInner);
-  const indent = Math.round(edge + inset * 20) / 20;
-  return indent ? { ...props, indent } : props;
+  const indent = props.align ? 0 : Math.round(edge + inset * 20) / 20;
+  return indent || isBefore2000 ? { ...props, indent } : props;
 }
 
 function makeTable(reader: TextReader, flow: Flow, list: readonly Row[], depth: number): Table {
   const edges = list.map(({ raw, cells }) => edgesOf(raw, cells.length));
   // Positions in the grid of all edges, in twips from the left.
   const grid = [...new Set(edges.flat())].sort((a, b) => a - b), column = new Map(grid.map((edge, i) => [edge, i]));
-  const first = withIndent(list[0]!.props, list[0]!.raw, grid[0]!, depth > 1);
+  const first = withIndent(list[0]!.props, list[0]!.raw, grid[0]!, { isInner: depth > 1, isBefore2000: list[0]!.parts.context.isBefore2000 });
   const waiting = new Flow();
   const rowsOfTable = list.map(({ raw, props, parts, cells }, i): TableRow => {
     const own = edges[i]!, made: TableCell[] = [], left = column.get(own[0]!)!, right = grid.length - 1 - column.get(own.at(-1)!)!;

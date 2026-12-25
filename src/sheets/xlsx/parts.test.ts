@@ -97,7 +97,7 @@ test('a pivot table without XML is written for others to work out', async () => 
     '<dataField name="Max of N" fld="1" subtotal="max" baseField="0" baseItem="0"/><dataField name="N " fld="1"',
   );
   expect((await xlsx.read!(file.write())).sheets[0]!.pivots).toMatchObject([
-    { name: 'P', range: 'D1:E3', rowFields: [0], columnFields: [-2] },
+    { name: 'P', range: 'D1:F3', rowFields: [0], columnFields: [-2] }, // worked out by the reader
   ]);
 });
 
@@ -111,7 +111,7 @@ test('number formats of pivot tables stay the same ones, whatever number they ge
     ),
     [sheet] = book.sheets;
   expect(sheet!.pivots![0]!.xml).toContain('numFmtId="|0.0 &quot;of&quot;"');
-  const cells = [0, 1].map((row): [number, number, object] => [row, 0, { value: 1, format: { number: `0.0${row}0` } }]);
+  const cells = [0, 1].map((row): [number, number, object] => [row, 9, { value: 1, format: { number: `0.0${row}0` } }]);
   const other = await again({ ...book, sheets: [{ ...sheet!, grid: gridOf({ cells }) }] });
   expect(other.sheets[0]!.pivots![0]!.dataFields![0]!.number).toBe('0.0 "of"');
 });

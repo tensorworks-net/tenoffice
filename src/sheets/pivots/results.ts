@@ -1,7 +1,7 @@
 // Pivot tables of a whole workbook, for those who have no editor: see formula/results.ts.
-import type { Op } from '../../core/document/op.ts';
+import { applyAll, type Op } from '../../core/document/op.ts';
 import { select } from '../edit/selection.ts';
-import type { Calculation } from '../formula/calculation.ts';
+import { Calculation } from '../formula/calculation.ts';
 import type { Workbook } from '../model.ts';
 import { refreshed } from './edit.ts';
 
@@ -9,14 +9,21 @@ import { refreshed } from './edit.ts';
 export const refreshAll = (workbook: Workbook, calculation: Calculation): Promise<readonly Op[]> =>
   opsOf(workbook, calculation, Object.keys(workbook.pivotCaches ?? {}));
 
-// The tables that have never been worked out: new ones, and those that other programs leave to whoever opens the file.
-export async function workOut(workbook: Workbook, calculation: Calculation): Promise<readonly Op[]> {
+// The tables that have never been worked out.
+export async function refreshNew(workbook: Workbook, calculation: Calculation): Promise<readonly Op[]> {
   const keys = new Set(
     workbook.sheets.flatMap(({ pivots = [] }) =>
       pivots.flatMap(({ cache, body }) => (body || cache === undefined ? [] : [cache])),
     ),
   );
   return keys.size ? opsOf(workbook, calculation, [...keys]) : [];
+}
+
+// Those of some caches, in a workbook that nobody has calculated yet.
+export async function workOut(workbook: Workbook, caches: readonly string[]): Promise<Workbook> {
+  const calculation = new Calculation(workbook);
+  await calculation.finish();
+  return applyAll(workbook, await opsOf(workbook, calculation, [...new Set(caches)]));
 }
 
 // Calculated fields may need functions that are not loaded.

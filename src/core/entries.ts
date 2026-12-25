@@ -15,3 +15,10 @@ export function setEntry<T, V extends T>(record: Record<string, T>, key: string,
 
 // Without the properties that are undefined.
 export const defined = <T extends object>(object: T): T => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
+
+// What a literal gives, and nothing with a class: what documents and changes are made of.
+export function isPlainObject(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}

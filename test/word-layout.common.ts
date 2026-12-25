@@ -2,6 +2,7 @@
 // costs only itself, and following random edits.
 import { type ChildProcess, fork } from 'node:child_process';
 import { equal } from '../src/core/equal.ts';
+import type { Item, Scene } from '../src/core/paint/scene.ts';
 import { isParagraph, paragraph, richText, run } from '../src/core/text/text.ts';
 import { layoutDocument, paintPage, type WordLayout, type WordLayoutOptions } from '../src/word/layout/index.ts';
 import type { WordDocument } from '../src/word/model.ts';
@@ -85,9 +86,22 @@ export function followsEdits(from: WordLayout, options: WordLayoutOptions): stri
 
 function pagesDiffer(layout: WordLayout, anew: WordLayout): string | undefined {
   if (anew.pages.length !== layout.pages.length) return `${layout.pages.length} pages, anew ${anew.pages.length}`;
-  const page = anew.pages.findIndex((one, i) => !equal(paintPage(anew.context, one), paintPage(layout.context, layout.pages[i]!)));
+  const wanted = new Map<string, string>(), found = new Map<string, string>();
+  const page = anew.pages.findIndex((one, i) => !equal(withOrder(paintPage(anew.context, one).scene, wanted),
+    withOrder(paintPage(layout.context, layout.pages[i]!).scene, found)));
   return page < 0 ? undefined : `page ${page + 1} differs`;
 }
+
+// Tables are numbered as they are painted, so that one on several pages is known to be the same. Another layout has other
+// numbers: what counts is where they come again.
+const withOrder = (scene: Scene, known: Map<string, string>): Scene => scene.map((item): Item => {
+  if (item.type !== 'group') return item;
+  const { tag } = item, items = withOrder(item.items, known);
+  if (tag?.id === undefined) return { ...item, items };
+  const [table = '', ...rest] = tag.id.split(' ');
+  if (!known.has(table)) known.set(table, `${known.size}`);
+  return { ...item, items, tag: { ...tag, id: [known.get(table), ...rest].join(' ') } };
+});
 
 // Stretches need not end at the same places, but what is in them has to be at the same heights.
 function stripsDiffer(layout: WordLayout, anew: WordLayout): string | undefined {

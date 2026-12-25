@@ -42,11 +42,11 @@ const ALL: Parts = {
   content: 'formulas', format: 'all', merges: true, conditions: true, validations: true, links: true, comments: true,
   tables: true,
 };
+// What goes along when cells are filled from others.
 export const FILL: Parts = { content: 'formulas', format: 'all', merges: true, conditions: true, validations: true, widths: false };
 const WHAT = {
   all: ALL,
   page: { content: 'values', format: 'all', merges: true, links: true, widths: 'given' }, // from and for other applications
-  fill: FILL,                              // what goes along when cells are filled from others
   allWithWidths: { ...ALL, widths: true },
   allButBorders: { ...ALL, format: 'noBorders' },
   formulas: { content: 'formulas' },

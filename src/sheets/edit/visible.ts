@@ -1,7 +1,8 @@
 // What can be seen of a selection. A command never changes what a filter hides, for nobody would notice: `seen` stands for
 // `selected` in all that writes into every selected cell. What somebody hid is changed like the rest.
-import type { CellRange } from '../grid.ts';
-import type { Sheet, Workbook } from '../model.ts';
+import type { Op } from '../../core/document/op.ts';
+import type { CellRange, GridEdit } from '../grid.ts';
+import type { AutoFilter, Sheet, Workbook } from '../model.ts';
 import { parseRange } from '../refs.ts';
 import { isIn, select, selected, type SheetSelection } from './selection.ts';
 
@@ -37,10 +38,10 @@ export function visible(sheet: Sheet, [first, last]: Lines): Lines[] {
   return left.length ? left : [[first, last]];
 }
 
-const filtersOf = ({ filter, tables = [] }: Sheet): CellRange[] => [filter, ...tables.map((table) => table.filter)].flatMap((one) => {
-  const range = one?.columns && Object.keys(one.columns).length ? parseRange(one.range) : undefined;
-  return range ? [range] : [];
-});
+const filtersOf = ({ filter, tables = [] }: Sheet): CellRange[] =>
+  [filter, ...tables.map((table) => table.filter)].flatMap((one) => rangeOf(one) ?? []);
+const rangeOf = (filter: AutoFilter | undefined): CellRange | undefined =>
+  (Object.keys(filter?.columns ?? {}).length ? parseRange(filter!.range) : undefined);
 
 // Whether a row is hidden by a filter.
 export function isFiltered(sheet: Sheet): (row: number) => boolean {
@@ -59,4 +60,32 @@ function cut([first, last]: Lines, gaps: readonly Lines[]): Lines[] {
   }
   if (next <= last) left.push([next, last]);
   return left;
+}
+
+// The rows that a filter hides, for when it goes: nothing would be left to show them again.
+export function unfiltered(index: number, sheet: Sheet, filter: AutoFilter | undefined): Op[] {
+  const range = rangeOf(filter);
+  return range ? showRows(index, sheet, range, () => true) : [];
+}
+
+// Shows the rows of a filtered list, below its header, that are to be seen, and hides the others.
+export function showRows(
+  index: number, { grid }: Pick<Sheet, 'grid'>, { top, bottom }: CellRange, isShown: (row: number) => boolean,
+): Op[] {
+  const { at, count } = grid.rowInfos.at(-1) ?? { at: 0, count: 1 };
+  const ops: Op[] = [], last = Math.min(bottom, Math.max(grid.used?.bottom ?? 0, at + count - 1));
+  let start = top + 1, change: boolean | undefined; // what the rows from `start` on are to be
+  const end = (row: number): void => {
+    if (change === undefined) return;
+    const edit: GridEdit = { rows: { hidden: change || null }, at: start, count: row - start };
+    ops.push({ path: ['sheets', index, 'grid'], edit });
+  };
+  for (let row = top + 1; row <= last; row++) {
+    const hidden = !isShown(row), next = hidden === (grid.row(row)?.hidden === true) ? undefined : hidden;
+    if (next === change) continue;
+    end(row);
+    [start, change] = [row, next];
+  }
+  end(last + 1);
+  return ops;
 }

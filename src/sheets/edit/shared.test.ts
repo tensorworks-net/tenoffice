@@ -41,7 +41,7 @@ describe('cells', () => {
     ann!.commit([put({ A1: { value: 1, format: bold } })]);
     bob!.commit([put({ A1: 2 })]);
     expect(cells(sync(ann!, bob!))).toEqual({ A1: { value: 2, format: bold } });
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ A1: 2 });
     ann!.commit([put({ A1: { value: 2, format: { font: { italic: true } } } })]);
     bob!.commit([put({ A1: { value: 2, format: { number: '0.0' } } })]);
@@ -51,10 +51,10 @@ describe('cells', () => {
   test('a cell that is emptied after its row has come back stays empty when that is repeated', () => {
     const [me] = people(workbook([sheet('S', { A2: 1 })]));
     me!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
-    me!.toggle([1], true);
+    me!.toggle([[me!.client, 1, 1]], true);
     me!.commit([edit({ cells: [[1, 0, null]] })]);
-    me!.toggle([1], false);
-    me!.toggle([1], true);
+    me!.toggle([[me!.client, 1, 1]], false);
+    me!.toggle([[me!.client, 1, 1]], true);
     expect(cells(me!.document)).toEqual({});
   });
 
@@ -63,9 +63,9 @@ describe('cells', () => {
     ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
     bob!.commit([edit({ delete: 'columns', at: 1, count: 1 }), put({ B3: 'z' })]);
     expect(cells(sync(ann!, bob!))).toEqual({ B2: 'z' });
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ B3: 'z' });
-    bob!.toggle([1], true);
+    bob!.toggle([[bob!.client, 1, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ B2: 'x', C3: 'y' });
   });
 
@@ -74,7 +74,7 @@ describe('cells', () => {
     ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
     bob!.commit([put({ A2: 2, B2: 3 })]);
     expect(cells(sync(ann!, bob!))).toEqual({});
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ A2: 2, B2: 3 });
   });
 
@@ -97,7 +97,7 @@ test('the properties of rows merge, and new rows in a stretch get them', () => {
   expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([
     [0, 1, { height: 20 }], [1, 1, { height: 20, hidden: true }], [2, 3, { height: 20 }],
   ]);
-  ann!.toggle([1], true);
+  ann!.toggle([[ann!.client, 1, 1]], true);
   expect([...sync(ann!, bob!).sheets[0]!.grid.rows()]).toEqual([[1, 1, { hidden: true }]]);
 });
 
@@ -123,7 +123,7 @@ describe('references', () => {
     expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A9)', B2: '=#REF!' });
     bob!.commit(structural(bob!.document, { insert: 'rows', at: 6, count: 2 }));
     expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A11)', B2: '=#REF!' });
-    ann!.toggle([1], true);
+    ann!.toggle([[ann!.client, 1, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ B1: '=SUM(A5:A12)', B2: '=A12' });
   });
 
@@ -131,7 +131,7 @@ describe('references', () => {
     const [me] = people(workbook([sheet('S', { B1: '=A9' })]));
     me!.commit(structural(me!.document, { delete: 'rows', at: 8, count: 1 }));
     me!.commit([put({ B1: { formula: '#REF!', format: { locked: false } } })]);
-    me!.toggle([1], true);
+    me!.toggle([[me!.client, 1, 1]], true);
     expect(cells(me!.document)).toEqual({ B1: { formula: 'A9', format: { locked: false } } });
   });
 
@@ -142,7 +142,7 @@ describe('references', () => {
     expect(cells(sync(ann!, bob!))).toEqual({ A1: "='New one'!B2+1", A2: "='New one'!C3" });
     bob!.commit([{ path: ['sheets'], at: 2, remove: 1, insert: [] }]);
     expect(cells(sync(ann!, bob!))).toEqual({ A1: '=#REF!B2+1', A2: '=#REF!C3' });
-    bob!.toggle([2], true);
+    bob!.toggle([[bob!.client, 2, 1]], true);
     expect(cells(sync(ann!, bob!))).toEqual({ A1: "='New one'!B2+1", A2: "='New one'!C3" });
   });
 
@@ -165,7 +165,7 @@ test('what has come and gone before someone hears of it still counts', () => {
   const [ann, bob] = people(workbook([sheet('S', { A3: 3 })]));
   ann!.commit([edit({ insert: 'rows', at: 2, count: 1 }), put({ A3: 'new' })]);
   ann!.commit([put({ B1: '=A3+A4' })]);
-  ann!.toggle([1], true);
+  ann!.toggle([[ann!.client, 1, 1]], true);
   expect(cells(sync(ann!, bob!))).toEqual({ A3: 3, B1: '=#REF!+A3' });
 });
 
@@ -177,7 +177,7 @@ test('a reference across sheets ends where a deleted sheet would be, wherever th
   expect(cells(ann!.document, 3)).toEqual({ A1: '=SUM(Two:Three!A1)' });
   bob!.commit([{ path: ['sheets'], move: 3, count: 1, to: 0 }]);
   expect(cells(sync(ann!, bob!), 3)).toEqual({ A1: '=SUM(One:Two!A1)' });
-  bob!.toggle([1], true);
+  bob!.toggle([[bob!.client, 1, 1]], true);
   expect(cells(sync(ann!, bob!), 3)).toEqual({ A1: '=SUM(Two:Three!A1)' });
 });
 
@@ -195,7 +195,7 @@ test('two sheets that get the same name at once are told apart', () => {
   ann!.commit([{ path: ['sheets'], at: 1, remove: 0, insert: [sheet('New')] }]);
   bob!.commit([{ path: ['sheets'], at: 1, remove: 0, insert: [sheet('new')] }]);
   expect(sync(ann!, bob!).sheets.map(({ name }) => name).sort()).toEqual(['New', 'S', 'new (2)']);
-  ann!.toggle([1], true);
+  ann!.toggle([[ann!.client, 1, 1]], true);
   expect(sync(ann!, bob!).sheets.map(({ name }) => name)).toEqual(['S', 'new']);
 });
 
@@ -228,7 +228,7 @@ test('a condition whose cells are all gone has them again when they come back', 
   ann!.commit([edit({ delete: 'rows', at: 1, count: 1 })]);
   expect(ann!.document.sheets[0]!.conditions).toMatchObject([{ ranges: '#REF!', rule: { formulas: ['#REF!>$C$1'] } }]);
   bob!.commit([edit({ insert: 'rows', at: 0, count: 1 })]);
-  ann!.toggle([1], true);
+  ann!.toggle([[ann!.client, 1, 1]], true);
   expect(sync(ann!, bob!).sheets[0]!.conditions).toMatchObject([{ ranges: 'B3', rule: { formulas: ['A2>$C$2'] } }]);
 });
 
@@ -276,7 +276,7 @@ test('rows that come and go are told as that, without those at the end that make
   expect(ann!.commit([insert]).ops).toEqual([insert]);
   expect(bob!.merge(ann!.changes()).ops).toEqual([insert]);
   const gone = edit({ delete: 'rows', at: 2, count: 2 });
-  expect(ann!.toggle([1], true).ops).toEqual([gone]);
+  expect(ann!.toggle([[ann!.client, 1, 1]], true).ops).toEqual([gone]);
   expect(bob!.merge(ann!.changes(bob!.version)).ops).toEqual([gone]);
 });
 
@@ -369,7 +369,7 @@ describe('changes of strangers', () => {
     ['more rows than there can be', { object: '/sheets#0/grid/rows', after: null, before: [0, 0], add: 2 ** 40 }],
   ])('%s', (_, op) => {
     const book = workbook([sheet('S', { A1: 1 })]), [me] = people(book);
-    const { ops, refused } = me!.merge([{ client: 9, seq: 1, start: 1, time: 1, after: {}, ops: [op as never] }]);
+    const { ops, refused } = me!.merge([{ client: 9, seq: 1, after: {}, ops: [op as never] }]);
     expect([ops, refused]).toEqual([[], [{ change: expect.anything(), reason: expect.any(String) }]]);
     expect(me!.document).toBe(book);
   });

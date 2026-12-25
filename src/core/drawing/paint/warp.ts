@@ -14,10 +14,13 @@ import { standing, textLayout } from './text.ts';
 const FOLLOWING: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
 
 // Undefined if the text cannot be bent, because the form or the outlines of the letters are missing.
+const NO_ROOM = { insetLeft: 0, insetTop: 0, insetRight: 0, insetBottom: 0 } as const;
+
 export function paintWarped(shape: Shape, frame: Frame, environment: DrawingEnvironment): Scene | undefined {
   const { warp, fromWordArt = false, fullLines = false } = shape.body ?? {}, form = warp && environment.presets?.warp(warp.preset);
   if (!form || !environment.fonts.shape) return undefined;
-  const layout = textLayout({ ...shape, body: { ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
+  // The older kind fills all of its shape if nothing is said.
+  const layout = textLayout({ ...shape, body: { ...(fromWordArt && NO_ROOM), ...shape.body, wrap: false, anchor: 'top' } }, environment, frame);
   if (!layout) return undefined;
   const { room: { width, height }, matrix, block } = layout;
   if (!(width > 0 && height > 0)) return undefined;

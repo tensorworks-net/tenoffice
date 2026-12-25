@@ -1,6 +1,5 @@
 // New documents, as Word makes them today. What goes into them is in content.ts.
-import { OFFICE_THEME } from '../core/drawing/office-theme.ts';
-import type { Theme } from '../core/drawing/theme.ts';
+import { OFFICE_THEME_2023 } from '../core/drawing/office-theme.ts';
 import { entryOf, setEntry } from '../core/entries.ts';
 import type { ParagraphProps } from '../core/text/properties.ts';
 import { isEmpty, type RichText } from '../core/text/text.ts';
@@ -9,17 +8,7 @@ import { textOf, type Blocks } from './content.ts';
 import type { SectionProps, Settings, Style, WordDocument } from './model.ts';
 import { withFirstSection } from './sections.ts';
 
-// Office's theme since 2023.
-export const WORD_THEME: Theme = {
-  ...OFFICE_THEME,
-  colors: {
-    dk1: { system: 'windowText', rgb: '000000' }, lt1: { system: 'window', rgb: 'FFFFFF' }, dk2: { rgb: '0E2841' }, lt2: { rgb: 'E8E8E8' },
-    accent1: { rgb: '156082' }, accent2: { rgb: 'E97132' }, accent3: { rgb: '196B24' }, accent4: { rgb: '0F9ED5' }, accent5: { rgb: 'A02B93' }, accent6: { rgb: '4EA72E' },
-    hlink: { rgb: '467886' }, folHlink: { rgb: '96607D' },
-  },
-  major: { latin: 'Aptos Display', eastAsian: '', complex: '' },
-  minor: { latin: 'Aptos', eastAsian: '', complex: '' },
-};
+export const WORD_THEME = OFFICE_THEME_2023;
 
 // A letter page with an inch around the text, and A4 for the rest of the world.
 export const LETTER: SectionProps = {
